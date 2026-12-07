@@ -5,8 +5,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 ## Open
 
 - **Final art (matters from 1.3).** Who supplies final character and equipment art? Default: original placeholder art drawn in code, loaded through one swappable texture module so sprite sheets can replace it later.
-- **After-closing time limit (matters in v0.3, Phase 6).** After the doors close there is no time limit, so players could keep making paint for the next day as long as they have stock and shelf space. Default: no limit; shelf capacity and inventory are the only constraints. Alternative: cap after-closing time (e.g. 60 seconds after the last customer leaves).
-- **Paying for multi-can orders (matters in v0.2, Phase 4–5).** Default: each can is paid when it's delivered; tips are paid when the whole order completes. Alternative: the customer pays for everything when the last can is delivered.
+- **After-closing time limit (matters in v0.3, the Days spec).** After the doors close there is no time limit, so players could keep making paint for the next day as long as they have stock and shelf space. Default: no limit; shelf capacity and inventory are the only constraints. Alternative: cap after-closing time (e.g. 60 seconds after the last customer leaves).
+- **Paying for multi-can orders (matters in v0.2, the Mixing and Customers specs).** Default: each can is paid when it's delivered; tips are paid when the whole order completes. Alternative: the customer pays for everything when the last can is delivered.
 - **Order size (matters in v0.2).** Default: 1 can per order on days 1–4, up to 2 from day 5, up to 3 from day 10.
 - **Mixer after confirming (matters in v0.2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
 - **Pickup area size (matters in v0.2).** Default: holds bundles for up to 3 orders at once (configurable).
@@ -15,7 +15,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Front counter size (from 1.2).** Default: 4 slots for temporarily putting cans down.
 - **Movement direction (from 1.3).** Default: screen-relative, so W walks up the screen (diagonal in the store's grid). Alternative: W moves along the store's grid.
 - **Viewing angle (from 1.3).** Default: viewed from the south-east, entrance at the lower left. Alternative: from the south-west.
-- **Store size on screen (from 1.3).** The camera fits the whole store, so on wide screens it's fairly small. Default: fit the whole store (Phase 2 says to start that way). Alternative: zoom in and follow the player.
+- **Store size on screen (from 1.3).** The camera fits the whole store, so on wide screens it's fairly small. Default: fit the whole store (the Store spec says to start that way). Alternative: zoom in and follow the player.
 - **Throw-away confirm (from 1.4).** Default: press E at the bin, then E again within 1.5 s. Alternative: hold E about 1 s (but that's close to the hammer's hold-E).
 - **Hint when nothing can be done (from 1.4).** Default: no prompt or highlight (e.g. empty-handed at an empty counter). Alternative: a passive hint like "Shaker (empty)".
 - **Interaction reach (from 1.4).** Default: 1 tile, so on the 4-slot counter you stand roughly in front of the slot you want. A longer reach makes slot choice depend more on exact position.
@@ -37,9 +37,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Settings during a game (from 1.9).** Default: only from the main menu in v0.1. Alternative: add Settings to the host's Esc menu and a guest menu.
 - **Key labels on non-US keyboards (from 1.9).** Default: labels name the US key position (on AZERTY the key in W's position shows "W"). Alternative: real labels via `navigator.keyboard.getLayoutMap()` where supported.
 - **Tab during play (from 1.9).** Default: Tab is the recipe-book key during play, so keyboard-only players can't Tab to on-screen buttons until paused (remapping frees it).
-- **Color catalog and prices (from the v0.2 plan).** Phase 4's 23 colors, their recipes and unlock groups, and Phase 7's per-ounce prices are a first draft for volume mixing. Default: build them as written and tune in 2.8.
-- **Day structure (matters in v0.3).** Phase 6 (180 s open, no after-closing limit) vs. `ideas.md` (4 min open, ~1 min after hours, "lights out"). Default: decide when v0.3 is planned.
-- **Ingredient unlocks (from the v0.2 plan).** Default: White, Yellow, Blue at the start; Red on days 5–6; Black on days 10–12 (Phase 6 table). `ideas.md` suggests Red earlier.
+- **Color catalog and prices (from the v0.2 plan).** The Mixing spec's 23 colors, their recipes and unlock groups, and the Pricing spec's per-ounce prices are a first draft for volume mixing. Default: build them as written and tune in 2.8.
+- **Day structure (matters in v0.3).** The Days spec (180 s open, no after-closing limit) vs. `ideas.md` (4 min open, ~1 min after hours, "lights out"). Default: decide when v0.3 is planned.
+- **Ingredient unlocks (from the v0.2 plan).** Default: White, Yellow, Blue at the start; Red on days 5–6; Black on days 10–12 (the Days spec table). `ideas.md` suggests Red earlier.
 - **Empty keeps the sheen (from 2.1).** Default: the mixer's Empty wastes only the paint; the can keeps its sheen. Alternative: the sheen is wasted too.
 - **Stock in saves during v0.2 (from 2.1).** Default: a continued campaign keeps its used-up stock, so with no buying until v0.3 it can run dry (a debug restock comes in 2.2). Alternative: refill to starting stock on Continue during v0.2.
 
@@ -47,8 +47,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 
 These were left to judgment; the starting values are in the plan.
 
-- Satisfaction, bronze/silver/gold thresholds and emergency supplier credit terms (Phase 7).
-- Demand table, lowered for 3-minute openings and counted in cans; second shaker affordable around rounds 7–9 (Phase 6).
+- Satisfaction, bronze/silver/gold thresholds and emergency supplier credit terms (the Pricing spec).
+- Demand table, lowered for 3-minute openings and counted in cans; second shaker affordable around rounds 7–9 (the Days spec).
 
 ## Answered
 
@@ -60,7 +60,7 @@ These were left to judgment; the starting values are in the plan.
 - Rounds: 3-minute opening period for arrivals, then players finish orders (and can make extra paint to store) and end the day when ready.
 - Money is whole dollars only.
 - PeerJS: only `src/net/` may import `peerjs`; `src/session/` goes through `src/net/`'s transport interface.
-- Color mixing: volume-based mixing from `ideas.md` (ideas 1–3, 6) is adopted for v0.2; Phase 4, 6, 7 and 8 are rewritten around it.
+- Color mixing: volume-based mixing from `ideas.md` (ideas 1–3, 6) is adopted for v0.2; the Mixing, Days, Pricing and Inventory specs are rewritten around it.
 - Rounds are called "days" in code and UI from v0.2.
 - Remembering names: done in 1.9 (the lobby remembers your last name and apron).
 - Logging in the simulation is fine, but through an abstraction (`log`), not `console` directly.

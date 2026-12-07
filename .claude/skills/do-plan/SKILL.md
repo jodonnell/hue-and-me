@@ -64,7 +64,7 @@ You're implementing chunk {X.Y} of the build plan for "Hue And Me", a two-player
 paint-store game (React 19 + TypeScript + Vite + PixiJS + PeerJS, pnpm, fully client-side).
 Repo: {repo path}.
 
-Read first: CLAUDE.md and docs/hue-and-me-build-plan.md (especially Phase 1's code layout, "Saves"
+Read first: CLAUDE.md and docs/hue-and-me-build-plan.md (especially the Architecture spec's code layout, "Saves"
 and "Rendering and UI split", plus "Decisions made"). Then read the existing code you'll build
 on before changing anything.
 
@@ -106,7 +106,7 @@ You're reviewing uncommitted work for chunk {X.Y} of the build plan for "Hue And
 two-player online co-op paint-store game (React + PixiJS + PeerJS, client-side only).
 Repo: {repo path}.
 
-Read CLAUDE.md and docs/hue-and-me-build-plan.md (Phase 1's architecture sections, "Decisions made"
+Read CLAUDE.md and docs/hue-and-me-build-plan.md (the Architecture spec's architecture sections, "Decisions made"
 and chunk {X.Y}). Then review the change: `git status`, `git diff HEAD`, and read every
 new untracked file in full.
 
