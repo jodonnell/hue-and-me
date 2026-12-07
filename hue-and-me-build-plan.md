@@ -432,3 +432,7 @@ Prioritize the complete production loop before warehouse expansion. The strategi
 All proposed prices, timing values, progression gates and technical choices are configurable starting points, not playtested final balance. The game is a static site with no backend of its own; the only external service is the PeerJS signaling broker, which is needed only to connect two players (gameplay data then flows directly between browsers).
 
 Open questions and defaults awaiting the user's input are tracked in `questions.md`.
+
+## Later ideas
+
+Gameplay ideas proposed after this plan was written (rule-based color mixing by volume, color codes, colorblind accessibility, commercial customers, business days with after hours, reviews, spills, supplier lead times, alternative recipes, mixer memory, automation, rent, IT infrastructure) are collected in `ideas.md`. They are not part of the spec until adopted into a phase. Several would replace mechanics in Phases 4, 6, 8 and 13 (listed under "Conflicts with the current plan" there), so review them before breaking down v0.2.

@@ -4,6 +4,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 
 ## Open
 
+- **Later ideas (matters before v0.2).** `ideas.md` collects proposed mechanics, some of which replace Phase 4's recipe system and Phase 6's round structure. Default: the plan stays as written until you adopt an idea; its "Outstanding design decisions" table lists what needs deciding.
 - **Final art (matters from 1.3).** Who supplies final character and equipment art? Default: original placeholder art drawn in code, loaded through one swappable texture module so sprite sheets can replace it later.
 - **After-closing time limit (matters in v0.3, Phase 6).** After the doors close there is no time limit, so players could keep making paint for the next day as long as they have stock and shelf space. Default: no limit; shelf capacity and inventory are the only constraints. Alternative: cap after-closing time (e.g. 60 seconds after the last customer leaves).
 - **Paying for multi-can orders (matters in v0.2, Phase 4–5).** Default: each can is paid when it's delivered; tips are paid when the whole order completes. Alternative: the customer pays for everything when the last can is delivered.
