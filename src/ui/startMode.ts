@@ -1,0 +1,66 @@
+import type { Seat, SeatNet } from '@/src/session'
+
+/*
+ * Test shortcuts in the page address, read once when the app opens:
+ *
+ * - `?solo`: a one-player game in this browser (one keyboard player, the partner stands still).
+ * - `?seat=1` / `?seat=2`: two tabs of one browser play together over `BroadcastChannel`; seat 1
+ *   hosts. Add `&net=peer` to go over PeerJS instead.
+ *
+ * Anything else (unknown values, repeated or conflicting parameters) opens the main menu.
+ */
+
+export type StartMode =
+  { kind: 'menu' } | { kind: 'solo' } | { kind: 'seat'; seat: Seat; net: SeatNet }
+
+/** The parameters the shortcuts use. */
+export const START_PARAMS = ['solo', 'seat', 'net'] as const
+
+const MENU: StartMode = { kind: 'menu' }
+
+/** `?solo` takes no value, but `?solo=1` and `?solo=true` are read the same way. */
+const SOLO_VALUES = new Set(['', '1', 'true'])
+
+const NETS: Record<string, SeatNet> = { tabs: 'tabs', peer: 'peer' }
+
+/** How the app should start, from the page address. */
+export function startModeFromUrl(pageUrl: string): StartMode {
+  let params: URLSearchParams
+  try {
+    params = new URL(pageUrl).searchParams
+  } catch {
+    return MENU
+  }
+  const [solo, seat, net] = START_PARAMS.map((name) => params.getAll(name))
+  if (solo.length + seat.length + net.length === 0) return MENU
+  // Each at most once.
+  if (solo.length > 1 || seat.length > 1 || net.length > 1) return MENU
+
+  if (solo.length === 1) {
+    return seat.length === 0 && net.length === 0 && SOLO_VALUES.has(solo[0])
+      ? { kind: 'solo' }
+      : MENU
+  }
+  if (seat.length === 0) return MENU
+  const seatNumber = seat[0] === '1' ? 1 : seat[0] === '2' ? 2 : null
+  const seatNet = net.length === 0 ? 'tabs' : Object.hasOwn(NETS, net[0]) ? NETS[net[0]] : null
+  if (!seatNumber || !seatNet) return MENU
+  return { kind: 'seat', seat: seatNumber, net: seatNet }
+}
+
+/** The page address without the shortcut parameters (so a reload opens the menu). */
+export function withoutStartParams(pageUrl: string): string {
+  const url = new URL(pageUrl)
+  for (const name of START_PARAMS) url.searchParams.delete(name)
+  return url.toString()
+}
+
+/** Whether the page address has any shortcut parameter. */
+export function hasStartParams(pageUrl: string): boolean {
+  try {
+    const params = new URL(pageUrl).searchParams
+    return START_PARAMS.some((name) => params.has(name))
+  } catch {
+    return false
+  }
+}

@@ -46,6 +46,22 @@ Invalid values fall back to the default with a console warning.
 3. In the other tab choose **Join Game** and type the code, or open the invite link.
 4. Pick names and aprons, press **Ready up** in both, then **Start game** in the host tab.
 
+### Test shortcuts
+
+Add these to the address (e.g. http://localhost:5173/?solo) to skip the menu. They work in every build, including the deployed one, and only change how a game starts: the host still checks versions and validates everything.
+
+| Address                 | What it does                                                                                                                                             |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `?solo`                 | A one-player game in this tab: you play one shopkeeper with the keyboard, your partner stands still.                                                     |
+| `?seat=1` / `?seat=2`   | Open each in its own tab of the same browser: they go straight into a two-player game as "Seat 1" (teal, the host) and "Seat 2" (orange). Works offline. |
+| `?seat=1&net=peer` etc. | The same over real PeerJS (needs the broker): seat 1 opens a room and leaves its code in `localStorage`, where seat 2 finds it.                          |
+
+- The seat tabs may be opened in either order; seat 2 keeps looking for seat 1. With `&net=peer` it tries each published code once (then only watches `localStorage` for a new one) and waits longer between tries while the broker can't be reached. After 10 minutes without seat 1 it stops and offers **Try again**.
+- Without `&net=peer` the tabs talk over a `BroadcastChannel`, so no PeerJS, broker or network is involved.
+- Reconnecting comes later, so reloading or closing either seat restarts the game for both: seat 1 opens a fresh room and seat 2 joins it again on its own.
+- Each seat can be open in one tab at a time; a second tab for the same seat says so and stays out.
+- **Back to menu** removes the shortcut from the address, so a reload then opens the menu. Unknown values (`?seat=3`, `?net=foo`) open the menu too.
+
 Both clients must run the same build (`<version>+<git SHA>` in production builds, `dev` under `pnpm dev`) and the same `PROTOCOL_VERSION` (`src/net/config.ts`); otherwise the guest is refused with a message showing both versions and asking both players to refresh.
 
 # AI agent setup

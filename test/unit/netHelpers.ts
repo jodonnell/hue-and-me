@@ -28,6 +28,13 @@ export function manualTimers() {
       }
       now = end
     },
+    /** Moves time to the next timer and runs it (and any others due then). False if none. */
+    runNext() {
+      const next = Math.min(...[...tasks.values()].map((task) => task.at))
+      if (!Number.isFinite(next)) return false
+      this.advance(next - now)
+      return true
+    },
     pending: () => tasks.size,
     /** The current time, in ms. */
     now: () => now,

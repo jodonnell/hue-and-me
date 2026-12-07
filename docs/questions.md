@@ -28,6 +28,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Relay (TURN) server for online play (found in the first real playtest).** Joining from another network failed with "Negotiation of connection ... failed": PeerJS's default public relay isn't reliable. Default: none until credentials are provided. Recommended: Metered.ca free TURN in `VITE_ICE_SERVERS` (credentials end up public in the bundle); later, Cloudflare TURN with a small Worker issuing short-lived credentials.
 - **Partner smoothing delay (from 1.6).** Default: the partner is drawn 100 ms behind the newest update. 150 ms absorbs more jitter but shows them later. Best judged in a real two-machine playtest.
 - **Easing your own corrections (from 1.6).** Default: when the host corrects your position it snaps (one-tick glide); corrections were rare and small in testing. Alternative: ease them over several frames.
+- **Solo partner (from 1.6b).** Default: the partner stands idle in `?solo`. Alternative: a second set of keys controls the partner on the same keyboard.
 
 ## Defaults to tune in playtesting
 

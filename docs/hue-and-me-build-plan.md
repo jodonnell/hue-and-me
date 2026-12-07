@@ -66,7 +66,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - The renderer's `RenderFrame` has one interpolation alpha; the guest loop combines its predicted self with the interpolated partner into that shape (or extend `RenderFrame` if that gets awkward).
   - **Done when:** tests with the fake transport and simulated latency show guest prediction converging to the host state and guest commands that conflict with the host resolved by the host (e.g. both grab one can); two browser tabs play together smoothly.
 
-- [ ] **1.6b Test shortcuts (solo and two-tab seats)**
+- [x] **1.6b Test shortcuts (solo and two-tab seats)**
   - `?solo`: skip the menu and start a one-player game in this browser (the Local Test setup: one keyboard player, partner idle). Available in every build, not just dev.
   - `?seat=1` / `?seat=2`: two tabs in the same browser go straight into a two-player game with default names and aprons, auto-ready and auto-start once both seats are open. Seat 1 is the host. The tabs talk over a `BroadcastChannel` transport (a third `Transport` implementation in `src/net/`, no PeerJS or broker needed, works offline). Reloading a seat's tab rejoins as that seat (if reconnect isn't built yet, reloading either tab restarts the game for both).
   - `?seat=1&net=peer` / `?seat=2&net=peer`: the same over real PeerJS; seat 1 hosts and publishes its room code in `localStorage`, seat 2 reads it and joins.
@@ -152,6 +152,12 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.6: The guest's game starts with the host's first snapshot; it gives up with a "refresh and start again" message after 10 s or 20 unreadable snapshots in a row. The host seed comes from `crypto.getRandomValues`.
 - 1.6: A disconnect stops the game and leaves the last frame with a notice and "Back to menu" (pause and reconnect come in 1.7).
 - 1.6: Game-rule numbers live in `src/sim/config.ts`; connection and sync constants in `NET_CONFIG` (`src/net/config.ts`).
+- 1.6b: `?solo` (also `=1`/`=true`) opens the solo game in every build; `?seat` accepts only `1`/`2` and `net` only `tabs` (default) or `peer`; conflicting or repeated shortcuts open the menu; `?solo` wins over `?room=`.
+- 1.6b: Seat tabs talk on one BroadcastChannel (`hue-and-me-tabs`) using addressed envelopes (filtering, not authentication; the host still validates everything). Listen waits 150 ms for a holder, simultaneous probes are settled by a random nonce, connect gives up after 1 s.
+- 1.6b: Over BroadcastChannel seat 1 uses room code `SEATAB`; over PeerJS it opens a fresh room and publishes `{code, at}` in localStorage, removed on leave and page hide.
+- 1.6b: Each seat is held by a Web Lock (waited for up to 2 s, so a reloading tab can let go); a second tab for the same seat is refused. A failed seat releases its lock and offers Try again.
+- 1.6b: Over PeerJS, seat 2 tries each published code once, then polls localStorage (no network) until it changes; other failures back off from 2 s to a 30 s cap; it gives up after 10 minutes with Try again.
+- 1.6b: If either seat leaves mid-game, the game restarts for both. Seats play as "Seat 1" (teal) and "Seat 2" (orange). Leaving a shortcut game removes the shortcut from the address.
 
 ## Phase 0 — Development instructions
 

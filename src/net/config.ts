@@ -109,6 +109,47 @@ export const NET_CONFIG = {
   hostMaxCatchUpTicks: 40,
   /** Ticks the guest may run in one go to catch up. */
   guestMaxCatchUpTicks: 5,
+
+  // Test shortcuts: two tabs of one browser as seat 1 (host) and seat 2 (guest).
+
+  /** The `BroadcastChannel` the same-browser transport talks on. */
+  broadcastChannelName: 'hue-and-me-tabs',
+  /**
+   * How long `listen` on the same-browser transport waits for another tab to say it already holds
+   * the id, in ms.
+   */
+  broadcastListenProbeMs: 150,
+  /** How long `connect` on the same-browser transport waits for a listener to answer, in ms. */
+  broadcastConnectTimeoutMs: 1000,
+  /** How many given-up connects the same-browser transport remembers, to close late answers. */
+  broadcastGivenUpIds: 16,
+  /** The room code seat tabs use over `BroadcastChannel` (PeerJS seats use a fresh code). */
+  seatRoomCode: 'SEATAB',
+  /** The `localStorage` key where seat 1 publishes its PeerJS room code for seat 2. */
+  seatRoomStorageKey: 'hue-and-me-seat-room',
+  /**
+   * How often seat 2 tries to reach seat 1 again over `BroadcastChannel`, in ms. Over PeerJS,
+   * how often it looks in `localStorage` for a new room code (no network involved).
+   */
+  seatRetryMs: 1000,
+  /**
+   * Over PeerJS, how long seat 2 first waits before trying the same room code again after the
+   * broker couldn't be reached (or the try failed some other way), in ms. A code nobody answers
+   * on isn't tried again until seat 1 publishes a new one.
+   */
+  seatPeerRetryMs: 2000,
+  /**
+   * Longest wait between seat 2's tries over PeerJS while the broker can't be reached (the wait
+   * doubles from `seatPeerRetryMs` after each failure), in ms.
+   */
+  seatPeerRetryMaxMs: 30000,
+  /** How long seat 2 looks for seat 1 before it stops and offers a button to try again, in ms. */
+  seatGiveUpMs: 10 * 60 * 1000,
+  /**
+   * How long a seat tab waits for the same seat to come free (a reloading tab lets go of it as
+   * it unloads) before saying another tab holds it, in ms.
+   */
+  seatClaimWaitMs: 2000,
 } as const
 
 export type NetConfig = typeof NET_CONFIG

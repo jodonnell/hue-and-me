@@ -6,17 +6,19 @@ import { keyLabel } from './prompts'
 import { useGameCanvas } from './useGameCanvas'
 
 interface LocalTestScreenProps {
+  /** Default "Local Test" (the dev menu entry); `?solo` calls it "Solo". */
+  title?: string
   onBack: () => void
 }
 
 const PLAYER_NAMES = { p1: 'You', p2: 'Partner' }
 
 /**
- * Dev-only: runs the simulation in this browser with one keyboard-controlled player, so
- * rendering, movement and carrying can be tried without networking. Loaded lazily, so PixiJS
- * stays out of the menu (and out of jsdom tests).
+ * Runs the simulation in this browser with one keyboard-controlled player, so rendering,
+ * movement and carrying can be tried without networking: the dev menu's Local Test, and `?solo`
+ * in every build. Loaded lazily, so PixiJS stays out of the menu (and out of jsdom tests).
  */
-export default function LocalTestScreen({ onBack }: LocalTestScreenProps) {
+export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalTestScreenProps) {
   // Created once; the effects plug the keyboard in and start and stop the game (twice under
   // StrictMode, which is fine).
   const [{ game, input, options }] = useState(() => {
@@ -40,7 +42,7 @@ export default function LocalTestScreen({ onBack }: LocalTestScreenProps) {
     <main className="local-test">
       <div ref={hostRef} className="game-host" data-testid="game-host" />
       <section className="local-test-hud" aria-labelledby="local-test-title">
-        <h1 id="local-test-title">Local Test</h1>
+        <h1 id="local-test-title">{title}</h1>
         <p>
           Walk with WASD or the arrow keys. {interactKey} takes a can from the base supply or throws
           one away; {placeKey} picks up and puts down. Your partner stands still.

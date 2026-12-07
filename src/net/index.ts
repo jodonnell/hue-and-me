@@ -1,8 +1,10 @@
 /**
- * Networking layer: PeerJS connection, the typed message protocol and snapshot/input sync.
+ * Networking layer: PeerJS connection (and a same-browser tab transport for testing), the typed
+ * message protocol and snapshot/input sync.
  * May import `sim` only (see Layer rules in docs/hue-and-me-build-plan.md). Only this layer imports
  * `peerjs`; everything else uses the `Transport` interface.
  */
+export * from './broadcastTransport'
 export * from './config'
 export * from './fakeTransport'
 export * from './gameCodec'

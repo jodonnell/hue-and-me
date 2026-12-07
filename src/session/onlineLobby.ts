@@ -15,6 +15,7 @@ import {
   type RefusalReason,
   type Transport,
   type TransportError,
+  type TransportErrorCode,
 } from '@/src/net'
 import {
   CONFIG,
@@ -66,6 +67,10 @@ export interface LobbyView {
   canStart: boolean
   /** Why the room ended, for the player; `null` if they left themselves. */
   error: string | null
+  /** Set when the host turned this guest away, with why. */
+  refused: RefusalReason | null
+  /** Set when the room ended because the room couldn't be opened or reached, with why. */
+  connectError: TransportErrorCode | null
   /** A passing message (partner left, an apron is taken, ...). */
   notice: string | null
   /**
@@ -157,6 +162,11 @@ export interface HostLobbyOptions extends LobbyOptions {
   transport: Transport
   /** The host's name to start with (cleaned; a default if empty). */
   name?: string
+  /**
+   * Open the room under this code instead of a fresh random one (a valid code, see
+   * `parseRoomCode`). If it is taken, the room doesn't open.
+   */
+  roomCode?: string
   randomBytes?: RandomBytes
   /** This client's versions (tests override them to check a mismatch). */
   version?: ClientVersion
@@ -183,6 +193,7 @@ const cryptoBytes: RandomBytes = (bytes) => {
 export function createHostLobby({
   transport,
   name = '',
+  roomCode: fixedCode,
   randomBytes = cryptoBytes,
   timers,
   loopTimers,
@@ -209,6 +220,8 @@ export function createHostLobby({
     lobby,
     canStart: false,
     error: null,
+    refused: null,
+    connectError: null,
     notice: null,
     game: null,
   })
@@ -239,10 +252,10 @@ export function createHostLobby({
     listener = null
   }
 
-  const end = (error: string | null) => {
+  const end = (error: string | null, connectError: TransportErrorCode | null = null) => {
     if (closed) return
     shutDown()
-    store.set({ phase: 'ended', error, canStart: false, notice: null })
+    store.set({ phase: 'ended', error, connectError, canStart: false, notice: null })
   }
 
   const refuse = (connection: Connection, reason: RefusalReason) => {
@@ -322,8 +335,9 @@ export function createHostLobby({
 
   const open = async () => {
     let lastError: TransportError | null = null
-    for (let attempt = 0; attempt < NET_CONFIG.hostCodeAttempts; attempt++) {
-      const code = generateRoomCode(randomBytes)
+    const attempts = fixedCode ? 1 : NET_CONFIG.hostCodeAttempts
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const code = fixedCode ?? generateRoomCode(randomBytes)
       try {
         const opened = await transport.listen(peerIdForRoom(code))
         if (closed) {
@@ -348,7 +362,12 @@ export function createHostLobby({
         if (lastError.code !== 'idTaken') break
       }
     }
-    end(hostOpenError(lastError ?? toTransportError('No room code worked.')))
+    const failure = lastError ?? toTransportError('No room code worked.')
+    if (fixedCode && failure.code === 'idTaken') {
+      end(`Room ${fixedCode} is already open in another tab or window.`, failure.code)
+      return
+    }
+    end(hostOpenError(failure), failure.code)
   }
 
   const request = (change: LobbyRequest) => {
@@ -454,6 +473,8 @@ export function createGuestLobby({
     lobby: null,
     canStart: false,
     error: null,
+    refused: null,
+    connectError: null,
     notice: null,
     game: null,
   })
@@ -463,7 +484,11 @@ export function createGuestLobby({
     cancelTimer = timeouts.setTimeout(callback, ms)
   }
 
-  const end = (error: string | null) => {
+  const end = (
+    error: string | null,
+    refused: RefusalReason | null = null,
+    connectError: TransportErrorCode | null = null
+  ) => {
     if (closed) return
     closed = true
     cancelTimer?.()
@@ -471,7 +496,7 @@ export function createGuestLobby({
     abort.abort()
     connection?.close()
     connection = null
-    store.set({ phase: 'ended', error, canStart: false, notice: null })
+    store.set({ phase: 'ended', error, refused, connectError, canStart: false, notice: null })
   }
 
   const showLobby = (next: LobbyState, phase: LobbyPhase) => {
@@ -515,12 +540,12 @@ export function createGuestLobby({
         }
         return
       case 'refused':
-        end(refusalMessage(message.reason, message, version))
+        end(refusalMessage(message.reason, message, version), message.reason)
         return
       case 'welcome':
         if (phase !== 'connecting') return
         if (!sameVersion(message, version)) {
-          end(refusalMessage('version', message, version))
+          end(refusalMessage('version', message, version), 'version')
           return
         }
         cancelTimer?.()
@@ -551,7 +576,8 @@ export function createGuestLobby({
     try {
       opened = await transport.connect(peerIdForRoom(roomCode), { signal: abort.signal })
     } catch (error) {
-      end(guestConnectError(toTransportError(error), roomCode))
+      const failure = toTransportError(error)
+      end(guestConnectError(failure, roomCode), null, failure.code)
       return
     }
     if (closed) {

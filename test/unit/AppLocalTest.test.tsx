@@ -3,9 +3,9 @@ import App from '../../src/App'
 
 // The real screen loads PixiJS, which needs WebGL; jsdom has none.
 vi.mock('../../src/ui/LocalTestScreen', () => ({
-  default: ({ onBack }: { onBack: () => void }) => (
+  default: ({ title, onBack }: { title?: string; onBack: () => void }) => (
     <div>
-      <h1>Local Test (stub)</h1>
+      <h1>{title ?? 'Local Test'} (stub)</h1>
       <button type="button" onClick={onBack}>
         Back to menu
       </button>
@@ -14,6 +14,8 @@ vi.mock('../../src/ui/LocalTestScreen', () => ({
 }))
 
 describe('Local Test entry', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
   it('is offered outside the main menu list in dev builds', () => {
     expect(import.meta.env.DEV).toBe(true)
     render(<App />)
@@ -26,6 +28,21 @@ describe('Local Test entry', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Local Test/ }))
     expect(await screen.findByRole('heading', { name: 'Local Test (stub)' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Back to menu' }))
+    expect(screen.getByRole('navigation', { name: 'Main menu' })).toBeInTheDocument()
+  })
+
+  it('opens straight into a solo game with ?solo, and back to a plain menu', async () => {
+    window.history.replaceState(null, '', '/?solo&room=ABC234')
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Solo (stub)' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to menu' }))
+    expect(screen.getByRole('navigation', { name: 'Main menu' })).toBeInTheDocument()
+    expect(window.location.search).toBe('')
+  })
+
+  it('ignores an invalid ?solo value', () => {
+    window.history.replaceState(null, '', '/?solo=maybe')
+    render(<App />)
     expect(screen.getByRole('navigation', { name: 'Main menu' })).toBeInTheDocument()
   })
 })
