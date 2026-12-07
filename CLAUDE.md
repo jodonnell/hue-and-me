@@ -20,12 +20,13 @@ Browser game template: React 19 + TypeScript + Vite 8, tested with Vitest + Test
 - `src/render/` — PixiJS draws the game world, driven directly from sim state each frame (no `@pixi/react`).
 - `src/ui/` — React draws the HTML overlay (menus, lobby, HUD, settings) and reads state through the session store.
 - `test/unit/` — tests (`*.test.ts(x)`), setup in `test/setupTests.ts`
+- `docs/` — build plan (`hue-and-me-build-plan.md`), open questions (`questions.md`) and later ideas (`ideas.md`)
 - `public/` — static files served as-is; `assets/` is overwritten by deploy
 - `@/` import alias maps to the repo root (e.g. `@/src/sim/config`)
 
 ## Layer rules
 
-Each `src/` folder imports only what it's allowed (full table in `hue-and-me-build-plan.md`, "Layer rules"):
+Each `src/` folder imports only what it's allowed (full table in `docs/hue-and-me-build-plan.md`, "Layer rules"):
 
 | Folder    | May import                                | Must not import                              |
 | --------- | ----------------------------------------- | -------------------------------------------- |

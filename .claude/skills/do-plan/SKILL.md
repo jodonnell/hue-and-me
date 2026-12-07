@@ -1,21 +1,21 @@
 ---
 name: do-plan
-description: Work through the unchecked chunks in hue-and-me-build-plan.md one at a time. Each chunk is built by an implementer subagent, checked by a separate reviewer subagent, fixed, verified and committed before moving on. Use when the user asks to continue, run or finish the plan.
+description: Work through the unchecked chunks in docs/hue-and-me-build-plan.md one at a time. Each chunk is built by an implementer subagent, checked by a separate reviewer subagent, fixed, verified and committed before moving on. Use when the user asks to continue, run or finish the plan.
 ---
 
 # do-plan
 
-Build `hue-and-me-build-plan.md` chunk by chunk until every chunk is checked off or something needs the user.
+Build `docs/hue-and-me-build-plan.md` chunk by chunk until every chunk is checked off or something needs the user.
 
 You are the orchestrator. You don't write the feature code yourself: subagents do. Your job is to hand them a clear brief, verify their work, and commit.
 
 ## Loop
 
-For each unchecked `- [ ] **X.Y ...**` chunk in `hue-and-me-build-plan.md`, in order:
+For each unchecked `- [ ] **X.Y ...**` chunk in `docs/hue-and-me-build-plan.md`, in order:
 
 ### 1. Implement
 
-Spawn a fresh `general-purpose` agent with the **implementer brief** below, filling in the chunk id and copying the chunk's full text from `hue-and-me-build-plan.md` into it. Wait for it to finish.
+Spawn a fresh `general-purpose` agent with the **implementer brief** below, filling in the chunk id and copying the chunk's full text from `docs/hue-and-me-build-plan.md` into it. Wait for it to finish.
 
 ### 2. Verify
 
@@ -40,8 +40,8 @@ If the reviewer reports must-fix findings, send them to the implementer with Sen
 
 ### 5. Commit
 
-- In `hue-and-me-build-plan.md`: tick the chunk's checkbox (`- [x]`), and add any defaults the implementer reported to "Decisions made".
-- In `questions.md`: add any question the user should weigh in on (from the implementer, the reviewer or you), with the default chosen and the chunk where it matters.
+- In `docs/hue-and-me-build-plan.md`: tick the chunk's checkbox (`- [x]`), and add any defaults the implementer reported to "Decisions made".
+- In `docs/questions.md`: add any question the user should weigh in on (from the implementer, the reviewer or you), with the default chosen and the chunk where it matters.
 - Run `pnpm format:write` if needed, then commit everything with the message `Plan X.Y: <short summary>`, plus a body listing what was built. End the message with the attribution lines from the system reminder.
 - Commit on the current branch. Never push or deploy.
 
@@ -55,7 +55,7 @@ Tell the user in one or two lines what the chunk added and any notable decision.
 - A chunk keeps failing after 2 fix rounds. Commit nothing broken: explain where it's stuck and what you need.
 - The user interrupts.
 
-Questions for the user don't stop the run. Pick a sensible default, log the question in `questions.md`, and keep going. Only stop for a decision that's truly blocking, where any default would mean throwing away the chunk's work.
+Questions for the user don't stop the run. Pick a sensible default, log the question in `docs/questions.md`, and keep going. Only stop for a decision that's truly blocking, where any default would mean throwing away the chunk's work.
 
 ## Implementer brief
 
@@ -64,12 +64,12 @@ You're implementing chunk {X.Y} of the build plan for "Hue And Me", a two-player
 paint-store game (React 19 + TypeScript + Vite + PixiJS + PeerJS, pnpm, fully client-side).
 Repo: {repo path}.
 
-Read first: CLAUDE.md and hue-and-me-build-plan.md (especially Phase 1's code layout, "Saves"
+Read first: CLAUDE.md and docs/hue-and-me-build-plan.md (especially Phase 1's code layout, "Saves"
 and "Rendering and UI split", plus "Decisions made"). Then read the existing code you'll build
 on before changing anything.
 
 Your chunk:
-{full chunk text copied from hue-and-me-build-plan.md}
+{full chunk text copied from docs/hue-and-me-build-plan.md}
 
 Rules:
 - Do only this chunk. Don't start later chunks or rewrite working systems (especially src/net/).
@@ -91,7 +91,7 @@ Rules:
   drive system Chrome (/Applications/Google Chrome.app) with puppeteer-core installed in the
   session scratchpad (never in the project). Stop the dev server when done.
 - If the spec leaves a design decision open, choose a sensible default and keep going. Check
-  questions.md first: answered questions there override earlier defaults.
+  docs/questions.md first: answered questions there override earlier defaults.
 - Don't commit. Leave changes in the working tree.
 
 When done, reply with: what you built (files and behavior), any defaults you chose (one line
@@ -106,7 +106,7 @@ You're reviewing uncommitted work for chunk {X.Y} of the build plan for "Hue And
 two-player online co-op paint-store game (React + PixiJS + PeerJS, client-side only).
 Repo: {repo path}.
 
-Read CLAUDE.md and hue-and-me-build-plan.md (Phase 1's architecture sections, "Decisions made"
+Read CLAUDE.md and docs/hue-and-me-build-plan.md (Phase 1's architecture sections, "Decisions made"
 and chunk {X.Y}). Then review the change: `git status`, `git diff HEAD`, and read every
 new untracked file in full.
 

@@ -2,7 +2,7 @@
 import { ESLint, type Linter } from 'eslint'
 
 /*
- * Checks eslint.config.js against the "Layer rules" table in hue-and-me-build-plan.md by linting
+ * Checks eslint.config.js against the "Layer rules" table in docs/hue-and-me-build-plan.md by linting
  * small in-memory sources placed in each src/ folder. The table is restated here on purpose, so
  * the test catches a config that drifts from the spec.
  */

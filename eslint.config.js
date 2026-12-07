@@ -9,7 +9,7 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 const SOURCE_EXTENSIONS = '{ts,tsx,js,jsx,mjs,cjs,mts,cts}'
 
 /*
- * Layer rules (see "Layer rules" in hue-and-me-build-plan.md).
+ * Layer rules (see "Layer rules" in docs/hue-and-me-build-plan.md).
  *
  * Each src/ folder may import only the layers listed in `allows`; every other layer, the
  * top-level App/main files and the listed packages are reported. Static imports and re-exports
@@ -54,7 +54,7 @@ function forbiddenImports(layer, { allows, bans }) {
   if (forbidden.length > 0) {
     patterns.push({
       regex: srcImportRegex(forbidden),
-      message: `src/${layer}/ may import only ${allowedText} (Layer rules in hue-and-me-build-plan.md).`,
+      message: `src/${layer}/ may import only ${allowedText} (Layer rules in docs/hue-and-me-build-plan.md).`,
     })
   }
   patterns.push(
