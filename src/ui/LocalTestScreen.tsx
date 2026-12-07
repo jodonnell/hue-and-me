@@ -4,8 +4,9 @@ import { createKeyboardInput, createLocalGame } from '@/src/session'
 import { CONFIG } from '@/src/sim'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
-import { mainKeyLabel, movementKeysText } from './prompts'
-import { useSettings } from './settingsContext'
+import { MovementKeys } from './MovementKeys'
+import { mainKeyLabel, movementKeyGroups } from './prompts'
+import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
 import { useGameCanvas } from './useGameCanvas'
 
@@ -36,6 +37,7 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
   })
   const hud = useSyncExternalStore(game.subscribe, game.getHud)
   const { bindings } = useSettings()
+  const layout = useKeyLayout()
   const { hostRef, error } = useGameCanvas(options, input)
 
   useEffect(() => {
@@ -43,8 +45,8 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
     return () => game.stop()
   }, [game])
 
-  const interactKey = mainKeyLabel(bindings, 'interact')
-  const placeKey = mainKeyLabel(bindings, 'pickUpPlace')
+  const interactKey = mainKeyLabel(bindings, 'interact', layout)
+  const placeKey = mainKeyLabel(bindings, 'pickUpPlace', layout)
 
   return (
     <main className="local-test">
@@ -52,9 +54,9 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
       <section className="local-test-hud" aria-labelledby="local-test-title">
         <h1 id="local-test-title">{title}</h1>
         <p>
-          Walk with {movementKeysText(bindings)}. {interactKey} takes an empty can, chooses its
-          sheen, opens the mixer or throws a can away; {placeKey} picks up and puts down. Your
-          partner stands still.
+          Walk with <MovementKeys groups={movementKeyGroups(bindings, layout)} />.{' '}
+          <kbd>{interactKey}</kbd> takes an empty can, chooses its sheen, opens the mixer or throws
+          a can away; <kbd>{placeKey}</kbd> picks up and puts down. Your partner stands still.
         </p>
         <div className="hud-buttons">
           {SHOW_RESTOCK && (

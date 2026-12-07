@@ -1,17 +1,33 @@
 import { useEffect, useId, useState } from 'react'
 import {
   BINDING_ACTIONS,
+  LETTER_ACTIONS,
+  KEYBOARD_LAYOUT_SETTINGS,
   LOCKED_BINDING,
+  QWERTY_LAYOUT,
   SETTINGS_CONFIG,
   assignKey,
   clearKey,
+  effectiveKeyLayout,
+  letterKeyBindings,
+  namedLayoutOf,
+  sameBindings,
   type BindResult,
   type BindingAction,
+  type KeyBindings,
+  type KeyLayoutMap,
+  type KeyboardLayoutSetting,
+  type NamedKeyboardLayout,
   type ReducedMotionSetting,
   type Settings,
 } from '@/src/session'
 import { ACTION_LABELS, keyLabel } from './prompts'
-import { useSettings, useSettingsStore, useSystemReducedMotion } from './settingsContext'
+import {
+  useDetectedKeyLayout,
+  useSettings,
+  useSettingsStore,
+  useSystemReducedMotion,
+} from './settingsContext'
 
 interface SettingsScreenProps {
   onBack: () => void
@@ -35,8 +51,44 @@ const VOLUMES: readonly { key: VolumeKey; label: string }[] = [
   { key: 'effectsVolume', label: 'Effects volume' },
 ]
 
+/** What the named keyboard layouts are called. */
+const LAYOUT_NAMES: Record<NamedKeyboardLayout, string> = {
+  qwerty: 'QWERTY',
+  dvorak: 'Dvorak',
+  azerty: 'AZERTY',
+  colemak: 'Colemak',
+}
+
+/** The Automatic choice's name, saying what the browser reported. */
+function automaticLayoutName(detected: KeyLayoutMap | null): string {
+  if (!detected) return "Automatic (your browser can't tell: QWERTY)"
+  const named = namedLayoutOf(detected)
+  return `Automatic (${named ? LAYOUT_NAMES[named] : 'from your browser'})`
+}
+
+/** The letters "Put actions on their letters" uses: "E, Q, F". */
+const LETTERS_TEXT = LETTER_ACTIONS.map(({ letter }) => letter).join(', ')
+
+/** Says what "Put actions on their letters" did, including any key it had to swap away. */
+function lettersMessage(before: KeyBindings, after: KeyBindings, layout: KeyLayoutMap): string {
+  const moved = LETTER_ACTIONS.map(({ action }) => ACTION_LABELS[action])
+  const list = `${moved.slice(0, -1).join(', ')} and ${moved[moved.length - 1]}`
+  const swapped = BINDING_ACTIONS.filter(
+    (action) =>
+      !LETTER_ACTIONS.some((entry) => entry.action === action) &&
+      before[action][0] !== after[action][0]
+  ).map((action) => `${ACTION_LABELS[action]} now uses ${keyLabel(after[action][0], layout)}.`)
+  return [`${list} now use the keys printed ${LETTERS_TEXT}.`, ...swapped].join(' ')
+}
+
 /** Says what a binding change did, or why it was refused. */
-function bindMessage(action: BindingAction, code: string | null, result: BindResult): string {
+function bindMessage(
+  action: BindingAction,
+  code: string | null,
+  result: BindResult,
+  layout: KeyLayoutMap = QWERTY_LAYOUT
+): string {
+  const keyLabelOf = (key: string) => keyLabel(key, layout)
   const name = ACTION_LABELS[action]
   if (!result.ok) {
     if (result.reason === 'locked') return 'Esc always opens and closes menus.'
@@ -44,17 +96,17 @@ function bindMessage(action: BindingAction, code: string | null, result: BindRes
       const owner = ACTION_LABELS[result.action]
       return result.action === action
         ? `${name} needs at least one key.`
-        : `${code ? keyLabel(code) : 'That key'} is ${owner}'s only key: give ${owner} another key first.`
+        : `${code ? keyLabelOf(code) : 'That key'} is ${owner}'s only key: give ${owner} another key first.`
     }
-    return `${code ? keyLabel(code) : 'That key'} can't be used. Try a letter, number, arrow or Space.`
+    return `${code ? keyLabelOf(code) : 'That key'} can't be used. Try a letter, number, arrow or Space.`
   }
   if (!code) return `Removed ${name}'s second key.`
   const swapped = result.swapped
-  if (!swapped) return `${name}: ${keyLabel(code)}.`
+  if (!swapped) return `${name}: ${keyLabelOf(code)}.`
   const other = ACTION_LABELS[swapped.action]
   return swapped.key
-    ? `${name}: ${keyLabel(code)}. ${other} now uses ${keyLabel(swapped.key)} instead.`
-    : `${name}: ${keyLabel(code)} (taken from ${other}).`
+    ? `${name}: ${keyLabelOf(code)}. ${other} now uses ${keyLabelOf(swapped.key)} instead.`
+    : `${name}: ${keyLabelOf(code)} (taken from ${other}).`
 }
 
 /**
@@ -69,6 +121,12 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
   const [message, setMessage] = useState<string | null>(null)
   const scaleId = useId()
   const motionId = useId()
+  const layoutId = useId()
+  const detected = useDetectedKeyLayout()
+  const layout = effectiveKeyLayout(settings.keyboardLayout, detected)
+  const letterBindings = letterKeyBindings(settings.bindings, layout)
+  // Only offered when it would change something (not on QWERTY, nor once applied).
+  const offerLetters = letterBindings !== null && !sameBindings(letterBindings, settings.bindings)
 
   // While choosing a key, the next key press is the new key (Esc cancels). It's caught before
   // anything else sees it, so Tab, Space or Enter don't move focus or press a button.
@@ -86,7 +144,7 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
         return
       }
       const result = assignKey(store.get().bindings, capturing.action, capturing.slot, event.code)
-      setMessage(bindMessage(capturing.action, event.code, result))
+      setMessage(bindMessage(capturing.action, event.code, result, layout))
       // A key that can't be used: keep listening for another.
       if (!result.ok && result.reason === 'notBindable') return
       if (result.ok) store.update({ bindings: result.bindings })
@@ -99,7 +157,7 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('blur', stop)
     }
-  }, [capturing, store])
+  }, [capturing, store, layout])
 
   const startCapture = (action: BindingAction, slot: number) => {
     if (capturing?.action === action && capturing.slot === slot) {
@@ -115,7 +173,7 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
     setCapturing(null)
     const result = clearKey(store.get().bindings, action, slot)
     if (result.ok) store.update({ bindings: result.bindings })
-    setMessage(bindMessage(action, null, result))
+    setMessage(bindMessage(action, null, result, layout))
   }
 
   const update = (patch: Partial<Settings>) => store.update(patch)
@@ -130,6 +188,27 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
             <p className="form-note">
               Choose a key, then press the new one. A key does one thing: picking a key another
               action uses swaps them.
+            </p>
+            <p className="setting-row">
+              <label htmlFor={layoutId}>Keyboard layout</label>
+              <select
+                id={layoutId}
+                value={settings.keyboardLayout}
+                onChange={(event) =>
+                  update({ keyboardLayout: event.target.value as KeyboardLayoutSetting })
+                }
+              >
+                {KEYBOARD_LAYOUT_SETTINGS.map((choice) => (
+                  <option key={choice} value={choice}>
+                    {choice === 'auto' ? automaticLayoutName(detected) : LAYOUT_NAMES[choice]}
+                  </option>
+                ))}
+              </select>
+            </p>
+            <p className="form-note">
+              Keys work by where they sit on the keyboard, so the movement keys keep their shape on
+              any layout; the labels show what your layout prints on them. Pick your layout if
+              they're wrong.
             </p>
             <table className="bindings-table">
               <thead>
@@ -158,7 +237,7 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
                           return (
                             <td key={slot}>
                               <kbd className="binding-fixed" title="Esc always opens menus">
-                                {keyLabel(LOCKED_BINDING.code)}
+                                {keyLabel(LOCKED_BINDING.code, layout)}
                               </kbd>
                             </td>
                           )
@@ -175,12 +254,12 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
                                 aria-pressed={waiting}
                                 aria-label={
                                   code
-                                    ? `${name} ${which}: ${keyLabel(code)}. Change`
+                                    ? `${name} ${which}: ${keyLabel(code, layout)}. Change`
                                     : `Add a ${which} for ${name}`
                                 }
                                 onClick={() => startCapture(action, slot)}
                               >
-                                {waiting ? 'Press a key…' : code ? keyLabel(code) : 'Add'}
+                                {waiting ? 'Press a key…' : code ? keyLabel(code, layout) : 'Add'}
                               </button>
                               {code && slot === 1 && (
                                 <button
@@ -215,6 +294,19 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
             >
               Reset controls
             </button>
+            {offerLetters && (
+              <button
+                type="button"
+                className="small-button"
+                onClick={() => {
+                  setCapturing(null)
+                  store.update({ bindings: letterBindings })
+                  setMessage(lettersMessage(settings.bindings, letterBindings, layout))
+                }}
+              >
+                Put actions on their letters ({LETTERS_TEXT})
+              </button>
+            )}
           </section>
 
           <section aria-labelledby="sound-title" className="settings-section">

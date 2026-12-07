@@ -9,7 +9,14 @@ import {
   type SheenId,
   type StationType,
 } from '@/src/sim'
-import type { BindingAction, FocusHud, KeyBindings, PlayerHud } from '@/src/session'
+import {
+  QWERTY_LAYOUT,
+  type BindingAction,
+  type FocusHud,
+  type KeyBindings,
+  type KeyLayoutMap,
+  type PlayerHud,
+} from '@/src/session'
 
 /*
  * Words for the HUD: what the player is carrying and what their command keys would do. The sim
@@ -124,16 +131,27 @@ const KEY_NAMES: Record<string, string> = {
   NumpadEnter: 'Num Enter',
 }
 
+/** Shows a printed character as a key label: letters in capitals, like most keycaps. */
+function printedLabel(char: string): string {
+  const upper = char.toLocaleUpperCase()
+  return /^\p{L}$/u.test(char) && [...upper].length === 1 ? upper : char
+}
+
 /**
- * A short label for a `KeyboardEvent.code`: "KeyE" → "E", "Digit1" → "1", "Numpad1" → "Num 1",
- * "ArrowUp" → "↑", "Space" → "Space". Codes name a key's position (US layout), so on other layouts
- * the label may differ from the key's printed letter.
+ * A short label for a `KeyboardEvent.code`, as printed on that key in `layout` (default US
+ * QWERTY): "KeyE" → "E" on QWERTY, "." on Dvorak; "Numpad1" → "Num 1", "ArrowUp" → "↑",
+ * "Space" → "Space". Number-row keys are labelled with their digit on every layout: each keycap
+ * carries it, even where (AZERTY) it needs Shift, and the game takes the key either way.
  */
-export function keyLabel(code: string): string {
-  const match = /^(?:Key|Digit)(.)$/.exec(code)
-  if (match) return match[1]
+export function keyLabel(code: string, layout: KeyLayoutMap = QWERTY_LAYOUT): string {
+  const digit = /^Digit(\d)$/.exec(code)
+  if (digit) return digit[1]
   const numpad = /^Numpad(\d)$/.exec(code)
   if (numpad) return `Num ${numpad[1]}`
+  const printed = layout.get(code)
+  if (printed) return printedLabel(printed)
+  const letter = /^Key([A-Z])$/.exec(code)
+  if (letter) return letter[1]
   return KEY_NAMES[code] ?? code
 }
 
@@ -152,29 +170,44 @@ export const ACTION_LABELS: Record<BindingAction, string> = {
 }
 
 /** The main key of an action, labelled, or "unbound". */
-export function mainKeyLabel(bindings: KeyBindings, action: BindingAction): string {
+export function mainKeyLabel(
+  bindings: KeyBindings,
+  action: BindingAction,
+  layout: KeyLayoutMap = QWERTY_LAYOUT
+): string {
   const code = bindings[action][0]
-  return code ? keyLabel(code) : 'unbound'
+  return code ? keyLabel(code, layout) : 'unbound'
 }
 
 /**
- * How to walk with the bound keys, up, left, down, right: "W A S D or ↑ ← ↓ →" when every
- * direction has a second key (or "W A S D" when none has), otherwise each direction's keys:
- * "I/↑ A S D".
+ * How to walk with the bound keys, up, left, down, right, as alternatives: ["W A S D", "↑ ← ↓ →"]
+ * when every direction has a second key (["W A S D"] when none has), otherwise each direction's
+ * keys in one group: ["I/↑ A S D"].
  */
-export function movementKeysText(bindings: KeyBindings): string {
+export function movementKeyGroups(
+  bindings: KeyBindings,
+  layout: KeyLayoutMap = QWERTY_LAYOUT
+): string[] {
+  const label = (code: string) => keyLabel(code, layout)
   const order = ['moveUp', 'moveLeft', 'moveDown', 'moveRight'] as const
   const keys = order.map((action) => bindings[action])
   const counts = new Set(keys.map((codes) => Math.min(codes.length, 2)))
   if (counts.size === 1 && !counts.has(0)) {
     return [0, 1]
       .filter((slot) => slot < keys[0].length)
-      .map((slot) => keys.map((codes) => keyLabel(codes[slot])).join(' '))
-      .join(' or ')
+      .map((slot) => keys.map((codes) => label(codes[slot])).join(' '))
   }
-  return keys
-    .map((codes) => (codes.length > 0 ? codes.map(keyLabel).join('/') : '(unbound)'))
-    .join(' ')
+  return [
+    keys.map((codes) => (codes.length > 0 ? codes.map(label).join('/') : '(unbound)')).join(' '),
+  ]
+}
+
+/** The movement keys as text: "W A S D or ↑ ← ↓ →" (see `movementKeyGroups`). */
+export function movementKeysText(
+  bindings: KeyBindings,
+  layout: KeyLayoutMap = QWERTY_LAYOUT
+): string {
+  return movementKeyGroups(bindings, layout).join(' or ')
 }
 
 /** One HUD prompt: the key to press (none when nothing can be done) and what it does or why not. */
@@ -183,27 +216,35 @@ export interface HudPrompt {
   text: string
 }
 
-function focusPrompt(focus: FocusHud, bindings: KeyBindings): HudPrompt {
+function focusPrompt(focus: FocusHud, bindings: KeyBindings, layout: KeyLayoutMap): HudPrompt {
   if (focus.action === 'unavailable') {
     return { key: null, text: focus.reason ?? promptText(focus.action, focus.stationType) }
   }
   const code = bindings[focus.command][0]
   return {
-    key: code ? keyLabel(code) : '(unbound)',
+    key: code ? keyLabel(code, layout) : '(unbound)',
     text: promptText(focus.action, focus.stationType),
   }
 }
 
 /** The key to show for the player's focus and what it does, or `null` with nothing to do. */
-export function hudPrompt(hud: PlayerHud, bindings: KeyBindings): HudPrompt | null {
-  return hud.focus ? focusPrompt(hud.focus, bindings) : null
+export function hudPrompt(
+  hud: PlayerHud,
+  bindings: KeyBindings,
+  layout: KeyLayoutMap = QWERTY_LAYOUT
+): HudPrompt | null {
+  return hud.focus ? focusPrompt(hud.focus, bindings, layout) : null
 }
 
 /** Every prompt for the player's focus: the main one, then the other key's (e.g. pick up). */
-export function hudPrompts(hud: PlayerHud, bindings: KeyBindings): HudPrompt[] {
+export function hudPrompts(
+  hud: PlayerHud,
+  bindings: KeyBindings,
+  layout: KeyLayoutMap = QWERTY_LAYOUT
+): HudPrompt[] {
   return [hud.focus, hud.otherFocus]
     .filter((f): f is FocusHud => f !== null)
-    .map((f) => focusPrompt(f, bindings))
+    .map((f) => focusPrompt(f, bindings, layout))
 }
 
 /** An ingredient's display name. */

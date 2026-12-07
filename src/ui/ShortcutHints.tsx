@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isTyping, shortcutForKey, type KeyBindings, type ShortcutAction } from '@/src/session'
 import { ACTION_LABELS, mainKeyLabel } from './prompts'
+import { useKeyLayout } from './settingsContext'
 
 interface ShortcutHintsProps {
   bindings: KeyBindings
@@ -19,6 +20,7 @@ export const COMING_SOON_MS = 2000
  * `active`, their keys don't do what the browser would (Tab doesn't move focus).
  */
 export function ShortcutHints({ bindings, active }: ShortcutHintsProps) {
+  const layout = useKeyLayout()
   const [note, setNote] = useState<string | null>(null)
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -67,7 +69,7 @@ export function ShortcutHints({ bindings, active }: ShortcutHintsProps) {
                 show(action)
               }}
             >
-              <kbd>{mainKeyLabel(bindings, action)}</kbd> {ACTION_LABELS[action]}
+              <kbd>{mainKeyLabel(bindings, action, layout)}</kbd> {ACTION_LABELS[action]}
             </button>
           </li>
         ))}

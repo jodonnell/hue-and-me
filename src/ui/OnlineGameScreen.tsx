@@ -5,8 +5,9 @@ import { CONFIG, DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
 import { PausePanel } from './PausePanel'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
-import { mainKeyLabel, movementKeysText } from './prompts'
-import { useSettings } from './settingsContext'
+import { MovementKeys } from './MovementKeys'
+import { mainKeyLabel, movementKeyGroups } from './prompts'
+import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
 import { useGameCanvas } from './useGameCanvas'
 
@@ -48,6 +49,7 @@ export default function OnlineGameScreen({
 }: OnlineGameScreenProps) {
   const hud = useSyncExternalStore(game.subscribe, game.getHud)
   const { bindings } = useSettings()
+  const layout = useKeyLayout()
   const players = view.lobby?.players
   const options = useMemo<GameViewOptions>(() => {
     const playerNames: Partial<Record<PlayerId, string>> = {}
@@ -89,8 +91,8 @@ export default function OnlineGameScreen({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [running, menuOpen, panelOpen, onOpenMenu, onCloseMenu, bindings])
 
-  const interactKey = mainKeyLabel(bindings, 'interact')
-  const placeKey = mainKeyLabel(bindings, 'pickUpPlace')
+  const interactKey = mainKeyLabel(bindings, 'interact', layout)
+  const placeKey = mainKeyLabel(bindings, 'pickUpPlace', layout)
 
   return (
     <main className="local-test online-game">
@@ -98,9 +100,10 @@ export default function OnlineGameScreen({
       <section className="local-test-hud" aria-labelledby="online-game-title">
         <h1 id="online-game-title">{view.roomCode ? `Room ${view.roomCode}` : 'Playing online'}</h1>
         <p>
-          With {partner?.name ?? 'your partner'}. Walk with {movementKeysText(bindings)};{' '}
-          {interactKey} takes a can, chooses its sheen, opens the mixer or throws a can away;{' '}
-          {placeKey} picks up and puts down.
+          With {partner?.name ?? 'your partner'}. Walk with{' '}
+          <MovementKeys groups={movementKeyGroups(bindings, layout)} />; <kbd>{interactKey}</kbd>{' '}
+          takes a can, chooses its sheen, opens the mixer or throws a can away;{' '}
+          <kbd>{placeKey}</kbd> picks up and puts down.
         </p>
         {notice && (
           <p className="online-notice" role="status">
@@ -110,7 +113,7 @@ export default function OnlineGameScreen({
         <div className="hud-buttons">
           {onOpenMenu && running && (
             <button type="button" className="small-button" disabled={menuOpen} onClick={onOpenMenu}>
-              Menu ({mainKeyLabel(bindings, 'cancel')})
+              Menu ({mainKeyLabel(bindings, 'cancel', layout)})
             </button>
           )}
           {onRestock && running && (

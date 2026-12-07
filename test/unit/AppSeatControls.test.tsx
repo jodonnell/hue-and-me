@@ -96,7 +96,7 @@ describe('remapped keys in a networked game', () => {
     await s.run(NET_CONFIG.seatRetryMs)
     const guestHud = await two.findByRole('region', { name: 'Player status' })
     await one.findByRole('region', { name: 'Player status' })
-    expect(two.getByText(/Walk with I J K L;/)).toBeInTheDocument()
+    expect(two.getByText(/Walk with/)).toHaveTextContent(/Walk with I J K L;/)
 
     // The guest (p2, spawning at 7,5) walks north (screen up+right), then west (up+left) to the
     // can supply.

@@ -1,7 +1,12 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react'
 import {
+  createKeyLayoutDetector,
   createSettingsStore,
+  effectiveKeyLayout,
   reducedMotionOn,
+  type BrowserKeyboard,
+  type KeyLayoutDetector,
+  type KeyLayoutMap,
   type Settings,
   type SettingsStore,
 } from '@/src/session'
@@ -61,4 +66,43 @@ export function useApplyDisplaySettings(store: SettingsStore): void {
     root.style.setProperty('--ui-scale', String(uiScale / 100))
     root.dataset.reducedMotion = String(reduce)
   }, [uiScale, reduce])
+}
+
+let pageDetector: KeyLayoutDetector | null = null
+
+/** The page's layout detector, made on first use from `navigator.keyboard` and `window`. */
+function pageKeyLayoutDetector(): KeyLayoutDetector {
+  if (!pageDetector) {
+    const keyboard =
+      typeof navigator === 'undefined'
+        ? null
+        : (navigator as Navigator & { keyboard?: BrowserKeyboard }).keyboard
+    pageDetector = createKeyLayoutDetector(keyboard, typeof window === 'undefined' ? null : window)
+  }
+  return pageDetector
+}
+
+/**
+ * Where the keyboard layout the browser reports comes from: `null` (the default) is the page's
+ * own detector; tests provide their own.
+ */
+export const KeyLayoutDetectorContext = createContext<KeyLayoutDetector | null>(null)
+
+function useDetector(): KeyLayoutDetector {
+  return useContext(KeyLayoutDetectorContext) ?? pageKeyLayoutDetector()
+}
+
+/** The layout the browser reports, or `null` if it can't tell; re-renders when it changes. */
+export function useDetectedKeyLayout(): KeyLayoutMap | null {
+  const detector = useDetector()
+  return useSyncExternalStore(detector.subscribe, detector.get)
+}
+
+/**
+ * The layout to label keys with: the "Keyboard layout" setting, or with Automatic what the
+ * browser reports (QWERTY if it can't tell).
+ */
+export function useKeyLayout(): KeyLayoutMap {
+  const { keyboardLayout } = useSettings()
+  return effectiveKeyLayout(keyboardLayout, useDetectedKeyLayout())
 }

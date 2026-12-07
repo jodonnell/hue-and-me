@@ -6,6 +6,7 @@ import {
   isCancelKey,
   ouncesLeft,
   type KeyBindings,
+  type KeyLayoutMap,
   type KeyboardInput,
   type MixerPanelHud,
   type PanelCommand,
@@ -15,6 +16,7 @@ import {
 import { CONFIG, totalOunces, type IngredientId, type SheenId } from '@/src/sim'
 import { IngredientSymbol } from './IngredientSymbol'
 import { describeCan, ingredientName, keyLabel, mainKeyLabel, sheenName } from './prompts'
+import { useKeyLayout } from './settingsContext'
 
 /** What the panels need from the game: their buttons' commands. */
 export interface PanelGame {
@@ -32,10 +34,18 @@ interface ProductionPanelsProps {
   disabled?: boolean
 }
 
-/** The digit a numbered choice answers to: 1–9 on the number row or the number pad. */
+/**
+ * The digit a numbered choice answers to: 1–9 on the number row or the number pad. By position,
+ * so on AZERTY the number-row key works with or without Shift.
+ */
 function digitOf(code: string): number | null {
   const match = /^(?:Digit|Numpad)([1-9])$/.exec(code)
   return match ? Number(match[1]) : null
+}
+
+/** The label of a numbered choice's key (the number row's; the number pad works too). */
+function choiceKeyLabel(index: number, layout: KeyLayoutMap): string {
+  return keyLabel(`Digit${index + 1}`, layout)
 }
 
 /** True for presses the panels shouldn't take (browser shortcuts, typing, auto-repeat). */
@@ -104,6 +114,7 @@ function SheenPicker({
   disabled: boolean
 }) {
   const ref = useFocusPanel()
+  const layout = useKeyLayout()
   const choose = (sheen: SheenId) => game.sendPanel({ kind: 'chooseSheen', sheen })
 
   useEffect(() => {
@@ -146,7 +157,7 @@ function SheenPicker({
             disabled={disabled || option.stock < 1}
             onClick={() => choose(option.id)}
           >
-            <kbd>{index + 1}</kbd>
+            <kbd>{choiceKeyLabel(index, layout)}</kbd>
             <span className="panel-choice-name">{sheenName(option.id)}</span>
             <span className="panel-choice-detail">
               {option.stock > 0 ? `${option.stock} left` : 'Out of stock'}
@@ -161,7 +172,7 @@ function SheenPicker({
           disabled={disabled}
           onClick={game.closeSheenPicker}
         >
-          Cancel ({mainKeyLabel(bindings, 'cancel')})
+          Cancel ({mainKeyLabel(bindings, 'cancel', layout)})
         </button>
       </div>
     </section>
@@ -185,6 +196,7 @@ function MixerPanel({
   // The pours entered so far: only on this machine until Dispense.
   const [pours, setPours] = useState<IngredientId[]>([])
   const ref = useFocusPanel()
+  const layout = useKeyLayout()
   const counts = countPours(pours)
   const left = ouncesLeft(panel, pours)
   const inCan = totalOunces(panel.ounces)
@@ -261,7 +273,7 @@ function MixerPanel({
               title={problem ?? undefined}
               onClick={() => add(entry.id)}
             >
-              <kbd>{index + 1}</kbd>
+              <kbd>{choiceKeyLabel(index, layout)}</kbd>
               <IngredientSymbol ingredient={entry.id} />
               <span className="panel-choice-name">+1 oz {ingredientName(entry.id)}</span>
               <span className="panel-choice-detail">
@@ -293,10 +305,10 @@ function MixerPanel({
           title={inCan > 0 ? 'Pours the paint in the can away' : undefined}
           onClick={empty}
         >
-          Empty ({keyLabel(EMPTY_KEY)})
+          Empty ({keyLabel(EMPTY_KEY, layout)})
         </button>
         <button type="button" className="small-button" disabled={disabled} onClick={cancel}>
-          Cancel ({mainKeyLabel(bindings, 'cancel')})
+          Cancel ({mainKeyLabel(bindings, 'cancel', layout)})
         </button>
       </div>
     </section>

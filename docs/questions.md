@@ -23,7 +23,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Swapping aprons (from 1.5).** Default: one player takes theirs off and the other picks it. Alternative: a one-click swap request the partner accepts.
 - **Ready after a partner's change (from 1.5).** Default: only your own name/apron changes clear your ready mark. Alternative: any change clears both.
 - **Emoji names (from 1.5).** Names need at least one letter or number, so emoji-only names are refused, and combined emoji are split. Default: keep it strict. Alternative: allow emoji-only names.
-- **Relay (TURN) server for online play (found in the first real playtest).** Joining from another network failed with "Negotiation of connection ... failed": PeerJS's default public relay isn't reliable. Default: none until credentials are provided. Recommended: Metered.ca free TURN in `VITE_ICE_SERVERS` (credentials end up public in the bundle); later, Cloudflare TURN with a small Worker issuing short-lived credentials.
+- **Relay (TURN) server for online play (found in the first real playtest).** Joining from another network failed with "Negotiation of connection ... failed", but the same networks connected in another PeerJS game, and we already use PeerJS's default STUN/TURN. Default: no extra relay; subtask 2.4 adds connection details to find the real cause. Alternative if needed: Metered.ca or Cloudflare TURN in `VITE_ICE_SERVERS`.
 - **Partner smoothing delay (from 1.6).** Default: the partner is drawn 100 ms behind the newest update. 150 ms absorbs more jitter but shows them later. Best judged in a real two-machine playtest.
 - **Easing your own corrections (from 1.6).** Default: when the host corrects your position it snaps (one-tick glide); corrections were rare and small in testing. Alternative: ease them over several frames.
 - **Solo partner (from 1.6b).** Default: the partner stands idle in `?solo`. Alternative: a second set of keys controls the partner on the same keyboard.
@@ -36,7 +36,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Remembered name in a continued room (from 1.9).** Default: as a guest, your remembered name replaces the partner name saved in that campaign.
 - **Settings during a game (from 1.9).** Default: only from the main menu in Task 1. Alternative: add Settings to the host's Esc menu and a guest menu.
 - **Tab during play (from 1.9).** Default: Tab is the recipe-book key during play, so keyboard-only players can't Tab to on-screen buttons until paused (remapping frees it).
-- **Color catalog and prices (from the Task 2 plan).** The Mixing spec's 23 colors, their recipes and unlock groups, and the Pricing spec's per-ounce prices are a first draft for volume mixing. Default: build them as written and tune in 2.9.
+- **Color catalog and prices (from the Task 2 plan).** The Mixing spec's 23 colors, their recipes and unlock groups, and the Pricing spec's per-ounce prices are a first draft for volume mixing. Default: build them as written and tune in 2.10.
 - **Day structure (matters in Task 3).** The Days spec (180 s open, no after-closing limit) vs. `ideas.md` (4 min open, ~1 min after hours, "lights out"). Default: decide when Task 3 is planned.
 - **Ingredient unlocks (from the Task 2 plan).** Default: White, Yellow, Blue at the start; Red on days 5–6; Black on days 10–12 (the Days spec table). `ideas.md` suggests Red earlier.
 - **Empty keeps the sheen (from 2.1).** Default: the mixer's Empty wastes only the paint; the can keeps its sheen. Alternative: the sheen is wasted too.
@@ -45,6 +45,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Mixer icon for a partial mix (from 2.2).** Default: "n/4 oz". Alternative: list the catalog colors it can still become.
 - **Empty key in the mixer (from 2.2).** Default: Backspace, not remappable. Alternative: a bindable key in Settings.
 - **Sheen picker and movement (from 2.2).** Default: movement is blocked while the picker is open. Alternative: walking away closes it.
+- **AZERTY number-row labels (from 2.3).** Default: the mixer and sheen picker show the digit on the keycap ("1"). Alternative: the unshifted character ("&"), or both.
+- **Movement on Dvorak (from 2.3).** Default: movement keys are by position (`, O A E` on Dvorak, keeping WASD's shape); only action keys can be moved to their printed letters. Alternative: an option to move movement to the printed W A S D too.
 
 ## Defaults to tune in playtesting
 

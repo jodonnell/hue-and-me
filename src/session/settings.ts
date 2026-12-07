@@ -5,9 +5,14 @@ import {
   type BindingAction,
   type KeyBindings,
 } from './keyboard'
+import {
+  KEYBOARD_LAYOUT_SETTINGS,
+  type KeyLayoutMap,
+  type KeyboardLayoutSetting,
+} from './keyboardLayouts'
 
 /*
- * This browser's settings: key bindings, volumes, UI scale, reduced motion, and the name and
+ * This browser's settings: key bindings, keyboard layout, volumes, UI scale, reduced motion, and the name and
  * apron to start a lobby with. They are the player's own: kept in this browser's `localStorage`
  * under one key, never sent to the partner. What's stored is untrusted (another version of the
  * game, an extension, a hand edit), so it is read back through `parseSettings`, which never
@@ -21,6 +26,11 @@ export type ReducedMotionSetting = 'system' | 'on' | 'off'
 
 export interface Settings {
   bindings: KeyBindings
+  /**
+   * Which layout key labels follow: `auto` asks the browser (QWERTY labels if it can't tell), or a
+   * named layout. Labels only: bindings stay by key position.
+   */
+  keyboardLayout: KeyboardLayoutSetting
   /** Volumes, 0–100. Stored only; there is no audio yet. */
   masterVolume: number
   musicVolume: number
@@ -50,6 +60,7 @@ export const SETTINGS_CONFIG = {
 
 export const DEFAULT_SETTINGS: Settings = {
   bindings: DEFAULT_KEY_BINDINGS,
+  keyboardLayout: 'auto',
   masterVolume: 80,
   musicVolume: 70,
   effectsVolume: 80,
@@ -196,6 +207,42 @@ export function clearKey(bindings: KeyBindings, action: BindingAction, slot: num
   }
 }
 
+const MOVE_ACTIONS: readonly BindingAction[] = ['moveUp', 'moveDown', 'moveLeft', 'moveRight']
+
+/**
+ * The actions "Put actions on their letters" moves, with their letters: every action whose
+ * default key is a letter, except movement (which keeps its shape by position).
+ */
+export const LETTER_ACTIONS: readonly { action: BindingAction; letter: string }[] =
+  BINDING_ACTIONS.filter((action) => !MOVE_ACTIONS.includes(action)).flatMap((action) => {
+    const letter = /^Key([A-Z])$/.exec(DEFAULT_KEY_BINDINGS[action][0] ?? '')?.[1]
+    return letter ? [{ action, letter }] : []
+  })
+
+/**
+ * `bindings` with each of `LETTER_ACTIONS` moved, as its main key, onto the key that prints its
+ * letter in `map` ("Put actions on their letters"): on Dvorak, Interact goes to the key printed
+ * E. Movement stays by position. A key another action has is swapped as in Settings (on Dvorak
+ * Move right gets Interact's old key). `null` if the layout lacks one of the letters, prints it
+ * on a key that can't be bound, or a swap is refused.
+ */
+export function letterKeyBindings(bindings: KeyBindings, map: KeyLayoutMap): KeyBindings | null {
+  const byChar = new Map<string, string>()
+  for (const [code, char] of map) {
+    const lower = char.toLowerCase()
+    if (!byChar.has(lower)) byChar.set(lower, code)
+  }
+  let result = bindings
+  for (const { action, letter } of LETTER_ACTIONS) {
+    const code = byChar.get(letter.toLowerCase())
+    if (code === undefined || !isBindableKey(code)) return null
+    const assigned = assignKey(result, action, 0, code)
+    if (!assigned.ok) return null
+    result = assigned.bindings
+  }
+  return result
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -253,8 +300,10 @@ export function parseSettings(value: unknown): Settings {
   const reducedMotion = get('reducedMotion')
   const name = get('playerName')
   const apron = get('apron')
+  const keyboardLayout = get('keyboardLayout')
   return {
     bindings: parseBindings(get('bindings')),
+    keyboardLayout: KEYBOARD_LAYOUT_SETTINGS.find((l) => l === keyboardLayout) ?? d.keyboardLayout,
     masterVolume: volume(get('masterVolume'), d.masterVolume),
     musicVolume: volume(get('musicVolume'), d.musicVolume),
     effectsVolume: volume(get('effectsVolume'), d.effectsVolume),

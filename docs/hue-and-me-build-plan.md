@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 2/9         |
+| 2    | Paint production and customers             | 3/10        |
 | 3    | Days, finances, inventory and storage      | not planned |
 | 4    | Warehouse, equipment and cooperation       | not planned |
 | 5    | Polish, tutorial, balancing and deployment | not planned |
@@ -128,43 +128,50 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - The mixer pours one ounce about every 0.25 s; above it an icon shows the color code and name, or "custom mix". The can can't be taken out while pouring; the pourer is free to walk once they press Dispense (questions.md, "Mixer after confirming").
   - **Done when:** tests cover taking cans and sheens, stock running out, panel lock and unlock (including Cancel and Esc), pour timing, top-ups, Empty, overfill refusal, the partner not seeing entries, and both players using the mixer in networked play.
 
-- [ ] **2.3 Keyboard layouts (Dvorak and others)**
+- [x] **2.3 Keyboard layouts (Dvorak and others)**
   - Requested by the user: controls must work on Dvorak (and other layouts such as AZERTY and Colemak). Today bindings use physical key positions (`KeyboardEvent.code`) but labels assume US QWERTY, so on Dvorak the prompt says "E" while the key printed E is a different position.
   - Keep position-based bindings (WASD's shape stays under the left hand on any layout), but every label (HUD prompts, help text, shortcut hints, Settings, panels) shows the character the player's layout actually prints there.
   - Detect the layout with `navigator.keyboard.getLayoutMap()` where the browser supports it; add a "Keyboard layout" setting (Automatic, QWERTY, Dvorak, AZERTY, Colemak) used where detection isn't available or is wrong.
   - Optionally a "Use letter keys" preset per layout (e.g. Dvorak defaults that put interact on the key printed E); default stays position-based. Record the choice in Decisions made.
   - **Done when:** tests cover label mapping for each listed layout (including the mixer panel's number keys and punctuation), detection with and without `getLayoutMap`, the setting overriding detection, and remapping on a non-QWERTY layout showing the right label.
 
-- [ ] **2.4 Lid, hammer and shaker**
+- [ ] **2.4 Connection diagnostics**
+  - Found in a real playtest: joining from another machine failed with "Negotiation of connection … failed", although the same two networks connected in another PeerJS game the same day, and our build already uses PeerJS's default ICE servers (Google STUN plus PeerJS's TURN relay). The cause is unknown; make the next failure diagnosable instead of guessing.
+  - Record, per join attempt, what WebRTC tried: ICE servers in use, local and remote candidate types gathered (host, srflx, relay), ICE and connection state changes with timestamps, the selected candidate pair if any, and where it failed (broker, offer/answer, ICE, data channel). No IP addresses or other personal data in what's shown or copied (candidate types and counts only).
+  - The join/connection error screen and the lobby get a "Copy connection details" button that copies a short plain-text report (build id, browser, the above). Both host and guest can copy theirs.
+  - Compare our connection setup with a plain PeerJS connection (serialization, reliable, connection options, timeouts that could close a peer connection before ICE finishes) and note any difference that could matter.
+  - **Done when:** tests cover the report contents for a successful and a failed (fake) connection, no addresses leaking into the report, and the button on both error and lobby screens.
+
+- [ ] **2.5 Lid, hammer and shaker**
   - Lid station: a full can with a sheen gets a loose lid. Hold Interact for 2.5 s to hammer it sealed; releasing pauses and keeps progress; either player can resume; show a progress bar and impact animation (respecting reduced motion).
   - Shaker: accepts only sealed cans; runs exactly 15 s unattended with a clockwise clock; vibrates and shows done; stays occupied until the can is taken out, which marks it finished.
   - **Done when:** tests cover lidding refusals (not full, no sheen), interrupted and shared hammering, shaker refusing unsealed cans, exact 15 s timing (sim ticks), and nothing being collected twice in networked play.
 
-- [ ] **2.5 Color book and accessibility**
+- [ ] **2.6 Color book and accessibility**
   - Tab opens each player's own searchable color book (the Mixing spec): swatch, code, name, ounces per ingredient, price, sheen premiums, and pinned colors (pins stored per player, locally). It doesn't pause play and never fills in the mixer.
   - Ingredient symbols or patterns on canisters, in the mixer panel and in the book; cans and machine icons show code/name text as well as color (the Mixing spec accessibility).
   - **Done when:** tests cover search by code and name, pinning, locked colors being hidden or marked, the book not pausing the game, and every ingredient having a distinct name and symbol.
 
-- [ ] **2.6 Customers arrive and order**
+- [ ] **2.7 Customers arrive and order**
   - Customers (sim entities with seeded randomness) walk in from offscreen, queue at the register, and avoid employee tiles and players, using simple grid pathfinding (the Customers spec).
   - Interacting with the first customer in the queue takes their order (about 1 s): 1 can for now (order size comes from config; multi-can orders unlock later), picked from unlocked colors and sheens. Then they browse an aisle or wait to the side.
   - Arrivals follow a configurable schedule in the open store; a debug option spawns a customer on demand. Queue patience 45 s, production patience by complexity (the Customers spec, adjusted for complexity 1–4) with small random variation.
   - Placeholder customer art with a face/meter showing mood (happy, neutral, impatient, angry) and the order number above them.
   - **Done when:** tests cover arrivals from a seed, the queue order, taking orders, pathfinding around blocked tiles and players, patience decreasing, and the guest seeing customers in networked play.
 
-- [ ] **2.7 Orders and tickets**
+- [ ] **2.8 Orders and tickets**
   - Shared tickets (the Customers spec): order number, customer, each item (swatch, code and name, sheen, price, status: to do, in progress, ready in pickup, delivered), patience and overall status. Optional, non-exclusive "mine" assignment per player. Selecting a ticket highlights the customer.
   - The orders key opens the full ticket list; a compact ticket strip sits at the top of the HUD.
   - **Done when:** tests cover ticket contents and status changes, assignment from both players, highlighting, and tickets staying in sync in networked play.
 
-- [ ] **2.8 Delivery, payment and abandonment**
+- [ ] **2.9 Delivery, payment and abandonment**
   - Finished cans can go straight to the customer, or into the pickup area where they're matched to an order item and bundled (the Mixing spec steps 6–7; pickup area holds up to 3 orders' bundles). Interacting with a customer while carrying a can or a bundle validates exact ounces, sheen and state against their undelivered items.
   - Each delivered can is paid at once (shared cash, whole dollars) with a floating amount; tips per the Pricing spec when the order completes; the customer leaves happy. Wrong paint is refused with a clear reason (e.g. "Wrong sheen: Matte needed").
   - Customers whose patience runs out leave angry; their ticket closes and is counted as lost; their paint stays where it is and can be used for an identical order, stored on the shelf or thrown away.
   - Save the new state (cash, stock, cans in all stations, including carried cans and cans in machines) when the host saves. Until then (from 2.1) saves keep the stock but only shelf cans, so a can in progress at save time is lost along with the stock it used.
   - **Done when:** tests cover delivering single cans and bundles, exact-once payment, tips, wrong paint, abandonment and leftover paint, multi-can orders (forced via config), and a full order played through in networked play.
 
-- [ ] **2.9 Playtest pass**
+- [ ] **2.10 Playtest pass**
   - Run the full loop in two seat tabs (customer in, order, can, sheen, mix, lid, hammer, shake, deliver) with screenshots, fix rough edges, and tune arrival rate, patience and catalog unlocks so a two-player session feels busy but fair.
   - Record tuning choices in "Decisions made" and open questions in `questions.md`.
   - **Done when:** a scripted two-tab browser run completes several orders including a multi-can one, and lint, tests, build and format pass.
@@ -268,6 +275,10 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.2: Panel keys: 1–9 / number pad add ingredients, Enter dispenses, Esc cancels, Backspace empties; panel keys win over Cancel's second key; game keys and shortcut hints are suspended while a panel is open.
 - 2.2: Locks are released when the guest drops and when a game starts or continues; the sim also releases a lock whose can has left the mixer.
 - 2.2: Debug restock raises each supply to at least its starting amount; a button on the solo screen and for the host, only in `vite dev` or with `CONFIG.debug.restock`.
+- 2.3: Bindings stay by position (`KeyboardEvent.code`); labels follow the player's layout. A named layout in Settings ("Keyboard layout", stored as `keyboardLayout`) beats detection; Automatic uses `navigator.keyboard.getLayoutMap()` (re-checked on `layoutchange` and window focus), and QWERTY labels when the browser can't tell. Labels are local only; Reset controls keeps the layout.
+- 2.3: Layout tables for US QWERTY, US Dvorak, French AZERTY and Colemak live in `src/session/keyboardLayouts.ts`; a browser-reported map is used as given, so other layouts also get correct labels.
+- 2.3: Number-row keys are labelled with their digit on every layout (AZERTY prints `&é"'(` unshifted); panels accept them with or without Shift, and the number pad.
+- 2.3: An optional Settings button ("Put actions on their letters") puts Interact, orders and ping on the keys printed E, Q, F; movement stays by position except that a movement key holding one of those letters swaps with the action (Dvorak: Move right takes Interact's old key). Shown only when it would change something; Reset controls returns to position-based keys.
 
 ## Development spec: development instructions
 

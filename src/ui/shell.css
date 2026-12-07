@@ -755,7 +755,8 @@
 }
 
 .shortcut-button kbd,
-.bindings-table kbd {
+.bindings-table kbd,
+.local-test-hud p kbd {
   display: inline-block;
   min-width: 1.4rem;
   padding: 0 0.3rem;
@@ -997,4 +998,8 @@
   margin-top: 0.35rem;
   font-weight: 700;
   color: var(--orange-dark);
+}
+
+.settings-section .small-button + .small-button {
+  margin-left: 0.5rem;
 }

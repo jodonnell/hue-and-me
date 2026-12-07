@@ -1,5 +1,6 @@
 import type { KeyBindings, PlayerHud } from '@/src/session'
 import { describeCan, hudPrompts } from './prompts'
+import { useKeyLayout } from './settingsContext'
 
 interface PlayerHudPanelProps {
   name: string
@@ -9,7 +10,7 @@ interface PlayerHudPanelProps {
 
 /** Bottom-left HUD (the UI spec): the player's name, what they carry and their current prompt. */
 export function PlayerHudPanel({ name, hud, bindings }: PlayerHudPanelProps) {
-  const prompts = hudPrompts(hud, bindings)
+  const prompts = hudPrompts(hud, bindings, useKeyLayout())
   return (
     <section className="player-hud" aria-label="Player status">
       <p className="player-hud-name">{name}</p>
