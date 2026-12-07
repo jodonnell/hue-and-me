@@ -67,6 +67,8 @@ Some ideas replace mechanics the plan already specifies rather than adding to th
 
 ### 1. Rule-based color mixing
 
+**Adopted for v0.2** — see Phase 4 in the build plan.
+
 Replace arbitrary pigment recipes with consistent rules loosely based on real subtractive color theory, so mixing is a learnable skill rather than recipe-following.
 
 - Combinations follow predictable rules, and recipes are identical in every game, so experienced players can memorize them instead of consulting the color book.
@@ -87,6 +89,8 @@ Replace arbitrary pigment recipes with consistent rules loosely based on real su
 
 ### 2. Volume-based mixing
 
+**Adopted for v0.2** — see Phase 4 (4 oz cans; larger cans not yet) in the build plan.
+
 Track actual paint quantities instead of abstract pigment units.
 
 - Starting cans hold 4 oz (fictional units); each pour adds 1 oz. A can can't be overfilled.
@@ -95,6 +99,8 @@ Track actual paint quantities instead of abstract pigment units.
 - Concept UI: one +1 button per ingredient with its current ounces, a target ("Green 01 — two yellow, two blue"), "Add N more ounces to fill the can", and an empty/reset button.
 
 ### 3. Starting ingredients and progressive unlocks
+
+**Adopted for v0.2** — see Phases 4, 6 and 13 (premixes not yet) in the build plan.
 
 | Progression  | Ingredients                                 |
 | ------------ | ------------------------------------------- |
@@ -165,6 +171,8 @@ Start fully manual; invest in equipment that automates parts of the workflow: au
 
 ### 6. Colorblind accessibility (core requirement)
 
+**Adopted for v0.2** — see Phase 4 in the build plan.
+
 A colorblind player must be able to play as effectively as anyone else.
 
 - Every ingredient has a written name and unique identifier; containers have distinct symbols or patterns.
@@ -201,6 +209,8 @@ A fictional review site gives the store an overall star rating from accumulated 
 ## Days, calendar and business
 
 ### 10 and 17. Business days instead of rounds
+
+**Adopted for v0.2** — see "day" naming only; the day structure is decided with v0.3 in the build plan.
 
 Use "day" everywhere instead of "round", so it feels like running a persistent business. Use terms like daily revenue, daily sales, operating expenses, business hours, closing time, tomorrow's orders, outstanding shipments.
 

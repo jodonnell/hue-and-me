@@ -4,11 +4,10 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 
 ## Open
 
-- **Later ideas (matters before v0.2).** `ideas.md` collects proposed mechanics, some of which replace Phase 4's recipe system and Phase 6's round structure. Default: the plan stays as written until you adopt an idea; its "Outstanding design decisions" table lists what needs deciding.
 - **Final art (matters from 1.3).** Who supplies final character and equipment art? Default: original placeholder art drawn in code, loaded through one swappable texture module so sprite sheets can replace it later.
 - **After-closing time limit (matters in v0.3, Phase 6).** After the doors close there is no time limit, so players could keep making paint for the next day as long as they have stock and shelf space. Default: no limit; shelf capacity and inventory are the only constraints. Alternative: cap after-closing time (e.g. 60 seconds after the last customer leaves).
 - **Paying for multi-can orders (matters in v0.2, Phase 4–5).** Default: each can is paid when it's delivered; tips are paid when the whole order completes. Alternative: the customer pays for everything when the last can is delivered.
-- **Order size (matters in v0.2).** Default: 1 can per order in rounds 1–4, up to 2 from round 5, up to 3 from round 10.
+- **Order size (matters in v0.2).** Default: 1 can per order on days 1–4, up to 2 from day 5, up to 3 from day 10.
 - **Mixer after confirming (matters in v0.2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
 - **Pickup area size (matters in v0.2).** Default: holds bundles for up to 3 orders at once (configurable).
 - **Store layout (from 1.2).** Default: 14×13 tiles with production equipment along the back wall, the front desk across the middle, and a 3×2 open area for future equipment. Easy to change in `src/sim/config.ts`; best judged once you can see it (1.3).
@@ -38,6 +37,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Settings during a game (from 1.9).** Default: only from the main menu in v0.1. Alternative: add Settings to the host's Esc menu and a guest menu.
 - **Key labels on non-US keyboards (from 1.9).** Default: labels name the US key position (on AZERTY the key in W's position shows "W"). Alternative: real labels via `navigator.keyboard.getLayoutMap()` where supported.
 - **Tab during play (from 1.9).** Default: Tab is the recipe-book key during play, so keyboard-only players can't Tab to on-screen buttons until paused (remapping frees it).
+- **Color catalog and prices (from the v0.2 plan).** Phase 4's 23 colors, their recipes and unlock groups, and Phase 7's per-ounce prices are a first draft for volume mixing. Default: build them as written and tune in 2.8.
+- **Day structure (matters in v0.3).** Phase 6 (180 s open, no after-closing limit) vs. `ideas.md` (4 min open, ~1 min after hours, "lights out"). Default: decide when v0.3 is planned.
+- **Ingredient unlocks (from the v0.2 plan).** Default: White, Yellow, Blue at the start; Red on days 5–6; Black on days 10–12 (Phase 6 table). `ideas.md` suggests Red earlier.
 
 ## Defaults to tune in playtesting
 
@@ -56,5 +58,7 @@ These were left to judgment; the starting values are in the plan.
 - Rounds: 3-minute opening period for arrivals, then players finish orders (and can make extra paint to store) and end the day when ready.
 - Money is whole dollars only.
 - PeerJS: only `src/net/` may import `peerjs`; `src/session/` goes through `src/net/`'s transport interface.
+- Color mixing: volume-based mixing from `ideas.md` (ideas 1–3, 6) is adopted for v0.2; Phase 4, 6, 7 and 8 are rewritten around it.
+- Rounds are called "days" in code and UI from v0.2.
 - Remembering names: done in 1.9 (the lobby remembers your last name and apron).
 - Logging in the simulation is fine, but through an abstraction (`log`), not `console` directly.

@@ -96,6 +96,58 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - HUD bottom-left (Phase 11): player name, carried item, current prompt. Ping, recipe book and orders keys may show "coming soon".
   - **Done when:** tests cover remapping, conflict handling, persistence and reset, and the HUD showing the carried item and prompt; remapped keys work in local and networked play.
 
+### v0.2 — Paint production and customers (Phases 4–5)
+
+v0.2 has no days yet (they come in v0.3): the store is simply open, customers arrive on a configurable schedule, and supplies start at Phase 8's starting amounts with no way to buy more (a debug "restock" exists for testing). Code and UI say "day", not "round", from here on.
+
+- [ ] **2.1 Colors, ingredients and the can model**
+  - Sim data in config: ingredients (White, Yellow, Blue, Red, Black, each with a name, short id and symbol/pattern id), sheens, the Phase 4 color catalog (code, name, ounces per ingredient, unlock group), can size 4 oz, starting supplies (Phase 8) and Phase 7 price and material-cost rules.
+  - Pure functions: match ounces to a catalog color (or custom mix), complexity, selling price, material cost, and a display swatch computed from the ounces (looks only; never used to validate).
+  - Extend the can to Phase 4's model: sheen, ounces per ingredient, state (empty, mixing, loose lid, hammering progress, sealed, shaking, finished, ready, stored), cost. Every transition is a validated sim function; invalid ones are refused with a reason.
+  - Shared stock in sim state (empty cans, sheen units, ounces per ingredient) deducted by production; unlocked ingredients and colors tracked (v0.2 starts with the start group; a debug toggle unlocks everything).
+  - Rename the "White base supply" to the can supply. Bump the save format (with a migration from v0.1 saves) and `PROTOCOL_VERSION`.
+  - **Done when:** tests cover catalog matching (including custom mixes and overfill), prices and costs against Phase 7's table, every can transition and refusal, stock deduction, and loading a v0.1 save.
+
+- [ ] **2.2 Can supply, sheen and mixer**
+  - Interact at the can supply takes an empty can (one empty can used); interact at the sheen supply while holding an empty can opens a small picker for the unlocked sheens (one sheen unit used). Out of stock is refused with a clear message.
+  - Mixer (Phase 4 step 2): with a can with a sheen in the mixer, Interact opens the mixer panel and locks that player in place. The panel shows a +1 oz button per unlocked ingredient (name, symbol, current ounces), ounces left to fill, Empty (wastes the paint), Dispense and Cancel. Entries stay on that player's machine until Dispense, so the partner never sees them; Dispense sends one validated command.
+  - The mixer pours one ounce about every 0.25 s; above it an icon shows the color code and name, or "custom mix". The can can't be taken out while pouring; the pourer is free to walk once they press Dispense (questions.md, "Mixer after confirming").
+  - **Done when:** tests cover taking cans and sheens, stock running out, panel lock and unlock (including Cancel and Esc), pour timing, top-ups, Empty, overfill refusal, the partner not seeing entries, and both players using the mixer in networked play.
+
+- [ ] **2.3 Lid, hammer and shaker**
+  - Lid station: a full can with a sheen gets a loose lid. Hold Interact for 2.5 s to hammer it sealed; releasing pauses and keeps progress; either player can resume; show a progress bar and impact animation (respecting reduced motion).
+  - Shaker: accepts only sealed cans; runs exactly 15 s unattended with a clockwise clock; vibrates and shows done; stays occupied until the can is taken out, which marks it finished.
+  - **Done when:** tests cover lidding refusals (not full, no sheen), interrupted and shared hammering, shaker refusing unsealed cans, exact 15 s timing (sim ticks), and nothing being collected twice in networked play.
+
+- [ ] **2.4 Color book and accessibility**
+  - Tab opens each player's own searchable color book (Phase 4): swatch, code, name, ounces per ingredient, price, sheen premiums, and pinned colors (pins stored per player, locally). It doesn't pause play and never fills in the mixer.
+  - Ingredient symbols or patterns on canisters, in the mixer panel and in the book; cans and machine icons show code/name text as well as color (Phase 4 accessibility).
+  - **Done when:** tests cover search by code and name, pinning, locked colors being hidden or marked, the book not pausing the game, and every ingredient having a distinct name and symbol.
+
+- [ ] **2.5 Customers arrive and order**
+  - Customers (sim entities with seeded randomness) walk in from offscreen, queue at the register, and avoid employee tiles and players, using simple grid pathfinding (Phase 5).
+  - Interacting with the first customer in the queue takes their order (about 1 s): 1 can for now (order size comes from config; multi-can orders unlock later), picked from unlocked colors and sheens. Then they browse an aisle or wait to the side.
+  - Arrivals follow a configurable schedule in the open store; a debug option spawns a customer on demand. Queue patience 45 s, production patience by complexity (Phase 5, adjusted for complexity 1–4) with small random variation.
+  - Placeholder customer art with a face/meter showing mood (happy, neutral, impatient, angry) and the order number above them.
+  - **Done when:** tests cover arrivals from a seed, the queue order, taking orders, pathfinding around blocked tiles and players, patience decreasing, and the guest seeing customers in networked play.
+
+- [ ] **2.6 Orders and tickets**
+  - Shared tickets (Phase 5): order number, customer, each item (swatch, code and name, sheen, price, status: to do, in progress, ready in pickup, delivered), patience and overall status. Optional, non-exclusive "mine" assignment per player. Selecting a ticket highlights the customer.
+  - The orders key opens the full ticket list; a compact ticket strip sits at the top of the HUD.
+  - **Done when:** tests cover ticket contents and status changes, assignment from both players, highlighting, and tickets staying in sync in networked play.
+
+- [ ] **2.7 Delivery, payment and abandonment**
+  - Finished cans can go straight to the customer, or into the pickup area where they're matched to an order item and bundled (Phase 4 steps 6–7; pickup area holds up to 3 orders' bundles). Interacting with a customer while carrying a can or a bundle validates exact ounces, sheen and state against their undelivered items.
+  - Each delivered can is paid at once (shared cash, whole dollars) with a floating amount; tips per Phase 7 when the order completes; the customer leaves happy. Wrong paint is refused with a clear reason (e.g. "Wrong sheen: Matte needed").
+  - Customers whose patience runs out leave angry; their ticket closes and is counted as lost; their paint stays where it is and can be used for an identical order, stored on the shelf or thrown away.
+  - Save the new state (cash, stock, cans in all stations) when the host saves.
+  - **Done when:** tests cover delivering single cans and bundles, exact-once payment, tips, wrong paint, abandonment and leftover paint, multi-can orders (forced via config), and a full order played through in networked play.
+
+- [ ] **2.8 Playtest pass**
+  - Run the full loop in two seat tabs (customer in, order, can, sheen, mix, lid, hammer, shake, deliver) with screenshots, fix rough edges, and tune arrival rate, patience and catalog unlocks so a two-player session feels busy but fair.
+  - Record tuning choices in "Decisions made" and open questions in `questions.md`.
+  - **Done when:** a scripted two-tab browser run completes several orders including a multi-can one, and lint, tests, build and format pass.
+
 ### Decisions made
 
 Defaults chosen during building, one line each, with the chunk that chose them.
@@ -252,9 +304,9 @@ Each folder may only import from the layers listed for it. Lint and the type che
 
 Create original visuals inspired by the playful cartoon aesthetic of Uncooked: rounded exaggerated equipment, expressive short characters, oversized heads, soft shadows, warm lighting, vibrant paint colors and miniature-diorama presentation. Avoid photorealism and generic geometric placeholders in the finished game.
 
-Starting store: entrance, register, customer queue, front counter and pickup area, decorative brush and paint sample aisles, employee opening, White base and sheen supplies, one mixer, one manual lid station, one shaker, two-slot completed-paint shelf, disposal bin and locked warehouse door. Leave limited open floor behind the front desk (room for a few pieces of equipment) so players can buy equipment and rearrange the layout before the warehouse opens. Both players spawn behind the front desk. Customers cannot enter employee areas. Retail shelves are decorative.
+Starting store: entrance, register, customer queue, front counter and pickup area, decorative brush and paint sample aisles, employee opening, can supply (empty cans) and sheen supply, one mixer, one manual lid station, one shaker, two-slot completed-paint shelf, disposal bin and locked warehouse door. Leave limited open floor behind the front desk (room for a few pieces of equipment) so players can buy equipment and rearrange the layout before the warehouse opens. Both players spawn behind the front desk. Customers cannot enter employee areas. Retail shelves are decorative.
 
-Warehouse: bulk supplies, additional bases, pigment racks, mixers, shakers, auto-lid machines, worktables, storage and expansion space. Initially inaccessible. Keep the original front counter useful throughout progression.
+Warehouse: bulk supplies, ingredient racks, mixers, shakers, auto-lid machines, worktables, storage and expansion space. Initially inaccessible. Keep the original front counter useful throughout progression.
 
 Camera: initially fit the entire store on screen; later follow each player independently at the same viewing angle with optional zoom-out. Animate walking, carrying, mixing, lid placement, hammering, shaking, customer browsing, impatience and transactions. Paint cans visibly reflect production state.
 
@@ -277,48 +329,59 @@ Distinct employee aprons (teal and orange), player names and configurable contro
 
 ## Phase 4 — Paint recipes and production
 
-Every customer places an order of one or more cans; each can specifies a color and sheen. Order size grows with progression (default: 1 can in rounds 1–4, up to 2 from round 5, up to 3 from round 10; configurable). Each color has an ID, display swatch, base, pigment quantities, complexity and unlock requirement. Sheen is independent of recipe.
+Adopted from `ideas.md` (ideas 1–3 and 6) before v0.2: paint is mixed **by volume** from a few ingredients using consistent rules, not from arbitrary pigment recipes. Recipes are the same in every game, so players can learn them.
 
-Bases: White, Neutral, Deep, Ultra Deep. Initially White only. Sheens: Matte and Semi-Gloss initially; unlock Eggshell, Satin and High-Gloss. Pigments: Red, Blue, Yellow, Green, Black, Magenta, Cyan, Brown. Consume one base and one sheen unit per can.
+Every customer places an order of one or more cans; each can specifies a color and a sheen. Order size grows with progression (default: 1 can on days 1–4, up to 2 from day 5, up to 3 from day 10; configurable). Sheen is independent of color.
 
-| Color          | Base       | Pigments                    | Complexity |
-| -------------- | ---------- | --------------------------- | ---------: |
-| White          | White      | None                        |          1 |
-| Cotton Candy   | White      | Red 2                       |          1 |
-| Sky Blue       | White      | Blue 3                      |          1 |
-| Peach Fuzz     | White      | Red 2, Yellow 3             |          2 |
-| Baby Blue      | White      | Blue 5, Green 2, Yellow 1   |          3 |
-| Mint Condition | White      | Green 4, Blue 1             |          2 |
-| Lilac Attack   | White      | Blue 3, Magenta 4           |          2 |
-| Butter Up      | White      | Yellow 5, Brown 1           |          2 |
-| Guac Talk      | Neutral    | Green 6, Yellow 4, Brown 1  |          3 |
-| Coral Chaos    | Neutral    | Red 6, Yellow 3, Magenta 2  |          3 |
-| Mauve Over     | Neutral    | Magenta 5, Blue 3, Brown 2  |          3 |
-| Dijon Vu       | Neutral    | Yellow 8, Brown 3, Red 1    |          3 |
-| Plum Luck      | Deep       | Magenta 8, Blue 5, Black 2  |          4 |
-| Blue Monday    | Deep       | Blue 10, Cyan 3, Black 2    |          4 |
-| Moss Boss      | Deep       | Green 8, Brown 4, Black 2   |          4 |
-| Berry Drama    | Deep       | Magenta 9, Red 5, Blue 3    |          4 |
-| Midnight Snack | Ultra Deep | Blue 12, Black 6, Magenta 2 |          5 |
-| Inkognito      | Ultra Deep | Black 10, Blue 5, Cyan 3    |          5 |
-| Grape Escape   | Ultra Deep | Magenta 10, Blue 8, Black 3 |          5 |
-| Drama Queen    | Ultra Deep | Red 12, Magenta 6, Black 4  |          5 |
+**Cans and ingredients.** A standard can holds 4 oz (fictional units). Each pour at the mixer adds 1 oz of one ingredient; a can can't be overfilled, and only a full can can be lidded. Ingredients: White, Yellow and Blue from the start; Red unlocks early; Black at the intermediate stage. Later ideas (premixed colors as ingredients, larger cans, alternative recipes) stay in `ideas.md` until adopted. Sheens: Matte and Semi-Gloss initially; Eggshell, Satin and High-Gloss unlock later. Each can uses one empty can (lid included) and one sheen unit; ingredients are used by the ounce.
 
-These are fictional game formulas. Names must be one or two words. Both players independently access a searchable recipe book with swatches, bases, ingredients, prices and pinned recipes. Opening it does not pause the game. Do not automatically enter recipes.
+**Mixing rules.** A color is an exact set of pours: so many ounces of each ingredient, totalling the can size. Primaries mix into secondaries, White lightens, Black darkens. Validation is numeric (exact ounces per ingredient plus sheen), never visual. Any full can that matches no catalog color is a "custom mix", which can't be sold. Displayed swatches are computed from the ounces for looks only.
+
+**Colors.** Each catalog color has a code (family + number) and a one- or two-word consumer name. Complexity is the number of different ingredients. Starting catalog (4 oz cans; tune in v0.2):
+
+| Code   | Name           | Recipe (oz)                     | Complexity | Unlocks with |
+| ------ | -------------- | ------------------------------- | ---------: | ------------ |
+| WHT-01 | White          | White 4                         |          1 | start        |
+| BLU-02 | Sky Blue       | White 3, Blue 1                 |          2 | start        |
+| YLW-02 | Butter Up      | White 3, Yellow 1               |          2 | start        |
+| YLW-01 | Sunny Side     | Yellow 4                        |          1 | early        |
+| BLU-01 | True Blue      | Blue 4                          |          1 | early        |
+| BLU-03 | Baby Blue      | White 2, Blue 2                 |          2 | early        |
+| GRN-01 | Green Light    | Yellow 2, Blue 2                |          2 | early        |
+| GRN-02 | Guac Talk      | White 1, Yellow 2, Blue 1       |          3 | early        |
+| GRN-03 | Mint Condition | White 2, Yellow 1, Blue 1       |          3 | early        |
+| RED-01 | Red Alert      | Red 4                           |          1 | Red          |
+| PNK-01 | Cotton Candy   | White 3, Red 1                  |          2 | Red          |
+| ORG-01 | Citrus Twist   | Red 2, Yellow 2                 |          2 | Red          |
+| PUR-01 | Grape Escape   | Red 2, Blue 2                   |          2 | Red          |
+| ORG-02 | Peach Fuzz     | White 2, Red 1, Yellow 1        |          3 | Red          |
+| PUR-02 | Lilac Attack   | White 2, Red 1, Blue 1          |          3 | Red          |
+| CRL-01 | Coral Chaos    | White 1, Red 2, Yellow 1        |          3 | Red          |
+| GRY-01 | Rain Check     | White 3, Black 1                |          2 | Black        |
+| GRY-02 | Storm Front    | White 2, Black 2                |          2 | Black        |
+| BLK-01 | Inkognito      | Black 4                         |          1 | Black        |
+| BLU-04 | Blue Monday    | Blue 3, Black 1                 |          2 | Black        |
+| GRN-04 | Moss Boss      | Yellow 2, Blue 1, Black 1       |          3 | Black        |
+| PUR-04 | Plum Luck      | Red 2, Blue 1, Black 1          |          3 | Black        |
+| PUR-05 | Drama Queen    | White 1, Red 1, Blue 1, Black 1 |          4 | Black, late  |
+
+These are fictional colors. Both players independently access a searchable color book (recipe book) with swatches, codes, names, ounces per ingredient, prices and pinned colors. Opening it does not pause the game. Recipes are never entered automatically (mixer memory from `ideas.md` would be a later, earned exception).
+
+**Colorblind accessibility (core requirement).** Every ingredient has a written name and a distinct symbol or pattern on its canister and in the mixer panel; orders show code and name alongside the swatch; machine states use icons and text as well as color. No task requires telling two colors apart by sight.
 
 ### Production workflow
 
-1. Collect base and select sheen; deduct inventory and create open can.
-2. Bring can to mixer; manually select pigment quantities. The player is locked in place in the mixer panel while entering the formula, and the other player cannot see the entry. Once confirmed, the mixer dispenses each unit in approximately 0.25 seconds and an icon above the machine shows the color being made (the recipe name if the formula matches one, otherwise a "custom mix" swatch). Consumed pigment cannot be recovered. Missing pigment can be added, but excess cannot be removed.
-3. Apply a loose lid at the lid station.
-4. Hold E for 2.5 seconds to hammer. Releasing pauses animation and preserves progress; either player can resume. Show progress and impact animation.
-5. Load sealed can into shaker. Reject unsealed cans. Run exactly 15 seconds, unattended, with a circular clock filling clockwise. Vibrate and play completion chime; machine remains occupied until unloaded.
+1. Take an empty can from the can supply, then choose its sheen at the sheen supply (one sheen unit used).
+2. Put the can in the mixer and open the mixer panel. The player is locked in place while entering pours, and the other player cannot see the entry. The panel has a +1 oz button per unlocked ingredient with its current ounces, how many ounces are left to fill the can, and an Empty button that pours the can out (the paint is wasted). On Dispense, the mixer pours each ounce in about 0.25 seconds, and an icon above the machine shows the color being made (code and name if the pours match a catalog color so far, otherwise "custom mix"). A partly filled can can be topped up later; poured paint can't be taken back out except by emptying the whole can.
+3. Apply a loose lid at the lid station (the can must be full and have a sheen).
+4. Hold Interact for 2.5 seconds to hammer. Releasing pauses and preserves progress; either player can resume. Show progress and impact animation.
+5. Load the sealed can into the shaker. Reject unsealed cans. Run exactly 15 seconds, unattended, with a circular clock filling clockwise. Vibrate and play a completion chime; the machine stays occupied until unloaded.
 6. Retrieve the finished can. Either deliver it straight to the customer, or place it in the front-counter pickup area, where it marks that item ready and joins the bundle for that customer's order.
-7. Deliver to the customer by interacting while carrying a single can or a bundle from the pickup area. Validate exact base, sheen, pigment recipe and production state for each can against the order's undelivered items. Each delivered can is paid immediately without returning to the register. The order is complete, and the customer leaves, once every item has been delivered.
+7. Deliver to the customer by interacting while carrying a single can or a bundle from the pickup area. Validate exact ounces per ingredient, sheen and production state for each can against the order's undelivered items. Each delivered can is paid immediately without returning to the register. The order is complete, and the customer leaves, once every item has been delivered.
 
 The two-slot shelf is separate from the pickup area: it only stores completed paint for later orders (Phase 9).
 
-Each unique can tracks location, carrier, base, sheen, pigment amounts, lid and hammer progress, shaker progress, cost and optional order assignment. States: open, pigmented, loose lid, partially hammered, sealed, shaking, finished, ready, stored, sold/discarded ("ready" means waiting in the pickup area as part of an order's bundle). Validate every transition in the host simulation.
+Each unique can tracks location, carrier, sheen, ounces per ingredient, lid and hammer progress, shaker progress, cost and optional order assignment. States: empty, mixing (partly or fully poured), loose lid, partially hammered, sealed, shaking, finished, ready, stored, sold/discarded ("ready" means waiting in the pickup area as part of an order's bundle). Validate every transition in the host simulation.
 
 ## Phase 5 — Customer AI and orders
 
@@ -332,22 +395,24 @@ Successful delivery: cash-register sound, floating dollar amount, shared revenue
 
 Abandonment: close ticket, record lost customer, leave paint physically present. Finish and store, reuse for an identical order or discard without refund.
 
-## Phase 6 — Rounds and progression
+## Phase 6 — Days and progression
+
+Terminology (adopted from `ideas.md`, ideas 10/17): a round is called a **day** in code and UI from v0.2 on. Older text in this plan may still say "round"; it means a day. The day structure (this phase's 180-second opening with unlimited after-closing vs. the ideas' 4-minute opening plus a fixed ~1-minute after-hours ending in "lights out") is decided when v0.3 is planned.
 
 Each round (a business day) has a 180-second opening period. Before starting, show unlocks, demand forecast and inventory; both ready, then three-second countdown. Customers arrive only during the opening period. When it ends, the doors close: no new customers arrive, but customers already inside keep waiting (their patience still runs) and players keep working. After closing, players can also make extra paint and store it on the shelf for the next day. Players end the day when both are ready (host confirms); any customer still waiting then leaves and counts as lost. Then show results. No production between rounds outside the after-closing period. Unfinished cans can be retained or discarded; unfinished machine timers resume next round. Completed cans must occupy persistent shelf slots or be discarded during round-end review.
 
 Results: served/lost customers, sales, material cost, waste, stored value, average fulfillment time, satisfaction, operating profit, available cash and lifetime sales. Optional bronze/silver/gold performance ratings.
 
-| Rounds | Demand | Unlocks                                 |
-| ------ | ------ | --------------------------------------- |
-| 1–2    | 3–5    | White base, Matte, Semi-Gloss, 3 colors |
-| 3–4    | 5–7    | Pastels, Eggshell                       |
-| 5–6    | 7–9    | Warehouse, Neutral, 2-can orders        |
-| 7–9    | 8–11   | Satin, additional pigments              |
-| 10–12  | 10–13  | Deep, advanced recipes, 3-can orders    |
-| 13–15  | 12–16  | High-Gloss, automation                  |
-| 16–20  | 15–19  | Ultra Deep, expansion                   |
-| 21+    | 17–24  | Endless advanced demand                 |
+| Days  | Demand | Unlocks                                                            |
+| ----- | ------ | ------------------------------------------------------------------ |
+| 1–2   | 3–5    | White, Yellow, Blue; Matte, Semi-Gloss; White, Sky Blue, Butter Up |
+| 3–4   | 5–7    | Remaining early colors (pure and green mixes), Eggshell            |
+| 5–6   | 7–9    | Warehouse, Red and its colors, 2-can orders                        |
+| 7–9   | 8–11   | Satin                                                              |
+| 10–12 | 10–13  | Black and its colors, 3-can orders                                 |
+| 13–15 | 12–16  | High-Gloss, automation                                             |
+| 16–20 | 15–19  | Complexity-4 colors, expansion                                     |
+| 21+   | 17–24  | Endless advanced demand                                            |
 
 Demand is counted in cans, not customers. Demand ranges are tuning targets. Size them against shaker capacity: one standard shaker makes at most 12 cans in the 180-second opening (more with after-closing time). Make sure the economy lets players afford a second shaker by about rounds 7–9 and roughly three shakers' worth of capacity (extra shakers, express or dual shakers) by round 16, before demand requires it. Check this with a simple economy simulation once v0.3 exists. Randomize arrivals, avoid overwhelming players before equipment is available. Unlock based on rounds, lifetime sales and purchases. Unlocked products may be ordered even if out of stock. Increase difficulty through volume, complexity, bursts and logistics rather than patience alone.
 
@@ -357,14 +422,9 @@ Starting cash $150, starting equipment and materials included. Shared finances.
 
 All money is whole dollars: cash, prices, costs, tips and discounts. Wherever a formula produces a fraction, round once to the nearest dollar, half up.
 
-Selling price = round(base price + sheen premium + 1.25 × pigment units + complexity premium).
+Selling price = $20 + sheen premium + $2 per ounce of non-White ingredient + complexity premium (complexity 1–4: $0, $4, $10, $18).
 
-| Base       | Price component | Material cost |
-| ---------- | --------------: | ------------: |
-| White      |             $24 |            $9 |
-| Neutral    |             $30 |           $12 |
-| Deep       |             $38 |           $16 |
-| Ultra Deep |             $46 |           $21 |
+Material cost = $3 per can (lid included) + sheen cost + ingredients ($1/oz White; $2/oz Yellow, Blue and Red; $3/oz Black).
 
 | Sheen      | Price premium | Material cost |
 | ---------- | ------------: | ------------: |
@@ -374,19 +434,18 @@ Selling price = round(base price + sheen premium + 1.25 × pigment units + compl
 | Satin      |            $7 |            $4 |
 | High-Gloss |           $12 |            $6 |
 
-Pigments are bought in packs priced in whole dollars (10 for $4, 25 for $10, 50 for $20); a can's recorded material cost is base + sheen + round($0.40 × pigment units). Complexity premiums for levels 1–5: $0, $4, $10, $18, $30.
+| Order (4 oz)            | Sale | Material cost | Gross profit |
+| ----------------------- | ---: | ------------: | -----------: |
+| White Matte             |  $20 |            $9 |          $11 |
+| Sky Blue Matte          |  $26 |           $10 |          $16 |
+| Cotton Candy Semi-Gloss |  $31 |           $11 |          $20 |
+| Guac Talk Satin         |  $43 |           $14 |          $29 |
+| Plum Luck Satin         |  $45 |           $16 |          $29 |
+| Drama Queen High-Gloss  |  $56 |           $17 |          $39 |
 
-| Order                     | Sale | Material cost | Gross profit |
-| ------------------------- | ---: | ------------: | -----------: |
-| White Matte               |  $24 |           $11 |          $13 |
-| Cotton Candy Semi-Gloss   |  $32 |           $13 |          $19 |
-| Sky Blue Matte            |  $28 |           $12 |          $16 |
-| Baby Blue Matte           |  $44 |           $14 |          $30 |
-| Guac Talk Satin           |  $61 |           $20 |          $41 |
-| Plum Luck Satin           |  $82 |           $26 |          $56 |
-| Midnight Snack High-Gloss | $113 |           $35 |          $78 |
+These prices are lower than the old pigment model's, so equipment and expansion prices (Phases 9–10) must be retuned with the v0.3 economy simulation.
 
-Optional tips, paid when an order completes: 10% of the order total above 75% remaining patience, 5% at 50–75%, none below 50%. Inventory purchases reduce cash once; consumption does not charge cash again. Recognize cost of goods sold and waste separately. Stored paint retains material value. Equipment purchases separate from operating profit. Emergency supplier credit prevents campaign softlocks. Starting default (tune in playtesting): offered between rounds when the players cannot make any unlocked color from stock and cannot afford the basics to do so; up to $60 of White base, Matte and starter pigments; repaid automatically from the next sales with a 20% surcharge; one credit outstanding at a time.
+Optional tips, paid when an order completes: 10% of the order total above 75% remaining patience, 5% at 50–75%, none below 50%. Inventory purchases reduce cash once; consumption does not charge cash again. Recognize cost of goods sold and waste separately. Stored paint retains material value. Equipment purchases separate from operating profit. Emergency supplier credit prevents campaign softlocks. Starting default (tune in playtesting): offered between rounds when the players cannot make any unlocked color from stock and cannot afford the basics to do so; up to $60 of empty cans, Matte and starter ingredients; repaid automatically from the next sales with a 20% surcharge; one credit outstanding at a time.
 
 Starting defaults for metrics (tune in playtesting):
 
@@ -395,13 +454,13 @@ Starting defaults for metrics (tune in playtesting):
 
 ## Phase 8 — Inventory and purchasing
 
-Starting supplies: 12 White base cans, 8 Matte units, 8 Semi-Gloss units, 30 Red and 30 Blue pigment units. Lids unlimited and included in base cost. Unlock other supplies with recipes.
+Starting supplies: 12 empty cans, 8 Matte units, 8 Semi-Gloss units, 32 oz White, 16 oz Yellow and 16 oz Blue. Lids unlimited and included in the can cost. Other ingredients and sheens unlock with progression.
 
-Starting capacities: 20 total bases, 30 total sheen units, 75 units per pigment, two finished cans. Track raw materials, finished and unfinished cans. HUD displays quantities and low-stock/out-of-stock indicators.
+Starting capacities: 20 empty cans, 30 total sheen units, 64 oz per ingredient, two finished cans. Track raw materials, finished and unfinished cans. HUD displays quantities and low-stock/out-of-stock indicators.
 
-Between rounds, shared purchasing interface with results, base, sheen, pigment, equipment, storage, expansion and demand tabs. Either player edits shared cart; both approve and host confirms. Show current and projected quantities, prices, totals and remaining cash. Validate capacity and funds server-side. Deliver before next round.
+Between days, shared purchasing interface with results, cans, sheen, ingredient, equipment, storage, expansion and demand tabs. Either player edits shared cart; both approve and host confirms. Show current and projected quantities, prices, totals and remaining cash. Validate capacity and funds server-side. Deliver before next round.
 
-Package sizes: bases/sheens 1, 5, 10; pigments 10, 25, 50. Optional 5% medium and 10% large discounts. Forecast approximate demand and likely bases, sheens and pigments, but not exact orders.
+Package sizes: cans/sheens 1, 5, 10; ingredients 8, 16, 32 oz. Optional 5% medium and 10% large discounts. Forecast approximate demand and likely sheens and ingredients, but not exact orders.
 
 ## Phase 9 — Finished paint and waste
 
@@ -419,7 +478,7 @@ Physically expand storage. Disposal requires short confirmation, removes can, fr
 
 ## Phase 10 — Warehouse and equipment
 
-Unlock initial warehouse after four completed rounds, 18 cans sold and $250 purchase. Unlock advanced bases and production equipment as progression permits.
+Unlock initial warehouse after four completed rounds, 18 cans sold and $250 purchase. Unlock further ingredients and production equipment as progression permits.
 
 | Equipment          |   Cost | Function                               |
 | ------------------ | -----: | -------------------------------------- |
@@ -430,7 +489,7 @@ Unlock initial warehouse after four completed rounds, 18 cans sold and $250 purc
 | Mixer              |   $350 | Parallel mixing                        |
 | Auto-lid hammer    |   $500 | Apply/seal lid unattended in 3 seconds |
 | Express shaker     |   $700 | 10 seconds per can                     |
-| Advanced mixer     |   $850 | Twice as fast pigment dispensing       |
+| Advanced mixer     |   $850 | Twice as fast dispensing               |
 | Dual shaker        | $1,100 | Two independent 15-second cycles       |
 
 Standard equipment remains useful. Advanced mixers still require manual formula entry. Auto-lid machine holds one can; either player retrieves it.
@@ -442,7 +501,7 @@ Standard equipment remains useful. Advanced mixers still require manual formula 
 | Bulk supply room    | $1,200 |
 | Production annex    | $2,000 |
 
-Each expansion adds navigable floor space. Between rounds allow grid-based equipment placement (in the open area behind the front desk from the start, and in each expansion once bought), rotation and free rearrangement. Validate collision, doors, pathways and machine accessibility. No placement during rounds. Bulk inventory and advanced bases live in warehouse; original front counter handles simpler production. Roles emerge naturally and remain interchangeable.
+Each expansion adds navigable floor space. Between rounds allow grid-based equipment placement (in the open area behind the front desk from the start, and in each expansion once bought), rotation and free rearrangement. Validate collision, doors, pathways and machine accessibility. No placement during rounds. Bulk inventory and later ingredients live in the warehouse; original front counter handles simpler production. Roles emerge naturally and remain interchangeable.
 
 ## Phase 11 — UI and cooperation
 
@@ -456,20 +515,20 @@ Accessibility: volume controls, remappable keys, UI scaling, high contrast, redu
 
 ## Phase 12 — Audio and polish
 
-Original or appropriately licensed playful, upbeat, slightly jazzy instrumental soundtrack. Increase intensity near round end if desired. Distinct sounds for door bell, order, pickup/place, pigments, lid, hammer, shaker start/finish, sale, impatience, abandonment, stock warning, upgrades and round completion.
+Original or appropriately licensed playful, upbeat, slightly jazzy instrumental soundtrack. Increase intensity near round end if desired. Distinct sounds for door bell, order, pickup/place, pouring, lid, hammer, shaker start/finish, sale, impatience, abandonment, stock warning, upgrades and round completion.
 
-Add pigment droplets, can bounce, hammer particles, shaker vibration, floating revenue, completion checkmarks and subtle celebration. Decorate with paint-stained aprons/worktables, swatch posters, fictional brands, cartons, signage and animated doors. Preserve readability.
+Add paint drips, can bounce, hammer particles, shaker vibration, floating revenue, completion checkmarks and subtle celebration. Decorate with paint-stained aprons/worktables, swatch posters, fictional brands, cartons, signage and animated doors. Preserve readability.
 
 ## Phase 13 — Tutorial
 
-Optional scripted cooperative tutorial: Cotton Candy Matte. Teach movement, order taking, recipe book, base and sheen selection, pigments, lid, interruptible hammering, shaker, customer delivery, storage and purchasing. Introduce warehouse mechanics later as unlocked.
+Optional scripted cooperative tutorial using only White paint in different sheens (adopted from `ideas.md`, idea 3), so it teaches the production workflow before any color mixing: movement, order taking, the color book, cans and sheen selection, pouring, lid, interruptible hammering, shaker, customer delivery, storage and purchasing. Color mixing is introduced afterwards. Introduce warehouse mechanics later as unlocked.
 
 ## Phase 14 — Testing and deployment
 
 - Multiplayer: rooms, movement, concurrent pickups and machine interactions, inventory, shared purchases, guest and host reconnects, round transitions, version mismatch.
 - Saves: localStorage autosave, save-code round trip, rejection of corrupted or truncated codes, migration from older format versions, guest copy of the save.
 - Simulation rules in `src/sim/` are covered by Vitest unit tests without a browser or network; the PeerJS layer is tested against an in-memory fake transport. React UI is tested with Testing Library in jsdom. The PixiJS renderer needs WebGL, so it is not unit-tested; it is checked by playtesting and, if useful later, browser-based screenshot tests.
-- Production: reject wrong base/sheen/pigments, reject loose lids, preserve hammer progress, exact 15-second shaker, prevent duplicate collection, persist stored cans, preserve abandoned paint.
+- Production: reject wrong sheen or ounces, custom mixes, reject loose lids, preserve hammer progress, exact 15-second shaker, prevent duplicate collection, persist stored cans, preserve abandoned paint.
 - Economy: credit sales once, charge purchases once, enforce cash/capacity, recognize waste and stored value correctly, test emergency credit.
 - Playtest early game (relaxed), middle game (division of labor), late game (busy logistics). Tune for coordination rather than arbitrary difficulty.
 - Target 60 FPS on modern browsers, responsive input, 30 customers in the store at once and Chrome/Edge/Firefox/Safari compatibility.
