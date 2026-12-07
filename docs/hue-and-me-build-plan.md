@@ -7,6 +7,16 @@
 
 ## Build checklist
 
+**Progress** (updated with every subtask commit):
+
+| Task | Goal                                       | Done        |
+| ---- | ------------------------------------------ | ----------- |
+| 1    | Multiplayer shared store                   | 10/10 ✅    |
+| 2    | Paint production and customers             | 1/9         |
+| 3    | Days, finances, inventory and storage      | not planned |
+| 4    | Warehouse, equipment and cooperation       | not planned |
+| 5    | Polish, tutorial, balancing and deployment | not planned |
+
 How this plan is organized:
 
 - **Spec sections** (after this checklist, e.g. "Mixing spec", "Customers spec") describe what the game is, by topic. They're named, not numbered, and say nothing about build order.

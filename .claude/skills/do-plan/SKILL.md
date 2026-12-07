@@ -40,14 +40,14 @@ If the reviewer reports must-fix findings, send them to the implementer with Sen
 
 ### 5. Commit
 
-- In `docs/hue-and-me-build-plan.md`: tick the subtask's checkbox (`- [x]`), and add any defaults the implementer reported to "Decisions made".
+- In `docs/hue-and-me-build-plan.md`: tick the subtask's checkbox (`- [x]`), update its task's count in the "Progress" table at the top of the checklist, and add any defaults the implementer reported to "Decisions made".
 - In `docs/questions.md`: add any question the user should weigh in on (from the implementer, the reviewer or you), with the default chosen and the subtask where it matters.
 - Run `pnpm format:write` if needed, then commit everything with the message `Plan X.Y: <short summary>`, plus a body listing what was built. End the message with the attribution lines from the system reminder.
 - Commit on the current branch. Never push or deploy.
 
 ### 6. Report and continue
 
-Tell the user in one or two lines what the subtask added and any notable decision. Then go straight on to the next subtask without waiting for a reply.
+Tell the user in one or two lines what the subtask added and any notable decision, starting with the progress count (e.g. "Task 2: 3/9 done"). Then go straight on to the next subtask without waiting for a reply.
 
 ## Stop when
 
