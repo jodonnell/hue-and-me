@@ -3,13 +3,15 @@ import {
   FOCUS_ACTION_COMMAND,
   carriedCan,
   findFocus,
-  type CanBase,
+  sameOunces,
   type CanState,
   type Config,
   type FocusAction,
   type GameState,
+  type Ounces,
   type PlayerAction,
   type PlayerId,
+  type SheenId,
   type StationType,
 } from '@/src/sim'
 
@@ -19,10 +21,18 @@ import {
  * HUD, when something it shows changes (`playerHudEqual`).
  */
 
+/** What the HUD shows of a carried can. */
+export interface CarriedCanHud {
+  id: string
+  sheen: SheenId | null
+  ounces: Ounces
+  state: CanState
+}
+
 export interface PlayerHud {
   playerId: PlayerId
   /** The can in the player's hands, or `null`. */
-  carrying: { id: string; base: CanBase; state: CanState } | null
+  carrying: CarriedCanHud | null
   /** What the player's command keys would do right now (the sim's focus), or `null`. */
   focus: {
     stationId: string
@@ -43,7 +53,9 @@ export function selectPlayerHud(
   const station = focus && state.layout.stations.find((s) => s.id === focus.stationId)
   return {
     playerId,
-    carrying: can ? { id: can.id, base: can.base, state: can.state } : null,
+    carrying: can
+      ? { id: can.id, sheen: can.sheen, ounces: { ...can.ounces }, state: can.state }
+      : null,
     focus:
       focus && station
         ? {
@@ -64,7 +76,8 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
     (a.carrying !== null &&
       b.carrying !== null &&
       a.carrying.id === b.carrying.id &&
-      a.carrying.base === b.carrying.base &&
+      a.carrying.sheen === b.carrying.sheen &&
+      sameOunces(a.carrying.ounces, b.carrying.ounces) &&
       a.carrying.state === b.carrying.state)
   const sameFocus =
     a.focus === b.focus ||

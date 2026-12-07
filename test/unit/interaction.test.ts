@@ -10,11 +10,11 @@ import {
 } from '@/src/sim/interaction'
 import { setLogSink } from '@/src/sim/log'
 import type { Can, GameState, PlayerAction, PlayerId, Station, TickInputs } from '@/src/sim/types'
-import { gameWithPlayers, isPlainJson, player } from './simHelpers'
+import { gameWithPlayers, isPlainJson, player, testCan } from './simHelpers'
 
 /*
  * Uses the real starting store. Working points (position units) of the stations used here:
- * white base (1500, 2000), shaker (7500, 2000), shelf (8500 / 9500, 2000), disposal bin
+ * can supply (1500, 2000), shaker (7500, 2000), shelf (8500 / 9500, 2000), disposal bin
  * (12500, 2000), all worked from the south; front counter slots (4500 / 5500 / 6500 / 7500, 6000),
  * worked from the north.
  */
@@ -31,11 +31,11 @@ function game(p1: { x: number; y: number }, p2 = PARKED, cans: Can[] = []): Game
 }
 
 function heldBy(playerId: PlayerId, id = 'can-1'): Can {
-  return { id, base: 'white', state: 'open', location: { kind: 'player', playerId } }
+  return testCan(id, { kind: 'player', playerId })
 }
 
 function inSlot(stationId: string, slot: number, id = 'can-1'): Can {
-  return { id, base: 'white', state: 'open', location: { kind: 'slot', stationId, slot } }
+  return testCan(id, { kind: 'slot', stationId, slot })
 }
 
 /** One tick with the given commands and no movement. */
@@ -54,18 +54,41 @@ function station(id: string): Station {
 }
 
 describe('creating cans', () => {
-  it('interacting with the White base supply puts a new open can in the player’s hands', () => {
-    const next = act(game(AT_BASE), { p1: 'interact' })
+  it('interacting with the can supply puts a new empty can in the player’s hands', () => {
+    const start = game(AT_BASE)
+    const next = act(start, { p1: 'interact' })
     expect(next.cans).toEqual([heldBy('p1')])
     expect(next.nextCanId).toBe(2)
     expect(carriedCan(next, 'p1')?.id).toBe('can-1')
+    expect(next.stock.emptyCans).toBe(start.stock.emptyCans - 1)
   })
 
-  it('refuses a second can while the player is carrying one', () => {
+  it('refuses a second can while the player is carrying one, using no stock', () => {
     const once = act(game(AT_BASE), { p1: 'interact' })
     const twice = act(once, { p1: 'interact' })
     expect(twice.cans).toEqual(once.cans)
     expect(twice.nextCanId).toBe(2)
+    expect(twice.stock).toEqual(once.stock)
+  })
+
+  it('offers nothing at the can supply and refuses when out of empty cans', () => {
+    const start = game(AT_BASE)
+    const empty = { ...start, stock: { ...start.stock, emptyCans: 0 } }
+    expect(findFocus(empty, 'p1')).toBeNull()
+    // Even with a focus seen before the stock ran out, nothing is made.
+    const focus = { stationId: 'can-supply', slot: null, action: 'takeCan' } as const
+    const next = applyAction(empty, 'p1', 'interact', focus)
+    expect(next).toBe(empty)
+  })
+
+  it('takes the last empty can exactly once when both players reach for it', () => {
+    const point = interactionPoint(station('can-supply'), null)
+    const start = game(AT_BASE, { x: point.x + 300, y: point.y + 400 })
+    const last = { ...start, stock: { ...start.stock, emptyCans: 1 } }
+    expect(findFocus(last, 'p2')?.action).toBe('takeCan')
+    const next = act(last, { p1: 'interact', p2: 'interact' })
+    expect(next.cans).toEqual([heldBy('p1')])
+    expect(next.stock.emptyCans).toBe(0)
   })
 
   it('gives every can a new id, never reusing a thrown-away one', () => {
@@ -230,9 +253,9 @@ describe('rejecting invalid commands', () => {
   })
 
   it('ignores stations just out of reach', () => {
-    const point = interactionPoint(station('white-base'), null)
+    const point = interactionPoint(station('can-supply'), null)
     const reach = CONFIG.interactionReach
-    expect(findFocus(game({ x: point.x, y: point.y + reach }), 'p1')?.action).toBe('takeBase')
+    expect(findFocus(game({ x: point.x, y: point.y + reach }), 'p1')?.action).toBe('takeCan')
     expect(findFocus(game({ x: point.x, y: point.y + reach + 1 }), 'p1')).toBeNull()
   })
 

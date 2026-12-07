@@ -115,7 +115,7 @@ describe('local game', () => {
 })
 
 describe('local game commands and HUD', () => {
-  // p1 spawns right in front of the White base supply.
+  // p1 spawns right in front of the can supply.
   const config = {
     ...CONFIG,
     store: {
@@ -152,14 +152,19 @@ describe('local game commands and HUD', () => {
 
   it('passes each command to the sim once and updates the HUD', () => {
     const h = commandHarness(['interact'])
-    expect(h.game.getHud().focus).toMatchObject({ action: 'takeBase', command: 'interact' })
+    expect(h.game.getHud().focus).toMatchObject({ action: 'takeCan', command: 'interact' })
     expect(h.game.getHud().carrying).toBeNull()
     const listener = vi.fn()
     h.game.subscribe(listener)
     h.game.start()
     h.frame()
     expect(h.game.getFrame().current.cans).toHaveLength(1)
-    expect(h.game.getHud().carrying).toEqual({ id: 'can-1', base: 'white', state: 'open' })
+    expect(h.game.getHud().carrying).toEqual({
+      id: 'can-1',
+      sheen: null,
+      ounces: { white: 0, yellow: 0, blue: 0, red: 0, black: 0 },
+      state: 'empty',
+    })
     expect(h.game.getHud().focus).toBeNull()
     expect(listener).toHaveBeenCalledTimes(1)
   })

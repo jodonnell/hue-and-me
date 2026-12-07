@@ -1,16 +1,16 @@
 import { CONFIG, type Config } from './config'
 import { PLAYER_IDS, createGame } from './game'
-import { canId } from './interaction'
+import { canId, contentsOf } from './cans'
 import type { Apron, LobbyState } from './lobby'
-import type { Can, CanBase, CanState, GameState, PlayerId } from './types'
+import type { Can, CanContents, GameState, PlayerId, Stock, Unlocks } from './types'
 
 /*
  * Campaign state: what carries over from one play session to the next, and what a save holds.
  *
- * Saves hold campaign state only, never what happens mid-round (player positions, cans in hands
- * or machines, timers). In v0.1 that is the two players' names and aprons and the cans kept on
- * the completed-paint shelf. Later releases add the round number, cash, inventory, unlocks, the
- * equipment layout, stored and unfinished cans and paused machine timers here (and a save-format
+ * Saves hold campaign state only, never what happens mid-day (player positions, cans in hands
+ * or machines, timers). So far that is the two players' names and aprons, the cans kept on the
+ * completed-paint shelf, the shared stock and what's unlocked. Later releases add the day number,
+ * cash, the equipment layout, unfinished cans and paused machine timers here (and a save-format
  * migration in `src/save/` for older saves).
  *
  * Pure functions over plain data, like the rest of the sim.
@@ -24,12 +24,10 @@ export interface CampaignPlayer {
   apron: Apron
 }
 
-/** A can kept between sessions, and the slot it sits in. */
-export interface StoredCan {
+/** A can kept between sessions (everything but its id), and the slot it sits in. */
+export interface StoredCan extends CanContents {
   stationId: string
   slot: number
-  base: CanBase
-  state: CanState
 }
 
 export interface CampaignState {
@@ -37,6 +35,9 @@ export interface CampaignState {
   players: CampaignPlayer[]
   /** Cans on the completed-paint shelves (station type `shelf`), in slot order. */
   storedCans: StoredCan[]
+  /** Shared supplies. */
+  stock: Stock
+  unlocks: Unlocks
 }
 
 /** Whether a station keeps its cans between sessions (only the completed-paint shelf, for now). */
@@ -45,8 +46,8 @@ function keepsCans(state: Pick<GameState, 'layout'>, stationId: string): boolean
 }
 
 /**
- * The campaign as it stands in a running game: names and aprons from the lobby, and the cans on
- * the shelves. Returns `null` unless the lobby has both players, each with an apron.
+ * The campaign as it stands in a running game: names and aprons from the lobby, the cans on the
+ * shelves, the stock and the unlocks. Returns `null` unless the lobby has both players, each with an apron.
  */
 export function captureCampaign(game: GameState, lobby: LobbyState): CampaignState | null {
   const players: CampaignPlayer[] = []
@@ -59,20 +60,15 @@ export function captureCampaign(game: GameState, lobby: LobbyState): CampaignSta
   for (const can of game.cans) {
     const { location } = can
     if (location.kind !== 'slot' || !keepsCans(game, location.stationId)) continue
-    storedCans.push({
-      stationId: location.stationId,
-      slot: location.slot,
-      base: can.base,
-      state: can.state,
-    })
+    storedCans.push({ ...contentsOf(can), stationId: location.stationId, slot: location.slot })
   }
-  return { players, storedCans }
+  return { players, storedCans, stock: game.stock, unlocks: game.unlocks }
 }
 
 /**
- * A new game (fresh spawn positions) holding the campaign's stored cans. Each can goes back into
- * its own shelf slot if that still exists and is free, otherwise into the first free shelf slot;
- * cans with no room left are dropped.
+ * A new game (fresh spawn positions) with the campaign's stock, unlocks and stored cans. Each
+ * stored can goes back into its own shelf slot if that still exists and is free, otherwise into
+ * the first free shelf slot; cans with no room left are dropped.
  */
 export function createGameFromCampaign(
   seed: number,
@@ -94,8 +90,7 @@ export function createGameFromCampaign(
     taken.add(key(where))
     cans.push({
       id: canId(nextCanId++),
-      base: stored.base,
-      state: stored.state,
+      ...contentsOf(stored),
       location: { kind: 'slot', stationId: where.stationId, slot: where.slot },
     })
   }
@@ -110,7 +105,7 @@ export function createGameFromCampaign(
     const free = shelfSlots.find((s) => !taken.has(key(s)))
     if (free) place(stored, free)
   }
-  return { ...game, cans, nextCanId }
+  return { ...game, cans, nextCanId, stock: campaign.stock, unlocks: campaign.unlocks }
 }
 
 /** A campaign's players with `selfId`'s player first: who this browser plays, and the partner. */

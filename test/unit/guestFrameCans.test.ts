@@ -1,10 +1,9 @@
 import { cansForGuestFrame } from '../../src/session/guestGame'
-import type { Can, CanLocation } from '../../src/sim'
+import { emptyCanContents, type Can, type CanLocation } from '../../src/sim'
 
 const can = (id: string, location: CanLocation): Can => ({
   id,
-  base: 'white',
-  state: 'open',
+  ...emptyCanContents(),
   location,
 })
 const hands = (playerId: 'p1' | 'p2'): CanLocation => ({ kind: 'player', playerId })

@@ -15,7 +15,7 @@ import {
   type OnlineLobby,
   type RejoinTokens,
 } from '../../src/session'
-import { CONFIG } from '../../src/sim'
+import { CONFIG, contentsOf } from '../../src/sim'
 import { manualTimers, memoryStorage, scriptedBytes } from './netHelpers'
 import { sampleSave } from './saveHelpers'
 
@@ -380,8 +380,7 @@ describe('continuing a saved campaign', () => {
     expect(state.cans).toEqual([
       {
         id: 'can-1',
-        base: 'white',
-        state: 'open',
+        ...contentsOf(sampleSave().campaign.storedCans[0]),
         location: { kind: 'slot', stationId: 'shelf-1', slot: 1 },
       },
     ])

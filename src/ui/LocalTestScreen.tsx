@@ -47,8 +47,8 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
       <section className="local-test-hud" aria-labelledby="local-test-title">
         <h1 id="local-test-title">{title}</h1>
         <p>
-          Walk with {movementKeysText(bindings)}. {interactKey} takes a can from the base supply or
-          throws one away; {placeKey} picks up and puts down. Your partner stands still.
+          Walk with {movementKeysText(bindings)}. {interactKey} takes an empty can from the can
+          supply or throws one away; {placeKey} picks up and puts down. Your partner stands still.
         </p>
         <button type="button" className="back-button" onClick={onBack}>
           Back to menu

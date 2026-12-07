@@ -100,25 +100,30 @@ describe('the game keyboard follows the settings', () => {
 
 describe('the HUD', () => {
   it('shows the carried can and the prompt with the remapped key', () => {
-    // A player holding a can, standing at the base supply would read "R Take…"; here: carrying,
+    // A player holding a can, standing at the can supply would read "R Take…"; here: carrying,
     // with the focus on placing it.
     const state = createGame(1)
     const hud = {
       ...selectPlayerHud(state, 'p1'),
-      carrying: { id: 'can-1', base: 'white' as const, state: 'open' as const },
+      carrying: {
+        id: 'can-1',
+        sheen: null,
+        ounces: { white: 0, yellow: 0, blue: 0, red: 0, black: 0 },
+        state: 'empty' as const,
+      },
       focus: {
         stationId: 'supply',
-        stationType: 'baseSupply' as const,
+        stationType: 'canSupply' as const,
         slot: null,
-        action: 'takeBase' as const,
+        action: 'takeCan' as const,
         command: 'interact' as const,
       },
     }
     render(<PlayerHudPanel name="Rosa" hud={hud} bindings={REMAPPED} />)
     const panel = screen.getByRole('region', { name: 'Player status' })
     expect(panel).toHaveTextContent('Rosa')
-    expect(panel).toHaveTextContent('Carrying: White base can (open)')
-    expect(panel).toHaveTextContent('R Take a White base can')
+    expect(panel).toHaveTextContent('Carrying: Empty can')
+    expect(panel).toHaveTextContent('R Take an empty can')
   })
 
   it('shows the shortcuts with their keys and says "coming soon" when pressed', () => {

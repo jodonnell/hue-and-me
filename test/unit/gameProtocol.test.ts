@@ -6,7 +6,15 @@ import {
   encodeMessage,
   type GuestInput,
 } from '../../src/net/protocol'
-import { CONFIG, createGame, tick, type GameState } from '../../src/sim'
+import {
+  CONFIG,
+  allUnlocks,
+  createGame,
+  emptyCanContents,
+  finishedCanContents,
+  tick,
+  type GameState,
+} from '../../src/sim'
 
 const FOCUS = { stationId: 'front-counter', slot: 2, action: 'pickUp' } as const
 
@@ -23,13 +31,15 @@ function busyGame(): GameState {
     cans: [
       {
         id: 'can-1',
-        base: 'white',
-        state: 'open',
+        ...finishedCanContents('GRN-02', 'satin'),
+        state: 'stored',
         location: { kind: 'slot', stationId: 'shelf-1', slot: 1 },
       },
-      { id: 'can-2', base: 'white', state: 'open', location: { kind: 'player', playerId: 'p2' } },
+      { id: 'can-2', ...emptyCanContents(), location: { kind: 'player', playerId: 'p2' } },
     ],
     nextCanId: 3,
+    stock: { ...game.stock, emptyCans: 5 },
+    unlocks: allUnlocks(),
   }
 }
 
@@ -48,7 +58,7 @@ describe('guest input messages', () => {
         moveX: 1,
         moveY: 0,
         action: 'interact',
-        seenFocus: { stationId: 'white-base', slot: null, action: 'takeBase' },
+        seenFocus: { stationId: 'can-supply', slot: null, action: 'takeCan' },
       },
     ]
     for (const input of inputs) {
@@ -85,7 +95,7 @@ describe('guest input messages', () => {
       { ...ok, action: 'explode' },
       { ...ok, action: 'toString' },
       { ...ok, seenFocus: null }, // a command needs the focus it was meant for
-      { ...ok, seenFocus: { ...FOCUS, action: 'takeBase' } }, // wrong key for that focus
+      { ...ok, seenFocus: { ...FOCUS, action: 'takeCan' } }, // wrong key for that focus
       { ...ok, seenFocus: { ...FOCUS, slot: -1 } },
       { ...ok, seenFocus: { ...FOCUS, slot: NET_CONFIG.maxStationSlots } },
       { ...ok, seenFocus: { ...FOCUS, slot: '1' } },
@@ -142,12 +152,30 @@ describe('snapshot messages', () => {
       { cans: [{ ...inSlot, id: 'can-0' }] },
       { cans: [{ ...inSlot, id: 'tin-1' }] },
       { cans: [{ ...inSlot, location: { kind: 'slot', stationId: 'shelf-1', slot: 2 } }] },
-      { cans: [{ ...inSlot, location: { kind: 'slot', stationId: 'white-base', slot: 0 } }] },
+      { cans: [{ ...inSlot, location: { kind: 'slot', stationId: 'can-supply', slot: 0 } }] },
       { cans: [{ ...inSlot, location: { kind: 'slot', stationId: 'ghost', slot: 0 } }] },
       { cans: [{ ...inSlot, location: { kind: 'player', playerId: 'p3' as never } }] },
       { cans: [{ ...inSlot, location: { kind: 'floor' } as never }] },
-      { cans: [{ ...inSlot, base: 'deep' as never }] },
-      { cans: [{ ...inSlot, state: 'sealed' as never }] },
+      { cans: [{ ...inSlot, state: 'wet' as never }] },
+      { cans: [{ ...inSlot, sheen: 'glitter' as never }] },
+      { cans: [{ ...inSlot, sheen: undefined as never }] },
+      { cans: [{ ...inSlot, state: 'sealed' }] }, // sealed but already shaken
+      { cans: [{ ...inSlot, ounces: { ...inSlot.ounces, red: 1 } }] }, // overfilled
+      { cans: [{ ...inSlot, ounces: { ...inSlot.ounces, white: 0.5 } }] },
+      { cans: [{ ...inSlot, ounces: { ...inSlot.ounces, red: undefined as never } }] },
+      { cans: [{ ...inSlot, hammerTicks: 3 }] },
+      { cans: [{ ...inSlot, cost: -1 }] },
+      { cans: [{ ...inSlot, cost: inSlot.cost + 1 }] }, // not the contents' cost
+      { cans: [{ ...carried, ounces: { ...carried.ounces, white: 1 } }] }, // empty with paint
+      { stock: { ...game.stock, emptyCans: -1 } },
+      { stock: { ...game.stock, emptyCans: NET_CONFIG.maxStockAmount + 1 } },
+      { stock: { ...game.stock, sheens: { ...game.stock.sheens, satin: 1.5 } } },
+      { stock: { ...game.stock, ounces: { white: 1 } as never } },
+      { stock: undefined as never },
+      { unlocks: { ...game.unlocks, colors: ['NOPE-01'] } },
+      { unlocks: { ...game.unlocks, colors: ['BLU-02', 'WHT-01'] } }, // out of order
+      { unlocks: { ...game.unlocks, sheens: ['matte', 'matte'] } },
+      { unlocks: { ...game.unlocks, ingredients: 'all' as never } },
       { cans: Array.from({ length: NET_CONFIG.maxCans + 1 }, () => inSlot) },
       { nextCanId: 0 },
       { tick: -1 },

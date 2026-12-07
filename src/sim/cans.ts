@@ -1,0 +1,572 @@
+import { CONFIG, hammerTicks, shakeTicks, type Config } from './config'
+import {
+  INGREDIENT_IDS,
+  SHEEN_IDS,
+  materialCost,
+  noOunces,
+  ounceCost,
+  recipeOunces,
+  sheenCost,
+  toOunces,
+  totalOunces,
+} from './paint'
+import type {
+  Can,
+  CanContents,
+  CanLocation,
+  CanState,
+  GameState,
+  IngredientId,
+  Ounces,
+  SheenId,
+  Stock,
+  UnlockGroup,
+  Unlocks,
+} from './types'
+
+/*
+ * The can model (Phase 4): every production step is a validated transition here, and the shared
+ * stock and unlocks that production checks and uses up.
+ *
+ * Can transitions take a can's contents and return the changed contents, or a refusal with a
+ * reason a player can read ("The can isn't full yet."). They never change the input. Steps that
+ * use up stock (taking a can, choosing a sheen, pouring) work on the whole `GameState`, so the
+ * stock and the can change together or not at all.
+ */
+
+/** A transition's outcome: the new value, or why it was refused. */
+export type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string }
+
+function ok<T>(value: T): Outcome<T> {
+  return { ok: true, value }
+}
+
+function refuse<T>(reason: string): Outcome<T> {
+  return { ok: false, reason }
+}
+
+/** Every can state, in production order. */
+export const CAN_STATES: readonly CanState[] = [
+  'empty',
+  'mixing',
+  'looseLid',
+  'hammering',
+  'sealed',
+  'shaking',
+  'finished',
+  'ready',
+  'stored',
+]
+
+/** The contents of a new empty can: no sheen, no paint, costing one empty can. */
+export function emptyCanContents(config: Config = CONFIG): CanContents {
+  return {
+    sheen: null,
+    ounces: noOunces(),
+    state: 'empty',
+    hammerTicks: 0,
+    shakeTicks: 0,
+    cost: config.pricing.canCost,
+  }
+}
+
+/** A sealed, shaken can of a catalog color: what production makes (for tests and restores). */
+export function finishedCanContents(
+  code: string,
+  sheen: SheenId,
+  config: Config = CONFIG
+): CanContents {
+  const color = config.colors.find((c) => c.code === code)
+  if (!color) throw new Error(`Unknown color ${code}`)
+  const ounces = recipeOunces(color)
+  return {
+    sheen,
+    ounces,
+    state: 'finished',
+    hammerTicks: hammerTicks(config),
+    shakeTicks: shakeTicks(config),
+    cost: materialCost(ounces, sheen, config),
+  }
+}
+
+/** Just the contents of a can (or stored can), copied: no id, location or slot. */
+export function contentsOf(can: Readonly<CanContents>): CanContents {
+  return {
+    sheen: can.sheen,
+    ounces: { ...can.ounces },
+    state: can.state,
+    hammerTicks: can.hammerTicks,
+    shakeTicks: can.shakeTicks,
+    cost: can.cost,
+  }
+}
+
+function isFull(can: Readonly<CanContents>, config: Config): boolean {
+  return totalOunces(can.ounces) === config.canSizeOunces
+}
+
+/** States in which the lid has been hammered shut. */
+const SEALED_STATES: ReadonlySet<CanState> = new Set([
+  'sealed',
+  'shaking',
+  'finished',
+  'ready',
+  'stored',
+])
+
+/** States after shaking. */
+const SHAKEN_STATES: ReadonlySet<CanState> = new Set(['finished', 'ready', 'stored'])
+
+/**
+ * Why a can's contents can't exist, or `null` if they could: the sim only ever makes contents
+ * that pass, so snapshots and saves are checked with this. Whole, non-negative ounces totalling
+ * at most a can; paint only with a sheen; a lid only on a full can; hammer and shake progress
+ * that fit the state; and a cost equal to the material cost of the contents (`materialCost`):
+ * a can's cost is always what's in it now, at current prices.
+ */
+export function canContentsProblem(
+  can: Readonly<CanContents>,
+  config: Config = CONFIG
+): string | null {
+  const problem = progressProblem(can, config)
+  if (problem !== null) return problem
+  return can.cost === materialCost(can.ounces, can.sheen, config) ? null : 'wrong cost'
+}
+
+/** `canContentsProblem` without the cost check. */
+function progressProblem(can: Readonly<CanContents>, config: Config): string | null {
+  if (!CAN_STATES.includes(can.state)) return 'unknown state'
+  if (can.sheen !== null && !SHEEN_IDS.includes(can.sheen)) return 'unknown sheen'
+  for (const id of INGREDIENT_IDS) {
+    const oz = can.ounces[id]
+    if (!Number.isSafeInteger(oz) || oz < 0) return 'bad ounces'
+  }
+  const total = totalOunces(can.ounces)
+  if (total > config.canSizeOunces) return 'overfilled'
+  const hammer = can.hammerTicks
+  const shake = can.shakeTicks
+  const hammerTotal = hammerTicks(config)
+  const shakeTotal = shakeTicks(config)
+  if (!Number.isSafeInteger(hammer) || hammer < 0 || hammer > hammerTotal) return 'bad hammering'
+  if (!Number.isSafeInteger(shake) || shake < 0 || shake > shakeTotal) return 'bad shaking'
+
+  if (can.state === 'empty') {
+    return total === 0 && hammer === 0 && shake === 0 ? null : 'empty can with paint or a lid'
+  }
+  if (can.sheen === null) return 'paint without a sheen'
+  if (can.state === 'mixing') {
+    return total > 0 && hammer === 0 && shake === 0 ? null : 'bad mixing can'
+  }
+  if (total !== config.canSizeOunces) return 'lid on a can that is not full'
+  switch (can.state) {
+    case 'looseLid':
+      return hammer === 0 && shake === 0 ? null : 'bad loose lid'
+    case 'hammering':
+      return hammer > 0 && hammer < hammerTotal && shake === 0 ? null : 'bad hammering'
+  }
+  if (hammer !== hammerTotal) return 'sealed can not fully hammered'
+  if (can.state === 'sealed') return shake === 0 ? null : 'sealed can already shaken'
+  if (can.state === 'shaking') return null
+  return shake === shakeTotal ? null : 'finished can not fully shaken'
+}
+
+/**
+ * Brings saved progress in line with the current config, so retuning the hammer or shaker time
+ * doesn't break saved cans: sealed cans count as fully hammered, finished ones as fully shaken,
+ * and part-done progress is kept inside the new limits. Everything else is left as it is.
+ */
+export function normalizeCanProgress<T extends CanContents>(can: T, config: Config = CONFIG): T {
+  const hammerTotal = hammerTicks(config)
+  const shakeTotal = shakeTicks(config)
+  const clamp = (v: number, min: number, max: number) =>
+    Number.isSafeInteger(v) ? Math.min(max, Math.max(min, v)) : v
+  let { hammerTicks: hammer, shakeTicks: shake } = can
+  if (SEALED_STATES.has(can.state)) hammer = hammerTotal
+  else if (can.state === 'hammering') hammer = clamp(hammer, 1, hammerTotal - 1)
+  if (SHAKEN_STATES.has(can.state)) shake = shakeTotal
+  else if (can.state === 'shaking') shake = clamp(shake, 0, shakeTotal)
+  return { ...can, hammerTicks: hammer, shakeTicks: shake }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading untrusted can data (snapshots and saves)
+
+type Fields = Record<string, unknown>
+
+function isFields(value: unknown): value is Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** An own field (never one inherited through the prototype). */
+function ownField(fields: Fields, key: string): unknown {
+  return Object.hasOwn(fields, key) ? fields[key] : undefined
+}
+
+function wholeNumber(value: unknown, max: number): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max
+    ? value
+    : null
+}
+
+/** Ounces of every ingredient, each a whole number from 0 to `max`, from untrusted data. */
+export function readOunces(value: unknown, max: number): Ounces | null {
+  if (!isFields(value)) return null
+  const ounces = noOunces()
+  for (const id of INGREDIENT_IDS) {
+    const oz = wholeNumber(ownField(value, id), max)
+    if (oz === null) return null
+    ounces[id] = oz
+  }
+  return ounces
+}
+
+/** Stock from untrusted data: every amount a whole number from 0 to `max`. */
+export function readStock(value: unknown, max: number): Stock | null {
+  if (!isFields(value)) return null
+  const emptyCans = wholeNumber(ownField(value, 'emptyCans'), max)
+  const ounces = readOunces(ownField(value, 'ounces'), max)
+  const rawSheens = ownField(value, 'sheens')
+  if (emptyCans === null || !ounces || !isFields(rawSheens)) return null
+  const sheens = {} as Record<SheenId, number>
+  for (const id of SHEEN_IDS) {
+    const units = wholeNumber(ownField(rawSheens, id), max)
+    if (units === null) return null
+    sheens[id] = units
+  }
+  return { emptyCans, sheens, ounces }
+}
+
+/**
+ * A can's contents from untrusted data (only the content fields are copied), or `null` unless
+ * they pass `canContentsProblem`. With `fitToConfig` (saves, which may come from before a
+ * retune), progress is fitted with `normalizeCanProgress` and the cost recomputed at current
+ * prices first; without it (snapshots from the same build) they must already match.
+ */
+export function readCanContents(
+  value: unknown,
+  config: Config = CONFIG,
+  { fitToConfig = false }: { fitToConfig?: boolean } = {}
+): CanContents | null {
+  if (!isFields(value)) return null
+  const rawSheen = ownField(value, 'sheen')
+  const sheen = rawSheen === null ? null : SHEEN_IDS.find((s) => s === rawSheen)
+  const state = CAN_STATES.find((s) => s === ownField(value, 'state'))
+  const ounces = readOunces(ownField(value, 'ounces'), config.canSizeOunces)
+  const hammer = wholeNumber(ownField(value, 'hammerTicks'), Number.MAX_SAFE_INTEGER)
+  const shake = wholeNumber(ownField(value, 'shakeTicks'), Number.MAX_SAFE_INTEGER)
+  const cost = wholeNumber(ownField(value, 'cost'), Number.MAX_SAFE_INTEGER)
+  if (sheen === undefined || !state || !ounces) return null
+  if (hammer === null || shake === null || cost === null) return null
+  let contents: CanContents = { sheen, ounces, state, hammerTicks: hammer, shakeTicks: shake, cost }
+  if (fitToConfig) {
+    contents = normalizeCanProgress(contents, config)
+    if (progressProblem(contents, config) !== null) return null
+    contents = { ...contents, cost: materialCost(ounces, sheen, config) }
+  }
+  return canContentsProblem(contents, config) === null ? contents : null
+}
+
+// ---------------------------------------------------------------------------------------------
+// Can transitions (no stock involved)
+
+/** Choose a sheen for an empty can (Phase 4 step 1). Stock is handled by `applySheen`. */
+export function setSheen<T extends CanContents>(
+  can: T,
+  sheen: SheenId,
+  config: Config = CONFIG
+): Outcome<T> {
+  if (can.state !== 'empty') return refuse('Sheen goes in before the paint.')
+  if (can.sheen !== null) return refuse('This can already has a sheen.')
+  if (!SHEEN_IDS.includes(sheen)) return refuse('Unknown sheen.')
+  return ok({ ...can, sheen, cost: can.cost + sheenCost(sheen, config) })
+}
+
+/** Pour one ounce of an ingredient (Phase 4 step 2). Stock is handled by `pourIngredient`. */
+export function pourOunce<T extends CanContents>(
+  can: T,
+  ingredient: IngredientId,
+  config: Config = CONFIG
+): Outcome<T> {
+  if (!INGREDIENT_IDS.includes(ingredient)) return refuse('Unknown ingredient.')
+  if (can.state !== 'empty' && can.state !== 'mixing') return refuse('The lid is already on.')
+  if (can.sheen === null) return refuse('Choose a sheen first.')
+  if (totalOunces(can.ounces) >= config.canSizeOunces) return refuse('The can is full.')
+  return ok({
+    ...can,
+    state: 'mixing',
+    ounces: { ...can.ounces, [ingredient]: can.ounces[ingredient] + 1 },
+    cost: can.cost + ounceCost(ingredient, config),
+  })
+}
+
+/**
+ * Pour the paint out of a can being mixed (the mixer's Empty button): the paint is wasted, the
+ * can and its sheen are kept, and it's empty again. Its cost drops back to the can and sheen;
+ * `wasted` is the material cost poured away.
+ */
+export function pourOut<T extends CanContents>(
+  can: T,
+  config: Config = CONFIG
+): Outcome<{ can: T; wasted: number }> {
+  if (can.state !== 'mixing') return refuse('There is no paint to pour out.')
+  const cost = materialCost(noOunces(), can.sheen, config)
+  return ok({
+    can: { ...can, state: 'empty', ounces: noOunces(), cost },
+    wasted: Math.max(0, can.cost - cost),
+  })
+}
+
+/** Put a loose lid on a full can (Phase 4 step 3). */
+export function putLid<T extends CanContents>(can: T, config: Config = CONFIG): Outcome<T> {
+  if (can.state !== 'empty' && can.state !== 'mixing') return refuse('The can already has a lid.')
+  if (can.sheen === null) return refuse('Choose a sheen first.')
+  if (!isFull(can, config)) return refuse("The can isn't full yet.")
+  return ok({ ...can, state: 'looseLid' })
+}
+
+/**
+ * Hammer a loose lid for `ticks` ticks (Phase 4 step 4). Progress is kept between goes; reaching
+ * `hammerTicks(config)` seals the can.
+ */
+export function hammerLid<T extends CanContents>(
+  can: T,
+  ticks: number,
+  config: Config = CONFIG
+): Outcome<T> {
+  if (!Number.isSafeInteger(ticks) || ticks < 1) return refuse('Nothing to hammer.')
+  if (can.state !== 'looseLid' && can.state !== 'hammering') {
+    return refuse(SEALED_STATES.has(can.state) ? 'Already sealed.' : 'Put a lid on first.')
+  }
+  const total = hammerTicks(config)
+  const progress = Math.min(total, can.hammerTicks + ticks)
+  return ok({ ...can, hammerTicks: progress, state: progress >= total ? 'sealed' : 'hammering' })
+}
+
+/** Load a sealed can into the shaker (Phase 4 step 5). Unsealed cans are refused. */
+export function startShaking<T extends CanContents>(can: T): Outcome<T> {
+  if (can.state !== 'sealed') {
+    return refuse(can.state === 'shaking' ? 'Already shaking.' : 'Only sealed cans can be shaken.')
+  }
+  return ok({ ...can, state: 'shaking', shakeTicks: 0 })
+}
+
+/** Shake for `ticks` ticks; progress stops at `shakeTicks(config)`. */
+export function shakeCan<T extends CanContents>(
+  can: T,
+  ticks: number,
+  config: Config = CONFIG
+): Outcome<T> {
+  if (!Number.isSafeInteger(ticks) || ticks < 1) return refuse('Nothing to shake.')
+  if (can.state !== 'shaking') return refuse('The can is not in the shaker.')
+  const total = shakeTicks(config)
+  if (can.shakeTicks >= total) return refuse('Already done.')
+  return ok({ ...can, shakeTicks: Math.min(total, can.shakeTicks + ticks) })
+}
+
+/** True when a shaking can has been shaken for the full time. */
+export function shakingDone(can: Readonly<CanContents>, config: Config = CONFIG): boolean {
+  return can.state === 'shaking' && can.shakeTicks >= shakeTicks(config)
+}
+
+/** Take a fully shaken can out of the shaker: it's finished (Phase 4 step 6). */
+export function finishShaking<T extends CanContents>(can: T, config: Config = CONFIG): Outcome<T> {
+  if (can.state !== 'shaking') return refuse('The can is not in the shaker.')
+  if (!shakingDone(can, config)) return refuse('Still shaking.')
+  return ok({ ...can, state: 'finished' })
+}
+
+/** A finished can joins an order's bundle in the pickup area. */
+export function markReady<T extends CanContents>(can: T): Outcome<T> {
+  if (can.state !== 'finished') return refuse('Only finished paint goes in the pickup area.')
+  return ok({ ...can, state: 'ready' })
+}
+
+/** A finished can goes on the completed-paint shelf. */
+export function markStored<T extends CanContents>(can: T): Outcome<T> {
+  if (can.state !== 'finished') return refuse('Only finished paint goes on the shelf.')
+  return ok({ ...can, state: 'stored' })
+}
+
+/** A ready or stored can is taken back out: it's plain finished paint again. */
+export function unmarkFinished<T extends CanContents>(can: T): Outcome<T> {
+  if (can.state !== 'ready' && can.state !== 'stored') return refuse('The can is not put away.')
+  return ok({ ...can, state: 'finished' })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stock and unlocks
+
+/** The campaign's starting supplies (Phase 8). */
+export function startingStock(config: Config = CONFIG): Stock {
+  const sheens = {} as Record<SheenId, number>
+  for (const id of SHEEN_IDS) sheens[id] = config.startingStock.sheens[id] ?? 0
+  return {
+    emptyCans: config.startingStock.emptyCans,
+    sheens,
+    ounces: toOunces(config.startingStock.ounces),
+  }
+}
+
+/** Unlocks with exactly the given groups' ingredients and colors opened, plus the given sheens. */
+function unlocksFor(groups: readonly UnlockGroup[], sheens: readonly SheenId[], config: Config) {
+  const open = new Set(groups)
+  return {
+    ingredients: config.ingredients.filter((i) => open.has(i.unlockGroup)).map((i) => i.id),
+    sheens: SHEEN_IDS.filter((s) => sheens.includes(s)),
+    colors: config.colors.filter((c) => open.has(c.unlockGroup)).map((c) => c.code),
+  }
+}
+
+/** What a new campaign has unlocked (or everything, with the `debug.unlockEverything` switch). */
+export function startingUnlocks(config: Config = CONFIG): Unlocks {
+  if (config.debug.unlockEverything) return allUnlocks(config)
+  return unlocksFor(config.startingUnlocks.groups, config.startingUnlocks.sheens, config)
+}
+
+/** Every ingredient, sheen and color unlocked (the debug "unlock everything"). */
+export function allUnlocks(config: Config = CONFIG): Unlocks {
+  return unlocksFor(config.unlockGroups, SHEEN_IDS, config)
+}
+
+/** `unlocks` with an unlock group's ingredients and colors added (config order kept). */
+export function unlockGroup(
+  unlocks: Readonly<Unlocks>,
+  group: UnlockGroup,
+  config: Config = CONFIG
+): Unlocks {
+  const ingredients = new Set<IngredientId>(unlocks.ingredients)
+  const colors = new Set(unlocks.colors)
+  for (const i of config.ingredients) if (i.unlockGroup === group) ingredients.add(i.id)
+  for (const c of config.colors) if (c.unlockGroup === group) colors.add(c.code)
+  return {
+    ingredients: INGREDIENT_IDS.filter((id) => ingredients.has(id)),
+    sheens: [...unlocks.sheens],
+    colors: config.colors.map((c) => c.code).filter((code) => colors.has(code)),
+  }
+}
+
+/** `unlocks` with a sheen added (config order kept). */
+export function unlockSheen(unlocks: Readonly<Unlocks>, sheen: SheenId): Unlocks {
+  return {
+    ingredients: [...unlocks.ingredients],
+    sheens: SHEEN_IDS.filter((s) => s === sheen || unlocks.sheens.includes(s)),
+    colors: [...unlocks.colors],
+  }
+}
+
+/** The debug toggle: unlocks everything in a running game. */
+export function unlockEverything(state: GameState, config: Config = CONFIG): GameState {
+  return { ...state, unlocks: allUnlocks(config) }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Production steps that use stock
+
+/** Id of the n-th can created in a game. */
+export function canId(n: number): string {
+  return `can-${n}`
+}
+
+function findCan(state: GameState, id: string): Can | undefined {
+  return state.cans.find((c) => c.id === id)
+}
+
+function replaceCan(state: GameState, can: Can): GameState {
+  return { ...state, cans: state.cans.map((c) => (c.id === can.id ? can : c)) }
+}
+
+/**
+ * Applies a can transition that uses no stock to the can with `canId` in the game, or refuses.
+ */
+export function updateCan(
+  state: GameState,
+  canId: string,
+  transition: (can: Can) => Outcome<Can>
+): Outcome<GameState> {
+  const can = findCan(state, canId)
+  if (!can) return refuse('No such can.')
+  const result = transition(can)
+  return result.ok ? ok(replaceCan(state, result.value)) : result
+}
+
+/**
+ * Creates a new empty can at `location` using one empty can from stock (Phase 4 step 1). Refused
+ * when out of empty cans. Doesn't check that the location is free; the caller does.
+ */
+export function takeEmptyCan(
+  state: GameState,
+  location: CanLocation,
+  config: Config = CONFIG
+): Outcome<{ state: GameState; can: Can }> {
+  if (state.stock.emptyCans < 1) return refuse('Out of empty cans.')
+  const can: Can = {
+    id: canId(state.nextCanId),
+    ...emptyCanContents(config),
+    location,
+  }
+  return ok({
+    can,
+    state: {
+      ...state,
+      cans: [...state.cans, can],
+      nextCanId: state.nextCanId + 1,
+      stock: { ...state.stock, emptyCans: state.stock.emptyCans - 1 },
+    },
+  })
+}
+
+/** Chooses an unlocked sheen for an empty can, using one sheen unit from stock. */
+export function applySheen(
+  state: GameState,
+  canId: string,
+  sheen: SheenId,
+  config: Config = CONFIG
+): Outcome<GameState> {
+  const can = findCan(state, canId)
+  if (!can) return refuse('No such can.')
+  if (!state.unlocks.sheens.includes(sheen)) return refuse('That sheen is still locked.')
+  const result = setSheen(can, sheen, config)
+  if (!result.ok) return result
+  if (state.stock.sheens[sheen] < 1) return refuse(`Out of ${sheenName(sheen, config)}.`)
+  const next = replaceCan(state, result.value)
+  return ok({
+    ...next,
+    stock: {
+      ...state.stock,
+      sheens: { ...state.stock.sheens, [sheen]: state.stock.sheens[sheen] - 1 },
+    },
+  })
+}
+
+/** Pours one ounce of an unlocked ingredient into a can, using one ounce from stock. */
+export function pourIngredient(
+  state: GameState,
+  canId: string,
+  ingredient: IngredientId,
+  config: Config = CONFIG
+): Outcome<GameState> {
+  const can = findCan(state, canId)
+  if (!can) return refuse('No such can.')
+  if (!state.unlocks.ingredients.includes(ingredient)) return refuse('That ingredient is locked.')
+  const result = pourOunce(can, ingredient, config)
+  if (!result.ok) return result
+  if (state.stock.ounces[ingredient] < 1) {
+    return refuse(`Out of ${ingredientName(ingredient, config)}.`)
+  }
+  const next = replaceCan(state, result.value)
+  return ok({
+    ...next,
+    stock: {
+      ...state.stock,
+      ounces: { ...state.stock.ounces, [ingredient]: state.stock.ounces[ingredient] - 1 },
+    },
+  })
+}
+
+function sheenName(sheen: SheenId, config: Config): string {
+  return config.sheens.find((s) => s.id === sheen)?.name ?? sheen
+}
+
+function ingredientName(ingredient: IngredientId, config: Config): string {
+  return config.ingredients.find((i) => i.id === ingredient)?.name ?? ingredient
+}

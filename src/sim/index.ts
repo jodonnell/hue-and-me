@@ -3,12 +3,14 @@
  * Imports nothing outside `src/sim/` (see Layer rules in docs/hue-and-me-build-plan.md).
  */
 export * from './campaign'
+export * from './cans'
 export * from './config'
 export * from './game'
 export * from './interaction'
 export * from './lobby'
 export * from './log'
 export * from './movement'
+export * from './paint'
 export * from './pause'
 export * from './rng'
 export * from './store'

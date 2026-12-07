@@ -99,11 +99,11 @@ describe('remapped keys in a networked game', () => {
     expect(two.getByText(/Walk with I J K L;/)).toBeInTheDocument()
 
     // The guest (p2, spawning at 7,5) walks north (screen up+right), then west (up+left) to the
-    // base supply.
+    // can supply.
     await hold(s.run, ['KeyI', 'KeyL'], 800)
     await hold(s.run, ['KeyI', 'KeyJ'], 1800)
     await s.run(200)
-    expect(guestHud).toHaveTextContent('R Take a White base can')
+    expect(guestHud).toHaveTextContent('R Take an empty can')
 
     // E is no longer the guest's key; R is. Commands aren't predicted, so the can in the guest's
     // hands comes from the host's state.
@@ -114,7 +114,7 @@ describe('remapped keys in a networked game', () => {
     key('keydown', 'KeyR')
     key('keyup', 'KeyR')
     await s.run(300)
-    expect(guestHud).toHaveTextContent('Carrying: White base can (open)')
+    expect(guestHud).toHaveTextContent('Carrying: Empty can')
 
     // The host's second cancel key opens its game menu.
     key('keydown', 'KeyP')

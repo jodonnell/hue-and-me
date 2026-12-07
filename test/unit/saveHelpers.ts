@@ -1,6 +1,10 @@
 import { SAVE_FORMAT_VERSION, type CampaignSave } from '../../src/save'
+import { finishedCanContents, startingStock, startingUnlocks } from '../../src/sim'
 
-/** A valid save (Rosa hosting, Theo as partner, one can on the shelf), with changes. */
+/**
+ * A valid save (Rosa hosting, Theo as partner, a stored can of Sky Blue Matte on the shelf, the
+ * starting stock and unlocks), with changes.
+ */
 export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
   return {
     version: SAVE_FORMAT_VERSION,
@@ -16,7 +20,16 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
         { id: 'p1', name: 'Rosa', apron: 'teal' },
         { id: 'p2', name: 'Theo', apron: 'orange' },
       ],
-      storedCans: [{ stationId: 'shelf-1', slot: 1, base: 'white', state: 'open' }],
+      storedCans: [
+        {
+          stationId: 'shelf-1',
+          slot: 1,
+          ...finishedCanContents('BLU-02', 'matte'),
+          state: 'stored',
+        },
+      ],
+      stock: startingStock(),
+      unlocks: startingUnlocks(),
     },
     ...change,
   }

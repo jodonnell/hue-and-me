@@ -14,7 +14,7 @@ declare const __APP_BUILD__: string
  * The handshake checks it as well as the build id, so a protocol change is caught even
  * between two dev servers (whose build id is always `dev`).
  */
-export const PROTOCOL_VERSION = 4
+export const PROTOCOL_VERSION = 5
 
 /**
  * This build. The handshake refuses a guest whose build differs from the host's, since two
@@ -117,6 +117,8 @@ export const NET_CONFIG = {
   maxStations: 256,
   /** Most slots on one station accepted in a snapshot. */
   maxStationSlots: 16,
+  /** Largest stock amount (cans, sheen units, ounces) accepted in a snapshot. */
+  maxStockAmount: 1_000_000,
   /** Most cans accepted in a snapshot. */
   maxCans: 512,
   /**

@@ -1,4 +1,4 @@
-import type { Station, StoreDefinition } from './types'
+import type { IngredientId, Ounces, SheenId, Station, StoreDefinition, UnlockGroup } from './types'
 
 /**
  * The starting store (Phase 2). One character per tile; see `TILE_LEGEND` in `store.ts`:
@@ -26,7 +26,7 @@ const startingStore: StoreDefinition = {
   ],
   stations: [
     // Back wall: supplies and production equipment, worked from the south.
-    station({ id: 'white-base', type: 'baseSupply', x: 1, y: 1, facing: 'south' }),
+    station({ id: 'can-supply', type: 'canSupply', x: 1, y: 1, facing: 'south' }),
     station({ id: 'sheen-supply', type: 'sheenSupply', x: 2, y: 1, facing: 'south' }),
     station({ id: 'mixer-1', type: 'mixer', x: 4, y: 1, facing: 'south', slots: 1 }),
     station({ id: 'lid-station-1', type: 'lidStation', x: 5, y: 1, facing: 'south', slots: 1 }),
@@ -110,6 +110,177 @@ function station(spec: StationSpec): Station {
   }
 }
 
+/** A paint ingredient (Phase 4): names, a symbol for colorblind players, cost and price. */
+export interface IngredientDefinition {
+  id: IngredientId
+  name: string
+  /** One-letter id, unique, for compact displays (`K` is Black, as in printing). */
+  shortId: string
+  /**
+   * The symbol drawn on its canister, in the mixer panel and in the color book, so no task needs
+   * telling colors apart by sight. Each ingredient's is different.
+   */
+  symbol: 'circle' | 'sun' | 'drop' | 'heart' | 'square'
+  /** When the players can use it. */
+  unlockGroup: UnlockGroup
+  /** Material cost per ounce, in dollars (Phase 7). */
+  costPerOunce: number
+  /** Added to a can's selling price per ounce, in dollars (Phase 7: $2 for non-White). */
+  pricePerOunce: number
+  /** Display color (0xRRGGBB) for computed swatches. Looks only; never used to validate. */
+  swatch: number
+}
+
+export interface SheenDefinition {
+  id: SheenId
+  name: string
+  /** Added to the selling price, in dollars (Phase 7). */
+  pricePremium: number
+  /** Material cost of one sheen unit, in dollars (Phase 7). */
+  materialCost: number
+}
+
+/** A catalog color: an exact recipe in ounces totalling `canSizeOunces`. */
+export interface CatalogColor {
+  /** Family + number, e.g. `BLU-02`. Unique. */
+  code: string
+  /** One- or two-word consumer name, unique. */
+  name: string
+  /** Ounces per ingredient; ingredients not listed are 0. */
+  recipe: Partial<Ounces>
+  unlockGroup: UnlockGroup
+}
+
+/** Phase 4 ingredients, in display order. */
+const ingredients: IngredientDefinition[] = [
+  {
+    id: 'white',
+    name: 'White',
+    shortId: 'W',
+    symbol: 'circle',
+    unlockGroup: 'start',
+    costPerOunce: 1,
+    pricePerOunce: 0,
+    swatch: 0xf8f6f0,
+  },
+  {
+    id: 'yellow',
+    name: 'Yellow',
+    shortId: 'Y',
+    symbol: 'sun',
+    unlockGroup: 'start',
+    costPerOunce: 2,
+    pricePerOunce: 2,
+    swatch: 0xf6d32d,
+  },
+  {
+    id: 'blue',
+    name: 'Blue',
+    shortId: 'B',
+    symbol: 'drop',
+    unlockGroup: 'start',
+    costPerOunce: 2,
+    pricePerOunce: 2,
+    swatch: 0x2a5cc8,
+  },
+  {
+    id: 'red',
+    name: 'Red',
+    shortId: 'R',
+    symbol: 'heart',
+    unlockGroup: 'red',
+    costPerOunce: 2,
+    pricePerOunce: 2,
+    swatch: 0xd8303a,
+  },
+  {
+    id: 'black',
+    name: 'Black',
+    shortId: 'K',
+    symbol: 'square',
+    unlockGroup: 'black',
+    costPerOunce: 3,
+    pricePerOunce: 2,
+    swatch: 0x26262b,
+  },
+]
+
+/** Phase 7 sheens, in display order. */
+const sheens: SheenDefinition[] = [
+  { id: 'matte', name: 'Matte', pricePremium: 0, materialCost: 2 },
+  { id: 'semiGloss', name: 'Semi-Gloss', pricePremium: 5, materialCost: 3 },
+  { id: 'eggshell', name: 'Eggshell', pricePremium: 4, materialCost: 3 },
+  { id: 'satin', name: 'Satin', pricePremium: 7, materialCost: 4 },
+  { id: 'highGloss', name: 'High-Gloss', pricePremium: 12, materialCost: 6 },
+]
+
+/** The Phase 4 color catalog (fictional colors), in book order. */
+const colors: CatalogColor[] = [
+  { code: 'WHT-01', name: 'White', recipe: { white: 4 }, unlockGroup: 'start' },
+  { code: 'BLU-02', name: 'Sky Blue', recipe: { white: 3, blue: 1 }, unlockGroup: 'start' },
+  { code: 'YLW-02', name: 'Butter Up', recipe: { white: 3, yellow: 1 }, unlockGroup: 'start' },
+  { code: 'YLW-01', name: 'Sunny Side', recipe: { yellow: 4 }, unlockGroup: 'early' },
+  { code: 'BLU-01', name: 'True Blue', recipe: { blue: 4 }, unlockGroup: 'early' },
+  { code: 'BLU-03', name: 'Baby Blue', recipe: { white: 2, blue: 2 }, unlockGroup: 'early' },
+  { code: 'GRN-01', name: 'Green Light', recipe: { yellow: 2, blue: 2 }, unlockGroup: 'early' },
+  {
+    code: 'GRN-02',
+    name: 'Guac Talk',
+    recipe: { white: 1, yellow: 2, blue: 1 },
+    unlockGroup: 'early',
+  },
+  {
+    code: 'GRN-03',
+    name: 'Mint Condition',
+    recipe: { white: 2, yellow: 1, blue: 1 },
+    unlockGroup: 'early',
+  },
+  { code: 'RED-01', name: 'Red Alert', recipe: { red: 4 }, unlockGroup: 'red' },
+  { code: 'PNK-01', name: 'Cotton Candy', recipe: { white: 3, red: 1 }, unlockGroup: 'red' },
+  { code: 'ORG-01', name: 'Citrus Twist', recipe: { red: 2, yellow: 2 }, unlockGroup: 'red' },
+  { code: 'PUR-01', name: 'Grape Escape', recipe: { red: 2, blue: 2 }, unlockGroup: 'red' },
+  {
+    code: 'ORG-02',
+    name: 'Peach Fuzz',
+    recipe: { white: 2, red: 1, yellow: 1 },
+    unlockGroup: 'red',
+  },
+  {
+    code: 'PUR-02',
+    name: 'Lilac Attack',
+    recipe: { white: 2, red: 1, blue: 1 },
+    unlockGroup: 'red',
+  },
+  {
+    code: 'CRL-01',
+    name: 'Coral Chaos',
+    recipe: { white: 1, red: 2, yellow: 1 },
+    unlockGroup: 'red',
+  },
+  { code: 'GRY-01', name: 'Rain Check', recipe: { white: 3, black: 1 }, unlockGroup: 'black' },
+  { code: 'GRY-02', name: 'Storm Front', recipe: { white: 2, black: 2 }, unlockGroup: 'black' },
+  { code: 'BLK-01', name: 'Inkognito', recipe: { black: 4 }, unlockGroup: 'black' },
+  { code: 'BLU-04', name: 'Blue Monday', recipe: { blue: 3, black: 1 }, unlockGroup: 'black' },
+  {
+    code: 'GRN-04',
+    name: 'Moss Boss',
+    recipe: { yellow: 2, blue: 1, black: 1 },
+    unlockGroup: 'black',
+  },
+  {
+    code: 'PUR-04',
+    name: 'Plum Luck',
+    recipe: { red: 2, blue: 1, black: 1 },
+    unlockGroup: 'black',
+  },
+  {
+    code: 'PUR-05',
+    name: 'Drama Queen',
+    recipe: { white: 1, red: 1, blue: 1, black: 1 },
+    unlockGroup: 'late',
+  },
+]
+
 /**
  * Centralized game configuration.
  *
@@ -147,6 +318,51 @@ const values = {
   resumeCountdownSeconds: 3,
   /** The starting store layout and spawn tiles. */
   store: startingStore,
+
+  // Paint (Phase 4) and its prices (Phase 7). Money is whole dollars.
+
+  /** Ounces in a full can. Each pour adds 1 oz; a can can't be overfilled. */
+  canSizeOunces: 4,
+  /** Seconds of holding Interact at the lid station to hammer a loose lid sealed. */
+  hammerSeconds: 2.5,
+  /** Seconds a sealed can spends in the shaker. */
+  shakeSeconds: 15,
+  ingredients,
+  sheens,
+  colors,
+  /** Unlock groups in the order they open. */
+  unlockGroups: ['start', 'early', 'red', 'black', 'late'] as UnlockGroup[],
+  pricing: {
+    /** Selling price before premiums, in dollars. */
+    basePrice: 20,
+    /** Added to the selling price by complexity 1, 2, 3, 4 (number of ingredients), in dollars. */
+    complexityPremiums: [0, 4, 10, 18],
+    /** Material cost of one empty can, lid included, in dollars. */
+    canCost: 3,
+  },
+  /** Shared supplies at the start of a campaign (Phase 8). Missing entries are 0. */
+  startingStock: {
+    emptyCans: 12,
+    sheens: { matte: 8, semiGloss: 8 } as Partial<Record<SheenId, number>>,
+    ounces: { white: 32, yellow: 16, blue: 16 } as Partial<Ounces>,
+  },
+  /** Starting storage limits (Phase 8), checked by purchases (v0.3). */
+  stockCapacity: {
+    emptyCans: 20,
+    /** All sheens together. */
+    sheenUnits: 30,
+    ouncesPerIngredient: 64,
+  },
+  /** What's unlocked when a campaign starts: these color/ingredient groups and sheens. */
+  startingUnlocks: {
+    groups: ['start'] as UnlockGroup[],
+    sheens: ['matte', 'semiGloss'] as SheenId[],
+  },
+  /** Developer switches. Never on in a release. */
+  debug: {
+    /** New games start with every ingredient, sheen and color unlocked. */
+    unlockEverything: false,
+  },
 }
 
 type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> }
@@ -182,4 +398,14 @@ export function diagonalMovePerTick(config: Config = CONFIG): number {
 /** Ticks a started disposal stays open for its confirming interact. */
 export function disposalConfirmTicks(config: Config = CONFIG): number {
   return Math.max(1, Math.round(config.disposalConfirmSeconds * config.tickRate))
+}
+
+/** Ticks of hammering that seal a loose lid (at least 1). */
+export function hammerTicks(config: Config = CONFIG): number {
+  return Math.max(1, Math.round(config.hammerSeconds * config.tickRate))
+}
+
+/** Ticks a can spends in the shaker (at least 1). */
+export function shakeTicks(config: Config = CONFIG): number {
+  return Math.max(1, Math.round(config.shakeSeconds * config.tickRate))
 }

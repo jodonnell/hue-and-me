@@ -1,3 +1,4 @@
+import { startingStock, startingUnlocks } from './cans'
 import { CONFIG, type Config } from './config'
 import { applyAction, expireDisposalConfirms, findFocus, seenFocusMatches } from './interaction'
 import { log } from './log'
@@ -36,7 +37,16 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
       )
     }
   })
-  return { tick: 0, rng: createRng(seed), layout, players, cans: [], nextCanId: 1 }
+  return {
+    tick: 0,
+    rng: createRng(seed),
+    layout,
+    players,
+    cans: [],
+    nextCanId: 1,
+    stock: startingStock(config),
+    unlocks: startingUnlocks(config),
+  }
 }
 
 /**

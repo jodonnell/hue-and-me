@@ -1,7 +1,9 @@
 import { playerHudEqual, selectPlayerHud, type PlayerHud } from '@/src/session/hud'
 import { CONFIG } from '@/src/sim/config'
 import type { GameState } from '@/src/sim/types'
-import { gameWithPlayers } from './simHelpers'
+import { gameWithPlayers, testCan } from './simHelpers'
+
+const ZERO = { white: 0, yellow: 0, blue: 0, red: 0, black: 0 }
 
 function game(p1: { x: number; y: number }, cans: GameState['cans'] = []): GameState {
   return { ...gameWithPlayers(CONFIG, { p1, p2: { x: 11500, y: 4500 } }), cans }
@@ -13,10 +15,10 @@ describe('selectPlayerHud', () => {
       playerId: 'p1',
       carrying: null,
       focus: {
-        stationId: 'white-base',
-        stationType: 'baseSupply',
+        stationId: 'can-supply',
+        stationType: 'canSupply',
         slot: null,
-        action: 'takeBase',
+        action: 'takeCan',
         command: 'interact',
       },
     })
@@ -25,11 +27,16 @@ describe('selectPlayerHud', () => {
   it('shows the carried can and a place prompt', () => {
     const hud = selectPlayerHud(
       game({ x: 7500, y: 2400 }, [
-        { id: 'can-4', base: 'white', state: 'open', location: { kind: 'player', playerId: 'p1' } },
+        testCan('can-4', { kind: 'player', playerId: 'p1' }, { sheen: 'matte' }),
       ]),
       'p1'
     )
-    expect(hud.carrying).toEqual({ id: 'can-4', base: 'white', state: 'open' })
+    expect(hud.carrying).toEqual({
+      id: 'can-4',
+      sheen: 'matte',
+      ounces: { white: 0, yellow: 0, blue: 0, red: 0, black: 0 },
+      state: 'empty',
+    })
     expect(hud.focus).toMatchObject({
       stationType: 'shaker',
       action: 'place',
@@ -49,11 +56,17 @@ describe('playerHudEqual', () => {
     expect(playerHudEqual(base, structuredClone(base))).toBe(true)
     expect(playerHudEqual(base, { ...base, focus: null })).toBe(false)
     expect(playerHudEqual(base, { ...base, playerId: 'p2' })).toBe(false)
-    const carrying = { ...base, carrying: { id: 'can-1', base: 'white', state: 'open' } as const }
+    const can = { id: 'can-1', sheen: null, ounces: { ...ZERO }, state: 'empty' } as const
+    const carrying: PlayerHud = { ...base, carrying: can }
     expect(playerHudEqual(carrying, structuredClone(carrying))).toBe(true)
-    expect(
-      playerHudEqual(carrying, { ...carrying, carrying: { ...carrying.carrying, id: 'can-2' } })
-    ).toBe(false)
+    for (const changed of [
+      { ...can, id: 'can-2' },
+      { ...can, sheen: 'matte' as const },
+      { ...can, ounces: { ...ZERO, blue: 1 } },
+      { ...can, state: 'mixing' as const },
+    ]) {
+      expect(playerHudEqual(carrying, { ...carrying, carrying: changed })).toBe(false)
+    }
     expect(playerHudEqual(base, { ...base, focus: { ...base.focus!, action: 'pickUp' } })).toBe(
       false
     )

@@ -27,7 +27,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
 - [x] **1.2 Simulation core and store layout**
   - Apply the layer-rule changes from `questions.md`: forbid `peerjs` in `src/session/` (lint table, tests, CLAUDE.md), and add the sim `log` abstraction described in "Layer rules".
   - In `src/sim/`: `GameState` types, a fixed-step `tick(state, inputs)` function, a seeded RNG, and plain-data state that serializes to JSON.
-  - The starting store (Phase 2) as a tile grid defined in config: walls, entrance, register, customer queue area, front counter and pickup area, decorative aisles, employee opening, White base and sheen supply, one mixer, one manual lid station, one shaker, two-slot completed-paint shelf, disposal bin, locked warehouse door, and a small open area behind the front desk for future equipment. Mark employee-only vs customer tiles.
+  - The starting store (Phase 2) as a tile grid defined in config: walls, entrance, register, customer queue area, front counter and pickup area, decorative aisles, employee opening, can supply (was the White base supply) and sheen supply, one mixer, one manual lid station, one shaker, two-slot completed-paint shelf, disposal bin, locked warehouse door, and a small open area behind the front desk for future equipment. Mark employee-only vs customer tiles.
   - Two players spawn behind the front desk. Movement from directional input with wall and station collision (players slide along walls rather than sticking). Players collide with each other.
   - **Done when:** unit tests cover movement, collision, sliding, player–player blocking, spawn positions, and determinism (same inputs → same state, including after a JSON round trip).
 
@@ -40,7 +40,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
 
 - [x] **1.4 Cans, carrying and interaction**
   - Can entities with a unique id, location (player, slot, floor-free surfaces), base and an `open` state for now (production states come in v0.2; design the state field to extend to Phase 4's list).
-  - Interacting with the White base supply creates an open can in the player's hands (sheen selection and inventory deduction come later). Players carry one can at a time.
+  - Interacting with the can supply (originally the White base supply) creates an open can in the player's hands (sheen selection and inventory deduction come later). Players carry one can at a time.
   - Pick up / place (Space) on worktable-like slots: front counter, pickup area, shelf slots, and machine slots. Machines just hold a can for now. Disposal bin removes a can after a short confirm.
   - Nearest interactable object is highlighted with a contextual prompt. E is interact, Space is pick up/place (record which actions use which in "Decisions made").
   - All of these are commands processed by the sim in order, so two players can't take the same can.
@@ -100,7 +100,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
 
 v0.2 has no days yet (they come in v0.3): the store is simply open, customers arrive on a configurable schedule, and supplies start at Phase 8's starting amounts with no way to buy more (a debug "restock" exists for testing). Code and UI say "day", not "round", from here on.
 
-- [ ] **2.1 Colors, ingredients and the can model**
+- [x] **2.1 Colors, ingredients and the can model**
   - Sim data in config: ingredients (White, Yellow, Blue, Red, Black, each with a name, short id and symbol/pattern id), sheens, the Phase 4 color catalog (code, name, ounces per ingredient, unlock group), can size 4 oz, starting supplies (Phase 8) and Phase 7 price and material-cost rules.
   - Pure functions: match ounces to a catalog color (or custom mix), complexity, selling price, material cost, and a display swatch computed from the ounces (looks only; never used to validate).
   - Extend the can to Phase 4's model: sheen, ounces per ingredient, state (empty, mixing, loose lid, hammering progress, sealed, shaking, finished, ready, stored), cost. Every transition is a validated sim function; invalid ones are refused with a reason.
@@ -140,7 +140,7 @@ v0.2 has no days yet (they come in v0.3): the store is simply open, customers ar
   - Finished cans can go straight to the customer, or into the pickup area where they're matched to an order item and bundled (Phase 4 steps 6–7; pickup area holds up to 3 orders' bundles). Interacting with a customer while carrying a can or a bundle validates exact ounces, sheen and state against their undelivered items.
   - Each delivered can is paid at once (shared cash, whole dollars) with a floating amount; tips per Phase 7 when the order completes; the customer leaves happy. Wrong paint is refused with a clear reason (e.g. "Wrong sheen: Matte needed").
   - Customers whose patience runs out leave angry; their ticket closes and is counted as lost; their paint stays where it is and can be used for an identical order, stored on the shelf or thrown away.
-  - Save the new state (cash, stock, cans in all stations) when the host saves.
+  - Save the new state (cash, stock, cans in all stations, including carried cans and cans in machines) when the host saves. Until then (from 2.1) saves keep the stock but only shelf cans, so a can in progress at save time is lost along with the stock it used.
   - **Done when:** tests cover delivering single cans and bundles, exact-once payment, tips, wrong paint, abandonment and leftover paint, multi-can orders (forced via config), and a full order played through in networked play.
 
 - [ ] **2.8 Playtest pass**
@@ -234,6 +234,12 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.9: Stored settings are parsed field by field; an action left without a key gets its free default keys, else the first free letter or digit, keeping the rest of the remap.
 - 1.9: Volumes default to master 80, music 70, effects 80 (stored only). UI scale 80–150% scales the HTML overlay via `--ui-scale`, never the canvas. Reduced motion follows the system by default (On/Off override) and stops walk bob, highlight pulse, arrow bounce and CSS transitions.
 - 1.9: The lobby remembers the last name and apron you pick; as a guest it replaces a continued campaign's saved partner name. Settings is reachable only from the main menu in v0.1.
+- 2.1: Cans have no base: a can holds a sheen (or none yet), whole ounces of all 5 ingredients, a state, hammer and shake progress in ticks, and a cost. Ingredient ids W Y B R K; symbols circle, sun, drop, heart, square.
+- 2.1: A can's cost is always the material cost of its contents at current prices: snapshots must match it exactly and saves recompute it on load. Pouring out (the mixer's Empty) keeps the can and its sheen and wastes only the paint.
+- 2.1: A shaken can stays "shaking" at full progress until taken out, which marks it finished. Colors are matched against the whole catalog regardless of unlocks; a partly filled can lists the colors it can still become.
+- 2.1: Unlocks are stored as lists (ingredients, sheens, color codes); sheens unlock separately, Matte and Semi-Gloss at the start. Debug: `CONFIG.debug.unlockEverything` and `unlockEverything(state)`.
+- 2.1: Save format 2 holds stock and unlocks (v0.1 saves get the starting ones); a stored can that can't be read is left out (and logged) rather than refusing the save. Protocol 5; snapshots validate can fields, stock and unlocks strictly via shared sim readers.
+- 2.1: With no empty cans, the can supply has no focus (2.2 adds the "out of stock" message).
 
 ## Phase 0 — Development instructions
 

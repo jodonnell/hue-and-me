@@ -1,3 +1,4 @@
+import { takeEmptyCan } from './cans'
 import { CONFIG, disposalConfirmTicks, type Config } from './config'
 import { log } from './log'
 import type {
@@ -28,7 +29,7 @@ import type {
 
 /** The command each focus action responds to. */
 export const FOCUS_ACTION_COMMAND: Readonly<Record<FocusAction, Exclude<PlayerAction, 'none'>>> = {
-  takeBase: 'interact',
+  takeCan: 'interact',
   pickUp: 'pickUpPlace',
   place: 'pickUpPlace',
   dispose: 'interact',
@@ -60,11 +61,6 @@ export function seenFocusMatches(seen: Readonly<Focus> | null, actual: Readonly<
     seen.stationId === actual.stationId &&
     seen.slot === actual.slot
   )
-}
-
-/** Id of the n-th can created in a game. */
-export function canId(n: number): string {
-  return `can-${n}`
 }
 
 /** The can a player is holding, if any. */
@@ -149,7 +145,10 @@ function actionsAt(
     }
     return result
   }
-  if (station.type === 'baseSupply' && !carried) return [{ slot: null, action: 'takeBase' }]
+  // Out of empty cans there's nothing to do at the supply (no prompt), as for any idle station.
+  if (station.type === 'canSupply' && !carried && state.stock.emptyCans > 0) {
+    return [{ slot: null, action: 'takeCan' }]
+  }
   if (station.type === 'disposalBin' && carried) {
     const action = disposalArmed(state, player, carried, station) ? 'confirmDispose' : 'dispose'
     return [{ slot: null, action }]
@@ -159,8 +158,8 @@ function actionsAt(
 
 /**
  * The player's focus: the nearest slot or station within `interactionReach` that they can act on
- * with what they're holding (an empty slot when carrying, an occupied one when not, the supply
- * when empty-handed, the disposal bin when carrying). The player must stand on the station's
+ * with what they're holding (an empty slot when carrying, an occupied one when not, the can
+ * supply when empty-handed and it has cans, the disposal bin when carrying). The player must stand on the station's
  * working side. Ties go to the earlier station in the layout, then the lower slot. `null` if
  * there's nothing to do.
  */
@@ -242,19 +241,18 @@ export function applyAction(
   const carried = carriedCan(state, playerId)
 
   switch (focus.action) {
-    case 'takeBase': {
+    case 'takeCan': {
       if (carried) {
         reject(playerId, action, 'hands full')
         return state
       }
-      const can: Can = {
-        id: canId(state.nextCanId),
-        base: 'white',
-        state: 'open',
-        location: { kind: 'player', playerId },
+      const taken = takeEmptyCan(state, { kind: 'player', playerId }, config)
+      if (!taken.ok) {
+        reject(playerId, action, taken.reason)
+        return state
       }
-      log.info('Can created', { playerId, canId: can.id })
-      return { ...state, cans: [...state.cans, can], nextCanId: state.nextCanId + 1 }
+      log.info('Can created', { playerId, canId: taken.value.can.id })
+      return taken.value.state
     }
     case 'pickUp':
     case 'place': {

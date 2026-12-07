@@ -1,4 +1,13 @@
-import type { CanBase, CanState, FocusAction, StationType } from '@/src/sim'
+import {
+  CONFIG,
+  matchMix,
+  totalOunces,
+  type CanState,
+  type FocusAction,
+  type Ounces,
+  type SheenId,
+  type StationType,
+} from '@/src/sim'
 import type { BindingAction, KeyBindings, PlayerHud } from '@/src/session'
 
 /*
@@ -12,7 +21,7 @@ const STATION_WORDS: Record<StationType, { name: string; preposition: 'on' | 'in
   register: { name: 'register', preposition: 'on' },
   frontCounter: { name: 'front counter', preposition: 'on' },
   counter: { name: 'counter', preposition: 'on' },
-  baseSupply: { name: 'base supply', preposition: 'in' },
+  canSupply: { name: 'can supply', preposition: 'in' },
   sheenSupply: { name: 'sheen supply', preposition: 'in' },
   mixer: { name: 'mixer', preposition: 'in' },
   lidStation: { name: 'lid station', preposition: 'on' },
@@ -23,19 +32,48 @@ const STATION_WORDS: Record<StationType, { name: string; preposition: 'on' | 'in
   sampleAisle: { name: 'sample aisle', preposition: 'on' },
 }
 
-const BASE_NAMES: Record<CanBase, string> = { white: 'White' }
-const STATE_NAMES: Record<CanState, string> = { open: 'open' }
+const STATE_NAMES: Record<CanState, string> = {
+  empty: 'empty',
+  mixing: 'mixing',
+  looseLid: 'loose lid',
+  hammering: 'part hammered',
+  sealed: 'sealed',
+  shaking: 'shaking',
+  finished: 'finished',
+  ready: 'ready',
+  stored: 'stored',
+}
 
-/** "White base can (open)". */
-export function describeCan(can: { base: CanBase; state: CanState }): string {
-  return `${BASE_NAMES[can.base]} base can (${STATE_NAMES[can.state]})`
+function sheenName(sheen: SheenId): string {
+  return CONFIG.sheens.find((s) => s.id === sheen)?.name ?? sheen
+}
+
+/**
+ * "Empty can", "Empty can (Matte)", "2/4 oz, Matte (mixing)", "Custom mix, Matte (loose lid)",
+ * "BLU-02 Sky Blue, Satin (finished)". Colors are named by code and name, never by look alone.
+ */
+export function describeCan(can: {
+  sheen: SheenId | null
+  ounces: Ounces
+  state: CanState
+}): string {
+  const sheen = can.sheen === null ? null : sheenName(can.sheen)
+  if (can.state === 'empty') return sheen ? `Empty can (${sheen})` : 'Empty can'
+  const match = matchMix(can.ounces)
+  const paint =
+    match.kind === 'color'
+      ? `${match.color.code} ${match.color.name}`
+      : match.kind === 'custom'
+        ? 'Custom mix'
+        : `${totalOunces(can.ounces)}/${CONFIG.canSizeOunces} oz`
+  return `${paint}${sheen ? `, ${sheen}` : ''} (${STATE_NAMES[can.state]})`
 }
 
 export function promptText(action: FocusAction, stationType: StationType): string {
   const { name, preposition } = STATION_WORDS[stationType]
   switch (action) {
-    case 'takeBase':
-      return 'Take a White base can'
+    case 'takeCan':
+      return 'Take an empty can'
     case 'pickUp':
       return `Pick up the can from the ${name}`
     case 'place':

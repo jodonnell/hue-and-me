@@ -46,7 +46,8 @@ export type StationType =
   | 'frontCounter'
   /** Plain counter top that only fills out the front desk. */
   | 'counter'
-  | 'baseSupply'
+  /** Where empty cans (lids included) are taken from. */
+  | 'canSupply'
   | 'sheenSupply'
   | 'mixer'
   | 'lidStation'
@@ -140,15 +141,15 @@ export interface Player {
 /**
  * A one-shot command for one tick (unlike movement, which is held). The sim picks the target
  * itself from the player's position (see `findFocus`), so a command never names what it acts on.
- * - `interact` (E): take a can from the base supply, throw a can away at the disposal bin.
+ * - `interact` (E): take an empty can from the can supply, throw a can away at the disposal bin.
  * - `pickUpPlace` (Space): pick a can up from a slot, or put the carried can into a slot.
  */
 export type PlayerAction = 'none' | 'interact' | 'pickUpPlace'
 
 /** What a player would do to their focus. Each action belongs to one command key. */
 export type FocusAction =
-  /** Take a new open can from the base supply (interact). */
-  | 'takeBase'
+  /** Take a new empty can from the can supply (interact). */
+  | 'takeCan'
   /** Pick the can up from a slot (pick up / place). */
   | 'pickUp'
   /** Put the carried can into an empty slot (pick up / place). */
@@ -189,15 +190,54 @@ export interface RngState {
   seed: number
 }
 
-/** Paint bases. Only White exists in v0.1; Neutral, Deep and Ultra Deep come with Phase 4. */
-export type CanBase = 'white'
+/** A paint ingredient. Colors are mixed from these by volume (Phase 4). */
+export type IngredientId = 'white' | 'yellow' | 'blue' | 'red' | 'black'
+
+/** A sheen (finish), chosen for each can independently of its color. */
+export type SheenId = 'matte' | 'semiGloss' | 'eggshell' | 'satin' | 'highGloss'
 
 /**
- * Production state of a can. Only `open` exists so far; Phase 4 adds, in order: `pigmented`,
- * `looseLid`, `partiallyHammered`, `sealed`, `shaking`, `finished`, `ready`, `stored` (and
- * sold/discarded cans leave `GameState.cans`). Every transition is validated by the sim.
+ * When catalog colors and ingredients unlock, in order (Phase 4's "Unlocks with" column). Days
+ * (v0.3) decide when each group opens; v0.2 starts with `start`.
  */
-export type CanState = 'open'
+export type UnlockGroup = 'start' | 'early' | 'red' | 'black' | 'late'
+
+/** Whole ounces of every ingredient (zero for the ones not used). */
+export type Ounces = Record<IngredientId, number>
+
+/**
+ * Production state of a can (Phase 4). In order: `empty` (no paint yet; may already have a
+ * sheen), `mixing` (partly or fully poured), `looseLid` (full, lid on but not hammered),
+ * `hammering` (partly hammered, see `hammerTicks`), `sealed`, `shaking` (in the shaker, see
+ * `shakeTicks`; stays `shaking` when done until taken out), `finished`, `ready` (waiting in the
+ * pickup area as part of an order's bundle) and `stored` (on the completed-paint shelf). Sold and
+ * discarded cans leave `GameState.cans`. Every transition is a validated function in `cans.ts`.
+ */
+export type CanState =
+  | 'empty'
+  | 'mixing'
+  | 'looseLid'
+  | 'hammering'
+  | 'sealed'
+  | 'shaking'
+  | 'finished'
+  | 'ready'
+  | 'stored'
+
+/** What's in a can and how far along it is: everything about a can but its id and location. */
+export interface CanContents {
+  /** The sheen chosen at the sheen supply, or `null` before one is chosen. */
+  sheen: SheenId | null
+  /** Ounces poured of each ingredient; never more than `CONFIG.canSizeOunces` in total. */
+  ounces: Ounces
+  state: CanState
+  /** Ticks of hammering done (`hammerTicks(config)` seals it). */
+  hammerTicks: number
+  /** Ticks shaken (`shakeTicks(config)` is done). */
+  shakeTicks: number
+  /** Material cost of what's in the can now, in whole dollars (can, sheen and ingredients). */
+  cost: number
+}
 
 /**
  * Where a can is. Cans are never on the floor: a player holds them or a station slot does.
@@ -206,12 +246,27 @@ export type CanState = 'open'
 export type CanLocation =
   { kind: 'player'; playerId: PlayerId } | { kind: 'slot'; stationId: string; slot: number }
 
-export interface Can {
+export interface Can extends CanContents {
   /** Unique and deterministic (`can-<n>` from `GameState.nextCanId`); never reused. */
   id: string
-  base: CanBase
-  state: CanState
   location: CanLocation
+}
+
+/** Shared supplies (Phase 8): what production uses up. Purchases add to it (v0.3). */
+export interface Stock {
+  emptyCans: number
+  /** Units of each sheen; one per can. */
+  sheens: Record<SheenId, number>
+  /** Ounces of each ingredient. */
+  ounces: Ounces
+}
+
+/** What the players may use and customers may order. Lists keep config order. */
+export interface Unlocks {
+  ingredients: IngredientId[]
+  sheens: SheenId[]
+  /** Catalog color codes. */
+  colors: string[]
 }
 
 export interface GameState {
@@ -225,4 +280,7 @@ export interface GameState {
   cans: Can[]
   /** Number used for the next can's id. */
   nextCanId: number
+  /** Shared supplies, used up by production. */
+  stock: Stock
+  unlocks: Unlocks
 }

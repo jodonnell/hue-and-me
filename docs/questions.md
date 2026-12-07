@@ -40,6 +40,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Color catalog and prices (from the v0.2 plan).** Phase 4's 23 colors, their recipes and unlock groups, and Phase 7's per-ounce prices are a first draft for volume mixing. Default: build them as written and tune in 2.8.
 - **Day structure (matters in v0.3).** Phase 6 (180 s open, no after-closing limit) vs. `ideas.md` (4 min open, ~1 min after hours, "lights out"). Default: decide when v0.3 is planned.
 - **Ingredient unlocks (from the v0.2 plan).** Default: White, Yellow, Blue at the start; Red on days 5–6; Black on days 10–12 (Phase 6 table). `ideas.md` suggests Red earlier.
+- **Empty keeps the sheen (from 2.1).** Default: the mixer's Empty wastes only the paint; the can keeps its sheen. Alternative: the sheen is wasted too.
+- **Stock in saves during v0.2 (from 2.1).** Default: a continued campaign keeps its used-up stock, so with no buying until v0.3 it can run dry (a debug restock comes in 2.2). Alternative: refill to starting stock on Continue during v0.2.
 
 ## Defaults to tune in playtesting
 

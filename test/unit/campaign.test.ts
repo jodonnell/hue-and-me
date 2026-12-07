@@ -7,6 +7,10 @@ import {
   createGameFromCampaign,
   createLobby,
   createLobbyAs,
+  emptyCanContents,
+  finishedCanContents,
+  startingStock,
+  startingUnlocks,
   type CampaignState,
   type Can,
   type GameState,
@@ -22,14 +26,16 @@ function withCans(game: GameState, cans: Can[]): GameState {
 
 const shelfCan = (id: string, slot: number): Can => ({
   id,
-  base: 'white',
-  state: 'open',
+  ...emptyCanContents(),
   location: { kind: 'slot', stationId: 'shelf-1', slot },
 })
 
 describe('captureCampaign', () => {
-  it('keeps names, aprons and the cans on the shelf, nothing else', () => {
-    const game = withCans(createGame(1), [
+  it('keeps names, aprons, the cans on the shelf, stock and unlocks, nothing else', () => {
+    const base = createGame(1)
+    const stock = { ...base.stock, emptyCans: 3 }
+    const unlocks = { ...base.unlocks, colors: ['WHT-01'] }
+    const game = withCans({ ...base, stock, unlocks }, [
       shelfCan('can-1', 1),
       { ...shelfCan('can-2', 0), location: { kind: 'player', playerId: 'p1' } },
       { ...shelfCan('can-3', 0), location: { kind: 'slot', stationId: 'front-counter', slot: 0 } },
@@ -39,7 +45,9 @@ describe('captureCampaign', () => {
         { id: 'p1', name: 'Rosa', apron: 'teal' },
         { id: 'p2', name: 'Theo', apron: 'orange' },
       ],
-      storedCans: [{ stationId: 'shelf-1', slot: 1, base: 'white', state: 'open' }],
+      storedCans: [{ stationId: 'shelf-1', slot: 1, ...emptyCanContents() }],
+      stock,
+      unlocks,
     })
   })
 
@@ -56,22 +64,32 @@ describe('createGameFromCampaign', () => {
     { id: 'p2', name: 'Theo', apron: 'teal' },
   ]
 
-  it('starts a fresh game with the stored cans back in their slots', () => {
+  const stock = startingStock()
+  const unlocks = startingUnlocks()
+
+  it('starts a fresh game with the stock, unlocks and stored cans back in their slots', () => {
+    const lowStock = { ...stock, emptyCans: 1 }
     const game = createGameFromCampaign(7, {
       players,
-      storedCans: [{ stationId: 'shelf-1', slot: 1, base: 'white', state: 'open' }],
+      storedCans: [{ stationId: 'shelf-1', slot: 1, ...emptyCanContents() }],
+      stock: lowStock,
+      unlocks,
     })
     const fresh = createGame(7)
     expect(game.players).toEqual(fresh.players)
     expect(game.tick).toBe(0)
     expect(game.cans).toEqual([shelfCan('can-1', 1)])
     expect(game.nextCanId).toBe(2)
+    expect(game.stock).toEqual(lowStock)
+    expect(game.unlocks).toEqual(unlocks)
   })
 
   it('moves cans whose slot is gone or taken to a free shelf slot, and drops the rest', () => {
-    const can = { base: 'white', state: 'open' } as const
+    const can = emptyCanContents()
     const game = createGameFromCampaign(1, {
       players,
+      stock,
+      unlocks,
       storedCans: [
         { ...can, stationId: 'mixer-1', slot: 0 },
         { ...can, stationId: 'shelf-1', slot: 1 },
@@ -91,9 +109,11 @@ describe('createGameFromCampaign', () => {
     const campaign = {
       players,
       storedCans: [
-        { stationId: 'shelf-1', slot: 0, base: 'white', state: 'open' },
-        { stationId: 'shelf-1', slot: 1, base: 'white', state: 'open' },
+        { stationId: 'shelf-1', slot: 0, ...emptyCanContents() },
+        { stationId: 'shelf-1', slot: 1, ...finishedCanContents('BLU-02', 'satin') },
       ],
+      stock,
+      unlocks,
     } satisfies CampaignState
     const game = createGameFromCampaign(3, campaign, CONFIG)
     expect(captureCampaign(game, createLobbyAs('Rosa', 'orange'))).toBeNull()

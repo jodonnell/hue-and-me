@@ -1,8 +1,18 @@
+import { emptyCanContents, startingStock, startingUnlocks } from '@/src/sim/cans'
 import { CONFIG, type Config } from '@/src/sim/config'
 import { PLAYER_IDS } from '@/src/sim/game'
 import { createRng } from '@/src/sim/rng'
 import { createStoreLayout } from '@/src/sim/store'
-import type { GameState, Player, PlayerId, Station, TilePoint } from '@/src/sim/types'
+import type {
+  Can,
+  CanLocation,
+  CanContents,
+  GameState,
+  Player,
+  PlayerId,
+  Station,
+  TilePoint,
+} from '@/src/sim/types'
 
 /** A config whose store is the given rows, with optional stations and spawns. */
 export function configWithStore(
@@ -45,7 +55,18 @@ export function gameWithPlayers(
     players,
     cans: [],
     nextCanId: 1,
+    stock: startingStock(config),
+    unlocks: startingUnlocks(config),
   }
+}
+
+/** A can with the given id and location: a new empty can unless `contents` say otherwise. */
+export function testCan(
+  id: string,
+  location: CanLocation,
+  contents: Partial<CanContents> = {}
+): Can {
+  return { id, ...emptyCanContents(), ...contents, location }
 }
 
 export function player(state: GameState, id: PlayerId): Player {

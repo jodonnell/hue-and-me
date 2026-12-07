@@ -1,5 +1,13 @@
 import { NET_CONFIG } from '../../src/net'
-import { CONFIG, canInSlot, carriedCan, createGame, type Can, type GameState } from '../../src/sim'
+import {
+  CONFIG,
+  canInSlot,
+  carriedCan,
+  createGame,
+  emptyCanContents,
+  type Can,
+  type GameState,
+} from '../../src/sim'
 import { netGamePair, positionOf } from './netGameHelpers'
 
 const TICK_MS = 1000 / CONFIG.tickRate
@@ -13,8 +21,7 @@ function atCounter(
   const game = createGame(1)
   const cans: Can[] = slots.map((slot, i) => ({
     id: `can-${i + 1}`,
-    base: 'white',
-    state: 'open',
+    ...emptyCanContents(),
     location: { kind: 'slot', stationId: 'front-counter', slot },
   }))
   return {
@@ -33,9 +40,7 @@ function holding(id: 'p1' | 'p2'): GameState {
     players: game.players.map((p) =>
       p.id === id ? { ...p, x: 12500, y: 2400 } : { ...p, x: 5500, y: 5500 }
     ),
-    cans: [
-      { id: 'can-1', base: 'white', state: 'open', location: { kind: 'player', playerId: id } },
-    ],
+    cans: [{ id: 'can-1', ...emptyCanContents(), location: { kind: 'player', playerId: id } }],
     nextCanId: 2,
   }
 }
@@ -218,6 +223,30 @@ describe('networked play', () => {
     expect(pair.guest.getHud().carrying?.id).toBe('can-1')
   })
 
+  it('lets the guest take the last empty can, once, and shows both the stock running out', async () => {
+    const game = createGame(1)
+    const state: GameState = {
+      ...game,
+      players: game.players.map((p) =>
+        p.id === 'p2' ? { ...p, x: 1500, y: 2400 } : { ...p, x: 5500, y: 5500 }
+      ),
+      stock: { ...game.stock, emptyCans: 1 },
+    }
+    const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 60 } })
+    await pair.run(300)
+    expect(pair.guest.getHud().focus).toMatchObject({ stationId: 'can-supply', action: 'takeCan' })
+    pair.guestKeys.press('interact')
+    pair.guestKeys.press('interact')
+    await pair.run(500)
+    for (const side of [pair.host, pair.guest]) {
+      const current = side.getFrame().current
+      expect(current.cans).toHaveLength(1)
+      expect(carriedCan(current, 'p2')?.state).toBe('empty')
+      expect(current.stock.emptyCans).toBe(0)
+    }
+    expect(pair.guest.getHud().carrying?.state).toBe('empty')
+  })
+
   it('lets the guest throw a can away, confirming once the host has armed the bin', async () => {
     const state = holding('p2')
     const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 60 } })
@@ -257,8 +286,7 @@ describe('networked play', () => {
       cans: [
         {
           id: 'can-1',
-          base: 'white' as const,
-          state: 'open' as const,
+          ...emptyCanContents(),
           location: { kind: 'player' as const, playerId: 'p1' as const },
         },
       ],

@@ -121,13 +121,13 @@ export function createHostGame({
     if (!snapshotDue || !connection?.open) return
     // Still sending earlier ones: wait, and send the newest state once the link catches up.
     if (connection.bufferedAmount > NET_CONFIG.snapshotSkipBufferedBytes) return
-    const { tick: stateTick, rng, players, cans, nextCanId, layout } = current
+    const { layout, ...state } = current
     connection.send(
       encodeMessage({
         t: 'snapshot',
         ack: guestInputs.ack,
         layout: layout === sentLayout ? null : layout,
-        state: { tick: stateTick, rng, players, cans, nextCanId },
+        state,
       })
     )
     sentLayout = layout

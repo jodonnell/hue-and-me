@@ -23,7 +23,7 @@ export function drawPlaceholder(key: ArtKey): Graphics {
   else if (key === 'wall/back') drawWall(g, ART_HEIGHTS.backWall)
   else if (key === 'wall/front') drawWall(g, ART_HEIGHTS.frontWall)
   else if (key === 'door/warehouse') drawWarehouseDoor(g)
-  else if (key.startsWith('can/')) drawCan(g)
+  else if (key.startsWith('can/')) drawCan(g, key === 'can/empty')
   else if (key.startsWith('player/')) {
     const [, look, view] = key.split('/') as [string, CharacterLook, CharacterView]
     drawCharacter(g, look, view)
@@ -305,7 +305,7 @@ function frontFace(
 }
 
 const STATION_ART: Record<StationType, StationArt> = {
-  baseSupply(g) {
+  canSupply(g) {
     crate(g, 30)
     const can = {
       r: 0.15,
@@ -736,10 +736,10 @@ function drawCharacter(g: Graphics, look: CharacterLook, view: CharacterView): v
 
 /**
  * An open paint can, its bottom centre at (0, 0): white body with a teal label, a metal rim
- * around the paint inside, and a wire handle. Only White base and the open state exist so far;
- * later states (lids, finished paint) get their own looks.
+ * around what's inside (bare metal when empty, pale paint otherwise), and a wire handle. Lids
+ * and the paint's own color come with the production stations (2.2, 2.3).
  */
-function drawCan(g: Graphics): void {
+function drawCan(g: Graphics, empty: boolean): void {
   const r = 0.14
   const h = ART_HEIGHTS.can
   cylinder(g, {
@@ -755,7 +755,7 @@ function drawCan(g: Graphics): void {
   const top = worldToScreen(0, 0, h)
   const { rx, ry } = isoCircleRadii(r)
   g.ellipse(top.x, top.y, rx * 0.78, ry * 0.78)
-    .fill(PALETTE.whitePaint)
+    .fill(empty ? shade(PALETTE.canLid, 0.15) : PALETTE.whitePaint)
     .stroke({ width: 1.5, color: shade(PALETTE.canLid, 0.25) })
   g.ellipse(top.x - rx * 0.25, top.y - ry * 0.2, rx * 0.25, ry * 0.18).fill({
     color: 0xffffff,

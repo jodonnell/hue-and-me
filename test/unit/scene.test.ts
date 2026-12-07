@@ -55,7 +55,7 @@ describe('planObjects', () => {
     const types = new Set(layout.stations.map((s) => s.type))
     expect(types).toEqual(
       new Set([
-        'baseSupply',
+        'canSupply',
         'sheenSupply',
         'mixer',
         'lidStation',
@@ -137,8 +137,9 @@ describe('playerFootprint', () => {
 })
 
 describe('cans in the scene', () => {
-  it('names can art by base and state', () => {
-    expect(canKey({ base: 'white', state: 'open' })).toBe('can/white/open')
+  it('names can art by state', () => {
+    expect(canKey({ state: 'empty' })).toBe('can/empty')
+    expect(canKey({ state: 'finished' })).toBe('can/finished')
   })
 
   it('spreads multi-slot spots along the working side like the sim does', () => {

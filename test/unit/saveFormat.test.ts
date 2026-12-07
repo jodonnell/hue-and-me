@@ -8,6 +8,13 @@ import {
   newCampaignId,
   parseSave,
 } from '../../src/save'
+import {
+  emptyCanContents,
+  hammerTicks,
+  setLogSink,
+  startingStock,
+  startingUnlocks,
+} from '../../src/sim'
 import { memoryStorage } from './netHelpers'
 import { sampleSave } from './saveHelpers'
 
@@ -18,6 +25,35 @@ function raw(change: Record<string, unknown> = {}): Record<string, unknown> {
 
 function rawCampaign(change: Record<string, unknown>) {
   return raw({ campaign: { ...(raw().campaign as object), ...change } })
+}
+
+const NO_PAINT = { white: 0, yellow: 0, blue: 0, red: 0, black: 0 }
+
+/** The sample save's stored can, as plain JSON. */
+function storedCan(): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(sampleSave().campaign.storedCans[0]))
+}
+
+function stock(): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(sampleSave().campaign.stock))
+}
+
+function unlocks(): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(sampleSave().campaign.unlocks))
+}
+
+/** A save as format 1 (v0.1) wrote it: one open White base can on the shelf. */
+function v1Save(change: Record<string, unknown> = {}): Record<string, unknown> {
+  const { campaign } = sampleSave()
+  return {
+    ...raw(),
+    version: 1,
+    campaign: {
+      players: campaign.players,
+      storedCans: [{ stationId: 'shelf-1', slot: 1, base: 'white', state: 'open' }],
+    },
+    ...change,
+  }
 }
 
 describe('parseSave', () => {
@@ -68,26 +104,59 @@ describe('parseSave', () => {
       }),
       rawCampaign({ storedCans: {} }),
       rawCampaign({
-        storedCans: [{ stationId: 'shelf-1', slot: -1, base: 'white', state: 'open' }],
-      }),
-      rawCampaign({
-        storedCans: [
-          { stationId: 'shelf-1', slot: SAVE_CONFIG.maxSlots, base: 'white', state: 'open' },
-        ],
-      }),
-      rawCampaign({ storedCans: [{ stationId: '', slot: 0, base: 'white', state: 'open' }] }),
-      rawCampaign({ storedCans: [{ stationId: 'shelf-1', slot: 0, base: 'deep', state: 'open' }] }),
-      rawCampaign({ storedCans: [{ stationId: 'shelf-1', slot: 0, base: 'white', state: 'wet' }] }),
-      rawCampaign({
         storedCans: Array.from({ length: SAVE_CONFIG.maxStoredCans + 1 }, (_, slot) => ({
-          stationId: 'shelf-1',
+          ...storedCan(),
           slot: slot % 2,
-          base: 'white',
-          state: 'open',
         })),
       }),
+      rawCampaign({ stock: undefined }),
+      rawCampaign({ stock: { ...stock(), emptyCans: -1 } }),
+      rawCampaign({ stock: { ...stock(), emptyCans: SAVE_CONFIG.maxStockAmount + 1 } }),
+      rawCampaign({ stock: { ...stock(), sheens: { matte: 1 } } }),
+      rawCampaign({ stock: { ...stock(), ounces: { ...NO_PAINT, blue: 0.5 } } }),
+      rawCampaign({ unlocks: undefined }),
+      rawCampaign({ unlocks: { ...unlocks(), colors: 'all' } }),
+      rawCampaign({ unlocks: { ...unlocks(), sheens: [1] } }),
     ]
     for (const value of broken) expect(parseSave(value)).toEqual({ ok: false, error: 'invalid' })
+  })
+
+  it("leave out (and log) a stored can it can't use, keeping the rest of the save", () => {
+    const badCans: unknown[] = [
+      null,
+      'can',
+      { ...storedCan(), slot: -1 },
+      { ...storedCan(), slot: SAVE_CONFIG.maxSlots },
+      { ...storedCan(), stationId: '' },
+      { ...storedCan(), state: 'wet' },
+      { ...storedCan(), sheen: 'glitter' },
+      { ...storedCan(), sheen: undefined },
+      { ...storedCan(), ounces: { white: 4 } },
+      { ...storedCan(), ounces: { ...NO_PAINT, white: 5 } },
+      { ...storedCan(), ounces: { ...NO_PAINT, white: 3 } }, // stored, yet not full
+      { ...storedCan(), cost: -1 },
+      { ...storedCan(), cost: 'free' },
+      { ...storedCan(), state: 'empty' }, // empty, yet full of paint
+      { ...storedCan(), sheen: null }, // paint without a sheen
+      { stationId: 'shelf-1', slot: 0, base: 'white', state: 'open' }, // a v0.1 can in a v2 save
+    ]
+    const logged: string[] = []
+    setLogSink((_level, message) => logged.push(message))
+    try {
+      for (const bad of badCans) {
+        logged.length = 0
+        const result = parseSave(rawCampaign({ storedCans: [bad, storedCan()] }))
+        expect(result).toEqual({ ok: true, save: sampleSave() })
+        expect(logged).toEqual(['Stored can left out of a save'])
+      }
+    } finally {
+      setLogSink(null)
+    }
+  })
+
+  it("recompute a stored can's cost at current prices", () => {
+    const result = parseSave(rawCampaign({ storedCans: [{ ...storedCan(), cost: 999 }] }))
+    expect(result).toEqual({ ok: true, save: sampleSave() })
   })
 
   it('clean names and labels, and leave out malformed extras', () => {
@@ -102,6 +171,8 @@ describe('parseSave', () => {
             { id: 'p1', name: '🎨', apron: 'teal' },
           ],
           storedCans: [],
+          stock: stock(),
+          unlocks: unlocks(),
         },
       })
     )
@@ -124,6 +195,81 @@ describe('parseSave', () => {
       save: { label: 'Rosa & Theo' },
     })
     expect(campaignLabel(sampleSave().campaign)).toBe('Rosa & Theo')
+  })
+
+  it('keep stock, unlocks and part-done cans, fitting progress to the current config', () => {
+    const hammering = { ...storedCan(), state: 'hammering', hammerTicks: 1_000_000, shakeTicks: 0 }
+    const shaking = { ...storedCan(), state: 'shaking', shakeTicks: 7 }
+    const sealed = { ...storedCan(), state: 'sealed', hammerTicks: 1, shakeTicks: 0 }
+    const result = parseSave(
+      rawCampaign({
+        storedCans: [hammering, shaking, sealed],
+        stock: { ...stock(), emptyCans: 2 },
+        unlocks: {
+          ingredients: ['red', 'white', 'glue'],
+          sheens: ['satin'],
+          colors: ['RED-01', 'OLD-99'],
+        },
+      })
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const cans = result.save.campaign.storedCans
+    expect(cans.map((c) => [c.state, c.hammerTicks, c.shakeTicks])).toEqual([
+      ['hammering', hammerTicks() - 1, 0],
+      ['shaking', hammerTicks(), 7],
+      ['sealed', hammerTicks(), 0],
+    ])
+    expect(result.save.campaign.stock.emptyCans).toBe(2)
+    // Config order; unknown entries (a retired color, say) left out.
+    expect(result.save.campaign.unlocks).toEqual({
+      ingredients: ['white', 'red'],
+      sheens: ['satin'],
+      colors: ['RED-01'],
+    })
+  })
+
+  it('load a v0.1 save: its cans become empty cans, with the starting stock and unlocks', () => {
+    const result = parseSave(JSON.parse(JSON.stringify(v1Save())))
+    expect(result).toEqual({
+      ok: true,
+      save: {
+        ...sampleSave(),
+        campaign: {
+          ...sampleSave().campaign,
+          storedCans: [{ stationId: 'shelf-1', slot: 1, ...emptyCanContents() }],
+          stock: startingStock(),
+          unlocks: startingUnlocks(),
+        },
+      },
+    })
+    expect(SAVE_FORMAT_VERSION).toBe(2)
+  })
+
+  it('refuse a v0.1 save without a campaign or can list, and leave out its bad cans', () => {
+    const players = sampleSave().campaign.players
+    for (const value of [
+      v1Save({ campaign: null }),
+      v1Save({ campaign: { players, storedCans: {} } }),
+    ]) {
+      expect(parseSave(value)).toEqual({ ok: false, error: 'invalid' })
+    }
+    const result = parseSave(
+      v1Save({
+        campaign: {
+          players,
+          storedCans: [
+            { stationId: 'shelf-1', slot: 0, base: 'deep', state: 'open' },
+            { stationId: 'shelf-1', slot: -1, base: 'white', state: 'open' },
+            { stationId: 'shelf-1', slot: 0, base: 'white', state: 'wet' },
+            { stationId: 'shelf-1', slot: 1, base: 'white', state: 'open' },
+          ],
+        },
+      })
+    )
+    expect(result.ok && result.save.campaign.storedCans).toEqual([
+      { stationId: 'shelf-1', slot: 1, ...emptyCanContents() },
+    ])
   })
 
   it('refuse saves from a newer format', () => {

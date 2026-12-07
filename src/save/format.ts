@@ -1,14 +1,22 @@
 import {
   APRONS,
+  CONFIG,
   DEFAULT_PLAYER_NAMES,
+  INGREDIENT_IDS,
   PLAYER_IDS,
+  SHEEN_IDS,
   cleanName,
+  emptyCanContents,
+  log,
+  readCanContents,
+  readStock,
+  startingStock,
+  startingUnlocks,
   type CampaignPlayer,
   type CampaignState,
-  type CanBase,
-  type CanState,
   type PlayerId,
   type StoredCan,
+  type Unlocks,
 } from '@/src/sim'
 import { SAVE_CONFIG, SAVE_FORMAT_VERSION } from './config'
 
@@ -82,11 +90,40 @@ type Fields = Record<string, unknown>
 export type Migration = (save: Fields) => Fields
 
 /**
- * Save-format migrations, keyed by the version they upgrade from. Version 1 is the first, so
- * there are none yet. When `SAVE_FORMAT_VERSION` goes to 2, add `1: (save) => ({ ...save,
- * version: 2, ... })` here.
+ * v0.1 (format 1) → v0.2 (format 2). A v0.1 stored can was `{ stationId, slot, base: 'white',
+ * state: 'open' }`: an empty can, so it becomes an empty can without a sheen. v0.1 had no stock
+ * or unlocks, so the campaign gets the starting ones. Anything that wasn't a valid v0.1 can is
+ * passed on unchanged for the decoder to refuse.
  */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = {}
+function migrateV1(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 2 }
+  const rawCans = field(campaign, 'storedCans')
+  const storedCans = Array.isArray(rawCans)
+    ? (rawCans as unknown[]).map((entry) =>
+        isObject(entry) && field(entry, 'base') === 'white' && field(entry, 'state') === 'open'
+          ? {
+              stationId: field(entry, 'stationId'),
+              slot: field(entry, 'slot'),
+              ...emptyCanContents(CONFIG),
+            }
+          : entry
+      )
+    : rawCans
+  return {
+    ...save,
+    version: 2,
+    campaign: {
+      ...campaign,
+      storedCans,
+      stock: startingStock(CONFIG),
+      unlocks: startingUnlocks(CONFIG),
+    },
+  }
+}
+
+/** Save-format migrations, keyed by the version they upgrade from. */
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1 }
 
 export interface FormatOptions {
   /** The version saves are brought up to. Default `SAVE_FORMAT_VERSION` (tests override it). */
@@ -109,14 +146,6 @@ function int(value: unknown, min: number, max: number): number | null {
     ? value
     : null
 }
-
-/** The keys of a record that lists every member of a union (so none can be forgotten). */
-function members<T extends string>(all: Record<T, true>): readonly T[] {
-  return Object.keys(all) as T[]
-}
-
-const CAN_BASES = members<CanBase>({ white: true })
-const CAN_STATES = members<CanState>({ open: true })
 
 /** Latest time accepted (the largest a JavaScript `Date` can hold), in ms. */
 const MAX_TIME = 8.64e15
@@ -173,35 +202,62 @@ function decodePlayers(value: unknown): CampaignPlayer[] | null {
   return PLAYER_IDS.map((id) => players.find((p) => p.id === id)!)
 }
 
+/**
+ * Stored cans. A list that's too long or not a list makes the save unreadable, but a single can
+ * that can't be read (damaged, or impossible under the current rules) is left out and logged, so
+ * one bad can never costs the players their campaign.
+ */
 function decodeStoredCans(value: unknown): StoredCan[] | null {
   if (!Array.isArray(value) || value.length > SAVE_CONFIG.maxStoredCans) return null
   const cans: StoredCan[] = []
-  for (const entry of value as unknown[]) {
-    if (!isObject(entry)) return null
-    const stationId = field(entry, 'stationId')
-    const slot = int(field(entry, 'slot'), 0, SAVE_CONFIG.maxSlots - 1)
-    const base = CAN_BASES.find((b) => b === field(entry, 'base'))
-    const state = CAN_STATES.find((s) => s === field(entry, 'state'))
+  for (const [index, entry] of (value as unknown[]).entries()) {
+    const stationId = isObject(entry) ? field(entry, 'stationId') : undefined
+    const slot = isObject(entry) ? int(field(entry, 'slot'), 0, SAVE_CONFIG.maxSlots - 1) : null
+    const contents = readCanContents(entry, CONFIG, { fitToConfig: true })
     if (
       typeof stationId !== 'string' ||
       stationId.length === 0 ||
       stationId.length > SAVE_CONFIG.maxStationIdChars ||
       slot === null ||
-      !base ||
-      !state
+      !contents
     ) {
-      return null
+      log.warn('Stored can left out of a save', { index })
+      continue
     }
-    cans.push({ stationId, slot, base, state })
+    cans.push({ stationId, slot, ...contents })
   }
   return cans
+}
+
+/**
+ * Unlock lists, in config order. Unknown entries are left out (a color retired in tuning just
+ * isn't unlocked any more), but each list must be an array of strings.
+ */
+function decodeUnlocks(value: unknown): Unlocks | null {
+  if (!isObject(value)) return null
+  const list = (key: string, max: number): string[] | null => {
+    const raw = field(value, key)
+    if (!Array.isArray(raw) || raw.length > max) return null
+    return (raw as unknown[]).every((v) => typeof v === 'string') ? (raw as string[]) : null
+  }
+  const ingredients = list('ingredients', SAVE_CONFIG.maxUnlockEntries)
+  const sheens = list('sheens', SAVE_CONFIG.maxUnlockEntries)
+  const colors = list('colors', SAVE_CONFIG.maxUnlockEntries)
+  if (!ingredients || !sheens || !colors) return null
+  return {
+    ingredients: INGREDIENT_IDS.filter((id) => ingredients.includes(id)),
+    sheens: SHEEN_IDS.filter((id) => sheens.includes(id)),
+    colors: CONFIG.colors.map((c) => c.code).filter((code) => colors.includes(code)),
+  }
 }
 
 function decodeCampaign(value: unknown): CampaignState | null {
   if (!isObject(value)) return null
   const players = decodePlayers(field(value, 'players'))
   const storedCans = decodeStoredCans(field(value, 'storedCans'))
-  return players && storedCans ? { players, storedCans } : null
+  const stock = readStock(field(value, 'stock'), SAVE_CONFIG.maxStockAmount)
+  const unlocks = decodeUnlocks(field(value, 'unlocks'))
+  return players && storedCans && stock && unlocks ? { players, storedCans, stock, unlocks } : null
 }
 
 /** Brings a save up to `version` with `migrations`, or says why it can't. */

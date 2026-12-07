@@ -1,17 +1,21 @@
 import {
   CONFIG,
+  INGREDIENT_IDS,
   PLAYER_IDS,
+  SHEEN_IDS,
+  readCanContents,
+  readStock,
   type Axis,
   type Can,
-  type CanBase,
   type CanLocation,
-  type CanState,
   type Config,
   type Direction,
   type DisposalConfirm,
   type GameState,
+  type IngredientId,
   type Player,
   type PlayerId,
+  type SheenId,
   type Station,
   type StationType,
   type StoreLayout,
@@ -19,6 +23,7 @@ import {
   type TileArea,
   type TileKind,
   type TileZone,
+  type Unlocks,
 } from '@/src/sim'
 import { NET_CONFIG } from './config'
 
@@ -80,7 +85,7 @@ const STATION_TYPES = members<StationType>({
   register: true,
   frontCounter: true,
   counter: true,
-  baseSupply: true,
+  canSupply: true,
   sheenSupply: true,
   mixer: true,
   lidStation: true,
@@ -90,8 +95,6 @@ const STATION_TYPES = members<StationType>({
   brushAisle: true,
   sampleAisle: true,
 })
-const CAN_BASES = members<CanBase>({ white: true })
-const CAN_STATES = members<CanState>({ open: true })
 const AXES: readonly Axis[] = [-1, 0, 1]
 
 /** An id (station or can): a short, non-empty string. */
@@ -228,21 +231,47 @@ function decodeLocation(value: unknown, layout: StoreLayout): CanLocation | null
 
 const CAN_ID = /^can-([1-9][0-9]{0,15})$/
 
-function decodeCan(value: unknown, layout: StoreLayout): { can: Can; number: number } | null {
+function decodeCan(
+  value: unknown,
+  layout: StoreLayout,
+  config: Config
+): { can: Can; number: number } | null {
   if (!isObject(value)) return null
   const canId = id(field(value, 'id'))
   const match = canId === null ? null : CAN_ID.exec(canId)
-  const base = oneOf(CAN_BASES, field(value, 'base'))
-  const state = oneOf(CAN_STATES, field(value, 'state'))
+  const contents = readCanContents(value, config)
   const location = decodeLocation(field(value, 'location'), layout)
-  if (canId === null || !match || !base || !state || !location) return null
-  return { can: { id: canId, base, state, location }, number: Number(match[1]) }
+  if (canId === null || !match || !contents || !location) return null
+  return { can: { id: canId, ...contents, location }, number: Number(match[1]) }
+}
+
+/** A list of distinct members of `options`, in `options` order (as the sim keeps them). */
+function orderedSubset<T>(value: unknown, options: readonly T[]): T[] | null {
+  if (!Array.isArray(value) || value.length > options.length) return null
+  const picked = (value as unknown[]).map((v) => oneOf(options, v))
+  if (picked.some((v) => v === undefined)) return null
+  const expected = options.filter((o) => picked.includes(o))
+  return expected.length === picked.length && expected.every((o, i) => o === picked[i])
+    ? expected
+    : null
+}
+
+function decodeUnlocks(value: unknown, config: Config): Unlocks | null {
+  if (!isObject(value)) return null
+  const ingredients = orderedSubset<IngredientId>(field(value, 'ingredients'), INGREDIENT_IDS)
+  const sheens = orderedSubset<SheenId>(field(value, 'sheens'), SHEEN_IDS)
+  const colors = orderedSubset(
+    field(value, 'colors'),
+    config.colors.map((c) => c.code)
+  )
+  return ingredients && sheens && colors ? { ingredients, sheens, colors } : null
 }
 
 /**
  * The snapshot state (everything but the layout), checked against the layout it belongs to:
- * both players in order and inside the store, cans with unique ids below `nextCanId`, every can
- * in a real slot or a player's hands, no slot or pair of hands holding two cans.
+ * both players in order and inside the store, cans with unique ids below `nextCanId` and contents
+ * the sim could have made, every can in a real slot or a player's hands, no slot or pair of hands
+ * holding two cans, and stock and unlocks within bounds.
  */
 export function decodeSnapshotState(
   value: unknown,
@@ -256,7 +285,9 @@ export function decodeSnapshotState(
   const nextCanId = int(field(value, 'nextCanId'), 1, Number.MAX_SAFE_INTEGER)
   const rawPlayers = field(value, 'players')
   const rawCans = field(value, 'cans')
-  if (tick === null || seed === null || nextCanId === null) return null
+  const stock = readStock(field(value, 'stock'), NET_CONFIG.maxStockAmount)
+  const unlocks = decodeUnlocks(field(value, 'unlocks'), config)
+  if (tick === null || seed === null || nextCanId === null || !stock || !unlocks) return null
   if (!Array.isArray(rawPlayers) || rawPlayers.length !== PLAYER_IDS.length) return null
   if (!Array.isArray(rawCans) || rawCans.length > NET_CONFIG.maxCans) return null
 
@@ -271,7 +302,7 @@ export function decodeSnapshotState(
   const ids = new Set<string>()
   const places = new Set<string>()
   for (const raw of rawCans) {
-    const decoded = decodeCan(raw, layout)
+    const decoded = decodeCan(raw, layout, config)
     if (!decoded || decoded.number >= nextCanId || ids.has(decoded.can.id)) return null
     const { location } = decoded.can
     const place =
@@ -283,5 +314,5 @@ export function decodeSnapshotState(
     places.add(place)
     cans.push(decoded.can)
   }
-  return { tick, rng: { seed }, players, cans, nextCanId }
+  return { tick, rng: { seed }, players, cans, nextCanId, stock, unlocks }
 }

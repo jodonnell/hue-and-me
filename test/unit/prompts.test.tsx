@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { DEFAULT_KEY_BINDINGS, type PlayerHud } from '@/src/session'
-import type { FocusAction, StationType } from '@/src/sim'
+import type { CanState, FocusAction, Ounces, SheenId, StationType } from '@/src/sim'
 import { PlayerHudPanel } from '@/src/ui/PlayerHudPanel'
 import { describeCan, hudPrompt, keyLabel, movementKeysText, promptText } from '@/src/ui/prompts'
 
@@ -14,14 +14,18 @@ function hud(
 ): PlayerHud {
   return {
     playerId: 'p1',
-    carrying: carrying ? { id: 'can-1', base: 'white', state: 'open' } : null,
+    carrying: carrying
+      ? { id: 'can-1', sheen: null, ounces: { ...NO_PAINT }, state: 'empty' }
+      : null,
     focus: focus && { stationId: 'x', slot: null, ...focus },
   }
 }
 
+const NO_PAINT: Ounces = { white: 0, yellow: 0, blue: 0, red: 0, black: 0 }
+
 describe('prompt text', () => {
   it.each([
-    ['takeBase', 'baseSupply', 'Take a White base can'],
+    ['takeCan', 'canSupply', 'Take an empty can'],
     ['pickUp', 'frontCounter', 'Pick up the can from the front counter'],
     ['place', 'shaker', 'Put the can in the shaker'],
     ['place', 'shelf', 'Put the can on the shelf'],
@@ -56,14 +60,21 @@ describe('prompt text', () => {
   })
 
   it('describes cans', () => {
-    expect(describeCan({ base: 'white', state: 'open' })).toBe('White base can (open)')
+    const can = (state: CanState, ounces: Partial<Ounces> = {}, sheen: SheenId | null = 'matte') =>
+      describeCan({ state, sheen, ounces: { ...NO_PAINT, ...ounces } })
+    expect(can('empty', {}, null)).toBe('Empty can')
+    expect(can('empty')).toBe('Empty can (Matte)')
+    expect(can('mixing', { white: 2 })).toBe('2/4 oz, Matte (mixing)')
+    expect(can('mixing', { white: 2, red: 2 }, 'semiGloss')).toBe('Custom mix, Semi-Gloss (mixing)')
+    expect(can('hammering', { white: 3, blue: 1 })).toBe('BLU-02 Sky Blue, Matte (part hammered)')
+    expect(can('finished', { white: 4 }, 'highGloss')).toBe('WHT-01 White, High-Gloss (finished)')
   })
 
   it('shows the bound key for the focus command', () => {
-    const take = hud({ action: 'takeBase', stationType: 'baseSupply', command: 'interact' })
+    const take = hud({ action: 'takeCan', stationType: 'canSupply', command: 'interact' })
     expect(hudPrompt(take, DEFAULT_KEY_BINDINGS)).toEqual({
       key: 'E',
-      text: 'Take a White base can',
+      text: 'Take an empty can',
     })
     const remapped = { ...DEFAULT_KEY_BINDINGS, interact: ['KeyF'] }
     expect(hudPrompt(take, remapped)?.key).toBe('F')
@@ -82,7 +93,7 @@ describe('PlayerHudPanel', () => {
     )
     const panel = screen.getByRole('region', { name: 'Player status' })
     expect(panel).toHaveTextContent('You')
-    expect(panel).toHaveTextContent('Carrying: White base can (open)')
+    expect(panel).toHaveTextContent('Carrying: Empty can')
     expect(panel).toHaveTextContent('Space Put the can on the front counter')
   })
 
