@@ -1,0 +1,31 @@
+# Questions
+
+Open questions for the user, and defaults chosen while building. Answer inline (replace "Default" with "Answer") and the next chunk will follow it; answered questions override earlier defaults.
+
+## Open
+
+- **Final art (matters from 1.3).** Who supplies final character and equipment art? Default: original placeholder art drawn in code, loaded through one swappable texture module so sprite sheets can replace it later.
+- **After-closing time limit (matters in v0.3, Phase 6).** After the doors close there is no time limit, so players could keep making paint for the next day as long as they have stock and shelf space. Default: no limit; shelf capacity and inventory are the only constraints. Alternative: cap after-closing time (e.g. 60 seconds after the last customer leaves).
+- **Paying for multi-can orders (matters in v0.2, Phase 4–5).** Default: each can is paid when it's delivered; tips are paid when the whole order completes. Alternative: the customer pays for everything when the last can is delivered.
+- **Order size (matters in v0.2).** Default: 1 can per order in rounds 1–4, up to 2 from round 5, up to 3 from round 10.
+- **Mixer after confirming (matters in v0.2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
+- **Pickup area size (matters in v0.2).** Default: holds bundles for up to 3 orders at once (configurable).
+- **PeerJS outside `src/net/` (matters in 1.5–1.6).** The layer table lets `src/session/` import `peerjs` directly. Default: allowed. Alternative: only `src/net/` may import PeerJS.
+- **`console` in the simulation (matters from 1.2).** Default: banned in `src/sim/`, like all browser globals. Alternative: allow it for debugging.
+
+## Defaults to tune in playtesting
+
+These were left to judgment; the starting values are in the plan.
+
+- Satisfaction, bronze/silver/gold thresholds and emergency supplier credit terms (Phase 7).
+- Demand table, lowered for 3-minute openings and counted in cans; second shaker affordable around rounds 7–9 (Phase 6).
+
+## Answered
+
+- Pickup area vs. shelf: the shelf only stores completed paint. Finished cans go straight to the customer or into the pickup area, where they bundle per order; orders complete when every item is delivered.
+- Space picks up / places; E interacts.
+- Mixer: the player is locked in place while entering; the other player only sees an icon of the color once the machine starts.
+- Some open floor behind the front desk for equipment before the warehouse.
+- Warehouse unlock: 18 cans sold.
+- Rounds: 3-minute opening period for arrivals, then players finish orders (and can make extra paint to store) and end the day when ready.
+- Money is whole dollars only.

@@ -1,9 +1,21 @@
 :root {
-  font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --ink: #2b2420;
+  --ink-soft: #6b5d53;
+  --cream: #fbf4e8;
+  --paper: #fffaf2;
+  --teal: #1f9e94;
+  --teal-dark: #157a72;
+  --orange: #f08a3c;
+  --orange-dark: #c96a22;
+  --line: #e6d8c3;
+
+  font-family: system-ui, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
   line-height: 1.5;
   font-weight: 400;
-  color: #e2e8f0;
-  background: radial-gradient(circle at 20% 20%, #0b1223, #020617 45%), #020617;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at 15% 10%, rgba(31, 158, 148, 0.16), transparent 40%),
+    radial-gradient(circle at 85% 90%, rgba(240, 138, 60, 0.18), transparent 45%), var(--cream);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -14,18 +26,12 @@
   box-sizing: border-box;
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
 }
 
-h1,
-h2 {
-  color: #f8fafc;
+button {
+  font-family: inherit;
 }

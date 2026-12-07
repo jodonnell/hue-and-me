@@ -12,10 +12,33 @@ Browser game template: React 19 + TypeScript + Vite 8, tested with Vitest + Test
 
 ## Layout
 
-- `src/` — app code (`main.tsx` entry, `App.tsx` root component)
+- `src/main.tsx` (entry) and `src/App.tsx` (root component, screen switching) sit on top and may import anything.
+- `src/sim/` — game rules and the centralized config (`config.ts`). Pure, deterministic TypeScript: no DOM, React, PixiJS or networking; time and randomness only come in as inputs. Every tunable number lives in `config.ts`.
+- `src/net/` — PeerJS connection, message protocol, snapshot/input sync.
+- `src/save/` — save format, localStorage persistence, save codes.
+- `src/session/` — wires the layers together: host/guest loops, local play, and the store React reads (`useSyncExternalStore`).
+- `src/render/` — PixiJS draws the game world, driven directly from sim state each frame (no `@pixi/react`).
+- `src/ui/` — React draws the HTML overlay (menus, lobby, HUD, settings) and reads state through the session store.
 - `test/unit/` — tests (`*.test.ts(x)`), setup in `test/setupTests.ts`
 - `public/` — static files served as-is; `assets/` is overwritten by deploy
-- `@/` import alias maps to the repo root
+- `@/` import alias maps to the repo root (e.g. `@/src/sim/config`)
+
+## Layer rules
+
+Each `src/` folder imports only what it's allowed (full table in `hue-and-me-build-plan.md`, "Layer rules"):
+
+| Folder    | May import                                | Must not import                            |
+| --------- | ----------------------------------------- | ------------------------------------------ |
+| `sim`     | nothing outside itself                    | other layers, `react`, `pixi.js`, `peerjs` |
+| `net`     | `sim`                                     | other layers, `react`, `pixi.js`           |
+| `save`    | `sim`                                     | other layers, `react`, `pixi.js`, `peerjs` |
+| `session` | `sim`, `net`, `save`                      | `render`, `ui`, `react`, `pixi.js`         |
+| `render`  | `sim`                                     | other layers, `react`, `peerjs`            |
+| `ui`      | `sim`, `net`, `save`, `session`, `render` | `pixi.js`, `peerjs`                        |
+
+- Enforced by `eslint.config.js` for every JS/TS extension: `no-restricted-imports` per folder for static imports and re-exports, and `no-restricted-syntax` for `import()` and `typeof import('x')`, matching both `@/src/...` and relative paths (layers also can't import `App`/`main`, and paths like `a/../b` or `a//b` are refused). For `src/sim/` also: `no-restricted-globals` (browser globals), `no-restricted-properties` (`Math.random`, `Date.now`, `performance.now`), `no-restricted-syntax` (`new Date()`, `Date()`), no triple-slash references, and `tsconfig.sim.json` (no DOM lib, no ambient `@types`), which `tsc -b` checks. `test/unit/layerRules.test.ts` pins the rules to the table.
+- Never loosen these rules to make code pass; move the code to the right layer instead. Don't name a subfolder after a layer (`render/ui/`): relative imports are matched by folder name.
+- Tests may import any layer.
 
 ## Before finishing a change
 
