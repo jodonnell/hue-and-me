@@ -1,7 +1,11 @@
 import {
   BUILD_VERSION,
+  NO_DIAGNOSTICS,
   PROTOCOL_VERSION,
+  currentBrowser,
+  formatConnectionReport,
   type RefusalReason,
+  type Transport,
   type TransportErrorCode,
 } from '@/src/net'
 import type { CampaignSave, PutResult } from '@/src/save'
@@ -111,6 +115,12 @@ export interface OnlineLobby {
   retry(): void
   /** Leaves the room and closes every connection. Safe to call more than once. */
   leave(): void
+  /**
+   * A short plain-text report of this side's connection: build, browser, and what WebRTC tried
+   * on the latest attempts (candidate types and counts, states, where it failed). No addresses.
+   * For "Copy connection details"; works in every phase, including after the room ended.
+   */
+  connectionReport(): string
 }
 
 export interface HostLobby extends OnlineLobby {
@@ -188,6 +198,28 @@ export function createViewStore(initial: LobbyView) {
       }
     },
   }
+}
+
+/** The report behind `OnlineLobby.connectionReport`, for either side. */
+export function lobbyConnectionReport(
+  transport: Transport,
+  view: LobbyView,
+  {
+    browser = currentBrowser(),
+    now = Date.now,
+    version = CLIENT_VERSION,
+  }: { browser?: string; now?: () => number; version?: ClientVersion } = {}
+): string {
+  return formatConnectionReport(transport.diagnostics?.() ?? NO_DIAGNOSTICS, {
+    build: version.build,
+    protocol: version.protocol,
+    browser,
+    role: view.role,
+    roomCode: view.roomCode,
+    phase: view.phase,
+    connectError: view.connectError,
+    generatedAt: now(),
+  })
 }
 
 /** Options both sides share. */

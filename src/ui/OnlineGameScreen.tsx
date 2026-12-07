@@ -5,6 +5,7 @@ import { CONFIG, DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
 import { PausePanel } from './PausePanel'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
+import { ConnectionDetails } from './ConnectionDetails'
 import { MovementKeys } from './MovementKeys'
 import { mainKeyLabel, movementKeyGroups } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
@@ -25,6 +26,8 @@ interface OnlineGameScreenProps {
   onCloseMenu?: () => void
   /** Saves the campaign from the host's game menu. */
   onSave?: () => void
+  /** The connection report, offered when the room has ended. */
+  connectionReport?: () => string
 }
 
 /** The host's debug restock button: in `vite dev`, or with `CONFIG.debug.restock`. */
@@ -46,6 +49,7 @@ export default function OnlineGameScreen({
   onOpenMenu,
   onCloseMenu,
   onSave,
+  connectionReport,
 }: OnlineGameScreenProps) {
   const hud = useSyncExternalStore(game.subscribe, game.getHud)
   const { bindings } = useSettings()
@@ -160,6 +164,7 @@ export default function OnlineGameScreen({
               Back to menu
             </button>
           )}
+          {problem && connectionReport && <ConnectionDetails report={connectionReport} />}
         </div>
       )}
     </main>

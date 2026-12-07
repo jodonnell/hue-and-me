@@ -1,3 +1,5 @@
+import type { ConnectionDiagnostics } from './diagnostics'
+
 /*
  * The transport: how two browsers reach each other and exchange messages. The session layer
  * talks only to these interfaces; `createPeerTransport` implements them over PeerJS (WebRTC data
@@ -93,6 +95,12 @@ export interface Transport {
    * gives up (and closes the connection if it opens later).
    */
   connect(id: string, options?: { signal?: AbortSignal }): Promise<Connection>
+  /**
+   * What this transport recorded about its latest tries at connecting (incoming ones too), for
+   * "Copy connection details". Plain data with no addresses in it. Optional, so a stand-in
+   * transport in a test needn't have it.
+   */
+  diagnostics?(): ConnectionDiagnostics
 }
 
 /** A `TransportError` for anything thrown, keeping its code if it already has one. */

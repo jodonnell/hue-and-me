@@ -7,6 +7,7 @@
 export * from './broadcastTransport'
 export * from './config'
 export * from './connectionErrors'
+export * from './diagnostics'
 export * from './fakeTransport'
 export * from './gameCodec'
 export * from './heartbeat'

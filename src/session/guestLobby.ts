@@ -32,6 +32,7 @@ import {
   CLIENT_VERSION,
   LOBBY_ERROR_NOTICES,
   createViewStore,
+  lobbyConnectionReport,
   partnerOf,
   playerName,
   refusalMessage,
@@ -154,7 +155,7 @@ export function createGuestLobby({
 
   /** Lets go of the current connection (and the try that made it) without reacting to it. */
   const letGo = () => {
-    attemptAbort?.abort()
+    attemptAbort?.abort('stopped trying')
     attemptAbort = null
     cancelTimer?.()
     cancelTimer = null
@@ -228,7 +229,11 @@ export function createGuestLobby({
   const attempt = async () => {
     const abort = new AbortController()
     attemptAbort = abort
-    setTimer(() => failAttempt(connectTimeoutMessage(roomCode)), NET_CONFIG.connectTimeoutMs)
+    setTimer(() => {
+      // Say why in the connection report: an attempt cut short here was still going.
+      abort.abort(`timed out after ${NET_CONFIG.connectTimeoutMs / 1000} s`)
+      failAttempt(connectTimeoutMessage(roomCode))
+    }, NET_CONFIG.connectTimeoutMs)
     let opened: Connection
     try {
       opened = await transport.connect(peerIdForRoom(roomCode), { signal: abort.signal })
@@ -470,5 +475,6 @@ export function createGuestLobby({
       void attempt()
     },
     leave: () => end(null),
+    connectionReport: () => lobbyConnectionReport(transport, store.get(), { version }),
   }
 }

@@ -54,6 +54,7 @@ import {
   CLIENT_VERSION,
   LOBBY_ERROR_NOTICES,
   createViewStore,
+  lobbyConnectionReport,
   playerName,
   sameVersion,
   windowPageHide,
@@ -609,5 +610,6 @@ export function createHostLobby({
     },
     save: saveCampaign,
     leave: () => end(null),
+    connectionReport: () => lobbyConnectionReport(transport, store.get(), { version }),
   }
 }

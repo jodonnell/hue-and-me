@@ -102,6 +102,17 @@ export const NET_CONFIG = {
   /** The longest wait between the host's tries at getting back to the broker, in ms. */
   brokerReconnectMaxMs: 8000,
 
+  // Connection diagnostics ("Copy connection details").
+
+  /** Tries at connecting each transport remembers for the report (the oldest is forgotten). */
+  diagnosticsMaxAttempts: 5,
+  /** Timeline lines kept per attempt (and broker lines per transport); later ones are counted. */
+  diagnosticsMaxEvents: 60,
+  /** How often an attempt still connecting samples its candidate pairs' stats, in ms. */
+  diagnosticsStatsIntervalMs: 1000,
+  /** Longest error text kept in the report, in characters. */
+  diagnosticsMaxTextChars: 160,
+
   // Networked play (snapshots from the host, inputs from the guest).
 
   /**

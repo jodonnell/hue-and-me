@@ -1,3 +1,4 @@
+import { recordAttempts } from './diagnostics'
 import { createListenerSet } from './listeners'
 import {
   TransportError,
@@ -227,38 +228,42 @@ export function createFakeNetwork({ now = () => 0 }: FakeNetworkOptions = {}): F
     for (let i = 0; i < 20; i++) await Promise.resolve()
   }
 
+  /** One simulated browser's transport, before diagnostics are added. */
+  const transportFor = (): Transport => ({
+    async listen(id) {
+      if (listeners.has(id)) throw new TransportError('idTaken', `The id ${id} is taken.`)
+      const listener = new FakeListener(id)
+      listeners.set(id, listener)
+      return listener
+    },
+    connect(id, { signal } = {}) {
+      const guestId = `fake-guest-${nextGuestId++}`
+      return new Promise<Connection>((resolve, reject) => {
+        enqueue(() => {
+          if (signal?.aborted) {
+            reject(new TransportError('other', 'Connecting was cancelled.'))
+            return
+          }
+          const listener = listeners.get(id)
+          if (!listener || listener.closed || !listener.brokerUp) {
+            reject(new TransportError('peerUnavailable', `No peer is listening on ${id}.`))
+            return
+          }
+          const [guestEnd, hostEnd] = createPair(guestId, id)
+          pairs.push([guestEnd, hostEnd])
+          listener.accepted.add(hostEnd)
+          hostEnd.onClose(() => listener.accepted.delete(hostEnd))
+          listener.connectionListeners.emit(hostEnd)
+          resolve(guestEnd)
+        })
+      })
+    },
+  })
+
   return {
     transport(): Transport {
-      return {
-        async listen(id) {
-          if (listeners.has(id)) throw new TransportError('idTaken', `The id ${id} is taken.`)
-          const listener = new FakeListener(id)
-          listeners.set(id, listener)
-          return listener
-        },
-        connect(id, { signal } = {}) {
-          const guestId = `fake-guest-${nextGuestId++}`
-          return new Promise<Connection>((resolve, reject) => {
-            enqueue(() => {
-              if (signal?.aborted) {
-                reject(new TransportError('other', 'Connecting was cancelled.'))
-                return
-              }
-              const listener = listeners.get(id)
-              if (!listener || listener.closed || !listener.brokerUp) {
-                reject(new TransportError('peerUnavailable', `No peer is listening on ${id}.`))
-                return
-              }
-              const [guestEnd, hostEnd] = createPair(guestId, id)
-              pairs.push([guestEnd, hostEnd])
-              listener.accepted.add(hostEnd)
-              hostEnd.onClose(() => listener.accepted.delete(hostEnd))
-              listener.connectionListeners.emit(hostEnd)
-              resolve(guestEnd)
-            })
-          })
-        },
-      }
+      // The report's times are wall-clock times, not the network's simulated clock.
+      return recordAttempts(transportFor(), 'memory')
     },
     async flush() {
       await settle()

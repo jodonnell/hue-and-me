@@ -2,6 +2,7 @@ import { lazy, Suspense, useId, useState, useSyncExternalStore, type FormEvent }
 import { inviteUrl } from '@/src/net'
 import type { HostLobby, OnlineLobby } from '@/src/session'
 import { APRONS, CONFIG, cleanName, type Apron, type LobbyPlayer } from '@/src/sim'
+import { ConnectionDetails } from './ConnectionDetails'
 import { useSettingsStore } from './settingsContext'
 
 interface LobbyScreenProps {
@@ -43,6 +44,7 @@ export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
           onLeave={onLeave}
           onResumeReady={lobby.setResumeReady}
           onRetry={lobby.retry}
+          connectionReport={lobby.connectionReport}
           {...(isHost(lobby)
             ? { onOpenMenu: lobby.openMenu, onCloseMenu: lobby.closeMenu, onSave: lobby.save }
             : {})}
@@ -146,7 +148,10 @@ export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
     <main className="screen panel-screen">
       <section className="panel lobby" aria-labelledby="screen-title">
         <h1 id="screen-title">{title}</h1>
-        <div className="panel-body">{body}</div>
+        <div className="panel-body">
+          {body}
+          <ConnectionDetails report={lobby.connectionReport} />
+        </div>
         <button type="button" className="back-button" onClick={onLeave}>
           {view.phase === 'ended' ? 'Back to menu' : 'Leave room'}
         </button>

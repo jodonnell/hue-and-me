@@ -1,4 +1,5 @@
 import { NET_CONFIG } from './config'
+import { recordAttempts } from './diagnostics'
 import { createListenerSet } from './listeners'
 import {
   TransportError,
@@ -313,7 +314,7 @@ export function createBroadcastTransport({
     for (const listener of [...listeners.values()]) listener.close()
   }
 
-  return {
+  const transport: BroadcastTransport = {
     dispose() {
       if (disposed) return
       closeAll()
@@ -397,4 +398,5 @@ export function createBroadcastTransport({
       })
     },
   }
+  return recordAttempts(transport, 'tabs')
 }

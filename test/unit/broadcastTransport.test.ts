@@ -144,6 +144,33 @@ describe('BroadcastChannel transport', () => {
     await expect(first).resolves.toMatchObject({ id: 'x' })
   })
 
+  it('records its connects and incoming connections for the connection report', async () => {
+    const { hostTab, guestTab, guest, flush } = await linked()
+    expect(guestTab.transport.diagnostics?.()).toMatchObject({
+      transport: 'tabs',
+      broker: null,
+      attempts: [{ kind: 'connect', outcome: 'open', localCandidates: {} }],
+    })
+    expect(hostTab.transport.diagnostics?.()).toMatchObject({
+      transport: 'tabs',
+      brokerEvents: [{ text: 'listening' }],
+      attempts: [{ kind: 'incoming', outcome: 'open' }],
+    })
+    guest.close()
+    await flush()
+    expect(hostTab.transport.diagnostics?.().attempts[0].closedAtMs).not.toBeNull()
+    expect(guestTab.transport.diagnostics?.().attempts[0].closedAtMs).not.toBeNull()
+    const failing = guestTab.transport.connect('hue-and-me-NOBODY')
+    const failed = expect(failing).rejects.toMatchObject({ code: 'peerUnavailable' })
+    await flush()
+    await failed
+    expect(guestTab.transport.diagnostics?.().attempts[1]).toMatchObject({
+      outcome: 'failed',
+      stoppedAt: 'offerAnswer',
+      errorCode: 'peerUnavailable',
+    })
+  })
+
   it('has nothing buffered', async () => {
     const { guest, host } = await linked()
     guest.send('x'.repeat(1000))

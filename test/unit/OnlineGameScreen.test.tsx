@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import {
   createKeyboardInput,
   selectPlayerHud,
@@ -104,5 +104,28 @@ describe('the online game screen', () => {
     )
     expect(screen.queryByRole('button', { name: /Menu/ })).toBeNull()
     fireEvent.keyDown(window, { code: 'Escape' })
+  })
+
+  it('offers the connection details once the room has ended, not while playing', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const report = () => 'Hue And Me connection details\nRole: host'
+    const { rerender } = render(
+      <OnlineGameScreen game={GAME} view={VIEW} onLeave={() => {}} connectionReport={report} />
+    )
+    expect(screen.queryByRole('button', { name: 'Copy connection details' })).toBeNull()
+    rerender(
+      <OnlineGameScreen
+        game={GAME}
+        view={{ ...VIEW, phase: 'ended', error: 'Lost the connection to the host.' }}
+        onLeave={() => {}}
+        connectionReport={report}
+      />
+    )
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy connection details' }))
+    })
+    expect(writeText).toHaveBeenCalledWith('Hue And Me connection details\nRole: host')
+    Reflect.deleteProperty(navigator, 'clipboard')
   })
 })

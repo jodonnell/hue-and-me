@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 3/10        |
+| 2    | Paint production and customers             | 4/10        |
 | 3    | Days, finances, inventory and storage      | not planned |
 | 4    | Warehouse, equipment and cooperation       | not planned |
 | 5    | Polish, tutorial, balancing and deployment | not planned |
@@ -135,7 +135,7 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - Optionally a "Use letter keys" preset per layout (e.g. Dvorak defaults that put interact on the key printed E); default stays position-based. Record the choice in Decisions made.
   - **Done when:** tests cover label mapping for each listed layout (including the mixer panel's number keys and punctuation), detection with and without `getLayoutMap`, the setting overriding detection, and remapping on a non-QWERTY layout showing the right label.
 
-- [ ] **2.4 Connection diagnostics**
+- [x] **2.4 Connection diagnostics**
   - Found in a real playtest: joining from another machine failed with "Negotiation of connection … failed", although the same two networks connected in another PeerJS game the same day, and our build already uses PeerJS's default ICE servers (Google STUN plus PeerJS's TURN relay). The cause is unknown; make the next failure diagnosable instead of guessing.
   - Record, per join attempt, what WebRTC tried: ICE servers in use, local and remote candidate types gathered (host, srflx, relay), ICE and connection state changes with timestamps, the selected candidate pair if any, and where it failed (broker, offer/answer, ICE, data channel). No IP addresses or other personal data in what's shown or copied (candidate types and counts only).
   - The join/connection error screen and the lobby get a "Copy connection details" button that copies a short plain-text report (build id, browser, the above). Both host and guest can copy theirs.
@@ -279,6 +279,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.3: Layout tables for US QWERTY, US Dvorak, French AZERTY and Colemak live in `src/session/keyboardLayouts.ts`; a browser-reported map is used as given, so other layouts also get correct labels.
 - 2.3: Number-row keys are labelled with their digit on every layout (AZERTY prints `&é"'(` unshifted); panels accept them with or without Shift, and the number pad.
 - 2.3: An optional Settings button ("Put actions on their letters") puts Interact, orders and ping on the keys printed E, Q, F; movement stays by position except that a movement key holding one of those letters swaps with the action (Dvorak: Move right takes Interact's old key). Shown only when it would change something; Reset controls returns to position-based keys.
+- 2.4: Cause of the playtest join failure (checked with `dig`): PeerJS's default TURN hosts `eu-0`/`us-0.turn.peerjs.com` no longer resolve, so PeerJS's default ICE list is Google STUN only, with no relay. Networks that need a relay can't connect (in any PeerJS game). Fix: a working TURN service in `VITE_ICE_SERVERS`.
+- 2.4: Compared with plain PeerJS (same 1.5.5): we use 'raw' serialization (default is binary) and `reliable: true`, which change framing, not ICE; the host refuses non-raw or unreliable channels (only our guests connect); the guest gives up after 20 s including broker registration and destroys the peer (shown as "couldn't reach room in time", not `negotiation-failed`); `config` is set only when `VITE_ICE_SERVERS` is. None of these explain `negotiation-failed`.
+- 2.4: Each transport keeps up to 5 attempts of connection diagnostics (60 timeline lines each; stats sampled every 1 s until open, failure or `connectTimeoutMs`). Reports hold candidate types and counts, state changes, ICE errors and the selected pair's types; addresses, ports, ufrag/pwd, SDP, credentials, player names, error texts and the full user agent are scrubbed or left out. "Copy connection details" is in every lobby phase and on the in-game "room ended" notice.
 
 ## Development spec: development instructions
 
