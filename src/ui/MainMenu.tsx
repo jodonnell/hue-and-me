@@ -2,9 +2,11 @@ import { MENU_ITEMS, type ScreenId } from './menuItems'
 
 interface MainMenuProps {
   onSelect: (screen: Exclude<ScreenId, 'menu'>) => void
+  /** Shown only when given (dev builds): opens the local test store. */
+  onLocalTest?: () => void
 }
 
-export function MainMenu({ onSelect }: MainMenuProps) {
+export function MainMenu({ onSelect, onLocalTest }: MainMenuProps) {
   return (
     <main className="screen main-menu">
       <header className="title-block">
@@ -28,6 +30,13 @@ export function MainMenu({ onSelect }: MainMenuProps) {
           ))}
         </ul>
       </nav>
+      {onLocalTest && (
+        <nav aria-label="Developer tools" className="dev-tools">
+          <button type="button" className="dev-button" onClick={onLocalTest}>
+            Local Test <span className="dev-note">dev build only</span>
+          </button>
+        </nav>
+      )}
     </main>
   )
 }

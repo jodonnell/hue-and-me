@@ -13,6 +13,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Store layout (from 1.2).** Default: 14×13 tiles with production equipment along the back wall, the front desk across the middle, and a 3×2 open area for future equipment. Easy to change in `src/sim/config.ts`; best judged once you can see it (1.3).
 - **Pushing (from 1.2).** Default: players block each other and can't push. Alternative: walking into a partner nudges them.
 - **Front counter size (from 1.2).** Default: 4 slots for temporarily putting cans down.
+- **Movement direction (from 1.3).** Default: screen-relative, so W walks up the screen (diagonal in the store's grid). Alternative: W moves along the store's grid.
+- **Viewing angle (from 1.3).** Default: viewed from the south-east, entrance at the lower left. Alternative: from the south-west.
+- **Store size on screen (from 1.3).** The camera fits the whole store, so on wide screens it's fairly small. Default: fit the whole store (Phase 2 says to start that way). Alternative: zoom in and follow the player.
 
 ## Defaults to tune in playtesting
 

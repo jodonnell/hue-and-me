@@ -31,7 +31,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - Two players spawn behind the front desk. Movement from directional input with wall and station collision (players slide along walls rather than sticking). Players collide with each other.
   - **Done when:** unit tests cover movement, collision, sliding, player–player blocking, spawn positions, and determinism (same inputs → same state, including after a JSON round trip).
 
-- [ ] **1.3 PixiJS renderer and local play**
+- [x] **1.3 PixiJS renderer and local play**
   - `src/render/` owns a Pixi `Application` mounted once by a React component. Isometric projection with tested world↔screen conversion. Draws floor, walls, every station from 1.2, and players, with correct depth sorting.
   - Camera fits the whole store on screen and rescales with the window.
   - Placeholder art in the Phase 2 spirit (rounded, colored, shaded shapes; recognizable stations; teal and orange aprons; name labels above players), loaded through a single texture/atlas module so it can be swapped for sprite sheets later.
@@ -59,6 +59,9 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - Guest predicts its own movement and reconciles with snapshots; other entities are interpolated. The host plays with no added latency.
   - Both players see each other move, carry, place and dispose of cans.
   - The store layout lives in `GameState`; send it only when it changes (or split static data out of snapshots) rather than in every 20 Hz snapshot.
+  - Keep the guest's layout object identity stable between snapshots (the renderer rebuilds sprites when the layout reference changes), or compare a layout version.
+  - The host loop must tick from a timer, not `requestAnimationFrame`, so a hidden host tab doesn't freeze the game for the guest.
+  - The renderer's `RenderFrame` has one interpolation alpha; the guest loop combines its predicted self with the interpolated partner into that shape (or extend `RenderFrame` if that gets awkward).
   - **Done when:** tests with the fake transport and simulated latency show guest prediction converging to the host state and guest commands that conflict with the host resolved by the host (e.g. both grab one can); two browser tabs play together smoothly.
 
 - [ ] **1.7 Disconnect, pause and reconnect**
@@ -102,6 +105,13 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.2: Station slots: shelf 2, mixer/lid station/shaker 1, front counter 4, pickup area 3 (order bundles).
 - 1.2: RNG is mulberry32 with its single-integer state in `GameState.rng`.
 - 1.2: The sim log sink is module-global, receives copies of primitive-only data, and ignores sink errors; spawn tiles are validated when a game is created.
+- 1.3: Isometric 2:1 tiles at 128×64 px, viewed from the south-east: north and west walls are tall back walls, south and east walls are low cutaways.
+- 1.3: Movement keys are screen-relative (W walks up the screen); the keys → direction → `PlayerInput` path lives in `src/session/keyboard.ts`, with bindings by `KeyboardEvent.code` in `DEFAULT_KEY_BINDINGS`.
+- 1.3: Depth order uses a topological sort over footprints (multi-tile counters break a plain x+y key); static objects are sorted once per layout and moving objects merged in each frame.
+- 1.3: Placeholder art is generated in code behind one `ArtAtlas` interface keyed by `ArtKey`; object anchors sit at the footprint's north corner, characters at their feet.
+- 1.3: The local loop runs on `requestAnimationFrame` with a fixed-step clock (catch-up capped at 5 ticks); moves over 1 tile snap instead of interpolating.
+- 1.3: "Local Test" is a dev-only, lazy-loaded screen under a separate "Developer tools" menu; Pixi isn't in the production bundle yet.
+- 1.3: Held keys are cleared on window blur, on Meta release (macOS drops keyups) and when the page is hidden.
 
 ## Phase 0 — Development instructions
 

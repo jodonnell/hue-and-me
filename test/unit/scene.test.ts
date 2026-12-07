@@ -1,0 +1,129 @@
+import { parseStationKey, stationKey } from '@/src/render/artKeys'
+import { isBackWall, planFloor, planObjects, playerFootprint, playerPose } from '@/src/render/scene'
+import { CONFIG, createStoreLayout, tileAt } from '@/src/sim'
+
+const layout = createStoreLayout(CONFIG.store)
+
+describe('planFloor', () => {
+  it('draws one floor image per walkable tile, walls excluded', () => {
+    const plans = planFloor(layout)
+    const walkable = layout.tiles.filter((t) => t.kind === 'floor' || t.kind === 'entrance')
+    expect(plans).toHaveLength(walkable.length)
+    for (const plan of plans) {
+      expect(['floor', 'entrance']).toContain(tileAt(layout, plan.x, plan.y)?.kind)
+    }
+  })
+
+  it('marks special floor areas', () => {
+    const keyAt = (x: number, y: number) =>
+      planFloor(layout).find((p) => p.x === x && p.y === y)?.key
+    expect(keyAt(3, 7)).toBe('floor/queue')
+    expect(keyAt(8, 3)).toBe('floor/equipment')
+    expect(keyAt(12, 6)).toBe('floor/opening')
+    expect(keyAt(6, 12)).toBe('floor/entrance')
+    expect(keyAt(5, 5)).toBe('floor/employee')
+    expect(keyAt(5, 9)).toBe('floor/customer')
+  })
+})
+
+describe('planObjects', () => {
+  const objects = planObjects(layout)
+
+  it('includes every station with its footprint and art key', () => {
+    for (const station of layout.stations) {
+      const plan = objects.find((o) => o.id === `station-${station.id}`)
+      expect(plan, station.id).toBeDefined()
+      expect(plan!.key).toBe(stationKey(station))
+      expect(plan!.footprint).toEqual({
+        minX: station.x,
+        minY: station.y,
+        maxX: station.x + station.width,
+        maxY: station.y + station.height,
+      })
+    }
+  })
+
+  it('has a recognisable image for every station type from the starting store', () => {
+    const types = new Set(layout.stations.map((s) => s.type))
+    expect(types).toEqual(
+      new Set([
+        'baseSupply',
+        'sheenSupply',
+        'mixer',
+        'lidStation',
+        'shaker',
+        'shelf',
+        'disposalBin',
+        'pickupArea',
+        'register',
+        'frontCounter',
+        'counter',
+        'brushAisle',
+        'sampleAisle',
+      ])
+    )
+  })
+
+  it('draws every wall tile, tall at the back and low at the front, plus the door', () => {
+    const walls = objects.filter((o) => o.key === 'wall/back' || o.key === 'wall/front')
+    const wallTiles = layout.tiles.filter((t) => t.kind === 'wall')
+    expect(walls).toHaveLength(wallTiles.length)
+    for (const wall of walls) {
+      const { minX: x, minY: y } = wall.footprint
+      expect(wall.key).toBe(isBackWall(x, y) ? 'wall/back' : 'wall/front')
+    }
+    expect(objects.find((o) => o.key === 'wall/back' && o.footprint.minY === 0)).toBeDefined()
+    expect(
+      objects.find((o) => o.key === 'wall/front' && o.footprint.minY === layout.height - 1)
+    ).toBeDefined()
+    const doors = objects.filter((o) => o.key === 'door/warehouse')
+    expect(doors.map((d) => [d.footprint.minX, d.footprint.minY])).toEqual([[10, 0]])
+  })
+
+  it('gives every object a unique id', () => {
+    expect(new Set(objects.map((o) => o.id)).size).toBe(objects.length)
+  })
+})
+
+describe('station keys', () => {
+  it('round-trip through parseStationKey', () => {
+    for (const station of layout.stations) {
+      const parsed = parseStationKey(stationKey(station))
+      expect(parsed).toEqual({
+        type: station.type,
+        width: station.width,
+        height: station.height,
+        facing: station.facing,
+      })
+    }
+    expect(parseStationKey('wall/back')).toBeNull()
+  })
+})
+
+describe('playerPose', () => {
+  it.each([
+    ['down the screen', 1, 1, 'front', false],
+    ['right', 1, -1, 'front', false],
+    ['left', -1, 1, 'front', true],
+    ['up the screen', -1, -1, 'back', false],
+    ['north (up-right)', 0, -1, 'back', false],
+    ['west (up-left)', -1, 0, 'back', true],
+    ['south (down-left)', 0, 1, 'front', true],
+    ['east (down-right)', 1, 0, 'front', false],
+  ])('faces %s', (_name, fx, fy, view, flip) => {
+    const pose = playerPose('teal', fx, fy)
+    expect(pose.view).toBe(view)
+    expect(pose.flip).toBe(flip)
+    expect(pose.key).toBe(`player/teal/${view}`)
+  })
+
+  it('uses the look in the key', () => {
+    expect(playerPose('orange', 0, 1).key).toBe('player/orange/front')
+  })
+})
+
+describe('playerFootprint', () => {
+  it('is a square around the centre', () => {
+    expect(playerFootprint(5.5, 4.5, 0.3)).toEqual({ minX: 5.2, minY: 4.2, maxX: 5.8, maxY: 4.8 })
+  })
+})

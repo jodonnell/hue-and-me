@@ -1,0 +1,739 @@
+import { Graphics } from 'pixi.js'
+import type { Direction, StationType } from '@/src/sim'
+import { parseStationKey, type ArtKey, type CharacterLook, type CharacterView } from './artKeys'
+import { worldToScreen } from './iso'
+import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
+import { PALETTE, mix, shade, tint } from './palette'
+
+/*
+ * Placeholder art drawn in code: rounded, outlined, softly shaded shapes in the spirit of Phase 2.
+ * Each image is drawn around its anchor at (0, 0): floor tiles, walls and stations around the
+ * north corner of their footprint on the floor, characters around their feet. Only `atlas.ts`
+ * uses this; swap the atlas for sprite sheets and this file can go.
+ */
+
+const INK = PALETTE.ink
+const OUTLINE = 3
+
+/** Heights in world pixels. Rendering only. */
+export const ART_HEIGHTS = {
+  backWall: 112,
+  frontWall: 22,
+  counter: 46,
+  /** Top of a character's name label above its feet. */
+  nameLabel: 132,
+} as const
+
+/** Draws the image for `key` into a new Graphics, anchored at (0, 0). */
+export function drawPlaceholder(key: ArtKey): Graphics {
+  const g = new Graphics()
+  if (key.startsWith('floor/')) drawFloor(g, key.slice('floor/'.length))
+  else if (key === 'wall/back') drawWall(g, ART_HEIGHTS.backWall)
+  else if (key === 'wall/front') drawWall(g, ART_HEIGHTS.frontWall)
+  else if (key === 'door/warehouse') drawWarehouseDoor(g)
+  else if (key.startsWith('player/')) {
+    const [, look, view] = key.split('/') as [string, CharacterLook, CharacterView]
+    drawCharacter(g, look, view)
+  } else {
+    const station = parseStationKey(key)
+    if (station) STATION_ART[station.type](g, station.width, station.height, station.facing)
+  }
+  return g
+}
+
+// ---------------------------------------------------------------------------------------------
+// Building blocks
+
+interface BlockSpec {
+  u0: number
+  v0: number
+  u1: number
+  v1: number
+  /** Height of the block, and of its base above the floor, in pixels. */
+  h: number
+  z0?: number
+  /** Corner radius in tiles. */
+  r?: number
+  top: number
+  side: number
+  outline?: number
+}
+
+/**
+ * A rounded block: the footprint extruded upwards, sides shaded darker towards the floor, with
+ * an ink outline around the whole silhouette. The outline is drawn as thick strokes under every
+ * slice, which the slice fills then cover, so only the outer edge stays visible.
+ */
+function block(g: Graphics, spec: BlockSpec): void {
+  const { u0, v0, u1, v1, h, top, side } = spec
+  const z0 = spec.z0 ?? 0
+  const r = spec.r ?? 0.1
+  const outline = spec.outline ?? OUTLINE
+  const steps = Math.max(1, Math.ceil(h / 3))
+  const slice = (i: number) => isoRoundedRect(u0, v0, u1, v1, z0 + (h * i) / steps, r)
+  for (let i = 0; i <= steps; i++) {
+    g.poly(slice(i)).stroke({ width: outline * 2, color: INK, join: 'round' })
+  }
+  for (let i = 0; i <= steps; i++) {
+    g.poly(slice(i)).fill(mix(shade(side, 0.28), side, i / steps))
+  }
+  // Clean vertical edges at the left, right and front of the silhouette (the stacked slice
+  // outlines alone leave them slightly ragged).
+  const bottom = slice(0)
+  const { left, right, front } = extremes(bottom)
+  for (const index of [left, right]) {
+    g.moveTo(bottom[index], bottom[index + 1]).lineTo(bottom[index], bottom[index + 1] - h)
+  }
+  g.stroke({ width: outline, color: INK, cap: 'round' })
+  if (r <= 0.02) {
+    // A sharp front corner between the two visible faces.
+    g.moveTo(bottom[front], bottom[front + 1])
+      .lineTo(bottom[front], bottom[front + 1] - h)
+      .stroke({ width: Math.max(1, outline * 0.6), color: shade(side, 0.45) })
+  }
+  g.poly(slice(steps))
+    .fill(top)
+    .stroke({ width: 2, color: shade(top, 0.35), join: 'round' })
+  // Soft highlight on the top face, towards the light (north-west).
+  g.poly(isoRoundedRect(u0 + 0.06, v0 + 0.06, (u0 + u1) / 2, (v0 + v1) / 2, z0 + h, r)).fill({
+    color: 0xffffff,
+    alpha: 0.18,
+  })
+}
+
+/** Indices (of x values) in a flat point list of the leftmost, rightmost and lowest points. */
+function extremes(points: number[]): { left: number; right: number; front: number } {
+  let left = 0
+  let right = 0
+  let front = 0
+  for (let i = 0; i < points.length; i += 2) {
+    if (points[i] < points[left]) left = i
+    if (points[i] > points[right]) right = i
+    if (points[i + 1] > points[front + 1]) front = i
+  }
+  return { left, right, front }
+}
+
+/** A soft shadow on the floor around a footprint. */
+function shadow(g: Graphics, u0: number, v0: number, u1: number, v1: number, alpha = 0.2): void {
+  g.poly(isoRoundedRect(u0 - 0.03, v0 + 0.02, u1 + 0.08, v1 + 0.1, 0, 0.25)).fill({
+    color: PALETTE.shadow,
+    alpha,
+  })
+}
+
+interface CylinderSpec {
+  u: number
+  v: number
+  /** Radius in tiles. */
+  r: number
+  z0: number
+  h: number
+  body: number
+  top: number
+  band?: number
+}
+
+/** An upright cylinder (cans, tubs, bins), outlined, with a highlight stripe. */
+function cylinder(g: Graphics, spec: CylinderSpec): void {
+  const { rx, ry } = isoCircleRadii(spec.r)
+  const base = worldToScreen(spec.u, spec.v, spec.z0)
+  const topY = base.y - spec.h
+  g.ellipse(base.x, base.y, rx, ry)
+    .fill(shade(spec.body, 0.25))
+    .stroke({ width: OUTLINE * 0.8, color: INK })
+  g.rect(base.x - rx, topY, rx * 2, spec.h).fill(shade(spec.body, 0.08))
+  if (spec.band !== undefined) {
+    g.rect(base.x - rx, topY + spec.h * 0.35, rx * 2, spec.h * 0.35).fill(spec.band)
+  }
+  g.rect(base.x - rx * 0.6, topY, rx * 0.35, spec.h).fill({ color: 0xffffff, alpha: 0.3 })
+  g.moveTo(base.x - rx, base.y)
+    .lineTo(base.x - rx, topY)
+    .moveTo(base.x + rx, base.y)
+    .lineTo(base.x + rx, topY)
+    .stroke({ width: OUTLINE * 0.8, color: INK })
+  g.ellipse(base.x, topY, rx, ry)
+    .fill(spec.top)
+    .stroke({ width: OUTLINE * 0.8, color: INK })
+}
+
+/** A filled, outlined polygon. */
+function panel(g: Graphics, points: number[], color: number, outline = 2): void {
+  g.poly(points).fill(color)
+  if (outline > 0) g.stroke({ width: outline, color: INK, join: 'round' })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Floor, walls and door
+
+function drawFloor(g: Graphics, kind: string): void {
+  const employee = kind === 'employee' || kind === 'equipment' || kind === 'opening'
+  const base = employee ? PALETTE.employeeFloor : PALETTE.customerFloor
+  const line = employee ? PALETTE.employeeFloorLine : PALETTE.customerFloorLine
+  g.poly(isoRoundedRect(0, 0, 1, 1, 0, 0)).fill(base)
+  if (employee) {
+    // Floorboards running east-west.
+    for (const v of [0.25, 0.5, 0.75]) {
+      const a = worldToScreen(0, v)
+      const b = worldToScreen(1, v)
+      g.moveTo(a.x, a.y).lineTo(b.x, b.y)
+    }
+    g.stroke({ width: 1.5, color: line })
+  } else {
+    g.poly(isoRoundedRect(0.08, 0.08, 0.92, 0.92, 0, 0.06)).stroke({ width: 1.5, color: line })
+  }
+  g.poly(isoRoundedRect(0, 0, 1, 1, 0, 0)).stroke({ width: 1, color: shade(base, 0.12) })
+
+  if (kind === 'queue') {
+    // Footprints marking where customers line up.
+    for (const [u, v] of [
+      [0.38, 0.35],
+      [0.62, 0.6],
+    ]) {
+      const p = worldToScreen(u, v)
+      g.ellipse(p.x, p.y, 9, 5).fill({ color: PALETTE.queueMark, alpha: 0.7 })
+    }
+  } else if (kind === 'equipment') {
+    g.poly(isoRoundedRect(0.1, 0.1, 0.9, 0.9, 0, 0.08)).stroke({
+      width: 3,
+      color: PALETTE.equipmentMark,
+      alpha: 0.75,
+    })
+  } else if (kind === 'opening') {
+    g.poly(isoRoundedRect(0.12, 0.12, 0.88, 0.88, 0, 0.1)).fill(PALETTE.openingMat)
+  } else if (kind === 'entrance') {
+    g.poly(isoRoundedRect(0.1, 0.15, 0.9, 0.85, 0, 0.12))
+      .fill(PALETTE.entranceMat)
+      .stroke({ width: 2, color: shade(PALETTE.entranceMat, 0.3) })
+  }
+}
+
+function drawWall(g: Graphics, height: number): void {
+  block(g, {
+    u0: 0,
+    v0: 0,
+    u1: 1,
+    v1: 1,
+    h: height,
+    r: 0,
+    top: PALETTE.wallTop,
+    side: PALETTE.wallSide,
+    outline: 1.5,
+  })
+  if (height > 40) {
+    // A teal skirting band on the two faces the viewer sees.
+    g.poly(southFace(0, 1, 1, 12, 24)).fill(PALETTE.wallBand)
+    g.poly(eastFace(1, 0, 1, 12, 24)).fill(shade(PALETTE.wallBand, 0.15))
+  }
+}
+
+function drawWarehouseDoor(g: Graphics): void {
+  drawWall(g, ART_HEIGHTS.backWall)
+  panel(g, southFace(0.14, 0.86, 1, 0, 86), PALETTE.door)
+  for (const u of [0.32, 0.5, 0.68]) {
+    const a = worldToScreen(u, 1, 4)
+    const b = worldToScreen(u, 1, 82)
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y)
+  }
+  g.stroke({ width: 1.5, color: shade(PALETTE.door, 0.35) })
+  // Padlock: it stays locked until the warehouse is bought.
+  const lock = worldToScreen(0.5, 1, 40)
+  g.roundRect(lock.x - 9, lock.y - 6, 18, 15, 3)
+    .fill(PALETTE.doorLock)
+    .stroke({ width: 2, color: INK })
+  g.moveTo(lock.x - 6, lock.y - 6)
+    .arc(lock.x, lock.y - 6, 6, Math.PI, 0)
+    .stroke({ width: 3, color: INK })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stations
+
+type StationArt = (g: Graphics, w: number, h: number, facing: Direction) => void
+
+function counterBody(g: Graphics, w: number, h: number, top: number = PALETTE.counterTop): void {
+  shadow(g, 0, 0, w, h)
+  block(g, {
+    u0: 0.03,
+    v0: 0.08,
+    u1: w - 0.03,
+    v1: h - 0.08,
+    h: ART_HEIGHTS.counter,
+    r: 0.08,
+    top,
+    side: PALETTE.counterBody,
+  })
+  // Panel seams on the customer-facing front.
+  for (let i = 1; i < w; i++) {
+    const a = worldToScreen(i, h - 0.08, 6)
+    const b = worldToScreen(i, h - 0.08, ART_HEIGHTS.counter - 6)
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y)
+  }
+  g.stroke({ width: 1.5, color: shade(PALETTE.counterBody, 0.3) })
+}
+
+function crate(g: Graphics, height: number): void {
+  shadow(g, 0, 0, 1, 1)
+  block(g, {
+    u0: 0.08,
+    v0: 0.08,
+    u1: 0.92,
+    v1: 0.92,
+    h: height,
+    r: 0.06,
+    top: PALETTE.woodLight,
+    side: PALETTE.wood,
+  })
+  for (const z of [height * 0.35, height * 0.7]) {
+    const a = worldToScreen(0.1, 0.92, z)
+    const b = worldToScreen(0.9, 0.92, z)
+    const c = worldToScreen(0.92, 0.1, z)
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y).lineTo(c.x, c.y)
+  }
+  g.stroke({ width: 1.5, color: shade(PALETTE.wood, 0.35) })
+}
+
+/** Draws cylinders back to front so nearer ones overlap further ones. */
+function cylinders(g: Graphics, specs: CylinderSpec[]): void {
+  for (const spec of [...specs].sort((a, b) => a.u + a.v - (b.u + b.v))) cylinder(g, spec)
+}
+
+/** Which visible face shows a station's front: east for east/west-facing, else south. */
+function frontFace(
+  facing: Direction,
+  w: number,
+  h: number,
+  inset: number
+): (a: number, b: number, z0: number, z1: number) => number[] {
+  if (facing === 'east' || facing === 'west') {
+    return (a, b, z0, z1) => eastFace(w - inset, a * h, b * h, z0, z1)
+  }
+  return (a, b, z0, z1) => southFace(a * w, b * w, h - inset, z0, z1)
+}
+
+const STATION_ART: Record<StationType, StationArt> = {
+  baseSupply(g) {
+    crate(g, 30)
+    const can = {
+      r: 0.15,
+      z0: 30,
+      h: 30,
+      body: PALETTE.can,
+      top: PALETTE.canLid,
+      band: PALETTE.teal,
+    }
+    cylinders(g, [
+      { u: 0.32, v: 0.32, ...can },
+      { u: 0.68, v: 0.32, ...can },
+      { u: 0.32, v: 0.68, ...can },
+      { u: 0.68, v: 0.68, ...can },
+    ])
+  },
+
+  sheenSupply(g) {
+    crate(g, 30)
+    const tub = { r: 0.14, z0: 30, h: 20, top: PALETTE.cream }
+    cylinders(g, [
+      { u: 0.3, v: 0.35, body: 0xe6e0d4, band: PALETTE.metalDark, ...tub },
+      { u: 0.7, v: 0.35, body: PALETTE.can, band: PALETTE.orange, ...tub },
+      { u: 0.48, v: 0.7, body: PALETTE.can, band: PALETTE.teal, ...tub },
+    ])
+    // A sparkle for "gloss".
+    const s = worldToScreen(0.75, 0.75, 62)
+    g.star(s.x, s.y, 4, 9, 3).fill(0xffffff).stroke({ width: 1.5, color: INK })
+  },
+
+  mixer(g) {
+    shadow(g, 0, 0, 1, 1)
+    block(g, {
+      u0: 0.1,
+      v0: 0.1,
+      u1: 0.9,
+      v1: 0.9,
+      h: 66,
+      top: tint(PALETTE.mixerBody, 0.45),
+      side: PALETTE.mixerBody,
+    })
+    // Dispensing nozzle and a drip of tint on the front.
+    panel(g, southFace(0.36, 0.64, 0.9, 16, 40), 0x2f3550)
+    const drip = worldToScreen(0.5, 0.9, 14)
+    g.circle(drip.x, drip.y, 4).fill(PALETTE.pigments[0]).stroke({ width: 1.5, color: INK })
+    // A ring of pigment canisters on top.
+    const ring = PALETTE.pigments.map((color, i) => {
+      const angle = (i / PALETTE.pigments.length) * Math.PI * 2
+      return {
+        u: 0.5 + 0.27 * Math.cos(angle),
+        v: 0.5 + 0.27 * Math.sin(angle),
+        r: 0.07,
+        z0: 66,
+        h: 22,
+        body: color,
+        top: tint(color, 0.35),
+      }
+    })
+    cylinders(g, ring)
+  },
+
+  lidStation(g) {
+    shadow(g, 0, 0, 1, 1)
+    block(g, {
+      u0: 0.06,
+      v0: 0.12,
+      u1: 0.94,
+      v1: 0.88,
+      h: 40,
+      r: 0.06,
+      top: PALETTE.woodLight,
+      side: PALETTE.wood,
+    })
+    for (const z of [40, 45, 50]) {
+      cylinder(g, {
+        u: 0.34,
+        v: 0.42,
+        r: 0.17,
+        z0: z,
+        h: 4,
+        body: PALETTE.metal,
+        top: tint(PALETTE.metal, 0.3),
+      })
+    }
+    // Mallet lying on the bench.
+    block(g, {
+      u0: 0.5,
+      v0: 0.58,
+      u1: 0.86,
+      v1: 0.66,
+      z0: 40,
+      h: 5,
+      r: 0.03,
+      top: PALETTE.woodLight,
+      side: PALETTE.wood,
+      outline: 2,
+    })
+    block(g, {
+      u0: 0.76,
+      v0: 0.48,
+      u1: 0.9,
+      v1: 0.76,
+      z0: 40,
+      h: 12,
+      r: 0.04,
+      top: PALETTE.metal,
+      side: PALETTE.metalDark,
+      outline: 2,
+    })
+  },
+
+  shaker(g) {
+    shadow(g, 0, 0, 1, 1)
+    block(g, {
+      u0: 0.08,
+      v0: 0.08,
+      u1: 0.92,
+      v1: 0.92,
+      h: 60,
+      top: tint(PALETTE.shakerBody, 0.45),
+      side: PALETTE.shakerBody,
+    })
+    block(g, {
+      u0: 0.26,
+      v0: 0.26,
+      u1: 0.74,
+      v1: 0.74,
+      z0: 60,
+      h: 10,
+      top: PALETTE.metal,
+      side: PALETTE.metalDark,
+      outline: 2,
+    })
+    // Round window on the front, a dial on the side.
+    const win = worldToScreen(0.5, 0.92, 32)
+    g.ellipse(win.x, win.y, 20, 15).fill(0x3a4a5a).stroke({ width: 2.5, color: INK })
+    g.ellipse(win.x - 6, win.y - 5, 6, 3).fill({ color: 0xffffff, alpha: 0.6 })
+    const dial = worldToScreen(0.92, 0.5, 42)
+    g.circle(dial.x, dial.y, 7).fill(PALETTE.cream).stroke({ width: 2, color: INK })
+    g.moveTo(dial.x, dial.y)
+      .lineTo(dial.x + 4, dial.y - 3)
+      .stroke({ width: 2, color: INK })
+  },
+
+  shelf(g, w, h) {
+    shadow(g, 0, 0, w, h)
+    const wood = { top: PALETTE.woodLight, side: PALETTE.wood, outline: 2 }
+    const post = (u: number, v: number) =>
+      block(g, { u0: u, v0: v, u1: u + 0.1, v1: v + 0.1, h: 94, r: 0.02, ...wood })
+    post(0.04, 0.12)
+    post(w - 0.14, 0.12)
+    for (const z of [0, 46, 88]) {
+      block(g, { u0: 0.04, v0: 0.12, u1: w - 0.04, v1: h - 0.12, z0: z, h: 6, r: 0.03, ...wood })
+    }
+    // One empty can spot per tile on the middle shelf.
+    for (let i = 0; i < w; i++) {
+      const p = worldToScreen(i + 0.5, h / 2, 52)
+      const { rx, ry } = isoCircleRadii(0.18)
+      g.ellipse(p.x, p.y, rx, ry).stroke({ width: 2, color: shade(PALETTE.wood, 0.3), alpha: 0.8 })
+    }
+    post(0.04, h - 0.22)
+    post(w - 0.14, h - 0.22)
+  },
+
+  disposalBin(g) {
+    shadow(g, 0.15, 0.15, 0.85, 0.85)
+    cylinder(g, {
+      u: 0.5,
+      v: 0.5,
+      r: 0.3,
+      z0: 0,
+      h: 44,
+      body: PALETTE.binBody,
+      top: shade(PALETTE.binBody, 0.3),
+    })
+    cylinder(g, {
+      u: 0.5,
+      v: 0.5,
+      r: 0.33,
+      z0: 44,
+      h: 6,
+      body: tint(PALETTE.binBody, 0.25),
+      top: tint(PALETTE.binBody, 0.4),
+    })
+    // Slats and a pedal.
+    const c = worldToScreen(0.5, 0.5, 0)
+    const { rx } = isoCircleRadii(0.3)
+    for (const dx of [-0.45, 0, 0.45]) {
+      g.moveTo(c.x + dx * rx, c.y - 8).lineTo(c.x + dx * rx, c.y - 36)
+    }
+    g.stroke({ width: 2.5, color: tint(PALETTE.binBody, 0.5) })
+    g.roundRect(c.x - 7, c.y + 2, 14, 6, 2)
+      .fill(PALETTE.metalDark)
+      .stroke({ width: 1.5, color: INK })
+  },
+
+  pickupArea(g, w, h) {
+    counterBody(g, w, h)
+    const z = ART_HEIGHTS.counter
+    g.poly(isoRoundedRect(0.15, 0.22, w - 0.15, h - 0.22, z, 0.08))
+      .fill(tint(PALETTE.teal, 0.55))
+      .stroke({ width: 2, color: PALETTE.teal })
+    for (let u = 0.35; u < w - 0.2; u += 0.3) {
+      const a = worldToScreen(u, 0.24, z)
+      const b = worldToScreen(u + 0.12, h - 0.24, z)
+      g.moveTo(a.x, a.y).lineTo(b.x, b.y)
+    }
+    g.stroke({ width: 2, color: tint(PALETTE.teal, 0.2), alpha: 0.6 })
+    // Service bell.
+    const bell = worldToScreen(w - 0.3, h - 0.32, z)
+    g.ellipse(bell.x, bell.y, 9, 4).fill(PALETTE.metalDark).stroke({ width: 1.5, color: INK })
+    g.moveTo(bell.x - 7, bell.y - 1)
+      .arc(bell.x, bell.y - 1, 7, Math.PI, 0)
+      .closePath()
+      .fill(PALETTE.doorLock)
+      .stroke({ width: 1.5, color: INK })
+  },
+
+  register(g, w, h) {
+    counterBody(g, w, h)
+    const z = ART_HEIGHTS.counter
+    block(g, {
+      u0: 0.2,
+      v0: 0.28,
+      u1: 0.8,
+      v1: 0.78,
+      z0: z,
+      h: 16,
+      r: 0.06,
+      top: PALETTE.metal,
+      side: PALETTE.metalDark,
+      outline: 2,
+    })
+    block(g, {
+      u0: 0.3,
+      v0: 0.3,
+      u1: 0.7,
+      v1: 0.46,
+      z0: z + 16,
+      h: 18,
+      r: 0.04,
+      top: PALETTE.screen,
+      side: 0x46505a,
+      outline: 2,
+    })
+    // Keypad dots.
+    for (const [u, v] of [
+      [0.36, 0.58],
+      [0.5, 0.58],
+      [0.64, 0.58],
+      [0.43, 0.68],
+      [0.57, 0.68],
+    ]) {
+      const p = worldToScreen(u, v, z + 16)
+      g.ellipse(p.x, p.y, 3.5, 2).fill(PALETTE.cream)
+    }
+  },
+
+  frontCounter(g, w, h) {
+    counterBody(g, w, h)
+    // Spots for setting cans down.
+    for (let i = 0; i < w; i++) {
+      g.poly(isoRoundedRect(i + 0.18, 0.24, i + 0.82, h - 0.24, ART_HEIGHTS.counter, 0.1)).stroke({
+        width: 2,
+        color: PALETTE.customerFloorLine,
+      })
+    }
+  },
+
+  counter(g, w, h) {
+    counterBody(g, w, h)
+    const z = ART_HEIGHTS.counter
+    // A potted plant and a fan of colour chips.
+    cylinder(g, {
+      u: w - 0.45,
+      v: h / 2,
+      r: 0.14,
+      z0: z,
+      h: 16,
+      body: PALETTE.orange,
+      top: shade(PALETTE.wood, 0.4),
+    })
+    const leaf = worldToScreen(w - 0.45, h / 2, z + 16)
+    for (const [dx, dy] of [
+      [-10, -10],
+      [10, -12],
+      [0, -20],
+    ]) {
+      g.ellipse(leaf.x + dx, leaf.y + dy, 8, 13)
+        .fill(PALETTE.plant)
+        .stroke({ width: 1.5, color: INK })
+    }
+    const fan = worldToScreen(0.6, h / 2, z)
+    PALETTE.pigments.slice(0, 5).forEach((color, i) => {
+      const angle = -Math.PI / 2 + (i - 2) * 0.32
+      g.moveTo(fan.x, fan.y)
+        .lineTo(fan.x + Math.cos(angle - 0.12) * 24, fan.y + Math.sin(angle - 0.12) * 14)
+        .lineTo(fan.x + Math.cos(angle + 0.12) * 24, fan.y + Math.sin(angle + 0.12) * 14)
+        .closePath()
+        .fill(tint(color, 0.3))
+        .stroke({ width: 1, color: INK })
+    })
+  },
+
+  brushAisle(g, w, h, facing) {
+    gondola(g, w, h)
+    const face = frontFace(facing, w, h, 0.12)
+    for (const z of [12, 40]) {
+      for (let i = 0; i < 6; i++) {
+        const a = 0.08 + i * 0.15
+        panel(g, face(a, a + 0.06, z, z + 14), PALETTE.woodLight, 1.5)
+        panel(g, face(a - 0.01, a + 0.07, z + 14, z + 22), PALETTE.pigments[(i + z) % 8], 1.5)
+      }
+    }
+  },
+
+  sampleAisle(g, w, h, facing) {
+    gondola(g, w, h)
+    const face = frontFace(facing, w, h, 0.12)
+    const chips = [...PALETTE.pigments.map((c) => tint(c, 0.45)), ...PALETTE.pigments]
+    let n = 0
+    for (const z of [8, 30, 52]) {
+      for (let i = 0; i < 6; i++) {
+        const a = 0.06 + i * 0.155
+        panel(g, face(a, a + 0.12, z, z + 16), chips[n++ % chips.length], 1.5)
+      }
+    }
+  },
+}
+
+/** A double-sided retail shelf unit. */
+function gondola(g: Graphics, w: number, h: number): void {
+  shadow(g, 0, 0, w, h)
+  block(g, {
+    u0: 0.12,
+    v0: 0.04,
+    u1: w - 0.12,
+    v1: h - 0.04,
+    h: 74,
+    r: 0.06,
+    top: PALETTE.cream,
+    side: tint(PALETTE.wood, 0.25),
+  })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Characters
+
+const LOOKS: Record<CharacterLook, { apron: number; skin: number; hair: number; bun: boolean }> = {
+  teal: { apron: PALETTE.teal, skin: 0xf1c6a1, hair: 0x3b2a20, bun: false },
+  orange: { apron: PALETTE.orange, skin: 0xc68a63, hair: 0x6b2f1c, bun: true },
+}
+
+/** A short, big-headed shop worker in an apron, feet at (0, 0), facing down-right or away. */
+function drawCharacter(g: Graphics, look: CharacterLook, view: CharacterView): void {
+  const { apron, skin, hair, bun } = LOOKS[look]
+  const line = { width: 2.5, color: INK, join: 'round' as const }
+  g.ellipse(0, 0, 25, 11).fill({ color: PALETTE.shadow, alpha: 0.22 })
+  // Legs and shoes.
+  g.roundRect(-14, -26, 11, 24, 5).fill(PALETTE.trousers).stroke(line)
+  g.roundRect(3, -26, 11, 24, 5).fill(PALETTE.trousers).stroke(line)
+  g.ellipse(-8, -3, 8, 4.5).fill(INK)
+  g.ellipse(9, -3, 8, 4.5).fill(INK)
+  // Arms and hands.
+  g.roundRect(-28, -58, 12, 30, 6).fill(PALETTE.shirt).stroke(line)
+  g.roundRect(16, -58, 12, 30, 6).fill(PALETTE.shirt).stroke(line)
+  g.circle(-22, -28, 6).fill(skin).stroke(line)
+  g.circle(22, -28, 6).fill(skin).stroke(line)
+  // Body.
+  g.roundRect(-20, -64, 40, 44, 15).fill(PALETTE.shirt).stroke(line)
+  if (view === 'front') {
+    g.moveTo(-10, -54)
+      .lineTo(-6, -64)
+      .moveTo(10, -54)
+      .lineTo(6, -64)
+      .stroke({ width: 3, color: apron })
+    g.roundRect(-15, -55, 30, 36, 8)
+      .fill(apron)
+      .stroke({ ...line, width: 2 })
+    g.roundRect(-8, -38, 16, 9, 3).fill(shade(apron, 0.2))
+  } else {
+    // Apron straps crossing the back and a bow at the waist.
+    g.moveTo(-14, -62)
+      .lineTo(14, -38)
+      .moveTo(14, -62)
+      .lineTo(-14, -38)
+      .stroke({ width: 3, color: apron })
+    g.moveTo(-20, -36).lineTo(20, -36).stroke({ width: 4, color: apron })
+    g.ellipse(-6, -36, 6, 4)
+      .fill(apron)
+      .stroke({ ...line, width: 1.5 })
+    g.ellipse(6, -36, 6, 4)
+      .fill(apron)
+      .stroke({ ...line, width: 1.5 })
+  }
+  // Oversized head.
+  const headY = -90
+  if (bun)
+    g.circle(view === 'front' ? -4 : 0, headY - 28, 11)
+      .fill(hair)
+      .stroke(line)
+  g.circle(0, headY, 28).fill(skin).stroke(line)
+  if (view === 'front') {
+    g.moveTo(-28, headY - 2)
+      .arc(0, headY - 2, 28, Math.PI, 0)
+      .quadraticCurveTo(14, headY - 4, 6, headY - 14)
+      .quadraticCurveTo(-8, headY - 2, -28, headY - 2)
+      .closePath()
+      .fill(hair)
+      .stroke(line)
+    // Face, turned slightly to the right.
+    g.ellipse(-3, headY + 4, 3.2, 4.6).fill(INK)
+    g.ellipse(12, headY + 4, 3.2, 4.6).fill(INK)
+    g.ellipse(-9, headY + 13, 5, 3).fill({ color: 0xf08a8a, alpha: 0.5 })
+    g.ellipse(19, headY + 13, 5, 3).fill({ color: 0xf08a8a, alpha: 0.5 })
+    g.moveTo(1, headY + 14)
+      .quadraticCurveTo(5.5, headY + 19, 10, headY + 14)
+      .stroke({ width: 2, color: INK, cap: 'round' })
+  } else {
+    g.circle(0, headY - 1, 27)
+      .fill(hair)
+      .stroke(line)
+  }
+}

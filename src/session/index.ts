@@ -3,4 +3,6 @@
  * store React reads through `useSyncExternalStore`.
  * May import `sim`, `net` and `save`, never `render`, `ui`, React, PixiJS or PeerJS (it uses `net`'s transport).
  */
-export {}
+export * from './fixedStep'
+export * from './keyboard'
+export * from './localGame'

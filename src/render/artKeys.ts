@@ -1,0 +1,57 @@
+import type { Direction, StationType, TileArea, TileZone } from '@/src/sim'
+
+/*
+ * Names of every image the renderer draws. The atlas (`atlas.ts`) turns a key into a texture, so
+ * placeholder art and a future sprite sheet only have to agree on these names.
+ */
+
+export type FloorKind = 'employee' | 'customer' | 'queue' | 'equipment' | 'opening' | 'entrance'
+
+/** Apron colours; the lobby (1.5) lets each player pick one. */
+export type CharacterLook = 'teal' | 'orange'
+
+/** Which side of a character faces the viewer. */
+export type CharacterView = 'front' | 'back'
+
+export type ArtKey =
+  | `floor/${FloorKind}`
+  | 'wall/back'
+  | 'wall/front'
+  | 'door/warehouse'
+  | `station/${StationType}/${number}x${number}/${Direction}`
+  | `player/${CharacterLook}/${CharacterView}`
+
+export function floorKind(zone: TileZone, area: TileArea, entrance: boolean): FloorKind {
+  if (entrance) return 'entrance'
+  if (area === 'queue') return 'queue'
+  if (area === 'equipment') return 'equipment'
+  if (area === 'employeeOpening') return 'opening'
+  return zone === 'customer' ? 'customer' : 'employee'
+}
+
+export function stationKey(station: {
+  type: StationType
+  width: number
+  height: number
+  facing: Direction
+}): ArtKey {
+  return `station/${station.type}/${station.width}x${station.height}/${station.facing}`
+}
+
+export function playerKey(look: CharacterLook, view: CharacterView): ArtKey {
+  return `player/${look}/${view}`
+}
+
+/** Parses a station key back into its parts, or `null` if it isn't one. */
+export function parseStationKey(
+  key: string
+): { type: StationType; width: number; height: number; facing: Direction } | null {
+  const match = /^station\/([a-zA-Z]+)\/(\d+)x(\d+)\/(north|south|east|west)$/.exec(key)
+  if (!match) return null
+  return {
+    type: match[1] as StationType,
+    width: Number(match[2]),
+    height: Number(match[3]),
+    facing: match[4] as Direction,
+  }
+}

@@ -2,5 +2,14 @@
  * Render layer: the PixiJS isometric renderer, animation, effects and camera. Driven directly
  * from simulation state each frame, never through React.
  * May import `sim` only (see Layer rules in hue-and-me-build-plan.md).
+ *
+ * `gameView` (and through it `atlas` and `placeholderArt`) loads PixiJS; the other modules are
+ * pure math that can be imported without it.
  */
-export {}
+export * from './artKeys'
+export * from './camera'
+export * from './depth'
+export * from './gameView'
+export * from './interpolate'
+export * from './iso'
+export * from './scene'
