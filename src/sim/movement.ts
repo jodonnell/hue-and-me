@@ -1,0 +1,190 @@
+import { CONFIG, diagonalMovePerTick, movePerTick, type Config } from './config'
+import { log } from './log'
+import { isSolidTile } from './store'
+import type { Axis, Player, PlayerId, PlayerInput, StoreLayout } from './types'
+
+/*
+ * Player movement with integer, axis-separated collision.
+ *
+ * A player is a square box centred on its position. Each tick it moves along x, then along y;
+ * each axis stops at the first obstacle (solid tile or other player) in its path. Because the axes
+ * are resolved separately, walking diagonally into a wall keeps the other axis moving, so players
+ * slide along walls instead of sticking. Inside an obstacle it already overlaps (e.g. after a
+ * snapshot correction) a player may only move away from that obstacle's centre, so it can always
+ * get out but never walk through.
+ *
+ * Movement of one player depends only on the layout, the other players' positions and that
+ * player's input, so the guest can predict its own movement with the same function.
+ */
+
+export const IDLE_INPUT: PlayerInput = { moveX: 0, moveY: 0 }
+
+function toAxis(value: unknown): Axis | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  return value > 0 ? 1 : value < 0 ? -1 : 0
+}
+
+/**
+ * Turns untrusted input (e.g. from the guest) into a valid `PlayerInput`: each axis becomes -1, 0
+ * or 1 by sign; anything that isn't a finite number becomes 0.
+ */
+export function sanitizeInput(raw: unknown): PlayerInput {
+  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
+  const moveX = toAxis(record.moveX)
+  const moveY = toAxis(record.moveY)
+  if (moveX === null || moveY === null) {
+    // `typeof` can't throw, unlike String() on a hostile object such as { toString: 1 }.
+    log.warn('Invalid movement input replaced with idle axes', {
+      moveX: typeof record.moveX,
+      moveY: typeof record.moveY,
+    })
+  }
+  return { moveX: moveX ?? 0, moveY: moveY ?? 0 }
+}
+
+/** Axis-aligned box in position units; min edges inclusive, max edges exclusive. */
+interface Box {
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+}
+
+function playerBox(player: Readonly<Pick<Player, 'x' | 'y'>>, halfSize: number): Box {
+  return {
+    minX: player.x - halfSize,
+    minY: player.y - halfSize,
+    maxX: player.x + halfSize,
+    maxY: player.y + halfSize,
+  }
+}
+
+/** Solid tiles overlapping a box, as boxes. */
+function solidTilesIn(layout: StoreLayout, box: Box, tileSize: number): Box[] {
+  const result: Box[] = []
+  const firstX = Math.floor(box.minX / tileSize)
+  const lastX = Math.floor((box.maxX - 1) / tileSize)
+  const firstY = Math.floor(box.minY / tileSize)
+  const lastY = Math.floor((box.maxY - 1) / tileSize)
+  for (let ty = firstY; ty <= lastY; ty++) {
+    for (let tx = firstX; tx <= lastX; tx++) {
+      if (isSolidTile(layout, tx, ty)) {
+        result.push({
+          minX: tx * tileSize,
+          minY: ty * tileSize,
+          maxX: (tx + 1) * tileSize,
+          maxY: (ty + 1) * tileSize,
+        })
+      }
+    }
+  }
+  return result
+}
+
+/**
+ * How far a box can move along one axis (towards `delta`) before touching an obstacle that lies
+ * ahead of it and overlaps it on the other axis.
+ */
+function sweep(box: Box, axis: 'x' | 'y', delta: number, obstacles: readonly Box[]): number {
+  const [min, max, crossMin, crossMax] =
+    axis === 'x'
+      ? (['minX', 'maxX', 'minY', 'maxY'] as const)
+      : (['minY', 'maxY', 'minX', 'maxX'] as const)
+  let allowed = delta
+  for (const other of obstacles) {
+    if (other[crossMin] >= box[crossMax] || other[crossMax] <= box[crossMin]) continue
+    if (other[min] >= box[max]) {
+      if (delta > 0) allowed = Math.min(allowed, other[min] - box[max])
+    } else if (other[max] <= box[min]) {
+      if (delta < 0) allowed = Math.max(allowed, other[max] - box[min])
+    } else {
+      // Already overlapping: only moves away from the obstacle's centre are allowed, so a player
+      // stuck inside something can get out but never walk deeper into it or through it.
+      // Centres are compared doubled to stay in whole numbers.
+      const boxCentre = box[min] + box[max]
+      const otherCentre = other[min] + other[max]
+      if (delta > 0 && boxCentre < otherCentre) allowed = Math.min(allowed, 0)
+      if (delta < 0 && boxCentre > otherCentre) allowed = Math.max(allowed, 0)
+    }
+  }
+  return allowed
+}
+
+/** Moves a box along one axis as far as obstacles allow; returns the distance moved. */
+function moveAxis(
+  layout: StoreLayout,
+  box: Box,
+  axis: 'x' | 'y',
+  delta: number,
+  others: readonly Box[],
+  tileSize: number
+): number {
+  if (delta === 0) return 0
+  const target: Box =
+    axis === 'x'
+      ? { ...box, minX: box.minX + delta, maxX: box.maxX + delta }
+      : { ...box, minY: box.minY + delta, maxY: box.maxY + delta }
+  const swept: Box = {
+    minX: Math.min(box.minX, target.minX),
+    minY: Math.min(box.minY, target.minY),
+    maxX: Math.max(box.maxX, target.maxX),
+    maxY: Math.max(box.maxY, target.maxY),
+  }
+  return sweep(box, axis, delta, [...solidTilesIn(layout, swept, tileSize), ...others])
+}
+
+/**
+ * True if a player standing at its position overlaps no solid tile and none of `others`.
+ * Used to check spawn positions.
+ */
+export function isPlayerPlacementFree(
+  layout: StoreLayout,
+  target: Readonly<Pick<Player, 'x' | 'y'>>,
+  others: readonly Readonly<Pick<Player, 'x' | 'y'>>[],
+  config: Config = CONFIG
+): boolean {
+  const halfSize = config.playerHalfSize
+  const box = playerBox(target, halfSize)
+  if (solidTilesIn(layout, box, config.positionScale).length > 0) return false
+  return others.every((other) => {
+    const o = playerBox(other, halfSize)
+    return o.minX >= box.maxX || o.maxX <= box.minX || o.minY >= box.maxY || o.maxY <= box.minY
+  })
+}
+
+/**
+ * Returns the player after one tick of movement with the given input. Does not modify its
+ * arguments. Other players in `players` block movement.
+ */
+export function movePlayer(
+  layout: StoreLayout,
+  players: readonly Player[],
+  id: PlayerId,
+  input: PlayerInput,
+  config: Config = CONFIG
+): Player {
+  const player = players.find((p) => p.id === id)
+  if (!player) throw new Error(`No player with id "${id}"`)
+  const { moveX, moveY } = input
+  if (moveX === 0 && moveY === 0) return { ...player, moving: false }
+
+  const step = moveX !== 0 && moveY !== 0 ? diagonalMovePerTick(config) : movePerTick(config)
+  const halfSize = config.playerHalfSize
+  const tileSize = config.positionScale
+  const others = players.filter((p) => p.id !== id).map((p) => playerBox(p, halfSize))
+
+  const box = playerBox(player, halfSize)
+  const dx = moveAxis(layout, box, 'x', moveX * step, others, tileSize)
+  box.minX += dx
+  box.maxX += dx
+  const dy = moveAxis(layout, box, 'y', moveY * step, others, tileSize)
+
+  return {
+    ...player,
+    x: player.x + dx,
+    y: player.y + dy,
+    facingX: moveX,
+    facingY: moveY,
+    moving: dx !== 0 || dy !== 0,
+  }
+}

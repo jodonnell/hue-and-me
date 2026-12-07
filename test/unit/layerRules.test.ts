@@ -17,7 +17,10 @@ const TABLE: Record<Layer, { mayImport: Layer[]; bannedPackages: Package[] }> = 
   sim: { mayImport: [], bannedPackages: ['react', 'pixi.js', 'peerjs'] },
   net: { mayImport: ['sim'], bannedPackages: ['react', 'pixi.js'] },
   save: { mayImport: ['sim'], bannedPackages: ['react', 'pixi.js', 'peerjs'] },
-  session: { mayImport: ['sim', 'net', 'save'], bannedPackages: ['react', 'pixi.js'] },
+  session: {
+    mayImport: ['sim', 'net', 'save'],
+    bannedPackages: ['react', 'pixi.js', 'peerjs'],
+  },
   render: { mayImport: ['sim'], bannedPackages: ['react', 'peerjs'] },
   ui: {
     mayImport: ['sim', 'net', 'save', 'session', 'render'],

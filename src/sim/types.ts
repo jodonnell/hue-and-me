@@ -1,0 +1,148 @@
+/**
+ * Simulation state types.
+ *
+ * Everything in `GameState` is plain data (objects, arrays, strings, finite numbers, booleans)
+ * so it survives a JSON round trip unchanged: no classes, Maps, Sets, `undefined` fields, NaN or
+ * Infinity. Positions are integers in sub-tile units (`CONFIG.positionScale` per tile) so the host
+ * and the guest compute identical movement.
+ */
+
+/** A side of a tile or station. North is up the grid (decreasing y), east is increasing x. */
+export type Direction = 'north' | 'south' | 'east' | 'west'
+
+/** What a grid tile is made of. Out-of-bounds tiles count as walls. */
+export type TileKind =
+  /** Solid outer or inner wall. */
+  | 'wall'
+  /** Walkable floor. Stations may stand on floor tiles. */
+  | 'floor'
+  /** Walkable floor at the customer entrance (customers arrive and leave here). */
+  | 'entrance'
+  /** The warehouse door. Locked (solid) in the starting store; unlocking comes in Phase 10. */
+  | 'warehouseDoor'
+
+/** Who may stand on a tile. Customers never enter employee tiles; players may go anywhere walkable. */
+export type TileZone = 'employee' | 'customer' | 'none'
+
+/** Special floor areas used by later rules. */
+export type TileArea =
+  | 'none'
+  /** Where customers line up for the register. */
+  | 'queue'
+  /** Open floor behind the front desk where bought equipment can be placed between rounds. */
+  | 'equipment'
+  /** The gap in the front counter that lets employees through. */
+  | 'employeeOpening'
+
+export interface Tile {
+  kind: TileKind
+  zone: TileZone
+  area: TileArea
+}
+
+export type StationType =
+  | 'pickupArea'
+  | 'register'
+  | 'frontCounter'
+  /** Plain counter top that only fills out the front desk. */
+  | 'counter'
+  | 'baseSupply'
+  | 'sheenSupply'
+  | 'mixer'
+  | 'lidStation'
+  | 'shaker'
+  | 'shelf'
+  | 'disposalBin'
+  /** Decorative retail aisles (customer side). */
+  | 'brushAisle'
+  | 'sampleAisle'
+
+/** A piece of equipment or furniture. Its footprint is solid. */
+export interface Station {
+  /** Unique, stable id (commands and cans refer to stations by id). */
+  id: string
+  type: StationType
+  /** Top-left tile of the footprint. */
+  x: number
+  y: number
+  /** Footprint size in tiles. */
+  width: number
+  height: number
+  /**
+   * The side players use. The interaction tiles are the tiles along this side of the footprint.
+   * Also the side the renderer draws as the station's front.
+   */
+  facing: Direction
+  /** The side customers use (register, pickup area), or 'none'. */
+  customerFacing: Direction | 'none'
+  /** Whether players interact with it (decorative aisles and plain counters do not). */
+  interactive: boolean
+  /** How many cans it holds (for the pickup area: order bundles). Used from chunk 1.4. */
+  slots: number
+}
+
+/** A tile position. */
+export interface TilePoint {
+  x: number
+  y: number
+}
+
+/**
+ * Store layout as written in config: one string per row, one character per tile (see
+ * `TILE_LEGEND` in `store.ts`), plus stations placed on floor tiles and the player spawn tiles.
+ */
+export interface StoreDefinition {
+  rows: string[]
+  stations: Station[]
+  /** Spawn tile for each player, in player order. */
+  spawns: TilePoint[]
+}
+
+/** The parsed store grid, held in state so later phases can change it (warehouse, equipment). */
+export interface StoreLayout {
+  width: number
+  height: number
+  /** Row-major: tile (x, y) is `tiles[y * width + x]`. */
+  tiles: Tile[]
+  stations: Station[]
+}
+
+export type PlayerId = 'p1' | 'p2'
+
+/** Movement axis value: -1, 0 or 1. */
+export type Axis = -1 | 0 | 1
+
+export interface Player {
+  id: PlayerId
+  /** Center position in sub-tile units (integers). */
+  x: number
+  y: number
+  /** Last non-zero movement direction, so the renderer and interactions know where it faces. */
+  facingX: Axis
+  facingY: Axis
+  /** Whether the player moved this tick. */
+  moving: boolean
+}
+
+/** One player's input for one tick. Plain data; guest input is sanitized before use. */
+export interface PlayerInput {
+  moveX: Axis
+  moveY: Axis
+}
+
+/** Inputs for one tick, keyed by player. A missing player stands still. */
+export type TickInputs = Partial<Record<PlayerId, PlayerInput>>
+
+/** Seeded random number generator state (an unsigned 32-bit integer). */
+export interface RngState {
+  seed: number
+}
+
+export interface GameState {
+  /** Number of fixed steps run so far. */
+  tick: number
+  rng: RngState
+  layout: StoreLayout
+  /** Processed in array order each tick. */
+  players: Player[]
+}

@@ -1,0 +1,11 @@
+/**
+ * Simulation layer: pure, deterministic game rules and the centralized config.
+ * Imports nothing outside `src/sim/` (see Layer rules in hue-and-me-build-plan.md).
+ */
+export * from './config'
+export * from './game'
+export * from './log'
+export * from './movement'
+export * from './rng'
+export * from './store'
+export type * from './types'

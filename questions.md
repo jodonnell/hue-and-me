@@ -10,8 +10,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Order size (matters in v0.2).** Default: 1 can per order in rounds 1–4, up to 2 from round 5, up to 3 from round 10.
 - **Mixer after confirming (matters in v0.2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
 - **Pickup area size (matters in v0.2).** Default: holds bundles for up to 3 orders at once (configurable).
-- **PeerJS outside `src/net/` (matters in 1.5–1.6).** The layer table lets `src/session/` import `peerjs` directly. Default: allowed. Alternative: only `src/net/` may import PeerJS.
-- **`console` in the simulation (matters from 1.2).** Default: banned in `src/sim/`, like all browser globals. Alternative: allow it for debugging.
+- **Store layout (from 1.2).** Default: 14×13 tiles with production equipment along the back wall, the front desk across the middle, and a 3×2 open area for future equipment. Easy to change in `src/sim/config.ts`; best judged once you can see it (1.3).
+- **Pushing (from 1.2).** Default: players block each other and can't push. Alternative: walking into a partner nudges them.
+- **Front counter size (from 1.2).** Default: 4 slots for temporarily putting cans down.
 
 ## Defaults to tune in playtesting
 
@@ -29,3 +30,5 @@ These were left to judgment; the starting values are in the plan.
 - Warehouse unlock: 18 cans sold.
 - Rounds: 3-minute opening period for arrivals, then players finish orders (and can make extra paint to store) and end the day when ready.
 - Money is whole dollars only.
+- PeerJS: only `src/net/` may import `peerjs`; `src/session/` goes through `src/net/`'s transport interface.
+- Logging in the simulation is fine, but through an abstraction (`log`), not `console` directly.

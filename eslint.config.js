@@ -23,7 +23,7 @@ const LAYERS = {
   sim: { allows: [], bans: ['react', 'pixi.js', 'peerjs'] },
   net: { allows: ['sim'], bans: ['react', 'pixi.js'] },
   save: { allows: ['sim'], bans: ['react', 'pixi.js', 'peerjs'] },
-  session: { allows: ['sim', 'net', 'save'], bans: ['react', 'pixi.js'] },
+  session: { allows: ['sim', 'net', 'save'], bans: ['react', 'pixi.js', 'peerjs'] },
   render: { allows: ['sim'], bans: ['react', 'peerjs'] },
   ui: { allows: ['sim', 'net', 'save', 'session', 'render'], bans: ['pixi.js', 'peerjs'] },
 }

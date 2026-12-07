@@ -24,7 +24,8 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - Update CLAUDE.md's Layout section to describe the new folders and the layer rules (sim is pure and deterministic; Pixi draws the world; React draws the overlay; session wires them together).
   - **Done when:** the menu renders with all five options; a Testing Library test covers it; the template test is replaced; a test runs ESLint (via its Node API) on small in-memory sources placed in each folder and asserts that every forbidden import, browser global and nondeterministic call is reported, and that allowed imports are not; using `window` in `src/sim/` fails `tsc -b` (checked once by hand and noted); all checks pass.
 
-- [ ] **1.2 Simulation core and store layout**
+- [x] **1.2 Simulation core and store layout**
+  - Apply the layer-rule changes from `questions.md`: forbid `peerjs` in `src/session/` (lint table, tests, CLAUDE.md), and add the sim `log` abstraction described in "Layer rules".
   - In `src/sim/`: `GameState` types, a fixed-step `tick(state, inputs)` function, a seeded RNG, and plain-data state that serializes to JSON.
   - The starting store (Phase 2) as a tile grid defined in config: walls, entrance, register, customer queue area, front counter and pickup area, decorative aisles, employee opening, White base and sheen supply, one mixer, one manual lid station, one shaker, two-slot completed-paint shelf, disposal bin, locked warehouse door, and a small open area behind the front desk for future equipment. Mark employee-only vs customer tiles.
   - Two players spawn behind the front desk. Movement from directional input with wall and station collision (players slide along walls rather than sticking). Players collide with each other.
@@ -57,6 +58,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - The host and guest loops live in `src/session/`. Host runs the sim at the configured tick rate and sends snapshots to the guest; the guest sends sequenced inputs and commands, validated by the host sim.
   - Guest predicts its own movement and reconciles with snapshots; other entities are interpolated. The host plays with no added latency.
   - Both players see each other move, carry, place and dispose of cans.
+  - The store layout lives in `GameState`; send it only when it changes (or split static data out of snapshots) rather than in every 20 Hz snapshot.
   - **Done when:** tests with the fake transport and simulated latency show guest prediction converging to the host state and guest commands that conflict with the host resolved by the host (e.g. both grab one can); two browser tabs play together smoothly.
 
 - [ ] **1.7 Disconnect, pause and reconnect**
@@ -90,6 +92,16 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.1: `src/sim/` is type-checked by `tsconfig.sim.json` (ES2022 lib, no ambient types). Checked by hand: `window` in `src/sim/` fails `tsc -b` with TS2304.
 - 1.1: The `@/*` alias is declared in the app and sim tsconfigs so alias imports type-check, not just bundle.
 - 1.1: Menu navigation is local React state in `App.tsx`; the session store comes later.
+- 1.2: Positions are integers at 1000 units per tile; speed is 200 units per tick (141 per axis on diagonals).
+- 1.2: Players are 0.6-tile squares with axis-separated collision and wall sliding (no corner nudging); an obstacle a player already overlaps only allows moving away from it.
+- 1.2: Players move in array order each tick (p1, then p2); each sees the other's already-moved position.
+- 1.2: Input is `{ moveX, moveY }` in {-1, 0, 1}; `tick` sanitizes all input itself and treats malformed input as none.
+- 1.2: The store layout lives in `GameState` (not only config) so later phases can change it.
+- 1.2: Starting store is 14×13 tiles: supplies, mixer, lid station, shaker, 2-slot shelf and disposal bin along the back wall; pickup area, register, front counter and a one-tile employee opening along the desk; 3×2 open equipment area; locked warehouse door in the back wall. Player ids are `p1`/`p2`.
+- 1.2: Stations have a `facing` side (where players use them) and, for register and pickup area, a `customerFacing` side.
+- 1.2: Station slots: shelf 2, mixer/lid station/shaker 1, front counter 4, pickup area 3 (order bundles).
+- 1.2: RNG is mulberry32 with its single-integer state in `GameState.rng`.
+- 1.2: The sim log sink is module-global, receives copies of primitive-only data, and ignores sink errors; spawn tiles are validated when a game is created.
 
 ## Phase 0 — Development instructions
 
@@ -117,12 +129,14 @@ Each folder may only import from the layers listed for it. Lint and the type che
 | `src/sim/`     | nothing outside itself                    | any other `src/` folder, `react`, `pixi.js`, `peerjs`          |
 | `src/net/`     | `sim` (commands, state types)             | `save`, `session`, `render`, `ui`, `react`, `pixi.js`          |
 | `src/save/`    | `sim`                                     | `net`, `session`, `render`, `ui`, `react`, `pixi.js`, `peerjs` |
-| `src/session/` | `sim`, `net`, `save`                      | `render`, `ui`, `react`, `pixi.js`                             |
+| `src/session/` | `sim`, `net`, `save`                      | `render`, `ui`, `react`, `pixi.js`, `peerjs`                   |
 | `src/render/`  | `sim` (reads state)                       | `net`, `save`, `session`, `ui`, `react`, `peerjs`              |
 | `src/ui/`      | `sim`, `net`, `save`, `session`, `render` | `pixi.js` directly (goes through `render`), `peerjs` directly  |
 
 - `src/sim/` also cannot use browser APIs (`window`, `document`, `localStorage`, `requestAnimationFrame`, ...): it is type-checked without DOM types.
 - `src/sim/` must be deterministic: no `Math.random`, `Date.now` or `performance.now`. Use the seeded RNG and the simulation's tick time. Time and randomness enter only as inputs.
+- Only `src/net/` imports `peerjs`; everything else uses `net`'s transport interface.
+- `src/sim/` logs through its own `log` abstraction (a sink the host plugs in from `session`, defaulting to a no-op), never `console` directly. Logging must never change simulation results.
 - `src/main.tsx` and `src/App.tsx` sit at the top and may import anything.
 - Tests may import any layer they test.
 

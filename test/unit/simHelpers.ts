@@ -1,0 +1,75 @@
+import { CONFIG, type Config } from '@/src/sim/config'
+import { PLAYER_IDS } from '@/src/sim/game'
+import { createRng } from '@/src/sim/rng'
+import { createStoreLayout } from '@/src/sim/store'
+import type { GameState, Player, PlayerId, Station, TilePoint } from '@/src/sim/types'
+
+/** A config whose store is the given rows, with optional stations and spawns. */
+export function configWithStore(
+  rows: string[],
+  { stations = [], spawns }: { stations?: Station[]; spawns?: TilePoint[] } = {}
+): Config {
+  return {
+    ...CONFIG,
+    store: {
+      rows,
+      stations,
+      spawns: spawns ?? [
+        { x: 1, y: 1 },
+        { x: 1, y: 1 },
+      ],
+    },
+  }
+}
+
+/**
+ * A game in the given store with players placed at exact positions (position units). Skips
+ * createGame's spawn checks so tests can set up overlaps on purpose.
+ */
+export function gameWithPlayers(
+  config: Config,
+  positions: Record<PlayerId, { x: number; y: number }>
+): GameState {
+  const players: Player[] = PLAYER_IDS.map((id) => ({
+    id,
+    ...positions[id],
+    facingX: 0,
+    facingY: 1,
+    moving: false,
+  }))
+  return { tick: 0, rng: createRng(1), layout: createStoreLayout(config.store), players }
+}
+
+export function player(state: GameState, id: PlayerId): Player {
+  const found = state.players.find((p) => p.id === id)
+  if (!found) throw new Error(`missing ${id}`)
+  return found
+}
+
+/** A plain station for test layouts. */
+export function testStation(overrides: Partial<Station> & Pick<Station, 'x' | 'y'>): Station {
+  return {
+    id: `station-${overrides.x}-${overrides.y}`,
+    type: 'mixer',
+    width: 1,
+    height: 1,
+    facing: 'south',
+    customerFacing: 'none',
+    interactive: true,
+    slots: 1,
+    ...overrides,
+  }
+}
+
+/** True if the value is plain JSON data: no undefined, NaN, Infinity, -0, classes, Maps or Sets. */
+export function isPlainJson(value: unknown): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
+  if (typeof value === 'number') return Number.isFinite(value) && !Object.is(value, -0)
+  if (Array.isArray(value)) return value.every(isPlainJson)
+  if (typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value)
+    if (proto !== Object.prototype && proto !== null) return false
+    return Object.values(value).every(isPlainJson)
+  }
+  return false
+}

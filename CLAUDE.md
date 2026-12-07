@@ -27,16 +27,18 @@ Browser game template: React 19 + TypeScript + Vite 8, tested with Vitest + Test
 
 Each `src/` folder imports only what it's allowed (full table in `hue-and-me-build-plan.md`, "Layer rules"):
 
-| Folder    | May import                                | Must not import                            |
-| --------- | ----------------------------------------- | ------------------------------------------ |
-| `sim`     | nothing outside itself                    | other layers, `react`, `pixi.js`, `peerjs` |
-| `net`     | `sim`                                     | other layers, `react`, `pixi.js`           |
-| `save`    | `sim`                                     | other layers, `react`, `pixi.js`, `peerjs` |
-| `session` | `sim`, `net`, `save`                      | `render`, `ui`, `react`, `pixi.js`         |
-| `render`  | `sim`                                     | other layers, `react`, `peerjs`            |
-| `ui`      | `sim`, `net`, `save`, `session`, `render` | `pixi.js`, `peerjs`                        |
+| Folder    | May import                                | Must not import                              |
+| --------- | ----------------------------------------- | -------------------------------------------- |
+| `sim`     | nothing outside itself                    | other layers, `react`, `pixi.js`, `peerjs`   |
+| `net`     | `sim`                                     | other layers, `react`, `pixi.js`             |
+| `save`    | `sim`                                     | other layers, `react`, `pixi.js`, `peerjs`   |
+| `session` | `sim`, `net`, `save`                      | `render`, `ui`, `react`, `pixi.js`, `peerjs` |
+| `render`  | `sim`                                     | other layers, `react`, `peerjs`              |
+| `ui`      | `sim`, `net`, `save`, `session`, `render` | `pixi.js`, `peerjs`                          |
 
 - Enforced by `eslint.config.js` for every JS/TS extension: `no-restricted-imports` per folder for static imports and re-exports, and `no-restricted-syntax` for `import()` and `typeof import('x')`, matching both `@/src/...` and relative paths (layers also can't import `App`/`main`, and paths like `a/../b` or `a//b` are refused). For `src/sim/` also: `no-restricted-globals` (browser globals), `no-restricted-properties` (`Math.random`, `Date.now`, `performance.now`), `no-restricted-syntax` (`new Date()`, `Date()`), no triple-slash references, and `tsconfig.sim.json` (no DOM lib, no ambient `@types`), which `tsc -b` checks. `test/unit/layerRules.test.ts` pins the rules to the table.
+- Only `src/net/` imports `peerjs`; other layers go through `net`'s transport interface.
+- `src/sim/` logs through `log` (`src/sim/log.ts`): `session` plugs in a sink with `setLogSink`; the default is a no-op. Never use `console` in sim, and never let logging change results.
 - Never loosen these rules to make code pass; move the code to the right layer instead. Don't name a subfolder after a layer (`render/ui/`): relative imports are matched by folder name.
 - Tests may import any layer.
 
