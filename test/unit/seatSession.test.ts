@@ -18,6 +18,7 @@ import {
   type SeatSession,
   type SeatStorage,
 } from '../../src/session'
+import { CONFIG } from '../../src/sim'
 import { manualTimers, scriptedBytes } from './netHelpers'
 
 function memoryStorage(): SeatStorage & { data: Map<string, string> } {
@@ -147,7 +148,7 @@ describe('seat tabs', () => {
     })
   })
 
-  it('start a fresh game for both when seat 2 reloads', async () => {
+  it('put seat 2 back into the same game when it reloads, and carry on', async () => {
     const b = browser()
     const one = b.open(1)
     const two = b.open(2)
@@ -157,16 +158,20 @@ describe('seat tabs', () => {
     two.leave()
     expect(b.held.has(2)).toBe(false)
     await b.run()
-    expect(firstGame?.running).toBe(false)
-    expect(one.getView()).toMatchObject({
-      phase: 'waiting',
-      message: 'Seat 2 left. Waiting for it to come back…',
-    })
+    // Seat 1 keeps its game, paused until seat 2 is back.
+    expect(firstGame?.running).toBe(true)
+    expect(one.getView()).toMatchObject({ phase: 'playing' })
+    expect(one.getView().room?.pause).toEqual({ away: ['p2'], ready: [], countdown: null })
     const twoAgain = b.open(2)
     await b.run(NET_CONFIG.seatRetryMs)
     expect(summary(one)).toEqual(PLAYING_HOST)
     expect(summary(twoAgain)).toEqual(PLAYING_GUEST)
-    expect(one.getView().room?.game).not.toBe(firstGame)
+    expect(one.getView().room?.game).toBe(firstGame)
+    // Both seats mark themselves ready, and the game carries on after the countdown.
+    expect(one.getView().room?.pause?.countdown).not.toBeNull()
+    await b.run(CONFIG.resumeCountdownSeconds * 1000)
+    expect(one.getView().room?.pause).toBeNull()
+    expect(twoAgain.getView().room?.pause).toBeNull()
   })
 
   it('start a fresh game for both when seat 1 reloads', async () => {
@@ -229,22 +234,46 @@ describe('seat tabs over PeerJS', () => {
     expect(two.getView().room?.roomCode).toBe('PEER23')
   })
 
-  it('open a new room after seat 2 leaves, and tidy the code away on leaving', async () => {
+  it('put seat 2 back into the same room after it reloads, and tidy the code away on leaving', async () => {
     const b = browser('peer')
     const one = b.open(1)
     const two = b.open(2)
     await b.run(NET_CONFIG.seatPeerRetryMs * 2)
     expect(summary(two)).toEqual(PLAYING_GUEST)
+    const game = one.getView().room?.game
     two.leave()
     await b.run()
-    const newCode = one.getView().room?.roomCode
-    expect(newCode).not.toBe('PEER23')
-    expect(readSeatRoom(b.storage)).toBe(newCode)
+    expect(one.getView().room?.roomCode).toBe('PEER23')
     const twoAgain = b.open(2)
     await b.run(NET_CONFIG.seatPeerRetryMs * 2)
     expect(summary(twoAgain)).toEqual(PLAYING_GUEST)
+    expect(twoAgain.getView().room?.roomCode).toBe('PEER23')
+    expect(one.getView().room?.game).toBe(game)
     one.leave()
     expect(readSeatRoom(b.storage)).toBeNull()
+  })
+
+  it('send seat 2 to the new room when seat 1 reloads mid-game', async () => {
+    const b = browser('peer')
+    const one = b.open(1)
+    const two = b.open(2)
+    await b.run(NET_CONFIG.seatPeerRetryMs * 2)
+    expect(summary(two)).toEqual(PLAYING_GUEST)
+    // Seat 1's tab dies without a word: no "room closed" gets out, and its code stays published.
+    const published = b.storage.data.get(NET_CONFIG.seatRoomStorageKey)!
+    b.network.connections()[0][1].cut()
+    b.network.connections()[0][0].cut()
+    one.leave()
+    b.storage.data.set(NET_CONFIG.seatRoomStorageKey, published)
+    await b.run(NET_CONFIG.linkTimeoutMs + 1000)
+    expect(two.getView().room?.link).toBe('reconnecting')
+    const oneAgain = b.open(1)
+    await b.run(NET_CONFIG.seatPeerRetryMs * 3)
+    const newCode = oneAgain.getView().room?.roomCode
+    expect(newCode).not.toBe('PEER23')
+    expect(summary(oneAgain)).toEqual(PLAYING_HOST)
+    expect(summary(two)).toEqual(PLAYING_GUEST)
+    expect(two.getView().room?.roomCode).toBe(newCode)
   })
 
   it('wait while no code has been published', async () => {

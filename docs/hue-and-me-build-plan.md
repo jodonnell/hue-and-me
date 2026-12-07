@@ -73,7 +73,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - These shortcuts only change how a game starts: the host still validates everything, and the handshake still checks versions. Unknown or invalid values fall back to the main menu. The README documents them.
   - **Done when:** tests cover URL parsing, the BroadcastChannel transport (behind the same transport tests as the fake, using an in-memory `BroadcastChannel` stand-in in jsdom), seat auto-start and the solo start; in a real browser, `?solo` plays, and two tabs with `?seat=1` and `?seat=2` play together, both over `BroadcastChannel` and with `&net=peer`.
 
-- [ ] **1.7 Disconnect, pause and reconnect**
+- [x] **1.7 Disconnect, pause and reconnect**
   - Explain connection failures in plain words instead of PeerJS's raw message: e.g. for `negotiation-failed`, say the two networks couldn't connect directly and suggest trying another network; point to the TURN setup in the README.
   - Detect silently dead links with a protocol-level ping and idle timeout (PeerJS may take a long time, or never, to report a closed channel after a crash, Wi-Fi loss or sleep).
   - The host reconnects to the PeerJS broker after a broker disconnect (`peer.reconnect()`), and `createHostLobby` can reopen a specific room code.
@@ -83,6 +83,8 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - **Done when:** fake-transport tests cover guest drop/rejoin with token, stale/foreign token refused, host drop and reopen, pause/resume; manual two-tab test by closing and reopening the guest tab.
 
 - [ ] **1.8 Saves and save codes**
+  - Reopening a room from a save: `createHostLobby` must accept an initial game state and lobby (names, aprons, the held guest place and its rejoin token if it was saved). Retry `idTaken` a few times with delays for a fixed room code, since the broker may hold the old id briefly after the previous tab closed.
+  - Decide where the guest's rejoin tokens live. They are in `src/session/rejoinTokens.ts` today; `src/save/` can't import `net`, so either keep them in session or move the code parsing they need.
   - Campaign save format (Phase 1 "Saves") with a format version and migration hook. In v0.1 it holds what exists: player names and characters, and cans placed on the shelf. Later releases extend it.
   - Host autosave to localStorage (in v0.1, on a host "Save" action in the pause menu, until rounds exist in v0.2+), the Continue menu listing saved campaigns (load, delete), and the host sending a copy to the guest on save.
   - Save codes: `HUE1.<checksum>.<data>` with JSON → gzip (`CompressionStream`) → base64url. Copy to clipboard, download `.hue`, import by paste or file. Invalid, truncated or future-version codes are rejected with a clear message.
@@ -158,6 +160,14 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.6b: Each seat is held by a Web Lock (waited for up to 2 s, so a reloading tab can let go); a second tab for the same seat is refused. A failed seat releases its lock and offers Try again.
 - 1.6b: Over PeerJS, seat 2 tries each published code once, then polls localStorage (no network) until it changes; other failures back off from 2 s to a 30 s cap; it gives up after 10 minutes with Try again.
 - 1.6b: If either seat leaves mid-game, the game restarts for both. Seats play as "Seat 1" (teal) and "Seat 2" (orange). Leaving a shortcut game removes the shortcut from the address.
+- 1.7: Connection errors are mapped to plain messages in `src/net/connectionErrors.ts` (e.g. `negotiation-failed` suggests another network or a TURN relay, per the README).
+- 1.7: Protocol 3 adds `hello.token`, `welcome.token`/`inGame`, `resumeReady`, `pause`, `closed`, `replaced`, `ping`; refusal reasons are `version`, `full` and `held` (a place held for a dropped guest).
+- 1.7: Heartbeat: both sides ping every 1 s; any message counts as alive; 6 s of silence closes the link. Runs on the worker timers.
+- 1.7: Pause is host-owned session state (not in `GameState`, so not saved), with pure rules in `src/sim/pause.ts`; the host doesn't tick while paused. A drop clears ready marks; resume follows a 3 s countdown once nobody is away and both are ready; key presses made while paused are discarded.
+- 1.7: Rejoin tokens are 16 crypto bytes (hex), one per guest place per lobby, stored in localStorage (`hue-and-me-rejoin`, last 8 rooms) by `src/session/rejoinTokens.ts`. The newest connection with a valid token wins; the older gets `replaced` and stops.
+- 1.7: The guest retries immediately, then after 1, 2, 4, 8, 8… s for 60 s, then offers Try again; the host reconnects to the broker with backoff from 1 s capped at 8 s. A drop before the first snapshot ends the room with "join again with the same code".
+- 1.7: The host sends `closed` on Leave and page hide; a locally closed PeerJS connection stays up 250 ms so the last message gets out.
+- 1.7: Seat 2 reload rejoins and both seats auto-ready; seat 1 reload still restarts for both. The Ready button takes focus so Enter works.
 
 ## Phase 0 — Development instructions
 

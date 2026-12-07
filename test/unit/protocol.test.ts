@@ -1,12 +1,16 @@
-import { NET_CONFIG } from '../../src/net/config'
+import { NET_CONFIG, PROTOCOL_VERSION } from '../../src/net/config'
 import {
   decodeGuestMessage,
   decodeHostMessage,
   encodeMessage,
+  isRejoinToken,
   type GuestMessage,
   type HostMessage,
 } from '../../src/net/protocol'
+import { CONFIG } from '../../src/sim/config'
 import type { LobbyState } from '../../src/sim/lobby'
+
+const TOKEN = '0123456789abcdef'.repeat(2)
 
 const LOBBY: LobbyState = {
   players: [
@@ -19,10 +23,14 @@ describe('guest messages', () => {
   it('round-trip through encode and decode', () => {
     const messages: GuestMessage[] = [
       { t: 'hello', protocol: 1, build: '0.1.0', name: 'Theo' },
+      { t: 'hello', protocol: 1, build: '0.1.0', name: 'Theo', token: TOKEN },
       { t: 'lobby', request: { kind: 'setName', name: 'Theo' } },
       { t: 'lobby', request: { kind: 'pickApron', apron: null } },
       { t: 'lobby', request: { kind: 'pickApron', apron: 'orange' } },
       { t: 'lobby', request: { kind: 'setReady', ready: true } },
+      { t: 'resumeReady', ready: true },
+      { t: 'resumeReady', ready: false },
+      { t: 'ping' },
     ]
     for (const message of messages) {
       expect(decodeGuestMessage(encodeMessage(message))).toEqual(message)
@@ -58,12 +66,25 @@ describe('guest messages', () => {
       '{"t":"lobby","request":{"kind":"setReady","ready":1}}',
       '{"t":"lobby","request":{"kind":"explode"}}',
       '{"t":"lobby","request":{"kind":"pickApron","apron":"__proto__"}}',
+      '{"t":"resumeReady"}',
+      '{"t":"resumeReady","ready":"yes"}',
       '{"t":"toString"}',
       '{"t":"constructor"}',
       '{"__proto__":{"t":"hello","protocol":1,"build":"x"}}',
       'x'.repeat(NET_CONFIG.maxMessageChars + 1),
     ]
     for (const data of bad) expect(decodeGuestMessage(data)).toBeNull()
+  })
+
+  it('read a hello with a malformed token as one without a token', () => {
+    // Rejoin tokens are exactly the right number of lowercase hex digits.
+    for (const token of [TOKEN.toUpperCase(), `${TOKEN}0`, TOKEN.slice(1), null, 12, {}]) {
+      expect(
+        decodeGuestMessage(JSON.stringify({ t: 'hello', protocol: 1, build: 'x', token }))
+      ).toEqual({ t: 'hello', protocol: 1, build: 'x', name: '' })
+    }
+    expect(isRejoinToken(TOKEN)).toBe(true)
+    expect(isRejoinToken(TOKEN.slice(2))).toBe(false)
   })
 
   it('drop unknown fields, including __proto__', () => {
@@ -79,16 +100,98 @@ describe('guest messages', () => {
 describe('host messages', () => {
   it('round-trip through encode and decode', () => {
     const messages: HostMessage[] = [
-      { t: 'welcome', protocol: 1, build: '0.1.0', playerId: 'p2', lobby: LOBBY },
+      {
+        t: 'welcome',
+        protocol: PROTOCOL_VERSION,
+        build: '0.1.0',
+        playerId: 'p2',
+        lobby: LOBBY,
+        token: TOKEN,
+        inGame: false,
+      },
+      {
+        t: 'welcome',
+        protocol: PROTOCOL_VERSION,
+        build: '0.1.0',
+        playerId: 'p2',
+        lobby: LOBBY,
+        token: TOKEN,
+        inGame: true,
+      },
       { t: 'refused', reason: 'full', protocol: 1, build: '0.1.0' },
+      { t: 'refused', reason: 'held', protocol: 1, build: '0.1.0' },
       { t: 'refused', reason: 'version', protocol: 2, build: '0.2.0' },
       { t: 'lobbyState', lobby: LOBBY },
       { t: 'start', lobby: LOBBY },
       { t: 'lobbyRejected', error: 'apronTaken' },
+      { t: 'pause', pause: null },
+      { t: 'pause', pause: { away: ['p2'], ready: [], countdown: null } },
+      { t: 'pause', pause: { away: [], ready: ['p1'], countdown: null } },
+      { t: 'pause', pause: { away: [], ready: ['p1', 'p2'], countdown: 3 } },
+      { t: 'closed' },
+      { t: 'ping' },
     ]
     for (const message of messages) {
       expect(decodeHostMessage(encodeMessage(message))).toEqual(message)
     }
+  })
+
+  it('read a welcome from another protocol version as a version refusal', () => {
+    // Whatever shape it has: the two can't play together.
+    expect(
+      decodeHostMessage(
+        JSON.stringify({ t: 'welcome', protocol: PROTOCOL_VERSION + 1, build: '9.9.9' })
+      )
+    ).toEqual({ t: 'refused', reason: 'version', protocol: PROTOCOL_VERSION + 1, build: '9.9.9' })
+  })
+
+  it('reject malformed welcomes and pauses', () => {
+    const welcome = {
+      t: 'welcome',
+      protocol: PROTOCOL_VERSION,
+      build: 'x',
+      playerId: 'p2',
+      lobby: LOBBY,
+      token: TOKEN,
+      inGame: false,
+    }
+    const pause = { away: [], ready: [], countdown: null }
+    const bad: unknown[] = [
+      { ...welcome, token: undefined },
+      { ...welcome, token: 'not-a-token' },
+      { ...welcome, inGame: 'yes' },
+      { ...welcome, inGame: undefined },
+      { t: 'pause' },
+      { t: 'pause', pause: 'stop' },
+      { t: 'pause', pause: { ...pause, away: ['p3'] } },
+      { t: 'pause', pause: { ...pause, away: ['p1', 'p1'] } },
+      { t: 'pause', pause: { ...pause, away: ['p1', 'p2', 'p1'] } },
+      { t: 'pause', pause: { ...pause, ready: 'p1' } },
+      { t: 'pause', pause: { ...pause, away: ['p1'], ready: ['p1'] } },
+      { t: 'pause', pause: { ...pause, away: ['p1'], countdown: 2 } },
+      { t: 'pause', pause: { ...pause, countdown: 0 } },
+      { t: 'pause', pause: { ...pause, countdown: 1.5 } },
+      { t: 'pause', pause: { ...pause, countdown: 1000 } },
+      // Longer than the game's own countdown.
+      {
+        t: 'pause',
+        pause: { ...pause, ready: ['p1', 'p2'], countdown: CONFIG.resumeCountdownSeconds + 1 },
+      },
+      { t: 'pause', pause: { ...pause, countdown: undefined } },
+    ]
+    for (const message of bad) expect(decodeHostMessage(JSON.stringify(message))).toBeNull()
+  })
+
+  it('put pause ids in order and copy only known fields', () => {
+    expect(
+      decodeHostMessage(
+        JSON.stringify({
+          t: 'pause',
+          pause: { away: [], ready: ['p2', 'p1'], countdown: 2, extra: 1 },
+          more: 2,
+        })
+      )
+    ).toEqual({ t: 'pause', pause: { away: [], ready: ['p1', 'p2'], countdown: 2 } })
   })
 
   it('clean player names the host sends', () => {
@@ -134,10 +237,12 @@ describe('host messages', () => {
       decodeHostMessage(
         JSON.stringify({
           t: 'welcome',
-          protocol: 1,
+          protocol: PROTOCOL_VERSION,
           build: 'x',
           playerId: 'p2',
           lobby: { players: [player] },
+          token: TOKEN,
+          inGame: false,
         })
       )
     ).toBeNull()

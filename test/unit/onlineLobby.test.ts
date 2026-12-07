@@ -12,12 +12,14 @@ import {
   CLIENT_VERSION,
   createGuestLobby,
   createHostLobby,
+  createRejoinTokens,
   type ClientVersion,
+  type RejoinTokens,
   type HostLobby,
   type OnlineLobby,
 } from '../../src/session'
 import { createGame } from '../../src/sim'
-import { manualTimers, scriptedBytes } from './netHelpers'
+import { manualTimers, memoryStorage, scriptedBytes } from './netHelpers'
 
 const ALPHABET = NET_CONFIG.roomCodeAlphabet
 
@@ -34,11 +36,13 @@ function setup(codes = ['HUE234']) {
   return { network, clock, host }
 }
 
+/** A guest joining HUE234 from its own browser (or, given `tokens`, from that one's). */
 function join(
   network: FakeNetwork,
   clock: ReturnType<typeof manualTimers>,
   name = 'Theo',
-  version: ClientVersion = CLIENT_VERSION
+  version: ClientVersion = CLIENT_VERSION,
+  tokens: RejoinTokens = createRejoinTokens(memoryStorage())
 ) {
   return createGuestLobby({
     transport: network.transport(),
@@ -47,6 +51,7 @@ function join(
     timers: clock.timers,
     now: clock.now,
     version,
+    tokens,
   })
 }
 
@@ -272,6 +277,8 @@ describe('version check', () => {
                 { id: 'p2', name: 'B', apron: 'orange', ready: false },
               ],
             },
+            token: 'ab'.repeat(NET_CONFIG.rejoinTokenBytes),
+            inGame: false,
           })
         )
       )
@@ -508,14 +515,15 @@ describe('playing online', () => {
     expect(hostGame.getFrame().current.tick).toBeGreaterThanOrEqual(9)
   })
 
-  it('stops the game and tells the host when the guest disconnects', async () => {
+  it('pauses the game and tells the host when the guest disconnects (see reconnect.test.ts)', async () => {
     const ctx = await started()
     const hostGame = ctx.host.getView().game!
-    ctx.network.connections()[0][0].drop()
+    ctx.guest.leave()
     await ctx.network.flush()
-    expect(hostGame.running).toBe(false)
-    expect(ctx.host.getView().notice).toMatch(/partner disconnected/)
-    // The last frame stays on screen.
+    expect(hostGame.running).toBe(true)
+    expect(ctx.host.getView().pause).toEqual({ away: ['p2'], ready: [], countdown: null })
+    expect(ctx.host.getView().notice).toMatch(/Theo lost the connection/)
+    // The last frame stays on screen, and nothing moves.
     expect(ctx.host.getView().game).toBe(hostGame)
     const tickNow = hostGame.getFrame().current.tick
     await run(ctx, 500)
@@ -555,9 +563,10 @@ describe('playing online', () => {
     hostEnd.sendRaw(JSON.stringify({ t: 'start', lobby: ctx.host.getView().lobby }))
     await ctx.network.flush()
     expect(ctx.guest.getView().phase).toBe('started')
-    ctx.clock.advance(NET_CONFIG.firstSnapshotTimeoutMs - 1)
+    // (In steps, delivering the pings that keep the link alive meanwhile.)
+    await run(ctx, NET_CONFIG.firstSnapshotTimeoutMs - 10)
     expect(ctx.guest.getView().phase).toBe('started')
-    ctx.clock.advance(1)
+    await run(ctx, 10)
     expect(ctx.guest.getView()).toMatchObject({
       phase: 'ended',
       error: expect.stringMatching(/didn't arrive or couldn't be read/),
@@ -584,9 +593,10 @@ describe('playing online', () => {
 
   it('cancels the wait once the first snapshot arrives', async () => {
     const ctx = await started()
-    ctx.clock.advance(NET_CONFIG.firstSnapshotTimeoutMs * 2)
-    await ctx.network.flush()
+    const game = ctx.guest.getView().game
+    await run(ctx, NET_CONFIG.firstSnapshotTimeoutMs * 2)
     expect(ctx.guest.getView().phase).toBe('started')
-    expect(ctx.guest.getView().game?.running).toBe(true)
+    expect(ctx.guest.getView().game).toBe(game)
+    expect(game?.running).toBe(true)
   })
 })

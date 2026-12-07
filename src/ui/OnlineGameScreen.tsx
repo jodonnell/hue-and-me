@@ -2,15 +2,20 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { CharacterLook, GameViewOptions } from '@/src/render'
 import { DEFAULT_KEY_BINDINGS, type LobbyView, type NetGame } from '@/src/session'
 import { DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
+import { PausePanel } from './PausePanel'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { keyLabel } from './prompts'
 import { useGameCanvas } from './useGameCanvas'
 
 interface OnlineGameScreenProps {
   game: NetGame
-  /** The room's view: players' names and aprons, and any notice or error. */
+  /** The room's view: players' names and aprons, the pause, and any notice or error. */
   view: LobbyView
   onLeave: () => void
+  /** While paused: this player is ready to carry on (or not). Omitted where it's automatic. */
+  onResumeReady?: (ready: boolean) => void
+  /** After the guest gave up getting back in: try again. */
+  onRetry?: () => void
 }
 
 const DEFAULT_LOOKS: Record<PlayerId, CharacterLook> = { p1: 'teal', p2: 'orange' }
@@ -20,7 +25,13 @@ const DEFAULT_LOOKS: Record<PlayerId, CharacterLook> = { p1: 'teal', p2: 'orange
  * own state, or the guest's prediction and snapshots), the keyboard drives this player, and the
  * HUD shows what they carry and can do. Loaded lazily, so PixiJS stays out of the menu.
  */
-export default function OnlineGameScreen({ game, view, onLeave }: OnlineGameScreenProps) {
+export default function OnlineGameScreen({
+  game,
+  view,
+  onLeave,
+  onResumeReady,
+  onRetry,
+}: OnlineGameScreenProps) {
   const hud = useSyncExternalStore(game.subscribe, game.getHud)
   const players = view.lobby?.players
   const options = useMemo<GameViewOptions>(() => {
@@ -36,7 +47,11 @@ export default function OnlineGameScreen({ game, view, onLeave }: OnlineGameScre
 
   const me = players?.find((p) => p.id === game.selfId)
   const partner = players?.find((p) => p.id !== game.selfId)
-  const problem = view.error ?? (game.running ? null : view.notice)
+  // The room is over: say why. (While paused or getting back in, the pause panel says what's up.)
+  const problem = view.phase === 'ended' ? (view.error ?? 'The game has ended.') : null
+  const paused = view.pause !== null || view.link !== 'connected'
+  // Anything else worth knowing while playing (e.g. the host lost the matchmaking server).
+  const notice = !problem && !paused ? view.notice : null
   const interactKey = keyLabel(DEFAULT_KEY_BINDINGS.interact[0])
   const placeKey = keyLabel(DEFAULT_KEY_BINDINGS.pickUpPlace[0])
 
@@ -49,6 +64,11 @@ export default function OnlineGameScreen({ game, view, onLeave }: OnlineGameScre
           With {partner?.name ?? 'your partner'}. Walk with WASD or the arrow keys; {interactKey}{' '}
           takes or throws away a can, {placeKey} picks up and puts down.
         </p>
+        {notice && (
+          <p className="online-notice" role="status">
+            {notice}
+          </p>
+        )}
         <button type="button" className="back-button" onClick={onLeave}>
           Leave game
         </button>
@@ -58,6 +78,15 @@ export default function OnlineGameScreen({ game, view, onLeave }: OnlineGameScre
         hud={hud}
         bindings={DEFAULT_KEY_BINDINGS}
       />
+      {!problem && !error && (
+        <PausePanel
+          view={view}
+          selfId={game.selfId}
+          onResumeReady={onResumeReady}
+          onRetry={onRetry}
+          onLeave={onLeave}
+        />
+      )}
       {(problem || error) && (
         <div className="game-notice" role="alert">
           <p>{problem ?? error}</p>

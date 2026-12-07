@@ -140,6 +140,11 @@ const values = {
   disposalConfirmSeconds: 1.5,
   /** Longest player name, in characters (Unicode code points), after cleaning. */
   nameMaxLength: 16,
+  /**
+   * After a pause (a player's connection dropped), seconds counted down once both players are
+   * back and ready, before the game carries on. 0 carries on at once.
+   */
+  resumeCountdownSeconds: 3,
   /** The starting store layout and spawn tiles. */
   store: startingStore,
 }

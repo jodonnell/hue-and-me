@@ -170,6 +170,8 @@ export function createKeyboardTracker(
 export interface KeyboardInput {
   read(): PlayerInput
   plug(tracker: KeyboardTracker | null): void
+  /** Forgets command presses not yet handed out (e.g. made while the game was paused). */
+  discardCommands(): void
 }
 
 export function createKeyboardInput(): KeyboardInput {
@@ -179,6 +181,12 @@ export function createKeyboardInput(): KeyboardInput {
       if (!tracker) return { moveX: 0, moveY: 0, action: 'none' }
       const { x, y } = tracker.direction()
       return { ...screenDirectionToInput(x, y), action: tracker.takeCommand() }
+    },
+    discardCommands() {
+      // The queue holds at most `MAX_QUEUED_COMMANDS`; the bound guards against an odd tracker.
+      for (let i = 0; i <= MAX_QUEUED_COMMANDS && tracker; i++) {
+        if (tracker.takeCommand() === 'none') return
+      }
     },
     plug(next) {
       tracker = next

@@ -32,15 +32,28 @@ import { realClock, type Clock, type Timers } from './timers'
 
 export interface HostGame extends NetGame {
   readonly role: 'host'
-  /** Takes one input from the guest (already decoded). */
+  /** Takes one input from the guest (already decoded). Ignored while paused or detached. */
   receive(input: GuestInput): void
   /** Starts ticking. Called once, by the lobby. */
   start(): void
+  /**
+   * Sends snapshots over this connection from now on (a guest took its place back): its input
+   * numbers start again, and the next snapshot, sent at once, carries the layout.
+   */
+  attach(connection: Connection): void
+  /** The guest's connection is gone: stop sending, and forget its inputs. */
+  detach(): void
+  /**
+   * Pauses (no ticks: nobody moves and no timer runs) or carries on. Carrying on drops any key
+   * presses made meanwhile, so they don't all go off at once.
+   */
+  setPaused(paused: boolean): void
+  readonly paused: boolean
 }
 
 export interface HostGameOptions {
-  /** The connection to the guest. */
-  connection: Connection
+  /** The connection to the guest (`null` to start without one). */
+  connection: Connection | null
   seed: number
   /** The host's player. Default `p1`; the guest plays the other one. */
   selfId?: PlayerId
@@ -52,7 +65,7 @@ export interface HostGameOptions {
 }
 
 export function createHostGame({
-  connection,
+  connection: firstConnection,
   seed,
   selfId = 'p1',
   initialState,
@@ -62,12 +75,16 @@ export function createHostGame({
 }: HostGameOptions): HostGame {
   const guestId: PlayerId = selfId === 'p1' ? 'p2' : 'p1'
   const input = createKeyboardInput()
-  const guestInputs = createGuestInputQueue({
-    holdTicks: NET_CONFIG.inputHoldTicks,
-    maxQueued: NET_CONFIG.maxQueuedInputs,
-    drainAfterTicks: NET_CONFIG.inputDrainAfterTicks,
-    maxHeld: NET_CONFIG.maxHeldInputs,
-  })
+  const newInputQueue = () =>
+    createGuestInputQueue({
+      holdTicks: NET_CONFIG.inputHoldTicks,
+      maxQueued: NET_CONFIG.maxQueuedInputs,
+      drainAfterTicks: NET_CONFIG.inputDrainAfterTicks,
+      maxHeld: NET_CONFIG.maxHeldInputs,
+    })
+  let connection = firstConnection
+  let guestInputs = newInputQueue()
+  let paused = false
   let current = initialState ?? createGame(seed, config)
   let previous = current
   let hud = selectPlayerHud(current, selfId, config)
@@ -99,7 +116,7 @@ export function createHostGame({
   })
 
   const sendSnapshot = () => {
-    if (!snapshotDue || !connection.open) return
+    if (!snapshotDue || !connection?.open) return
     // Still sending earlier ones: wait, and send the newest state once the link catches up.
     if (connection.bufferedAmount > NET_CONFIG.snapshotSkipBufferedBytes) return
     const { tick: stateTick, rng, players, cans, nextCanId, layout } = current
@@ -117,7 +134,7 @@ export function createHostGame({
 
   /** Runs the ticks that are due and sends a snapshot if one is. */
   const pump = () => {
-    if (!running) return
+    if (!running || paused) return
     clock.advance(now())
     sendSnapshot()
   }
@@ -128,7 +145,7 @@ export function createHostGame({
     cancelTimer = timers.setTimeout(() => {
       cancelTimer = null
       pump()
-      if (running) schedule()
+      if (running && !paused) schedule()
     }, wait)
   }
 
@@ -139,7 +156,7 @@ export function createHostGame({
     getFrame(): GameFrame {
       // Catch up first, so a frame never lands past the latest tick.
       pump()
-      return { previous, current, alpha: running ? clock.alpha(now()) : 1 }
+      return { previous, current, alpha: running && !paused ? clock.alpha(now()) : 1 }
     },
     getHud: () => hud,
     subscribe(listener) {
@@ -147,14 +164,44 @@ export function createHostGame({
       return () => listeners.delete(listener)
     },
     receive(guestInput) {
-      if (running) guestInputs.push(guestInput)
+      if (running && !paused && connection) guestInputs.push(guestInput)
     },
     start() {
       if (running || stopped) return
       running = true
       clock.reset(now())
       sendSnapshot()
+      if (!paused) schedule()
+    },
+    attach(next) {
+      if (stopped) return
+      connection = next
+      guestInputs = newInputQueue()
+      sentLayout = null
+      snapshotDue = true
+      if (running) sendSnapshot()
+    },
+    detach() {
+      connection = null
+      guestInputs = newInputQueue()
+    },
+    setPaused(next) {
+      if (next === paused || stopped) return
+      paused = next
+      if (paused) {
+        cancelTimer?.()
+        cancelTimer = null
+        // Show the state the game stopped in, without easing between two ticks.
+        previous = current
+        return
+      }
+      input.discardCommands()
+      if (!running) return
+      clock.reset(now())
       schedule()
+    },
+    get paused() {
+      return paused
     },
     stop() {
       stopped = true

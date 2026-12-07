@@ -57,6 +57,12 @@ export interface GuestGame extends NetGame {
   receive(snapshot: Snapshot): void
   /** Starts ticking. Called once, by the lobby. */
   start(): void
+  /**
+   * Pauses (no inputs sent, nothing predicted) or carries on, as the host says. Carrying on drops
+   * any key presses made meanwhile.
+   */
+  setPaused(paused: boolean): void
+  readonly paused: boolean
 }
 
 export interface GuestGameOptions {
@@ -141,6 +147,7 @@ export function createGuestGame({
   })
   let running = false
   let stopped = false
+  let paused = false
   let cancelTimer: (() => void) | null = null
 
   const withSelf = (state: GameState, self: Player): GameState => ({
@@ -197,7 +204,7 @@ export function createGuestGame({
   })
 
   const pump = () => {
-    if (running) clock.advance(now())
+    if (running && !paused) clock.advance(now())
   }
 
   const schedule = () => {
@@ -205,7 +212,7 @@ export function createGuestGame({
     cancelTimer = timers.setTimeout(() => {
       cancelTimer = null
       pump()
-      if (running) schedule()
+      if (running && !paused) schedule()
     }, wait)
   }
 
@@ -236,7 +243,7 @@ export function createGuestGame({
       return {
         previous: place(selfPrevious, others(from)),
         current: place(selfCurrent, others(to)),
-        alpha: running ? clock.alpha(now()) : 1,
+        alpha: running && !paused ? clock.alpha(now()) : 1,
         playerAlpha,
         // What this player acts on: the newest snapshot with its predicted self.
         focus: findFocus(view, selfId, config),
@@ -261,7 +268,24 @@ export function createGuestGame({
       if (running || stopped) return
       running = true
       clock.reset(now())
+      if (!paused) schedule()
+    },
+    setPaused(next) {
+      if (next === paused || stopped) return
+      paused = next
+      if (paused) {
+        cancelTimer?.()
+        cancelTimer = null
+        selfPrevious = selfCurrent
+        return
+      }
+      input.discardCommands()
+      if (!running) return
+      clock.reset(now())
       schedule()
+    },
+    get paused() {
+      return paused
     },
     stop() {
       stopped = true

@@ -18,9 +18,16 @@ export type TransportErrorCode =
   | 'peerUnavailable'
   /** The signaling broker couldn't be reached, or the network dropped. */
   | 'network'
+  /** The broker refused us (bad API key, no TLS where it was asked for, ...): a settings problem. */
+  | 'server'
+  /**
+   * The broker introduced the two browsers but they couldn't open a direct link (WebRTC's ICE
+   * negotiation failed): usually networks that block peer-to-peer traffic, with no TURN relay.
+   */
+  | 'negotiationFailed'
   /** This browser lacks WebRTC data channels. */
   | 'unsupported'
-  /** Anything else (broker refused the key, bad id, WebRTC failure, ...). */
+  /** Anything else (bad id, a WebRTC failure, ...). */
   | 'other'
 
 export class TransportError extends Error {
@@ -68,6 +75,12 @@ export interface Listener {
   onConnection(listener: (connection: Connection) => void): Unsubscribe
   /** Calls `listener` with problems after listening started (e.g. the broker dropped). */
   onError(listener: (error: TransportError) => void): Unsubscribe
+  /**
+   * Calls `listener` when the link to the signaling broker drops (`false`) and when it is back
+   * (`true`). Connections already accepted stay open meanwhile, but nobody new can reach this
+   * listener until it is back. The listener keeps trying to get back by itself under the same id.
+   */
+  onBrokerChange(listener: (connected: boolean) => void): Unsubscribe
   /** Stops listening and closes every connection it accepted. Safe to call more than once. */
   close(): void
 }

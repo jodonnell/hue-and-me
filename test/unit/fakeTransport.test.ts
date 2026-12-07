@@ -99,3 +99,42 @@ describe('fake network with time', () => {
     expect(link.guest.bufferedAmount).toBe(0)
   })
 })
+
+describe('fake network failures', () => {
+  it('cuts a link silently: nothing arrives, not even a close', async () => {
+    const network = createFakeNetwork()
+    await network.transport().listen('host')
+    const pending = network.transport().connect('host')
+    await network.flush()
+    await pending
+    const [guest, host] = network.connections()[0]
+    const got: unknown[] = []
+    host.onMessage((data) => got.push(data))
+    guest.cut()
+    guest.send('hello?')
+    guest.close()
+    await network.flush()
+    expect(got).toEqual([])
+    expect(host.open).toBe(true)
+  })
+
+  it('takes a listener off the broker and puts it back', async () => {
+    const network = createFakeNetwork()
+    const listener = await network.transport().listen('host')
+    const changes: boolean[] = []
+    listener.onBrokerChange((up) => changes.push(up))
+    network.setBrokerUp('host', false)
+    await expect(
+      (async () => {
+        const attempt = network.transport().connect('host')
+        await network.flush()
+        return attempt
+      })()
+    ).rejects.toMatchObject({ code: 'peerUnavailable' })
+    network.setBrokerUp('host', true)
+    const attempt = network.transport().connect('host')
+    await network.flush()
+    await expect(attempt).resolves.toMatchObject({ open: true })
+    expect(changes).toEqual([false, true])
+  })
+})

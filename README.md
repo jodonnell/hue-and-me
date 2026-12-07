@@ -39,12 +39,24 @@ VITE_ICE_SERVERS=[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:turn.exa
 
 Invalid values fall back to the default with a console warning.
 
+### When players can't connect directly
+
+The broker only introduces the two browsers; the game itself goes directly between them. Some home, school, work and mobile networks block direct connections, and then joining fails with "your two networks couldn't connect directly" (PeerJS reports this as `negotiation-failed`). Players can try another network for one of them (a phone hotspot often works). The real fix is a relay (TURN) server in `VITE_ICE_SERVERS`, as in the example above: the browsers then fall back to sending the game through the relay. PeerJS's built-in public relay is not reliable enough to count on. Free options include Metered.ca's TURN service (its credentials end up public in the built site); a TURN server issuing short-lived credentials (e.g. Cloudflare's, behind a small Worker) avoids that.
+
 ## Testing online play
 
 1. `pnpm dev` and open http://localhost:5173/ in two browser tabs (or two machines on the network with `pnpm dev --host`).
 2. In one tab choose **Host Game**. It shows a six-character room code and an invite link.
 3. In the other tab choose **Join Game** and type the code, or open the invite link.
 4. Pick names and aprons, press **Ready up** in both, then **Start game** in the host tab.
+
+### Disconnects and reconnecting
+
+- If either player's connection drops during a game (a closed tab, lost Wi-Fi, a sleeping laptop), the game pauses for both and shows who is missing. A link that goes quiet without closing is noticed after a few seconds of silence (`linkTimeoutMs` in `src/net/config.ts`; each side pings once a second).
+- The guest keeps trying to get back for a minute, then offers **Try again**. A guest who closed the tab can reopen the game in the same browser and join the same room code again: a rejoin token kept in `localStorage` gives them their character back. Nobody else can take the empty place: anyone else trying is told it is being held.
+- Once both players are back, each presses **Ready** (or Enter); the game carries on after a 3-second countdown.
+- If the host loses the matchmaking server, it reconnects by itself under the same room code. If the host leaves (or closes the tab), the guest is told the room closed: there are no saves yet, so that game is over.
+- To try it with two tabs: start a game, close the guest tab, reopen it and join the same code (the invite link fills it in).
 
 ### Test shortcuts
 
@@ -58,7 +70,7 @@ Add these to the address (e.g. http://localhost:5173/?solo) to skip the menu. Th
 
 - The seat tabs may be opened in either order; seat 2 keeps looking for seat 1. With `&net=peer` it tries each published code once (then only watches `localStorage` for a new one) and waits longer between tries while the broker can't be reached. After 10 minutes without seat 1 it stops and offers **Try again**.
 - Without `&net=peer` the tabs talk over a `BroadcastChannel`, so no PeerJS, broker or network is involved.
-- Reconnecting comes later, so reloading or closing either seat restarts the game for both: seat 1 opens a fresh room and seat 2 joins it again on its own.
+- Reloading seat 2 puts it back into the same game (it reclaims its place with its rejoin token), and both seats press ready for themselves, so the game carries on after the countdown. Reloading or closing seat 1 still restarts the game for both (games aren't saved yet): seat 1 opens a fresh room and seat 2 joins it again on its own.
 - Each seat can be open in one tab at a time; a second tab for the same seat says so and stays out.
 - **Back to menu** removes the shortcut from the address, so a reload then opens the menu. Unknown values (`?seat=3`, `?net=foo`) open the menu too.
 

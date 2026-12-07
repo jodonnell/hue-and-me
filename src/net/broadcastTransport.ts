@@ -180,6 +180,11 @@ export function createBroadcastTransport({
       return this.errorListeners.add(listener)
     }
 
+    /** There is no broker between tabs to lose. */
+    onBrokerChange(): Unsubscribe {
+      return () => {}
+    }
+
     close() {
       if (this.closed) return
       this.closed = true

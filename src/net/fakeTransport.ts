@@ -25,6 +25,11 @@ export interface FakeConnection extends Connection {
   sendRaw(data: unknown): void
   /** Breaks the link without either side calling `close()`: both see a 'remote' close. */
   drop(): void
+  /**
+   * Kills the link silently (a crash, a lost Wi-Fi, a sleeping laptop): from now on nothing sent
+   * either way arrives, including a close, and neither side is told.
+   */
+  cut(): void
 }
 
 /** How the fake links behave for messages sent from now on (both directions). */
@@ -56,6 +61,12 @@ export interface FakeNetwork {
   setConditions(conditions: LinkConditions): void
   /** Holds every delivery back until `untilMs`, then lets the backlog through at once. */
   stall(untilMs: number): void
+  /**
+   * Takes a listener off the broker (`false`) or puts it back (`true`): its `onBrokerChange`
+   * listeners hear it, and while it is off, connecting to its id fails as if nobody listened.
+   * Connections it already has stay up.
+   */
+  setBrokerUp(id: string, up: boolean): void
   /** Ids currently listening. */
   listeningIds(): string[]
   /** Every connection opened so far, in pairs: [guest side, host side]. */
@@ -106,7 +117,9 @@ export function createFakeNetwork({ now = () => 0 }: FakeNetworkOptions = {}): F
     readonly accepted = new Set<FakeConnection>()
     readonly connectionListeners = createListenerSet<[Connection]>(report)
     readonly errorListeners = createListenerSet<[TransportError]>(report)
+    readonly brokerListeners = createListenerSet<[boolean]>(report)
     closed = false
+    brokerUp = true
 
     constructor(id: string) {
       this.id = id
@@ -120,6 +133,10 @@ export function createFakeNetwork({ now = () => 0 }: FakeNetworkOptions = {}): F
       return this.errorListeners.add(listener)
     }
 
+    onBrokerChange(listener: (connected: boolean) => void) {
+      return this.brokerListeners.add(listener)
+    }
+
     close() {
       if (this.closed) return
       this.closed = true
@@ -127,11 +144,14 @@ export function createFakeNetwork({ now = () => 0 }: FakeNetworkOptions = {}): F
       for (const connection of this.accepted) connection.close()
       this.connectionListeners.clear()
       this.errorListeners.clear()
+      this.brokerListeners.clear()
     }
   }
 
   function createPair(guestId: string, hostId: string): [FakeConnection, FakeConnection] {
     const ends: FakeEnd[] = []
+    /** The link died silently: nothing more arrives at either end. */
+    let dead = false
     const make = (remoteId: string, index: 0 | 1): FakeEnd => {
       const messages = createListenerSet<[unknown]>(report)
       const closes = createListenerSet<[CloseReason]>(report)
@@ -172,10 +192,10 @@ export function createFakeNetwork({ now = () => 0 }: FakeNetworkOptions = {}): F
           transmit(typeof data === 'string' ? data.length : 1, () => other().receive(data))
         },
         receive(data: unknown) {
-          if (open) messages.emit(data)
+          if (open && !dead) messages.emit(data)
         },
         shut(reason: CloseReason) {
-          if (!open) return
+          if (!open || (dead && reason === 'remote')) return
           open = false
           closes.emit(reason)
           messages.clear()
@@ -192,6 +212,9 @@ export function createFakeNetwork({ now = () => 0 }: FakeNetworkOptions = {}): F
         drop() {
           end.shut('remote')
           other().shut('remote')
+        },
+        cut() {
+          dead = true
         },
       }
       return end
@@ -222,7 +245,7 @@ export function createFakeNetwork({ now = () => 0 }: FakeNetworkOptions = {}): F
                 return
               }
               const listener = listeners.get(id)
-              if (!listener || listener.closed) {
+              if (!listener || listener.closed || !listener.brokerUp) {
                 reject(new TransportError('peerUnavailable', `No peer is listening on ${id}.`))
                 return
               }
@@ -276,6 +299,12 @@ export function createFakeNetwork({ now = () => 0 }: FakeNetworkOptions = {}): F
     stall(untilMs) {
       stallUntil = untilMs
       for (const task of queue) task.at = Math.max(task.at, untilMs)
+    },
+    setBrokerUp(id, up) {
+      const listener = listeners.get(id)
+      if (!listener || listener.brokerUp === up) return
+      listener.brokerUp = up
+      listener.brokerListeners.emit(up)
     },
     listeningIds: () => [...listeners.keys()],
     connections: () => [...pairs],

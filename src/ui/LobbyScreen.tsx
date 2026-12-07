@@ -25,7 +25,13 @@ export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
   if (view.game) {
     return (
       <Suspense fallback={<p className="loading">Loading the store…</p>}>
-        <OnlineGameScreen game={view.game} view={view} onLeave={onLeave} />
+        <OnlineGameScreen
+          game={view.game}
+          view={view}
+          onLeave={onLeave}
+          onResumeReady={lobby.setResumeReady}
+          onRetry={lobby.retry}
+        />
       </Suspense>
     )
   }

@@ -3,6 +3,7 @@ import {
   CONFIG,
   FOCUS_ACTION_COMMAND,
   FOCUS_ACTIONS,
+  PLAYER_IDS,
   cleanName,
   type Apron,
   type Axis,
@@ -12,11 +13,12 @@ import {
   type LobbyPlayer,
   type LobbyRequest,
   type LobbyState,
+  type PauseState,
   type PlayerAction,
   type PlayerId,
   type StoreLayout,
 } from '@/src/sim'
-import { NET_CONFIG } from './config'
+import { NET_CONFIG, PROTOCOL_VERSION } from './config'
 import { decodeLayout, decodeSnapshotState, type SnapshotState } from './gameCodec'
 
 /*
@@ -37,6 +39,11 @@ export type RefusalReason =
   | 'version'
   /** The room already has a guest (or the game has started). */
   | 'full'
+  /**
+   * The game's guest place is empty but held for the guest who dropped out; only their rejoin
+   * token (kept in the browser they played from) gets it back.
+   */
+  | 'held'
 
 /**
  * The guest's input for one of its ticks. Inputs are numbered from 1 so the host can drop late or
@@ -57,12 +64,19 @@ export interface GuestInput {
 
 /** Guest → host. */
 export type GuestMessage =
-  /** First message on a new connection. */
-  | { t: 'hello'; protocol: number; build: string; name: string }
+  /**
+   * First message on a new connection. `token`, if the guest has one for this room, asks for its
+   * place back (see `welcome`).
+   */
+  | { t: 'hello'; protocol: number; build: string; name: string; token?: string }
   /** A change the guest asks for in the lobby. */
   | { t: 'lobby'; request: LobbyRequest }
   /** One tick of input during the game. */
   | { t: 'input'; input: GuestInput }
+  /** While the game is paused: the guest is (or is no longer) ready to carry on. */
+  | { t: 'resumeReady'; ready: boolean }
+  /** A sign of life, sent every second (see `heartbeat.ts`). */
+  | { t: 'ping' }
 
 /** The host's game state after one of its ticks. */
 export interface Snapshot {
@@ -75,8 +89,20 @@ export interface Snapshot {
 
 /** Host → guest. */
 export type HostMessage =
-  /** The guest is in: who they are and the lobby so far. */
-  | { t: 'welcome'; protocol: number; build: string; playerId: PlayerId; lobby: LobbyState }
+  /**
+   * The guest is in: who they are and the lobby so far. `token` lets the guest reclaim this place
+   * if its link drops (it keeps it for this room). `inGame` is true when the guest is taking its
+   * place back in a running game: the game's snapshots follow, and no `start` comes.
+   */
+  | {
+      t: 'welcome'
+      protocol: number
+      build: string
+      playerId: PlayerId
+      lobby: LobbyState
+      token: string
+      inGame: boolean
+    }
   /** The guest can't join; the host closes the connection shortly after. */
   | { t: 'refused'; reason: RefusalReason; protocol: number; build: string }
   /** The lobby changed. */
@@ -87,6 +113,17 @@ export type HostMessage =
   | { t: 'lobbyRejected'; error: LobbyError }
   /** The game as the host has it, sent after its ticks. */
   | ({ t: 'snapshot' } & Snapshot)
+  /** The game paused, or its pause changed; `null` when it carries on. */
+  | { t: 'pause'; pause: PauseState | null }
+  /** The host closed the room on purpose (it is not coming back). The connection closes next. */
+  | { t: 'closed' }
+  /**
+   * A newer connection took this guest's place with its token (the same player, from another
+   * tab or after a link that only looked alive). The connection closes next.
+   */
+  | { t: 'replaced' }
+  /** A sign of life, sent every second (see `heartbeat.ts`). */
+  | { t: 'ping' }
 
 export function encodeMessage(message: GuestMessage | HostMessage): string {
   return JSON.stringify(message)
@@ -134,6 +171,52 @@ function apronOrNull(value: unknown): Apron | null | undefined {
 
 function playerId(value: unknown): PlayerId | null {
   return value === 'p1' || value === 'p2' ? value : null
+}
+
+/** A rejoin token: `rejoinTokenBytes` random bytes as lowercase hex. */
+const TOKEN = new RegExp(`^[0-9a-f]{${NET_CONFIG.rejoinTokenBytes * 2}}$`)
+
+/** Whether `value` is a well-formed rejoin token (the host's, or one kept by the guest). */
+export function isRejoinToken(value: unknown): value is string {
+  return typeof value === 'string' && TOKEN.test(value)
+}
+
+function rejoinToken(value: unknown): string | null {
+  return isRejoinToken(value) ? value : null
+}
+
+/** Distinct player ids, in id order. */
+function playerIds(value: unknown): PlayerId[] | null {
+  if (!Array.isArray(value) || value.length > PLAYER_IDS.length) return null
+  const ids: PlayerId[] = []
+  for (const raw of value) {
+    const id = playerId(raw)
+    if (id === null || ids.includes(id)) return null
+    ids.push(id)
+  }
+  return PLAYER_IDS.filter((id) => ids.includes(id))
+}
+
+/** A pause as the host sends it: nobody both away and ready, a countdown only when all are in. */
+function decodePause(value: unknown, config: Config): PauseState | null | undefined {
+  if (value === null) return null
+  if (!isObject(value)) return undefined
+  const away = playerIds(field(value, 'away'))
+  const ready = playerIds(field(value, 'ready'))
+  const rawCountdown = field(value, 'countdown')
+  const countdown =
+    rawCountdown === null
+      ? null
+      : typeof rawCountdown === 'number' &&
+          Number.isInteger(rawCountdown) &&
+          rawCountdown >= 1 &&
+          rawCountdown <= config.resumeCountdownSeconds
+        ? rawCountdown
+        : undefined
+  if (!away || !ready || countdown === undefined) return undefined
+  if (ready.some((id) => away.includes(id))) return undefined
+  if (countdown !== null && away.length > 0) return undefined
+  return { away, ready, countdown }
 }
 
 function decodeLobbyRequest(value: unknown): LobbyRequest | null {
@@ -231,7 +314,11 @@ export function decodeGuestMessage(data: unknown): GuestMessage | null {
       const rawName = field(fields, 'name')
       const name = rawName === undefined ? '' : shortString(rawName)
       if (protocol === null || build === null || name === null) return null
-      return { t: 'hello', protocol, build, name }
+      // A missing or malformed token is no token: the guest just can't reclaim a place.
+      const token = rejoinToken(field(fields, 'token'))
+      return token === null
+        ? { t: 'hello', protocol, build, name }
+        : { t: 'hello', protocol, build, name, token }
     }
     case 'lobby': {
       const request = decodeLobbyRequest(field(fields, 'request'))
@@ -241,6 +328,12 @@ export function decodeGuestMessage(data: unknown): GuestMessage | null {
       const input = decodeGuestInput(field(fields, 'input'))
       return input && { t: 'input', input }
     }
+    case 'resumeReady': {
+      const ready = field(fields, 'ready')
+      return typeof ready === 'boolean' ? { t: 'resumeReady', ready } : null
+    }
+    case 'ping':
+      return { t: 'ping' }
     default:
       return null
   }
@@ -262,11 +355,19 @@ export function decodeHostMessage(
     case 'welcome': {
       const protocol = protocolNumber(field(fields, 'protocol'))
       const build = shortString(field(fields, 'build'))
+      // A welcome from another protocol version may be shaped differently; all that matters is
+      // that the two can't play together, which reads the same as a refusal.
+      if (protocol !== null && build !== null && protocol !== PROTOCOL_VERSION) {
+        return { t: 'refused', reason: 'version', protocol, build }
+      }
       const id = playerId(field(fields, 'playerId'))
       const lobby = decodeLobby(field(fields, 'lobby'), config)
+      const token = rejoinToken(field(fields, 'token'))
+      const inGame = field(fields, 'inGame')
       if (protocol === null || build === null || id === null || lobby === null) return null
+      if (token === null || typeof inGame !== 'boolean') return null
       if (!lobby.players.some((p) => p.id === id)) return null
-      return { t: 'welcome', protocol, build, playerId: id, lobby }
+      return { t: 'welcome', protocol, build, playerId: id, lobby, token, inGame }
     }
     case 'refused': {
       const reason = field(fields, 'reason')
@@ -274,7 +375,12 @@ export function decodeHostMessage(
       const build = shortString(field(fields, 'build'))
       if (protocol === null || build === null) return null
       // An unknown reason from a newer host still means "refused"; treat it as a version gap.
-      return { t: 'refused', reason: reason === 'full' ? 'full' : 'version', protocol, build }
+      return {
+        t: 'refused',
+        reason: reason === 'full' || reason === 'held' ? reason : 'version',
+        protocol,
+        build,
+      }
     }
     case 'lobbyRejected': {
       const error = LOBBY_ERRORS.find((e) => e === field(fields, 'error'))
@@ -297,6 +403,16 @@ export function decodeHostMessage(
       const state = decodeSnapshotState(field(fields, 'state'), against, config)
       return state && { t: 'snapshot', ack, layout: sent, state }
     }
+    case 'pause': {
+      const pause = decodePause(field(fields, 'pause'), config)
+      return pause === undefined ? null : { t: 'pause', pause }
+    }
+    case 'closed':
+      return { t: 'closed' }
+    case 'replaced':
+      return { t: 'replaced' }
+    case 'ping':
+      return { t: 'ping' }
     default:
       return null
   }

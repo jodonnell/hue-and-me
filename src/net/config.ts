@@ -14,7 +14,7 @@ declare const __APP_BUILD__: string
  * The handshake checks it as well as the build id, so a protocol change is caught even
  * between two dev servers (whose build id is always `dev`).
  */
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 3
 
 /**
  * This build. The handshake refuses a guest whose build differs from the host's, since two
@@ -35,12 +35,53 @@ export const NET_CONFIG = {
   connectTimeoutMs: 20000,
   /** How long either side waits for the other's hello/welcome after connecting, in ms. */
   handshakeTimeoutMs: 10000,
+  /**
+   * How long a PeerJS connection closed by this side stays up underneath, so the last messages
+   * sent on it (such as the host's "room closed") still get out, in ms.
+   */
+  closeGraceMs: 250,
   /** How long the host keeps a refused connection open so the refusal arrives, in ms. */
   refusalCloseDelayMs: 1500,
   /** Longest incoming message, in characters. Longer messages are dropped unread. */
   maxMessageChars: 256 * 1024,
   /** Longest text field (a name or version string) accepted before cleaning, in characters. */
   maxFieldChars: 256,
+
+  // Keeping the link alive, and getting it back.
+
+  /**
+   * How often each side sends a `ping` on an open connection, in ms (whatever else is flowing).
+   * The receiver counts any message as a sign of life, so pings are what keep a quiet link (the
+   * lobby, a paused game) from timing out.
+   */
+  pingIntervalMs: 1000,
+  /**
+   * How long a connection may go without any message from the other side before this side
+   * treats it as dead and closes it, in ms. PeerJS may take a long time (or forever) to report a
+   * link lost to a crash, Wi-Fi drop or sleeping laptop.
+   */
+  linkTimeoutMs: 6000,
+  /** Random bytes in the token a guest uses to reclaim its place after a dropped link. */
+  rejoinTokenBytes: 16,
+  /**
+   * How long the guest keeps trying to get back to a game after the link dropped, in ms. Long
+   * enough that the host, after a network outage of about 20 s, is back on the broker (at most
+   * `brokerReconnectMaxMs` later) and the guest's next try (at most `rejoinRetryMaxMs` after
+   * that, plus a slow connect) finds it.
+   */
+  rejoinGiveUpMs: 60000,
+  /** The guest's first wait between tries at getting back, in ms (doubles after each try). */
+  rejoinRetryMs: 1000,
+  /** The longest wait between the guest's tries at getting back, in ms. */
+  rejoinRetryMaxMs: 8000,
+  /** Room codes the guest remembers a rejoin token for (the oldest is forgotten first). */
+  maxRejoinTokens: 8,
+  /** The `localStorage` key holding the guest's rejoin tokens, by room code. */
+  rejoinTokenStorageKey: 'hue-and-me-rejoin',
+  /** The host's first wait before getting back to the signaling broker after losing it, in ms. */
+  brokerReconnectMs: 1000,
+  /** The longest wait between the host's tries at getting back to the broker, in ms. */
+  brokerReconnectMaxMs: 8000,
 
   // Networked play (snapshots from the host, inputs from the guest).
 

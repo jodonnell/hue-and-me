@@ -1,14 +1,15 @@
 import { NET_CONFIG, parseRoomCode, type RandomBytes, type Transport } from '@/src/net'
 import { CONFIG, type Config } from '@/src/sim'
-import type { NetGame } from './gameFrame'
+import { createGuestLobby } from './guestLobby'
+import { createHostLobby } from './hostLobby'
 import {
-  createGuestLobby,
-  createHostLobby,
+  windowPageHide,
   type ClientVersion,
   type HostLobby,
   type LobbyView,
   type OnlineLobby,
 } from './onlineLobby'
+import { createRejoinTokens } from './rejoinTokens'
 import { realTimers, type Clock, type Timers } from './timers'
 
 /*
@@ -17,9 +18,11 @@ import { realTimers, type Clock, type Timers } from './timers'
  * ordinary online room: seat 1 hosts it with `createHostLobby`, seat 2 joins with
  * `createGuestLobby`, and the host still checks versions and validates everything.
  *
- * Either tab may open first: seat 2 keeps trying to reach seat 1 until it gets in. Reconnecting
- * comes later (chunk 1.7), so when either tab reloads or closes, the game restarts for both: the
- * host opens a fresh room for seat 2, and seat 2 goes back to looking for seat 1.
+ * Either tab may open first: seat 2 keeps trying to reach seat 1 until it gets in. When seat 2
+ * reloads, it takes its place back in the running game with its rejoin token (kept in the same
+ * storage), and both seats mark themselves ready to carry on. When seat 1 reloads or closes, its
+ * game is gone (games aren't saved yet), so the game restarts for both: seat 1 opens a fresh room,
+ * and seat 2 goes back to looking for seat 1.
  *
  * Over `BroadcastChannel` seat 1 always opens the room `NET_CONFIG.seatRoomCode`. Over PeerJS it
  * opens a fresh room and publishes the code in `localStorage` for seat 2 (and takes it away when
@@ -190,12 +193,6 @@ const NO_TABS_MESSAGE =
   "This browser can't pass messages between its tabs (BroadcastChannel is unavailable). Try " +
   'adding &net=peer to both addresses.'
 
-function windowPageHide(listener: () => void): () => void {
-  if (typeof window === 'undefined') return () => {}
-  window.addEventListener('pagehide', listener)
-  return () => window.removeEventListener('pagehide', listener)
-}
-
 /** Starts a seat: claims it, then hosts (seat 1) or joins (seat 2) and starts the game. */
 export function createSeatSession({
   seat,
@@ -220,6 +217,8 @@ export function createSeatSession({
   let unsubscribeRoom: (() => void) | null = null
   let cancelRetry: (() => void) | null = null
   let cancelGiveUp: (() => void) | null = null
+  /** Seat 2 over PeerJS, while getting back into a game: looks for a newer published code. */
+  let cancelWatch: (() => void) | null = null
   /** The PeerJS room code this tab published, to take it back on leaving. */
   let published: string | null = null
   let closed = false
@@ -256,10 +255,29 @@ export function createSeatSession({
 
   /** Leaves the current room without reporting its end. */
   const dropRoom = () => {
+    cancelWatch?.()
+    cancelWatch = null
     unsubscribeRoom?.()
     unsubscribeRoom = null
     room?.leave()
     room = null
+  }
+
+  /**
+   * Seat 2 over PeerJS, while it tries to get back into seat 1's game: if seat 1 publishes a new
+   * room code meanwhile (it was reloaded, so its game is gone), go there instead.
+   */
+  const watchForNewRoom = () => {
+    if (cancelWatch) return
+    cancelWatch = timeouts.setTimeout(() => {
+      cancelWatch = null
+      if (closed || !room) return
+      if (readSeatRoomRaw(storage) !== triedRaw) {
+        restart('Seat 1 closed the game. Waiting for it to come back…')
+        return
+      }
+      if (room.getView().link === 'reconnecting') watchForNewRoom()
+    }, NET_CONFIG.seatRetryMs)
   }
 
   const stopTimers = () => {
@@ -267,6 +285,8 @@ export function createSeatSession({
     cancelRetry = null
     cancelGiveUp?.()
     cancelGiveUp = null
+    cancelWatch?.()
+    cancelWatch = null
   }
 
   /** Stops for good (until `retry`), and lets another tab have the seat. */
@@ -309,16 +329,29 @@ export function createSeatSession({
       const me = roomView.lobby?.players.find((p) => p.id === roomView.selfId)
       if (roomView.phase === 'lobby' && me && !me.ready && me.apron) lobby.setReady(true)
       if (roomView.phase === 'lobby' && roomView.canStart && 'start' in lobby) lobby.start()
-      // `start` and `setReady` may have changed the view; read it again.
+      // Paused with both seats in: carry on (the pause only takes ready marks while nobody is
+      // away, so this goes through once the partner is back).
+      const { pause } = roomView
+      if (
+        roomView.phase === 'started' &&
+        me &&
+        pause &&
+        pause.away.length === 0 &&
+        !pause.ready.includes(me.id)
+      ) {
+        lobby.setResumeReady(true)
+      }
+      // `start` and the ready marks may have changed the view; read it again.
       const latest = lobby.getView()
       if (room !== lobby) return
-      const game: NetGame | null = latest.game
-      if (latest.phase === 'started' && game && !game.running) {
-        // The partner went away mid-game (the host sees this; a guest's room ends instead).
-        restart(`Seat ${other} left. Waiting for it to come back…`)
+      if (latest.link === 'lost') {
+        // Seat 2 gave up getting back into the game: look for seat 1 again.
+        deadCode = true
+        restart('Seat 1 closed the game. Waiting for it to come back…')
         return
       }
-      const playing = latest.phase === 'started' && game !== null
+      if (seat === 2 && net === 'peer' && latest.link === 'reconnecting') watchForNewRoom()
+      const playing = latest.phase === 'started' && latest.game !== null
       if (playing) {
         cancelGiveUp?.()
         cancelGiveUp = null
@@ -338,6 +371,8 @@ export function createSeatSession({
   }
 
   const lobbyOptions = { timers, loopTimers, now, config, version }
+  /** Seat 2's rejoin tokens, in the same storage as the published room code. */
+  const tokens = createRejoinTokens(storage)
 
   const host = (message: string) => {
     set({ phase: 'waiting', room: null, message })
@@ -347,6 +382,7 @@ export function createSeatSession({
       name: SEAT_NAMES[1],
       roomCode: net === 'tabs' ? NET_CONFIG.seatRoomCode : undefined,
       randomBytes,
+      onPageHide,
     })
     follow(lobby, (roomView) =>
       fail(fatal(roomView) ?? roomView.error ?? "Couldn't open the room.")
@@ -401,6 +437,7 @@ export function createSeatSession({
       transport,
       roomCode: code,
       name: SEAT_NAMES[2],
+      tokens,
     })
     follow(lobby, (roomView, reached) => {
       const problem = fatal(roomView)
@@ -411,7 +448,12 @@ export function createSeatSession({
       const wasPlaying = view.phase === 'playing'
       dropRoom()
       if (net === 'peer') {
-        if (reached || roomView.connectError === 'peerUnavailable' || roomView.refused === 'full') {
+        if (
+          reached ||
+          roomView.connectError === 'peerUnavailable' ||
+          roomView.refused === 'full' ||
+          roomView.refused === 'held'
+        ) {
           // Nobody there, or that room is over or busy with an old seat 2: seat 1 publishes a
           // new code when it opens a new room.
           deadCode = true

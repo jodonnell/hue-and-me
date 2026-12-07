@@ -29,6 +29,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Partner smoothing delay (from 1.6).** Default: the partner is drawn 100 ms behind the newest update. 150 ms absorbs more jitter but shows them later. Best judged in a real two-machine playtest.
 - **Easing your own corrections (from 1.6).** Default: when the host corrects your position it snaps (one-tick glide); corrections were rare and small in testing. Alternative: ease them over several frames.
 - **Solo partner (from 1.6b).** Default: the partner stands idle in `?solo`. Alternative: a second set of keys controls the partner on the same keyboard.
+- **Noticing a closed tab (from 1.7).** Default: a closed guest tab is noticed after the 6 s silence timeout. Alternative: the guest sends "leaving" on page hide so the host pauses at once.
+- **Resume countdown (from 1.7).** Default: 3 s countdown after both press Ready. Alternative: resume immediately.
+- **Guest presses Leave game (from 1.7).** Default: their place is held and they can rejoin from the same browser while the host waits paused. Alternative: leaving gives up the place.
 
 ## Defaults to tune in playtesting
 

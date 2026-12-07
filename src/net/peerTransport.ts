@@ -1,4 +1,5 @@
 import type { DataConnection, Peer, PeerError, PeerOptions as PeerJsOptions } from 'peerjs'
+import { NET_CONFIG } from './config'
 import { createListenerSet } from './listeners'
 import { readPeerOptions, type PeerOptions } from './peerOptions'
 import {
@@ -19,20 +20,31 @@ import {
  * PeerJS is loaded on first use, so the menu and tests that never go online don't fetch it.
  */
 
+/** PeerJS's error types (on the peer and on its connections) and what they mean for us. */
 const PEER_ERROR_CODES: Partial<Record<string, TransportErrorCode>> = {
   'unavailable-id': 'idTaken',
   'peer-unavailable': 'peerUnavailable',
   network: 'network',
+  // "Unable to reach the server" (PeerJS's id request failed).
   'server-error': 'network',
   'socket-error': 'network',
   'socket-closed': 'network',
   disconnected: 'network',
+  'invalid-key': 'server',
+  'ssl-unavailable': 'server',
   'browser-incompatible': 'unsupported',
+  // ICE found no route between the two browsers (no TURN relay, or one that doesn't work).
+  'negotiation-failed': 'negotiationFailed',
+}
+
+/** Our error code for a PeerJS error type (`other` for types we don't single out). */
+export function peerErrorCode(type: string): TransportErrorCode {
+  return (Object.hasOwn(PEER_ERROR_CODES, type) && PEER_ERROR_CODES[type]) || 'other'
 }
 
 function fromPeerError(error: PeerError<string> | Error): TransportError {
   const type = 'type' in error ? String(error.type) : ''
-  return new TransportError(PEER_ERROR_CODES[type] ?? 'other', error.message || type)
+  return new TransportError(peerErrorCode(type), error.message || type)
 }
 
 function toPeerJsOptions(options: PeerOptions): PeerJsOptions {
@@ -62,7 +74,8 @@ function wrapConnection(dc: DataConnection, onClosed?: () => void): Connection {
     closes.emit(closingLocally ? 'local' : 'remote')
     messages.clear()
     closes.clear()
-    onClosed?.()
+    // Closing ourselves: `onClosed` runs once the channel is really closed (see `close`).
+    if (!closingLocally) onClosed?.()
   }
 
   dc.on('data', (data) => {
@@ -93,8 +106,13 @@ function wrapConnection(dc: DataConnection, onClosed?: () => void): Connection {
     close() {
       if (!open) return
       closingLocally = true
-      dc.close()
       finish()
+      // Closing tears the WebRTC connection down at once, dropping whatever was just sent (such
+      // as the host's "room closed"). Give the last messages a moment to leave first.
+      setTimeout(() => {
+        dc.close()
+        onClosed?.()
+      }, NET_CONFIG.closeGraceMs)
     },
   }
 }
@@ -175,8 +193,12 @@ export function createPeerTransport(options?: PeerOptions): Transport {
       const peer = await openPeer(id, getOptions())
       const connections = createListenerSet<[Connection]>()
       const errors = createListenerSet<[TransportError]>()
+      const brokerChanges = createListenerSet<[boolean]>()
       const accepted = new Set<Connection>()
       let closed = false
+      /** Getting back to the broker: the pending try, and the wait before the next one. */
+      let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+      let reconnectWaitMs: number = NET_CONFIG.brokerReconnectMs
 
       peer.on('connection', (dc) => {
         // Only accept what our own guests open: reliable, ordered channels with 'raw'
@@ -198,23 +220,48 @@ export function createPeerTransport(options?: PeerOptions): Transport {
         })
       })
       peer.on('error', (error) => errors.emit(fromPeerError(error)))
+      // Losing the broker (its socket closed, the network dropped, the laptop slept) leaves the
+      // open data connections alone, but nobody new can reach us. Get back under the same id,
+      // waiting longer after each failed try. A failed try ends in 'disconnected' again.
       peer.on('disconnected', () => {
-        if (!closed) {
-          errors.emit(new TransportError('network', 'Lost touch with the signaling server.'))
-        }
+        if (closed || peer.destroyed) return
+        errors.emit(new TransportError('network', 'Lost touch with the signaling server.'))
+        brokerChanges.emit(false)
+        if (reconnectTimer !== null) return
+        const wait = reconnectWaitMs
+        reconnectWaitMs = Math.min(reconnectWaitMs * 2, NET_CONFIG.brokerReconnectMaxMs)
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null
+          if (closed || peer.destroyed || !peer.disconnected) return
+          try {
+            peer.reconnect()
+          } catch (error) {
+            errors.emit(fromPeerError(error instanceof Error ? error : new Error(String(error))))
+          }
+        }, wait)
+      })
+      peer.on('open', () => {
+        if (closed) return
+        reconnectWaitMs = NET_CONFIG.brokerReconnectMs
+        brokerChanges.emit(true)
       })
 
       const listener: Listener = {
         id,
         onConnection: (callback) => connections.add(callback),
         onError: (callback) => errors.add(callback),
+        onBrokerChange: (callback) => brokerChanges.add(callback),
         close() {
           if (closed) return
           closed = true
+          if (reconnectTimer !== null) clearTimeout(reconnectTimer)
+          reconnectTimer = null
           for (const connection of [...accepted]) connection.close()
           connections.clear()
           errors.clear()
-          peer.destroy()
+          brokerChanges.clear()
+          // After the connections' last messages have had their moment (see `close` above).
+          setTimeout(() => peer.destroy(), NET_CONFIG.closeGraceMs)
         },
       }
       return listener
@@ -234,7 +281,8 @@ export function createPeerTransport(options?: PeerOptions): Transport {
           reject(error)
         }
         const onPeerError = (error: PeerError<string>) => fail(fromPeerError(error))
-        const onDcError = (error: Error) => fail(new TransportError('other', error.message))
+        // Before it opens, a connection's errors say why it couldn't (e.g. 'negotiation-failed').
+        const onDcError = (error: PeerError<string> | Error) => fail(fromPeerError(error))
         const onOpen = () => {
           cleanup()
           // Errors from here on are reported by the connection closing.
@@ -242,16 +290,21 @@ export function createPeerTransport(options?: PeerOptions): Transport {
           resolve(wrapConnection(dc, () => peer.destroy()))
         }
         const onAbort = () => fail(cancelled())
+        // Closed before it opened without saying why (its error, if any, comes first).
+        const onDcClose = () =>
+          fail(new TransportError('other', 'The connection closed before it opened.'))
         const cleanup = () => {
           peer.off('error', onPeerError)
           dc.off('error', onDcError)
           dc.off('open', onOpen)
+          dc.off('close', onDcClose)
           signal?.removeEventListener('abort', onAbort)
         }
         signal?.addEventListener('abort', onAbort)
         peer.on('error', onPeerError)
         dc.on('error', onDcError)
         dc.on('open', onOpen)
+        dc.on('close', onDcClose)
       })
     },
   }
