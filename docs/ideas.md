@@ -8,7 +8,7 @@ Gameplay ideas proposed after the build plan was written. **None of these are ad
 
 Some ideas replace mechanics the plan already specifies rather than adding to them. Settle these before building the affected phase:
 
-- **Color mixing (ideas 1–3, 16) vs. the Mixing spec.** The Mixing spec uses fixed arbitrary recipes (base + pigment units, 8 pigments, 4 bases). The ideas replace this with rule-based mixing by volume from a few primaries. This affects inventory, pricing (the Pricing spec's price formula counts pigment units), equipment, storage, orders, progression and UI, so decide it before v0.2 (chunk 2.x) production work starts.
+- **Color mixing (ideas 1–3, 16) vs. the Mixing spec.** The Mixing spec uses fixed arbitrary recipes (base + pigment units, 8 pigments, 4 bases). The ideas replace this with rule-based mixing by volume from a few primaries. This affects inventory, pricing (the Pricing spec's price formula counts pigment units), equipment, storage, orders, progression and UI, so decide it before Task 2 (subtask 2.x) production work starts.
 - **Days and after hours (ideas 10, 17) vs. the Days spec.** The Days spec has a 180-second opening and no after-closing limit (see `questions.md`, "After-closing time limit"). The ideas propose a 4-minute business day plus a fixed ~1-minute after-hours period ending in "lights out", and calling rounds "days" everywhere.
 - **Tutorial (idea 3) vs. the Tutorial spec.** The Tutorial spec's tutorial was Cotton Candy Matte; the idea is a white-only tutorial that teaches the workflow before any color theory.
 - **Supplier deliveries (ideas 11, 19, 20) vs. the Inventory spec.** Purchases currently arrive between rounds; the ideas add lead times and multiple suppliers.
@@ -67,7 +67,7 @@ Some ideas replace mechanics the plan already specifies rather than adding to th
 
 ### 1. Rule-based color mixing
 
-**Adopted for v0.2** — see the Mixing spec in the build plan.
+**Adopted for Task 2** — see the Mixing spec in the build plan.
 
 Replace arbitrary pigment recipes with consistent rules loosely based on real subtractive color theory, so mixing is a learnable skill rather than recipe-following.
 
@@ -89,7 +89,7 @@ Replace arbitrary pigment recipes with consistent rules loosely based on real su
 
 ### 2. Volume-based mixing
 
-**Adopted for v0.2** — see the Mixing spec (4 oz cans; larger cans not yet) in the build plan.
+**Adopted for Task 2** — see the Mixing spec (4 oz cans; larger cans not yet) in the build plan.
 
 Track actual paint quantities instead of abstract pigment units.
 
@@ -100,7 +100,7 @@ Track actual paint quantities instead of abstract pigment units.
 
 ### 3. Starting ingredients and progressive unlocks
 
-**Adopted for v0.2** — see the Mixing, Days and Tutorial specs (premixes not yet) in the build plan.
+**Adopted for Task 2** — see the Mixing, Days and Tutorial specs (premixes not yet) in the build plan.
 
 | Progression  | Ingredients                                 |
 | ------------ | ------------------------------------------- |
@@ -171,7 +171,7 @@ Start fully manual; invest in equipment that automates parts of the workflow: au
 
 ### 6. Colorblind accessibility (core requirement)
 
-**Adopted for v0.2** — see the Mixing spec in the build plan.
+**Adopted for Task 2** — see the Mixing spec in the build plan.
 
 A colorblind player must be able to play as effectively as anyone else.
 
@@ -210,7 +210,7 @@ A fictional review site gives the store an overall star rating from accumulated 
 
 ### 10 and 17. Business days instead of rounds
 
-**Adopted for v0.2** — see "day" naming only; the day structure is decided with v0.3 in the build plan.
+**Adopted for Task 2** — see "day" naming only; the day structure is decided with Task 3 in the build plan.
 
 Use "day" everywhere instead of "round", so it feels like running a persistent business. Use terms like daily revenue, daily sales, operating expenses, business hours, closing time, tomorrow's orders, outstanding shipments.
 

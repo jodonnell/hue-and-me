@@ -1,15 +1,15 @@
 # Questions
 
-Open questions for the user, and defaults chosen while building. Answer inline (replace "Default" with "Answer") and the next chunk will follow it; answered questions override earlier defaults.
+Open questions for the user, and defaults chosen while building. Answer inline (replace "Default" with "Answer") and the next subtask will follow it; answered questions override earlier defaults.
 
 ## Open
 
 - **Final art (matters from 1.3).** Who supplies final character and equipment art? Default: original placeholder art drawn in code, loaded through one swappable texture module so sprite sheets can replace it later.
-- **After-closing time limit (matters in v0.3, the Days spec).** After the doors close there is no time limit, so players could keep making paint for the next day as long as they have stock and shelf space. Default: no limit; shelf capacity and inventory are the only constraints. Alternative: cap after-closing time (e.g. 60 seconds after the last customer leaves).
-- **Paying for multi-can orders (matters in v0.2, the Mixing and Customers specs).** Default: each can is paid when it's delivered; tips are paid when the whole order completes. Alternative: the customer pays for everything when the last can is delivered.
-- **Order size (matters in v0.2).** Default: 1 can per order on days 1–4, up to 2 from day 5, up to 3 from day 10.
-- **Mixer after confirming (matters in v0.2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
-- **Pickup area size (matters in v0.2).** Default: holds bundles for up to 3 orders at once (configurable).
+- **After-closing time limit (matters in Task 3, the Days spec).** After the doors close there is no time limit, so players could keep making paint for the next day as long as they have stock and shelf space. Default: no limit; shelf capacity and inventory are the only constraints. Alternative: cap after-closing time (e.g. 60 seconds after the last customer leaves).
+- **Paying for multi-can orders (matters in Task 2, the Mixing and Customers specs).** Default: each can is paid when it's delivered; tips are paid when the whole order completes. Alternative: the customer pays for everything when the last can is delivered.
+- **Order size (matters in Task 2).** Default: 1 can per order on days 1–4, up to 2 from day 5, up to 3 from day 10.
+- **Mixer after confirming (matters in Task 2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
+- **Pickup area size (matters in Task 2).** Default: holds bundles for up to 3 orders at once (configurable).
 - **Store layout (from 1.2).** Default: 14×13 tiles with production equipment along the back wall, the front desk across the middle, and a 3×2 open area for future equipment. Easy to change in `src/sim/config.ts`; best judged once you can see it (1.3).
 - **Pushing (from 1.2).** Default: players block each other and can't push. Alternative: walking into a partner nudges them.
 - **Front counter size (from 1.2).** Default: 4 slots for temporarily putting cans down.
@@ -31,17 +31,16 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Resume countdown (from 1.7).** Default: 3 s countdown after both press Ready. Alternative: resume immediately.
 - **Guest presses Leave game (from 1.7).** Default: their place is held and they can rejoin from the same browser while the host waits paused. Alternative: leaving gives up the place.
 - **Who takes the partner's place in a continued room (from 1.8).** Default: whoever joins, offered the saved apron and name. Alternative: a way to claim a specific saved player.
-- **Saving in solo (from 1.8).** Default: no Save in solo for v0.1. Alternative: solo campaigns.
+- **Saving in solo (from 1.8).** Default: no Save in solo for Task 1. Alternative: solo campaigns.
 - **Key conflicts (from 1.9).** Default: choosing a key another action uses swaps the two. Alternative: refuse until the other action's key is freed.
 - **Remembered name in a continued room (from 1.9).** Default: as a guest, your remembered name replaces the partner name saved in that campaign.
-- **Settings during a game (from 1.9).** Default: only from the main menu in v0.1. Alternative: add Settings to the host's Esc menu and a guest menu.
-- **Key labels on non-US keyboards (from 1.9).** Default: labels name the US key position (on AZERTY the key in W's position shows "W"). Alternative: real labels via `navigator.keyboard.getLayoutMap()` where supported.
+- **Settings during a game (from 1.9).** Default: only from the main menu in Task 1. Alternative: add Settings to the host's Esc menu and a guest menu.
 - **Tab during play (from 1.9).** Default: Tab is the recipe-book key during play, so keyboard-only players can't Tab to on-screen buttons until paused (remapping frees it).
-- **Color catalog and prices (from the v0.2 plan).** The Mixing spec's 23 colors, their recipes and unlock groups, and the Pricing spec's per-ounce prices are a first draft for volume mixing. Default: build them as written and tune in 2.8.
-- **Day structure (matters in v0.3).** The Days spec (180 s open, no after-closing limit) vs. `ideas.md` (4 min open, ~1 min after hours, "lights out"). Default: decide when v0.3 is planned.
-- **Ingredient unlocks (from the v0.2 plan).** Default: White, Yellow, Blue at the start; Red on days 5–6; Black on days 10–12 (the Days spec table). `ideas.md` suggests Red earlier.
+- **Color catalog and prices (from the Task 2 plan).** The Mixing spec's 23 colors, their recipes and unlock groups, and the Pricing spec's per-ounce prices are a first draft for volume mixing. Default: build them as written and tune in 2.9.
+- **Day structure (matters in Task 3).** The Days spec (180 s open, no after-closing limit) vs. `ideas.md` (4 min open, ~1 min after hours, "lights out"). Default: decide when Task 3 is planned.
+- **Ingredient unlocks (from the Task 2 plan).** Default: White, Yellow, Blue at the start; Red on days 5–6; Black on days 10–12 (the Days spec table). `ideas.md` suggests Red earlier.
 - **Empty keeps the sheen (from 2.1).** Default: the mixer's Empty wastes only the paint; the can keeps its sheen. Alternative: the sheen is wasted too.
-- **Stock in saves during v0.2 (from 2.1).** Default: a continued campaign keeps its used-up stock, so with no buying until v0.3 it can run dry (a debug restock comes in 2.2). Alternative: refill to starting stock on Continue during v0.2.
+- **Stock in saves during Task 2 (from 2.1).** Default: a continued campaign keeps its used-up stock, so with no buying until Task 3 it can run dry (subtask 2.2 adds a debug restock). Alternative: refill to starting stock on Continue during Task 2.
 
 ## Defaults to tune in playtesting
 
@@ -60,7 +59,8 @@ These were left to judgment; the starting values are in the plan.
 - Rounds: 3-minute opening period for arrivals, then players finish orders (and can make extra paint to store) and end the day when ready.
 - Money is whole dollars only.
 - PeerJS: only `src/net/` may import `peerjs`; `src/session/` goes through `src/net/`'s transport interface.
-- Color mixing: volume-based mixing from `ideas.md` (ideas 1–3, 6) is adopted for v0.2; the Mixing, Days, Pricing and Inventory specs are rewritten around it.
-- Rounds are called "days" in code and UI from v0.2.
+- Color mixing: volume-based mixing from `ideas.md` (ideas 1–3, 6) is adopted for Task 2; the Mixing, Days, Pricing and Inventory specs are rewritten around it.
+- Rounds are called "days" in code and UI from Task 2.
+- Non-US keyboards: controls must work on Dvorak and other layouts (subtask 2.3): position-based keys with labels from the real layout.
 - Remembering names: done in 1.9 (the lobby remembers your last name and apron).
 - Logging in the simulation is fine, but through an abstraction (`log`), not `console` directly.

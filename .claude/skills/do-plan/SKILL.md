@@ -1,21 +1,21 @@
 ---
 name: do-plan
-description: Work through the unchecked chunks in docs/hue-and-me-build-plan.md one at a time. Each chunk is built by an implementer subagent, checked by a separate reviewer subagent, fixed, verified and committed before moving on. Use when the user asks to continue, run or finish the plan.
+description: Work through the unchecked subtasks in docs/hue-and-me-build-plan.md one at a time. Each subtask is built by an implementer subagent, checked by a separate reviewer subagent, fixed, verified and committed before moving on. Use when the user asks to continue, run or finish the plan.
 ---
 
 # do-plan
 
-Build `docs/hue-and-me-build-plan.md` chunk by chunk until every chunk is checked off or something needs the user.
+Build `docs/hue-and-me-build-plan.md` subtask by subtask until every subtask is checked off or something needs the user.
 
 You are the orchestrator. You don't write the feature code yourself: subagents do. Your job is to hand them a clear brief, verify their work, and commit.
 
 ## Loop
 
-For each unchecked `- [ ] **X.Y ...**` chunk in `docs/hue-and-me-build-plan.md`, in order:
+For each unchecked `- [ ] **X.Y ...**` subtask in `docs/hue-and-me-build-plan.md`, in order:
 
 ### 1. Implement
 
-Spawn a fresh `general-purpose` agent with the **implementer brief** below, filling in the chunk id and copying the chunk's full text from `docs/hue-and-me-build-plan.md` into it. Wait for it to finish.
+Spawn a fresh `general-purpose` agent with the **implementer brief** below, filling in the subtask id and copying the subtask's full text from `docs/hue-and-me-build-plan.md` into it. Wait for it to finish.
 
 ### 2. Verify
 
@@ -29,38 +29,38 @@ If anything fails, send the failure output to the implementer with SendMessage, 
 
 ### 3. Review
 
-Spawn a **different** fresh `general-purpose` agent with the **reviewer brief** below. Don't tell it what the implementer said it did. It should judge the code against the chunk spec on its own.
+Spawn a **different** fresh `general-purpose` agent with the **reviewer brief** below. Don't tell it what the implementer said it did. It should judge the code against the subtask spec on its own.
 
 ### 4. Fix
 
 If the reviewer reports must-fix findings, send them to the implementer with SendMessage and ask it to fix them. Then re-run the checks.
 
 - Use your judgment: skip findings that are wrong or out of scope, and say why in your summary.
-- At most 2 review/fix rounds per chunk. If must-fix problems remain after that, stop and report to the user.
+- At most 2 review/fix rounds per subtask. If must-fix problems remain after that, stop and report to the user.
 
 ### 5. Commit
 
-- In `docs/hue-and-me-build-plan.md`: tick the chunk's checkbox (`- [x]`), and add any defaults the implementer reported to "Decisions made".
-- In `docs/questions.md`: add any question the user should weigh in on (from the implementer, the reviewer or you), with the default chosen and the chunk where it matters.
+- In `docs/hue-and-me-build-plan.md`: tick the subtask's checkbox (`- [x]`), and add any defaults the implementer reported to "Decisions made".
+- In `docs/questions.md`: add any question the user should weigh in on (from the implementer, the reviewer or you), with the default chosen and the subtask where it matters.
 - Run `pnpm format:write` if needed, then commit everything with the message `Plan X.Y: <short summary>`, plus a body listing what was built. End the message with the attribution lines from the system reminder.
 - Commit on the current branch. Never push or deploy.
 
 ### 6. Report and continue
 
-Tell the user in one or two lines what the chunk added and any notable decision. Then go straight on to the next chunk without waiting for a reply.
+Tell the user in one or two lines what the subtask added and any notable decision. Then go straight on to the next subtask without waiting for a reply.
 
 ## Stop when
 
-- Every chunk is checked. Give a short summary of the whole run.
-- A chunk keeps failing after 2 fix rounds. Commit nothing broken: explain where it's stuck and what you need.
+- Every subtask is checked. Give a short summary of the whole run.
+- A subtask keeps failing after 2 fix rounds. Commit nothing broken: explain where it's stuck and what you need.
 - The user interrupts.
 
-Questions for the user don't stop the run. Pick a sensible default, log the question in `docs/questions.md`, and keep going. Only stop for a decision that's truly blocking, where any default would mean throwing away the chunk's work.
+Questions for the user don't stop the run. Pick a sensible default, log the question in `docs/questions.md`, and keep going. Only stop for a decision that's truly blocking, where any default would mean throwing away the subtask's work.
 
 ## Implementer brief
 
 ```
-You're implementing chunk {X.Y} of the build plan for "Hue And Me", a two-player online co-op
+You're implementing subtask {X.Y} of the build plan for "Hue And Me", a two-player online co-op
 paint-store game (React 19 + TypeScript + Vite + PixiJS + PeerJS, pnpm, fully client-side).
 Repo: {repo path}.
 
@@ -68,11 +68,11 @@ Read first: CLAUDE.md and docs/hue-and-me-build-plan.md (especially the Architec
 and "Rendering and UI split", plus "Decisions made"). Then read the existing code you'll build
 on before changing anything.
 
-Your chunk:
-{full chunk text copied from docs/hue-and-me-build-plan.md}
+Your subtask:
+{full subtask text copied from docs/hue-and-me-build-plan.md}
 
 Rules:
-- Do only this chunk. Don't start later chunks or rewrite working systems (especially src/net/).
+- Do only this subtask. Don't start later subtasks or rewrite working systems (especially src/net/).
 - Follow the plan's "Layer rules" table: each src/ folder imports only the layers it's
   allowed. Never loosen the lint or tsconfig rules that enforce it to make code pass; restructure
   the code instead.
@@ -102,12 +102,12 @@ you used), anything you couldn't finish, and the check results.
 ## Reviewer brief
 
 ```
-You're reviewing uncommitted work for chunk {X.Y} of the build plan for "Hue And Me", a
+You're reviewing uncommitted work for subtask {X.Y} of the build plan for "Hue And Me", a
 two-player online co-op paint-store game (React + PixiJS + PeerJS, client-side only).
 Repo: {repo path}.
 
 Read CLAUDE.md and docs/hue-and-me-build-plan.md (the Architecture spec's architecture sections, "Decisions made"
-and chunk {X.Y}). Then review the change: `git status`, `git diff HEAD`, and read every
+and subtask {X.Y}). Then review the change: `git status`, `git diff HEAD`, and read every
 new untracked file in full.
 
 Check, in order of importance:
@@ -115,7 +115,7 @@ Check, in order of importance:
    round trip, guest commands that aren't validated by the simulation.
 2. Duplication and desync: cans duplicated or lost, cash credited or charged twice, invalid can
    state transitions, host and guest disagreeing on state.
-3. The chunk spec: anything required that's missing or wrong. Its "Done when" tests exist and
+3. The subtask spec: anything required that's missing or wrong. Its "Done when" tests exist and
    test something meaningful.
 4. Layer rules: imports that break the plan's "Layer rules" table, logic in the wrong layer
    (e.g. game rules in render or ui), and any loosening of the lint/tsconfig rules that enforce

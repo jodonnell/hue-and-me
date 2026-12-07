@@ -10,16 +10,16 @@
 How this plan is organized:
 
 - **Spec sections** (after this checklist, e.g. "Mixing spec", "Customers spec") describe what the game is, by topic. They're named, not numbered, and say nothing about build order.
-- **Releases** (v0.1, v0.2, …) are playable milestones; each builds a few spec sections (see "Playable release milestones").
-- **Chunks** are the build steps inside a release, numbered by release: chunk `2.2` is the second step of v0.2. Work through them in order with the `do-plan` skill; each is small enough to build, review and commit on its own, and names the spec parts it covers.
+- **Tasks** (Task 1, Task 2, …) are the main pieces of work, each ending in a playable game; each builds a few spec sections (see "Playable milestones").
+- **Subtasks** are the build steps inside a task, numbered task.step: subtask `2.2` is the second step of Task 2. Work through them in order with the `do-plan` skill; each is small enough to build, review and commit on its own, and names the spec parts it covers.
 
-Only the current release is broken into chunks: break the next release down when this one is done, so it can use what was learned.
+Only the current task is broken into subtasks: break the next task down when this one is done, so it can use what was learned.
 
-### v0.1 — Multiplayer shared store (specs: Development, Architecture, Store, Controls)
+### Task 1 — Multiplayer shared store (specs: Development, Architecture, Store, Controls)
 
 - [x] **1.1 Project setup and app shell**
   - Add `pixi.js` and `peerjs` at their current major versions (check the registry; don't assume). No other runtime dependencies.
-  - Create the folders from the Architecture spec's code layout (`src/sim/`, `src/net/`, `src/save/`, `src/session/`, `src/render/`, `src/ui/`) and a centralized config module in `src/sim/config.ts` (start with movement speed, tick rate, snapshot rate; later chunks add to it).
+  - Create the folders from the Architecture spec's code layout (`src/sim/`, `src/net/`, `src/save/`, `src/session/`, `src/render/`, `src/ui/`) and a centralized config module in `src/sim/config.ts` (start with movement speed, tick rate, snapshot rate; later subtasks add to it).
   - Replace the template `App.tsx` page with the game's app shell: a main menu with Host Game, Join Game, Continue, Settings and How to Play. Buttons may lead to placeholder screens. Remove the template's leftover copy and styles.
   - Enforce the Architecture spec's "Layer rules" with no new dependencies:
     - ESLint `no-restricted-imports`, configured per folder in `eslint.config.js`, matching the layer table (both `@/src/...` alias and relative imports, plus the banned packages).
@@ -43,7 +43,7 @@ Only the current release is broken into chunks: break the next release down when
   - **Done when:** projection math has unit tests; in a real browser the store renders, the player walks with WASD/arrows and collides with walls and stations.
 
 - [x] **1.4 Cans, carrying and interaction**
-  - Can entities with a unique id, location (player, slot, floor-free surfaces), base and an `open` state for now (production states come in v0.2; design the state field to extend to the Mixing spec's list).
+  - Can entities with a unique id, location (player, slot, floor-free surfaces), base and an `open` state for now (production states come in Task 2; design the state field to extend to the Mixing spec's list).
   - Interacting with the can supply (originally the White base supply) creates an open can in the player's hands (sheen selection and inventory deduction come later). Players carry one can at a time.
   - Pick up / place (Space) on worktable-like slots: front counter, pickup area, shelf slots, and machine slots. Machines just hold a can for now. Disposal bin removes a can after a short confirm.
   - Nearest interactable object is highlighted with a contextual prompt. E is interact, Space is pick up/place (record which actions use which in "Decisions made").
@@ -89,8 +89,8 @@ Only the current release is broken into chunks: break the next release down when
 - [x] **1.8 Saves and save codes**
   - Reopening a room from a save: `createHostLobby` must accept an initial game state and lobby (names, aprons, the held guest place and its rejoin token if it was saved). Retry `idTaken` a few times with delays for a fixed room code, since the broker may hold the old id briefly after the previous tab closed.
   - Decide where the guest's rejoin tokens live. They are in `src/session/rejoinTokens.ts` today; `src/save/` can't import `net`, so either keep them in session or move the code parsing they need.
-  - Campaign save format (the Architecture spec "Saves") with a format version and migration hook. In v0.1 it holds what exists: player names and characters, and cans placed on the shelf. Later releases extend it.
-  - Host autosave to localStorage (in v0.1, on a host "Save" action in the pause menu, until rounds exist in v0.2+), the Continue menu listing saved campaigns (load, delete), and the host sending a copy to the guest on save.
+  - Campaign save format (the Architecture spec "Saves") with a format version and migration hook. In Task 1 it holds what exists: player names and characters, and cans placed on the shelf. Later releases extend it.
+  - Host autosave to localStorage (in Task 1, on a host "Save" action in the pause menu, until rounds exist in Task 2 and later), the Continue menu listing saved campaigns (load, delete), and the host sending a copy to the guest on save.
   - Save codes: `HUE1.<checksum>.<data>` with JSON → gzip (`CompressionStream`) → base64url. Copy to clipboard, download `.hue`, import by paste or file. Invalid, truncated or future-version codes are rejected with a clear message.
   - **Done when:** tests cover encode/decode round trip, checksum failure, truncation, unknown version, migration hook, localStorage list/load/delete; in a browser, exporting a save and importing it in another browser profile restores it.
 
@@ -100,17 +100,17 @@ Only the current release is broken into chunks: break the next release down when
   - HUD bottom-left (the UI spec): player name, carried item, current prompt. Ping, recipe book and orders keys may show "coming soon".
   - **Done when:** tests cover remapping, conflict handling, persistence and reset, and the HUD showing the carried item and prompt; remapped keys work in local and networked play.
 
-### v0.2 — Paint production and customers (specs: Mixing, Customers)
+### Task 2 — Paint production and customers (specs: Mixing, Customers)
 
-v0.2 has no days yet (they come in v0.3): the store is simply open, customers arrive on a configurable schedule, and supplies start at the Inventory spec's starting amounts with no way to buy more (a debug "restock" exists for testing). Code and UI say "day", not "round", from here on.
+Task 2 has no days yet (they come in Task 3): the store is simply open, customers arrive on a configurable schedule, and supplies start at the Inventory spec's starting amounts with no way to buy more (a debug "restock" exists for testing). Code and UI say "day", not "round", from here on.
 
 - [x] **2.1 Colors, ingredients and the can model**
   - Sim data in config: ingredients (White, Yellow, Blue, Red, Black, each with a name, short id and symbol/pattern id), sheens, the Mixing spec color catalog (code, name, ounces per ingredient, unlock group), can size 4 oz, starting supplies (the Inventory spec) and the Pricing spec price and material-cost rules.
   - Pure functions: match ounces to a catalog color (or custom mix), complexity, selling price, material cost, and a display swatch computed from the ounces (looks only; never used to validate).
   - Extend the can to the Mixing spec's model: sheen, ounces per ingredient, state (empty, mixing, loose lid, hammering progress, sealed, shaking, finished, ready, stored), cost. Every transition is a validated sim function; invalid ones are refused with a reason.
-  - Shared stock in sim state (empty cans, sheen units, ounces per ingredient) deducted by production; unlocked ingredients and colors tracked (v0.2 starts with the start group; a debug toggle unlocks everything).
-  - Rename the "White base supply" to the can supply. Bump the save format (with a migration from v0.1 saves) and `PROTOCOL_VERSION`.
-  - **Done when:** tests cover catalog matching (including custom mixes and overfill), prices and costs against the Pricing spec's table, every can transition and refusal, stock deduction, and loading a v0.1 save.
+  - Shared stock in sim state (empty cans, sheen units, ounces per ingredient) deducted by production; unlocked ingredients and colors tracked (Task 2 starts with the start group; a debug toggle unlocks everything).
+  - Rename the "White base supply" to the can supply. Bump the save format (with a migration from Task 1 saves) and `PROTOCOL_VERSION`.
+  - **Done when:** tests cover catalog matching (including custom mixes and overfill), prices and costs against the Pricing spec's table, every can transition and refusal, stock deduction, and loading a Task 1 save.
 
 - [ ] **2.2 Can supply, sheen and mixer**
   - Interact at the can supply takes an empty can (one empty can used); interact at the sheen supply while holding an empty can opens a small picker for the unlocked sheens (one sheen unit used). Out of stock is refused with a clear message.
@@ -118,43 +118,50 @@ v0.2 has no days yet (they come in v0.3): the store is simply open, customers ar
   - The mixer pours one ounce about every 0.25 s; above it an icon shows the color code and name, or "custom mix". The can can't be taken out while pouring; the pourer is free to walk once they press Dispense (questions.md, "Mixer after confirming").
   - **Done when:** tests cover taking cans and sheens, stock running out, panel lock and unlock (including Cancel and Esc), pour timing, top-ups, Empty, overfill refusal, the partner not seeing entries, and both players using the mixer in networked play.
 
-- [ ] **2.3 Lid, hammer and shaker**
+- [ ] **2.3 Keyboard layouts (Dvorak and others)**
+  - Requested by the user: controls must work on Dvorak (and other layouts such as AZERTY and Colemak). Today bindings use physical key positions (`KeyboardEvent.code`) but labels assume US QWERTY, so on Dvorak the prompt says "E" while the key printed E is a different position.
+  - Keep position-based bindings (WASD's shape stays under the left hand on any layout), but every label (HUD prompts, help text, shortcut hints, Settings, panels) shows the character the player's layout actually prints there.
+  - Detect the layout with `navigator.keyboard.getLayoutMap()` where the browser supports it; add a "Keyboard layout" setting (Automatic, QWERTY, Dvorak, AZERTY, Colemak) used where detection isn't available or is wrong.
+  - Optionally a "Use letter keys" preset per layout (e.g. Dvorak defaults that put interact on the key printed E); default stays position-based. Record the choice in Decisions made.
+  - **Done when:** tests cover label mapping for each listed layout (including the mixer panel's number keys and punctuation), detection with and without `getLayoutMap`, the setting overriding detection, and remapping on a non-QWERTY layout showing the right label.
+
+- [ ] **2.4 Lid, hammer and shaker**
   - Lid station: a full can with a sheen gets a loose lid. Hold Interact for 2.5 s to hammer it sealed; releasing pauses and keeps progress; either player can resume; show a progress bar and impact animation (respecting reduced motion).
   - Shaker: accepts only sealed cans; runs exactly 15 s unattended with a clockwise clock; vibrates and shows done; stays occupied until the can is taken out, which marks it finished.
   - **Done when:** tests cover lidding refusals (not full, no sheen), interrupted and shared hammering, shaker refusing unsealed cans, exact 15 s timing (sim ticks), and nothing being collected twice in networked play.
 
-- [ ] **2.4 Color book and accessibility**
+- [ ] **2.5 Color book and accessibility**
   - Tab opens each player's own searchable color book (the Mixing spec): swatch, code, name, ounces per ingredient, price, sheen premiums, and pinned colors (pins stored per player, locally). It doesn't pause play and never fills in the mixer.
   - Ingredient symbols or patterns on canisters, in the mixer panel and in the book; cans and machine icons show code/name text as well as color (the Mixing spec accessibility).
   - **Done when:** tests cover search by code and name, pinning, locked colors being hidden or marked, the book not pausing the game, and every ingredient having a distinct name and symbol.
 
-- [ ] **2.5 Customers arrive and order**
+- [ ] **2.6 Customers arrive and order**
   - Customers (sim entities with seeded randomness) walk in from offscreen, queue at the register, and avoid employee tiles and players, using simple grid pathfinding (the Customers spec).
   - Interacting with the first customer in the queue takes their order (about 1 s): 1 can for now (order size comes from config; multi-can orders unlock later), picked from unlocked colors and sheens. Then they browse an aisle or wait to the side.
   - Arrivals follow a configurable schedule in the open store; a debug option spawns a customer on demand. Queue patience 45 s, production patience by complexity (the Customers spec, adjusted for complexity 1–4) with small random variation.
   - Placeholder customer art with a face/meter showing mood (happy, neutral, impatient, angry) and the order number above them.
   - **Done when:** tests cover arrivals from a seed, the queue order, taking orders, pathfinding around blocked tiles and players, patience decreasing, and the guest seeing customers in networked play.
 
-- [ ] **2.6 Orders and tickets**
+- [ ] **2.7 Orders and tickets**
   - Shared tickets (the Customers spec): order number, customer, each item (swatch, code and name, sheen, price, status: to do, in progress, ready in pickup, delivered), patience and overall status. Optional, non-exclusive "mine" assignment per player. Selecting a ticket highlights the customer.
   - The orders key opens the full ticket list; a compact ticket strip sits at the top of the HUD.
   - **Done when:** tests cover ticket contents and status changes, assignment from both players, highlighting, and tickets staying in sync in networked play.
 
-- [ ] **2.7 Delivery, payment and abandonment**
+- [ ] **2.8 Delivery, payment and abandonment**
   - Finished cans can go straight to the customer, or into the pickup area where they're matched to an order item and bundled (the Mixing spec steps 6–7; pickup area holds up to 3 orders' bundles). Interacting with a customer while carrying a can or a bundle validates exact ounces, sheen and state against their undelivered items.
   - Each delivered can is paid at once (shared cash, whole dollars) with a floating amount; tips per the Pricing spec when the order completes; the customer leaves happy. Wrong paint is refused with a clear reason (e.g. "Wrong sheen: Matte needed").
   - Customers whose patience runs out leave angry; their ticket closes and is counted as lost; their paint stays where it is and can be used for an identical order, stored on the shelf or thrown away.
   - Save the new state (cash, stock, cans in all stations, including carried cans and cans in machines) when the host saves. Until then (from 2.1) saves keep the stock but only shelf cans, so a can in progress at save time is lost along with the stock it used.
   - **Done when:** tests cover delivering single cans and bundles, exact-once payment, tips, wrong paint, abandonment and leftover paint, multi-can orders (forced via config), and a full order played through in networked play.
 
-- [ ] **2.8 Playtest pass**
+- [ ] **2.9 Playtest pass**
   - Run the full loop in two seat tabs (customer in, order, can, sheen, mix, lid, hammer, shake, deliver) with screenshots, fix rough edges, and tune arrival rate, patience and catalog unlocks so a two-player session feels busy but fair.
   - Record tuning choices in "Decisions made" and open questions in `questions.md`.
   - **Done when:** a scripted two-tab browser run completes several orders including a multi-can one, and lint, tests, build and format pass.
 
 ### Decisions made
 
-Defaults chosen during building, one line each, with the chunk that chose them.
+Defaults chosen during building, one line each, with the subtask that chose them.
 
 - 1.1: Tick rate 20 Hz, one snapshot per tick (20 Hz), movement speed 4 tiles/s, all in `src/sim/config.ts`.
 - 1.1: Dependencies: `pixi.js` 8.x and `peerjs` 1.x.
@@ -169,7 +176,7 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.2: Players are 0.6-tile squares with axis-separated collision and wall sliding (no corner nudging); an obstacle a player already overlaps only allows moving away from it.
 - 1.2: Players move in array order each tick (p1, then p2); each sees the other's already-moved position.
 - 1.2: Input is `{ moveX, moveY }` in {-1, 0, 1}; `tick` sanitizes all input itself and treats malformed input as none.
-- 1.2: The store layout lives in `GameState` (not only config) so later releases can change it.
+- 1.2: The store layout lives in `GameState` (not only config) so later tasks can change it.
 - 1.2: Starting store is 14×13 tiles: supplies, mixer, lid station, shaker, 2-slot shelf and disposal bin along the back wall; pickup area, register, front counter and a one-tile employee opening along the desk; 3×2 open equipment area; locked warehouse door in the back wall. Player ids are `p1`/`p2`.
 - 1.2: Stations have a `facing` side (where players use them) and, for register and pickup area, a `customerFacing` side.
 - 1.2: Station slots: shelf 2, mixer/lid station/shaker 1, front counter 4, pickup area 3 (order bundles).
@@ -196,7 +203,7 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.5: The host is p1 in teal and the guest p2 in the free apron; aprons can be taken off to swap; changing your own name or apron clears your ready mark; an apron is required to be ready.
 - 1.5: Names: control, format (`\p{Cf}`) and line-separator characters stripped, whitespace collapsed, at most 16 characters, at least one letter or number (so emoji-only names are refused); defaults "Player 1" / "Player 2".
 - 1.5: Messages are JSON strings over reliable, ordered PeerJS data channels with 'raw' serialization; the host closes any other kind of channel, drops invalid messages, and closes connections whose first message isn't a valid `hello`.
-- 1.5: PeerJS is lazy-loaded into its own chunk; `App` takes an injectable `createTransport` so tests use the in-memory fake.
+- 1.5: PeerJS is lazy-loaded into its own subtask; `App` takes an injectable `createTransport` so tests use the in-memory fake.
 - 1.5: An invite link opens Join Game with the code filled in (the player presses Join); leaving to the menu removes `?room=` and the remembered code.
 - 1.5: Broker and ICE settings come from `VITE_PEER_*` and `VITE_ICE_SERVERS` env vars (documented in README), defaulting to the PeerJS cloud broker.
 - 1.6: Protocol 2 adds `input` (`seq`, movement, action, `seenFocus`) and `snapshot` (`ack`, `layout` only when it changes, the rest of `GameState`); snapshots carry full state, no deltas.
@@ -225,9 +232,9 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.7: The host sends `closed` on Leave and page hide; a locally closed PeerJS connection stays up 250 ms so the last message gets out.
 - 1.7: Seat 2 reload rejoins and both seats auto-ready; seat 1 reload still restarts for both. The Ready button takes focus so Enter works.
 - 1.8: Campaign types and capture/restore live in sim (`src/sim/campaign.ts`); the save record, validation, migrations (`MIGRATIONS[n]`, n → n+1), codes and storage in `src/save/`; when to save and sending copies in session. Rejoin tokens stay in `src/session/rejoinTokens.ts` (save can't import net).
-- 1.8: A v0.1 save holds id, label, created/saved times, room code, which player this browser played (`selfId`), `fromPartner`, both players' names and aprons, and the cans on the shelf. Saves hold no rejoin tokens; a continued room's partner place goes to whoever joins (saved apron offered, saved name if they typed none).
+- 1.8: A Task 1 save holds id, label, created/saved times, room code, which player this browser played (`selfId`), `fromPartner`, both players' names and aprons, and the cans on the shelf. Saves hold no rejoin tokens; a continued room's partner place goes to whoever joins (saved apron offered, saved name if they typed none).
 - 1.8: Save codes are `HUE1.<CRC-32 hex>.<base64url(gzip(JSON))>`; codes up to 64K characters, unpacked JSON up to 256 KB (decompressed in 4 KB slices), labels 40 characters, 64 stored cans, 20 campaigns in `localStorage` key `hue-and-me-saves`.
-- 1.8: Esc (`cancel` binding) opens a host-only game menu (Resume, Save, Leave) that pauses both players (protocol 4: `pause.menu`, `campaignSaved`). On close, players who were playing when it opened count as ready; anyone who dropped or returned meanwhile must press Ready. Solo has no Save in v0.1.
+- 1.8: Esc (`cancel` binding) opens a host-only game menu (Resume, Save, Leave) that pauses both players (protocol 4: `pause.menu`, `campaignSaved`). On close, players who were playing when it opened count as ready; anyone who dropped or returned meanwhile must press Ready. Solo has no Save in Task 1.
 - 1.8: On save the host sends the guest a copy without the token; a save made while the guest is away is sent when they rejoin. The guest keeps copies of one campaign per room, refuses copies dated over 10 minutes ahead of its clock, and a partner copy only replaces other partner copies in a full list.
 - 1.8: Continue reopens the saved room code (retrying a taken id 5 times at 1, 2, 4, 8 s), then opens under a new code and says so; restored cans go back to their own shelf slot, else the first free one, else they're dropped; spawn positions are fresh.
 - 1.8: Importing an older code of a campaign this browser has a later save of is refused (delete the later save first); store results (`stored`, `alreadySaved`, `newerKept`, `evicted`, `failed`) drive accurate messages.
@@ -237,12 +244,12 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.9: Tab is the recipe-book key and is captured only while playing and not paused. Recipe book, orders and ping show "coming soon" hints bottom-right.
 - 1.9: Stored settings are parsed field by field; an action left without a key gets its free default keys, else the first free letter or digit, keeping the rest of the remap.
 - 1.9: Volumes default to master 80, music 70, effects 80 (stored only). UI scale 80–150% scales the HTML overlay via `--ui-scale`, never the canvas. Reduced motion follows the system by default (On/Off override) and stops walk bob, highlight pulse, arrow bounce and CSS transitions.
-- 1.9: The lobby remembers the last name and apron you pick; as a guest it replaces a continued campaign's saved partner name. Settings is reachable only from the main menu in v0.1.
+- 1.9: The lobby remembers the last name and apron you pick; as a guest it replaces a continued campaign's saved partner name. Settings is reachable only from the main menu in Task 1.
 - 2.1: Cans have no base: a can holds a sheen (or none yet), whole ounces of all 5 ingredients, a state, hammer and shake progress in ticks, and a cost. Ingredient ids W Y B R K; symbols circle, sun, drop, heart, square.
 - 2.1: A can's cost is always the material cost of its contents at current prices: snapshots must match it exactly and saves recompute it on load. Pouring out (the mixer's Empty) keeps the can and its sheen and wastes only the paint.
 - 2.1: A shaken can stays "shaking" at full progress until taken out, which marks it finished. Colors are matched against the whole catalog regardless of unlocks; a partly filled can lists the colors it can still become.
 - 2.1: Unlocks are stored as lists (ingredients, sheens, color codes); sheens unlock separately, Matte and Semi-Gloss at the start. Debug: `CONFIG.debug.unlockEverything` and `unlockEverything(state)`.
-- 2.1: Save format 2 holds stock and unlocks (v0.1 saves get the starting ones); a stored can that can't be read is left out (and logged) rather than refusing the save. Protocol 5; snapshots validate can fields, stock and unlocks strictly via shared sim readers.
+- 2.1: Save format 2 holds stock and unlocks (Task 1 saves get the starting ones); a stored can that can't be read is left out (and logged) rather than refusing the save. Protocol 5; snapshots validate can fields, stock and unlocks strictly via shared sim readers.
 - 2.1: With no empty cans, the can supply has no focus (2.2 adds the "out of stock" message).
 
 ## Development spec: development instructions
@@ -264,7 +271,7 @@ Code layout:
 
 ### Layer rules
 
-Each folder may only import from the layers listed for it. Lint and the type checker enforce this (chunk 1.1), so a violation fails the checks.
+Each folder may only import from the layers listed for it. Lint and the type checker enforce this (subtask 1.1), so a violation fails the checks.
 
 | Folder         | May import                                | Must not import                                                |
 | -------------- | ----------------------------------------- | -------------------------------------------------------------- |
@@ -339,7 +346,7 @@ Distinct employee aprons (teal and orange), player names and configurable contro
 
 ## Mixing spec: paint recipes and production
 
-Adopted from `ideas.md` (ideas 1–3 and 6) before v0.2: paint is mixed **by volume** from a few ingredients using consistent rules, not from arbitrary pigment recipes. Recipes are the same in every game, so players can learn them.
+Adopted from `ideas.md` (ideas 1–3 and 6) before Task 2: paint is mixed **by volume** from a few ingredients using consistent rules, not from arbitrary pigment recipes. Recipes are the same in every game, so players can learn them.
 
 Every customer places an order of one or more cans; each can specifies a color and a sheen. Order size grows with progression (default: 1 can on days 1–4, up to 2 from day 5, up to 3 from day 10; configurable). Sheen is independent of color.
 
@@ -347,7 +354,7 @@ Every customer places an order of one or more cans; each can specifies a color a
 
 **Mixing rules.** A color is an exact set of pours: so many ounces of each ingredient, totalling the can size. Primaries mix into secondaries, White lightens, Black darkens. Validation is numeric (exact ounces per ingredient plus sheen), never visual. Any full can that matches no catalog color is a "custom mix", which can't be sold. Displayed swatches are computed from the ounces for looks only.
 
-**Colors.** Each catalog color has a code (family + number) and a one- or two-word consumer name. Complexity is the number of different ingredients. Starting catalog (4 oz cans; tune in v0.2):
+**Colors.** Each catalog color has a code (family + number) and a one- or two-word consumer name. Complexity is the number of different ingredients. Starting catalog (4 oz cans; tune in Task 2):
 
 | Code   | Name           | Recipe (oz)                     | Complexity | Unlocks with |
 | ------ | -------------- | ------------------------------- | ---------: | ------------ |
@@ -407,7 +414,7 @@ Abandonment: close ticket, record lost customer, leave paint physically present.
 
 ## Days spec: days and progression
 
-Terminology (adopted from `ideas.md`, ideas 10/17): a round is called a **day** in code and UI from v0.2 on. Older text in this plan may still say "round"; it means a day. The day structure (this phase's 180-second opening with unlimited after-closing vs. the ideas' 4-minute opening plus a fixed ~1-minute after-hours ending in "lights out") is decided when v0.3 is planned.
+Terminology (adopted from `ideas.md`, ideas 10/17): a round is called a **day** in code and UI from Task 2 on. Older text in this plan may still say "round"; it means a day. The day structure (this phase's 180-second opening with unlimited after-closing vs. the ideas' 4-minute opening plus a fixed ~1-minute after-hours ending in "lights out") is decided when Task 3 is planned.
 
 Each round (a business day) has a 180-second opening period. Before starting, show unlocks, demand forecast and inventory; both ready, then three-second countdown. Customers arrive only during the opening period. When it ends, the doors close: no new customers arrive, but customers already inside keep waiting (their patience still runs) and players keep working. After closing, players can also make extra paint and store it on the shelf for the next day. Players end the day when both are ready (host confirms); any customer still waiting then leaves and counts as lost. Then show results. No production between rounds outside the after-closing period. Unfinished cans can be retained or discarded; unfinished machine timers resume next round. Completed cans must occupy persistent shelf slots or be discarded during round-end review.
 
@@ -424,7 +431,7 @@ Results: served/lost customers, sales, material cost, waste, stored value, avera
 | 16–20 | 15–19  | Complexity-4 colors, expansion                                     |
 | 21+   | 17–24  | Endless advanced demand                                            |
 
-Demand is counted in cans, not customers. Demand ranges are tuning targets. Size them against shaker capacity: one standard shaker makes at most 12 cans in the 180-second opening (more with after-closing time). Make sure the economy lets players afford a second shaker by about rounds 7–9 and roughly three shakers' worth of capacity (extra shakers, express or dual shakers) by round 16, before demand requires it. Check this with a simple economy simulation once v0.3 exists. Randomize arrivals, avoid overwhelming players before equipment is available. Unlock based on rounds, lifetime sales and purchases. Unlocked products may be ordered even if out of stock. Increase difficulty through volume, complexity, bursts and logistics rather than patience alone.
+Demand is counted in cans, not customers. Demand ranges are tuning targets. Size them against shaker capacity: one standard shaker makes at most 12 cans in the 180-second opening (more with after-closing time). Make sure the economy lets players afford a second shaker by about rounds 7–9 and roughly three shakers' worth of capacity (extra shakers, express or dual shakers) by round 16, before demand requires it. Check this with a simple economy simulation once Task 3 exists. Randomize arrivals, avoid overwhelming players before equipment is available. Unlock based on rounds, lifetime sales and purchases. Unlocked products may be ordered even if out of stock. Increase difficulty through volume, complexity, bursts and logistics rather than patience alone.
 
 ## Pricing spec: pricing and economy
 
@@ -453,7 +460,7 @@ Material cost = $3 per can (lid included) + sheen cost + ingredients ($1/oz Whit
 | Plum Luck Satin         |  $45 |           $16 |          $29 |
 | Drama Queen High-Gloss  |  $56 |           $17 |          $39 |
 
-These prices are lower than the old pigment model's, so equipment and expansion prices (the Leftover paint and Warehouse specs) must be retuned with the v0.3 economy simulation.
+These prices are lower than the old pigment model's, so equipment and expansion prices (the Leftover paint and Warehouse specs) must be retuned with the Task 3 economy simulation.
 
 Optional tips, paid when an order completes: 10% of the order total above 75% remaining patience, 5% at 50–75%, none below 50%. Inventory purchases reduce cash once; consumption does not charge cash again. Recognize cost of goods sold and waste separately. Stored paint retains material value. Equipment purchases separate from operating profit. Emergency supplier credit prevents campaign softlocks. Starting default (tune in playtesting): offered between rounds when the players cannot make any unlocked color from stock and cannot afford the basics to do so; up to $60 of empty cans, Matte and starter ingredients; repaid automatically from the next sales with a 20% surcharge; one credit outstanding at a time.
 
@@ -544,15 +551,15 @@ Optional scripted cooperative tutorial using only White paint in different sheen
 - Target 60 FPS on modern browsers, responsive input, 30 customers in the store at once and Chrome/Edge/Firefox/Safari compatibility.
 - Deliver source, README and development instructions. Deploy as a static site to GitHub Pages with `pnpm run deploy`. Document the env vars for the PeerJS broker and ICE/TURN servers. Testing online play locally: two browser tabs or two machines against `pnpm dev`.
 
-## Playable release milestones
+## Playable milestones
 
-| Release | Spec sections                              | Objective                                  |
-| ------- | ------------------------------------------ | ------------------------------------------ |
-| v0.1    | Development, Architecture, Store, Controls | Multiplayer shared store                   |
-| v0.2    | Mixing, Customers                          | Full paint production and customers        |
-| v0.3    | Days, Pricing, Inventory, Leftover paint   | Days, finances, inventory and storage      |
-| v0.4    | Warehouse, UI                              | Warehouse, equipment and cooperation       |
-| v1.0    | Audio, Tutorial, Testing                   | Polish, tutorial, balancing and deployment |
+| Task   | Spec sections                              | Objective                                  |
+| ------ | ------------------------------------------ | ------------------------------------------ |
+| Task 1 | Development, Architecture, Store, Controls | Multiplayer shared store                   |
+| Task 2 | Mixing, Customers                          | Full paint production and customers        |
+| Task 3 | Days, Pricing, Inventory, Leftover paint   | Days, finances, inventory and storage      |
+| Task 4 | Warehouse, UI                              | Warehouse, equipment and cooperation       |
+| Task 5 | Audio, Tutorial, Testing                   | Polish, tutorial, balancing and deployment |
 
 ## Design notes
 
@@ -566,4 +573,4 @@ Open questions and defaults awaiting the user's input are tracked in `questions.
 
 ## Later ideas
 
-Gameplay ideas proposed after this plan was written (rule-based color mixing by volume, color codes, colorblind accessibility, commercial customers, business days with after hours, reviews, spills, supplier lead times, alternative recipes, mixer memory, automation, rent, IT infrastructure) are collected in `ideas.md`. They are not part of the spec until adopted into a spec section. Some are already adopted (volume mixing, color codes, colorblind accessibility, "day" naming); others would replace mechanics in the Days, Inventory and Tutorial specs (listed under "Conflicts with the current plan" there), so review them before breaking down the release that builds those sections.
+Gameplay ideas proposed after this plan was written (rule-based color mixing by volume, color codes, colorblind accessibility, commercial customers, business days with after hours, reviews, spills, supplier lead times, alternative recipes, mixer memory, automation, rent, IT infrastructure) are collected in `ideas.md`. They are not part of the spec until adopted into a spec section. Some are already adopted (volume mixing, color codes, colorblind accessibility, "day" naming); others would replace mechanics in the Days, Inventory and Tutorial specs (listed under "Conflicts with the current plan" there), so review them before breaking down the task that builds those sections.
