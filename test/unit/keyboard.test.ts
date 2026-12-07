@@ -7,6 +7,8 @@ import {
   screenDirectionToInput,
   createKeyboardTracker,
   isCancelKey,
+  shortcutForKey,
+  BINDING_ACTIONS,
   directionFromKeys,
   type KeyBindings,
 } from '@/src/session/keyboard'
@@ -40,13 +42,16 @@ describe('directionFromKeys', () => {
       moveRight: ['KeyL'],
       interact: ['KeyU'],
       pickUpPlace: ['KeyO'],
+      recipeBook: ['KeyT'],
+      orders: ['KeyY'],
+      ping: ['KeyG'],
       cancel: ['KeyP'],
     }
     expect(directionFromKeys(new Set(['KeyI', 'KeyL']), bindings)).toEqual({ x: 1, y: -1 })
     expect(directionFromKeys(new Set(['KeyW']), bindings)).toEqual({ x: 0, y: 0 })
   })
 
-  it('binds WASD, the arrow keys, E, Space and Esc by default', () => {
+  it('binds WASD, the arrow keys, E, Space, Tab, Q, F and Esc by default', () => {
     expect(Object.values(DEFAULT_KEY_BINDINGS).flat().sort()).toEqual(
       [
         'ArrowDown',
@@ -59,12 +64,32 @@ describe('directionFromKeys', () => {
         'KeyW',
         'KeyE',
         'Space',
+        'Tab',
+        'KeyQ',
+        'KeyF',
         'Escape',
       ].sort()
     )
     expect(DEFAULT_KEY_BINDINGS.cancel).toEqual(['Escape'])
     expect(DEFAULT_KEY_BINDINGS.interact).toEqual(['KeyE'])
     expect(DEFAULT_KEY_BINDINGS.pickUpPlace).toEqual(['Space'])
+    expect(DEFAULT_KEY_BINDINGS.recipeBook).toEqual(['Tab'])
+    expect(DEFAULT_KEY_BINDINGS.orders).toEqual(['KeyQ'])
+    expect(DEFAULT_KEY_BINDINGS.ping).toEqual(['KeyF'])
+  })
+
+  it('lists every bound action once', () => {
+    expect([...BINDING_ACTIONS].sort()).toEqual(Object.keys(DEFAULT_KEY_BINDINGS).sort())
+  })
+})
+
+describe('shortcutForKey', () => {
+  it('maps Tab, Q and F to the recipe book, orders and ping', () => {
+    expect(shortcutForKey('Tab')).toBe('recipeBook')
+    expect(shortcutForKey('KeyQ')).toBe('orders')
+    expect(shortcutForKey('KeyF')).toBe('ping')
+    expect(shortcutForKey('KeyE')).toBeNull()
+    expect(shortcutForKey('KeyP', { ...DEFAULT_KEY_BINDINGS, ping: ['KeyP'] })).toBe('ping')
   })
 })
 
@@ -205,10 +230,38 @@ describe('createKeyboardTracker', () => {
     expect(tracker.takeCommand()).toBe('none')
   })
 
+  it('leaves the shortcut keys (Tab, Q, F) to the screen', () => {
+    expect(key('keydown', 'Tab').defaultPrevented).toBe(false)
+    expect(key('keydown', 'KeyQ').defaultPrevented).toBe(false)
+    expect(tracker.takeCommand()).toBe('none')
+  })
+
   it('stops listening once disposed', () => {
     tracker.dispose()
     key('keydown', 'KeyS')
     expect(tracker.direction()).toEqual({ x: 0, y: 0 })
+  })
+})
+
+describe('createKeyboardTracker with changing bindings', () => {
+  it('uses the bindings as they are at each key press', () => {
+    let bindings: KeyBindings = DEFAULT_KEY_BINDINGS
+    const tracker = createKeyboardTracker(window, () => bindings)
+    const press = (code: string) =>
+      window.dispatchEvent(new KeyboardEvent('keydown', { code, cancelable: true }))
+    press('KeyR')
+    expect(tracker.takeCommand()).toBe('none')
+    bindings = { ...DEFAULT_KEY_BINDINGS, interact: ['KeyR'], moveUp: ['KeyI', 'ArrowUp'] }
+    press('KeyR')
+    press('KeyE')
+    expect(tracker.takeCommand()).toBe('interact')
+    expect(tracker.takeCommand()).toBe('none')
+    press('KeyI')
+    expect(tracker.direction()).toEqual({ x: 0, y: -1 })
+    press('KeyW')
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyI' }))
+    expect(tracker.direction()).toEqual({ x: 0, y: 0 })
+    tracker.dispose()
   })
 })
 

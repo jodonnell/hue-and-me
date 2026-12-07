@@ -1,0 +1,362 @@
+import { APRONS, cleanName, type Apron } from '@/src/sim'
+import {
+  BINDING_ACTIONS,
+  DEFAULT_KEY_BINDINGS,
+  type BindingAction,
+  type KeyBindings,
+} from './keyboard'
+
+/*
+ * This browser's settings: key bindings, volumes, UI scale, reduced motion, and the name and
+ * apron to start a lobby with. They are the player's own: kept in this browser's `localStorage`
+ * under one key, never sent to the partner. What's stored is untrusted (another version of the
+ * game, an extension, a hand edit), so it is read back through `parseSettings`, which never
+ * throws: unknown fields are dropped and anything unusable falls back to its default.
+ *
+ * Settings live in `session` rather than `save` because the bindings' actions are session types
+ * (input preferences, not game rules) and `save` may only import `sim`.
+ */
+
+export type ReducedMotionSetting = 'system' | 'on' | 'off'
+
+export interface Settings {
+  bindings: KeyBindings
+  /** Volumes, 0–100. Stored only; there is no audio yet. */
+  masterVolume: number
+  musicVolume: number
+  effectsVolume: number
+  /** Size of the HTML overlay (menus, HUD), in percent: one of `SETTINGS_CONFIG.uiScales`. */
+  uiScale: number
+  /** Drop bobbing, pulsing and transitions: follow the system setting, or always on or off. */
+  reducedMotion: ReducedMotionSetting
+  /** The name last used in a lobby ('' for none): new lobbies start with it. */
+  playerName: string
+  /** The apron last picked in a lobby: new lobbies ask for it if it's free. */
+  apron: Apron | null
+}
+
+export const SETTINGS_CONFIG = {
+  /** The `localStorage` key holding the settings. */
+  storageKey: 'hue-and-me-settings',
+  /** Bump when the stored shape changes, and read the older shape in `parseSettings`. */
+  version: 1,
+  /** Longest stored value read back, in characters (far above what is written). */
+  maxStoredChars: 16 * 1024,
+  /** Most keys one action can have (a main key and a second key). */
+  maxKeysPerAction: 2,
+  /** UI scale choices, in percent. */
+  uiScales: [80, 90, 100, 110, 125, 150] as readonly number[],
+} as const
+
+export const DEFAULT_SETTINGS: Settings = {
+  bindings: DEFAULT_KEY_BINDINGS,
+  masterVolume: 80,
+  musicVolume: 70,
+  effectsVolume: 80,
+  uiScale: 100,
+  reducedMotion: 'system',
+  playerName: '',
+  apron: null,
+}
+
+/**
+ * The binding that can't be changed: Esc is always `cancel`'s main key, so there is always a way
+ * out of a menu (and out of choosing a key in Settings).
+ */
+export const LOCKED_BINDING = { action: 'cancel', slot: 0, code: 'Escape' } as const
+
+const NAMED_KEYS = new Set([
+  'Space',
+  'Tab',
+  'Enter',
+  'Backspace',
+  'ShiftLeft',
+  'ShiftRight',
+  'Minus',
+  'Equal',
+  'BracketLeft',
+  'BracketRight',
+  'Backslash',
+  'IntlBackslash',
+  'Semicolon',
+  'Quote',
+  'Backquote',
+  'Comma',
+  'Period',
+  'Slash',
+  'Insert',
+  'Delete',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+])
+
+/**
+ * Whether a key (`KeyboardEvent.code`) can be bound: letters, digits, the number pad, arrows,
+ * punctuation, Shift, Space, Tab, Enter and the editing keys. Not Esc (always cancel), Ctrl, Alt,
+ * Cmd/Windows, Caps Lock (macOS sends no key-up for it) or the function keys (the browser's).
+ */
+export function isBindableKey(code: string): boolean {
+  return (
+    NAMED_KEYS.has(code) ||
+    /^(?:Key[A-Z]|Digit[0-9]|Arrow(?:Up|Down|Left|Right))$/.test(code) ||
+    /^Numpad(?:[0-9]|Add|Subtract|Multiply|Divide|Decimal|Enter)$/.test(code)
+  )
+}
+
+/** The action a key is bound to, if any. */
+export function actionForKey(bindings: KeyBindings, code: string): BindingAction | null {
+  return BINDING_ACTIONS.find((action) => bindings[action].includes(code)) ?? null
+}
+
+function isLocked(action: BindingAction, slot: number): boolean {
+  return action === LOCKED_BINDING.action && slot === LOCKED_BINDING.slot
+}
+
+/** What became of a key binding change. */
+export type BindResult =
+  | {
+      ok: true
+      bindings: KeyBindings
+      /**
+       * The action the key was taken from, and the key it got in exchange (the one replaced),
+       * or `null` if it had a spare key and simply lost this one. `null` if no other action had it.
+       */
+      swapped: { action: BindingAction; key: string | null } | null
+    }
+  | {
+      ok: false
+      /**
+       * `notBindable`: the key can't be bound (see `isBindableKey`); `locked`: Esc as cancel's
+       * main key can't change; `lastKey`: it would leave `action` with no key at all.
+       */
+      reason: 'notBindable' | 'locked' | 'lastKey'
+      action?: BindingAction
+    }
+
+/**
+ * Binds `code` to `action` as its main (`slot` 0) or second (`slot` 1) key. A key does one thing
+ * only: if another action has it, the two swap (that action gets the key this one had in that
+ * slot). With no key to give back, the other action just loses it, unless it was that action's
+ * only key (refused: `lastKey`).
+ */
+export function assignKey(
+  bindings: KeyBindings,
+  action: BindingAction,
+  slot: number,
+  code: string
+): BindResult {
+  const keys = bindings[action]
+  if (!Number.isInteger(slot) || slot < 0 || slot >= SETTINGS_CONFIG.maxKeysPerAction) {
+    return { ok: false, reason: 'notBindable' }
+  }
+  // A new second key goes after the main one.
+  const at = Math.min(slot, keys.length)
+  if (isLocked(action, at)) return { ok: false, reason: 'locked' }
+  if (!isBindableKey(code)) return { ok: false, reason: 'notBindable' }
+  const old = keys[at] ?? null
+  if (old === code) return { ok: true, bindings, swapped: null }
+
+  const next: Record<BindingAction, string[]> = { ...bindings } as Record<BindingAction, string[]>
+  const owner = actionForKey(bindings, code)
+  if (owner === action) {
+    // Already this action's other key: they change places (or it stays put if there's no other).
+    if (old === null) return { ok: true, bindings, swapped: null }
+    next[action] = keys.map((key) => (key === code ? old : key === old ? code : key))
+    return { ok: true, bindings: next, swapped: null }
+  }
+  let swapped: { action: BindingAction; key: string | null } | null = null
+  if (owner) {
+    const ownerKeys = bindings[owner]
+    if (old === null && ownerKeys.length <= 1)
+      return { ok: false, reason: 'lastKey', action: owner }
+    next[owner] =
+      old === null
+        ? ownerKeys.filter((key) => key !== code)
+        : ownerKeys.map((key) => (key === code ? old : key))
+    swapped = { action: owner, key: old }
+  }
+  const mine = [...keys]
+  mine[at] = code
+  next[action] = mine
+  return { ok: true, bindings: next, swapped }
+}
+
+/** Removes `action`'s key in `slot`. Refused for an action's only key and for Esc as cancel. */
+export function clearKey(bindings: KeyBindings, action: BindingAction, slot: number): BindResult {
+  const keys = bindings[action]
+  if (slot < 0 || slot >= keys.length) return { ok: true, bindings, swapped: null }
+  if (isLocked(action, slot)) return { ok: false, reason: 'locked' }
+  if (keys.length <= 1) return { ok: false, reason: 'lastKey', action }
+  return {
+    ok: true,
+    bindings: { ...bindings, [action]: keys.filter((_, i) => i !== slot) },
+    swapped: null,
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** Reads stored bindings; anything that can't make a usable set gives the defaults. */
+export function parseBindings(value: unknown): KeyBindings {
+  if (!isRecord(value)) return DEFAULT_KEY_BINDINGS
+  const used = new Set<string>([LOCKED_BINDING.code])
+  const result = {} as Record<BindingAction, string[]>
+  for (const action of BINDING_ACTIONS) {
+    const raw = Object.hasOwn(value, action) ? value[action] : undefined
+    const keys: string[] = action === LOCKED_BINDING.action ? [LOCKED_BINDING.code] : []
+    if (Array.isArray(raw)) {
+      for (const code of raw) {
+        if (keys.length >= SETTINGS_CONFIG.maxKeysPerAction) break
+        if (typeof code !== 'string' || !isBindableKey(code) || used.has(code)) continue
+        keys.push(code)
+        used.add(code)
+      }
+    }
+    result[action] = keys
+  }
+  // An action left without keys (e.g. one added since these were saved) gets its free defaults,
+  // or else the first free spare key, so the player's other choices are kept.
+  for (const action of BINDING_ACTIONS) {
+    if (result[action].length > 0) continue
+    const free = DEFAULT_KEY_BINDINGS[action].filter((code) => !used.has(code))
+    const spare = SPARE_KEYS.find((code) => !used.has(code))
+    for (const code of free.length > 0 ? free : spare ? [spare] : []) {
+      result[action].push(code)
+      used.add(code)
+    }
+    if (result[action].length === 0) return DEFAULT_KEY_BINDINGS
+  }
+  return result
+}
+
+/** Keys handed to an action that would otherwise have none: letters, then digits. */
+const SPARE_KEYS: readonly string[] = [
+  ...Array.from({ length: 26 }, (_, i) => `Key${String.fromCharCode(65 + i)}`),
+  ...Array.from({ length: 10 }, (_, i) => `Digit${i}`),
+]
+
+function volume(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(100, Math.max(0, Math.round(value)))
+}
+
+/** Reads stored settings (any value at all), field by field; never throws. */
+export function parseSettings(value: unknown): Settings {
+  if (!isRecord(value)) return DEFAULT_SETTINGS
+  const get = (key: string): unknown => (Object.hasOwn(value, key) ? value[key] : undefined)
+  const d = DEFAULT_SETTINGS
+  const uiScale = get('uiScale')
+  const reducedMotion = get('reducedMotion')
+  const name = get('playerName')
+  const apron = get('apron')
+  return {
+    bindings: parseBindings(get('bindings')),
+    masterVolume: volume(get('masterVolume'), d.masterVolume),
+    musicVolume: volume(get('musicVolume'), d.musicVolume),
+    effectsVolume: volume(get('effectsVolume'), d.effectsVolume),
+    uiScale:
+      typeof uiScale === 'number' && SETTINGS_CONFIG.uiScales.includes(uiScale)
+        ? uiScale
+        : d.uiScale,
+    reducedMotion:
+      reducedMotion === 'on' || reducedMotion === 'off' || reducedMotion === 'system'
+        ? reducedMotion
+        : d.reducedMotion,
+    playerName: typeof name === 'string' && name.length <= 256 ? cleanName(name) : '',
+    apron: APRONS.find((a) => a === apron) ?? null,
+  }
+}
+
+/** Whether to reduce motion, given the setting and the system's preference. */
+export function reducedMotionOn(setting: ReducedMotionSetting, systemPrefers: boolean): boolean {
+  return setting === 'on' || (setting === 'system' && systemPrefers)
+}
+
+/** The bit of `localStorage` settings need. */
+export interface SettingsStorage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+}
+
+export interface SettingsStore {
+  /** The current settings (the same object until they change). */
+  get(): Settings
+  /** Calls `listener` after every change; returns a function that stops it. */
+  subscribe(listener: () => void): () => void
+  /** Changes some settings (checked like stored ones) and stores them all. */
+  update(patch: Partial<Settings>): void
+  /** Puts the key bindings back to the defaults. */
+  resetBindings(): void
+  /** Puts every setting back to its default, except the remembered name and apron. */
+  resetAll(): void
+}
+
+function pageStorage(): SettingsStorage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
+/** Reads the stored settings (defaults if there are none or they can't be read). */
+export function loadSettings(storage: SettingsStorage | null): Settings {
+  let raw: string | null
+  try {
+    raw = storage?.getItem(SETTINGS_CONFIG.storageKey) ?? null
+  } catch {
+    return DEFAULT_SETTINGS
+  }
+  if (!raw || raw.length > SETTINGS_CONFIG.maxStoredChars) return DEFAULT_SETTINGS
+  try {
+    return parseSettings(JSON.parse(raw))
+  } catch {
+    return DEFAULT_SETTINGS
+  }
+}
+
+/**
+ * This browser's settings, read once from `storage` (default `localStorage`; `null` keeps them
+ * in memory only) and written back on every change. If storage refuses, changes still apply
+ * until the page closes.
+ */
+export function createSettingsStore(
+  storage: SettingsStorage | null = pageStorage()
+): SettingsStore {
+  let settings = loadSettings(storage)
+  const listeners = new Set<() => void>()
+
+  const set = (next: Settings) => {
+    settings = next
+    try {
+      storage?.setItem(
+        SETTINGS_CONFIG.storageKey,
+        JSON.stringify({ version: SETTINGS_CONFIG.version, ...settings })
+      )
+    } catch {
+      // Full or blocked: the change lasts until the page closes.
+    }
+    for (const listener of [...listeners]) listener()
+  }
+
+  return {
+    get: () => settings,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    update(patch) {
+      set(parseSettings({ ...settings, ...patch }))
+    },
+    resetBindings() {
+      set({ ...settings, bindings: DEFAULT_KEY_BINDINGS })
+    },
+    resetAll() {
+      set({ ...DEFAULT_SETTINGS, playerName: settings.playerName, apron: settings.apron })
+    },
+  }
+}

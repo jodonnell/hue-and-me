@@ -73,6 +73,25 @@ describe('the online game screen', () => {
     expect(onCloseMenu).toHaveBeenCalledTimes(1)
   })
 
+  it('ignores Esc pressed with Ctrl, Cmd or Alt (browser shortcuts)', () => {
+    const onOpenMenu = vi.fn()
+    render(
+      <OnlineGameScreen
+        game={GAME}
+        view={VIEW}
+        onOpenMenu={onOpenMenu}
+        onCloseMenu={() => {}}
+        onLeave={() => {}}
+      />
+    )
+    for (const modifier of ['ctrlKey', 'metaKey', 'altKey']) {
+      fireEvent.keyDown(window, { code: 'Escape', [modifier]: true })
+    }
+    expect(onOpenMenu).not.toHaveBeenCalled()
+    fireEvent.keyDown(window, { code: 'Escape' })
+    expect(onOpenMenu).toHaveBeenCalledTimes(1)
+  })
+
   it('has no menu for the guest', () => {
     render(
       <OnlineGameScreen

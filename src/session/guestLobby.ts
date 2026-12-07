@@ -21,6 +21,7 @@ import {
   applyLobbyRequest,
   lobbyCanStart,
   pauseForAway,
+  type Apron,
   type LobbyRequest,
   type LobbyState,
   type PauseState,
@@ -68,6 +69,8 @@ export interface GuestLobbyOptions extends LobbyOptions {
   roomCode: string
   /** The guest's name to start with (cleaned by the host; a default if empty). */
   name?: string
+  /** The apron to ask for on joining a lobby, if it's free (otherwise the host's pick stays). */
+  apron?: Apron
   /** This client's versions (tests override them to check a mismatch). */
   version?: ClientVersion
   /** Where rejoin tokens are kept. Default: `localStorage`. */
@@ -87,6 +90,7 @@ export function createGuestLobby({
   transport,
   roomCode,
   name = '',
+  apron,
   timers,
   loopTimers,
   now = realClock,
@@ -118,6 +122,8 @@ export function createGuestLobby({
   /** Getting back into the game after the link dropped: since when, and the next wait. */
   let rejoin: { since: number; waitMs: number } | null = null
   let closed = false
+  /** Whether the preferred apron was asked for (only once per guest lobby). */
+  let askedApron = false
 
   const store = createViewStore({
     role: 'guest',
@@ -321,6 +327,13 @@ export function createGuestLobby({
     pause = null
     store.set({ game: null, pause: null })
     showLobby(welcome.lobby, 'lobby')
+    // Ask for the preferred apron once, if the host gave us the other one and it's free.
+    const me = welcome.lobby.players.find((p) => p.id === selfId)
+    const free = !welcome.lobby.players.some((p) => p.id !== selfId && p.apron === apron)
+    if (apron && !askedApron && me && me.apron !== apron && free) {
+      askedApron = true
+      request({ kind: 'pickApron', apron })
+    }
   }
 
   const onMessage = (data: unknown) => {

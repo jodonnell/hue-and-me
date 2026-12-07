@@ -1,8 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { GameViewOptions } from '@/src/render'
-import { DEFAULT_KEY_BINDINGS, createKeyboardInput, createLocalGame } from '@/src/session'
+import { createKeyboardInput, createLocalGame } from '@/src/session'
 import { PlayerHudPanel } from './PlayerHudPanel'
-import { keyLabel } from './prompts'
+import { mainKeyLabel, movementKeysText } from './prompts'
+import { useSettings } from './settingsContext'
+import { ShortcutHints } from './ShortcutHints'
 import { useGameCanvas } from './useGameCanvas'
 
 interface LocalTestScreenProps {
@@ -28,6 +30,7 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
     return { game, input, options }
   })
   const hud = useSyncExternalStore(game.subscribe, game.getHud)
+  const { bindings } = useSettings()
   const { hostRef, error } = useGameCanvas(options, input)
 
   useEffect(() => {
@@ -35,8 +38,8 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
     return () => game.stop()
   }, [game])
 
-  const interactKey = keyLabel(DEFAULT_KEY_BINDINGS.interact[0])
-  const placeKey = keyLabel(DEFAULT_KEY_BINDINGS.pickUpPlace[0])
+  const interactKey = mainKeyLabel(bindings, 'interact')
+  const placeKey = mainKeyLabel(bindings, 'pickUpPlace')
 
   return (
     <main className="local-test">
@@ -44,14 +47,15 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
       <section className="local-test-hud" aria-labelledby="local-test-title">
         <h1 id="local-test-title">{title}</h1>
         <p>
-          Walk with WASD or the arrow keys. {interactKey} takes a can from the base supply or throws
-          one away; {placeKey} picks up and puts down. Your partner stands still.
+          Walk with {movementKeysText(bindings)}. {interactKey} takes a can from the base supply or
+          throws one away; {placeKey} picks up and puts down. Your partner stands still.
         </p>
         <button type="button" className="back-button" onClick={onBack}>
           Back to menu
         </button>
       </section>
-      <PlayerHudPanel name={PLAYER_NAMES.p1} hud={hud} bindings={DEFAULT_KEY_BINDINGS} />
+      <PlayerHudPanel name={PLAYER_NAMES.p1} hud={hud} bindings={bindings} />
+      <ShortcutHints bindings={bindings} active={!error} />
       {error && (
         <p className="local-test-error" role="alert">
           {error}

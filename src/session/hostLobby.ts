@@ -89,8 +89,10 @@ import { backgroundTimers, realClock, realTimers, type Timers } from './timers'
 
 export interface HostLobbyOptions extends LobbyOptions {
   transport: Transport
-  /** The host's name to start with (cleaned; a default if empty). */
+  /** The host's name to start with (cleaned; a default if empty). Ignored with `resume`. */
   name?: string
+  /** The apron to start in (default the first). Ignored with `resume`. */
+  apron?: Apron
   /**
    * Open the room under this code instead of a fresh random one (a valid code, see
    * `parseRoomCode`): to reopen a room the guest knows. If it is taken, the room doesn't open.
@@ -132,6 +134,7 @@ const BROKER_LOST =
 export function createHostLobby({
   transport,
   name = '',
+  apron,
   roomCode: fixedCode,
   fixedCodeAttempts = NET_CONFIG.fixedCodeAttempts,
   randomBytes = cryptoBytes,
@@ -165,7 +168,9 @@ export function createHostLobby({
   let lastCode: string | null = null
   let lobby = sides
     ? createLobbyAs(sides.self.name, sides.self.apron, config)
-    : createLobby(name, config)
+    : apron
+      ? createLobbyAs(name, apron, config)
+      : createLobby(name, config)
   let listener: Listener | null = null
   /** The guest's open connection, and the heartbeat watching it. */
   let guest: { connection: Connection; heartbeat: Heartbeat } | null = null

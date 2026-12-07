@@ -1,0 +1,153 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import type { GameViewOptions } from '@/src/render'
+import {
+  DEFAULT_KEY_BINDINGS,
+  createKeyboardInput,
+  createSettingsStore,
+  selectPlayerHud,
+  type KeyBindings,
+  type KeyboardInput,
+  type SettingsStore,
+} from '@/src/session'
+import { createGame } from '@/src/sim'
+import { ShortcutHints, COMING_SOON_MS } from '@/src/ui/ShortcutHints'
+import { PlayerHudPanel } from '@/src/ui/PlayerHudPanel'
+import { SettingsContext } from '@/src/ui/settingsContext'
+import { useGameCanvas } from '@/src/ui/useGameCanvas'
+
+// The game view needs PixiJS and WebGL; record what it's given instead.
+const mounted: GameViewOptions[] = []
+vi.mock('@/src/render', () => ({
+  mountGameView: (_host: HTMLElement, options: GameViewOptions) => {
+    mounted.push(options)
+    return { ready: Promise.resolve(), destroy: () => {} }
+  },
+}))
+
+const REMAPPED: KeyBindings = {
+  ...DEFAULT_KEY_BINDINGS,
+  interact: ['KeyR'],
+  moveUp: ['KeyI', 'ArrowUp'],
+  orders: ['KeyO'],
+}
+
+function press(code: string, type: 'keydown' | 'keyup' = 'keydown') {
+  const event = new KeyboardEvent(type, { code, cancelable: true })
+  act(() => {
+    window.dispatchEvent(event)
+  })
+  return event
+}
+
+function Canvas({ input, options }: { input: KeyboardInput; options: GameViewOptions }) {
+  const { hostRef } = useGameCanvas(options, input)
+  return <div ref={hostRef} />
+}
+
+describe('the game keyboard follows the settings', () => {
+  const options = { source: { getFrame: () => ({}) } } as unknown as GameViewOptions
+
+  function renderCanvas(store: SettingsStore) {
+    const input = createKeyboardInput()
+    const view = render(
+      <SettingsContext value={store}>
+        <Canvas input={input} options={options} />
+      </SettingsContext>
+    )
+    return { input, ...view }
+  }
+
+  it('drives the player with remapped keys (as both local and online play do)', () => {
+    const store = createSettingsStore(null)
+    store.update({ bindings: REMAPPED })
+    const { input, unmount } = renderCanvas(store)
+    press('KeyR')
+    expect(input.read().action).toBe('interact')
+    press('KeyE')
+    expect(input.read().action).toBe('none')
+    press('KeyI')
+    // Screen up is world north-west.
+    expect(input.read()).toMatchObject({ moveX: -1, moveY: -1 })
+    press('KeyI', 'keyup')
+    unmount()
+  })
+
+  it('picks up a remap made while the game is running', () => {
+    const store = createSettingsStore(null)
+    const { input, unmount } = renderCanvas(store)
+    press('KeyE')
+    expect(input.read().action).toBe('interact')
+    act(() => store.update({ bindings: REMAPPED }))
+    press('KeyE')
+    press('KeyR')
+    expect(input.read().action).toBe('interact')
+    expect(input.read().action).toBe('none')
+    unmount()
+  })
+
+  it('passes reduced motion to the renderer, live', () => {
+    mounted.length = 0
+    const store = createSettingsStore(null)
+    store.update({ reducedMotion: 'on' })
+    const { unmount } = renderCanvas(store)
+    const view = mounted.at(-1)!
+    expect(view.reducedMotion?.()).toBe(true)
+    act(() => store.update({ reducedMotion: 'off' }))
+    expect(view.reducedMotion?.()).toBe(false)
+    unmount()
+  })
+})
+
+describe('the HUD', () => {
+  it('shows the carried can and the prompt with the remapped key', () => {
+    // A player holding a can, standing at the base supply would read "R Take…"; here: carrying,
+    // with the focus on placing it.
+    const state = createGame(1)
+    const hud = {
+      ...selectPlayerHud(state, 'p1'),
+      carrying: { id: 'can-1', base: 'white' as const, state: 'open' as const },
+      focus: {
+        stationId: 'supply',
+        stationType: 'baseSupply' as const,
+        slot: null,
+        action: 'takeBase' as const,
+        command: 'interact' as const,
+      },
+    }
+    render(<PlayerHudPanel name="Rosa" hud={hud} bindings={REMAPPED} />)
+    const panel = screen.getByRole('region', { name: 'Player status' })
+    expect(panel).toHaveTextContent('Rosa')
+    expect(panel).toHaveTextContent('Carrying: White base can (open)')
+    expect(panel).toHaveTextContent('R Take a White base can')
+  })
+
+  it('shows the shortcuts with their keys and says "coming soon" when pressed', () => {
+    vi.useFakeTimers()
+    try {
+      const { rerender } = render(<ShortcutHints bindings={REMAPPED} active />)
+      const hints = screen.getByRole('region', { name: 'Shortcuts' })
+      expect(hints).toHaveTextContent('Tab Recipe book')
+      expect(hints).toHaveTextContent('O Active orders')
+      expect(hints).toHaveTextContent('F Ping')
+
+      // Tab doesn't move focus during play.
+      expect(press('Tab').defaultPrevented).toBe(true)
+      expect(screen.getByRole('status')).toHaveTextContent('Recipe book: coming soon')
+      press('KeyO')
+      expect(screen.getByRole('status')).toHaveTextContent('Active orders: coming soon')
+      // Q is no longer the orders key.
+      expect(press('KeyQ').defaultPrevented).toBe(false)
+      act(() => vi.advanceTimersByTime(COMING_SOON_MS))
+      expect(screen.queryByRole('status')).toBeNull()
+
+      fireEvent.click(screen.getByRole('button', { name: 'F Ping' }))
+      expect(screen.getByRole('status')).toHaveTextContent('Ping: coming soon')
+
+      // Paused: the keys are left alone.
+      rerender(<ShortcutHints bindings={REMAPPED} active={false} />)
+      expect(press('Tab').defaultPrevented).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

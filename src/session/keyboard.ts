@@ -3,7 +3,8 @@ import type { Axis, PlayerAction, PlayerInput } from '@/src/sim'
 /*
  * Keyboard input, from keys to the sim's `PlayerInput`. Keys are named by
  * `KeyboardEvent.code` (physical position, e.g. "KeyW"), so WASD works on any keyboard layout.
- * Bindings are plain data so Settings (chunk 1.9) can remap them. Movement keys are held and give
+ * Bindings are plain data so Settings can remap them (`settings.ts` checks and stores them; the
+ * tracker reads the current bindings on every key, so a change applies at once). Movement keys are held and give
  * a direction on screen; `screenDirectionToInput` turns that into world movement for the
  * renderer's view. Command keys (interact, pick up / place) are one-shot: each press is queued and
  * handed to the sim once, one per tick.
@@ -15,16 +16,38 @@ export type MoveAction = 'moveUp' | 'moveDown' | 'moveLeft' | 'moveRight'
 export type CommandAction = Exclude<PlayerAction, 'none'>
 
 /**
- * Keys handled by the screen rather than the sim: `cancel` (Phase 3's Esc) opens and closes the
- * host's game menu.
+ * Keys for the screen's shortcuts (Phase 3): the recipe book, active orders and ping. They have
+ * no feature behind them yet; the HUD says "coming soon".
  */
-export type MenuAction = 'cancel'
+export type ShortcutAction = 'recipeBook' | 'orders' | 'ping'
 
-/** Keys bound to each action; any of them triggers it. */
-export type KeyBindings = Readonly<
-  Record<MoveAction | CommandAction | MenuAction, readonly string[]>
->
+/**
+ * Keys handled by the screen rather than the sim: `cancel` (Phase 3's Esc) opens and closes the
+ * host's game menu, and the shortcuts.
+ */
+export type MenuAction = 'cancel' | ShortcutAction
 
+/** Every action a key can be bound to. Hammering is holding `interact`, not a binding of its own. */
+export type BindingAction = MoveAction | CommandAction | MenuAction
+
+/** Keys bound to each action, by `KeyboardEvent.code`; any of them triggers it. */
+export type KeyBindings = Readonly<Record<BindingAction, readonly string[]>>
+
+/** Every bindable action, in the order Settings lists them. */
+export const BINDING_ACTIONS: readonly BindingAction[] = [
+  'moveUp',
+  'moveDown',
+  'moveLeft',
+  'moveRight',
+  'interact',
+  'pickUpPlace',
+  'recipeBook',
+  'orders',
+  'ping',
+  'cancel',
+]
+
+/** The default keys for every action (Phase 3's table). The one place they are set. */
 export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   moveUp: ['KeyW', 'ArrowUp'],
   moveDown: ['KeyS', 'ArrowDown'],
@@ -32,8 +55,13 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   moveRight: ['KeyD', 'ArrowRight'],
   interact: ['KeyE'],
   pickUpPlace: ['Space'],
+  recipeBook: ['Tab'],
+  orders: ['KeyQ'],
+  ping: ['KeyF'],
   cancel: ['Escape'],
 }
+
+const SHORTCUT_ACTIONS: readonly ShortcutAction[] = ['recipeBook', 'orders', 'ping']
 
 const COMMAND_ACTIONS: readonly CommandAction[] = ['interact', 'pickUpPlace']
 
@@ -46,6 +74,14 @@ export function commandForKey(
   bindings: KeyBindings = DEFAULT_KEY_BINDINGS
 ): CommandAction | null {
   return COMMAND_ACTIONS.find((action) => bindings[action].includes(code)) ?? null
+}
+
+/** The shortcut (recipe book, orders, ping) a key triggers, if any. */
+export function shortcutForKey(
+  code: string,
+  bindings: KeyBindings = DEFAULT_KEY_BINDINGS
+): ShortcutAction | null {
+  return SHORTCUT_ACTIONS.find((action) => bindings[action].includes(code)) ?? null
 }
 
 /** Whether a key is bound to `cancel` (opens or closes the host's game menu). */
@@ -98,11 +134,20 @@ export interface KeyboardTracker {
   dispose(): void
 }
 
+/** The actions that drive the player (the tracker's keys). */
+const PLAYER_ACTIONS: readonly BindingAction[] = [
+  'moveUp',
+  'moveDown',
+  'moveLeft',
+  'moveRight',
+  ...COMMAND_ACTIONS,
+]
+
 type ListenerTarget = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>
 type VisibilityTarget = ListenerTarget & Pick<Document, 'visibilityState'>
 
 /** True when the event comes from a text field, where typing must not move the player. */
-function isTyping(event: Event): boolean {
+export function isTyping(event: Event): boolean {
   const el = event.target as { tagName?: unknown; isContentEditable?: unknown } | null
   if (!el || typeof el !== 'object') return false
   return (
@@ -113,8 +158,12 @@ function isTyping(event: Event): boolean {
   )
 }
 
+/** Fixed bindings, or a function giving the current ones (read on every key event). */
+export type BindingsSource = KeyBindings | (() => KeyBindings)
+
 /**
- * Tracks held keys and command presses on `target` (normally `window`). Bound keys don't scroll
+ * Tracks held keys and command presses on `target` (normally `window`), using the bindings
+ * `bindings` gives at the time of each key (so remapped keys apply straight away). Bound keys don't scroll
  * the page. Held keys are dropped whenever their key-up events may never arrive: when the window
  * loses focus, when the page is hidden (`visibility`, normally `document`), and when Meta is
  * released (macOS sends no key-up for keys let go while Cmd is held). Command presses are queued
@@ -122,29 +171,22 @@ function isTyping(event: Event): boolean {
  */
 export function createKeyboardTracker(
   target: ListenerTarget,
-  bindings: KeyBindings = DEFAULT_KEY_BINDINGS,
+  bindings: BindingsSource = DEFAULT_KEY_BINDINGS,
   visibility: VisibilityTarget | null = typeof document === 'undefined' ? null : document
 ): KeyboardTracker {
-  // Only the keys that drive the player; menu keys are the screen's.
-  const bound = new Set(
-    [
-      bindings.moveUp,
-      bindings.moveDown,
-      bindings.moveLeft,
-      bindings.moveRight,
-      bindings.interact,
-      bindings.pickUpPlace,
-    ].flat()
-  )
+  const current = typeof bindings === 'function' ? bindings : () => bindings
   const pressed = new Set<string>()
   const commands: CommandAction[] = []
 
   const onKeyDown = (event: Event) => {
     const { code, ctrlKey, metaKey, altKey } = event as KeyboardEvent
+    const keys = current()
+    // Only the keys that drive the player; menu keys are the screen's.
+    const bound = PLAYER_ACTIONS.some((action) => keys[action].includes(code))
     // Shortcuts like Cmd+A belong to the browser, and their key-up may never arrive.
-    if (!bound.has(code) || isTyping(event) || ctrlKey || metaKey || altKey) return
+    if (!bound || isTyping(event) || ctrlKey || metaKey || altKey) return
     event.preventDefault()
-    const command = commandForKey(code, bindings)
+    const command = commandForKey(code, keys)
     if (command) {
       if ((event as KeyboardEvent).repeat) return
       commands.push(command)
@@ -173,7 +215,7 @@ export function createKeyboardTracker(
   visibility?.addEventListener('visibilitychange', onVisibilityChange)
 
   return {
-    direction: () => directionFromKeys(pressed, bindings),
+    direction: () => directionFromKeys(pressed, current()),
     takeCommand: () => commands.shift() ?? 'none',
     dispose() {
       target.removeEventListener('keydown', onKeyDown)

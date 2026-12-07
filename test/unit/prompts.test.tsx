@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { DEFAULT_KEY_BINDINGS, type PlayerHud } from '@/src/session'
 import type { FocusAction, StationType } from '@/src/sim'
 import { PlayerHudPanel } from '@/src/ui/PlayerHudPanel'
-import { describeCan, hudPrompt, keyLabel, promptText } from '@/src/ui/prompts'
+import { describeCan, hudPrompt, keyLabel, movementKeysText, promptText } from '@/src/ui/prompts'
 
 function hud(
   focus: {
@@ -37,6 +37,22 @@ describe('prompt text', () => {
     expect(keyLabel('Digit3')).toBe('3')
     expect(keyLabel('Space')).toBe('Space')
     expect(keyLabel('ArrowUp')).toBe('↑')
+  })
+
+  it('lists the movement keys', () => {
+    expect(movementKeysText(DEFAULT_KEY_BINDINGS)).toBe('W A S D or ↑ ← ↓ →')
+    const mains = {
+      ...DEFAULT_KEY_BINDINGS,
+      moveUp: ['KeyI'],
+      moveDown: ['KeyK'],
+      moveLeft: ['KeyJ'],
+      moveRight: ['KeyL'],
+    }
+    expect(movementKeysText(mains)).toBe('I J K L')
+    // Only some directions have a second key: each direction's keys, none hidden.
+    expect(movementKeysText({ ...mains, moveUp: ['KeyI', 'ArrowUp'] })).toBe('I/↑ J K L')
+    expect(movementKeysText({ ...DEFAULT_KEY_BINDINGS, moveDown: ['KeyS'] })).toBe('W/↑ A/← S D/→')
+    expect(movementKeysText({ ...mains, moveLeft: [] })).toBe('I (unbound) K L')
   })
 
   it('describes cans', () => {

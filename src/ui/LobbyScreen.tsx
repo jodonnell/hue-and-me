@@ -1,7 +1,8 @@
 import { lazy, Suspense, useId, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { inviteUrl } from '@/src/net'
 import type { HostLobby, OnlineLobby } from '@/src/session'
-import { APRONS, CONFIG, type Apron, type LobbyPlayer } from '@/src/sim'
+import { APRONS, CONFIG, cleanName, type Apron, type LobbyPlayer } from '@/src/sim'
+import { useSettingsStore } from './settingsContext'
 
 interface LobbyScreenProps {
   lobby: OnlineLobby | HostLobby
@@ -22,6 +23,17 @@ function isHost(lobby: OnlineLobby | HostLobby): lobby is HostLobby {
 /** The room for both players: code and invite link, names, aprons, ready marks and Start. */
 export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
   const view = useSyncExternalStore(lobby.subscribe, lobby.getView)
+  const settings = useSettingsStore()
+  // The name and apron picked here are remembered for the next lobby (this browser only).
+  const setName = (name: string) => {
+    lobby.setName(name)
+    const cleaned = cleanName(name)
+    if (cleaned) settings.update({ playerName: cleaned })
+  }
+  const pickApron = (apron: Apron | null) => {
+    lobby.pickApron(apron)
+    if (apron) settings.update({ apron })
+  }
   if (view.game) {
     return (
       <Suspense fallback={<p className="loading">Loading the store…</p>}>
@@ -93,8 +105,8 @@ export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
           <PlayerControls
             me={me}
             partner={partner}
-            onName={lobby.setName}
-            onApron={lobby.pickApron}
+            onName={setName}
+            onApron={pickApron}
             onReady={lobby.setReady}
           />
         )}

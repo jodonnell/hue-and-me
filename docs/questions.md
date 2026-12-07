@@ -20,7 +20,6 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Throw-away confirm (from 1.4).** Default: press E at the bin, then E again within 1.5 s. Alternative: hold E about 1 s (but that's close to the hammer's hold-E).
 - **Hint when nothing can be done (from 1.4).** Default: no prompt or highlight (e.g. empty-handed at an empty counter). Alternative: a passive hint like "Shaker (empty)".
 - **Interaction reach (from 1.4).** Default: 1 tile, so on the 4-slot counter you stand roughly in front of the slot you want. A longer reach makes slot choice depend more on exact position.
-- **Remembering names (from 1.5).** Default: not yet; names reset each visit until settings storage lands (1.8–1.9). Alternative: remember your last name and apron.
 - **Joining from an invite link (from 1.5).** Default: the link fills in the code and the guest presses Join. Alternative: connect immediately.
 - **Swapping aprons (from 1.5).** Default: one player takes theirs off and the other picks it. Alternative: a one-click swap request the partner accepts.
 - **Ready after a partner's change (from 1.5).** Default: only your own name/apron changes clear your ready mark. Alternative: any change clears both.
@@ -34,6 +33,11 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Guest presses Leave game (from 1.7).** Default: their place is held and they can rejoin from the same browser while the host waits paused. Alternative: leaving gives up the place.
 - **Who takes the partner's place in a continued room (from 1.8).** Default: whoever joins, offered the saved apron and name. Alternative: a way to claim a specific saved player.
 - **Saving in solo (from 1.8).** Default: no Save in solo for v0.1. Alternative: solo campaigns.
+- **Key conflicts (from 1.9).** Default: choosing a key another action uses swaps the two. Alternative: refuse until the other action's key is freed.
+- **Remembered name in a continued room (from 1.9).** Default: as a guest, your remembered name replaces the partner name saved in that campaign.
+- **Settings during a game (from 1.9).** Default: only from the main menu in v0.1. Alternative: add Settings to the host's Esc menu and a guest menu.
+- **Key labels on non-US keyboards (from 1.9).** Default: labels name the US key position (on AZERTY the key in W's position shows "W"). Alternative: real labels via `navigator.keyboard.getLayoutMap()` where supported.
+- **Tab during play (from 1.9).** Default: Tab is the recipe-book key during play, so keyboard-only players can't Tab to on-screen buttons until paused (remapping frees it).
 
 ## Defaults to tune in playtesting
 
@@ -52,4 +56,5 @@ These were left to judgment; the starting values are in the plan.
 - Rounds: 3-minute opening period for arrivals, then players finish orders (and can make extra paint to store) and end the day when ready.
 - Money is whole dollars only.
 - PeerJS: only `src/net/` may import `peerjs`; `src/session/` goes through `src/net/`'s transport interface.
+- Remembering names: done in 1.9 (the lobby remembers your last name and apron).
 - Logging in the simulation is fine, but through an abstraction (`log`), not `console` directly.

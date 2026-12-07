@@ -50,6 +50,11 @@ export interface GameViewOptions {
   looks?: Partial<Record<PlayerId, CharacterLook>>
   /** The player at this screen, whose focus is highlighted. Default `p1`. */
   localPlayerId?: PlayerId
+  /**
+   * Whether to drop decorative motion (walk bobbing, the focus highlight's pulse and the bouncing
+   * arrow), read every frame so it can change while the game runs. Default: off.
+   */
+  reducedMotion?: () => boolean
   config?: Config
 }
 
@@ -139,6 +144,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   const names = { ...DEFAULT_NAMES, ...options.playerNames }
   const looks = { ...DEFAULT_LOOKS, ...options.looks }
   const atlas = createPlaceholderAtlas(app.renderer)
+  const reducedMotion = options.reducedMotion ?? (() => false)
+  let still = false
 
   // The world container is the camera: it is scaled and moved to fit the store in the canvas.
   const world = new Container()
@@ -241,7 +248,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       entry.body.anchor.set(frame.anchor.x, frame.anchor.y)
       entry.key = pose.key
     }
-    entry.walkTime = view.moving ? entry.walkTime + deltaMs : 0
+    entry.walkTime = view.moving && !still ? entry.walkTime + deltaMs : 0
     const bob = Math.abs(Math.sin(entry.walkTime * BOB_SPEED)) * BOB_HEIGHT
     const p = worldToScreen(view.x, view.y)
     entry.body.position.set(p.x, p.y - bob)
@@ -253,6 +260,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   }
 
   function update(ticker: Ticker): void {
+    still = reducedMotion()
     const frame = options.source.getFrame()
     if (frame.current.layout !== layout) buildLayout(frame.current.layout)
     updateCamera(frame.current.layout)
@@ -372,9 +380,10 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     }
     if (!focusKey) return
     focusTime += deltaMs
-    const pulse = (Math.sin(focusTime * FOCUS_PULSE_SPEED) + 1) / 2
+    // Reduced motion: a steady, fully lit highlight with the arrow at rest.
+    const pulse = still ? 1 : (Math.sin(focusTime * FOCUS_PULSE_SPEED) + 1) / 2
     focusOutline.alpha = 0.55 + 0.45 * pulse
-    focusMarker.pivot.y = pulse * FOCUS_MARKER_BOB
+    focusMarker.pivot.y = still ? 0 : pulse * FOCUS_MARKER_BOB
   }
 
   app.ticker.add(update)

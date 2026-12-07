@@ -90,7 +90,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - Save codes: `HUE1.<checksum>.<data>` with JSON → gzip (`CompressionStream`) → base64url. Copy to clipboard, download `.hue`, import by paste or file. Invalid, truncated or future-version codes are rejected with a clear message.
   - **Done when:** tests cover encode/decode round trip, checksum failure, truncation, unknown version, migration hook, localStorage list/load/delete; in a browser, exporting a save and importing it in another browser profile restores it.
 
-- [ ] **1.9 Controls, settings and HUD basics**
+- [x] **1.9 Controls, settings and HUD basics**
   - Key bindings for every Phase 3 action live in config; Settings lets each player remap them (stored in their own localStorage, with conflicts prevented and a reset button).
   - Settings also covers master/music/effects volume (stored only; audio comes later), UI scale and reduced motion.
   - HUD bottom-left (Phase 11): player name, carried item, current prompt. Ping, recipe book and orders keys may show "coming soon".
@@ -175,6 +175,13 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.8: On save the host sends the guest a copy without the token; a save made while the guest is away is sent when they rejoin. The guest keeps copies of one campaign per room, refuses copies dated over 10 minutes ahead of its clock, and a partner copy only replaces other partner copies in a full list.
 - 1.8: Continue reopens the saved room code (retrying a taken id 5 times at 1, 2, 4, 8 s), then opens under a new code and says so; restored cans go back to their own shelf slot, else the first free one, else they're dropped; spawn positions are fresh.
 - 1.8: Importing an older code of a campaign this browser has a later save of is refused (delete the later save first); store results (`stored`, `alreadySaved`, `newerKept`, `evicted`, `failed`) drive accurate messages.
+- 1.9: Settings (key bindings, volumes, UI scale, reduced motion, remembered name and apron) live in `src/session/settings.ts` under `localStorage` key `hue-and-me-settings`; they're client-only and never sent to the partner. Defaults for keys stay in `DEFAULT_KEY_BINDINGS`.
+- 1.9: Each action has a main key and an optional second key; hammer is "hold Interact". Choosing a key another action uses swaps them; an action can't lose its only key. Esc is always Cancel's main key; Esc while choosing a key cancels.
+- 1.9: Bindable keys: letters, digits, number pad, arrows, punctuation, Shift, Space, Tab, Enter and editing keys (not Ctrl/Alt/Cmd, Caps Lock or F-keys). In-game shortcuts ignore modifier combinations.
+- 1.9: Tab is the recipe-book key and is captured only while playing and not paused. Recipe book, orders and ping show "coming soon" hints bottom-right.
+- 1.9: Stored settings are parsed field by field; an action left without a key gets its free default keys, else the first free letter or digit, keeping the rest of the remap.
+- 1.9: Volumes default to master 80, music 70, effects 80 (stored only). UI scale 80–150% scales the HTML overlay via `--ui-scale`, never the canvas. Reduced motion follows the system by default (On/Off override) and stops walk bob, highlight pulse, arrow bounce and CSS transitions.
+- 1.9: The lobby remembers the last name and apron you pick; as a guest it replaces a continued campaign's saved partner name. Settings is reachable only from the main menu in v0.1.
 
 ## Phase 0 — Development instructions
 

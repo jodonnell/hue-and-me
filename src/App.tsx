@@ -11,17 +11,21 @@ import {
   createGuestLobby,
   createHostLobby,
   createSeatSession,
+  createSettingsStore,
   type HostLobby,
   type OnlineLobby,
   type SeatSession,
   type SeatSessionOptions,
   type SeatTransport,
+  type SettingsStore,
 } from './session'
 import { ContinueScreen } from './ui/ContinueScreen'
 import { JoinScreen } from './ui/JoinScreen'
 import { LobbyScreen } from './ui/LobbyScreen'
 import { MainMenu } from './ui/MainMenu'
 import { SeatScreen } from './ui/SeatScreen'
+import { SettingsScreen } from './ui/SettingsScreen'
+import { SettingsContext, useApplyDisplaySettings } from './ui/settingsContext'
 import { SubScreen } from './ui/SubScreen'
 import type { ScreenId } from './ui/menuItems'
 import {
@@ -45,10 +49,12 @@ interface AppProps {
   createTransport?: () => Transport
   /** How `?seat=` tabs reach each other without `&net=peer`. Default: `BroadcastChannel`. */
   createTabTransport?: () => SeatTransport
-  /** Overrides for `?seat=` tabs (tests pass storage, seat claims and timers). */
-  seatOptions?: Partial<Pick<SeatSessionOptions, 'storage' | 'claimSeat' | 'timers'>>
+  /** Overrides for `?seat=` tabs (tests pass storage, seat claims, timers and a clock). */
+  seatOptions?: Partial<Pick<SeatSessionOptions, 'storage' | 'claimSeat' | 'timers' | 'now'>>
   /** Saved campaigns. Default: this browser's `localStorage`. */
   saves?: SaveStore
+  /** This browser's settings. Default: kept in `localStorage`. */
+  settings?: SettingsStore
 }
 
 function App({
@@ -56,8 +62,11 @@ function App({
   createTabTransport = createBroadcastTransport,
   seatOptions,
   saves: givenSaves,
+  settings: givenSettings,
 }: AppProps) {
   const [saves] = useState(() => givenSaves ?? createSaveStore())
+  const [settings] = useState(() => givenSettings ?? createSettingsStore())
+  useApplyDisplaySettings(settings)
   // Test shortcuts (`?solo`, `?seat=`), read once.
   const [startMode, setStartMode] = useState<StartMode>(() =>
     startModeFromUrl(window.location.href)
@@ -109,13 +118,23 @@ function App({
     if (url !== window.location.href) window.history.replaceState(null, '', url)
   }
 
+  /** The name and apron last used in a lobby, to start the next one with. */
+  const remembered = () => {
+    const { playerName, apron } = settings.get()
+    return { name: playerName, ...(apron ? { apron } : {}) }
+  }
+
   const select = (next: Exclude<ScreenId, 'menu'>) => {
-    if (next === 'host') setOnline(createHostLobby({ transport: createTransport(), saves }))
+    if (next === 'host') {
+      setOnline(createHostLobby({ transport: createTransport(), saves, ...remembered() }))
+    }
     setScreen(next)
   }
 
   const join = (code: string) => {
-    setOnline(createGuestLobby({ transport: createTransport(), roomCode: code, saves }))
+    setOnline(
+      createGuestLobby({ transport: createTransport(), roomCode: code, saves, ...remembered() })
+    )
   }
 
   /** Continue: host a new room from a saved campaign. */
@@ -126,12 +145,14 @@ function App({
 
   if (screen === 'localTest') {
     return (
-      <Suspense fallback={<p className="loading">Loading the store…</p>}>
-        <LocalTestScreen
-          title={startMode.kind === 'solo' ? 'Solo' : 'Local Test'}
-          onBack={toMenu}
-        />
-      </Suspense>
+      <SettingsContext value={settings}>
+        <Suspense fallback={<p className="loading">Loading the store…</p>}>
+          <LocalTestScreen
+            title={startMode.kind === 'solo' ? 'Solo' : 'Local Test'}
+            onBack={toMenu}
+          />
+        </Suspense>
+      </SettingsContext>
     )
   }
 
@@ -149,6 +170,8 @@ function App({
         onLocalTest={import.meta.env.DEV ? () => setScreen('localTest') : undefined}
       />
     )
+  } else if (screen === 'settings') {
+    content = <SettingsScreen onBack={toMenu} />
   } else if (screen === 'continue') {
     content = <ContinueScreen saves={saves} onLoad={load} onBack={toMenu} />
   } else if (screen === 'host' || screen === 'join') {
@@ -161,7 +184,11 @@ function App({
     content = <SubScreen screen={screen} onBack={toMenu} />
   }
 
-  return <div className="app-shell">{content}</div>
+  return (
+    <SettingsContext value={settings}>
+      <div className="app-shell">{content}</div>
+    </SettingsContext>
+  )
 }
 
 export default App

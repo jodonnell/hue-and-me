@@ -22,6 +22,21 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* The HTML overlay is sized in rem, so Settings' UI scale (`--ui-scale`, set by the app) sizes it
+   all; the game canvas is not affected. */
+html {
+  font-size: calc(100% * var(--ui-scale, 1));
+}
+
+/* Reduced motion (Settings, following the system by default): no transitions or animations. */
+html[data-reduced-motion='true'] *,
+html[data-reduced-motion='true'] *::before,
+html[data-reduced-motion='true'] *::after {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}
+
 * {
   box-sizing: border-box;
 }

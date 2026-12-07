@@ -1,22 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
 import { mountGameView, type GameViewOptions } from '@/src/render'
 import { createKeyboardTracker, type KeyboardInput } from '@/src/session'
+import { useReducedMotion, useSettingsStore } from './settingsContext'
 
 /**
  * Mounts the Pixi game view in the returned element and plugs the keyboard into `input` while
  * the component is mounted. `options` are read once per `options` object, so pass a stable one
- * (e.g. from `useState` or `useMemo`). Returns an error message if the view couldn't start.
+ * (e.g. from `useState` or `useMemo`). The keyboard follows this browser's key bindings and the
+ * view its reduced-motion setting, both as they are at each moment (no remount when they change).
+ * Returns an error message if the view couldn't start.
  */
 export function useGameCanvas(options: GameViewOptions, input: KeyboardInput) {
   const hostRef = useRef<HTMLDivElement>(null)
   const [error, setError] = useState<string | null>(null)
+  const settings = useSettingsStore()
+  const reduceMotion = useReducedMotion()
+  const reduceRef = useRef(reduceMotion)
+  useEffect(() => {
+    reduceRef.current = reduceMotion
+  }, [reduceMotion])
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    const keyboard = createKeyboardTracker(window)
+    const keyboard = createKeyboardTracker(window, () => settings.get().bindings)
     input.plug(keyboard)
-    const view = mountGameView(host, options)
+    const view = mountGameView(host, { ...options, reducedMotion: () => reduceRef.current })
     let active = true
     view.ready.catch((reason: unknown) => {
       if (!active) return
@@ -29,7 +38,7 @@ export function useGameCanvas(options: GameViewOptions, input: KeyboardInput) {
       keyboard.dispose()
       input.plug(null)
     }
-  }, [options, input])
+  }, [options, input, settings])
 
   return { hostRef, error }
 }
