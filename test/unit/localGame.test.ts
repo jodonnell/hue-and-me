@@ -113,3 +113,75 @@ describe('local game', () => {
     expect(h.game.getFrame().current.tick).toBe(1)
   })
 })
+
+describe('local game commands and HUD', () => {
+  // p1 spawns right in front of the White base supply.
+  const config = {
+    ...CONFIG,
+    store: {
+      ...CONFIG.store,
+      spawns: [
+        { x: 1, y: 2 },
+        { x: 7, y: 5 },
+      ],
+    },
+  }
+
+  function commandHarness(actions: PlayerInput['action'][]) {
+    let time = 0
+    let pending: (() => void) | null = null
+    const game = createLocalGame({
+      readInput: () => ({ moveX: 0, moveY: 0, action: actions.shift() ?? 'none' }),
+      config,
+      now: () => time,
+      scheduleFrame: (callback) => {
+        pending = callback
+        return () => {}
+      },
+    })
+    return {
+      game,
+      frame() {
+        time += step
+        const run = pending
+        pending = null
+        run?.()
+      },
+    }
+  }
+
+  it('passes each command to the sim once and updates the HUD', () => {
+    const h = commandHarness(['interact'])
+    expect(h.game.getHud().focus).toMatchObject({ action: 'takeBase', command: 'interact' })
+    expect(h.game.getHud().carrying).toBeNull()
+    const listener = vi.fn()
+    h.game.subscribe(listener)
+    h.game.start()
+    h.frame()
+    expect(h.game.getFrame().current.cans).toHaveLength(1)
+    expect(h.game.getHud().carrying).toEqual({ id: 'can-1', base: 'white', state: 'open' })
+    expect(h.game.getHud().focus).toBeNull()
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the same HUD object, without notifying, while nothing on it changes', () => {
+    const h = commandHarness([])
+    const listener = vi.fn()
+    const unsubscribe = h.game.subscribe(listener)
+    const before = h.game.getHud()
+    h.game.start()
+    for (let i = 0; i < 5; i++) h.frame()
+    expect(h.game.getHud()).toBe(before)
+    expect(listener).not.toHaveBeenCalled()
+    unsubscribe()
+  })
+
+  it('stops notifying after unsubscribing', () => {
+    const h = commandHarness(['interact'])
+    const listener = vi.fn()
+    h.game.subscribe(listener)()
+    h.game.start()
+    h.frame()
+    expect(listener).not.toHaveBeenCalled()
+  })
+})

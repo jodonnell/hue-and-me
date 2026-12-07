@@ -36,8 +36,16 @@ export function gameWithPlayers(
     facingX: 0,
     facingY: 1,
     moving: false,
+    disposalConfirm: null,
   }))
-  return { tick: 0, rng: createRng(1), layout: createStoreLayout(config.store), players }
+  return {
+    tick: 0,
+    rng: createRng(1),
+    layout: createStoreLayout(config.store),
+    players,
+    cans: [],
+    nextCanId: 1,
+  }
 }
 
 export function player(state: GameState, id: PlayerId): Player {

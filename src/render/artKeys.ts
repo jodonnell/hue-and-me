@@ -1,4 +1,4 @@
-import type { Direction, StationType, TileArea, TileZone } from '@/src/sim'
+import type { CanBase, CanState, Direction, StationType, TileArea, TileZone } from '@/src/sim'
 
 /*
  * Names of every image the renderer draws. The atlas (`atlas.ts`) turns a key into a texture, so
@@ -20,6 +20,7 @@ export type ArtKey =
   | 'door/warehouse'
   | `station/${StationType}/${number}x${number}/${Direction}`
   | `player/${CharacterLook}/${CharacterView}`
+  | `can/${CanBase}/${CanState}`
 
 export function floorKind(zone: TileZone, area: TileArea, entrance: boolean): FloorKind {
   if (entrance) return 'entrance'
@@ -40,6 +41,11 @@ export function stationKey(station: {
 
 export function playerKey(look: CharacterLook, view: CharacterView): ArtKey {
   return `player/${look}/${view}`
+}
+
+/** A can's image shows its base and production state (Phase 2: cans reflect their state). */
+export function canKey(can: { base: CanBase; state: CanState }): ArtKey {
+  return `can/${can.base}/${can.state}`
 }
 
 /** Parses a station key back into its parts, or `null` if it isn't one. */

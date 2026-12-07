@@ -197,32 +197,32 @@ describe('sanitizeInput', () => {
   it.each([
     [
       { moveX: 1, moveY: -1 },
-      { moveX: 1, moveY: -1 },
+      { moveX: 1, moveY: -1, action: 'none' },
     ],
     [
       { moveX: 7, moveY: -0.25 },
-      { moveX: 1, moveY: -1 },
+      { moveX: 1, moveY: -1, action: 'none' },
     ],
     [
       { moveX: 0, moveY: 0 },
-      { moveX: 0, moveY: 0 },
+      { moveX: 0, moveY: 0, action: 'none' },
     ],
     [
       { moveX: -0, moveY: 0 },
-      { moveX: 0, moveY: 0 },
+      { moveX: 0, moveY: 0, action: 'none' },
     ],
     [
       { moveX: Number.NaN, moveY: 1 },
-      { moveX: 0, moveY: 1 },
+      { moveX: 0, moveY: 1, action: 'none' },
     ],
     [
       { moveX: Infinity, moveY: '1' },
-      { moveX: 0, moveY: 0 },
+      { moveX: 0, moveY: 0, action: 'none' },
     ],
-    [null, { moveX: 0, moveY: 0 }],
-    ['east', { moveX: 0, moveY: 0 }],
-    [{}, { moveX: 0, moveY: 0 }],
-    [JSON.parse('{"moveX":{"toString":1},"moveY":0}'), { moveX: 0, moveY: 0 }],
+    [null, { moveX: 0, moveY: 0, action: 'none' }],
+    ['east', { moveX: 0, moveY: 0, action: 'none' }],
+    [{}, { moveX: 0, moveY: 0, action: 'none' }],
+    [JSON.parse('{"moveX":{"toString":1},"moveY":0}'), { moveX: 0, moveY: 0, action: 'none' }],
   ])('turns %j into %j', (raw, expected) => {
     const result = sanitizeInput(raw)
     expect(result).toEqual(expected)

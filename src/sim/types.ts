@@ -112,6 +112,17 @@ export type PlayerId = 'p1' | 'p2'
 /** Movement axis value: -1, 0 or 1. */
 export type Axis = -1 | 0 | 1
 
+/**
+ * A disposal the player has started at the disposal bin and must confirm with a second
+ * interact before `untilTick` (inclusive). Cleared when it expires, when the player stops
+ * carrying that can, or when the bin is no longer the player's focus.
+ */
+export interface DisposalConfirm {
+  canId: string
+  stationId: string
+  untilTick: number
+}
+
 export interface Player {
   id: PlayerId
   /** Center position in sub-tile units (integers). */
@@ -122,12 +133,24 @@ export interface Player {
   facingY: Axis
   /** Whether the player moved this tick. */
   moving: boolean
+  /** A disposal waiting for confirmation, or `null`. */
+  disposalConfirm: DisposalConfirm | null
 }
+
+/**
+ * A one-shot command for one tick (unlike movement, which is held). The sim picks the target
+ * itself from the player's position (see `findFocus`), so a command never names what it acts on.
+ * - `interact` (E): take a can from the base supply, throw a can away at the disposal bin.
+ * - `pickUpPlace` (Space): pick a can up from a slot, or put the carried can into a slot.
+ */
+export type PlayerAction = 'none' | 'interact' | 'pickUpPlace'
 
 /** One player's input for one tick. Plain data; guest input is sanitized before use. */
 export interface PlayerInput {
   moveX: Axis
   moveY: Axis
+  /** At most one command per tick. Missing means `none`. */
+  action?: PlayerAction
 }
 
 /** Inputs for one tick, keyed by player. A missing player stands still. */
@@ -138,6 +161,31 @@ export interface RngState {
   seed: number
 }
 
+/** Paint bases. Only White exists in v0.1; Neutral, Deep and Ultra Deep come with Phase 4. */
+export type CanBase = 'white'
+
+/**
+ * Production state of a can. Only `open` exists so far; Phase 4 adds, in order: `pigmented`,
+ * `looseLid`, `partiallyHammered`, `sealed`, `shaking`, `finished`, `ready`, `stored` (and
+ * sold/discarded cans leave `GameState.cans`). Every transition is validated by the sim.
+ */
+export type CanState = 'open'
+
+/**
+ * Where a can is. Cans are never on the floor: a player holds them or a station slot does.
+ * `slot` is 0-based and below the station's `slots`.
+ */
+export type CanLocation =
+  { kind: 'player'; playerId: PlayerId } | { kind: 'slot'; stationId: string; slot: number }
+
+export interface Can {
+  /** Unique and deterministic (`can-<n>` from `GameState.nextCanId`); never reused. */
+  id: string
+  base: CanBase
+  state: CanState
+  location: CanLocation
+}
+
 export interface GameState {
   /** Number of fixed steps run so far. */
   tick: number
@@ -145,4 +193,8 @@ export interface GameState {
   layout: StoreLayout
   /** Processed in array order each tick. */
   players: Player[]
+  /** Every can in the store, in creation order. */
+  cans: Can[]
+  /** Number used for the next can's id. */
+  nextCanId: number
 }

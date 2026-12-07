@@ -38,7 +38,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - A "Local Test" entry (dev builds only) runs the sim in one browser with one keyboard-controlled player (the loop lives in `src/session/`; the UI hands the renderer a way to read state, since `render` cannot import `session`), so rendering and movement can be tried without networking.
   - **Done when:** projection math has unit tests; in a real browser the store renders, the player walks with WASD/arrows and collides with walls and stations.
 
-- [ ] **1.4 Cans, carrying and interaction**
+- [x] **1.4 Cans, carrying and interaction**
   - Can entities with a unique id, location (player, slot, floor-free surfaces), base and an `open` state for now (production states come in v0.2; design the state field to extend to Phase 4's list).
   - Interacting with the White base supply creates an open can in the player's hands (sheen selection and inventory deduction come later). Players carry one can at a time.
   - Pick up / place (Space) on worktable-like slots: front counter, pickup area, shelf slots, and machine slots. Machines just hold a can for now. Disposal bin removes a can after a short confirm.
@@ -60,6 +60,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - Both players see each other move, carry, place and dispose of cans.
   - The store layout lives in `GameState`; send it only when it changes (or split static data out of snapshots) rather than in every 20 Hz snapshot.
   - Keep the guest's layout object identity stable between snapshots (the renderer rebuilds sprites when the layout reference changes), or compare a layout version.
+  - Commands carry the focus the player saw (station, slot, action); the host applies a command only if it still matches the host's own `findFocus` for that player, otherwise rejects it. This stops a delayed guest press acting on a different can or slot than the one shown. Focus is still decided by the sim, never trusted from the client.
   - The host loop must tick from a timer, not `requestAnimationFrame`, so a hidden host tab doesn't freeze the game for the guest.
   - The renderer's `RenderFrame` has one interpolation alpha; the guest loop combines its predicted self with the interpolated partner into that shape (or extend `RenderFrame` if that gets awkward).
   - **Done when:** tests with the fake transport and simulated latency show guest prediction converging to the host state and guest commands that conflict with the host resolved by the host (e.g. both grab one can); two browser tabs play together smoothly.
@@ -112,6 +113,13 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.3: The local loop runs on `requestAnimationFrame` with a fixed-step clock (catch-up capped at 5 ticks); moves over 1 tile snap instead of interpolating.
 - 1.3: "Local Test" is a dev-only, lazy-loaded screen under a separate "Developer tools" menu; Pixi isn't in the production bundle yet.
 - 1.3: Held keys are cleared on window blur, on Meta release (macOS drops keyups) and when the page is hidden.
+- 1.4: E (interact) takes a can from the base supply and throws a can away at the bin; Space (pick up / place) takes from or puts into any slot (front counter, pickup area, shelf, mixer, lid station, shaker).
+- 1.4: Commands carry no target: the sim resolves each player's focus (nearest actionable slot or station within `interactionReach` of 1 tile, player on the station's working side; ties go to the earlier station, then the lower slot) from the state at the start of the tick. Renderer and HUD show that same focus.
+- 1.4: One command per player per tick; commands run in player order (p1, then p2) and are re-checked, so a contested can or slot goes to exactly one player.
+- 1.4: Throwing a can away takes a second E within 1.5 s (`disposalConfirmSeconds`); the pending confirm is player state and is cancelled by walking away, putting the can down, or timing out.
+- 1.4: Cans are always in a player's hands or a slot, never on the floor. Ids are `can-<n>` from `GameState.nextCanId`, never reused; what's carried and which slots are full are derived from `GameState.cans`.
+- 1.4: Command key presses are queued in session (at most 3, auto-repeat ignored, cleared on blur or hide) and handed to the sim one per tick.
+- 1.4: The contextual prompt text is shown in the bottom-left HTML HUD; the world shows an outline, brightened station and arrow marker.
 
 ## Phase 0 — Development instructions
 

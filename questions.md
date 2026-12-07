@@ -16,6 +16,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Movement direction (from 1.3).** Default: screen-relative, so W walks up the screen (diagonal in the store's grid). Alternative: W moves along the store's grid.
 - **Viewing angle (from 1.3).** Default: viewed from the south-east, entrance at the lower left. Alternative: from the south-west.
 - **Store size on screen (from 1.3).** The camera fits the whole store, so on wide screens it's fairly small. Default: fit the whole store (Phase 2 says to start that way). Alternative: zoom in and follow the player.
+- **Throw-away confirm (from 1.4).** Default: press E at the bin, then E again within 1.5 s. Alternative: hold E about 1 s (but that's close to the hammer's hold-E).
+- **Hint when nothing can be done (from 1.4).** Default: no prompt or highlight (e.g. empty-handed at an empty counter). Alternative: a passive hint like "Shaker (empty)".
+- **Interaction reach (from 1.4).** Default: 1 tile, so on the 4-slot counter you stand roughly in front of the slot you want. A longer reach makes slot choice depend more on exact position.
 
 ## Defaults to tune in playtesting
 

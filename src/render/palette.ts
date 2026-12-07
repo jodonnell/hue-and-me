@@ -33,6 +33,10 @@ export const PALETTE = {
   screen: 0xbde8c8,
   can: 0xf7f7f2,
   canLid: 0xaab3ba,
+  whitePaint: 0xfdfcf7,
+  /** Station highlight for the player's focus, and for a disposal waiting to be confirmed. */
+  focus: 0xffd84a,
+  focusWarning: 0xe0473c,
   plant: 0x5aa469,
 
   teal: 0x1f9e94,

@@ -1,14 +1,40 @@
-import { Application, Container, Graphics, Sprite, Text, type Ticker } from 'pixi.js'
-import { CONFIG, type Config, type PlayerId, type StoreLayout } from '@/src/sim'
+import {
+  Application,
+  ColorMatrixFilter,
+  Container,
+  Graphics,
+  Sprite,
+  Text,
+  type Ticker,
+} from 'pixi.js'
+import {
+  CONFIG,
+  findFocus,
+  type Can,
+  type Config,
+  type Focus,
+  type PlayerId,
+  type Station,
+  type StoreLayout,
+} from '@/src/sim'
 import { createPlaceholderAtlas, type ArtAtlas } from './atlas'
-import type { ArtKey, CharacterLook } from './artKeys'
+import { canKey, type ArtKey, type CharacterLook } from './artKeys'
 import { fitCamera, storeBounds } from './camera'
 import { createDepthSorter, type DepthSorter, type Footprint } from './depth'
 import { interpolatePlayers, type FrameSource, type PlayerView } from './interpolate'
 import { worldToScreen } from './iso'
+import { isoRoundedRect } from './isoShapes'
 import { PALETTE } from './palette'
-import { ART_HEIGHTS } from './placeholderArt'
-import { planFloor, planObjects, playerFootprint, playerPose } from './scene'
+import { ART_HEIGHTS } from './artHeights'
+import {
+  FOCUS_MARKER_LIFT,
+  carriedCanOffset,
+  planFloor,
+  planObjects,
+  playerFootprint,
+  playerPose,
+  slotSpot,
+} from './scene'
 
 /*
  * The Pixi side of the renderer. `mountGameView` creates one Pixi `Application` inside a host
@@ -22,6 +48,8 @@ export interface GameViewOptions {
   playerNames?: Partial<Record<PlayerId, string>>
   /** Apron colour per player. Defaults to teal for p1 and orange for p2. */
   looks?: Partial<Record<PlayerId, CharacterLook>>
+  /** The player at this screen, whose focus is highlighted. Default `p1`. */
+  localPlayerId?: PlayerId
   config?: Config
 }
 
@@ -40,6 +68,9 @@ const CAMERA_MARGIN = 24
 /** Walk cycle: bob height in world pixels and speed in radians per millisecond. */
 const BOB_HEIGHT = 5
 const BOB_SPEED = 0.018
+/** Focus highlight: pulse speed (radians per millisecond) and marker bob height (world pixels). */
+const FOCUS_PULSE_SPEED = 0.006
+const FOCUS_MARKER_BOB = 6
 
 export function mountGameView(host: HTMLElement, options: GameViewOptions): GameView {
   const app = new Application()
@@ -94,6 +125,13 @@ interface PlayerSprites {
   label: Container
   key: ArtKey | null
   walkTime: number
+  /** Where a carried can goes, and whether behind the body (facing away) or in front. */
+  carryOffset: { dx: number; dy: number; behind: boolean }
+}
+
+interface CanSprite {
+  sprite: Sprite
+  key: ArtKey
 }
 
 function startScene(app: Application, options: GameViewOptions): () => void {
@@ -105,15 +143,32 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   // The world container is the camera: it is scaled and moved to fit the store in the canvas.
   const world = new Container()
   const floorLayer = new Container()
+  const focusFloorLayer = new Container()
   const objectLayer = new Container({ sortableChildren: true })
   const labelLayer = new Container({ sortableChildren: true })
-  world.addChild(floorLayer, objectLayer, labelLayer)
+  world.addChild(floorLayer, focusFloorLayer, objectLayer, labelLayer)
+  const localId = options.localPlayerId ?? 'p1'
   app.stage.addChild(world)
 
   let layout: StoreLayout | null = null
   let statics: { sprite: Sprite; footprint: Footprint }[] = []
+  let stationSprites = new Map<string, { station: Station; sprite: Sprite }>()
   let depthSorter: DepthSorter = createDepthSorter([])
   const players = new Map<PlayerId, PlayerSprites>()
+  const cans = new Map<string, CanSprite>()
+
+  // The local player's focus: an outline on the floor around the station, a brighter station and
+  // a marker bobbing above the slot. Redrawn only when the focus changes.
+  const focusOutline = new Graphics()
+  focusFloorLayer.addChild(focusOutline)
+  const focusMarker = new Graphics()
+  focusMarker.zIndex = Number.MAX_SAFE_INTEGER
+  labelLayer.addChild(focusMarker)
+  const focusFilter = new ColorMatrixFilter()
+  focusFilter.brightness(1.18, false)
+  let focusKey = ''
+  let focusSprite: Sprite | null = null
+  let focusTime = 0
   let viewW = -1
   let viewH = -1
 
@@ -125,12 +180,20 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       const p = worldToScreen(plan.x, plan.y)
       floorLayer.addChild(placeSprite(atlas, plan.key, p.x, p.y))
     }
-    statics = planObjects(next).map((plan) => {
+    const plans = planObjects(next)
+    statics = plans.map((plan) => {
       const p = worldToScreen(plan.footprint.minX, plan.footprint.minY)
       const sprite = placeSprite(atlas, plan.key, p.x, p.y)
       objectLayer.addChild(sprite)
       return { sprite, footprint: plan.footprint }
     })
+    stationSprites = new Map()
+    for (const station of next.stations) {
+      const index = plans.findIndex((plan) => plan.id === `station-${station.id}`)
+      if (index >= 0) stationSprites.set(station.id, { station, sprite: statics[index].sprite })
+    }
+    focusKey = '' // redraw the focus highlight against the new layout
+    focusSprite = null
     // Walls and stations never move, so their relations are worked out once per layout.
     depthSorter = createDepthSorter(statics.map((st) => st.footprint))
     viewW = -1 // refit the camera to the new size
@@ -157,7 +220,13 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       objectLayer.addChild(body)
       const label = createNameLabel(names[id], looks[id])
       labelLayer.addChild(label)
-      entry = { body, label, key: null, walkTime: 0 }
+      entry = {
+        body,
+        label,
+        key: null,
+        walkTime: 0,
+        carryOffset: carriedCanOffset('front', false),
+      }
       players.set(id, entry)
     }
     return entry
@@ -177,6 +246,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     const p = worldToScreen(view.x, view.y)
     entry.body.position.set(p.x, p.y - bob)
     entry.body.scale.x = pose.flip ? -1 : 1
+    entry.carryOffset = carriedCanOffset(pose.view, pose.flip)
     entry.label.position.set(p.x, p.y - ART_HEIGHTS.nameLabel - bob)
     // Nearer players' labels overlap further ones'.
     entry.label.zIndex = p.y
@@ -208,12 +278,108 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         index < statics.length ? statics[index].sprite : moverSprites[index - statics.length]
       sprite.zIndex = rank
     })
+
+    updateCans(frame.current.cans)
+    updateFocus(findFocus(frame.current, localId, config), ticker.deltaMS)
+  }
+
+  /**
+   * One sprite per can, drawn right after whatever holds it: depth ranks are whole numbers, so
+   * +-0.25 (in hands) and +0.5 (in a slot) slot cans in without disturbing anything else.
+   */
+  function updateCans(list: readonly Can[]): void {
+    const seen = new Set<string>()
+    for (const can of list) {
+      seen.add(can.id)
+      const key = canKey(can)
+      let entry = cans.get(can.id)
+      if (!entry) {
+        entry = { sprite: new Sprite(), key }
+        objectLayer.addChild(entry.sprite)
+        cans.set(can.id, entry)
+        setFrame(entry.sprite, key)
+      } else if (entry.key !== key) {
+        entry.key = key
+        setFrame(entry.sprite, key)
+      }
+      const { sprite } = entry
+      const loc = can.location
+      if (loc.kind === 'player') {
+        const holder = players.get(loc.playerId)
+        sprite.visible = holder?.body.visible ?? false
+        if (!holder) continue
+        const hold = holder.carryOffset
+        sprite.position.set(holder.body.x + hold.dx, holder.body.y + hold.dy)
+        sprite.zIndex = holder.body.zIndex + (hold.behind ? -0.25 : 0.25)
+      } else {
+        const holder = stationSprites.get(loc.stationId)
+        sprite.visible = holder !== undefined
+        if (!holder) continue
+        const spot = slotSpot(holder.station, loc.slot)
+        const p = worldToScreen(spot.x, spot.y, spot.z)
+        sprite.position.set(p.x, p.y)
+        sprite.zIndex = holder.sprite.zIndex + 0.5 + loc.slot * 0.001
+      }
+    }
+    for (const [id, entry] of cans) {
+      if (seen.has(id)) continue
+      entry.sprite.destroy()
+      cans.delete(id)
+    }
+  }
+
+  function setFrame(sprite: Sprite, key: ArtKey): void {
+    const frame = atlas.frame(key)
+    sprite.texture = frame.texture
+    sprite.anchor.set(frame.anchor.x, frame.anchor.y)
+  }
+
+  function updateFocus(focus: Focus | null, deltaMs: number): void {
+    const target = focus ? stationSprites.get(focus.stationId) : undefined
+    const key = focus && target ? `${focus.stationId}/${focus.slot}/${focus.action}` : ''
+    if (key !== focusKey) {
+      focusKey = key
+      focusOutline.clear()
+      focusMarker.clear()
+      if (focusSprite) focusSprite.filters = []
+      focusSprite = null
+      if (focus && target) {
+        const { station, sprite } = target
+        const color = focus.action === 'confirmDispose' ? PALETTE.focusWarning : PALETTE.focus
+        const pad = 0.08
+        focusOutline
+          .poly(
+            isoRoundedRect(
+              station.x - pad,
+              station.y - pad,
+              station.x + station.width + pad,
+              station.y + station.height + pad,
+              0,
+              0.18
+            )
+          )
+          .fill({ color, alpha: 0.25 })
+          .stroke({ width: 6, color, join: 'round' })
+        drawFocusMarker(focusMarker, color)
+        const spot = slotSpot(station, focus.slot)
+        const p = worldToScreen(spot.x, spot.y, spot.z + FOCUS_MARKER_LIFT)
+        focusMarker.position.set(p.x, p.y)
+        sprite.filters = [focusFilter]
+        focusSprite = sprite
+      }
+    }
+    if (!focusKey) return
+    focusTime += deltaMs
+    const pulse = (Math.sin(focusTime * FOCUS_PULSE_SPEED) + 1) / 2
+    focusOutline.alpha = 0.55 + 0.45 * pulse
+    focusMarker.pivot.y = pulse * FOCUS_MARKER_BOB
   }
 
   app.ticker.add(update)
   return () => {
     app.ticker.remove(update)
     app.destroy(true, { children: true })
+    focusFilter.destroy()
     atlas.destroy()
   }
 }
@@ -223,6 +389,13 @@ function placeSprite(atlas: ArtAtlas, key: ArtKey, x: number, y: number): Sprite
   const sprite = new Sprite({ texture: frame.texture, anchor: frame.anchor })
   sprite.position.set(x, y)
   return sprite
+}
+
+/** A chunky arrow pointing down at the focused slot, tip at (0, 0). */
+function drawFocusMarker(g: Graphics, color: number): void {
+  g.poly([0, 0, -13, -16, -6, -16, -6, -30, 6, -30, 6, -16, 13, -16])
+    .fill(color)
+    .stroke({ width: 3, color: PALETTE.ink, join: 'round' })
 }
 
 /** A rounded name tag in the player's apron colour, centred on its bottom edge. */

@@ -1,4 +1,5 @@
 import { CONFIG, type Config } from './config'
+import { applyAction, expireDisposalConfirms, findFocus } from './interaction'
 import { IDLE_INPUT, isPlayerPlacementFree, movePlayer, sanitizeInput } from './movement'
 import { createRng } from './rng'
 import { createStoreLayout } from './store'
@@ -24,6 +25,7 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
       facingX: 0,
       facingY: 1,
       moving: false,
+      disposalConfirm: null,
     }
   })
   players.forEach((p, index) => {
@@ -33,23 +35,38 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
       )
     }
   })
-  return { tick: 0, rng: createRng(seed), layout, players }
+  return { tick: 0, rng: createRng(seed), layout, players, cans: [], nextCanId: 1 }
 }
 
 /**
  * Runs one fixed simulation step and returns the new state; the input state is not modified.
- * Players move in array order, each seeing the others' latest positions. Every input is
- * validated here (see `sanitizeInput`), so untrusted guest input can be passed straight in; a
- * player without input stands still.
+ * Every input is validated here (see `sanitizeInput`), so untrusted guest input can be passed
+ * straight in; a player without input stands still and does nothing.
+ *
+ * Order within a tick:
+ * 1. Each player's focus is found from the state as it was before the tick (what they saw).
+ * 2. Commands run one at a time in player order (p1, then p2), each re-checked against the state
+ *    left by the one before, so two players can never take the same can.
+ * 3. Players move in array order, each seeing the others' latest positions.
+ * 4. Started disposals that can no longer be confirmed are dropped.
  */
 export function tick(state: GameState, inputs: TickInputs, config: Config = CONFIG): GameState {
   // Anything other than a plain object (null, an array, a primitive) counts as no input.
   const valid = typeof inputs === 'object' && inputs !== null && !Array.isArray(inputs)
-  let players = state.players
-  for (const { id } of state.players) {
-    const input = valid && Object.hasOwn(inputs, id) ? sanitizeInput(inputs[id]) : IDLE_INPUT
-    const moved = movePlayer(state.layout, players, id, input, config)
+  const playerInputs = state.players.map(({ id }) =>
+    valid && Object.hasOwn(inputs, id) ? sanitizeInput(inputs[id]) : IDLE_INPUT
+  )
+  const focuses = state.players.map(({ id }) => findFocus(state, id, config))
+
+  let next = state
+  state.players.forEach(({ id }, index) => {
+    next = applyAction(next, id, playerInputs[index].action ?? 'none', focuses[index], config)
+  })
+
+  let players = next.players
+  state.players.forEach(({ id }, index) => {
+    const moved = movePlayer(next.layout, players, id, playerInputs[index], config)
     players = players.map((p) => (p.id === id ? moved : p))
-  }
-  return { ...state, tick: state.tick + 1, players }
+  })
+  return expireDisposalConfirms({ ...next, tick: state.tick + 1, players }, config)
 }

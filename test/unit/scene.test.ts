@@ -1,6 +1,14 @@
-import { parseStationKey, stationKey } from '@/src/render/artKeys'
-import { isBackWall, planFloor, planObjects, playerFootprint, playerPose } from '@/src/render/scene'
-import { CONFIG, createStoreLayout, tileAt } from '@/src/sim'
+import { canKey, parseStationKey, stationKey } from '@/src/render/artKeys'
+import {
+  carriedCanOffset,
+  isBackWall,
+  planFloor,
+  planObjects,
+  playerFootprint,
+  playerPose,
+  slotSpot,
+} from '@/src/render/scene'
+import { CONFIG, createStoreLayout, interactionPoint, tileAt } from '@/src/sim'
 
 const layout = createStoreLayout(CONFIG.store)
 
@@ -125,5 +133,43 @@ describe('playerPose', () => {
 describe('playerFootprint', () => {
   it('is a square around the centre', () => {
     expect(playerFootprint(5.5, 4.5, 0.3)).toEqual({ minX: 5.2, minY: 4.2, maxX: 5.8, maxY: 4.8 })
+  })
+})
+
+describe('cans in the scene', () => {
+  it('names can art by base and state', () => {
+    expect(canKey({ base: 'white', state: 'open' })).toBe('can/white/open')
+  })
+
+  it('spreads multi-slot spots along the working side like the sim does', () => {
+    for (const station of layout.stations.filter((s) => s.slots > 1)) {
+      for (let slot = 0; slot < station.slots; slot++) {
+        const spot = slotSpot(station, slot)
+        const point = interactionPoint(station, slot)
+        expect(spot.x, `${station.id} ${slot}`).toBeCloseTo(point.x / CONFIG.positionScale, 2)
+        // Inside the footprint, on top of the station.
+        expect(spot.y).toBeGreaterThan(station.y)
+        expect(spot.y).toBeLessThan(station.y + station.height)
+        expect(spot.z).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('places cans in single-slot machines on top, above the counter height', () => {
+    const shaker = layout.stations.find((s) => s.type === 'shaker')!
+    const counter = layout.stations.find((s) => s.type === 'frontCounter')!
+    expect(slotSpot(shaker, 0).z).toBeGreaterThan(slotSpot(counter, 0).z)
+  })
+
+  it('spreads slots along y for stations worked from the east or west', () => {
+    const shelf = layout.stations.find((s) => s.type === 'shelf')!
+    const turned = { ...shelf, width: 1, height: 2, facing: 'east' as const }
+    expect(slotSpot(turned, 1)).toMatchObject({ x: turned.x + 0.5, y: turned.y + 1.5 })
+  })
+
+  it('holds a carried can in front, or at the side and behind when facing away', () => {
+    expect(carriedCanOffset('front', false)).toMatchObject({ behind: false })
+    expect(carriedCanOffset('back', false).behind).toBe(true)
+    expect(carriedCanOffset('front', true).dx).toBe(-carriedCanOffset('front', false).dx)
   })
 })

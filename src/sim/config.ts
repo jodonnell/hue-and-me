@@ -131,6 +131,13 @@ const values = {
   positionScale: 1000,
   /** Half the width of a player's square collision box, in position units (0.6 tiles wide). */
   playerHalfSize: 300,
+  /**
+   * How far a player can reach to use a station, in position units: the distance from the
+   * player's centre to a slot (or the station's middle) on the edge of the station's working side.
+   */
+  interactionReach: 1000,
+  /** Time to confirm throwing a can away with a second interact at the disposal bin, in seconds. */
+  disposalConfirmSeconds: 1.5,
   /** The starting store layout and spawn tiles. */
   store: startingStore,
 }
@@ -163,4 +170,9 @@ export function movePerTick(config: Config = CONFIG): number {
  */
 export function diagonalMovePerTick(config: Config = CONFIG): number {
   return Math.round(movePerTick(config) * Math.SQRT1_2)
+}
+
+/** Ticks a started disposal stays open for its confirming interact. */
+export function disposalConfirmTicks(config: Config = CONFIG): number {
+  return Math.max(1, Math.round(config.disposalConfirmSeconds * config.tickRate))
 }

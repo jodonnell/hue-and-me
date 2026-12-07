@@ -1,6 +1,9 @@
 import { worldToScreen } from '@/src/render/iso'
 import {
   DEFAULT_KEY_BINDINGS,
+  MAX_QUEUED_COMMANDS,
+  commandForKey,
+  createKeyboardInput,
   screenDirectionToInput,
   createKeyboardTracker,
   directionFromKeys,
@@ -34,15 +37,44 @@ describe('directionFromKeys', () => {
       moveDown: ['KeyK'],
       moveLeft: ['KeyJ'],
       moveRight: ['KeyL'],
+      interact: ['KeyU'],
+      pickUpPlace: ['KeyO'],
     }
     expect(directionFromKeys(new Set(['KeyI', 'KeyL']), bindings)).toEqual({ x: 1, y: -1 })
     expect(directionFromKeys(new Set(['KeyW']), bindings)).toEqual({ x: 0, y: 0 })
   })
 
-  it('binds WASD and the arrow keys by default', () => {
+  it('binds WASD, the arrow keys, E and Space by default', () => {
     expect(Object.values(DEFAULT_KEY_BINDINGS).flat().sort()).toEqual(
-      ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'KeyA', 'KeyD', 'KeyS', 'KeyW'].sort()
+      [
+        'ArrowDown',
+        'ArrowLeft',
+        'ArrowRight',
+        'ArrowUp',
+        'KeyA',
+        'KeyD',
+        'KeyS',
+        'KeyW',
+        'KeyE',
+        'Space',
+      ].sort()
     )
+    expect(DEFAULT_KEY_BINDINGS.interact).toEqual(['KeyE'])
+    expect(DEFAULT_KEY_BINDINGS.pickUpPlace).toEqual(['Space'])
+  })
+})
+
+describe('commandForKey', () => {
+  it('maps E to interact and Space to pick up / place', () => {
+    expect(commandForKey('KeyE')).toBe('interact')
+    expect(commandForKey('Space')).toBe('pickUpPlace')
+    expect(commandForKey('KeyW')).toBeNull()
+  })
+
+  it('follows custom bindings', () => {
+    const bindings: KeyBindings = { ...DEFAULT_KEY_BINDINGS, interact: ['KeyF'] }
+    expect(commandForKey('KeyF', bindings)).toBe('interact')
+    expect(commandForKey('KeyE', bindings)).toBeNull()
   })
 })
 
@@ -117,6 +149,51 @@ describe('createKeyboardTracker', () => {
     }
   })
 
+  it('queues command presses and hands each out once, oldest first', () => {
+    key('keydown', 'KeyE')
+    key('keyup', 'KeyE')
+    key('keydown', 'Space')
+    expect(tracker.takeCommand()).toBe('interact')
+    expect(tracker.takeCommand()).toBe('pickUpPlace')
+    expect(tracker.takeCommand()).toBe('none')
+  })
+
+  it('does not treat command keys as movement, and stops Space scrolling the page', () => {
+    expect(key('keydown', 'Space').defaultPrevented).toBe(true)
+    expect(tracker.direction()).toEqual({ x: 0, y: 0 })
+  })
+
+  it('ignores auto-repeat for commands', () => {
+    key('keydown', 'KeyE')
+    key('keydown', 'KeyE', { repeat: true })
+    key('keydown', 'KeyE', { repeat: true })
+    expect(tracker.takeCommand()).toBe('interact')
+    expect(tracker.takeCommand()).toBe('none')
+  })
+
+  it('keeps only the latest few presses', () => {
+    for (let i = 0; i < MAX_QUEUED_COMMANDS; i++) key('keydown', 'KeyE')
+    key('keydown', 'Space')
+    const taken = Array.from({ length: MAX_QUEUED_COMMANDS + 1 }, () => tracker.takeCommand())
+    expect(taken.at(-2)).toBe('pickUpPlace')
+    expect(taken.at(-1)).toBe('none')
+  })
+
+  it('drops queued presses when the window loses focus', () => {
+    key('keydown', 'KeyE')
+    window.dispatchEvent(new Event('blur'))
+    expect(tracker.takeCommand()).toBe('none')
+  })
+
+  it('ignores command keys typed in text fields or with modifiers', () => {
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    input.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }))
+    input.remove()
+    key('keydown', 'Space', { ctrlKey: true })
+    expect(tracker.takeCommand()).toBe('none')
+  })
+
   it('stops listening once disposed', () => {
     tracker.dispose()
     key('keydown', 'KeyS')
@@ -157,5 +234,24 @@ describe('screenDirectionToInput', () => {
 
   it('treats any magnitude by its sign', () => {
     expect(screenDirectionToInput(5, -0.2)).toEqual(screenDirectionToInput(1, -1))
+  })
+})
+
+describe('createKeyboardInput', () => {
+  it('is idle with no tracker plugged in', () => {
+    expect(createKeyboardInput().read()).toEqual({ moveX: 0, moveY: 0, action: 'none' })
+  })
+
+  it('reads movement and one command per read from the plugged-in tracker', () => {
+    const input = createKeyboardInput()
+    const tracker = createKeyboardTracker(window)
+    input.plug(tracker)
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS' }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE' }))
+    expect(input.read()).toEqual({ ...screenDirectionToInput(0, 1), action: 'interact' })
+    expect(input.read()).toEqual({ ...screenDirectionToInput(0, 1), action: 'none' })
+    input.plug(null)
+    expect(input.read()).toEqual({ moveX: 0, moveY: 0, action: 'none' })
+    tracker.dispose()
   })
 })

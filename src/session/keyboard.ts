@@ -1,22 +1,42 @@
-import type { Axis, PlayerInput } from '@/src/sim'
+import type { Axis, PlayerAction, PlayerInput } from '@/src/sim'
 
 /*
- * Keyboard input, from held keys to the sim's `PlayerInput`. Keys are named by
+ * Keyboard input, from keys to the sim's `PlayerInput`. Keys are named by
  * `KeyboardEvent.code` (physical position, e.g. "KeyW"), so WASD works on any keyboard layout.
- * Bindings are plain data so Settings (chunk 1.9) can remap them. Keys give a direction on
- * screen; `screenDirectionToInput` turns that into world movement for the renderer's view.
+ * Bindings are plain data so Settings (chunk 1.9) can remap them. Movement keys are held and give
+ * a direction on screen; `screenDirectionToInput` turns that into world movement for the
+ * renderer's view. Command keys (interact, pick up / place) are one-shot: each press is queued and
+ * handed to the sim once, one per tick.
  */
 
 export type MoveAction = 'moveUp' | 'moveDown' | 'moveLeft' | 'moveRight'
 
+/** Sim commands bound to keys (every `PlayerAction` except `none`). */
+export type CommandAction = Exclude<PlayerAction, 'none'>
+
 /** Keys bound to each action; any of them triggers it. */
-export type KeyBindings = Readonly<Record<MoveAction, readonly string[]>>
+export type KeyBindings = Readonly<Record<MoveAction | CommandAction, readonly string[]>>
 
 export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   moveUp: ['KeyW', 'ArrowUp'],
   moveDown: ['KeyS', 'ArrowDown'],
   moveLeft: ['KeyA', 'ArrowLeft'],
   moveRight: ['KeyD', 'ArrowRight'],
+  interact: ['KeyE'],
+  pickUpPlace: ['Space'],
+}
+
+const COMMAND_ACTIONS: readonly CommandAction[] = ['interact', 'pickUpPlace']
+
+/** Presses kept waiting for the sim at most; older ones are dropped first. */
+export const MAX_QUEUED_COMMANDS = 3
+
+/** The command a key triggers, if any. */
+export function commandForKey(
+  code: string,
+  bindings: KeyBindings = DEFAULT_KEY_BINDINGS
+): CommandAction | null {
+  return COMMAND_ACTIONS.find((action) => bindings[action].includes(code)) ?? null
 }
 
 /** A direction on screen: x right, y down, each -1, 0 or 1. */
@@ -58,6 +78,8 @@ function toAxis(value: number): Axis {
 export interface KeyboardTracker {
   /** The direction the currently held keys ask for. */
   direction(): ScreenDirection
+  /** The oldest command press not yet handed out (and forgets it), or `none`. */
+  takeCommand(): PlayerAction
   /** Stops listening and forgets held keys. */
   dispose(): void
 }
@@ -78,10 +100,11 @@ function isTyping(event: Event): boolean {
 }
 
 /**
- * Tracks held keys on `target` (normally `window`). Bound keys don't scroll the page. Held keys
- * are dropped whenever their key-up events may never arrive: when the window loses focus, when
- * the page is hidden (`visibility`, normally `document`), and when Meta is released (macOS sends
- * no key-up for keys let go while Cmd is held).
+ * Tracks held keys and command presses on `target` (normally `window`). Bound keys don't scroll
+ * the page. Held keys are dropped whenever their key-up events may never arrive: when the window
+ * loses focus, when the page is hidden (`visibility`, normally `document`), and when Meta is
+ * released (macOS sends no key-up for keys let go while Cmd is held). Command presses are queued
+ * (auto-repeat ignored, at most `MAX_QUEUED_COMMANDS`) and dropped on blur or hide.
  */
 export function createKeyboardTracker(
   target: ListenerTarget,
@@ -90,12 +113,20 @@ export function createKeyboardTracker(
 ): KeyboardTracker {
   const bound = new Set(Object.values(bindings).flat())
   const pressed = new Set<string>()
+  const commands: CommandAction[] = []
 
   const onKeyDown = (event: Event) => {
     const { code, ctrlKey, metaKey, altKey } = event as KeyboardEvent
     // Shortcuts like Cmd+A belong to the browser, and their key-up may never arrive.
     if (!bound.has(code) || isTyping(event) || ctrlKey || metaKey || altKey) return
     event.preventDefault()
+    const command = commandForKey(code, bindings)
+    if (command) {
+      if ((event as KeyboardEvent).repeat) return
+      commands.push(command)
+      if (commands.length > MAX_QUEUED_COMMANDS) commands.shift()
+      return
+    }
     pressed.add(code)
   }
   const onKeyUp = (event: Event) => {
@@ -103,9 +134,13 @@ export function createKeyboardTracker(
     if (key === 'Meta') pressed.clear()
     else pressed.delete(code)
   }
-  const onBlur = () => pressed.clear()
+  const releaseAll = () => {
+    pressed.clear()
+    commands.length = 0
+  }
+  const onBlur = releaseAll
   const onVisibilityChange = () => {
-    if (visibility?.visibilityState === 'hidden') pressed.clear()
+    if (visibility?.visibilityState === 'hidden') releaseAll()
   }
 
   target.addEventListener('keydown', onKeyDown)
@@ -115,12 +150,38 @@ export function createKeyboardTracker(
 
   return {
     direction: () => directionFromKeys(pressed, bindings),
+    takeCommand: () => commands.shift() ?? 'none',
     dispose() {
       target.removeEventListener('keydown', onKeyDown)
       target.removeEventListener('keyup', onKeyUp)
       target.removeEventListener('blur', onBlur)
       visibility?.removeEventListener('visibilitychange', onVisibilityChange)
-      pressed.clear()
+      releaseAll()
+    },
+  }
+}
+
+/**
+ * The controlled player's input, read once per tick from whichever keyboard tracker is plugged
+ * in: held keys give movement and one queued press gives the command. Idle with none plugged in.
+ * Lets a game be created before the screen attaches keyboard listeners (and after it detaches
+ * them).
+ */
+export interface KeyboardInput {
+  read(): PlayerInput
+  plug(tracker: KeyboardTracker | null): void
+}
+
+export function createKeyboardInput(): KeyboardInput {
+  let tracker: KeyboardTracker | null = null
+  return {
+    read() {
+      if (!tracker) return { moveX: 0, moveY: 0, action: 'none' }
+      const { x, y } = tracker.direction()
+      return { ...screenDirectionToInput(x, y), action: tracker.takeCommand() }
+    },
+    plug(next) {
+      tracker = next
     },
   }
 }

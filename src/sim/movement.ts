@@ -1,7 +1,7 @@
 import { CONFIG, diagonalMovePerTick, movePerTick, type Config } from './config'
 import { log } from './log'
 import { isSolidTile } from './store'
-import type { Axis, Player, PlayerId, PlayerInput, StoreLayout } from './types'
+import type { Axis, Player, PlayerAction, PlayerId, PlayerInput, StoreLayout } from './types'
 
 /*
  * Player movement with integer, axis-separated collision.
@@ -17,16 +17,26 @@ import type { Axis, Player, PlayerId, PlayerInput, StoreLayout } from './types'
  * player's input, so the guest can predict its own movement with the same function.
  */
 
-export const IDLE_INPUT: PlayerInput = { moveX: 0, moveY: 0 }
+export const IDLE_INPUT: PlayerInput = { moveX: 0, moveY: 0, action: 'none' }
+
+const ACTIONS: readonly PlayerAction[] = ['none', 'interact', 'pickUpPlace']
 
 function toAxis(value: unknown): Axis | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null
   return value > 0 ? 1 : value < 0 ? -1 : 0
 }
 
+function toAction(value: unknown): PlayerAction | null {
+  if (value === undefined) return 'none'
+  return typeof value === 'string' && ACTIONS.includes(value as PlayerAction)
+    ? (value as PlayerAction)
+    : null
+}
+
 /**
  * Turns untrusted input (e.g. from the guest) into a valid `PlayerInput`: each axis becomes -1, 0
- * or 1 by sign; anything that isn't a finite number becomes 0.
+ * or 1 by sign; anything that isn't a finite number becomes 0. A missing or unknown action
+ * becomes `none`.
  */
 export function sanitizeInput(raw: unknown): PlayerInput {
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
@@ -39,7 +49,11 @@ export function sanitizeInput(raw: unknown): PlayerInput {
       moveY: typeof record.moveY,
     })
   }
-  return { moveX: moveX ?? 0, moveY: moveY ?? 0 }
+  const action = toAction(record.action)
+  if (action === null) {
+    log.warn('Invalid action input ignored', { action: typeof record.action })
+  }
+  return { moveX: moveX ?? 0, moveY: moveY ?? 0, action: action ?? 'none' }
 }
 
 /** Axis-aligned box in position units; min edges inclusive, max edges exclusive. */

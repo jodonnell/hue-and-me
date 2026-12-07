@@ -1,4 +1,5 @@
-import { tileAt, type StoreLayout } from '@/src/sim'
+import { tileAt, type Station, type StationType, type StoreLayout } from '@/src/sim'
+import { ART_HEIGHTS } from './artHeights'
 import {
   floorKind,
   playerKey,
@@ -105,4 +106,66 @@ export function playerFootprint(x: number, y: number, halfSizeTiles: number): Fo
     maxX: x + halfSizeTiles,
     maxY: y + halfSizeTiles,
   }
+}
+
+/** A point on or above the floor: `x`, `y` in tiles, `z` in world pixels above the floor. */
+export interface WorldSpot {
+  x: number
+  y: number
+  z: number
+}
+
+/**
+ * Where a can stands on each station type: the surface height and, for single-slot machines, the
+ * spot on top (fractions of the footprint; default its middle).
+ */
+const CAN_SPOTS: Partial<Record<StationType, { z: number; u?: number; v?: number }>> = {
+  frontCounter: { z: ART_HEIGHTS.counter },
+  pickupArea: { z: ART_HEIGHTS.counter },
+  shelf: { z: ART_HEIGHTS.shelfMiddle },
+  mixer: { z: ART_HEIGHTS.mixer },
+  lidStation: { z: ART_HEIGHTS.lidStack, u: 0.36, v: 0.44 },
+  shaker: { z: ART_HEIGHTS.shakerClamp },
+}
+
+/** Top of each station's art, for things drawn above stations without slots. */
+const STATION_TOPS: Partial<Record<StationType, number>> = {
+  baseSupply: ART_HEIGHTS.supply,
+  sheenSupply: ART_HEIGHTS.supply,
+  disposalBin: ART_HEIGHTS.disposalBin,
+}
+
+/**
+ * Where the can in a station's slot stands (or, with `slot` null, the top middle of the station).
+ * Slots are spread along the station's working side, slot 0 at the west (or north) end, matching
+ * the sim's `interactionPoint`.
+ */
+export function slotSpot(station: Readonly<Station>, slot: number | null): WorldSpot {
+  const spot = CAN_SPOTS[station.type]
+  const z = spot?.z ?? STATION_TOPS[station.type] ?? ART_HEIGHTS.counter
+  let u = spot?.u ?? 0.5
+  let v = spot?.v ?? 0.5
+  if (slot !== null && station.slots > 1) {
+    const along = (slot + 0.5) / station.slots
+    if (station.facing === 'north' || station.facing === 'south') u = along
+    else v = along
+  }
+  return { x: station.x + u * station.width, y: station.y + v * station.height, z }
+}
+
+/** Pixels above a slot's can spot where the focus marker floats. */
+export const FOCUS_MARKER_LIFT = ART_HEIGHTS.can + 26
+
+/**
+ * Where a carried can is drawn relative to the character's feet, in world pixels, and whether
+ * it is behind the body (when the character faces away, the can peeks out at its side).
+ */
+export function carriedCanOffset(
+  view: CharacterView,
+  flip: boolean
+): { dx: number; dy: number; behind: boolean } {
+  const side = flip ? -1 : 1
+  return view === 'front'
+    ? { dx: 8 * side, dy: -14, behind: false }
+    : { dx: 30 * side, dy: -24, behind: true }
 }

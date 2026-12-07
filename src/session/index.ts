@@ -4,5 +4,6 @@
  * May import `sim`, `net` and `save`, never `render`, `ui`, React, PixiJS or PeerJS (it uses `net`'s transport).
  */
 export * from './fixedStep'
+export * from './hud'
 export * from './keyboard'
 export * from './localGame'

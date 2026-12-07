@@ -4,6 +4,7 @@ import { parseStationKey, type ArtKey, type CharacterLook, type CharacterView } 
 import { worldToScreen } from './iso'
 import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
 import { PALETTE, mix, shade, tint } from './palette'
+import { ART_HEIGHTS } from './artHeights'
 
 /*
  * Placeholder art drawn in code: rounded, outlined, softly shaded shapes in the spirit of Phase 2.
@@ -15,15 +16,6 @@ import { PALETTE, mix, shade, tint } from './palette'
 const INK = PALETTE.ink
 const OUTLINE = 3
 
-/** Heights in world pixels. Rendering only. */
-export const ART_HEIGHTS = {
-  backWall: 112,
-  frontWall: 22,
-  counter: 46,
-  /** Top of a character's name label above its feet. */
-  nameLabel: 132,
-} as const
-
 /** Draws the image for `key` into a new Graphics, anchored at (0, 0). */
 export function drawPlaceholder(key: ArtKey): Graphics {
   const g = new Graphics()
@@ -31,6 +23,7 @@ export function drawPlaceholder(key: ArtKey): Graphics {
   else if (key === 'wall/back') drawWall(g, ART_HEIGHTS.backWall)
   else if (key === 'wall/front') drawWall(g, ART_HEIGHTS.frontWall)
   else if (key === 'door/warehouse') drawWarehouseDoor(g)
+  else if (key.startsWith('can/')) drawCan(g)
   else if (key.startsWith('player/')) {
     const [, look, view] = key.split('/') as [string, CharacterLook, CharacterView]
     drawCharacter(g, look, view)
@@ -350,7 +343,7 @@ const STATION_ART: Record<StationType, StationArt> = {
       v0: 0.1,
       u1: 0.9,
       v1: 0.9,
-      h: 66,
+      h: ART_HEIGHTS.mixer,
       top: tint(PALETTE.mixerBody, 0.45),
       side: PALETTE.mixerBody,
     })
@@ -365,7 +358,7 @@ const STATION_ART: Record<StationType, StationArt> = {
         u: 0.5 + 0.27 * Math.cos(angle),
         v: 0.5 + 0.27 * Math.sin(angle),
         r: 0.07,
-        z0: 66,
+        z0: ART_HEIGHTS.mixer,
         h: 22,
         body: color,
         top: tint(color, 0.35),
@@ -431,7 +424,7 @@ const STATION_ART: Record<StationType, StationArt> = {
       v0: 0.08,
       u1: 0.92,
       v1: 0.92,
-      h: 60,
+      h: ART_HEIGHTS.shaker,
       top: tint(PALETTE.shakerBody, 0.45),
       side: PALETTE.shakerBody,
     })
@@ -440,8 +433,8 @@ const STATION_ART: Record<StationType, StationArt> = {
       v0: 0.26,
       u1: 0.74,
       v1: 0.74,
-      z0: 60,
-      h: 10,
+      z0: ART_HEIGHTS.shaker,
+      h: ART_HEIGHTS.shakerClamp - ART_HEIGHTS.shaker,
       top: PALETTE.metal,
       side: PALETTE.metalDark,
       outline: 2,
@@ -469,7 +462,7 @@ const STATION_ART: Record<StationType, StationArt> = {
     }
     // One empty can spot per tile on the middle shelf.
     for (let i = 0; i < w; i++) {
-      const p = worldToScreen(i + 0.5, h / 2, 52)
+      const p = worldToScreen(i + 0.5, h / 2, ART_HEIGHTS.shelfMiddle)
       const { rx, ry } = isoCircleRadii(0.18)
       g.ellipse(p.x, p.y, rx, ry).stroke({ width: 2, color: shade(PALETTE.wood, 0.3), alpha: 0.8 })
     }
@@ -736,4 +729,39 @@ function drawCharacter(g: Graphics, look: CharacterLook, view: CharacterView): v
       .fill(hair)
       .stroke(line)
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cans
+
+/**
+ * An open paint can, its bottom centre at (0, 0): white body with a teal label, a metal rim
+ * around the paint inside, and a wire handle. Only White base and the open state exist so far;
+ * later states (lids, finished paint) get their own looks.
+ */
+function drawCan(g: Graphics): void {
+  const r = 0.14
+  const h = ART_HEIGHTS.can
+  cylinder(g, {
+    u: 0,
+    v: 0,
+    r,
+    z0: 0,
+    h,
+    body: PALETTE.can,
+    top: PALETTE.canLid,
+    band: PALETTE.teal,
+  })
+  const top = worldToScreen(0, 0, h)
+  const { rx, ry } = isoCircleRadii(r)
+  g.ellipse(top.x, top.y, rx * 0.78, ry * 0.78)
+    .fill(PALETTE.whitePaint)
+    .stroke({ width: 1.5, color: shade(PALETTE.canLid, 0.25) })
+  g.ellipse(top.x - rx * 0.25, top.y - ry * 0.2, rx * 0.25, ry * 0.18).fill({
+    color: 0xffffff,
+    alpha: 0.9,
+  })
+  g.moveTo(top.x - rx, top.y)
+    .quadraticCurveTo(top.x, top.y - h * 0.75, top.x + rx, top.y)
+    .stroke({ width: 2, color: INK, cap: 'round' })
 }

@@ -44,8 +44,11 @@ describe('createGame', () => {
         facingX: 0,
         facingY: 1,
         moving: false,
+        disposalConfirm: null,
       })
     })
+    expect(state.cans).toEqual([])
+    expect(state.nextCanId).toBe(1)
     const [a, b] = state.players
     expect(Math.abs(a.x - b.x) >= 2 * H || Math.abs(a.y - b.y) >= 2 * H).toBe(true)
   })

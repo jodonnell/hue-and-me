@@ -23,6 +23,7 @@ const pixi = vi.hoisted(() => {
 
 vi.mock('pixi.js', () => ({
   Application: pixi.Application,
+  ColorMatrixFilter: class {},
   Container: class {},
   Graphics: class {},
   Rectangle: class {},
