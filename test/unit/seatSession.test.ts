@@ -161,7 +161,12 @@ describe('seat tabs', () => {
     // Seat 1 keeps its game, paused until seat 2 is back.
     expect(firstGame?.running).toBe(true)
     expect(one.getView()).toMatchObject({ phase: 'playing' })
-    expect(one.getView().room?.pause).toEqual({ away: ['p2'], ready: [], countdown: null })
+    expect(one.getView().room?.pause).toEqual({
+      away: ['p2'],
+      ready: [],
+      countdown: null,
+      menu: false,
+    })
     const twoAgain = b.open(2)
     await b.run(NET_CONFIG.seatRetryMs)
     expect(summary(one)).toEqual(PLAYING_HOST)

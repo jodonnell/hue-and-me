@@ -31,11 +31,14 @@ export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
           onLeave={onLeave}
           onResumeReady={lobby.setResumeReady}
           onRetry={lobby.retry}
+          {...(isHost(lobby)
+            ? { onOpenMenu: lobby.openMenu, onCloseMenu: lobby.closeMenu, onSave: lobby.save }
+            : {})}
         />
       </Suspense>
     )
   }
-  const title = view.role === 'host' ? 'Host Game' : 'Join Game'
+  const title = view.campaign ? 'Continue' : view.role === 'host' ? 'Host Game' : 'Join Game'
   const players = view.lobby?.players ?? []
   const me = players.find((p) => p.id === view.selfId) ?? null
   const partner = players.find((p) => p.id !== view.selfId) ?? null
@@ -66,6 +69,13 @@ export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
   } else {
     body = (
       <>
+        {view.campaign && (
+          <p className="campaign-banner">
+            Continuing {view.campaign.label}.
+            {view.campaign.previousCode &&
+              ` Your last room, ${view.campaign.previousCode}, is still in use, so this one has a new code: send it to your partner.`}
+          </p>
+        )}
         {view.roomCode && view.role === 'host' && (
           <RoomInvite code={view.roomCode} link={inviteUrl(pageUrl, view.roomCode)} />
         )}
@@ -74,7 +84,11 @@ export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
             In room <strong className="room-code-inline">{view.roomCode}</strong>
           </p>
         )}
-        <PlayerList players={players} selfId={view.selfId} />
+        <PlayerList
+          players={players}
+          selfId={view.selfId}
+          waitingFor={view.campaign?.partnerName ?? null}
+        />
         {me && (
           <PlayerControls
             me={me}
@@ -154,7 +168,14 @@ function RoomInvite({ code, link }: { code: string; link: string }) {
   )
 }
 
-function PlayerList({ players, selfId }: { players: LobbyPlayer[]; selfId: string | null }) {
+interface PlayerListProps {
+  players: LobbyPlayer[]
+  selfId: string | null
+  /** The partner a continued campaign is waiting for, by name. */
+  waitingFor?: string | null
+}
+
+function PlayerList({ players, selfId, waitingFor = null }: PlayerListProps) {
   return (
     <ul className="lobby-players" aria-label="Players">
       {players.map((player) => (
@@ -173,7 +194,9 @@ function PlayerList({ players, selfId }: { players: LobbyPlayer[]; selfId: strin
         </li>
       ))}
       {players.length < 2 && (
-        <li className="lobby-player lobby-player-empty">Waiting for a partner…</li>
+        <li className="lobby-player lobby-player-empty">
+          {waitingFor ? `Waiting for ${waitingFor}…` : 'Waiting for a partner…'}
+        </li>
       )}
     </ul>
   )

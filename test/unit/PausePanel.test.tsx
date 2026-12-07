@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { LobbyView } from '../../src/session'
 import { PausePanel } from '../../src/ui/PausePanel'
+import { sampleSave } from './saveHelpers'
 
 const BASE: LobbyView = {
   role: 'host',
@@ -21,6 +22,8 @@ const BASE: LobbyView = {
   game: null,
   pause: null,
   link: 'connected',
+  campaign: null,
+  saved: null,
 }
 
 function show(
@@ -57,7 +60,7 @@ describe('pause panel', () => {
 
   it('says who is missing, with no Ready button until they are back', () => {
     show({
-      pause: { away: ['p2'], ready: [], countdown: null },
+      pause: { away: ['p2'], ready: [], countdown: null, menu: false },
       notice: 'Theo lost the connection. The game is paused until they are back.',
     })
     expect(screen.getByRole('heading', { name: 'Paused' })).toBeInTheDocument()
@@ -67,7 +70,9 @@ describe('pause panel', () => {
   })
 
   it('asks both players to get ready, then counts down', () => {
-    const { onResumeReady } = show({ pause: { away: [], ready: ['p2'], countdown: null } })
+    const { onResumeReady } = show({
+      pause: { away: [], ready: ['p2'], countdown: null, menu: false },
+    })
     expect(screen.getByRole('status')).toHaveTextContent('Press Ready when you are both set.')
     expect(statuses()).toEqual(['Rosa (you)Not ready', 'TheoReady'])
     const ready = screen.getByRole('button', { name: 'Ready' })
@@ -77,14 +82,16 @@ describe('pause panel', () => {
   })
 
   it('shows whom it waits for, and lets a player take the mark off', () => {
-    const { onResumeReady } = show({ pause: { away: [], ready: ['p1'], countdown: null } })
+    const { onResumeReady } = show({
+      pause: { away: [], ready: ['p1'], countdown: null, menu: false },
+    })
     expect(screen.getByRole('status')).toHaveTextContent('Waiting for Theo to be ready…')
     fireEvent.click(screen.getByRole('button', { name: 'Ready!' }))
     expect(onResumeReady).toHaveBeenCalledWith(false)
   })
 
   it('shows the countdown', () => {
-    show({ pause: { away: [], ready: ['p1', 'p2'], countdown: 2 } })
+    show({ pause: { away: [], ready: ['p1', 'p2'], countdown: 2, menu: false } })
     expect(screen.getByRole('status')).toHaveTextContent('Carrying on in 2…')
   })
 
@@ -92,7 +99,7 @@ describe('pause panel', () => {
     show({
       role: 'guest',
       link: 'reconnecting',
-      pause: { away: ['p1'], ready: [], countdown: null },
+      pause: { away: ['p1'], ready: [], countdown: null, menu: false },
       notice: 'Lost the connection to Rosa. Trying to get back into the game…',
     })
     expect(screen.getByRole('status')).toHaveTextContent('Trying to get back')
@@ -103,7 +110,7 @@ describe('pause panel', () => {
     const { onRetry, onLeave } = show({
       role: 'guest',
       link: 'lost',
-      pause: { away: ['p1'], ready: [], countdown: null },
+      pause: { away: ['p1'], ready: [], countdown: null, menu: false },
       notice: "Couldn't get back to Rosa.",
     })
     expect(screen.getByRole('heading', { name: 'Connection lost' })).toBeInTheDocument()
@@ -115,7 +122,102 @@ describe('pause panel', () => {
   })
 
   it('has no Ready button where readiness is automatic (seat shortcuts)', () => {
-    show({ pause: { away: [], ready: [], countdown: null } }, { onResumeReady: undefined })
+    show(
+      { pause: { away: [], ready: [], countdown: null, menu: false } },
+      { onResumeReady: undefined }
+    )
     expect(screen.queryByRole('button', { name: /Ready/ })).toBeNull()
+  })
+
+  it("gives the host its menu: Resume, Save and Leave, and the save's code once saved", async () => {
+    const onCloseMenu = vi.fn()
+    const onSave = vi.fn()
+    const { onLeave } = show(
+      { pause: { away: [], ready: [], countdown: null, menu: true } },
+      { onCloseMenu, onSave }
+    )
+    expect(screen.getByRole('heading', { name: 'Game menu' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Ready/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Resume' })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+    expect(onCloseMenu).toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Leave game' }))
+    expect(onLeave).toHaveBeenCalled()
+  })
+
+  it('shows the host what was saved, with export buttons', () => {
+    show(
+      {
+        pause: { away: [], ready: [], countdown: null, menu: true },
+        saved: {
+          save: sampleSave(),
+          code: 'HUE1.00000000.AAAA',
+          outcome: 'stored',
+          delivered: true,
+        },
+      },
+      { onCloseMenu: () => {}, onSave: () => {} }
+    )
+    expect(screen.getByText(/^Saved .*your partner got a copy/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy code' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Download .hue' })).toBeInTheDocument()
+  })
+
+  it('tells the guest the host has the menu open, and that a copy was kept', () => {
+    show({
+      role: 'guest',
+      pause: { away: [], ready: [], countdown: null, menu: true },
+      saved: { save: sampleSave(), code: null, outcome: 'stored', delivered: true },
+    })
+    expect(screen.getByRole('heading', { name: 'Paused' })).toBeInTheDocument()
+    expect(screen.getAllByRole('status')[0]).toHaveTextContent('Theo opened the game menu.')
+    expect(screen.getByText(/A copy is in your Continue list/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Ready|Save|Resume/ })).toBeNull()
+  })
+
+  it("tells the host when the partner hasn't had their copy yet", () => {
+    show(
+      {
+        pause: { away: ['p2'], ready: [], countdown: null, menu: true },
+        saved: { save: sampleSave(), code: null, outcome: 'stored', delivered: false },
+      },
+      { onCloseMenu: () => {}, onSave: () => {} }
+    )
+    expect(screen.getByText(/your partner will get a copy when they're back/)).toBeInTheDocument()
+  })
+
+  it("tells the guest when its copy wasn't kept", () => {
+    const view = {
+      role: 'guest' as const,
+      pause: { away: [], ready: [], countdown: null, menu: true },
+    }
+    const { unmount } = render(
+      <PausePanel
+        view={{
+          ...BASE,
+          ...view,
+          saved: { save: sampleSave(), code: null, outcome: 'newerKept', delivered: true },
+        }}
+        selfId="p2"
+        onLeave={() => {}}
+      />
+    )
+    expect(screen.getByText(/already has a later save of it/)).toBeInTheDocument()
+    expect(screen.queryByText(/A copy is in your Continue list/)).toBeNull()
+    unmount()
+    render(
+      <PausePanel
+        view={{
+          ...BASE,
+          ...view,
+          saved: { save: sampleSave(), code: null, outcome: 'evicted', delivered: true },
+        }}
+        selfId="p2"
+        onLeave={() => {}}
+      />
+    )
+    expect(screen.getByText(/full of your own saves/)).toBeInTheDocument()
   })
 })

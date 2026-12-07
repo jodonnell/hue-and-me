@@ -1,0 +1,52 @@
+/*
+ * Save constants: the save format's version, size limits for untrusted saves, and where saves
+ * are kept. Game rules live in `src/sim/config.ts`.
+ */
+
+/**
+ * The version of the save format (the JSON inside a save code and in `localStorage`). Bump it
+ * whenever a save changes shape or meaning, and add a migration from the old version in
+ * `format.ts`, so older saves still load.
+ */
+export const SAVE_FORMAT_VERSION = 1
+
+/**
+ * The version of the save-code wrapper (`HUE<n>.<checksum>.<data>`): how the JSON is packed, not
+ * what it holds. A code with a higher number came from a newer game.
+ */
+export const SAVE_CODE_VERSION = 1
+
+export const SAVE_CONFIG = {
+  /** Every save code starts with this, followed by `SAVE_CODE_VERSION`. */
+  codePrefix: 'HUE',
+  /** Longest save code (or `.hue` file) read, in characters, before anything else is done. */
+  maxCodeChars: 64 * 1024,
+  /**
+   * Most bytes a save code may unpack to. Unpacking stops as soon as it goes past this, so a tiny
+   * code that unpacks to gigabytes (a "zip bomb") is refused without filling memory.
+   */
+  maxJsonBytes: 256 * 1024,
+  /**
+   * A save code's packed bytes are fed to the unpacker this many at a time, reading what comes
+   * out before the next slice goes in, so the `maxJsonBytes` cap also bounds memory.
+   */
+  unpackSliceBytes: 4 * 1024,
+  /** Longest campaign label, in characters (Unicode code points). */
+  maxLabelChars: 40,
+  /** Most stored cans a save may hold. */
+  maxStoredCans: 64,
+  /** Longest station id a stored can may name, in characters. */
+  maxStationIdChars: 64,
+  /** Largest slot number a stored can may name (exclusive). */
+  maxSlots: 64,
+  /** Campaign ids: this many random bytes, as lowercase hex. */
+  campaignIdBytes: 8,
+  /** The `localStorage` key holding the saved campaigns. */
+  storageKey: 'hue-and-me-saves',
+  /** Most campaigns kept; saving one more forgets the least recently saved. */
+  maxCampaigns: 20,
+  /** Longest stored value read back from `localStorage`, in characters. */
+  maxStoredChars: 2 * 1024 * 1024,
+} as const
+
+export type SaveConfig = typeof SAVE_CONFIG

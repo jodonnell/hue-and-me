@@ -14,7 +14,7 @@ declare const __APP_BUILD__: string
  * The handshake checks it as well as the build id, so a protocol change is caught even
  * between two dev servers (whose build id is always `dev`).
  */
-export const PROTOCOL_VERSION = 3
+export const PROTOCOL_VERSION = 4
 
 /**
  * This build. The handshake refuses a guest whose build differs from the host's, since two
@@ -31,6 +31,13 @@ export const NET_CONFIG = {
   peerIdPrefix: 'hue-and-me-',
   /** Fresh room codes the host tries when a peer id is already taken. */
   hostCodeAttempts: 5,
+  /**
+   * Tries at opening a room under a given code (reopening a room) while the broker says its id
+   * is taken: the broker may still hold it for a while after the previous tab closed.
+   */
+  fixedCodeAttempts: 5,
+  /** The first wait before trying a taken room code again, in ms (doubles after each try). */
+  fixedCodeRetryMs: 1000,
   /** How long the guest waits to reach the host before giving up, in ms. */
   connectTimeoutMs: 20000,
   /** How long either side waits for the other's hello/welcome after connecting, in ms. */
@@ -46,6 +53,18 @@ export const NET_CONFIG = {
   maxMessageChars: 256 * 1024,
   /** Longest text field (a name or version string) accepted before cleaning, in characters. */
   maxFieldChars: 256,
+  /**
+   * Longest save code accepted from the host (the guest's copy of a save), in characters. Must
+   * equal `SAVE_CONFIG.maxCodeChars` in `src/save/config.ts` (net can't import save; a test
+   * checks they match).
+   */
+  maxSaveCodeChars: 64 * 1024,
+  /**
+   * How far ahead of the guest's own clock a save copy from the host may be dated, in ms (clocks
+   * on two machines differ a little). Later ones are refused, so a host can't plant a copy that
+   * stays "newest" for ever.
+   */
+  saveCopyClockSlackMs: 10 * 60 * 1000,
 
   // Keeping the link alive, and getting it back.
 

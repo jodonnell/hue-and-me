@@ -125,9 +125,12 @@ describe('host messages', () => {
       { t: 'start', lobby: LOBBY },
       { t: 'lobbyRejected', error: 'apronTaken' },
       { t: 'pause', pause: null },
-      { t: 'pause', pause: { away: ['p2'], ready: [], countdown: null } },
-      { t: 'pause', pause: { away: [], ready: ['p1'], countdown: null } },
-      { t: 'pause', pause: { away: [], ready: ['p1', 'p2'], countdown: 3 } },
+      { t: 'pause', pause: { away: ['p2'], ready: [], countdown: null, menu: false } },
+      { t: 'pause', pause: { away: [], ready: ['p1'], countdown: null, menu: false } },
+      { t: 'pause', pause: { away: [], ready: ['p1', 'p2'], countdown: 3, menu: false } },
+      { t: 'pause', pause: { away: [], ready: [], countdown: null, menu: true } },
+      { t: 'pause', pause: { away: ['p2'], ready: [], countdown: null, menu: true } },
+      { t: 'campaignSaved', code: 'HUE1.00000000.AAAA' },
       { t: 'closed' },
       { t: 'ping' },
     ]
@@ -155,7 +158,7 @@ describe('host messages', () => {
       token: TOKEN,
       inGame: false,
     }
-    const pause = { away: [], ready: [], countdown: null }
+    const pause = { away: [], ready: [], countdown: null, menu: false }
     const bad: unknown[] = [
       { ...welcome, token: undefined },
       { ...welcome, token: 'not-a-token' },
@@ -168,16 +171,29 @@ describe('host messages', () => {
       { t: 'pause', pause: { ...pause, away: ['p1', 'p2', 'p1'] } },
       { t: 'pause', pause: { ...pause, ready: 'p1' } },
       { t: 'pause', pause: { ...pause, away: ['p1'], ready: ['p1'] } },
-      { t: 'pause', pause: { ...pause, away: ['p1'], countdown: 2 } },
-      { t: 'pause', pause: { ...pause, countdown: 0 } },
-      { t: 'pause', pause: { ...pause, countdown: 1.5 } },
-      { t: 'pause', pause: { ...pause, countdown: 1000 } },
+      { t: 'pause', pause: { ...pause, away: ['p1'], countdown: 2, menu: false } },
+      { t: 'pause', pause: { ...pause, countdown: 0, menu: false } },
+      { t: 'pause', pause: { ...pause, countdown: 1.5, menu: false } },
+      { t: 'pause', pause: { ...pause, countdown: 1000, menu: false } },
       // Longer than the game's own countdown.
       {
         t: 'pause',
-        pause: { ...pause, ready: ['p1', 'p2'], countdown: CONFIG.resumeCountdownSeconds + 1 },
+        pause: {
+          ...pause,
+          ready: ['p1', 'p2'],
+          countdown: CONFIG.resumeCountdownSeconds + 1,
+          menu: false,
+        },
       },
-      { t: 'pause', pause: { ...pause, countdown: undefined } },
+      { t: 'pause', pause: { ...pause, countdown: undefined, menu: false } },
+      { t: 'pause', pause: { ...pause, menu: undefined } },
+      { t: 'pause', pause: { ...pause, menu: 'yes' } },
+      // No countdown while the host's menu is open.
+      { t: 'pause', pause: { ...pause, ready: ['p1', 'p2'], countdown: 2, menu: true } },
+      { t: 'campaignSaved' },
+      { t: 'campaignSaved', code: '' },
+      { t: 'campaignSaved', code: 42 },
+      { t: 'campaignSaved', code: 'x'.repeat(NET_CONFIG.maxSaveCodeChars + 1) },
     ]
     for (const message of bad) expect(decodeHostMessage(JSON.stringify(message))).toBeNull()
   })
@@ -187,11 +203,11 @@ describe('host messages', () => {
       decodeHostMessage(
         JSON.stringify({
           t: 'pause',
-          pause: { away: [], ready: ['p2', 'p1'], countdown: 2, extra: 1 },
+          pause: { away: [], ready: ['p2', 'p1'], countdown: 2, menu: false, extra: 1 },
           more: 2,
         })
       )
-    ).toEqual({ t: 'pause', pause: { away: [], ready: ['p1', 'p2'], countdown: 2 } })
+    ).toEqual({ t: 'pause', pause: { away: [], ready: ['p1', 'p2'], countdown: 2, menu: false } })
   })
 
   it('clean player names the host sends', () => {

@@ -92,26 +92,38 @@ export function createLobby(hostName: string, config: Config = CONFIG): LobbySta
   }
 }
 
-/** The apron nobody else is wearing, or `null`. */
-function freeApron(state: LobbyState, forId: PlayerId): Apron | null {
+/**
+ * A new lobby with only the host, wearing `apron` (a continued campaign: the host plays the
+ * character they had last time).
+ */
+export function createLobbyAs(hostName: string, apron: Apron, config: Config = CONFIG): LobbyState {
+  return {
+    players: [{ id: 'p1', name: nameOrDefault(hostName, 'p1', config), apron, ready: false }],
+  }
+}
+
+/** `preferred` if nobody else wears it, otherwise the first apron nobody else wears, or `null`. */
+function freeApron(state: LobbyState, forId: PlayerId, preferred?: Apron): Apron | null {
   const taken = new Set(state.players.filter((p) => p.id !== forId).map((p) => p.apron))
+  if (preferred && !taken.has(preferred)) return preferred
   return APRONS.find((apron) => !taken.has(apron)) ?? null
 }
 
 /**
- * Adds a player (or replaces one with the same id) wearing the first free apron, not ready.
- * Players stay in id order.
+ * Adds a player (or replaces one with the same id), not ready, wearing `preferred` if it is free
+ * (a continued campaign), otherwise the first free apron. Players stay in id order.
  */
 export function addLobbyPlayer(
   state: LobbyState,
   id: PlayerId,
   name: string,
-  config: Config = CONFIG
+  config: Config = CONFIG,
+  preferred?: Apron
 ): LobbyState {
   const player: LobbyPlayer = {
     id,
     name: nameOrDefault(name, id, config),
-    apron: freeApron(state, id),
+    apron: freeApron(state, id, preferred),
     ready: false,
   }
   const players = [...state.players.filter((p) => p.id !== id), player]

@@ -56,6 +56,7 @@ export function keyLabel(code: string): string {
     ArrowDown: '↓',
     ArrowLeft: '←',
     ArrowRight: '→',
+    Escape: 'Esc',
   }
   return arrows[code] ?? code
 }

@@ -521,7 +521,12 @@ describe('playing online', () => {
     ctx.guest.leave()
     await ctx.network.flush()
     expect(hostGame.running).toBe(true)
-    expect(ctx.host.getView().pause).toEqual({ away: ['p2'], ready: [], countdown: null })
+    expect(ctx.host.getView().pause).toEqual({
+      away: ['p2'],
+      ready: [],
+      countdown: null,
+      menu: false,
+    })
     expect(ctx.host.getView().notice).toMatch(/Theo lost the connection/)
     // The last frame stays on screen, and nothing moves.
     expect(ctx.host.getView().game).toBe(hostGame)

@@ -32,6 +32,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Noticing a closed tab (from 1.7).** Default: a closed guest tab is noticed after the 6 s silence timeout. Alternative: the guest sends "leaving" on page hide so the host pauses at once.
 - **Resume countdown (from 1.7).** Default: 3 s countdown after both press Ready. Alternative: resume immediately.
 - **Guest presses Leave game (from 1.7).** Default: their place is held and they can rejoin from the same browser while the host waits paused. Alternative: leaving gives up the place.
+- **Who takes the partner's place in a continued room (from 1.8).** Default: whoever joins, offered the saved apron and name. Alternative: a way to claim a specific saved player.
+- **Saving in solo (from 1.8).** Default: no Save in solo for v0.1. Alternative: solo campaigns.
 
 ## Defaults to tune in playtesting
 

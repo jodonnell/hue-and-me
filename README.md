@@ -55,8 +55,16 @@ The broker only introduces the two browsers; the game itself goes directly betwe
 - If either player's connection drops during a game (a closed tab, lost Wi-Fi, a sleeping laptop), the game pauses for both and shows who is missing. A link that goes quiet without closing is noticed after a few seconds of silence (`linkTimeoutMs` in `src/net/config.ts`; each side pings once a second).
 - The guest keeps trying to get back for a minute, then offers **Try again**. A guest who closed the tab can reopen the game in the same browser and join the same room code again: a rejoin token kept in `localStorage` gives them their character back. Nobody else can take the empty place: anyone else trying is told it is being held.
 - Once both players are back, each presses **Ready** (or Enter); the game carries on after a 3-second countdown.
-- If the host loses the matchmaking server, it reconnects by itself under the same room code. If the host leaves (or closes the tab), the guest is told the room closed: there are no saves yet, so that game is over.
+- If the host loses the matchmaking server, it reconnects by itself under the same room code. If the host leaves (or closes the tab), the guest is told the room closed; the host can carry on from the last save (below).
 - To try it with two tabs: start a game, close the guest tab, reopen it and join the same code (the invite link fills it in).
+
+### Saves and save codes
+
+- During a game the host presses **Esc** (or **Menu**) to open the game menu, which pauses the game for both players. **Save** keeps the campaign in the host's browser and sends the guest a copy (or sends it when the guest is back, if their connection is down), so either player can host it next time. The guest keeps copies of one campaign per room, never dated far ahead of its own clock, and a copy never pushes the guest's own saves out of a full list. **Resume** (or Esc again) carries on after the countdown.
+- A save holds the campaign only: the players' names and aprons and the cans on the shelf (in v0.1), plus the room code. It holds no rejoin tokens. Positions and everything else in progress start fresh.
+- **Continue** on the main menu lists the campaigns saved in this browser, newest first. **Continue** on one hosts a new room from it, under the same room code if the matchmaking server lets go of it within a few seconds (otherwise a new code). Whoever joins takes the partner's place: they are offered the partner's saved apron, and get the partner's saved name unless they typed their own.
+- **Copy code** and **Download .hue** export a save as a code like `HUE1.<checksum>.<data>` (the save as JSON, gzipped, in base64url; the checksum is a CRC-32 of the data). Paste a code or choose a `.hue` file under **Import** in Continue to add it to the list, e.g. in another browser. Damaged, cut-off or newer-version codes are refused with a message saying so, and so is an older code of a campaign this browser has a later save of (delete that save first to go back).
+- Saves live in `localStorage` (`hue-and-me-saves`, up to 20 campaigns). The save format's version and migrations are in `src/save/` (`SAVE_FORMAT_VERSION`, `MIGRATIONS`).
 
 ### Test shortcuts
 
@@ -70,7 +78,7 @@ Add these to the address (e.g. http://localhost:5173/?solo) to skip the menu. Th
 
 - The seat tabs may be opened in either order; seat 2 keeps looking for seat 1. With `&net=peer` it tries each published code once (then only watches `localStorage` for a new one) and waits longer between tries while the broker can't be reached. After 10 minutes without seat 1 it stops and offers **Try again**.
 - Without `&net=peer` the tabs talk over a `BroadcastChannel`, so no PeerJS, broker or network is involved.
-- Reloading seat 2 puts it back into the same game (it reclaims its place with its rejoin token), and both seats press ready for themselves, so the game carries on after the countdown. Reloading or closing seat 1 still restarts the game for both (games aren't saved yet): seat 1 opens a fresh room and seat 2 joins it again on its own.
+- Reloading seat 2 puts it back into the same game (it reclaims its place with its rejoin token), and both seats press ready for themselves, so the game carries on after the countdown. Reloading or closing seat 1 still restarts the game for both (seats don't load saves): seat 1 opens a fresh room and seat 2 joins it again on its own. Seat 1 has the game menu (Esc) and can save; both seats share one browser's Continue list.
 - Each seat can be open in one tab at a time; a second tab for the same seat says so and stays out.
 - **Back to menu** removes the shortcut from the address, so a reload then opens the menu. Unknown values (`?seat=3`, `?net=foo`) open the menu too.
 

@@ -14,8 +14,16 @@ export type MoveAction = 'moveUp' | 'moveDown' | 'moveLeft' | 'moveRight'
 /** Sim commands bound to keys (every `PlayerAction` except `none`). */
 export type CommandAction = Exclude<PlayerAction, 'none'>
 
+/**
+ * Keys handled by the screen rather than the sim: `cancel` (Phase 3's Esc) opens and closes the
+ * host's game menu.
+ */
+export type MenuAction = 'cancel'
+
 /** Keys bound to each action; any of them triggers it. */
-export type KeyBindings = Readonly<Record<MoveAction | CommandAction, readonly string[]>>
+export type KeyBindings = Readonly<
+  Record<MoveAction | CommandAction | MenuAction, readonly string[]>
+>
 
 export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   moveUp: ['KeyW', 'ArrowUp'],
@@ -24,6 +32,7 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   moveRight: ['KeyD', 'ArrowRight'],
   interact: ['KeyE'],
   pickUpPlace: ['Space'],
+  cancel: ['Escape'],
 }
 
 const COMMAND_ACTIONS: readonly CommandAction[] = ['interact', 'pickUpPlace']
@@ -37,6 +46,11 @@ export function commandForKey(
   bindings: KeyBindings = DEFAULT_KEY_BINDINGS
 ): CommandAction | null {
   return COMMAND_ACTIONS.find((action) => bindings[action].includes(code)) ?? null
+}
+
+/** Whether a key is bound to `cancel` (opens or closes the host's game menu). */
+export function isCancelKey(code: string, bindings: KeyBindings = DEFAULT_KEY_BINDINGS): boolean {
+  return bindings.cancel.includes(code)
 }
 
 /** A direction on screen: x right, y down, each -1, 0 or 1. */
@@ -111,7 +125,17 @@ export function createKeyboardTracker(
   bindings: KeyBindings = DEFAULT_KEY_BINDINGS,
   visibility: VisibilityTarget | null = typeof document === 'undefined' ? null : document
 ): KeyboardTracker {
-  const bound = new Set(Object.values(bindings).flat())
+  // Only the keys that drive the player; menu keys are the screen's.
+  const bound = new Set(
+    [
+      bindings.moveUp,
+      bindings.moveDown,
+      bindings.moveLeft,
+      bindings.moveRight,
+      bindings.interact,
+      bindings.pickUpPlace,
+    ].flat()
+  )
   const pressed = new Set<string>()
   const commands: CommandAction[] = []
 

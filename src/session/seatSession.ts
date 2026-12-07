@@ -64,6 +64,8 @@ export interface SeatView {
 
 export interface SeatSession {
   getView(): SeatView
+  /** The current room, if any (seat 1's is a `HostLobby`, with the game menu and Save). */
+  room(): OnlineLobby | HostLobby | null
   subscribe(listener: () => void): () => void
   /** After a failure: claims the seat again and starts over. */
   retry(): void
@@ -381,6 +383,8 @@ export function createSeatSession({
       transport,
       name: SEAT_NAMES[1],
       roomCode: net === 'tabs' ? NET_CONFIG.seatRoomCode : undefined,
+      // Between tabs a taken code means another tab really has it (no broker to wait for).
+      fixedCodeAttempts: 1,
       randomBytes,
       onPageHide,
     })
@@ -504,6 +508,7 @@ export function createSeatSession({
 
   return {
     getView: () => view,
+    room: () => room,
     subscribe(listener) {
       listeners.add(listener)
       return () => {

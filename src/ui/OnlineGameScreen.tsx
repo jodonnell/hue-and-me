@@ -1,6 +1,6 @@
-import { useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { CharacterLook, GameViewOptions } from '@/src/render'
-import { DEFAULT_KEY_BINDINGS, type LobbyView, type NetGame } from '@/src/session'
+import { DEFAULT_KEY_BINDINGS, isCancelKey, type LobbyView, type NetGame } from '@/src/session'
 import { DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
 import { PausePanel } from './PausePanel'
 import { PlayerHudPanel } from './PlayerHudPanel'
@@ -16,6 +16,11 @@ interface OnlineGameScreenProps {
   onResumeReady?: (ready: boolean) => void
   /** After the guest gave up getting back in: try again. */
   onRetry?: () => void
+  /** The host's game menu (Esc): open it. Without these, no menu (the guest). */
+  onOpenMenu?: () => void
+  onCloseMenu?: () => void
+  /** Saves the campaign from the host's game menu. */
+  onSave?: () => void
 }
 
 const DEFAULT_LOOKS: Record<PlayerId, CharacterLook> = { p1: 'teal', p2: 'orange' }
@@ -31,6 +36,9 @@ export default function OnlineGameScreen({
   onLeave,
   onResumeReady,
   onRetry,
+  onOpenMenu,
+  onCloseMenu,
+  onSave,
 }: OnlineGameScreenProps) {
   const hud = useSyncExternalStore(game.subscribe, game.getHud)
   const players = view.lobby?.players
@@ -52,6 +60,22 @@ export default function OnlineGameScreen({
   const paused = view.pause !== null || view.link !== 'connected'
   // Anything else worth knowing while playing (e.g. the host lost the matchmaking server).
   const notice = !problem && !paused ? view.notice : null
+  const menuOpen = view.pause?.menu === true
+  const running = view.phase === 'started' && !problem
+
+  // Esc (the cancel key) opens the host's menu, and closes it again.
+  useEffect(() => {
+    if (!running || !onOpenMenu || !onCloseMenu) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || !isCancelKey(event.code, DEFAULT_KEY_BINDINGS)) return
+      event.preventDefault()
+      if (menuOpen) onCloseMenu()
+      else onOpenMenu()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [running, menuOpen, onOpenMenu, onCloseMenu])
+
   const interactKey = keyLabel(DEFAULT_KEY_BINDINGS.interact[0])
   const placeKey = keyLabel(DEFAULT_KEY_BINDINGS.pickUpPlace[0])
 
@@ -69,9 +93,16 @@ export default function OnlineGameScreen({
             {notice}
           </p>
         )}
-        <button type="button" className="back-button" onClick={onLeave}>
-          Leave game
-        </button>
+        <div className="hud-buttons">
+          {onOpenMenu && running && (
+            <button type="button" className="small-button" disabled={menuOpen} onClick={onOpenMenu}>
+              Menu ({keyLabel(DEFAULT_KEY_BINDINGS.cancel[0])})
+            </button>
+          )}
+          <button type="button" className="back-button" onClick={onLeave}>
+            Leave game
+          </button>
+        </div>
       </section>
       <PlayerHudPanel
         name={me?.name ?? DEFAULT_PLAYER_NAMES[game.selfId]}
@@ -85,6 +116,8 @@ export default function OnlineGameScreen({
           onResumeReady={onResumeReady}
           onRetry={onRetry}
           onLeave={onLeave}
+          onCloseMenu={onCloseMenu}
+          onSave={onSave}
         />
       )}
       {(problem || error) && (

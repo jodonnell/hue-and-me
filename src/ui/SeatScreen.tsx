@@ -17,9 +17,15 @@ export function SeatScreen({ session, onLeave }: SeatScreenProps) {
   const view = useSyncExternalStore(session.subscribe, session.getView)
   const game = view.room?.game
   if (view.phase === 'playing' && view.room && game) {
+    const room = session.room()
+    // Seat 1 hosts: it has the game menu (Esc) and Save.
+    const host =
+      room && 'start' in room
+        ? { onOpenMenu: room.openMenu, onCloseMenu: room.closeMenu, onSave: room.save }
+        : {}
     return (
       <Suspense fallback={<p className="loading">Loading the store…</p>}>
-        <OnlineGameScreen game={game} view={view.room} onLeave={onLeave} />
+        <OnlineGameScreen game={game} view={view.room} onLeave={onLeave} {...host} />
       </Suspense>
     )
   }

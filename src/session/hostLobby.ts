@@ -4,6 +4,7 @@ import {
   describeConnectionError,
   encodeMessage,
   generateRoomCode,
+  parseRoomCode,
   peerIdForRoom,
   startHeartbeat,
   toTransportError,
@@ -18,16 +19,32 @@ import {
   type TransportErrorCode,
 } from '@/src/net'
 import {
+  SAVE_FORMAT_VERSION,
+  campaignLabel,
+  createSaveStore,
+  encodeSaveCode,
+  newCampaignId,
+  type CampaignSave,
+  type SaveStore,
+} from '@/src/save'
+import {
   CONFIG,
   addLobbyPlayer,
   applyLobbyRequest,
+  campaignSides,
+  captureCampaign,
+  closePauseMenu,
   countDownPause,
+  createGameFromCampaign,
   createLobby,
+  createLobbyAs,
   lobbyCanStart,
   pauseForAway,
+  pauseForMenu,
   pauseForReturn,
   removeLobbyPlayer,
   setPauseReady,
+  type Apron,
   type LobbyRequest,
   type LobbyState,
   type PauseState,
@@ -59,6 +76,15 @@ import { backgroundTimers, realClock, realTimers, type Timers } from './timers'
  *
  * If the host loses the matchmaking server, the transport gets back to it under the same room
  * code by itself; the game and the lobby carry on meanwhile.
+ *
+ * A room can continue a saved campaign (`resume`): it opens under the campaign's room code (trying
+ * again for a while if the broker still holds it, then taking a new code), the host plays their
+ * saved character, and the partner's saved place waits in the lobby: whoever joins takes it, is
+ * offered the partner's saved apron, and gets the partner's saved name unless they typed one.
+ * (Saves hold no rejoin tokens.) The game starts from the campaign (fresh positions, the shelf's
+ * cans back on the shelf). During the game the host's menu pauses it for both, and Save stores the
+ * campaign in this browser and sends the guest a copy (or sends it when the guest is back, if
+ * their link is down).
  */
 
 export interface HostLobbyOptions extends LobbyOptions {
@@ -70,6 +96,11 @@ export interface HostLobbyOptions extends LobbyOptions {
    * `parseRoomCode`): to reopen a room the guest knows. If it is taken, the room doesn't open.
    */
   roomCode?: string
+  /**
+   * Tries at opening the room under its given (or saved) code while it is taken, waiting longer
+   * between each. Default `NET_CONFIG.fixedCodeAttempts`.
+   */
+  fixedCodeAttempts?: number
   randomBytes?: RandomBytes
   /** This client's versions (tests override them to check a mismatch). */
   version?: ClientVersion
@@ -78,6 +109,15 @@ export interface HostLobbyOptions extends LobbyOptions {
    * the guest waiting for a host who isn't coming back). Default: the window's `pagehide`.
    */
   onPageHide?: OnPageHide
+  /**
+   * Continue this saved campaign (see above). Its room code is used unless `roomCode` is given;
+   * if that is still taken after `fixedCodeAttempts` tries, the room takes a new code.
+   */
+  resume?: CampaignSave
+  /** Where the host's saves go. Default: this browser's Continue list (`localStorage`). */
+  saves?: SaveStore
+  /** The time saves are stamped with, in ms since 1970. Default `Date.now`. */
+  wallClock?: () => number
 }
 
 const cryptoBytes: RandomBytes = (bytes) => {
@@ -93,6 +133,7 @@ export function createHostLobby({
   transport,
   name = '',
   roomCode: fixedCode,
+  fixedCodeAttempts = NET_CONFIG.fixedCodeAttempts,
   randomBytes = cryptoBytes,
   timers,
   loopTimers,
@@ -100,16 +141,37 @@ export function createHostLobby({
   config = CONFIG,
   version = CLIENT_VERSION,
   onPageHide = windowPageHide,
+  resume,
+  saves = createSaveStore(),
+  wallClock = Date.now,
 }: HostLobbyOptions): HostLobby {
   const timeouts = timers ?? realTimers
   let loop: Timers | null = loopTimers ?? timers ?? null
   const loopTimer = (): Timers => (loop ??= backgroundTimers())
-  let lobby = createLobby(name, config)
+  const sides = resume ? campaignSides(resume.campaign, resume.selfId) : null
+  /** The partner's saved place: their name and apron. */
+  const heldGuest: { name: string; apron: Apron } | null = sides && {
+    name: sides.partner.name,
+    apron: sides.partner.apron,
+  }
+  const savedCode = resume?.roomCode ? parseRoomCode(resume.roomCode) : null
+  const openCode = fixedCode ?? savedCode ?? undefined
+  /** The campaign being played, once saved (or continued). */
+  let campaign: { id: string; createdAt: number } | null = resume
+    ? { id: resume.id, createdAt: resume.createdAt }
+    : null
+  let lastSave: CampaignSave | null = null
+  /** The last save's code, once made (the guest's copy is the same code). */
+  let lastCode: string | null = null
+  let lobby = sides
+    ? createLobbyAs(sides.self.name, sides.self.apron, config)
+    : createLobby(name, config)
   let listener: Listener | null = null
   /** The guest's open connection, and the heartbeat watching it. */
   let guest: { connection: Connection; heartbeat: Heartbeat } | null = null
   /** The token that gives the guest's place back; `null` while the place is free. */
   let guestToken: string | null = null
+  let cancelWait: (() => void) | null = null
   let game: HostGame | null = null
   let pause: PauseState | null = null
   let cancelCountdown: (() => void) | null = null
@@ -136,6 +198,10 @@ export function createHostLobby({
     game: null,
     pause: null,
     link: 'connected',
+    campaign: resume
+      ? { label: resume.label, partnerName: heldGuest?.name ?? '', previousCode: null }
+      : null,
+    saved: null,
   })
 
   const send = (connection: Connection, message: HostMessage) =>
@@ -189,6 +255,8 @@ export function createHostLobby({
 
   const shutDown = () => {
     closed = true
+    cancelWait?.()
+    cancelWait = null
     stopPageHide()
     cancelCountdown?.()
     cancelCountdown = null
@@ -267,7 +335,10 @@ export function createHostLobby({
       dropGuest('replaced')
       if (!reclaim) {
         guestToken = newToken()
-        lobby = addLobbyPlayer(lobby, 'p2', message.name, config)
+        // A continued campaign offers the partner's saved apron, and their saved name to a guest
+        // who gives none.
+        const guestName = message.name || heldGuest?.name || ''
+        lobby = addLobbyPlayer(lobby, 'p2', guestName, config, heldGuest?.apron)
       }
       admit(connection, false)
       commit(lobby)
@@ -284,6 +355,8 @@ export function createHostLobby({
     setPause(pauseForReturn(pauseForAway(pause, 'p2'), 'p2'))
     game.attach(connection)
     showNotice(null)
+    // A save made while the guest was away: their copy.
+    sendCopy()
   }
 
   const onGuestMessage = (data: unknown) => {
@@ -358,41 +431,128 @@ export function createHostLobby({
     })
   }
 
+  /** Waits `ms` (cut short if the room closes meanwhile). */
+  const wait = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const cancel = timeouts.setTimeout(() => {
+        cancelWait = null
+        resolve()
+      }, ms)
+      cancelWait = () => {
+        cancel()
+        resolve()
+      }
+    })
+
+  /** Opens the room under `code`: true if it opened, the error if it didn't, null if closed. */
+  const listenOn = async (code: string): Promise<true | TransportError | null> => {
+    try {
+      const opened = await transport.listen(peerIdForRoom(code))
+      if (closed) {
+        opened.close()
+        return null
+      }
+      listener = opened
+      opened.onConnection(accept)
+      opened.onBrokerChange((connected) => {
+        if (closed) return
+        brokerDown = !connected
+        showNotice(guestNotice)
+      })
+      store.set({ phase: 'lobby', roomCode: code })
+      return true
+    } catch (error) {
+      return closed ? null : toTransportError(error)
+    }
+  }
+
   const open = async () => {
     let lastError: TransportError | null = null
-    const attempts = fixedCode ? 1 : NET_CONFIG.hostCodeAttempts
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      const code = fixedCode ?? generateRoomCode(randomBytes)
-      try {
-        const opened = await transport.listen(peerIdForRoom(code))
-        if (closed) {
-          opened.close()
-          return
-        }
-        listener = opened
-        opened.onConnection(accept)
-        opened.onBrokerChange((connected) => {
+    if (openCode) {
+      // The broker may hold the code a while after the previous tab closed: try again for a bit.
+      let delay = NET_CONFIG.fixedCodeRetryMs
+      for (let attempt = 0; attempt < Math.max(1, fixedCodeAttempts); attempt++) {
+        if (attempt > 0) {
+          await wait(delay)
           if (closed) return
-          brokerDown = !connected
-          showNotice(guestNotice)
-        })
-        store.set({ phase: 'lobby', roomCode: code })
-        return
-      } catch (error) {
-        if (closed) return
-        lastError = toTransportError(error)
-        if (lastError.code !== 'idTaken') break
+          delay *= 2
+        }
+        const result = await listenOn(openCode)
+        if (result === true || result === null) return
+        lastError = result
+        if (result.code !== 'idTaken') break
       }
+      // Only a campaign's own code gives way to a new one; a code asked for outright doesn't.
+      if (fixedCode !== undefined || lastError?.code !== 'idTaken') {
+        const failure = lastError ?? toTransportError('The room could not be opened.')
+        end(
+          describeConnectionError(failure, { role: 'host', roomCode: openCode, fixedCode: true }),
+          failure.code
+        )
+        return
+      }
+      const current = store.get().campaign
+      if (current) store.set({ campaign: { ...current, previousCode: openCode } })
+    }
+    for (let attempt = 0; attempt < NET_CONFIG.hostCodeAttempts; attempt++) {
+      const result = await listenOn(generateRoomCode(randomBytes))
+      if (result === true || result === null) return
+      lastError = result
+      if (result.code !== 'idTaken') break
     }
     const failure = lastError ?? toTransportError('No room code worked.')
     end(
-      describeConnectionError(failure, {
-        role: 'host',
-        roomCode: fixedCode ?? null,
-        fixedCode: fixedCode !== undefined,
-      }),
+      describeConnectionError(failure, { role: 'host', roomCode: null, fixedCode: false }),
       failure.code
     )
+  }
+
+  /** Saves the campaign in this browser and sends the guest a copy. */
+  const saveCampaign = (): boolean => {
+    if (closed || store.get().phase !== 'started' || !game) return false
+    const captured = captureCampaign(game.state, lobby)
+    if (!captured) return false
+    // Strictly later than the last save (or the save this room continues), so it always replaces
+    // the one before, here and in the guest's list.
+    const savedAt = Math.max(wallClock(), (lastSave?.savedAt ?? resume?.savedAt ?? -1) + 1)
+    campaign ??= { id: newCampaignId(randomBytes), createdAt: savedAt }
+    const save: CampaignSave = {
+      version: SAVE_FORMAT_VERSION,
+      id: campaign.id,
+      label: campaignLabel(captured),
+      createdAt: Math.min(campaign.createdAt, savedAt),
+      savedAt,
+      roomCode: store.get().roomCode,
+      selfId: 'p1',
+      fromPartner: false,
+      campaign: captured,
+    }
+    lastSave = save
+    lastCode = null
+    const outcome = saves.put(save)
+    store.set({ saved: { save, code: null, outcome, delivered: false } })
+    void (async () => {
+      try {
+        const code = await encodeSaveCode(save)
+        if (closed || lastSave !== save) return
+        lastCode = code
+        store.set({ saved: { save, code, outcome, delivered: false } })
+        sendCopy()
+      } catch {
+        // No code (compression unavailable): the save itself is kept all the same.
+      }
+    })()
+    return true
+  }
+
+  /** Sends the guest its copy of the last save, if there is one it hasn't had. */
+  const sendCopy = () => {
+    const saved = store.get().saved
+    if (closed || !guest || !lastCode || !saved || saved.delivered || saved.save !== lastSave) {
+      return
+    }
+    send(guest.connection, { t: 'campaignSaved', code: lastCode })
+    store.set({ saved: { ...saved, delivered: true } })
   }
 
   const request = (change: LobbyRequest) => {
@@ -419,9 +579,11 @@ export function createHostLobby({
       send(guest.connection, { t: 'start', lobby })
       const seedBytes = new Uint8Array(4)
       randomBytes(seedBytes)
+      const seed = new DataView(seedBytes.buffer).getUint32(0)
       game = createHostGame({
         connection: guest.connection,
-        seed: new DataView(seedBytes.buffer).getUint32(0),
+        seed,
+        initialState: resume ? createGameFromCampaign(seed, resume.campaign, config) : undefined,
         selfId: 'p1',
         timers: loopTimer(),
         now,
@@ -432,6 +594,15 @@ export function createHostLobby({
       showNotice(null)
       return true
     },
+    openMenu() {
+      if (closed || store.get().phase !== 'started' || !game) return
+      setPause(pauseForMenu(pause))
+    },
+    closeMenu() {
+      if (closed || store.get().phase !== 'started' || !pause?.menu) return
+      setPause(closePauseMenu(pause, 'p1', config))
+    },
+    save: saveCampaign,
     leave: () => end(null),
   }
 }

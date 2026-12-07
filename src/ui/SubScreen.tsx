@@ -1,8 +1,8 @@
 import { PlaceholderScreen } from './PlaceholderScreen'
 import { MENU_ITEMS, type ScreenId } from './menuItems'
 
-/** Screens with no flow of their own yet (Host and Join have their own screens). */
-export type SimpleScreenId = Exclude<ScreenId, 'menu' | 'host' | 'join'>
+/** Screens with no flow of their own yet (Host, Join and Continue have their own screens). */
+export type SimpleScreenId = Exclude<ScreenId, 'menu' | 'host' | 'join' | 'continue'>
 
 interface SubScreenProps {
   screen: SimpleScreenId
@@ -10,7 +10,6 @@ interface SubScreenProps {
 }
 
 const COMING_SOON: Record<Exclude<SimpleScreenId, 'howToPlay'>, string> = {
-  continue: 'Saved campaigns and save-code import arrive with the save system.',
   settings: 'Key remapping, volume, UI scale and reduced motion are on the way.',
 }
 

@@ -121,12 +121,17 @@ describe('a guest whose link drops mid-game', () => {
 
     liveLink(ctx)[0].drop()
     // The host notices at once; the guest starts trying to get back.
-    expect(ctx.host.getView().pause).toEqual({ away: ['p2'], ready: [], countdown: null })
+    expect(ctx.host.getView().pause).toEqual({
+      away: ['p2'],
+      ready: [],
+      countdown: null,
+      menu: false,
+    })
     expect(ctx.host.getView().notice).toMatch(/Theo lost the connection.*room HUE234/)
     expect(ctx.guest.getView()).toMatchObject({
       phase: 'started',
       link: 'reconnecting',
-      pause: { away: ['p1'], ready: [], countdown: null },
+      pause: { away: ['p1'], ready: [], countdown: null, menu: false },
       notice: expect.stringMatching(/Lost the connection to Rosa/),
     })
     // The last frame stays on screen meanwhile.
@@ -136,8 +141,8 @@ describe('a guest whose link drops mid-game', () => {
     await ctx.network.flush()
     // Back in: same place, same game, still paused (nobody ready yet).
     expect(ctx.guest.getView()).toMatchObject({ phase: 'started', link: 'connected', selfId: 'p2' })
-    expect(ctx.host.getView().pause).toEqual({ away: [], ready: [], countdown: null })
-    expect(ctx.guest.getView().pause).toEqual({ away: [], ready: [], countdown: null })
+    expect(ctx.host.getView().pause).toEqual({ away: [], ready: [], countdown: null, menu: false })
+    expect(ctx.guest.getView().pause).toEqual({ away: [], ready: [], countdown: null, menu: false })
     expect(ctx.host.getView().game).toBe(hostGame)
     const newGuestGame = ctx.guest.getView().game!
     expect(newGuestGame).not.toBe(oldGuestGame)
@@ -272,12 +277,17 @@ describe('a guest whose link drops mid-game', () => {
     // Both sides gave up on it: the host paused and the guest went looking for a new link.
     expect(hostEnd.open).toBe(false)
     expect(guestEnd.open).toBe(false)
-    expect(ctx.host.getView().pause).toEqual({ away: ['p2'], ready: [], countdown: null })
+    expect(ctx.host.getView().pause).toEqual({
+      away: ['p2'],
+      ready: [],
+      countdown: null,
+      menu: false,
+    })
     expect(ctx.guest.getView().link).toBe('reconnecting')
     ctx.network.setBrokerUp(peerIdForRoom(CODE), true)
     await ctx.run(NET_CONFIG.rejoinRetryMaxMs)
     expect(ctx.guest.getView().link).toBe('connected')
-    expect(ctx.host.getView().pause).toEqual({ away: [], ready: [], countdown: null })
+    expect(ctx.host.getView().pause).toEqual({ away: [], ready: [], countdown: null, menu: false })
   })
 
   it('pings while nothing else flows, so a paused game keeps its link', async () => {
@@ -300,7 +310,12 @@ describe('pause and resume', () => {
     const frozen = hostTick(ctx.host)
     ctx.host.setResumeReady(true)
     await ctx.network.flush()
-    expect(ctx.guest.getView().pause).toEqual({ away: [], ready: ['p1'], countdown: null })
+    expect(ctx.guest.getView().pause).toEqual({
+      away: [],
+      ready: ['p1'],
+      countdown: null,
+      menu: false,
+    })
     ctx.guest.setResumeReady(true)
     await ctx.network.flush()
     expect(ctx.host.getView().pause?.countdown).toBe(3)
@@ -308,7 +323,12 @@ describe('pause and resume', () => {
     expect(ctx.guest.getView().pause?.countdown).toBe(2)
     ctx.guest.setResumeReady(false)
     await ctx.network.flush()
-    expect(ctx.host.getView().pause).toEqual({ away: [], ready: ['p1'], countdown: null })
+    expect(ctx.host.getView().pause).toEqual({
+      away: [],
+      ready: ['p1'],
+      countdown: null,
+      menu: false,
+    })
     await ctx.run(5000)
     expect(hostTick(ctx.host)).toBe(frozen)
     await resume(ctx, ctx.guest)
@@ -318,7 +338,12 @@ describe('pause and resume', () => {
     const ctx = await playing()
     liveLink(ctx)[0].drop()
     ctx.host.setResumeReady(true)
-    expect(ctx.host.getView().pause).toEqual({ away: ['p2'], ready: [], countdown: null })
+    expect(ctx.host.getView().pause).toEqual({
+      away: ['p2'],
+      ready: [],
+      countdown: null,
+      menu: false,
+    })
     await ctx.run(100)
     ctx.host.setResumeReady(true)
     ctx.guest.setResumeReady(true)
@@ -326,9 +351,14 @@ describe('pause and resume', () => {
     expect(ctx.host.getView().pause?.countdown).toBe(3)
     // The guest drops during the countdown: paused again, every mark gone.
     liveLink(ctx)[0].drop()
-    expect(ctx.host.getView().pause).toEqual({ away: ['p2'], ready: [], countdown: null })
+    expect(ctx.host.getView().pause).toEqual({
+      away: ['p2'],
+      ready: [],
+      countdown: null,
+      menu: false,
+    })
     await ctx.run(CONFIG.resumeCountdownSeconds * 1000)
-    expect(ctx.host.getView().pause).toEqual({ away: [], ready: [], countdown: null })
+    expect(ctx.host.getView().pause).toEqual({ away: [], ready: [], countdown: null, menu: false })
   })
 
   it('drops key presses made while paused', async () => {
@@ -610,7 +640,7 @@ describe('message validation on the guest', () => {
     const guest = ctx.join(browser().tokens)
     await ctx.network.flush()
     liveLink(ctx)[1].send(
-      encodeMessage({ t: 'pause', pause: { away: [], ready: [], countdown: null } })
+      encodeMessage({ t: 'pause', pause: { away: [], ready: [], countdown: null, menu: false } })
     )
     await ctx.network.flush()
     expect(guest.getView().pause).toBeNull()

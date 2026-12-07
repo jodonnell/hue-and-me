@@ -6,6 +6,7 @@ import {
   createKeyboardInput,
   screenDirectionToInput,
   createKeyboardTracker,
+  isCancelKey,
   directionFromKeys,
   type KeyBindings,
 } from '@/src/session/keyboard'
@@ -39,12 +40,13 @@ describe('directionFromKeys', () => {
       moveRight: ['KeyL'],
       interact: ['KeyU'],
       pickUpPlace: ['KeyO'],
+      cancel: ['KeyP'],
     }
     expect(directionFromKeys(new Set(['KeyI', 'KeyL']), bindings)).toEqual({ x: 1, y: -1 })
     expect(directionFromKeys(new Set(['KeyW']), bindings)).toEqual({ x: 0, y: 0 })
   })
 
-  it('binds WASD, the arrow keys, E and Space by default', () => {
+  it('binds WASD, the arrow keys, E, Space and Esc by default', () => {
     expect(Object.values(DEFAULT_KEY_BINDINGS).flat().sort()).toEqual(
       [
         'ArrowDown',
@@ -57,8 +59,10 @@ describe('directionFromKeys', () => {
         'KeyW',
         'KeyE',
         'Space',
+        'Escape',
       ].sort()
     )
+    expect(DEFAULT_KEY_BINDINGS.cancel).toEqual(['Escape'])
     expect(DEFAULT_KEY_BINDINGS.interact).toEqual(['KeyE'])
     expect(DEFAULT_KEY_BINDINGS.pickUpPlace).toEqual(['Space'])
   })
@@ -104,6 +108,13 @@ describe('createKeyboardTracker', () => {
   it('stops the page scrolling for bound keys only', () => {
     expect(key('keydown', 'ArrowDown').defaultPrevented).toBe(true)
     expect(key('keydown', 'KeyZ').defaultPrevented).toBe(false)
+  })
+
+  it('leaves the cancel key (Esc) to the screen', () => {
+    expect(key('keydown', 'Escape').defaultPrevented).toBe(false)
+    expect(tracker.takeCommand()).toBe('none')
+    expect(isCancelKey('Escape')).toBe(true)
+    expect(isCancelKey('KeyE')).toBe(false)
   })
 
   it('ignores browser shortcuts', () => {

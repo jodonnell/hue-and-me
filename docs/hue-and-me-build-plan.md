@@ -82,7 +82,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - Resume only when both players mark ready again.
   - **Done when:** fake-transport tests cover guest drop/rejoin with token, stale/foreign token refused, host drop and reopen, pause/resume; manual two-tab test by closing and reopening the guest tab.
 
-- [ ] **1.8 Saves and save codes**
+- [x] **1.8 Saves and save codes**
   - Reopening a room from a save: `createHostLobby` must accept an initial game state and lobby (names, aprons, the held guest place and its rejoin token if it was saved). Retry `idTaken` a few times with delays for a fixed room code, since the broker may hold the old id briefly after the previous tab closed.
   - Decide where the guest's rejoin tokens live. They are in `src/session/rejoinTokens.ts` today; `src/save/` can't import `net`, so either keep them in session or move the code parsing they need.
   - Campaign save format (Phase 1 "Saves") with a format version and migration hook. In v0.1 it holds what exists: player names and characters, and cans placed on the shelf. Later releases extend it.
@@ -168,6 +168,13 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.7: The guest retries immediately, then after 1, 2, 4, 8, 8… s for 60 s, then offers Try again; the host reconnects to the broker with backoff from 1 s capped at 8 s. A drop before the first snapshot ends the room with "join again with the same code".
 - 1.7: The host sends `closed` on Leave and page hide; a locally closed PeerJS connection stays up 250 ms so the last message gets out.
 - 1.7: Seat 2 reload rejoins and both seats auto-ready; seat 1 reload still restarts for both. The Ready button takes focus so Enter works.
+- 1.8: Campaign types and capture/restore live in sim (`src/sim/campaign.ts`); the save record, validation, migrations (`MIGRATIONS[n]`, n → n+1), codes and storage in `src/save/`; when to save and sending copies in session. Rejoin tokens stay in `src/session/rejoinTokens.ts` (save can't import net).
+- 1.8: A v0.1 save holds id, label, created/saved times, room code, which player this browser played (`selfId`), `fromPartner`, both players' names and aprons, and the cans on the shelf. Saves hold no rejoin tokens; a continued room's partner place goes to whoever joins (saved apron offered, saved name if they typed none).
+- 1.8: Save codes are `HUE1.<CRC-32 hex>.<base64url(gzip(JSON))>`; codes up to 64K characters, unpacked JSON up to 256 KB (decompressed in 4 KB slices), labels 40 characters, 64 stored cans, 20 campaigns in `localStorage` key `hue-and-me-saves`.
+- 1.8: Esc (`cancel` binding) opens a host-only game menu (Resume, Save, Leave) that pauses both players (protocol 4: `pause.menu`, `campaignSaved`). On close, players who were playing when it opened count as ready; anyone who dropped or returned meanwhile must press Ready. Solo has no Save in v0.1.
+- 1.8: On save the host sends the guest a copy without the token; a save made while the guest is away is sent when they rejoin. The guest keeps copies of one campaign per room, refuses copies dated over 10 minutes ahead of its clock, and a partner copy only replaces other partner copies in a full list.
+- 1.8: Continue reopens the saved room code (retrying a taken id 5 times at 1, 2, 4, 8 s), then opens under a new code and says so; restored cans go back to their own shelf slot, else the first free one, else they're dropped; spawn positions are fresh.
+- 1.8: Importing an older code of a campaign this browser has a later save of is refused (delete the later save first); store results (`stored`, `alreadySaved`, `newerKept`, `evicted`, `failed`) drive accurate messages.
 
 ## Phase 0 — Development instructions
 

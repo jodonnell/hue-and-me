@@ -1,0 +1,274 @@
+import {
+  APRONS,
+  DEFAULT_PLAYER_NAMES,
+  PLAYER_IDS,
+  cleanName,
+  type CampaignPlayer,
+  type CampaignState,
+  type CanBase,
+  type CanState,
+  type PlayerId,
+  type StoredCan,
+} from '@/src/sim'
+import { SAVE_CONFIG, SAVE_FORMAT_VERSION } from './config'
+
+/*
+ * The campaign save format: what a saved campaign looks like in `localStorage` and inside a save
+ * code, how older versions are brought up to date, and how an untrusted save is checked.
+ *
+ * Saves are plain JSON. Anything read back (from storage, a pasted code, a file or the partner)
+ * is untrusted: `parseSave` never throws, copies only the fields it expects into fresh objects (so
+ * unknown fields, `__proto__` included, are dropped), checks every value's type and range, and
+ * returns an error for anything it can't use.
+ */
+
+export interface CampaignSave {
+  /** `SAVE_FORMAT_VERSION` when written. Older saves are migrated when read. */
+  version: number
+  /** Identifies the campaign across saves, browsers and partners (random lowercase hex). */
+  id: string
+  /** Shown in the Continue list (the players' names, e.g. "Rosa & Theo"). */
+  label: string
+  /** When the campaign was first saved, in ms since 1970 (UTC). */
+  createdAt: number
+  /** When it was last saved, in ms since 1970 (UTC). */
+  savedAt: number
+  /**
+   * The room code the campaign was last played in, so a continued game opens the same room and
+   * the partner can rejoin with the code they know. `null` if unknown.
+   */
+  roomCode: string | null
+  /** The player this browser played (`p1` for the host). The other one is the partner. */
+  selfId: PlayerId
+  /** True for the copy the host sent this browser (the partner's save). */
+  fromPartner: boolean
+  campaign: CampaignState
+}
+
+/** Why a save couldn't be read. */
+export type SaveError =
+  /** Nothing was given. */
+  | 'empty'
+  /** Not a save code at all. */
+  | 'notACode'
+  /** A save code, but cut short, mistyped or otherwise damaged (the checksum doesn't match). */
+  | 'damaged'
+  /** Made by a newer version of the game. */
+  | 'futureVersion'
+  /** Bigger than any real save. */
+  | 'tooLarge'
+  /** Readable, but not a campaign this game can load. */
+  | 'invalid'
+
+export type SaveResult = { ok: true; save: CampaignSave } | { ok: false; error: SaveError }
+
+/** What to tell the player about each error. */
+export const SAVE_ERROR_MESSAGES: Readonly<Record<SaveError, string>> = {
+  empty: 'Paste a save code or choose a .hue file first.',
+  notACode: `That isn't a Hue And Me save code. Save codes start with ${SAVE_CONFIG.codePrefix}1.`,
+  damaged:
+    'That save code is damaged or incomplete. Copy the whole code (it is one long line) and try ' +
+    'again.',
+  futureVersion:
+    'That save was made by a newer version of Hue And Me. Refresh the page to get the latest ' +
+    'version, then import it again.',
+  tooLarge: 'That is too big to be a Hue And Me save.',
+  invalid: "That save code doesn't hold a campaign this game can load.",
+}
+
+type Fields = Record<string, unknown>
+
+/** Turns a save of one version into the next version's shape (`MIGRATIONS[n]`: n → n + 1). */
+export type Migration = (save: Fields) => Fields
+
+/**
+ * Save-format migrations, keyed by the version they upgrade from. Version 1 is the first, so
+ * there are none yet. When `SAVE_FORMAT_VERSION` goes to 2, add `1: (save) => ({ ...save,
+ * version: 2, ... })` here.
+ */
+export const MIGRATIONS: Readonly<Record<number, Migration>> = {}
+
+export interface FormatOptions {
+  /** The version saves are brought up to. Default `SAVE_FORMAT_VERSION` (tests override it). */
+  version?: number
+  /** Default `MIGRATIONS` (tests override it). */
+  migrations?: Readonly<Record<number, Migration>>
+}
+
+function isObject(value: unknown): value is Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** An own field (never one inherited through the prototype). */
+function field(fields: Fields, key: string): unknown {
+  return Object.hasOwn(fields, key) ? fields[key] : undefined
+}
+
+function int(value: unknown, min: number, max: number): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
+    ? value
+    : null
+}
+
+/** The keys of a record that lists every member of a union (so none can be forgotten). */
+function members<T extends string>(all: Record<T, true>): readonly T[] {
+  return Object.keys(all) as T[]
+}
+
+const CAN_BASES = members<CanBase>({ white: true })
+const CAN_STATES = members<CanState>({ open: true })
+
+/** Latest time accepted (the largest a JavaScript `Date` can hold), in ms. */
+const MAX_TIME = 8.64e15
+
+const CAMPAIGN_ID = new RegExp(`^[0-9a-f]{${SAVE_CONFIG.campaignIdBytes * 2}}$`)
+/** Room codes are checked fully where rooms are opened (`src/net`); this only bounds them. */
+const ROOM_CODE = /^[A-Z0-9]{1,16}$/
+
+/** Control, format and line-separator characters (as in player names). */
+const UNSAFE_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
+
+/** A label as shown in the Continue list: cleaned and cut to `maxLabelChars`; '' if blank. */
+export function cleanLabel(raw: string): string {
+  const folded = raw.replace(UNSAFE_CHARACTERS, '').replace(/\s+/gu, ' ').trim()
+  return Array.from(folded).slice(0, SAVE_CONFIG.maxLabelChars).join('').trim()
+}
+
+/** The default label: the players' names, the host's first. */
+export function campaignLabel(campaign: CampaignState): string {
+  return cleanLabel(campaign.players.map((p) => p.name).join(' & '))
+}
+
+/** Whether `value` is a well-formed campaign id. */
+export function isCampaignId(value: unknown): value is string {
+  return typeof value === 'string' && CAMPAIGN_ID.test(value)
+}
+
+/** A new campaign id from `randomBytes` (default `crypto.getRandomValues`). */
+export function newCampaignId(
+  randomBytes: (bytes: Uint8Array<ArrayBuffer>) => void = (bytes) => {
+    crypto.getRandomValues(bytes)
+  }
+): string {
+  const bytes = new Uint8Array(SAVE_CONFIG.campaignIdBytes)
+  randomBytes(bytes)
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function decodePlayers(value: unknown): CampaignPlayer[] | null {
+  if (!Array.isArray(value) || value.length !== PLAYER_IDS.length) return null
+  const players: CampaignPlayer[] = []
+  for (const entry of value as unknown[]) {
+    if (!isObject(entry)) return null
+    const id = PLAYER_IDS.find((p) => p === field(entry, 'id'))
+    const rawName = field(entry, 'name')
+    const apron = APRONS.find((a) => a === field(entry, 'apron'))
+    if (!id || !apron || typeof rawName !== 'string') return null
+    if (players.some((p) => p.id === id || p.apron === apron)) return null
+    // Names are cleaned as the lobby cleans them; one with nothing left gets the default.
+    const name =
+      cleanName(rawName.slice(0, SAVE_CONFIG.maxLabelChars * 4)) || DEFAULT_PLAYER_NAMES[id]
+    players.push({ id, name, apron })
+  }
+  return PLAYER_IDS.map((id) => players.find((p) => p.id === id)!)
+}
+
+function decodeStoredCans(value: unknown): StoredCan[] | null {
+  if (!Array.isArray(value) || value.length > SAVE_CONFIG.maxStoredCans) return null
+  const cans: StoredCan[] = []
+  for (const entry of value as unknown[]) {
+    if (!isObject(entry)) return null
+    const stationId = field(entry, 'stationId')
+    const slot = int(field(entry, 'slot'), 0, SAVE_CONFIG.maxSlots - 1)
+    const base = CAN_BASES.find((b) => b === field(entry, 'base'))
+    const state = CAN_STATES.find((s) => s === field(entry, 'state'))
+    if (
+      typeof stationId !== 'string' ||
+      stationId.length === 0 ||
+      stationId.length > SAVE_CONFIG.maxStationIdChars ||
+      slot === null ||
+      !base ||
+      !state
+    ) {
+      return null
+    }
+    cans.push({ stationId, slot, base, state })
+  }
+  return cans
+}
+
+function decodeCampaign(value: unknown): CampaignState | null {
+  if (!isObject(value)) return null
+  const players = decodePlayers(field(value, 'players'))
+  const storedCans = decodeStoredCans(field(value, 'storedCans'))
+  return players && storedCans ? { players, storedCans } : null
+}
+
+/** Brings a save up to `version` with `migrations`, or says why it can't. */
+function migrate(
+  raw: Fields,
+  version: number,
+  migrations: Readonly<Record<number, Migration>>
+): { ok: true; save: Fields } | { ok: false; error: SaveError } {
+  const from = int(field(raw, 'version'), 1, Number.MAX_SAFE_INTEGER)
+  if (from === null) return { ok: false, error: 'invalid' }
+  if (from > version) return { ok: false, error: 'futureVersion' }
+  let save = raw
+  for (let v = from; v < version; v++) {
+    const step = Object.hasOwn(migrations, v) ? migrations[v] : undefined
+    if (!step) return { ok: false, error: 'invalid' }
+    let next: unknown
+    try {
+      next = step(save)
+    } catch {
+      return { ok: false, error: 'invalid' }
+    }
+    if (!isObject(next)) return { ok: false, error: 'invalid' }
+    save = next
+  }
+  return { ok: true, save }
+}
+
+/**
+ * Reads a save from untrusted data (parsed JSON): migrates it to the current version, then checks
+ * it. Never throws.
+ */
+export function parseSave(value: unknown, options: FormatOptions = {}): SaveResult {
+  const version = options.version ?? SAVE_FORMAT_VERSION
+  if (!isObject(value)) return { ok: false, error: 'invalid' }
+  const migrated = migrate(value, version, options.migrations ?? MIGRATIONS)
+  if (!migrated.ok) return migrated
+  const raw = migrated.save
+  const id = field(raw, 'id')
+  const savedAt = int(field(raw, 'savedAt'), 0, MAX_TIME)
+  const createdAt = int(field(raw, 'createdAt'), 0, MAX_TIME)
+  const rawLabel = field(raw, 'label')
+  const rawRoom = field(raw, 'roomCode')
+  const selfId = PLAYER_IDS.find((p) => p === field(raw, 'selfId'))
+  const fromPartner = field(raw, 'fromPartner')
+  const campaign = decodeCampaign(field(raw, 'campaign'))
+  if (!isCampaignId(id) || savedAt === null || createdAt === null || !selfId || !campaign) {
+    return { ok: false, error: 'invalid' }
+  }
+  if (typeof fromPartner !== 'boolean') return { ok: false, error: 'invalid' }
+  // Optional extras: a malformed one is just left out.
+  const roomCode = typeof rawRoom === 'string' && ROOM_CODE.test(rawRoom) ? rawRoom : null
+  const label =
+    (typeof rawLabel === 'string' &&
+      cleanLabel(rawLabel.slice(0, SAVE_CONFIG.maxLabelChars * 4))) ||
+    campaignLabel(campaign)
+  return {
+    ok: true,
+    save: {
+      version,
+      id,
+      label,
+      createdAt: Math.min(createdAt, savedAt),
+      savedAt,
+      roomCode,
+      selfId,
+      fromPartner,
+      campaign,
+    },
+  }
+}

@@ -49,6 +49,8 @@ export interface HostGame extends NetGame {
    */
   setPaused(paused: boolean): void
   readonly paused: boolean
+  /** The newest state (what a save captures). */
+  readonly state: GameState
 }
 
 export interface HostGameOptions {
@@ -57,7 +59,7 @@ export interface HostGameOptions {
   seed: number
   /** The host's player. Default `p1`; the guest plays the other one. */
   selfId?: PlayerId
-  /** Starting state instead of a new game (tests). */
+  /** Starting state instead of a new game (a continued campaign, or tests). */
   initialState?: GameState
   timers: Timers
   now?: Clock
@@ -202,6 +204,9 @@ export function createHostGame({
     },
     get paused() {
       return paused
+    },
+    get state() {
+      return current
     },
     stop() {
       stopped = true

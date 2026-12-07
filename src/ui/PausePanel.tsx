@@ -1,5 +1,7 @@
 import type { LobbyView } from '@/src/session'
 import { DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
+import { SaveExport } from './SaveExport'
+import { savedTime } from './savedTime'
 
 interface PausePanelProps {
   view: LobbyView
@@ -9,14 +11,66 @@ interface PausePanelProps {
   /** Tries again to get back into the game after the guest gave up. */
   onRetry?: () => void
   onLeave: () => void
+  /** The host's game menu: carry on (closes it). Without it, no menu (the guest). */
+  onCloseMenu?: () => void
+  /** The host's game menu: save the campaign. */
+  onSave?: () => void
+}
+
+/** What the last save in this room means for this player, or `null` if there was none. */
+function SavedStatus({ view, host }: { view: LobbyView; host: boolean }) {
+  const { saved } = view
+  if (!saved) return null
+  const when = savedTime(saved.save.savedAt)
+  const kept = saved.outcome === 'stored' || saved.outcome === 'alreadySaved'
+  if (!host) {
+    let text = `The host saved the campaign (${when}). A copy is in your Continue list.`
+    if (saved.outcome === 'newerKept') {
+      text = `The host saved the campaign (${when}), but your Continue list already has a later save of it, so that one was kept.`
+    } else if (saved.outcome === 'evicted') {
+      text = `The host saved the campaign (${when}), but your Continue list is full of your own saves, so no copy was kept. Delete one to make room.`
+    } else if (!kept) {
+      text = `The host saved the campaign (${when}), but this browser couldn't keep a copy.`
+    }
+    return (
+      <p className="save-status" role="status">
+        {text}
+      </p>
+    )
+  }
+  const partnerAway = (view.pause?.away.length ?? 0) > 0
+  const copy = saved.delivered
+    ? 'your partner got a copy.'
+    : partnerAway
+      ? "your partner will get a copy when they're back."
+      : 'sending your partner a copy…'
+  return (
+    <div className="save-status">
+      <p role="status">
+        {kept
+          ? `Saved ${when}. It's in Continue on the main menu; ${copy}`
+          : `Couldn't save in this browser (storage is full or blocked). Copy the code to keep it.`}
+      </p>
+      <SaveExport save={saved.save} code={saved.code} />
+    </div>
+  )
 }
 
 /**
- * Shown over the store while an online game is paused (a player's connection dropped) or the
- * guest has lost its way back: who is missing, who is ready, the countdown, and what to do.
+ * Shown over the store while an online game is paused (a player's connection dropped, or the
+ * host opened its game menu) or the guest has lost its way back: who is missing, who is ready,
+ * the countdown, and what to do. For the host with its menu open: Save, Resume and Leave.
  * Renders nothing while the game runs.
  */
-export function PausePanel({ view, selfId, onResumeReady, onRetry, onLeave }: PausePanelProps) {
+export function PausePanel({
+  view,
+  selfId,
+  onResumeReady,
+  onRetry,
+  onLeave,
+  onCloseMenu,
+  onSave,
+}: PausePanelProps) {
   const { pause, link } = view
   if (view.phase === 'ended' || (!pause && link === 'connected')) return null
   const players = view.lobby?.players ?? []
@@ -45,9 +99,18 @@ export function PausePanel({ view, selfId, onResumeReady, onRetry, onLeave }: Pa
   const away = pause?.away ?? []
   const ready = pause?.ready ?? []
   const meReady = ready.includes(selfId)
+  const menu = pause?.menu === true && link === 'connected'
+  const hostMenu = menu && onCloseMenu !== undefined
+  const hostName = players.find((p) => p.id !== selfId)?.name ?? 'The host'
   let status: string
-  if (link === 'reconnecting' || away.length > 0) {
+  if (hostMenu && away.length > 0) {
     status = view.notice ?? `Waiting for ${away.map(nameOf).join(' and ')} to come back…`
+  } else if (hostMenu) {
+    status = 'The game is paused for both of you.'
+  } else if (link === 'reconnecting' || away.length > 0) {
+    status = view.notice ?? `Waiting for ${away.map(nameOf).join(' and ')} to come back…`
+  } else if (menu) {
+    status = `${hostName} opened the game menu.`
   } else if (pause?.countdown != null) {
     status = `Carrying on in ${pause.countdown}…`
   } else if (meReady) {
@@ -61,7 +124,7 @@ export function PausePanel({ view, selfId, onResumeReady, onRetry, onLeave }: Pa
 
   return (
     <section className="game-notice pause-panel" aria-labelledby="pause-title">
-      <h2 id="pause-title">Paused</h2>
+      <h2 id="pause-title">{hostMenu ? 'Game menu' : 'Paused'}</h2>
       <p role="status">{status}</p>
       <ul className="lobby-players pause-players" aria-label="Players">
         {players.map((player) => {
@@ -82,7 +145,24 @@ export function PausePanel({ view, selfId, onResumeReady, onRetry, onLeave }: Pa
           )
         })}
       </ul>
-      {onResumeReady && away.length === 0 && link === 'connected' && (
+      <SavedStatus view={view} host={onCloseMenu !== undefined} />
+      {hostMenu && (
+        <div className="pause-actions">
+          {/* Resume first, so Enter (or Esc) carries straight on. */}
+          <button type="button" className="action-button" autoFocus onClick={onCloseMenu}>
+            Resume
+          </button>
+          {onSave && (
+            <button type="button" className="action-button" onClick={onSave}>
+              Save
+            </button>
+          )}
+          <button type="button" className="small-button" onClick={onLeave}>
+            Leave game
+          </button>
+        </div>
+      )}
+      {onResumeReady && !menu && away.length === 0 && link === 'connected' && (
         <button
           type="button"
           className={meReady ? 'action-button ready-button is-ready' : 'action-button ready-button'}

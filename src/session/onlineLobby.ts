@@ -4,6 +4,7 @@ import {
   type RefusalReason,
   type TransportErrorCode,
 } from '@/src/net'
+import type { CampaignSave, PutResult } from '@/src/save'
 import type { Apron, Config, LobbyError, LobbyState, PauseState, PlayerId } from '@/src/sim'
 import type { NetGame } from './gameFrame'
 import type { Clock, Timers } from './timers'
@@ -40,6 +41,29 @@ export type LobbyPhase =
  */
 export type LinkState = 'connected' | 'reconnecting' | 'lost'
 
+/** A saved campaign this room is continuing (host only). */
+export interface ContinuedCampaign {
+  label: string
+  /** The partner's name, as saved. */
+  partnerName: string
+  /**
+   * The room code the campaign was last played under, if this room couldn't have it (still in
+   * use) and opened under a new one; `null` otherwise.
+   */
+  previousCode: string | null
+}
+
+/** The last save made (host) or received from the host (guest) in this room. */
+export interface SavedCampaign {
+  save: CampaignSave
+  /** Its save code, once made (host only); `null` until then, and for the guest. */
+  code: string | null
+  /** What became of it in this browser's Continue list. */
+  outcome: PutResult
+  /** Host: whether the guest has been sent its copy (it is sent when they are back). */
+  delivered: boolean
+}
+
 export interface LobbyView {
   role: 'host' | 'guest'
   phase: LobbyPhase
@@ -66,6 +90,10 @@ export interface LobbyView {
   /** While the game is paused: who is away, who is ready, the countdown. `null` while it runs. */
   pause: PauseState | null
   link: LinkState
+  /** The campaign this room continues (host), or `null` for a new one. */
+  campaign: ContinuedCampaign | null
+  /** The last save in this room, or `null`. */
+  saved: SavedCampaign | null
 }
 
 export interface OnlineLobby {
@@ -88,6 +116,15 @@ export interface OnlineLobby {
 export interface HostLobby extends OnlineLobby {
   /** Starts the game if both players are ready. Returns whether it started. */
   start(): boolean
+  /** During the game: opens the game menu, which pauses the game for both players. */
+  openMenu(): void
+  /** Closes the game menu; the game carries on after the countdown (once nobody is away). */
+  closeMenu(): void
+  /**
+   * During the game: saves the campaign in this browser's Continue list and sends the guest a
+   * copy. The result shows in the view's `saved`. Returns false if there was nothing to save.
+   */
+  save(): boolean
 }
 
 /** What a client tells the other side about itself in the handshake. */

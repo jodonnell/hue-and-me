@@ -115,6 +115,11 @@ export type HostMessage =
   | ({ t: 'snapshot' } & Snapshot)
   /** The game paused, or its pause changed; `null` when it carries on. */
   | { t: 'pause'; pause: PauseState | null }
+  /**
+   * The host saved the campaign: a copy for the guest to keep, as a save code (checked by the
+   * guest's save layer when it reads it), so either player can host it next time.
+   */
+  | { t: 'campaignSaved'; code: string }
   /** The host closed the room on purpose (it is not coming back). The connection closes next. */
   | { t: 'closed' }
   /**
@@ -197,12 +202,16 @@ function playerIds(value: unknown): PlayerId[] | null {
   return PLAYER_IDS.filter((id) => ids.includes(id))
 }
 
-/** A pause as the host sends it: nobody both away and ready, a countdown only when all are in. */
+/**
+ * A pause as the host sends it: nobody both away and ready, a countdown only when all are in and
+ * the host's menu is closed.
+ */
 function decodePause(value: unknown, config: Config): PauseState | null | undefined {
   if (value === null) return null
   if (!isObject(value)) return undefined
   const away = playerIds(field(value, 'away'))
   const ready = playerIds(field(value, 'ready'))
+  const menu = field(value, 'menu')
   const rawCountdown = field(value, 'countdown')
   const countdown =
     rawCountdown === null
@@ -213,10 +222,10 @@ function decodePause(value: unknown, config: Config): PauseState | null | undefi
           rawCountdown <= config.resumeCountdownSeconds
         ? rawCountdown
         : undefined
-  if (!away || !ready || countdown === undefined) return undefined
+  if (!away || !ready || countdown === undefined || typeof menu !== 'boolean') return undefined
   if (ready.some((id) => away.includes(id))) return undefined
-  if (countdown !== null && away.length > 0) return undefined
-  return { away, ready, countdown }
+  if (countdown !== null && (away.length > 0 || menu)) return undefined
+  return { away, ready, countdown, menu }
 }
 
 function decodeLobbyRequest(value: unknown): LobbyRequest | null {
@@ -406,6 +415,14 @@ export function decodeHostMessage(
     case 'pause': {
       const pause = decodePause(field(fields, 'pause'), config)
       return pause === undefined ? null : { t: 'pause', pause }
+    }
+    case 'campaignSaved': {
+      const code = field(fields, 'code')
+      return typeof code === 'string' &&
+        code.length > 0 &&
+        code.length <= NET_CONFIG.maxSaveCodeChars
+        ? { t: 'campaignSaved', code }
+        : null
     }
     case 'closed':
       return { t: 'closed' }

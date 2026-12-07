@@ -15,6 +15,7 @@ import {
   type Transport,
   type TransportErrorCode,
 } from '@/src/net'
+import { createSaveStore, decodeSaveCode, type SaveStore } from '@/src/save'
 import {
   CONFIG,
   applyLobbyRequest,
@@ -53,6 +54,12 @@ import { backgroundTimers, realClock, realTimers, type Timers } from './timers'
  * says the room closed, or the host refuses the token, the token is forgotten.
  *
  * In the lobby a dropped link ends the room, as before.
+ *
+ * When the host saves the campaign it sends a copy (a save code); the guest checks it and keeps
+ * it in its own Continue list, marked as the partner's, so either player can host it next time.
+ * A host can't use this to fill the list: the guest takes copies of one campaign per room (the
+ * first it gets), refuses copies dated well ahead of its own clock, and a copy never pushes one of
+ * the guest's own saves out of a full list.
  */
 
 export interface GuestLobbyOptions extends LobbyOptions {
@@ -65,6 +72,10 @@ export interface GuestLobbyOptions extends LobbyOptions {
   version?: ClientVersion
   /** Where rejoin tokens are kept. Default: `localStorage`. */
   tokens?: RejoinTokens
+  /** Where the host's copies of the campaign go. Default: this browser's Continue list. */
+  saves?: SaveStore
+  /** This browser's clock, in ms since 1970, to refuse copies dated in the future. Default `Date.now`. */
+  wallClock?: () => number
 }
 
 const HOST_CLOSED = 'The host closed the room.'
@@ -82,6 +93,8 @@ export function createGuestLobby({
   config = CONFIG,
   version = CLIENT_VERSION,
   tokens = createRejoinTokens(),
+  saves = createSaveStore(),
+  wallClock = Date.now,
 }: GuestLobbyOptions): OnlineLobby {
   const timeouts = timers ?? realTimers
   let loop: Timers | null = loopTimers ?? timers ?? null
@@ -120,6 +133,8 @@ export function createGuestLobby({
     game: null,
     pause: null,
     link: 'connected',
+    campaign: null,
+    saved: null,
   })
 
   const hostName = () => playerName(lobby, selfId ? partnerOf(selfId) : 'p1', 'the host')
@@ -384,9 +399,28 @@ export function createGuestLobby({
       case 'lobbyRejected':
         if (phase === 'lobby') store.set({ notice: LOBBY_ERROR_NOTICES[message.error] })
         return
+      case 'campaignSaved':
+        if (phase === 'started') void keepCopy(message.code)
+        return
       case 'ping':
         return
     }
+  }
+
+  /** The campaign this room's copies are of (the first copy received decides). */
+  let copyId: string | null = null
+
+  /** Checks the host's copy of the campaign and keeps it in this browser's Continue list. */
+  const keepCopy = async (code: string) => {
+    const result = await decodeSaveCode(code)
+    if (closed || !result.ok || !selfId) return
+    if (result.save.savedAt > wallClock() + NET_CONFIG.saveCopyClockSlackMs) return
+    copyId ??= result.save.id
+    if (result.save.id !== copyId) return
+    // This browser played `selfId`.
+    const save = { ...result.save, selfId, fromPartner: true }
+    const outcome = saves.putPartnerCopy(save)
+    store.set({ saved: { save, code: null, outcome, delivered: true } })
   }
 
   const request = (change: LobbyRequest) => {

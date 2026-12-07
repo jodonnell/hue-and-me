@@ -6,6 +6,7 @@ import {
   withoutRoomParam,
   type Transport,
 } from './net'
+import { createSaveStore, type CampaignSave, type SaveStore } from './save'
 import {
   createGuestLobby,
   createHostLobby,
@@ -16,6 +17,7 @@ import {
   type SeatSessionOptions,
   type SeatTransport,
 } from './session'
+import { ContinueScreen } from './ui/ContinueScreen'
 import { JoinScreen } from './ui/JoinScreen'
 import { LobbyScreen } from './ui/LobbyScreen'
 import { MainMenu } from './ui/MainMenu'
@@ -45,13 +47,17 @@ interface AppProps {
   createTabTransport?: () => SeatTransport
   /** Overrides for `?seat=` tabs (tests pass storage, seat claims and timers). */
   seatOptions?: Partial<Pick<SeatSessionOptions, 'storage' | 'claimSeat' | 'timers'>>
+  /** Saved campaigns. Default: this browser's `localStorage`. */
+  saves?: SaveStore
 }
 
 function App({
   createTransport = createPeerTransport,
   createTabTransport = createBroadcastTransport,
   seatOptions,
+  saves: givenSaves,
 }: AppProps) {
+  const [saves] = useState(() => givenSaves ?? createSaveStore())
   // Test shortcuts (`?solo`, `?seat=`), read once.
   const [startMode, setStartMode] = useState<StartMode>(() =>
     startModeFromUrl(window.location.href)
@@ -104,12 +110,18 @@ function App({
   }
 
   const select = (next: Exclude<ScreenId, 'menu'>) => {
-    if (next === 'host') setOnline(createHostLobby({ transport: createTransport() }))
+    if (next === 'host') setOnline(createHostLobby({ transport: createTransport(), saves }))
     setScreen(next)
   }
 
   const join = (code: string) => {
-    setOnline(createGuestLobby({ transport: createTransport(), roomCode: code }))
+    setOnline(createGuestLobby({ transport: createTransport(), roomCode: code, saves }))
+  }
+
+  /** Continue: host a new room from a saved campaign. */
+  const load = (save: CampaignSave) => {
+    setOnline(createHostLobby({ transport: createTransport(), saves, resume: save }))
+    setScreen('host')
   }
 
   if (screen === 'localTest') {
@@ -137,6 +149,8 @@ function App({
         onLocalTest={import.meta.env.DEV ? () => setScreen('localTest') : undefined}
       />
     )
+  } else if (screen === 'continue') {
+    content = <ContinueScreen saves={saves} onLoad={load} onBack={toMenu} />
   } else if (screen === 'host' || screen === 'join') {
     content = online ? (
       <LobbyScreen lobby={online} pageUrl={window.location.href} onLeave={toMenu} />
