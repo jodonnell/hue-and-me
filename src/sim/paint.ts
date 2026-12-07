@@ -2,7 +2,7 @@ import { CONFIG, type CatalogColor, type Config } from './config'
 import type { IngredientId, Ounces, SheenId } from './types'
 
 /*
- * Paint by volume (Phase 4) and its prices (Phase 7): ounces per ingredient, matching them to the
+ * Paint by volume (the Mixing spec) and its prices (the Pricing spec): ounces per ingredient, matching them to the
  * catalog, complexity, selling price, material cost and a display swatch. Validation is always
  * numeric (exact ounces per ingredient); the swatch is for looks only.
  */
@@ -41,12 +41,12 @@ export function sameOunces(a: Readonly<Ounces>, b: Readonly<Ounces>): boolean {
   return INGREDIENT_IDS.every((id) => a[id] === b[id])
 }
 
-/** Complexity: the number of different ingredients used (Phase 4). */
+/** Complexity: the number of different ingredients used (the Mixing spec). */
 export function complexity(ounces: Readonly<Ounces>): number {
   return INGREDIENT_IDS.filter((id) => ounces[id] > 0).length
 }
 
-/** Rounds dollars to a whole number, half up (Phase 7: round once, at the end). */
+/** Rounds dollars to a whole number, half up (the Pricing spec: round once, at the end). */
 export function roundDollars(amount: number): number {
   return Math.floor(amount + 0.5)
 }
@@ -119,7 +119,7 @@ function ingredientDefinition(id: IngredientId, config: Config) {
 }
 
 /**
- * Selling price of a can, in whole dollars (Phase 7): base price + sheen premium + the
+ * Selling price of a can, in whole dollars (the Pricing spec): base price + sheen premium + the
  * ingredients' per-ounce prices (non-White) + complexity premium. `null` unless the ounces are a
  * catalog color: custom mixes can't be sold.
  */
@@ -142,7 +142,7 @@ export function sellingPrice(
 }
 
 /**
- * Material cost of a can's contents, in whole dollars (Phase 7): the empty can (lid included),
+ * Material cost of a can's contents, in whole dollars (the Pricing spec): the empty can (lid included),
  * the sheen if chosen, and the ingredients by the ounce. Defined for any contents, finished or
  * not, catalog or custom.
  */

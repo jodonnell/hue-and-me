@@ -1,8 +1,18 @@
 import { CONFIG, diagonalMovePerTick, movePerTick, type Config } from './config'
 import { FOCUS_ACTIONS } from './interaction'
 import { log } from './log'
+import { INGREDIENT_IDS, SHEEN_IDS } from './paint'
 import { isSolidTile } from './store'
-import type { Axis, Focus, Player, PlayerAction, PlayerId, PlayerInput, StoreLayout } from './types'
+import type {
+  Axis,
+  Focus,
+  IngredientId,
+  Player,
+  PlayerAction,
+  PlayerId,
+  PlayerInput,
+  StoreLayout,
+} from './types'
 
 /*
  * Player movement with integer, axis-separated collision.
@@ -20,7 +30,26 @@ import type { Axis, Focus, Player, PlayerAction, PlayerId, PlayerInput, StoreLay
 
 export const IDLE_INPUT: PlayerInput = { moveX: 0, moveY: 0, action: 'none' }
 
-const ACTIONS: readonly PlayerAction[] = ['none', 'interact', 'pickUpPlace']
+const ACTIONS: readonly PlayerAction[] = [
+  'none',
+  'interact',
+  'pickUpPlace',
+  'mixerCancel',
+  'mixerEmpty',
+  'mixerDispense',
+]
+
+/** Pours from untrusted input: at most `max` known ingredients, or `null`. */
+export function toPours(value: unknown, max: number): IngredientId[] | null {
+  if (!Array.isArray(value) || value.length > max) return null
+  const pours: IngredientId[] = []
+  for (const raw of value as unknown[]) {
+    const id = INGREDIENT_IDS.find((i) => i === raw)
+    if (!id) return null
+    pours.push(id)
+  }
+  return pours
+}
 
 /** A seen focus from untrusted input: a fresh `Focus`, `null`, or `undefined` if malformed. */
 function toFocus(value: unknown): Focus | null | undefined {
@@ -52,9 +81,10 @@ function toAction(value: unknown): PlayerAction | null {
 /**
  * Turns untrusted input (e.g. from the guest) into a valid `PlayerInput`: each axis becomes -1, 0
  * or 1 by sign; anything that isn't a finite number becomes 0. A missing or unknown action
- * becomes `none`.
+ * becomes `none`. `sheen` is kept only with `interact` and `pours` only with `mixerDispense`;
+ * an unknown sheen, or pours that aren't a can's worth of known ingredients, drop the command.
  */
-export function sanitizeInput(raw: unknown): PlayerInput {
+export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInput {
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
   const moveX = toAxis(record.moveX)
   const moveY = toAxis(record.moveY)
@@ -78,6 +108,25 @@ export function sanitizeInput(raw: unknown): PlayerInput {
       input.action = 'none'
     } else {
       input.seenFocus = seenFocus
+    }
+  }
+  if (input.action === 'interact' && Object.hasOwn(record, 'sheen') && record.sheen !== undefined) {
+    const sheen = SHEEN_IDS.find((s) => s === record.sheen)
+    if (sheen) input.sheen = sheen
+    else {
+      log.warn('Invalid sheen; command ignored', { sheen: typeof record.sheen })
+      input.action = 'none'
+    }
+  }
+  if (input.action === 'mixerDispense') {
+    const pours = toPours(
+      Object.hasOwn(record, 'pours') ? record.pours : undefined,
+      config.canSizeOunces
+    )
+    if (pours) input.pours = pours
+    else {
+      log.warn('Invalid pours; command ignored', { pours: typeof record.pours })
+      input.action = 'none'
     }
   }
   return input

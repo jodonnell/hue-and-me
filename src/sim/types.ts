@@ -18,7 +18,7 @@ export type TileKind =
   | 'floor'
   /** Walkable floor at the customer entrance (customers arrive and leave here). */
   | 'entrance'
-  /** The warehouse door. Locked (solid) in the starting store; unlocking comes in Phase 10. */
+  /** The warehouse door. Locked (solid) in the starting store; unlocking comes with the Warehouse spec. */
   | 'warehouseDoor'
 
 /** Who may stand on a tile. Customers never enter employee tiles; players may go anywhere walkable. */
@@ -124,6 +124,17 @@ export interface DisposalConfirm {
   untilTick: number
 }
 
+/**
+ * A player at the mixer panel: held in place at `stationId` (slot `slot`, holding `canId`) until
+ * they Dispense or Cancel. The pours they're entering are not here: they stay on that player's
+ * machine until Dispense sends them (the Mixing spec), so the partner never sees them.
+ */
+export interface MixerLock {
+  stationId: string
+  slot: number
+  canId: string
+}
+
 export interface Player {
   id: PlayerId
   /** Center position in sub-tile units (integers). */
@@ -136,15 +147,28 @@ export interface Player {
   moving: boolean
   /** A disposal waiting for confirmation, or `null`. */
   disposalConfirm: DisposalConfirm | null
+  /** The mixer panel this player has open (and is held at), or `null`. */
+  mixerLock: MixerLock | null
 }
 
 /**
- * A one-shot command for one tick (unlike movement, which is held). The sim picks the target
- * itself from the player's position (see `findFocus`), so a command never names what it acts on.
- * - `interact` (E): take an empty can from the can supply, throw a can away at the disposal bin.
+ * A one-shot command for one tick (unlike movement, which is held). The key commands' target is
+ * picked by the sim itself from the player's position (see `findFocus`), so they never name what
+ * they act on.
+ * - `interact` (E): take an empty can from the can supply, choose a sheen at the sheen supply
+ *   (with `PlayerInput.sheen`), open the mixer panel, throw a can away at the disposal bin.
  * - `pickUpPlace` (Space): pick a can up from a slot, or put the carried can into a slot.
+ *
+ * The mixer panel's buttons act on the mixer the player is held at (`Player.mixerLock`):
+ * - `mixerCancel`: close the panel; nothing is poured.
+ * - `mixerEmpty`: pour the paint already in the can away (wasted); the panel stays open.
+ * - `mixerDispense`: start pouring `PlayerInput.pours` and close the panel.
  */
-export type PlayerAction = 'none' | 'interact' | 'pickUpPlace'
+export type PlayerAction =
+  'none' | 'interact' | 'pickUpPlace' | 'mixerCancel' | 'mixerEmpty' | 'mixerDispense'
+
+/** Commands bound to keys, whose target is the player's focus. */
+export type KeyCommand = 'interact' | 'pickUpPlace'
 
 /** What a player would do to their focus. Each action belongs to one command key. */
 export type FocusAction =
@@ -154,6 +178,15 @@ export type FocusAction =
   | 'pickUp'
   /** Put the carried can into an empty slot (pick up / place). */
   | 'place'
+  /** Choose the sheen of the carried empty can at the sheen supply (interact, with a sheen). */
+  | 'chooseSheen'
+  /** Open the mixer panel for the can in the mixer (interact). */
+  | 'openMixer'
+  /**
+   * Nothing can be done here right now, and the HUD says why (`unavailableReason`), e.g. out of
+   * empty cans. The interact key does nothing.
+   */
+  | 'unavailable'
   /** Start throwing the carried can away at the disposal bin (interact). */
   | 'dispose'
   /** Confirm a started disposal (interact again within the confirm window). */
@@ -173,6 +206,10 @@ export interface PlayerInput {
   moveY: Axis
   /** At most one command per tick. Missing means `none`. */
   action?: PlayerAction
+  /** With `interact` at the sheen supply: the sheen chosen in the picker. */
+  sheen?: SheenId
+  /** With `mixerDispense`: the ounces to pour, one ingredient per ounce, in order. */
+  pours?: IngredientId[]
   /**
    * The focus the player saw when they pressed the command key (a networked guest sends it, since
    * its view lags the host's). If present, the command runs only if it still equals the sim's own
@@ -190,14 +227,14 @@ export interface RngState {
   seed: number
 }
 
-/** A paint ingredient. Colors are mixed from these by volume (Phase 4). */
+/** A paint ingredient. Colors are mixed from these by volume (the Mixing spec). */
 export type IngredientId = 'white' | 'yellow' | 'blue' | 'red' | 'black'
 
 /** A sheen (finish), chosen for each can independently of its color. */
 export type SheenId = 'matte' | 'semiGloss' | 'eggshell' | 'satin' | 'highGloss'
 
 /**
- * When catalog colors and ingredients unlock, in order (Phase 4's "Unlocks with" column). Days
+ * When catalog colors and ingredients unlock, in order (the Mixing spec's "Unlocks with" column). Days
  * (v0.3) decide when each group opens; v0.2 starts with `start`.
  */
 export type UnlockGroup = 'start' | 'early' | 'red' | 'black' | 'late'
@@ -206,7 +243,7 @@ export type UnlockGroup = 'start' | 'early' | 'red' | 'black' | 'late'
 export type Ounces = Record<IngredientId, number>
 
 /**
- * Production state of a can (Phase 4). In order: `empty` (no paint yet; may already have a
+ * Production state of a can (the Mixing spec). In order: `empty` (no paint yet; may already have a
  * sheen), `mixing` (partly or fully poured), `looseLid` (full, lid on but not hammered),
  * `hammering` (partly hammered, see `hammerTicks`), `sealed`, `shaking` (in the shaker, see
  * `shakeTicks`; stays `shaking` when done until taken out), `finished`, `ready` (waiting in the
@@ -252,7 +289,7 @@ export interface Can extends CanContents {
   location: CanLocation
 }
 
-/** Shared supplies (Phase 8): what production uses up. Purchases add to it (v0.3). */
+/** Shared supplies (the Inventory spec): what production uses up. Purchases add to it (v0.3). */
 export interface Stock {
   emptyCans: number
   /** Units of each sheen; one per can. */
@@ -269,6 +306,19 @@ export interface Unlocks {
   colors: string[]
 }
 
+/**
+ * A mixer pouring after Dispense: one ounce of the next ingredient in `queue` goes into `canId`
+ * when the game reaches `nextPourTick` (one every `pourTicks(config)` ticks). The can can't be
+ * taken out until the queue is empty.
+ */
+export interface MixerPour {
+  stationId: string
+  slot: number
+  canId: string
+  queue: IngredientId[]
+  nextPourTick: number
+}
+
 export interface GameState {
   /** Number of fixed steps run so far. */
   tick: number
@@ -283,4 +333,6 @@ export interface GameState {
   /** Shared supplies, used up by production. */
   stock: Stock
   unlocks: Unlocks
+  /** Mixers pouring right now, at most one per mixer. */
+  pours: MixerPour[]
 }

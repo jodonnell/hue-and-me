@@ -25,7 +25,7 @@ import type {
 } from './types'
 
 /*
- * The can model (Phase 4): every production step is a validated transition here, and the shared
+ * The can model (the Mixing spec): every production step is a validated transition here, and the shared
  * stock and unlocks that production checks and uses up.
  *
  * Can transitions take a can's contents and return the changed contents, or a refusal with a
@@ -269,7 +269,7 @@ export function readCanContents(
 // ---------------------------------------------------------------------------------------------
 // Can transitions (no stock involved)
 
-/** Choose a sheen for an empty can (Phase 4 step 1). Stock is handled by `applySheen`. */
+/** Choose a sheen for an empty can (Mixing spec step 1). Stock is handled by `applySheen`. */
 export function setSheen<T extends CanContents>(
   can: T,
   sheen: SheenId,
@@ -281,7 +281,7 @@ export function setSheen<T extends CanContents>(
   return ok({ ...can, sheen, cost: can.cost + sheenCost(sheen, config) })
 }
 
-/** Pour one ounce of an ingredient (Phase 4 step 2). Stock is handled by `pourIngredient`. */
+/** Pour one ounce of an ingredient (Mixing spec step 2). Stock is handled by `pourIngredient`. */
 export function pourOunce<T extends CanContents>(
   can: T,
   ingredient: IngredientId,
@@ -316,7 +316,7 @@ export function pourOut<T extends CanContents>(
   })
 }
 
-/** Put a loose lid on a full can (Phase 4 step 3). */
+/** Put a loose lid on a full can (Mixing spec step 3). */
 export function putLid<T extends CanContents>(can: T, config: Config = CONFIG): Outcome<T> {
   if (can.state !== 'empty' && can.state !== 'mixing') return refuse('The can already has a lid.')
   if (can.sheen === null) return refuse('Choose a sheen first.')
@@ -325,7 +325,7 @@ export function putLid<T extends CanContents>(can: T, config: Config = CONFIG): 
 }
 
 /**
- * Hammer a loose lid for `ticks` ticks (Phase 4 step 4). Progress is kept between goes; reaching
+ * Hammer a loose lid for `ticks` ticks (Mixing spec step 4). Progress is kept between goes; reaching
  * `hammerTicks(config)` seals the can.
  */
 export function hammerLid<T extends CanContents>(
@@ -342,7 +342,7 @@ export function hammerLid<T extends CanContents>(
   return ok({ ...can, hammerTicks: progress, state: progress >= total ? 'sealed' : 'hammering' })
 }
 
-/** Load a sealed can into the shaker (Phase 4 step 5). Unsealed cans are refused. */
+/** Load a sealed can into the shaker (Mixing spec step 5). Unsealed cans are refused. */
 export function startShaking<T extends CanContents>(can: T): Outcome<T> {
   if (can.state !== 'sealed') {
     return refuse(can.state === 'shaking' ? 'Already shaking.' : 'Only sealed cans can be shaken.')
@@ -368,7 +368,7 @@ export function shakingDone(can: Readonly<CanContents>, config: Config = CONFIG)
   return can.state === 'shaking' && can.shakeTicks >= shakeTicks(config)
 }
 
-/** Take a fully shaken can out of the shaker: it's finished (Phase 4 step 6). */
+/** Take a fully shaken can out of the shaker: it's finished (Mixing spec step 6). */
 export function finishShaking<T extends CanContents>(can: T, config: Config = CONFIG): Outcome<T> {
   if (can.state !== 'shaking') return refuse('The can is not in the shaker.')
   if (!shakingDone(can, config)) return refuse('Still shaking.')
@@ -396,7 +396,7 @@ export function unmarkFinished<T extends CanContents>(can: T): Outcome<T> {
 // ---------------------------------------------------------------------------------------------
 // Stock and unlocks
 
-/** The campaign's starting supplies (Phase 8). */
+/** The campaign's starting supplies (the Inventory spec). */
 export function startingStock(config: Config = CONFIG): Stock {
   const sheens = {} as Record<SheenId, number>
   for (const id of SHEEN_IDS) sheens[id] = config.startingStock.sheens[id] ?? 0
@@ -490,7 +490,7 @@ export function updateCan(
 }
 
 /**
- * Creates a new empty can at `location` using one empty can from stock (Phase 4 step 1). Refused
+ * Creates a new empty can at `location` using one empty can from stock (Mixing spec step 1). Refused
  * when out of empty cans. Doesn't check that the location is free; the caller does.
  */
 export function takeEmptyCan(
@@ -569,4 +569,20 @@ function sheenName(sheen: SheenId, config: Config): string {
 
 function ingredientName(ingredient: IngredientId, config: Config): string {
   return config.ingredients.find((i) => i.id === ingredient)?.name ?? ingredient
+}
+
+/**
+ * The debug restock (`CONFIG.debug.restock`; v0.2 has no buying yet): every supply goes back up
+ * to at least its starting amount. Never part of normal play.
+ */
+export function restock(state: GameState, config: Config = CONFIG): GameState {
+  const start = startingStock(config)
+  const sheens = { ...state.stock.sheens }
+  for (const id of SHEEN_IDS) sheens[id] = Math.max(sheens[id], start.sheens[id])
+  const ounces = { ...state.stock.ounces }
+  for (const id of INGREDIENT_IDS) ounces[id] = Math.max(ounces[id], start.ounces[id])
+  return {
+    ...state,
+    stock: { emptyCans: Math.max(state.stock.emptyCans, start.emptyCans), sheens, ounces },
+  }
 }

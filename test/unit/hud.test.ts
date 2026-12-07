@@ -20,7 +20,12 @@ describe('selectPlayerHud', () => {
         slot: null,
         action: 'takeCan',
         command: 'interact',
+        reason: null,
       },
+      otherFocus: null,
+      mixer: null,
+      sheenPicker: null,
+      notice: null,
     })
   })
 

@@ -1,7 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { GameViewOptions } from '@/src/render'
 import { createKeyboardInput, createLocalGame } from '@/src/session'
+import { CONFIG } from '@/src/sim'
 import { PlayerHudPanel } from './PlayerHudPanel'
+import { ProductionPanels } from './ProductionPanels'
 import { mainKeyLabel, movementKeysText } from './prompts'
 import { useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
@@ -14,6 +16,9 @@ interface LocalTestScreenProps {
 }
 
 const PLAYER_NAMES = { p1: 'You', p2: 'Partner' }
+
+/** The debug restock button: in `vite dev`, or with `CONFIG.debug.restock`. */
+const SHOW_RESTOCK = import.meta.env.DEV || CONFIG.debug.restock
 
 /**
  * Runs the simulation in this browser with one keyboard-controlled player, so rendering,
@@ -47,15 +52,27 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
       <section className="local-test-hud" aria-labelledby="local-test-title">
         <h1 id="local-test-title">{title}</h1>
         <p>
-          Walk with {movementKeysText(bindings)}. {interactKey} takes an empty can from the can
-          supply or throws one away; {placeKey} picks up and puts down. Your partner stands still.
+          Walk with {movementKeysText(bindings)}. {interactKey} takes an empty can, chooses its
+          sheen, opens the mixer or throws a can away; {placeKey} picks up and puts down. Your
+          partner stands still.
         </p>
-        <button type="button" className="back-button" onClick={onBack}>
-          Back to menu
-        </button>
+        <div className="hud-buttons">
+          {SHOW_RESTOCK && (
+            <button type="button" className="small-button" onClick={game.restock}>
+              Restock (debug)
+            </button>
+          )}
+          <button type="button" className="back-button" onClick={onBack}>
+            Back to menu
+          </button>
+        </div>
       </section>
       <PlayerHudPanel name={PLAYER_NAMES.p1} hud={hud} bindings={bindings} />
-      <ShortcutHints bindings={bindings} active={!error} />
+      <ProductionPanels hud={hud} game={game} input={input} bindings={bindings} />
+      <ShortcutHints
+        bindings={bindings}
+        active={!error && hud.mixer === null && hud.sheenPicker === null}
+      />
       {error && (
         <p className="local-test-error" role="alert">
           {error}

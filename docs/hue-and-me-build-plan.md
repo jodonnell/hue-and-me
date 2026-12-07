@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 1/9         |
+| 2    | Paint production and customers             | 2/9         |
 | 3    | Days, finances, inventory and storage      | not planned |
 | 4    | Warehouse, equipment and cooperation       | not planned |
 | 5    | Polish, tutorial, balancing and deployment | not planned |
@@ -122,7 +122,7 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - Rename the "White base supply" to the can supply. Bump the save format (with a migration from Task 1 saves) and `PROTOCOL_VERSION`.
   - **Done when:** tests cover catalog matching (including custom mixes and overfill), prices and costs against the Pricing spec's table, every can transition and refusal, stock deduction, and loading a Task 1 save.
 
-- [ ] **2.2 Can supply, sheen and mixer**
+- [x] **2.2 Can supply, sheen and mixer**
   - Interact at the can supply takes an empty can (one empty can used); interact at the sheen supply while holding an empty can opens a small picker for the unlocked sheens (one sheen unit used). Out of stock is refused with a clear message.
   - Mixer (the Mixing spec step 2): with a can with a sheen in the mixer, Interact opens the mixer panel and locks that player in place. The panel shows a +1 oz button per unlocked ingredient (name, symbol, current ounces), ounces left to fill, Empty (wastes the paint), Dispense and Cancel. Entries stay on that player's machine until Dispense, so the partner never sees them; Dispense sends one validated command.
   - The mixer pours one ounce about every 0.25 s; above it an icon shows the color code and name, or "custom mix". The can can't be taken out while pouring; the pourer is free to walk once they press Dispense (questions.md, "Mixer after confirming").
@@ -260,7 +260,14 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.1: A shaken can stays "shaking" at full progress until taken out, which marks it finished. Colors are matched against the whole catalog regardless of unlocks; a partly filled can lists the colors it can still become.
 - 2.1: Unlocks are stored as lists (ingredients, sheens, color codes); sheens unlock separately, Matte and Semi-Gloss at the start. Debug: `CONFIG.debug.unlockEverything` and `unlockEverything(state)`.
 - 2.1: Save format 2 holds stock and unlocks (Task 1 saves get the starting ones); a stored can that can't be read is left out (and logged) rather than refusing the save. Protocol 5; snapshots validate can fields, stock and unlocks strictly via shared sim readers.
-- 2.1: With no empty cans, the can supply has no focus (2.2 adds the "out of stock" message).
+- 2.2: Out of empty cans shows "Out of empty cans." A new `unavailable` focus shows a reason with no key; a spot where something can be done wins over a nearer one that only explains why not. A spot can offer one action per key (mixer: E opens the panel, Space picks up), and the HUD shows both.
+- 2.2: The sheen picker is local session state; choosing sends `interact` with a `sheen`, checked against the `chooseSheen` focus, and a queued choice is dropped if the focus has moved.
+- 2.2: The mixer lock is `Player.mixerLock` in sim state; the panel entries live only in that player's UI. Panel commands `mixerCancel` / `mixerEmpty` / `mixerDispense` (with `pours`). Dispense and Cancel always release the player; a refused Dispense pours nothing and shows the reason for 3 s. The guest predicts its own release (an exception to "commands aren't predicted"). Protocol 6.
+- 2.2: Pouring: one ounce every 0.25 s (5 ticks); stock is used per ounce as it pours, and Dispense counts ounces other pours still owe. The can can't be taken, emptied or reopened while pouring.
+- 2.2: The mixer icon shows the final result of the pour: code and name, "Custom mix" for a full non-catalog can, otherwise "n/4 oz".
+- 2.2: Panel keys: 1–9 / number pad add ingredients, Enter dispenses, Esc cancels, Backspace empties; panel keys win over Cancel's second key; game keys and shortcut hints are suspended while a panel is open.
+- 2.2: Locks are released when the guest drops and when a game starts or continues; the sim also releases a lock whose can has left the mixer.
+- 2.2: Debug restock raises each supply to at least its starting amount; a button on the solo screen and for the host, only in `vite dev` or with `CONFIG.debug.restock`.
 
 ## Development spec: development instructions
 

@@ -69,15 +69,18 @@ export function createGuestInputQueue({
     })
   }
 
-  const toPlayerInput = (input: GuestInput): PlayerInput =>
-    hasCommand(input)
-      ? {
-          moveX: input.moveX,
-          moveY: input.moveY,
-          action: input.action,
-          seenFocus: input.seenFocus,
-        }
-      : { moveX: input.moveX, moveY: input.moveY, action: 'none' }
+  const toPlayerInput = (input: GuestInput): PlayerInput => {
+    if (!hasCommand(input)) return { moveX: input.moveX, moveY: input.moveY, action: 'none' }
+    const result: PlayerInput = {
+      moveX: input.moveX,
+      moveY: input.moveY,
+      action: input.action,
+      seenFocus: input.seenFocus,
+    }
+    if (input.sheen !== undefined) result.sheen = input.sheen
+    if (input.pours !== undefined) result.pours = [...input.pours]
+    return result
+  }
 
   const markUsed = (input: GuestInput) => {
     ack = Math.max(ack, input.seq)
@@ -112,7 +115,13 @@ export function createGuestInputQueue({
         waiting.shift()
         markUsed(after)
         input = hasCommand(input)
-          ? { ...after, action: input.action, seenFocus: input.seenFocus }
+          ? {
+              ...after,
+              action: input.action,
+              seenFocus: input.seenFocus,
+              sheen: input.sheen,
+              pours: input.pours,
+            }
           : after
       }
       last = { moveX: input.moveX, moveY: input.moveY }

@@ -1,5 +1,5 @@
 import type { KeyBindings, PlayerHud } from '@/src/session'
-import { describeCan, hudPrompt } from './prompts'
+import { describeCan, hudPrompts } from './prompts'
 
 interface PlayerHudPanelProps {
   name: string
@@ -7,9 +7,9 @@ interface PlayerHudPanelProps {
   bindings: KeyBindings
 }
 
-/** Bottom-left HUD (Phase 11): the player's name, what they carry and their current prompt. */
+/** Bottom-left HUD (the UI spec): the player's name, what they carry and their current prompt. */
 export function PlayerHudPanel({ name, hud, bindings }: PlayerHudPanelProps) {
-  const prompt = hudPrompt(hud, bindings)
+  const prompts = hudPrompts(hud, bindings)
   return (
     <section className="player-hud" aria-label="Player status">
       <p className="player-hud-name">{name}</p>
@@ -17,14 +17,25 @@ export function PlayerHudPanel({ name, hud, bindings }: PlayerHudPanelProps) {
         {hud.carrying ? `Carrying: ${describeCan(hud.carrying)}` : 'Hands free'}
       </p>
       <p className="player-hud-prompt" aria-live="polite">
-        {prompt ? (
-          <>
-            <kbd>{prompt.key}</kbd> {prompt.text}
-          </>
+        {hud.mixer ? (
+          'At the mixer panel'
+        ) : hud.sheenPicker ? (
+          'Choosing a sheen'
+        ) : prompts.length > 0 ? (
+          prompts.map((prompt, index) => (
+            <span key={index} className="player-hud-prompt-line">
+              {prompt.key && <kbd>{prompt.key}</kbd>} {prompt.text}
+            </span>
+          ))
         ) : (
           <span className="player-hud-idle">Nothing to do here</span>
         )}
       </p>
+      {hud.notice && (
+        <p className="player-hud-notice" role="status">
+          {hud.notice}
+        </p>
+      )}
     </section>
   )
 }

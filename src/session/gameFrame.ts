@@ -1,6 +1,7 @@
 import type { Focus, GameState, PlayerId } from '@/src/sim'
 import type { PlayerHud } from './hud'
 import type { KeyboardInput } from './keyboard'
+import type { PanelCommand } from './panels'
 
 /**
  * What the renderer draws each animation frame: the two latest states and how far (0..1) the
@@ -34,6 +35,10 @@ export interface PlayableGame {
   getHud(): PlayerHud
   /** Calls `listener` whenever `getHud()` changes; returns a function that unsubscribes. */
   subscribe(listener: () => void): () => void
+  /** A production panel's button (sheen picker, mixer panel): sent to the sim next tick. */
+  sendPanel(command: PanelCommand): void
+  /** Closes the sheen picker with nothing chosen. */
+  closeSheenPicker(): void
 }
 
 /** One side of an online game. Created and started by the online lobby when the game starts. */

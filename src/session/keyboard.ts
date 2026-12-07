@@ -1,4 +1,4 @@
-import type { Axis, PlayerAction, PlayerInput } from '@/src/sim'
+import type { Axis, KeyCommand, PlayerAction, PlayerInput } from '@/src/sim'
 
 /*
  * Keyboard input, from keys to the sim's `PlayerInput`. Keys are named by
@@ -12,17 +12,17 @@ import type { Axis, PlayerAction, PlayerInput } from '@/src/sim'
 
 export type MoveAction = 'moveUp' | 'moveDown' | 'moveLeft' | 'moveRight'
 
-/** Sim commands bound to keys (every `PlayerAction` except `none`). */
-export type CommandAction = Exclude<PlayerAction, 'none'>
+/** Sim commands bound to keys (the mixer panel's commands come from its buttons and keys). */
+export type CommandAction = KeyCommand
 
 /**
- * Keys for the screen's shortcuts (Phase 3): the recipe book, active orders and ping. They have
+ * Keys for the screen's shortcuts (the Controls spec): the recipe book, active orders and ping. They have
  * no feature behind them yet; the HUD says "coming soon".
  */
 export type ShortcutAction = 'recipeBook' | 'orders' | 'ping'
 
 /**
- * Keys handled by the screen rather than the sim: `cancel` (Phase 3's Esc) opens and closes the
+ * Keys handled by the screen rather than the sim: `cancel` (the Controls spec's Esc) opens and closes the
  * host's game menu, and the shortcuts.
  */
 export type MenuAction = 'cancel' | ShortcutAction
@@ -47,7 +47,7 @@ export const BINDING_ACTIONS: readonly BindingAction[] = [
   'cancel',
 ]
 
-/** The default keys for every action (Phase 3's table). The one place they are set. */
+/** The default keys for every action (the Controls spec's table). The one place they are set. */
 export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   moveUp: ['KeyW', 'ArrowUp'],
   moveDown: ['KeyS', 'ArrowDown'],
@@ -132,6 +132,11 @@ export interface KeyboardTracker {
   takeCommand(): PlayerAction
   /** Stops listening and forgets held keys. */
   dispose(): void
+  /**
+   * While suspended (a panel is open), keys are left alone (not tracked, not kept from the page)
+   * and held keys are forgotten, so the panel's buttons and keys work and nobody walks.
+   */
+  suspend?(suspended: boolean): void
 }
 
 /** The actions that drive the player (the tracker's keys). */
@@ -177,8 +182,10 @@ export function createKeyboardTracker(
   const current = typeof bindings === 'function' ? bindings : () => bindings
   const pressed = new Set<string>()
   const commands: CommandAction[] = []
+  let suspended = false
 
   const onKeyDown = (event: Event) => {
+    if (suspended) return
     const { code, ctrlKey, metaKey, altKey } = event as KeyboardEvent
     const keys = current()
     // Only the keys that drive the player; menu keys are the screen's.
@@ -224,6 +231,10 @@ export function createKeyboardTracker(
       visibility?.removeEventListener('visibilitychange', onVisibilityChange)
       releaseAll()
     },
+    suspend(next) {
+      suspended = next
+      if (next) releaseAll()
+    },
   }
 }
 
@@ -238,13 +249,19 @@ export interface KeyboardInput {
   plug(tracker: KeyboardTracker | null): void
   /** Forgets command presses not yet handed out (e.g. made while the game was paused). */
   discardCommands(): void
+  /**
+   * Blocks the game's keys while a panel (sheen picker, mixer panel) is open: no movement or key
+   * commands, and the keys are left to the panel (see `KeyboardTracker.suspend`).
+   */
+  setBlocked(blocked: boolean): void
 }
 
 export function createKeyboardInput(): KeyboardInput {
   let tracker: KeyboardTracker | null = null
+  let blocked = false
   return {
     read() {
-      if (!tracker) return { moveX: 0, moveY: 0, action: 'none' }
+      if (!tracker || blocked) return { moveX: 0, moveY: 0, action: 'none' }
       const { x, y } = tracker.direction()
       return { ...screenDirectionToInput(x, y), action: tracker.takeCommand() }
     },
@@ -255,7 +272,13 @@ export function createKeyboardInput(): KeyboardInput {
       }
     },
     plug(next) {
+      if (tracker !== next) tracker?.suspend?.(false)
       tracker = next
+      tracker?.suspend?.(blocked)
+    },
+    setBlocked(next) {
+      blocked = next
+      tracker?.suspend?.(next)
     },
   }
 }

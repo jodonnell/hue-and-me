@@ -24,6 +24,7 @@ import { createDepthSorter, type DepthSorter, type Footprint } from './depth'
 import { interpolatePlayers, type FrameSource, type PlayerView } from './interpolate'
 import { worldToScreen } from './iso'
 import { isoRoundedRect } from './isoShapes'
+import { mixerIcons, type MixerIcon } from './machineIcons'
 import { PALETTE } from './palette'
 import { ART_HEIGHTS } from './artHeights'
 import {
@@ -76,6 +77,8 @@ const BOB_SPEED = 0.018
 /** Focus highlight: pulse speed (radians per millisecond) and marker bob height (world pixels). */
 const FOCUS_PULSE_SPEED = 0.006
 const FOCUS_MARKER_BOB = 6
+/** Height above a mixer's can spot of the bottom of its icon, clear of the focus arrow. */
+const MIXER_ICON_LIFT = FOCUS_MARKER_LIFT + 44
 
 export function mountGameView(host: HTMLElement, options: GameViewOptions): GameView {
   const app = new Application()
@@ -163,6 +166,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   let depthSorter: DepthSorter = createDepthSorter([])
   const players = new Map<PlayerId, PlayerSprites>()
   const cans = new Map<string, CanSprite>()
+  const icons = new Map<string, { key: string; label: Container }>()
 
   // The local player's focus: an outline on the floor around the station, a brighter station and
   // a marker bobbing above the slot. Redrawn only when the focus changes.
@@ -288,6 +292,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     })
 
     updateCans(frame.current.cans)
+    updateMixerIcons(mixerIcons(frame.current, config))
     const focus =
       frame.focus !== undefined ? frame.focus : findFocus(frame.current, localId, config)
     updateFocus(focus, ticker.deltaMS)
@@ -335,6 +340,33 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       if (seen.has(id)) continue
       entry.sprite.destroy()
       cans.delete(id)
+    }
+  }
+
+  /** The icon above each mixer that is pouring or holds paint: rebuilt when what it says changes. */
+  function updateMixerIcons(list: readonly MixerIcon[]): void {
+    const seen = new Set<string>()
+    for (const icon of list) {
+      const holder = stationSprites.get(icon.stationId)
+      if (!holder) continue
+      seen.add(icon.stationId)
+      const key = `${icon.text}/${icon.swatch}/${icon.pouring}`
+      let entry = icons.get(icon.stationId)
+      if (!entry || entry.key !== key) {
+        entry?.label.destroy({ children: true })
+        entry = { key, label: createMixerIcon(icon) }
+        labelLayer.addChild(entry.label)
+        icons.set(icon.stationId, entry)
+      }
+      const spot = slotSpot(holder.station, 0)
+      const p = worldToScreen(spot.x, spot.y, spot.z + MIXER_ICON_LIFT)
+      entry.label.position.set(p.x, p.y)
+      entry.label.zIndex = p.y
+    }
+    for (const [id, entry] of icons) {
+      if (seen.has(id)) continue
+      entry.label.destroy({ children: true })
+      icons.delete(id)
     }
   }
 
@@ -407,6 +439,52 @@ function drawFocusMarker(g: Graphics, color: number): void {
   g.poly([0, 0, -13, -16, -6, -16, -6, -30, 6, -30, 6, -16, 13, -16])
     .fill(color)
     .stroke({ width: 3, color: PALETTE.ink, join: 'round' })
+}
+
+/**
+ * A mixer's icon: a swatch and the color's code and name (or "Custom mix", or how full), with
+ * "Pouring…" under it while the mixer pours. Centred on its bottom edge. The words carry the
+ * meaning; the swatch is for looks.
+ */
+function createMixerIcon(icon: MixerIcon): Container {
+  const label = new Container()
+  const style = {
+    fontFamily: 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
+    fill: PALETTE.ink,
+  }
+  const title = new Text({
+    text: icon.text,
+    resolution: 2,
+    style: { ...style, fontSize: 22, fontWeight: '700' as const },
+  })
+  const sub = icon.pouring
+    ? new Text({ text: 'Pouring…', resolution: 2, style: { ...style, fontSize: 17 } })
+    : null
+  const swatchSize = 22
+  const gap = 8
+  const padX = 12
+  const padY = 6
+  const textWidth = Math.max(title.width, sub?.width ?? 0)
+  const width = padX * 2 + swatchSize + gap + textWidth
+  const height = padY * 2 + title.height + (sub?.height ?? 0)
+  const left = -width / 2
+  const top = -height - 2
+  const pill = new Graphics()
+    .roundRect(left, top, width, height, 12)
+    .fill(PALETTE.cream)
+    .stroke({ width: 3, color: PALETTE.ink })
+  const swatch = new Graphics()
+    .circle(left + padX + swatchSize / 2, top + height / 2, swatchSize / 2)
+    .fill(icon.swatch ?? PALETTE.cream)
+    .stroke({ width: 2, color: PALETTE.ink })
+  const textLeft = left + padX + swatchSize + gap
+  title.position.set(textLeft, top + padY)
+  label.addChild(pill, swatch, title)
+  if (sub) {
+    sub.position.set(textLeft, top + padY + title.height)
+    label.addChild(sub)
+  }
+  return label
 }
 
 /** A rounded name tag in the player's apron colour, centred on its bottom edge. */

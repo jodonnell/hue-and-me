@@ -47,6 +47,7 @@ export function gameWithPlayers(
     facingY: 1,
     moving: false,
     disposalConfirm: null,
+    mixerLock: null,
   }))
   return {
     tick: 0,
@@ -57,6 +58,7 @@ export function gameWithPlayers(
     nextCanId: 1,
     stock: startingStock(config),
     unlocks: startingUnlocks(config),
+    pours: [],
   }
 }
 

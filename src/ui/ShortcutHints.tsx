@@ -14,7 +14,7 @@ const SHORTCUTS: readonly ShortcutAction[] = ['recipeBook', 'orders', 'ping']
 export const COMING_SOON_MS = 2000
 
 /**
- * Bottom-right HUD (Phase 11): the recipe book, orders and ping shortcuts with their bound keys.
+ * Bottom-right HUD (the UI spec): the recipe book, orders and ping shortcuts with their bound keys.
  * None of them exist yet, so pressing the key (or clicking the hint) says "coming soon". While
  * `active`, their keys don't do what the browser would (Tab doesn't move focus).
  */

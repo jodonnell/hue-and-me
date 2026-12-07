@@ -13,6 +13,8 @@ import {
   type DisposalConfirm,
   type GameState,
   type IngredientId,
+  type MixerLock,
+  type MixerPour,
   type Player,
   type PlayerId,
   type SheenId,
@@ -191,6 +193,43 @@ function decodeDisposalConfirm(value: unknown, layout: StoreLayout): DisposalCon
   return { canId, stationId, untilTick }
 }
 
+/** A station slot in the layout: `{ stationId, slot }` from untrusted fields, or `null`. */
+function decodeSlotRef(
+  value: Fields,
+  layout: StoreLayout,
+  type?: StationType
+): { stationId: string; slot: number } | null {
+  const stationId = id(field(value, 'stationId'))
+  const station = layout.stations.find((s) => s.id === stationId)
+  if (!station || (type && station.type !== type)) return null
+  const slot = int(field(value, 'slot'), 0, station.slots - 1)
+  return slot === null ? null : { stationId: station.id, slot }
+}
+
+function decodeMixerLock(value: unknown, layout: StoreLayout): MixerLock | null {
+  if (!isObject(value)) return null
+  const where = decodeSlotRef(value, layout, 'mixer')
+  const canId = id(field(value, 'canId'))
+  return where && canId !== null ? { ...where, canId } : null
+}
+
+function decodePour(value: unknown, layout: StoreLayout, config: Config): MixerPour | null {
+  if (!isObject(value)) return null
+  const where = decodeSlotRef(value, layout, 'mixer')
+  const canId = id(field(value, 'canId'))
+  const nextPourTick = int(field(value, 'nextPourTick'), 0, Number.MAX_SAFE_INTEGER)
+  const rawQueue = field(value, 'queue')
+  if (!where || canId === null || nextPourTick === null || !Array.isArray(rawQueue)) return null
+  if (rawQueue.length < 1 || rawQueue.length > config.canSizeOunces) return null
+  const queue: IngredientId[] = []
+  for (const raw of rawQueue as unknown[]) {
+    const ingredient = oneOf(INGREDIENT_IDS, raw)
+    if (!ingredient) return null
+    queue.push(ingredient)
+  }
+  return { ...where, canId, queue, nextPourTick }
+}
+
 function decodePlayer(
   value: unknown,
   expectedId: PlayerId,
@@ -205,9 +244,12 @@ function decodePlayer(
   const moving = field(value, 'moving')
   const rawConfirm = field(value, 'disposalConfirm')
   const disposalConfirm = rawConfirm === null ? null : decodeDisposalConfirm(rawConfirm, layout)
+  const rawLock = field(value, 'mixerLock')
+  const mixerLock = rawLock === null ? null : decodeMixerLock(rawLock, layout)
   if (x === null || y === null || facingX === undefined || facingY === undefined) return null
   if (typeof moving !== 'boolean' || (rawConfirm !== null && disposalConfirm === null)) return null
-  return { id: expectedId, x, y, facingX, facingY, moving, disposalConfirm }
+  if (rawLock !== null && mixerLock === null) return null
+  return { id: expectedId, x, y, facingX, facingY, moving, disposalConfirm, mixerLock }
 }
 
 function decodeLocation(value: unknown, layout: StoreLayout): CanLocation | null {
@@ -271,7 +313,8 @@ function decodeUnlocks(value: unknown, config: Config): Unlocks | null {
  * The snapshot state (everything but the layout), checked against the layout it belongs to:
  * both players in order and inside the store, cans with unique ids below `nextCanId` and contents
  * the sim could have made, every can in a real slot or a player's hands, no slot or pair of hands
- * holding two cans, and stock and unlocks within bounds.
+ * holding two cans, stock and unlocks within bounds, players held only at a mixer, and at most one
+ * pour per mixer, into the can in it.
  */
 export function decodeSnapshotState(
   value: unknown,
@@ -287,7 +330,9 @@ export function decodeSnapshotState(
   const rawCans = field(value, 'cans')
   const stock = readStock(field(value, 'stock'), NET_CONFIG.maxStockAmount)
   const unlocks = decodeUnlocks(field(value, 'unlocks'), config)
+  const rawPours = field(value, 'pours')
   if (tick === null || seed === null || nextCanId === null || !stock || !unlocks) return null
+  if (!Array.isArray(rawPours) || rawPours.length > NET_CONFIG.maxStations) return null
   if (!Array.isArray(rawPlayers) || rawPlayers.length !== PLAYER_IDS.length) return null
   if (!Array.isArray(rawCans) || rawCans.length > NET_CONFIG.maxCans) return null
 
@@ -314,5 +359,23 @@ export function decodeSnapshotState(
     places.add(place)
     cans.push(decoded.can)
   }
-  return { tick, rng: { seed }, players, cans, nextCanId, stock, unlocks }
+  // At most one pour per mixer slot, each pouring into the can that is in that slot.
+  const pours: MixerPour[] = []
+  for (const raw of rawPours as unknown[]) {
+    const pour = decodePour(raw, layout, config)
+    if (!pour || pours.some((p) => p.stationId === pour.stationId && p.slot === pour.slot)) {
+      return null
+    }
+    const can = cans.find((c) => c.id === pour.canId)
+    if (
+      !can ||
+      can.location.kind !== 'slot' ||
+      can.location.stationId !== pour.stationId ||
+      can.location.slot !== pour.slot
+    ) {
+      return null
+    }
+    pours.push(pour)
+  }
+  return { tick, rng: { seed }, players, cans, nextCanId, stock, unlocks, pours }
 }

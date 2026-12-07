@@ -4,11 +4,14 @@ import {
   FOCUS_ACTION_COMMAND,
   FOCUS_ACTIONS,
   PLAYER_IDS,
+  SHEEN_IDS,
   cleanName,
+  toPours,
   type Apron,
   type Axis,
   type Config,
   type Focus,
+  type IngredientId,
   type LobbyError,
   type LobbyPlayer,
   type LobbyRequest,
@@ -16,6 +19,7 @@ import {
   type PauseState,
   type PlayerAction,
   type PlayerId,
+  type SheenId,
   type StoreLayout,
 } from '@/src/sim'
 import { NET_CONFIG, PROTOCOL_VERSION } from './config'
@@ -56,10 +60,15 @@ export interface GuestInput {
   /** At most one command per tick. */
   action: PlayerAction
   /**
-   * The focus the guest saw when it pressed the key (`null` with no command). The host runs the
-   * command only if its own focus for the guest still matches.
+   * The focus the guest saw when it pressed the key (`null` with no key command, and with the
+   * mixer panel's commands). The host runs the command only if its own focus for the guest still
+   * matches.
    */
   seenFocus: Focus | null
+  /** With `interact` on the sheen supply: the sheen chosen in the picker. */
+  sheen?: SheenId
+  /** With `mixerDispense`: the pours entered in the mixer panel, one ingredient per ounce. */
+  pours?: IngredientId[]
 }
 
 /** Guest → host. */
@@ -138,6 +147,7 @@ type Fields = Record<string, unknown>
 
 const LOBBY_ERRORS: readonly LobbyError[] = ['unknownPlayer', 'emptyName', 'apronTaken', 'noApron']
 const COMMANDS: readonly PlayerAction[] = ['interact', 'pickUpPlace']
+const PANEL_COMMANDS: readonly PlayerAction[] = ['mixerCancel', 'mixerEmpty', 'mixerDispense']
 const AXES: readonly Axis[] = [-1, 0, 1]
 
 /** Parses a JSON object from untrusted data, or returns `null`. */
@@ -291,8 +301,10 @@ function decodeFocus(value: unknown): Focus | null {
 
 /**
  * One tick of guest input: a positive sequence number, axes of exactly -1, 0 or 1, and either no
- * command or a command with the focus it was meant for (a command without one is meaningless,
- * since the host checks it, so the whole input is refused).
+ * command, a key command with the focus it was meant for (a command without one is meaningless,
+ * since the host checks it, so the whole input is refused; choosing a sheen also names the
+ * sheen), or a mixer panel command with no focus (Dispense with its pours: one to a can's worth
+ * of known ingredients).
  */
 function decodeGuestInput(value: unknown): GuestInput | null {
   if (!isObject(value)) return null
@@ -305,9 +317,24 @@ function decodeGuestInput(value: unknown): GuestInput | null {
   if (rawAction === 'none' || rawAction === undefined) {
     return { seq, moveX, moveY, action: 'none', seenFocus: null }
   }
+  const panelAction = PANEL_COMMANDS.find((c) => c === rawAction)
+  if (panelAction) {
+    if (field(value, 'seenFocus') !== null) return null
+    if (panelAction !== 'mixerDispense') {
+      return { seq, moveX, moveY, action: panelAction, seenFocus: null }
+    }
+    const pours = toPours(field(value, 'pours'), CONFIG.canSizeOunces)
+    if (!pours || pours.length < 1) return null
+    return { seq, moveX, moveY, action: panelAction, seenFocus: null, pours }
+  }
   const action = COMMANDS.find((c) => c === rawAction)
   const seenFocus = decodeFocus(field(value, 'seenFocus'))
   if (!action || !seenFocus || FOCUS_ACTION_COMMAND[seenFocus.action] !== action) return null
+  if (seenFocus.action === 'unavailable') return null
+  if (seenFocus.action === 'chooseSheen') {
+    const sheen = SHEEN_IDS.find((s) => s === field(value, 'sheen'))
+    return sheen ? { seq, moveX, moveY, action, seenFocus, sheen } : null
+  }
   return { seq, moveX, moveY, action, seenFocus }
 }
 

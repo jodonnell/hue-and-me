@@ -7,6 +7,7 @@ import {
   findFocus,
   interactionPoint,
   seenFocusMatches,
+  unavailableReason,
 } from '@/src/sim/interaction'
 import { setLogSink } from '@/src/sim/log'
 import type { Can, GameState, PlayerAction, PlayerId, Station, TickInputs } from '@/src/sim/types'
@@ -71,10 +72,13 @@ describe('creating cans', () => {
     expect(twice.stock).toEqual(once.stock)
   })
 
-  it('offers nothing at the can supply and refuses when out of empty cans', () => {
+  it('says the can supply is out of cans and refuses when out of empty cans', () => {
     const start = game(AT_BASE)
     const empty = { ...start, stock: { ...start.stock, emptyCans: 0 } }
-    expect(findFocus(empty, 'p1')).toBeNull()
+    const out = findFocus(empty, 'p1')
+    expect(out).toEqual({ stationId: 'can-supply', slot: null, action: 'unavailable' })
+    expect(unavailableReason(empty, 'p1', out)).toBe('Out of empty cans.')
+    expect(act(empty, { p1: 'interact' })).toEqual({ ...empty, tick: 1 })
     // Even with a focus seen before the stock ran out, nothing is made.
     const focus = { stationId: 'can-supply', slot: null, action: 'takeCan' } as const
     const next = applyAction(empty, 'p1', 'interact', focus)

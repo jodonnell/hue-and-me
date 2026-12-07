@@ -117,6 +117,7 @@ describe('the HUD', () => {
         slot: null,
         action: 'takeCan' as const,
         command: 'interact' as const,
+        reason: null,
       },
     }
     render(<PlayerHudPanel name="Rosa" hud={hud} bindings={REMAPPED} />)

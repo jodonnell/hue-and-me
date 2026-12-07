@@ -58,7 +58,7 @@ function bindMessage(action: BindingAction, code: string | null, result: BindRes
 }
 
 /**
- * Settings (Phase 11 accessibility): remappable keys, volumes (stored for when sound arrives),
+ * Settings (the UI spec's accessibility rules): remappable keys, volumes (stored for when sound arrives),
  * UI scale and reduced motion. Everything is saved in this browser as it changes.
  */
 export function SettingsScreen({ onBack }: SettingsScreenProps) {

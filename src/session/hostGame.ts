@@ -2,6 +2,9 @@ import { NET_CONFIG, encodeMessage, type Connection, type GuestInput } from '@/s
 import {
   CONFIG,
   createGame,
+  releaseAllMixerLocks,
+  releaseMixerLock,
+  restock,
   tick,
   tickDurationMs,
   ticksPerSnapshot,
@@ -15,6 +18,7 @@ import type { GameFrame, NetGame } from './gameFrame'
 import { createGuestInputQueue } from './guestInputQueue'
 import { playerHudEqual, selectPlayerHud } from './hud'
 import { createKeyboardInput } from './keyboard'
+import { createProductionPanels } from './panels'
 import { realClock, type Clock, type Timers } from './timers'
 
 /*
@@ -51,6 +55,8 @@ export interface HostGame extends NetGame {
   readonly paused: boolean
   /** The newest state (what a save captures). */
   readonly state: GameState
+  /** The debug restock (`CONFIG.debug.restock`): supplies back up to the starting amounts. */
+  restock(): void
 }
 
 export interface HostGameOptions {
@@ -87,9 +93,9 @@ export function createHostGame({
   let connection = firstConnection
   let guestInputs = newInputQueue()
   let paused = false
-  let current = initialState ?? createGame(seed, config)
+  // Nobody is at a mixer panel when a game starts (its pours were only on that player's machine).
+  let current = releaseAllMixerLocks(initialState ?? createGame(seed, config))
   let previous = current
-  let hud = selectPlayerHud(current, selfId, config)
   const listeners = new Set<() => void>()
   let running = false
   let stopped = false
@@ -99,19 +105,27 @@ export function createHostGame({
   const stepMs = tickDurationMs(config)
   const snapshotEvery = ticksPerSnapshot(config)
 
+  const selectHud = () =>
+    selectPlayerHud(current, selfId, config, {
+      sheenPickerOpen: panels.sheenPickerOpen,
+      notice: panels.notice,
+    })
   const updateHud = () => {
-    const next = selectPlayerHud(current, selfId, config)
+    const next = selectHud()
     if (playerHudEqual(next, hud)) return
     hud = next
     for (const listener of [...listeners]) listener()
   }
+  const panels = createProductionPanels({ selfId, config, onChange: updateHud })
+  let hud = selectHud()
 
   const clock = createFixedStepClock({
     stepMs,
     maxCatchUpSteps: NET_CONFIG.hostMaxCatchUpTicks,
     step: () => {
       previous = current
-      current = tick(current, { [selfId]: input.read(), [guestId]: guestInputs.next() }, config)
+      const own = panels.next(input.read(), current)
+      current = tick(current, { [selfId]: own, [guestId]: guestInputs.next() }, config)
       if (current.tick % snapshotEvery === 0) snapshotDue = true
       updateHud()
     },
@@ -165,6 +179,15 @@ export function createHostGame({
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
+    sendPanel: (command) => panels.send(command),
+    closeSheenPicker: () => panels.closeSheenPicker(),
+    restock() {
+      if (stopped) return
+      current = restock(current, config)
+      previous = { ...previous, stock: current.stock }
+      snapshotDue = true
+      updateHud()
+    },
     receive(guestInput) {
       if (running && !paused && connection) guestInputs.push(guestInput)
     },
@@ -186,6 +209,10 @@ export function createHostGame({
     detach() {
       connection = null
       guestInputs = newInputQueue()
+      // The guest's mixer panel (and the pours entered in it) went with them: let them go.
+      current = releaseMixerLock(current, guestId)
+      previous = releaseMixerLock(previous, guestId)
+      snapshotDue = true
     },
     setPaused(next) {
       if (next === paused || stopped) return
@@ -198,6 +225,7 @@ export function createHostGame({
         return
       }
       input.discardCommands()
+      panels.discard()
       if (!running) return
       clock.reset(now())
       schedule()

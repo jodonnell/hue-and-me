@@ -4,11 +4,12 @@ import {
   totalOunces,
   type CanState,
   type FocusAction,
+  type IngredientId,
   type Ounces,
   type SheenId,
   type StationType,
 } from '@/src/sim'
-import type { BindingAction, KeyBindings, PlayerHud } from '@/src/session'
+import type { BindingAction, FocusHud, KeyBindings, PlayerHud } from '@/src/session'
 
 /*
  * Words for the HUD: what the player is carrying and what their command keys would do. The sim
@@ -44,7 +45,8 @@ const STATE_NAMES: Record<CanState, string> = {
   stored: 'stored',
 }
 
-function sheenName(sheen: SheenId): string {
+/** A sheen's display name. */
+export function sheenName(sheen: SheenId): string {
   return CONFIG.sheens.find((s) => s.id === sheen)?.name ?? sheen
 }
 
@@ -78,6 +80,12 @@ export function promptText(action: FocusAction, stationType: StationType): strin
       return `Pick up the can from the ${name}`
     case 'place':
       return `Put the can ${preposition} the ${name}`
+    case 'chooseSheen':
+      return 'Choose a sheen'
+    case 'openMixer':
+      return 'Open the mixer panel'
+    case 'unavailable':
+      return `Nothing to do at the ${name}`
     case 'dispose':
       return 'Throw the can away'
     case 'confirmDispose':
@@ -169,15 +177,36 @@ export function movementKeysText(bindings: KeyBindings): string {
     .join(' ')
 }
 
-/** The key to show for the player's focus and what it does, or `null` with nothing to do. */
-export function hudPrompt(
-  hud: PlayerHud,
-  bindings: KeyBindings
-): { key: string; text: string } | null {
-  if (!hud.focus) return null
-  const code = bindings[hud.focus.command][0]
+/** One HUD prompt: the key to press (none when nothing can be done) and what it does or why not. */
+export interface HudPrompt {
+  key: string | null
+  text: string
+}
+
+function focusPrompt(focus: FocusHud, bindings: KeyBindings): HudPrompt {
+  if (focus.action === 'unavailable') {
+    return { key: null, text: focus.reason ?? promptText(focus.action, focus.stationType) }
+  }
+  const code = bindings[focus.command][0]
   return {
     key: code ? keyLabel(code) : '(unbound)',
-    text: promptText(hud.focus.action, hud.focus.stationType),
+    text: promptText(focus.action, focus.stationType),
   }
+}
+
+/** The key to show for the player's focus and what it does, or `null` with nothing to do. */
+export function hudPrompt(hud: PlayerHud, bindings: KeyBindings): HudPrompt | null {
+  return hud.focus ? focusPrompt(hud.focus, bindings) : null
+}
+
+/** Every prompt for the player's focus: the main one, then the other key's (e.g. pick up). */
+export function hudPrompts(hud: PlayerHud, bindings: KeyBindings): HudPrompt[] {
+  return [hud.focus, hud.otherFocus]
+    .filter((f): f is FocusHud => f !== null)
+    .map((f) => focusPrompt(f, bindings))
+}
+
+/** An ingredient's display name. */
+export function ingredientName(id: IngredientId): string {
+  return CONFIG.ingredients.find((i) => i.id === id)?.name ?? id
 }

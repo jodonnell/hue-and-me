@@ -1,15 +1,18 @@
 import {
   CONFIG,
   createGame,
+  restock,
   tick,
   tickDurationMs,
   type Config,
+  type GameState,
   type PlayerId,
   type PlayerInput,
 } from '@/src/sim'
 import { createFixedStepClock } from './fixedStep'
 import type { GameFrame, PlayableGame } from './gameFrame'
 import { playerHudEqual, selectPlayerHud } from './hud'
+import { createProductionPanels } from './panels'
 
 /*
  * Local test play: runs the simulation in this browser, with no networking, for one
@@ -30,6 +33,8 @@ export interface LocalGameOptions {
   /** Which player the keyboard drives. Default `p1`. */
   playerId?: PlayerId
   seed?: number
+  /** Starting state instead of a new game (tests). */
+  initialState?: GameState
   config?: Config
   /** Clock in milliseconds. Default `performance.now`. */
   now?: () => number
@@ -43,6 +48,8 @@ export interface LocalGame extends PlayableGame {
   /** Pauses ticking; the frame stays readable. Call before throwing the game away. */
   stop(): void
   readonly running: boolean
+  /** The debug restock (`CONFIG.debug.restock`): supplies back up to the starting amounts. */
+  restock(): void
 }
 
 const animationFrame: FrameScheduler = (callback) => {
@@ -54,28 +61,35 @@ export function createLocalGame({
   readInput,
   playerId = 'p1',
   seed = 1,
+  initialState,
   config = CONFIG,
   now = () => performance.now(),
   scheduleFrame = animationFrame,
 }: LocalGameOptions): LocalGame {
-  let current = createGame(seed, config)
+  let current = initialState ?? createGame(seed, config)
   let previous = current
   let cancelFrame: (() => void) | null = null
-  let hud = selectPlayerHud(current, playerId, config)
   const listeners = new Set<() => void>()
-
+  const selectHud = () =>
+    selectPlayerHud(current, playerId, config, {
+      sheenPickerOpen: panels.sheenPickerOpen,
+      notice: panels.notice,
+    })
   const updateHud = () => {
-    const next = selectPlayerHud(current, playerId, config)
+    const next = selectHud()
     if (playerHudEqual(next, hud)) return
     hud = next
     for (const listener of [...listeners]) listener()
   }
+  const panels = createProductionPanels({ selfId: playerId, config, onChange: updateHud })
+  let hud = selectHud()
 
   const clock = createFixedStepClock({
     stepMs: tickDurationMs(config),
     step: () => {
       previous = current
-      current = tick(current, { [playerId]: readInput() }, config)
+      const input = panels.next(readInput(), current)
+      current = tick(current, { [playerId]: input }, config)
       updateHud()
     },
   })
@@ -96,6 +110,13 @@ export function createLocalGame({
     subscribe(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
+    },
+    sendPanel: (command) => panels.send(command),
+    closeSheenPicker: () => panels.closeSheenPicker(),
+    restock() {
+      current = restock(current, config)
+      previous = { ...previous, stock: current.stock }
+      updateHud()
     },
     start() {
       if (cancelFrame) return

@@ -1,15 +1,18 @@
-import { takeEmptyCan } from './cans'
+import { applySheen, takeEmptyCan } from './cans'
 import { CONFIG, disposalConfirmTicks, type Config } from './config'
 import { log } from './log'
+import { canBeMixed, openMixer, slotBusyReason } from './mixer'
 import type {
   Can,
   CanLocation,
   Focus,
   FocusAction,
   GameState,
+  KeyCommand,
   Player,
   PlayerAction,
   PlayerId,
+  SheenId,
   Station,
 } from './types'
 
@@ -27,13 +30,24 @@ import type {
  * the first gets it and the second's command is rejected.
  */
 
-/** The command each focus action responds to. */
-export const FOCUS_ACTION_COMMAND: Readonly<Record<FocusAction, Exclude<PlayerAction, 'none'>>> = {
+/** The key command each focus action responds to. */
+export const FOCUS_ACTION_COMMAND: Readonly<Record<FocusAction, KeyCommand>> = {
   takeCan: 'interact',
   pickUp: 'pickUpPlace',
   place: 'pickUpPlace',
+  chooseSheen: 'interact',
+  openMixer: 'interact',
+  unavailable: 'interact',
   dispose: 'interact',
   confirmDispose: 'interact',
+}
+
+/** The commands bound to keys (they act on the player's focus). */
+export const KEY_COMMANDS: readonly KeyCommand[] = ['interact', 'pickUpPlace']
+
+/** True for the commands bound to keys (the rest are the mixer panel's). */
+export function isKeyCommand(action: PlayerAction): action is KeyCommand {
+  return action === 'interact' || action === 'pickUpPlace'
 }
 
 /** Every focus action. */
@@ -129,65 +143,163 @@ function disposalArmed(state: GameState, player: Readonly<Player>, can: Can, sta
   )
 }
 
-/** What a player could do at a station right now, per slot (or `null` for the station itself). */
+/** A thing a player could do at a station: the slot (or `null` for the station) and the action. */
+interface FocusOption {
+  slot: number | null
+  action: FocusAction
+}
+
+/** True if any unlocked sheen is still in stock. */
+function sheenInStock(state: GameState): boolean {
+  return state.unlocks.sheens.some((s) => state.stock.sheens[s] > 0)
+}
+
+/**
+ * What a player could do at a station right now, per slot (or `null` for the station itself).
+ * At most one action per key for each slot; `unavailable` takes the interact key.
+ */
 function actionsAt(
   state: GameState,
   player: Readonly<Player>,
   carried: Can | undefined,
   station: Station
-): { slot: number | null; action: FocusAction }[] {
+): FocusOption[] {
   if (station.slots > 0) {
-    const result: { slot: number; action: FocusAction }[] = []
+    const result: FocusOption[] = []
     for (let slot = 0; slot < station.slots; slot++) {
-      const occupied = canInSlot(state, station.id, slot) !== undefined
-      if (carried && !occupied) result.push({ slot, action: 'place' })
-      if (!carried && occupied) result.push({ slot, action: 'pickUp' })
+      const inSlot = canInSlot(state, station.id, slot)
+      if (carried && !inSlot) result.push({ slot, action: 'place' })
+      if (carried || !inSlot) continue
+      // Pouring, or the partner has the panel open: hands off, and say why.
+      if (slotBusyReason(state, station.id, slot, player.id) !== null) {
+        result.push({ slot, action: 'unavailable' })
+        continue
+      }
+      if (station.type === 'mixer' && canBeMixed(inSlot)) {
+        result.push({ slot, action: 'openMixer' })
+      }
+      result.push({ slot, action: 'pickUp' })
     }
     return result
   }
-  // Out of empty cans there's nothing to do at the supply (no prompt), as for any idle station.
-  if (station.type === 'canSupply' && !carried && state.stock.emptyCans > 0) {
-    return [{ slot: null, action: 'takeCan' }]
+  switch (station.type) {
+    case 'canSupply':
+      if (carried) return []
+      return [{ slot: null, action: state.stock.emptyCans > 0 ? 'takeCan' : 'unavailable' }]
+    case 'sheenSupply': {
+      const ready = carried?.state === 'empty' && carried.sheen === null && sheenInStock(state)
+      return [{ slot: null, action: ready ? 'chooseSheen' : 'unavailable' }]
+    }
+    case 'disposalBin': {
+      if (!carried) return []
+      const action = disposalArmed(state, player, carried, station) ? 'confirmDispose' : 'dispose'
+      return [{ slot: null, action }]
+    }
+    default:
+      return []
   }
-  if (station.type === 'disposalBin' && carried) {
-    const action = disposalArmed(state, player, carried, station) ? 'confirmDispose' : 'dispose'
-    return [{ slot: null, action }]
-  }
-  return []
 }
 
 /**
- * The player's focus: the nearest slot or station within `interactionReach` that they can act on
- * with what they're holding (an empty slot when carrying, an occupied one when not, the can
- * supply when empty-handed and it has cans, the disposal bin when carrying). The player must stand on the station's
- * working side. Ties go to the earlier station in the layout, then the lower slot. `null` if
- * there's nothing to do.
+ * Everything the player can do at their focus point: the nearest slot or station within
+ * `interactionReach` that offers an action with what they're holding (an empty slot when
+ * carrying, an occupied one when not, the can supply when empty-handed, the sheen supply, the
+ * mixer, the disposal bin when carrying). The player must stand on the station's working side.
+ * A point where something can actually be done wins over a nearer one that only says why not
+ * (`unavailable`). Ties go to the earlier station in the layout, then the lower slot. Interact's
+ * action comes first. Empty if there's nothing here, and while the player is at the mixer panel.
+ */
+export function findFocusOptions(
+  state: GameState,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): Focus[] {
+  const player = state.players.find((p) => p.id === playerId)
+  if (!player || player.mixerLock) return []
+  const carried = carriedCan(state, playerId)
+  const reachSquared = config.interactionReach * config.interactionReach
+  const best = { real: null as Focus[] | null, unavailable: null as Focus[] | null }
+  const bestDistance = { real: Infinity, unavailable: Infinity }
+  for (const station of state.layout.stations) {
+    if (!station.interactive || !onWorkingSide(station, player, config)) continue
+    const options = actionsAt(state, player, carried, station)
+    const slots = [...new Set(options.map((o) => o.slot))]
+    for (const slot of slots) {
+      const here = options
+        .filter((o) => o.slot === slot)
+        .map((o) => ({ stationId: station.id, slot, action: o.action }))
+        .sort(
+          (a, b) =>
+            Number(FOCUS_ACTION_COMMAND[a.action] !== 'interact') -
+            Number(FOCUS_ACTION_COMMAND[b.action] !== 'interact')
+        )
+      const point = interactionPoint(station, slot, config)
+      const dx = point.x - player.x
+      const dy = point.y - player.y
+      const distance = dx * dx + dy * dy
+      if (distance > reachSquared) continue
+      const kind = here.every((f) => f.action === 'unavailable') ? 'unavailable' : 'real'
+      if (distance < bestDistance[kind]) {
+        best[kind] = here
+        bestDistance[kind] = distance
+      }
+    }
+  }
+  return best.real ?? best.unavailable ?? []
+}
+
+/**
+ * The player's focus: the first of `findFocusOptions` (what the highlight and the HUD's main
+ * prompt show), or `null` if there's nothing to do.
  */
 export function findFocus(
   state: GameState,
   playerId: PlayerId,
   config: Config = CONFIG
 ): Focus | null {
-  const player = state.players.find((p) => p.id === playerId)
-  if (!player) return null
-  const carried = carriedCan(state, playerId)
-  const reachSquared = config.interactionReach * config.interactionReach
-  let best: Focus | null = null
-  let bestDistance = Infinity
-  for (const station of state.layout.stations) {
-    if (!station.interactive || !onWorkingSide(station, player, config)) continue
-    for (const { slot, action } of actionsAt(state, player, carried, station)) {
-      const point = interactionPoint(station, slot, config)
-      const dx = point.x - player.x
-      const dy = point.y - player.y
-      const distance = dx * dx + dy * dy
-      if (distance <= reachSquared && distance < bestDistance) {
-        best = { stationId: station.id, slot, action }
-        bestDistance = distance
-      }
+  return findFocusOptions(state, playerId, config)[0] ?? null
+}
+
+/** What a key command would act on for this player right now, or `null`. */
+export function focusForCommand(
+  state: GameState,
+  playerId: PlayerId,
+  command: KeyCommand,
+  config: Config = CONFIG
+): Focus | null {
+  return (
+    findFocusOptions(state, playerId, config).find(
+      (f) => FOCUS_ACTION_COMMAND[f.action] === command
+    ) ?? null
+  )
+}
+
+/**
+ * Why nothing can be done at an `unavailable` focus, in words a player can read ("Out of empty
+ * cans."), or `null` for any other focus.
+ */
+export function unavailableReason(
+  state: GameState,
+  playerId: PlayerId,
+  focus: Readonly<Focus> | null
+): string | null {
+  if (!focus || focus.action !== 'unavailable') return null
+  const station = state.layout.stations.find((s) => s.id === focus.stationId)
+  if (!station) return null
+  if (focus.slot !== null) return slotBusyReason(state, station.id, focus.slot, playerId)
+  switch (station.type) {
+    case 'canSupply':
+      return 'Out of empty cans.'
+    case 'sheenSupply': {
+      const carried = carriedCan(state, playerId)
+      if (!carried) return 'Bring an empty can to choose its sheen.'
+      if (carried.state !== 'empty') return 'Sheen goes in before the paint.'
+      if (carried.sheen !== null) return 'This can already has a sheen.'
+      return 'Out of sheens.'
     }
+    default:
+      return null
   }
-  return best
 }
 
 function reject(playerId: PlayerId, action: PlayerAction, reason: string): void {
@@ -221,9 +333,18 @@ export function applyAction(
   playerId: PlayerId,
   action: PlayerAction,
   focus: Focus | null,
-  config: Config = CONFIG
+  config: Config = CONFIG,
+  { sheen }: { sheen?: SheenId } = {}
 ): GameState {
   if (action === 'none') return state
+  if (!isKeyCommand(action)) {
+    reject(playerId, action, 'not a key command')
+    return state
+  }
+  if (state.players.some((p) => p.id === playerId && p.mixerLock !== null)) {
+    reject(playerId, action, 'at the mixer panel')
+    return state
+  }
   if (!focus) {
     reject(playerId, action, 'nothing in reach')
     return state
@@ -254,6 +375,33 @@ export function applyAction(
       log.info('Can created', { playerId, canId: taken.value.can.id })
       return taken.value.state
     }
+    case 'unavailable':
+      reject(playerId, action, 'nothing to do here')
+      return state
+    case 'chooseSheen': {
+      if (station.type !== 'sheenSupply' || !carried || sheen === undefined) {
+        reject(playerId, action, !carried ? 'no can' : 'no sheen chosen')
+        return state
+      }
+      const result = applySheen(state, carried.id, sheen, config)
+      if (!result.ok) {
+        reject(playerId, action, result.reason)
+        return state
+      }
+      return result.value
+    }
+    case 'openMixer': {
+      if (focus.slot === null) {
+        reject(playerId, action, 'no such slot')
+        return state
+      }
+      const result = openMixer(state, playerId, station.id, focus.slot)
+      if (!result.ok) {
+        reject(playerId, action, result.reason)
+        return state
+      }
+      return result.value
+    }
     case 'pickUp':
     case 'place': {
       const slot = focus.slot
@@ -265,6 +413,11 @@ export function applyAction(
       if (focus.action === 'pickUp') {
         if (carried || !inSlot) {
           reject(playerId, action, carried ? 'hands full' : 'slot is empty')
+          return state
+        }
+        const busy = slotBusyReason(state, station.id, slot, playerId)
+        if (busy) {
+          reject(playerId, action, busy)
           return state
         }
         return moveCan(state, inSlot.id, { kind: 'player', playerId })

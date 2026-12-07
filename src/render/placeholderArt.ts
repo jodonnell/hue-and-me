@@ -7,7 +7,7 @@ import { PALETTE, mix, shade, tint } from './palette'
 import { ART_HEIGHTS } from './artHeights'
 
 /*
- * Placeholder art drawn in code: rounded, outlined, softly shaded shapes in the spirit of Phase 2.
+ * Placeholder art drawn in code: rounded, outlined, softly shaded shapes in the spirit of the Store spec.
  * Each image is drawn around its anchor at (0, 0): floor tiles, walls and stations around the
  * north corner of their footprint on the floor, characters around their feet. Only `atlas.ts`
  * uses this; swap the atlas for sprite sheets and this file can go.

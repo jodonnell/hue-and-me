@@ -26,6 +26,8 @@ const GAME: NetGame = {
     return () => hud
   })(),
   subscribe: () => () => {},
+  sendPanel: () => {},
+  closeSheenPicker: () => {},
 }
 
 const VIEW: LobbyView = {

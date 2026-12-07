@@ -43,7 +43,7 @@ export function playerKey(look: CharacterLook, view: CharacterView): ArtKey {
   return `player/${look}/${view}`
 }
 
-/** A can's image shows its production state (Phase 2: cans reflect their state). */
+/** A can's image shows its production state (the Store spec: cans reflect their state). */
 export function canKey(can: { state: CanState }): ArtKey {
   return `can/${can.state}`
 }

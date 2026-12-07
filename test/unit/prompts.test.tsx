@@ -2,7 +2,14 @@ import { render, screen } from '@testing-library/react'
 import { DEFAULT_KEY_BINDINGS, type PlayerHud } from '@/src/session'
 import type { CanState, FocusAction, Ounces, SheenId, StationType } from '@/src/sim'
 import { PlayerHudPanel } from '@/src/ui/PlayerHudPanel'
-import { describeCan, hudPrompt, keyLabel, movementKeysText, promptText } from '@/src/ui/prompts'
+import {
+  describeCan,
+  hudPrompt,
+  hudPrompts,
+  keyLabel,
+  movementKeysText,
+  promptText,
+} from '@/src/ui/prompts'
 
 function hud(
   focus: {
@@ -17,7 +24,11 @@ function hud(
     carrying: carrying
       ? { id: 'can-1', sheen: null, ounces: { ...NO_PAINT }, state: 'empty' }
       : null,
-    focus: focus && { stationId: 'x', slot: null, ...focus },
+    focus: focus && { stationId: 'x', slot: null, reason: null, ...focus },
+    otherFocus: null,
+    mixer: null,
+    sheenPicker: null,
+    notice: null,
   }
 }
 
@@ -101,5 +112,49 @@ describe('PlayerHudPanel', () => {
     render(<PlayerHudPanel name="You" bindings={DEFAULT_KEY_BINDINGS} hud={hud(null)} />)
     expect(screen.getByText('Hands free')).toBeInTheDocument()
     expect(screen.getByText('Nothing to do here')).toBeInTheDocument()
+  })
+})
+
+describe('production prompts', () => {
+  it('names the sheen and mixer actions', () => {
+    expect(promptText('chooseSheen', 'sheenSupply')).toBe('Choose a sheen')
+    expect(promptText('openMixer', 'mixer')).toBe('Open the mixer panel')
+  })
+
+  it('shows why nothing can be done, with no key, and both keys at the mixer', () => {
+    const base = hud(null)
+    const out: PlayerHud = {
+      ...base,
+      focus: {
+        stationId: 'can-supply',
+        stationType: 'canSupply',
+        slot: null,
+        action: 'unavailable',
+        command: 'interact',
+        reason: 'Out of empty cans.',
+      },
+    }
+    expect(hudPrompts(out, DEFAULT_KEY_BINDINGS)).toEqual([
+      { key: null, text: 'Out of empty cans.' },
+    ])
+    const mixer: PlayerHud = {
+      ...base,
+      focus: { ...out.focus!, stationType: 'mixer', action: 'openMixer', reason: null },
+      otherFocus: {
+        ...out.focus!,
+        stationType: 'mixer',
+        action: 'pickUp',
+        command: 'pickUpPlace',
+        reason: null,
+      },
+    }
+    expect(hudPrompts(mixer, DEFAULT_KEY_BINDINGS)).toEqual([
+      { key: 'E', text: 'Open the mixer panel' },
+      { key: 'Space', text: 'Pick up the can from the mixer' },
+    ])
+    render(<PlayerHudPanel name="Rosa" hud={mixer} bindings={DEFAULT_KEY_BINDINGS} />)
+    const prompt = screen.getByRole('region', { name: 'Player status' })
+    expect(prompt).toHaveTextContent('E Open the mixer panel')
+    expect(prompt).toHaveTextContent('Space Pick up the can from the mixer')
   })
 })

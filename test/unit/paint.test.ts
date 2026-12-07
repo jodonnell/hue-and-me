@@ -18,7 +18,7 @@ import {
   type SheenId,
 } from '@/src/sim'
 
-/** Phase 4's catalog table: code, name, recipe (oz), complexity, unlock group. */
+/** The Mixing spec's catalog table: code, name, recipe (oz), complexity, unlock group. */
 const PHASE_4_TABLE: [string, string, Partial<Ounces>, number, string][] = [
   ['WHT-01', 'White', { white: 4 }, 1, 'start'],
   ['BLU-02', 'Sky Blue', { white: 3, blue: 1 }, 2, 'start'],
@@ -45,7 +45,7 @@ const PHASE_4_TABLE: [string, string, Partial<Ounces>, number, string][] = [
   ['PUR-05', 'Drama Queen', { white: 1, red: 1, blue: 1, black: 1 }, 4, 'late'],
 ]
 
-/** Phase 7's example table: color code, sheen, sale, material cost, gross profit. */
+/** The Pricing spec's example table: color code, sheen, sale, material cost, gross profit. */
 const PHASE_7_TABLE: [string, SheenId, number, number, number][] = [
   ['WHT-01', 'matte', 20, 9, 11],
   ['BLU-02', 'matte', 26, 10, 16],
@@ -58,7 +58,7 @@ const PHASE_7_TABLE: [string, SheenId, number, number, number][] = [
 const oz = (partial: Partial<Ounces>) => toOunces(partial)
 
 describe('the color catalog', () => {
-  it('matches Phase 4: codes, names, recipes, complexity and unlock groups in order', () => {
+  it('matches the Mixing spec: codes, names, recipes, complexity and unlock groups in order', () => {
     expect(
       CONFIG.colors.map((c) => [
         c.code,
@@ -114,7 +114,7 @@ describe('ingredients and sheens', () => {
     expect(ingredients.map((i) => i.name)).toEqual(['White', 'Yellow', 'Blue', 'Red', 'Black'])
   })
 
-  it('have Phase 7 premiums and costs', () => {
+  it("have the Pricing spec's premiums and costs", () => {
     expect(CONFIG.sheens.map((s) => [s.name, s.pricePremium, s.materialCost])).toEqual([
       ['Matte', 0, 2],
       ['Semi-Gloss', 5, 3],

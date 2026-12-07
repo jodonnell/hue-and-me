@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { CharacterLook, GameViewOptions } from '@/src/render'
-import { isCancelKey, type LobbyView, type NetGame } from '@/src/session'
-import { DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
+import { isCancelKey, type HostGame, type LobbyView, type NetGame } from '@/src/session'
+import { CONFIG, DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
 import { PausePanel } from './PausePanel'
 import { PlayerHudPanel } from './PlayerHudPanel'
+import { ProductionPanels } from './ProductionPanels'
 import { mainKeyLabel, movementKeysText } from './prompts'
 import { useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
@@ -24,6 +25,9 @@ interface OnlineGameScreenProps {
   /** Saves the campaign from the host's game menu. */
   onSave?: () => void
 }
+
+/** The host's debug restock button: in `vite dev`, or with `CONFIG.debug.restock`. */
+const SHOW_RESTOCK = import.meta.env.DEV || CONFIG.debug.restock
 
 const DEFAULT_LOOKS: Record<PlayerId, CharacterLook> = { p1: 'teal', p2: 'orange' }
 
@@ -55,6 +59,7 @@ export default function OnlineGameScreen({
     return { source: game, playerNames, looks, localPlayerId: game.selfId }
   }, [game, players])
   const { hostRef, error } = useGameCanvas(options, game.input)
+  const onRestock = SHOW_RESTOCK && game.role === 'host' ? () => (game as HostGame).restock() : null
 
   const me = players?.find((p) => p.id === game.selfId)
   const partner = players?.find((p) => p.id !== game.selfId)
@@ -65,10 +70,13 @@ export default function OnlineGameScreen({
   const notice = !problem && !paused ? view.notice : null
   const menuOpen = view.pause?.menu === true
   const running = view.phase === 'started' && !problem
+  // A production panel is open: Esc closes it instead of opening the menu.
+  const panelOpen = hud.mixer !== null || hud.sheenPicker !== null
 
   // Esc (the cancel key) opens the host's menu, and closes it again.
   useEffect(() => {
     if (!running || !onOpenMenu || !onCloseMenu) return
+    if (panelOpen && !menuOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
       // Browser shortcuts (Ctrl/Cmd/Alt + a key) are not the cancel key.
       if (event.ctrlKey || event.metaKey || event.altKey) return
@@ -79,7 +87,7 @@ export default function OnlineGameScreen({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [running, menuOpen, onOpenMenu, onCloseMenu, bindings])
+  }, [running, menuOpen, panelOpen, onOpenMenu, onCloseMenu, bindings])
 
   const interactKey = mainKeyLabel(bindings, 'interact')
   const placeKey = mainKeyLabel(bindings, 'pickUpPlace')
@@ -91,7 +99,8 @@ export default function OnlineGameScreen({
         <h1 id="online-game-title">{view.roomCode ? `Room ${view.roomCode}` : 'Playing online'}</h1>
         <p>
           With {partner?.name ?? 'your partner'}. Walk with {movementKeysText(bindings)};{' '}
-          {interactKey} takes or throws away a can, {placeKey} picks up and puts down.
+          {interactKey} takes a can, chooses its sheen, opens the mixer or throws a can away;{' '}
+          {placeKey} picks up and puts down.
         </p>
         {notice && (
           <p className="online-notice" role="status">
@@ -104,6 +113,11 @@ export default function OnlineGameScreen({
               Menu ({mainKeyLabel(bindings, 'cancel')})
             </button>
           )}
+          {onRestock && running && (
+            <button type="button" className="small-button" onClick={onRestock}>
+              Restock (debug)
+            </button>
+          )}
           <button type="button" className="back-button" onClick={onLeave}>
             Leave game
           </button>
@@ -114,7 +128,16 @@ export default function OnlineGameScreen({
         hud={hud}
         bindings={bindings}
       />
-      <ShortcutHints bindings={bindings} active={running && !paused} />
+      {running && (
+        <ProductionPanels
+          hud={hud}
+          game={game}
+          input={game.input}
+          bindings={bindings}
+          disabled={paused}
+        />
+      )}
+      <ShortcutHints bindings={bindings} active={running && !paused && !panelOpen} />
       {!problem && !error && (
         <PausePanel
           view={view}

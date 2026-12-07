@@ -41,6 +41,10 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Ingredient unlocks (from the Task 2 plan).** Default: White, Yellow, Blue at the start; Red on days 5–6; Black on days 10–12 (the Days spec table). `ideas.md` suggests Red earlier.
 - **Empty keeps the sheen (from 2.1).** Default: the mixer's Empty wastes only the paint; the can keeps its sheen. Alternative: the sheen is wasted too.
 - **Stock in saves during Task 2 (from 2.1).** Default: a continued campaign keeps its used-up stock, so with no buying until Task 3 it can run dry (subtask 2.2 adds a debug restock). Alternative: refill to starting stock on Continue during Task 2.
+- **Passive hints (from 2.2).** Empty-handed at the sheen supply shows "Bring an empty can to choose its sheen." (the first "why not" hint; elsewhere there's still no prompt). Alternative: no prompt.
+- **Mixer icon for a partial mix (from 2.2).** Default: "n/4 oz". Alternative: list the catalog colors it can still become.
+- **Empty key in the mixer (from 2.2).** Default: Backspace, not remappable. Alternative: a bindable key in Settings.
+- **Sheen picker and movement (from 2.2).** Default: movement is blocked while the picker is open. Alternative: walking away closes it.
 
 ## Defaults to tune in playtesting
 

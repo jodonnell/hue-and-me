@@ -1,7 +1,7 @@
 import type { IngredientId, Ounces, SheenId, Station, StoreDefinition, UnlockGroup } from './types'
 
 /**
- * The starting store (Phase 2). One character per tile; see `TILE_LEGEND` in `store.ts`:
+ * The starting store (the Store spec). One character per tile; see `TILE_LEGEND` in `store.ts`:
  * `#` wall, `W` locked warehouse door, `,` employee floor, `o` employee floor kept open for
  * equipment, `O` employee opening in the front counter, `.` customer floor, `q` customer queue,
  * `E` entrance. North (row 0) is the back wall; customers come in from the south.
@@ -110,7 +110,7 @@ function station(spec: StationSpec): Station {
   }
 }
 
-/** A paint ingredient (Phase 4): names, a symbol for colorblind players, cost and price. */
+/** A paint ingredient (the Mixing spec): names, a symbol for colorblind players, cost and price. */
 export interface IngredientDefinition {
   id: IngredientId
   name: string
@@ -123,9 +123,9 @@ export interface IngredientDefinition {
   symbol: 'circle' | 'sun' | 'drop' | 'heart' | 'square'
   /** When the players can use it. */
   unlockGroup: UnlockGroup
-  /** Material cost per ounce, in dollars (Phase 7). */
+  /** Material cost per ounce, in dollars (the Pricing spec). */
   costPerOunce: number
-  /** Added to a can's selling price per ounce, in dollars (Phase 7: $2 for non-White). */
+  /** Added to a can's selling price per ounce, in dollars (the Pricing spec: $2 for non-White). */
   pricePerOunce: number
   /** Display color (0xRRGGBB) for computed swatches. Looks only; never used to validate. */
   swatch: number
@@ -134,9 +134,9 @@ export interface IngredientDefinition {
 export interface SheenDefinition {
   id: SheenId
   name: string
-  /** Added to the selling price, in dollars (Phase 7). */
+  /** Added to the selling price, in dollars (the Pricing spec). */
   pricePremium: number
-  /** Material cost of one sheen unit, in dollars (Phase 7). */
+  /** Material cost of one sheen unit, in dollars (the Pricing spec). */
   materialCost: number
 }
 
@@ -151,7 +151,7 @@ export interface CatalogColor {
   unlockGroup: UnlockGroup
 }
 
-/** Phase 4 ingredients, in display order. */
+/** The Mixing spec's ingredients, in display order. */
 const ingredients: IngredientDefinition[] = [
   {
     id: 'white',
@@ -205,7 +205,7 @@ const ingredients: IngredientDefinition[] = [
   },
 ]
 
-/** Phase 7 sheens, in display order. */
+/** The Pricing spec's sheens, in display order. */
 const sheens: SheenDefinition[] = [
   { id: 'matte', name: 'Matte', pricePremium: 0, materialCost: 2 },
   { id: 'semiGloss', name: 'Semi-Gloss', pricePremium: 5, materialCost: 3 },
@@ -214,7 +214,7 @@ const sheens: SheenDefinition[] = [
   { id: 'highGloss', name: 'High-Gloss', pricePremium: 12, materialCost: 6 },
 ]
 
-/** The Phase 4 color catalog (fictional colors), in book order. */
+/** The Mixing spec's color catalog (fictional colors), in book order. */
 const colors: CatalogColor[] = [
   { code: 'WHT-01', name: 'White', recipe: { white: 4 }, unlockGroup: 'start' },
   { code: 'BLU-02', name: 'Sky Blue', recipe: { white: 3, blue: 1 }, unlockGroup: 'start' },
@@ -319,10 +319,12 @@ const values = {
   /** The starting store layout and spawn tiles. */
   store: startingStore,
 
-  // Paint (Phase 4) and its prices (Phase 7). Money is whole dollars.
+  // Paint (the Mixing spec) and its prices (the Pricing spec). Money is whole dollars.
 
   /** Ounces in a full can. Each pour adds 1 oz; a can can't be overfilled. */
   canSizeOunces: 4,
+  /** Seconds the mixer takes to pour each ounce after Dispense. */
+  pourSeconds: 0.25,
   /** Seconds of holding Interact at the lid station to hammer a loose lid sealed. */
   hammerSeconds: 2.5,
   /** Seconds a sealed can spends in the shaker. */
@@ -340,13 +342,13 @@ const values = {
     /** Material cost of one empty can, lid included, in dollars. */
     canCost: 3,
   },
-  /** Shared supplies at the start of a campaign (Phase 8). Missing entries are 0. */
+  /** Shared supplies at the start of a campaign (the Inventory spec). Missing entries are 0. */
   startingStock: {
     emptyCans: 12,
     sheens: { matte: 8, semiGloss: 8 } as Partial<Record<SheenId, number>>,
     ounces: { white: 32, yellow: 16, blue: 16 } as Partial<Ounces>,
   },
-  /** Starting storage limits (Phase 8), checked by purchases (v0.3). */
+  /** Starting storage limits (the Inventory spec), checked by purchases (v0.3). */
   stockCapacity: {
     emptyCans: 20,
     /** All sheens together. */
@@ -362,6 +364,11 @@ const values = {
   debug: {
     /** New games start with every ingredient, sheen and color unlocked. */
     unlockEverything: false,
+    /**
+     * Shows a "Restock" button that refills the shared supplies to at least the starting amounts
+     * in the solo screen and for the host (v0.2 has no buying yet). Always shown in `vite dev`.
+     */
+    restock: false,
   },
 }
 
@@ -398,6 +405,11 @@ export function diagonalMovePerTick(config: Config = CONFIG): number {
 /** Ticks a started disposal stays open for its confirming interact. */
 export function disposalConfirmTicks(config: Config = CONFIG): number {
   return Math.max(1, Math.round(config.disposalConfirmSeconds * config.tickRate))
+}
+
+/** Ticks the mixer takes to pour one ounce (at least 1). */
+export function pourTicks(config: Config = CONFIG): number {
+  return Math.max(1, Math.round(config.pourSeconds * config.tickRate))
 }
 
 /** Ticks of hammering that seal a loose lid (at least 1). */

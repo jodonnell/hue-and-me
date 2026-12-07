@@ -45,6 +45,7 @@ describe('createGame', () => {
         facingY: 1,
         moving: false,
         disposalConfirm: null,
+        mixerLock: null,
       })
     })
     expect(state.cans).toEqual([])

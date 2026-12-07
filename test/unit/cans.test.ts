@@ -291,7 +291,7 @@ describe('readCanContents', () => {
 describe('stock', () => {
   const HELD = { kind: 'player', playerId: 'p1' } as const
 
-  it('starts with Phase 8 supplies', () => {
+  it("starts with the Inventory spec's supplies", () => {
     expect(startingStock()).toEqual({
       emptyCans: 12,
       sheens: { matte: 8, semiGloss: 8, eggshell: 0, satin: 0, highGloss: 0 },
@@ -414,7 +414,7 @@ describe('unlocks', () => {
     expect(all.sheens).toHaveLength(5)
     expect(all.colors).toEqual(CONFIG.colors.map((c) => c.code))
     expect(unlockEverything(createGame(1)).unlocks).toEqual(all)
-    const debug = { ...CONFIG, debug: { unlockEverything: true } }
+    const debug = { ...CONFIG, debug: { ...CONFIG.debug, unlockEverything: true } }
     expect(createGame(1, debug).unlocks).toEqual(all)
   })
 })
