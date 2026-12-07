@@ -298,3 +298,257 @@
   font-weight: 400;
   color: var(--ink-soft);
 }
+
+/* Join Game and the lobby */
+
+.action-button,
+.small-button {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--teal);
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.action-button {
+  padding: 0.55rem 1.2rem;
+  font-size: 1rem;
+  color: #fff;
+}
+
+.small-button {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.9rem;
+  background: var(--paper);
+}
+
+.action-button:hover:not(:disabled),
+.action-button:focus-visible {
+  background: var(--teal-dark);
+}
+
+.action-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.join-form,
+.name-form {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.join-form label,
+.name-form label,
+.apron-picker legend,
+.room-code-label {
+  font-weight: 700;
+}
+
+.join-row {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.code-input,
+.name-form input,
+.invite-link {
+  font: inherit;
+  padding: 0.45rem 0.7rem;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.code-input {
+  flex: 1;
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.form-error {
+  margin: 0.4rem 0 0;
+  color: var(--orange-dark);
+  font-weight: 700;
+}
+
+.room-invite {
+  margin-bottom: 1rem;
+  text-align: center;
+}
+
+.panel-body .room-invite p {
+  margin: 0 0 0.4rem;
+}
+
+.panel-body .room-invite .room-code {
+  margin: 0 0 0.6rem;
+  font-size: 2.6rem;
+  font-weight: 800;
+  letter-spacing: 0.25em;
+  line-height: 1.1;
+}
+
+.invite-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.invite-link {
+  flex: 1;
+  font-size: 0.85rem;
+}
+
+.room-code-inline {
+  letter-spacing: 0.15em;
+}
+
+.lobby-players {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.lobby-player {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.lobby-player-empty {
+  display: block;
+  color: var(--ink-soft);
+  border-style: dashed;
+}
+
+.apron-dot {
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--line);
+}
+
+.apron-teal .apron-dot {
+  background: var(--teal);
+}
+
+.apron-orange .apron-dot {
+  background: var(--orange);
+}
+
+.lobby-player-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.you-tag,
+.lobby-player-apron,
+.lobby-hint {
+  color: var(--ink-soft);
+  font-weight: 400;
+  font-size: 0.9rem;
+}
+
+.ready-tag {
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 2px solid var(--line);
+}
+
+.ready-tag.is-ready {
+  border-color: var(--teal-dark);
+  color: var(--teal-dark);
+}
+
+.lobby-controls {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.apron-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.apron-picker legend {
+  margin-bottom: 0.35rem;
+}
+
+.apron-button {
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  padding: 0.4rem 0.8rem;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.apron-button.apron-teal[aria-pressed='true'] {
+  background: var(--teal);
+  color: #fff;
+}
+
+.apron-button.apron-orange[aria-pressed='true'] {
+  background: var(--orange);
+}
+
+.apron-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.ready-button {
+  justify-self: start;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.ready-button.is-ready {
+  background: var(--teal);
+  color: #fff;
+}
+
+.ready-button:hover:not(:disabled) {
+  color: #fff;
+}
+
+.start-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.panel-body .lobby-notice {
+  color: var(--orange-dark);
+  font-weight: 700;
+}
+
+.panel-body .started-banner {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--teal-dark);
+}

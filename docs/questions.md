@@ -20,6 +20,11 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Throw-away confirm (from 1.4).** Default: press E at the bin, then E again within 1.5 s. Alternative: hold E about 1 s (but that's close to the hammer's hold-E).
 - **Hint when nothing can be done (from 1.4).** Default: no prompt or highlight (e.g. empty-handed at an empty counter). Alternative: a passive hint like "Shaker (empty)".
 - **Interaction reach (from 1.4).** Default: 1 tile, so on the 4-slot counter you stand roughly in front of the slot you want. A longer reach makes slot choice depend more on exact position.
+- **Remembering names (from 1.5).** Default: not yet; names reset each visit until settings storage lands (1.8–1.9). Alternative: remember your last name and apron.
+- **Joining from an invite link (from 1.5).** Default: the link fills in the code and the guest presses Join. Alternative: connect immediately.
+- **Swapping aprons (from 1.5).** Default: one player takes theirs off and the other picks it. Alternative: a one-click swap request the partner accepts.
+- **Ready after a partner's change (from 1.5).** Default: only your own name/apron changes clear your ready mark. Alternative: any change clears both.
+- **Emoji names (from 1.5).** Names need at least one letter or number, so emoji-only names are refused, and combined emoji are split. Default: keep it strict. Alternative: allow emoji-only names.
 
 ## Defaults to tune in playtesting
 

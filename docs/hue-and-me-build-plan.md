@@ -46,7 +46,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - All of these are commands processed by the sim in order, so two players can't take the same can.
   - **Done when:** tests cover create, pick up, place, slot occupancy, handoff via a surface, disposal, rejecting invalid commands, and two players grabbing the same can in the same tick (exactly one succeeds); works in local play.
 
-- [ ] **1.5 PeerJS rooms and lobby**
+- [x] **1.5 PeerJS rooms and lobby**
   - `src/net/` transport interface with a PeerJS implementation and an in-memory fake for tests. Typed message protocol with runtime validation of incoming messages.
   - Host Game creates a six-character room code (unambiguous characters), host peer id `hue-and-me-<CODE>`, and an invite URL with `?room=<CODE>`. Join Game accepts a code or opens from the URL.
   - Handshake checks the build version; mismatches are refused with a clear message.
@@ -60,12 +60,15 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - Both players see each other move, carry, place and dispose of cans.
   - The store layout lives in `GameState`; send it only when it changes (or split static data out of snapshots) rather than in every 20 Hz snapshot.
   - Keep the guest's layout object identity stable between snapshots (the renderer rebuilds sprites when the layout reference changes), or compare a layout version.
+  - Snapshots must not pile up on a slow link: expose the connection's buffered amount (or a drop-if-congested send) and skip or coalesce snapshots when it's high, so the guest always gets recent state.
   - Commands carry the focus the player saw (station, slot, action); the host applies a command only if it still matches the host's own `findFocus` for that player, otherwise rejects it. This stops a delayed guest press acting on a different can or slot than the one shown. Focus is still decided by the sim, never trusted from the client.
   - The host loop must tick from a timer, not `requestAnimationFrame`, so a hidden host tab doesn't freeze the game for the guest.
   - The renderer's `RenderFrame` has one interpolation alpha; the guest loop combines its predicted self with the interpolated partner into that shape (or extend `RenderFrame` if that gets awkward).
   - **Done when:** tests with the fake transport and simulated latency show guest prediction converging to the host state and guest commands that conflict with the host resolved by the host (e.g. both grab one can); two browser tabs play together smoothly.
 
 - [ ] **1.7 Disconnect, pause and reconnect**
+  - Detect silently dead links with a protocol-level ping and idle timeout (PeerJS may take a long time, or never, to report a closed channel after a crash, Wi-Fi loss or sleep).
+  - The host reconnects to the PeerJS broker after a broker disconnect (`peer.reconnect()`), and `createHostLobby` can reopen a specific room code.
   - If either player disconnects, the game pauses for both with a visible status.
   - The guest stores a reconnect token in localStorage and reclaims its character on rejoin. If the host leaves, the guest is told the room closed; the host can reopen the same room code (from the in-memory state if the tab survived, otherwise from the save added in 1.8) and the guest rejoins.
   - Resume only when both players mark ready again.
@@ -120,6 +123,16 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.4: Cans are always in a player's hands or a slot, never on the floor. Ids are `can-<n>` from `GameState.nextCanId`, never reused; what's carried and which slots are full are derived from `GameState.cans`.
 - 1.4: Command key presses are queued in session (at most 3, auto-repeat ignored, cleared on blur or hide) and handed to the sim one per tick.
 - 1.4: The contextual prompt text is shown in the bottom-left HTML HUD; the world shows an outline, brightened station and arrow marker.
+- 1.5: The handshake requires the same `PROTOCOL_VERSION` (integer in `src/net/config.ts`, bumped when messages change) and the same build id (`<version>+<git short SHA>` from `pnpm build`, or a date stamp without git; `dev` under `vite dev` and tests); mismatches are refused with a "refresh the page" message.
+- 1.5: Connection constants (code length and alphabet, timeouts, message caps) live in `NET_CONFIG` in `src/net/config.ts`; the game-facing name limit (`nameMaxLength: 16`) is in sim config.
+- 1.5: Room codes are 6 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` via `crypto.getRandomValues`; a taken peer id gets a new code (up to 5 tries).
+- 1.5: Lobby rules are pure functions in `src/sim/lobby.ts`; the host is authoritative and the guest sends only requests. A refused request gets `lobbyRejected` plus the current `lobbyState`.
+- 1.5: The host is p1 in teal and the guest p2 in the free apron; aprons can be taken off to swap; changing your own name or apron clears your ready mark; an apron is required to be ready.
+- 1.5: Names: control, format (`\p{Cf}`) and line-separator characters stripped, whitespace collapsed, at most 16 characters, at least one letter or number (so emoji-only names are refused); defaults "Player 1" / "Player 2".
+- 1.5: Messages are JSON strings over reliable, ordered PeerJS data channels with 'raw' serialization; the host closes any other kind of channel, drops invalid messages, and closes connections whose first message isn't a valid `hello`.
+- 1.5: PeerJS is lazy-loaded into its own chunk; `App` takes an injectable `createTransport` so tests use the in-memory fake.
+- 1.5: An invite link opens Join Game with the code filled in (the player presses Join); leaving to the menu removes `?room=` and the remembered code.
+- 1.5: Broker and ICE settings come from `VITE_PEER_*` and `VITE_ICE_SERVERS` env vars (documented in README), defaulting to the PeerJS cloud broker.
 
 ## Phase 0 — Development instructions
 

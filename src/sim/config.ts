@@ -138,6 +138,8 @@ const values = {
   interactionReach: 1000,
   /** Time to confirm throwing a can away with a second interact at the disposal bin, in seconds. */
   disposalConfirmSeconds: 1.5,
+  /** Longest player name, in characters (Unicode code points), after cleaning. */
+  nameMaxLength: 16,
   /** The starting store layout and spawn tiles. */
   store: startingStore,
 }

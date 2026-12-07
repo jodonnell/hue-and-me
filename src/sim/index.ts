@@ -5,6 +5,7 @@
 export * from './config'
 export * from './game'
 export * from './interaction'
+export * from './lobby'
 export * from './log'
 export * from './movement'
 export * from './rng'

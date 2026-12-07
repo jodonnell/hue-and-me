@@ -1,14 +1,15 @@
 import { PlaceholderScreen } from './PlaceholderScreen'
 import { MENU_ITEMS, type ScreenId } from './menuItems'
 
+/** Screens with no flow of their own yet (Host and Join have their own screens). */
+export type SimpleScreenId = Exclude<ScreenId, 'menu' | 'host' | 'join'>
+
 interface SubScreenProps {
-  screen: Exclude<ScreenId, 'menu'>
+  screen: SimpleScreenId
   onBack: () => void
 }
 
-const COMING_SOON: Record<Exclude<ScreenId, 'menu' | 'howToPlay'>, string> = {
-  host: 'Hosting a room arrives with online play. You will get a six-character code to share.',
-  join: 'Joining a room arrives with online play. You will type the code your partner shares.',
+const COMING_SOON: Record<Exclude<SimpleScreenId, 'howToPlay'>, string> = {
   continue: 'Saved campaigns and save-code import arrive with the save system.',
   settings: 'Key remapping, volume, UI scale and reduced motion are on the way.',
 }
