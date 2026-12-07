@@ -1,0 +1,48 @@
+import type { Focus, GameState, PlayerId } from '@/src/sim'
+import type { PlayerHud } from './hud'
+import type { KeyboardInput } from './keyboard'
+
+/**
+ * What the renderer draws each animation frame: the two latest states and how far (0..1) the
+ * present lies between them. `playerAlpha` gives some players their own fraction: the guest draws
+ * itself between its own predicted ticks, but its partner between two (older) snapshots.
+ *
+ * Must stay structurally identical to `RenderFrame` in `src/render/interpolate.ts`: session may
+ * not import render, so the UI hands a game to the renderer as its `FrameSource` by shape.
+ * `test/unit/frameTypes.test.ts` fails the type check if the two drift apart.
+ */
+export interface GameFrame {
+  previous: GameState
+  current: GameState
+  alpha: number
+  /** Per-player alpha overriding `alpha` (same 0..1 meaning). */
+  playerAlpha?: Partial<Record<PlayerId, number>>
+  /**
+   * The local player's focus, if the frame's source works it out itself. The guest draws cans as
+   * of an older snapshot, but acts on the newest one, so the highlight must come from there.
+   * Missing means `findFocus` on `current`.
+   */
+  focus?: Focus | null
+}
+
+/** A game one player plays in this browser: local test play, or either side of an online game. */
+export interface PlayableGame {
+  /** The player this browser controls. */
+  readonly selfId: PlayerId
+  getFrame(): GameFrame
+  /** The controlled player's HUD. The same object until something on it changes. */
+  getHud(): PlayerHud
+  /** Calls `listener` whenever `getHud()` changes; returns a function that unsubscribes. */
+  subscribe(listener: () => void): () => void
+}
+
+/** One side of an online game. Created and started by the online lobby when the game starts. */
+export interface NetGame extends PlayableGame {
+  readonly role: 'host' | 'guest'
+  /** Plug a keyboard tracker in here (and `null` back in when the screen goes away). */
+  readonly input: KeyboardInput
+  /** False once stopped (left, or the connection closed). */
+  readonly running: boolean
+  /** Stops the loop for good; the last frame stays readable. */
+  stop(): void
+}

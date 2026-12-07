@@ -12,6 +12,12 @@ import {
  * delivered until the test calls `flush()`, which runs queued deliveries (connections opening,
  * messages, closes) in order until the network is quiet. Messages on a connection arrive in the
  * order they were sent, like a reliable WebRTC data channel.
+ *
+ * Time: by default everything is due at once. Give the network a clock (`now`) and link
+ * conditions (`setConditions`) to simulate latency, jitter and a slow link: each message then
+ * arrives at a time worked out from those, `flush()` only delivers what is due by `now()`, and
+ * `bufferedAmount` counts the characters still waiting to go out. Nothing is ever lost (the
+ * channel is reliable); `stall` holds deliveries back and then lets them through in one burst.
  */
 
 export interface FakeConnection extends Connection {
@@ -21,21 +27,48 @@ export interface FakeConnection extends Connection {
   drop(): void
 }
 
+/** How the fake links behave for messages sent from now on (both directions). */
+export interface LinkConditions {
+  /** One-way delay, in ms. Default 0. */
+  latencyMs?: number
+  /** Up to this much extra random delay per message, in ms (order is still kept). Default 0. */
+  jitterMs?: number
+  /** How fast a sender's messages leave, in characters per ms. Default: instantly. */
+  charsPerMs?: number
+  /** Seed for the jitter. */
+  seed?: number
+}
+
+export interface FakeNetworkOptions {
+  /** The current time in ms. Default: always 0 (everything is due at once). */
+  now?: () => number
+}
+
 export interface FakeNetwork {
   /** A new peer on this network (one per simulated browser). */
   transport(): Transport
   /**
-   * Delivers everything queued, including whatever that delivery queues, until nothing is left.
-   * Rethrows the first error a listener threw meanwhile.
+   * Delivers everything queued and due by `now()`, including whatever that delivery queues, until
+   * nothing due is left. Rethrows the first error a listener threw meanwhile.
    */
   flush(): Promise<void>
+  /** Changes the link conditions for messages sent from now on. */
+  setConditions(conditions: LinkConditions): void
+  /** Holds every delivery back until `untilMs`, then lets the backlog through at once. */
+  stall(untilMs: number): void
   /** Ids currently listening. */
   listeningIds(): string[]
   /** Every connection opened so far, in pairs: [guest side, host side]. */
   connections(): [FakeConnection, FakeConnection][]
 }
 
-type Task = () => void
+interface Task {
+  /** Due time, in ms. */
+  at: number
+  /** Queue order, for tasks due at the same time. */
+  order: number
+  run: () => void
+}
 
 /** One end of a fake connection, with the hooks its partner end calls. */
 interface FakeEnd extends FakeConnection {
@@ -43,8 +76,16 @@ interface FakeEnd extends FakeConnection {
   shut(reason: CloseReason): void
 }
 
-export function createFakeNetwork(): FakeNetwork {
+export function createFakeNetwork({ now = () => 0 }: FakeNetworkOptions = {}): FakeNetwork {
   const queue: Task[] = []
+  let nextOrder = 0
+  let conditions: Required<Omit<LinkConditions, 'seed'>> = {
+    latencyMs: 0,
+    jitterMs: 0,
+    charsPerMs: Infinity,
+  }
+  let jitterState = 1
+  let stallUntil = -Infinity
   const listeners = new Map<string, FakeListener>()
   const pairs: [FakeConnection, FakeConnection][] = []
   let nextGuestId = 1
@@ -52,7 +93,13 @@ export function createFakeNetwork(): FakeNetwork {
   const listenerErrors: unknown[] = []
   const report = (error: unknown) => listenerErrors.push(error)
 
-  const enqueue = (task: Task) => queue.push(task)
+  const enqueue = (run: () => void, at = now()) => queue.push({ at, order: nextOrder++, run })
+
+  /** A deterministic pseudo-random number in [0, 1) for jitter. */
+  const random = () => {
+    jitterState = (Math.imul(jitterState, 1103515245) + 12345) >>> 0
+    return jitterState / 2 ** 32
+  }
 
   class FakeListener implements Listener {
     readonly id: string
@@ -90,17 +137,39 @@ export function createFakeNetwork(): FakeNetwork {
       const closes = createListenerSet<[CloseReason]>(report)
       let open = true
       const other = () => ends[1 - index]
+      /** When this end's link is free to send the next message, and the last arrival time. */
+      let wireFreeAt = -Infinity
+      let lastArrival = -Infinity
+      /** Messages still leaving: when each finishes and its size. */
+      let leaving: { doneAt: number; chars: number }[] = []
+      /** Queues a delivery to the other end, after everything this end sent before it. */
+      const transmit = (chars: number, deliver: () => void) => {
+        const time = now()
+        const start = Math.max(time, wireFreeAt)
+        const doneAt = start + chars / conditions.charsPerMs
+        wireFreeAt = doneAt
+        if (doneAt > time) leaving.push({ doneAt, chars })
+        const delay = conditions.latencyMs + conditions.jitterMs * random()
+        lastArrival = Math.max(lastArrival, doneAt + delay, stallUntil)
+        enqueue(deliver, lastArrival)
+      }
       const end: FakeEnd = {
         remoteId,
         get open() {
           return open
+        },
+        get bufferedAmount() {
+          if (!open) return 0
+          const time = now()
+          leaving = leaving.filter((m) => m.doneAt > time)
+          return leaving.reduce((sum, m) => sum + m.chars, 0)
         },
         send(message: string) {
           end.sendRaw(message)
         },
         sendRaw(data: unknown) {
           if (!open) return
-          enqueue(() => other().receive(data))
+          transmit(typeof data === 'string' ? data.length : 1, () => other().receive(data))
         },
         receive(data: unknown) {
           if (open) messages.emit(data)
@@ -117,7 +186,8 @@ export function createFakeNetwork(): FakeNetwork {
         close() {
           if (!open) return
           end.shut('local')
-          enqueue(() => other().shut('remote'))
+          // The close travels behind the messages already sent.
+          transmit(0, () => other().shut('remote'))
         },
         drop() {
           end.shut('remote')
@@ -170,13 +240,22 @@ export function createFakeNetwork(): FakeNetwork {
     async flush() {
       await settle()
       for (let guard = 0; guard < 100000; guard++) {
-        const task = queue.shift()
-        if (!task) {
+        const time = now()
+        let next = -1
+        queue.forEach((task, i) => {
+          if (task.at > time) return
+          const best = queue[next]
+          if (next < 0 || task.at < best.at || (task.at === best.at && task.order < best.order)) {
+            next = i
+          }
+        })
+        if (next < 0) {
           await settle()
-          if (queue.length === 0) break
+          if (!queue.some((task) => task.at <= now())) break
           continue
         }
-        task()
+        const [task] = queue.splice(next, 1)
+        task.run()
         await settle()
         if (guard === 99999) throw new Error('The fake network never went quiet.')
       }
@@ -184,6 +263,19 @@ export function createFakeNetwork(): FakeNetwork {
         const [first] = listenerErrors.splice(0)
         throw first
       }
+    },
+    setConditions(next) {
+      conditions = {
+        latencyMs: Math.max(0, next.latencyMs ?? 0),
+        jitterMs: Math.max(0, next.jitterMs ?? 0),
+        charsPerMs:
+          next.charsPerMs !== undefined && next.charsPerMs > 0 ? next.charsPerMs : Infinity,
+      }
+      if (next.seed !== undefined) jitterState = next.seed >>> 0 || 1
+    },
+    stall(untilMs) {
+      stallUntil = untilMs
+      for (const task of queue) task.at = Math.max(task.at, untilMs)
     },
     listeningIds: () => [...listeners.keys()],
     connections: () => [...pairs],

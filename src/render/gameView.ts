@@ -280,7 +280,9 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     })
 
     updateCans(frame.current.cans)
-    updateFocus(findFocus(frame.current, localId, config), ticker.deltaMS)
+    const focus =
+      frame.focus !== undefined ? frame.focus : findFocus(frame.current, localId, config)
+    updateFocus(focus, ticker.deltaMS)
   }
 
   /**

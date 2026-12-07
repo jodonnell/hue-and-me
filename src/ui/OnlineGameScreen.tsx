@@ -1,0 +1,73 @@
+import { useMemo, useSyncExternalStore } from 'react'
+import type { CharacterLook, GameViewOptions } from '@/src/render'
+import { DEFAULT_KEY_BINDINGS, type LobbyView, type NetGame } from '@/src/session'
+import { DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
+import { PlayerHudPanel } from './PlayerHudPanel'
+import { keyLabel } from './prompts'
+import { useGameCanvas } from './useGameCanvas'
+
+interface OnlineGameScreenProps {
+  game: NetGame
+  /** The room's view: players' names and aprons, and any notice or error. */
+  view: LobbyView
+  onLeave: () => void
+}
+
+const DEFAULT_LOOKS: Record<PlayerId, CharacterLook> = { p1: 'teal', p2: 'orange' }
+
+/**
+ * The store, played online by both players: the renderer draws the game's frames (the host's
+ * own state, or the guest's prediction and snapshots), the keyboard drives this player, and the
+ * HUD shows what they carry and can do. Loaded lazily, so PixiJS stays out of the menu.
+ */
+export default function OnlineGameScreen({ game, view, onLeave }: OnlineGameScreenProps) {
+  const hud = useSyncExternalStore(game.subscribe, game.getHud)
+  const players = view.lobby?.players
+  const options = useMemo<GameViewOptions>(() => {
+    const playerNames: Partial<Record<PlayerId, string>> = {}
+    const looks: Partial<Record<PlayerId, CharacterLook>> = {}
+    for (const player of players ?? []) {
+      playerNames[player.id] = player.name
+      looks[player.id] = player.apron ?? DEFAULT_LOOKS[player.id]
+    }
+    return { source: game, playerNames, looks, localPlayerId: game.selfId }
+  }, [game, players])
+  const { hostRef, error } = useGameCanvas(options, game.input)
+
+  const me = players?.find((p) => p.id === game.selfId)
+  const partner = players?.find((p) => p.id !== game.selfId)
+  const problem = view.error ?? (game.running ? null : view.notice)
+  const interactKey = keyLabel(DEFAULT_KEY_BINDINGS.interact[0])
+  const placeKey = keyLabel(DEFAULT_KEY_BINDINGS.pickUpPlace[0])
+
+  return (
+    <main className="local-test online-game">
+      <div ref={hostRef} className="game-host" data-testid="game-host" />
+      <section className="local-test-hud" aria-labelledby="online-game-title">
+        <h1 id="online-game-title">{view.roomCode ? `Room ${view.roomCode}` : 'Playing online'}</h1>
+        <p>
+          With {partner?.name ?? 'your partner'}. Walk with WASD or the arrow keys; {interactKey}{' '}
+          takes or throws away a can, {placeKey} picks up and puts down.
+        </p>
+        <button type="button" className="back-button" onClick={onLeave}>
+          Leave game
+        </button>
+      </section>
+      <PlayerHudPanel
+        name={me?.name ?? DEFAULT_PLAYER_NAMES[game.selfId]}
+        hud={hud}
+        bindings={DEFAULT_KEY_BINDINGS}
+      />
+      {(problem || error) && (
+        <div className="game-notice" role="alert">
+          <p>{problem ?? error}</p>
+          {problem && (
+            <button type="button" className="action-button" onClick={onLeave}>
+              Back to menu
+            </button>
+          )}
+        </div>
+      )}
+    </main>
+  )
+}

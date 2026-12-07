@@ -552,3 +552,22 @@
   font-weight: 800;
   color: var(--teal-dark);
 }
+
+.game-notice {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: min(26rem, calc(100vw - 2rem));
+  padding: 1rem 1.25rem;
+  text-align: center;
+  background: var(--paper);
+  border: 2px solid var(--orange-dark);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.game-notice p {
+  margin: 0 0 0.75rem;
+  font-weight: 700;
+}

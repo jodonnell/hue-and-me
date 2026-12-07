@@ -1,7 +1,8 @@
 import { CONFIG, diagonalMovePerTick, movePerTick, type Config } from './config'
+import { FOCUS_ACTIONS } from './interaction'
 import { log } from './log'
 import { isSolidTile } from './store'
-import type { Axis, Player, PlayerAction, PlayerId, PlayerInput, StoreLayout } from './types'
+import type { Axis, Focus, Player, PlayerAction, PlayerId, PlayerInput, StoreLayout } from './types'
 
 /*
  * Player movement with integer, axis-separated collision.
@@ -20,6 +21,21 @@ import type { Axis, Player, PlayerAction, PlayerId, PlayerInput, StoreLayout } f
 export const IDLE_INPUT: PlayerInput = { moveX: 0, moveY: 0, action: 'none' }
 
 const ACTIONS: readonly PlayerAction[] = ['none', 'interact', 'pickUpPlace']
+
+/** A seen focus from untrusted input: a fresh `Focus`, `null`, or `undefined` if malformed. */
+function toFocus(value: unknown): Focus | null | undefined {
+  if (value === null) return null
+  if (typeof value !== 'object' || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  const { stationId, slot, action } = record
+  if (typeof stationId !== 'string') return undefined
+  if (slot !== null && !(typeof slot === 'number' && Number.isSafeInteger(slot) && slot >= 0)) {
+    return undefined
+  }
+  const focusAction = FOCUS_ACTIONS.find((a) => a === action)
+  if (!focusAction) return undefined
+  return { stationId, slot, action: focusAction }
+}
 
 function toAxis(value: unknown): Axis | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null
@@ -53,7 +69,18 @@ export function sanitizeInput(raw: unknown): PlayerInput {
   if (action === null) {
     log.warn('Invalid action input ignored', { action: typeof record.action })
   }
-  return { moveX: moveX ?? 0, moveY: moveY ?? 0, action: action ?? 'none' }
+  const input: PlayerInput = { moveX: moveX ?? 0, moveY: moveY ?? 0, action: action ?? 'none' }
+  if (Object.hasOwn(record, 'seenFocus') && record.seenFocus !== undefined) {
+    const seenFocus = toFocus(record.seenFocus)
+    if (seenFocus === undefined) {
+      // A command whose seen focus can't be read can't be checked, so it is dropped.
+      log.warn('Invalid seen focus; command ignored', { seenFocus: typeof record.seenFocus })
+      input.action = 'none'
+    } else {
+      input.seenFocus = seenFocus
+    }
+  }
+  return input
 }
 
 /** Axis-aligned box in position units; min edges inclusive, max edges exclusive. */

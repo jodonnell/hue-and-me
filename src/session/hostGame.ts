@@ -1,0 +1,169 @@
+import { NET_CONFIG, encodeMessage, type Connection, type GuestInput } from '@/src/net'
+import {
+  CONFIG,
+  createGame,
+  tick,
+  tickDurationMs,
+  ticksPerSnapshot,
+  type Config,
+  type GameState,
+  type PlayerId,
+  type StoreLayout,
+} from '@/src/sim'
+import { createFixedStepClock } from './fixedStep'
+import type { GameFrame, NetGame } from './gameFrame'
+import { createGuestInputQueue } from './guestInputQueue'
+import { playerHudEqual, selectPlayerHud } from './hud'
+import { createKeyboardInput } from './keyboard'
+import { realClock, type Clock, type Timers } from './timers'
+
+/*
+ * The host's side of an online game. The host's browser is authoritative: it runs the sim at the
+ * configured tick rate, with its own player's keyboard input read each tick (no added latency)
+ * and the guest's inputs from the network (see `guestInputQueue.ts`), and sends the guest a
+ * snapshot of the state after its ticks.
+ *
+ * It ticks from a timer, not `requestAnimationFrame`, so it keeps going while the host's tab is
+ * hidden (animation frames stop there; see `backgroundTimers` for keeping the timer's pace).
+ * Snapshots carry the whole state but the layout, which goes only with the first snapshot and
+ * whenever it changes; one is skipped while the connection still has a backlog to send, so a
+ * slow link carries recent states rather than a queue of old ones.
+ */
+
+export interface HostGame extends NetGame {
+  readonly role: 'host'
+  /** Takes one input from the guest (already decoded). */
+  receive(input: GuestInput): void
+  /** Starts ticking. Called once, by the lobby. */
+  start(): void
+}
+
+export interface HostGameOptions {
+  /** The connection to the guest. */
+  connection: Connection
+  seed: number
+  /** The host's player. Default `p1`; the guest plays the other one. */
+  selfId?: PlayerId
+  /** Starting state instead of a new game (tests). */
+  initialState?: GameState
+  timers: Timers
+  now?: Clock
+  config?: Config
+}
+
+export function createHostGame({
+  connection,
+  seed,
+  selfId = 'p1',
+  initialState,
+  timers,
+  now = realClock,
+  config = CONFIG,
+}: HostGameOptions): HostGame {
+  const guestId: PlayerId = selfId === 'p1' ? 'p2' : 'p1'
+  const input = createKeyboardInput()
+  const guestInputs = createGuestInputQueue({
+    holdTicks: NET_CONFIG.inputHoldTicks,
+    maxQueued: NET_CONFIG.maxQueuedInputs,
+    drainAfterTicks: NET_CONFIG.inputDrainAfterTicks,
+    maxHeld: NET_CONFIG.maxHeldInputs,
+  })
+  let current = initialState ?? createGame(seed, config)
+  let previous = current
+  let hud = selectPlayerHud(current, selfId, config)
+  const listeners = new Set<() => void>()
+  let running = false
+  let stopped = false
+  let cancelTimer: (() => void) | null = null
+  let snapshotDue = true
+  let sentLayout: StoreLayout | null = null
+  const stepMs = tickDurationMs(config)
+  const snapshotEvery = ticksPerSnapshot(config)
+
+  const updateHud = () => {
+    const next = selectPlayerHud(current, selfId, config)
+    if (playerHudEqual(next, hud)) return
+    hud = next
+    for (const listener of [...listeners]) listener()
+  }
+
+  const clock = createFixedStepClock({
+    stepMs,
+    maxCatchUpSteps: NET_CONFIG.hostMaxCatchUpTicks,
+    step: () => {
+      previous = current
+      current = tick(current, { [selfId]: input.read(), [guestId]: guestInputs.next() }, config)
+      if (current.tick % snapshotEvery === 0) snapshotDue = true
+      updateHud()
+    },
+  })
+
+  const sendSnapshot = () => {
+    if (!snapshotDue || !connection.open) return
+    // Still sending earlier ones: wait, and send the newest state once the link catches up.
+    if (connection.bufferedAmount > NET_CONFIG.snapshotSkipBufferedBytes) return
+    const { tick: stateTick, rng, players, cans, nextCanId, layout } = current
+    connection.send(
+      encodeMessage({
+        t: 'snapshot',
+        ack: guestInputs.ack,
+        layout: layout === sentLayout ? null : layout,
+        state: { tick: stateTick, rng, players, cans, nextCanId },
+      })
+    )
+    sentLayout = layout
+    snapshotDue = false
+  }
+
+  /** Runs the ticks that are due and sends a snapshot if one is. */
+  const pump = () => {
+    if (!running) return
+    clock.advance(now())
+    sendSnapshot()
+  }
+
+  const schedule = () => {
+    // Wake up when the next tick is due (the clock carries any lateness over).
+    const wait = Math.max(1, Math.ceil(stepMs * (1 - clock.alpha(now()))))
+    cancelTimer = timers.setTimeout(() => {
+      cancelTimer = null
+      pump()
+      if (running) schedule()
+    }, wait)
+  }
+
+  return {
+    role: 'host',
+    selfId,
+    input,
+    getFrame(): GameFrame {
+      // Catch up first, so a frame never lands past the latest tick.
+      pump()
+      return { previous, current, alpha: running ? clock.alpha(now()) : 1 }
+    },
+    getHud: () => hud,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    receive(guestInput) {
+      if (running) guestInputs.push(guestInput)
+    },
+    start() {
+      if (running || stopped) return
+      running = true
+      clock.reset(now())
+      sendSnapshot()
+      schedule()
+    },
+    stop() {
+      stopped = true
+      running = false
+      cancelTimer?.()
+      cancelTimer = null
+    },
+    get running() {
+      return running
+    },
+  }
+}

@@ -13,7 +13,7 @@ Browser game template: React 19 + TypeScript + Vite 8, tested with Vitest + Test
 ## Layout
 
 - `src/main.tsx` (entry) and `src/App.tsx` (root component, screen switching) sit on top and may import anything.
-- `src/sim/` — game rules and the centralized config (`config.ts`). Pure, deterministic TypeScript: no DOM, React, PixiJS or networking; time and randomness only come in as inputs. Every tunable number lives in `config.ts`.
+- `src/sim/` — game rules and the centralized config (`config.ts`). Pure, deterministic TypeScript: no DOM, React, PixiJS or networking; time and randomness only come in as inputs. Every game-rule number lives in `src/sim/config.ts`; connection and sync constants (timeouts, message caps, snapshot and input buffering) live in `NET_CONFIG` in `src/net/config.ts`.
 - `src/net/` — `Transport` interface (PeerJS implementation, in-memory fake for tests), validated message protocol, room codes. Connection constants and `PROTOCOL_VERSION` live in `src/net/config.ts` (bump the protocol version whenever a message changes).
 - `src/save/` — save format, localStorage persistence, save codes.
 - `src/session/` — wires the layers together: host/guest loops, local play, and the store React reads (`useSyncExternalStore`).

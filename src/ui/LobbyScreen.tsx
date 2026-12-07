@@ -1,4 +1,4 @@
-import { useId, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { lazy, Suspense, useId, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { inviteUrl } from '@/src/net'
 import type { HostLobby, OnlineLobby } from '@/src/session'
 import { APRONS, CONFIG, type Apron, type LobbyPlayer } from '@/src/sim'
@@ -12,6 +12,9 @@ interface LobbyScreenProps {
 
 const APRON_LABELS: Record<Apron, string> = { teal: 'Teal apron', orange: 'Orange apron' }
 
+/** Loaded on demand so PixiJS isn't fetched until a game starts. */
+const OnlineGameScreen = lazy(() => import('./OnlineGameScreen'))
+
 function isHost(lobby: OnlineLobby | HostLobby): lobby is HostLobby {
   return 'start' in lobby
 }
@@ -19,6 +22,13 @@ function isHost(lobby: OnlineLobby | HostLobby): lobby is HostLobby {
 /** The room for both players: code and invite link, names, aprons, ready marks and Start. */
 export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
   const view = useSyncExternalStore(lobby.subscribe, lobby.getView)
+  if (view.game) {
+    return (
+      <Suspense fallback={<p className="loading">Loading the store…</p>}>
+        <OnlineGameScreen game={view.game} view={view} onLeave={onLeave} />
+      </Suspense>
+    )
+  }
   const title = view.role === 'host' ? 'Host Game' : 'Join Game'
   const players = view.lobby?.players ?? []
   const me = players.find((p) => p.id === view.selfId) ?? null
@@ -38,13 +48,13 @@ export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
       </p>
     )
   } else if (view.phase === 'started') {
+    // The guest waits here for the host's first snapshot.
     body = (
       <>
         <p role="status" className="started-banner">
-          The shop is open! Both players are in.
+          Opening the shop…
         </p>
         <PlayerList players={players} selfId={view.selfId} />
-        <p className="lobby-hint">Playing together online arrives in the next update.</p>
       </>
     )
   } else {

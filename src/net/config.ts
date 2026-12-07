@@ -14,7 +14,7 @@ declare const __APP_BUILD__: string
  * The handshake checks it as well as the build id, so a protocol change is caught even
  * between two dev servers (whose build id is always `dev`).
  */
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 
 /**
  * This build. The handshake refuses a guest whose build differs from the host's, since two
@@ -41,6 +41,74 @@ export const NET_CONFIG = {
   maxMessageChars: 256 * 1024,
   /** Longest text field (a name or version string) accepted before cleaning, in characters. */
   maxFieldChars: 256,
+
+  // Networked play (snapshots from the host, inputs from the guest).
+
+  /**
+   * The host skips a snapshot while more than this many bytes wait to go out on the connection,
+   * so a slow link carries a few recent snapshots instead of a growing backlog of old ones.
+   * Snapshots hold the whole game state, so the next one sent catches the guest up. A healthy
+   * link empties between two snapshots, so this only bites when the link can't keep up.
+   */
+  snapshotSkipBufferedBytes: 4 * 1024,
+  /** Largest store accepted in a snapshot, in tiles along either side. */
+  maxLayoutSide: 64,
+  /** Most stations accepted in a snapshot's layout. */
+  maxStations: 256,
+  /** Most slots on one station accepted in a snapshot. */
+  maxStationSlots: 16,
+  /** Most cans accepted in a snapshot. */
+  maxCans: 512,
+  /**
+   * When no guest input has arrived for a tick, the host repeats the guest's last movement for up
+   * to this many ticks (a late input usually continues it), then stands the guest still.
+   */
+  inputHoldTicks: 3,
+  /**
+   * Guest inputs the host keeps waiting at most. Beyond this (e.g. after a burst on a stalled
+   * link) the oldest movements are dropped so the guest's movement doesn't fall further behind;
+   * their commands are kept.
+   */
+  maxQueuedInputs: 4,
+  /**
+   * When more than one guest input has been waiting for this many host ticks in a row, the host
+   * uses two per tick (keeping the later movement and any command) until the queue is back to
+   * about one, so a burst doesn't leave the guest's input delayed for the rest of the game.
+   */
+  inputDrainAfterTicks: 3,
+  /**
+   * Hard cap on guest inputs held at once, against a flooding client. Movement-only inputs go
+   * first; commands are only dropped beyond this many.
+   */
+  maxHeldInputs: 64,
+  /**
+   * How long the guest waits after the start for a first snapshot it can read, in ms, before
+   * giving up.
+   */
+  firstSnapshotTimeoutMs: 10000,
+  /** Unreadable messages in a row from the host, after the start, before the guest gives up. */
+  maxBadSnapshots: 20,
+  /**
+   * Inputs the guest keeps for replaying over snapshots until the host acknowledges them. Older
+   * ones are dropped (the guest then just snaps to the host's position).
+   */
+  maxUnackedInputs: 120,
+  /** How far behind the latest snapshot the guest draws its partner and other entities, in ticks. */
+  interpolationDelayTicks: 2,
+  /**
+   * If the guest's interpolation clock is this many ticks away from where it should be (after a
+   * stall or a burst), it jumps instead of easing back.
+   */
+  interpolationSnapTicks: 10,
+  /** Snapshots the guest keeps for interpolation. */
+  snapshotBufferSize: 32,
+  /**
+   * Ticks the host may run in one go to catch up after its timer was held back (a hidden or busy
+   * tab). Larger than local play's cap, since the guest depends on the host keeping time.
+   */
+  hostMaxCatchUpTicks: 40,
+  /** Ticks the guest may run in one go to catch up. */
+  guestMaxCatchUpTicks: 5,
 } as const
 
 export type NetConfig = typeof NET_CONFIG

@@ -29,6 +29,8 @@ export function manualTimers() {
       now = end
     },
     pending: () => tasks.size,
+    /** The current time, in ms. */
+    now: () => now,
   }
 }
 

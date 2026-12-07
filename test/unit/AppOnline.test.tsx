@@ -1,6 +1,24 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import App from '../../src/App'
 import { createFakeNetwork } from '../../src/net'
+import type { LobbyView, NetGame } from '../../src/session'
+
+// The real game screen loads PixiJS, which needs WebGL; jsdom has none.
+vi.mock('../../src/ui/OnlineGameScreen', () => ({
+  default: ({ game, view, onLeave }: { game: NetGame; view: LobbyView; onLeave: () => void }) => (
+    <div>
+      <h1>Online game (stub)</h1>
+      <p>
+        {game.role} plays {game.selfId} with{' '}
+        {view.lobby?.players.map((p) => `${p.id}:${p.name}:${p.apron}`).join(' ')}
+      </p>
+      {view.error && <p role="alert">{view.error}</p>}
+      <button type="button" onClick={onLeave}>
+        Leave game
+      </button>
+    </div>
+  ),
+}))
 
 async function settle(network: ReturnType<typeof createFakeNetwork>) {
   await act(async () => {
@@ -63,13 +81,20 @@ describe('online lobby screens', () => {
     expect(guestView.getByText('Waiting for the host to start…')).toBeInTheDocument()
     fireEvent.click(hostView.getByRole('button', { name: 'Start game' }))
     await settle(network)
-    expect(hostView.getByText(/The shop is open/)).toBeInTheDocument()
-    expect(guestView.getByText(/The shop is open/)).toBeInTheDocument()
+    // Both go into the game: lobby players are the sim's players, with their names and aprons.
+    expect(await hostView.findByText(/host plays p1 with/)).toHaveTextContent(
+      'p1:Player 1:teal p2:Theo:orange'
+    )
+    expect(await guestView.findByText(/guest plays p2 with/)).toHaveTextContent(
+      'p1:Player 1:teal p2:Theo:orange'
+    )
 
-    // The host leaves: the guest is told.
-    fireEvent.click(hostView.getByRole('button', { name: 'Leave room' }))
+    // The host leaves: the guest is told, on the game screen.
+    fireEvent.click(hostView.getByRole('button', { name: 'Leave game' }))
     await settle(network)
     expect(guestView.getByRole('alert')).toHaveTextContent('The host closed the room.')
+    fireEvent.click(guestView.getByRole('button', { name: 'Leave game' }))
+    expect(guestView.getByRole('navigation', { name: 'Main menu' })).toBeInTheDocument()
   })
 
   it('checks the code before trying to join', () => {

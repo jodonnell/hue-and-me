@@ -6,6 +6,7 @@ import {
   carriedCan,
   findFocus,
   interactionPoint,
+  seenFocusMatches,
 } from '@/src/sim/interaction'
 import { setLogSink } from '@/src/sim/log'
 import type { Can, GameState, PlayerAction, PlayerId, Station, TickInputs } from '@/src/sim/types'
@@ -360,5 +361,75 @@ describe('cans in state', () => {
     expect(a).toEqual(b)
     expect(isPlainJson(a)).toBe(true)
     expect(a.cans).toHaveLength(1)
+  })
+})
+
+describe('commands checked against the focus the player saw', () => {
+  const twoCans = () =>
+    game({ x: 5900, y: 5600 }, PARKED, [
+      inSlot('front-counter', 1),
+      inSlot('front-counter', 2, 'can-2'),
+    ])
+
+  it('runs a command whose seen focus still matches', () => {
+    const state = twoCans()
+    const seenFocus = findFocus(state, 'p1')
+    expect(seenFocus).toMatchObject({ stationId: 'front-counter', slot: 1, action: 'pickUp' })
+    const next = tick(state, { p1: { moveX: 0, moveY: 0, action: 'pickUpPlace', seenFocus } })
+    expect(carriedCan(next, 'p1')?.id).toBe('can-1')
+  })
+
+  it('rejects one whose focus changed, rather than acting on something else', () => {
+    // The player saw slot 1's can, but it's gone; slot 2's is now the focus.
+    const state = { ...twoCans(), cans: [inSlot('front-counter', 2, 'can-2')] }
+    expect(findFocus(state, 'p1')).toMatchObject({ slot: 2 })
+    const seenFocus = { stationId: 'front-counter', slot: 1, action: 'pickUp' } as const
+    const next = tick(state, { p1: { moveX: 0, moveY: 0, action: 'pickUpPlace', seenFocus } })
+    expect(next.cans).toEqual(state.cans)
+    // Movement still applies.
+    const moved = tick(state, { p1: { moveX: 0, moveY: -1, action: 'pickUpPlace', seenFocus } })
+    expect(player(moved, 'p1').y).toBeLessThan(player(state, 'p1').y)
+    expect(moved.cans).toEqual(state.cans)
+  })
+
+  it('rejects a command made with nothing in focus, and a malformed seen focus', () => {
+    const state = twoCans()
+    const bad: unknown[] = [null, { stationId: 'front-counter', slot: 1 }, 'front-counter', 7]
+    for (const seenFocus of bad) {
+      const inputs = { p1: { moveX: 0, moveY: 0, action: 'pickUpPlace', seenFocus } }
+      expect(tick(state, inputs as unknown as TickInputs).cans).toEqual(state.cans)
+    }
+  })
+})
+
+describe('seenFocusMatches', () => {
+  const bin = { stationId: 'disposal-bin', slot: null }
+  it('matches the same focus, and a seen dispose against a confirm at the same bin', () => {
+    expect(seenFocusMatches({ ...bin, action: 'dispose' }, { ...bin, action: 'dispose' })).toBe(
+      true
+    )
+    expect(
+      seenFocusMatches({ ...bin, action: 'dispose' }, { ...bin, action: 'confirmDispose' })
+    ).toBe(true)
+    expect(seenFocusMatches(null, null)).toBe(true)
+  })
+
+  it('matches nothing else', () => {
+    expect(
+      seenFocusMatches({ ...bin, action: 'confirmDispose' }, { ...bin, action: 'dispose' })
+    ).toBe(false)
+    expect(
+      seenFocusMatches(
+        { ...bin, action: 'dispose' },
+        { stationId: 'other-bin', slot: null, action: 'confirmDispose' }
+      )
+    ).toBe(false)
+    expect(
+      seenFocusMatches(
+        { stationId: 'shelf-1', slot: 0, action: 'place' },
+        { stationId: 'shelf-1', slot: 0, action: 'pickUp' }
+      )
+    ).toBe(false)
+    expect(seenFocusMatches({ ...bin, action: 'dispose' }, null)).toBe(false)
   })
 })

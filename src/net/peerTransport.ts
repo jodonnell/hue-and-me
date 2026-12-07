@@ -77,6 +77,14 @@ function wrapConnection(dc: DataConnection, onClosed?: () => void): Connection {
     get open() {
       return open
     },
+    get bufferedAmount() {
+      if (!open) return 0
+      // PeerJS keeps its own queue only once the data channel holds over 8 MB: count that as full.
+      // (`bufferSize` is on PeerJS's buffered connections, which 'raw' serialization uses.)
+      const peerQueue = (dc as { bufferSize?: unknown }).bufferSize
+      if (typeof peerQueue === 'number' && peerQueue > 0) return Number.MAX_SAFE_INTEGER
+      return dc.dataChannel?.bufferedAmount ?? 0
+    },
     send(message) {
       if (open) dc.send(message)
     },

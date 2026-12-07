@@ -1,6 +1,16 @@
 import { CONFIG, disposalConfirmTicks, type Config } from './config'
 import { log } from './log'
-import type { Can, CanLocation, GameState, Player, PlayerAction, PlayerId, Station } from './types'
+import type {
+  Can,
+  CanLocation,
+  Focus,
+  FocusAction,
+  GameState,
+  Player,
+  PlayerAction,
+  PlayerId,
+  Station,
+} from './types'
 
 /*
  * Cans, carrying and station interaction.
@@ -16,19 +26,6 @@ import type { Can, CanLocation, GameState, Player, PlayerAction, PlayerId, Stati
  * the first gets it and the second's command is rejected.
  */
 
-/** What a player would do to their focus. Each action belongs to one command key. */
-export type FocusAction =
-  /** Take a new open can from the base supply (interact). */
-  | 'takeBase'
-  /** Pick the can up from a slot (pick up / place). */
-  | 'pickUp'
-  /** Put the carried can into an empty slot (pick up / place). */
-  | 'place'
-  /** Start throwing the carried can away at the disposal bin (interact). */
-  | 'dispose'
-  /** Confirm a started disposal (interact again within the confirm window). */
-  | 'confirmDispose'
-
 /** The command each focus action responds to. */
 export const FOCUS_ACTION_COMMAND: Readonly<Record<FocusAction, Exclude<PlayerAction, 'none'>>> = {
   takeBase: 'interact',
@@ -38,12 +35,31 @@ export const FOCUS_ACTION_COMMAND: Readonly<Record<FocusAction, Exclude<PlayerAc
   confirmDispose: 'interact',
 }
 
-/** The nearest thing a player can act on: a station, the slot (if it has slots) and the action. */
-export interface Focus {
-  stationId: string
-  /** The slot acted on, or `null` for stations without slots (supply, disposal bin). */
-  slot: number | null
-  action: FocusAction
+/** Every focus action. */
+export const FOCUS_ACTIONS = Object.keys(FOCUS_ACTION_COMMAND) as readonly FocusAction[]
+
+/** True if two focuses name the same station, slot and action (`null` matches only `null`). */
+export function sameFocus(a: Readonly<Focus> | null, b: Readonly<Focus> | null): boolean {
+  if (a === null || b === null) return a === b
+  return a.stationId === b.stationId && a.slot === b.slot && a.action === b.action
+}
+
+/**
+ * True if a command made with `seen` in focus may act on `actual`, the sim's focus now: the same
+ * focus, or one exception. A quick second interact at the disposal bin was pressed while the
+ * player still saw `dispose` (the confirm hadn't come back from the host yet), but the host now
+ * has `confirmDispose` at that same bin; that is exactly the double press the confirm asks for.
+ */
+export function seenFocusMatches(seen: Readonly<Focus> | null, actual: Readonly<Focus> | null) {
+  if (sameFocus(seen, actual)) return true
+  return (
+    seen !== null &&
+    actual !== null &&
+    seen.action === 'dispose' &&
+    actual.action === 'confirmDispose' &&
+    seen.stationId === actual.stationId &&
+    seen.slot === actual.slot
+  )
 }
 
 /** Id of the n-th can created in a game. */

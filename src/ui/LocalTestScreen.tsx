@@ -1,13 +1,9 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { mountGameView } from '@/src/render'
-import {
-  DEFAULT_KEY_BINDINGS,
-  createKeyboardInput,
-  createKeyboardTracker,
-  createLocalGame,
-} from '@/src/session'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import type { GameViewOptions } from '@/src/render'
+import { DEFAULT_KEY_BINDINGS, createKeyboardInput, createLocalGame } from '@/src/session'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { keyLabel } from './prompts'
+import { useGameCanvas } from './useGameCanvas'
 
 interface LocalTestScreenProps {
   onBack: () => void
@@ -21,37 +17,21 @@ const PLAYER_NAMES = { p1: 'You', p2: 'Partner' }
  * stays out of the menu (and out of jsdom tests).
  */
 export default function LocalTestScreen({ onBack }: LocalTestScreenProps) {
-  const hostRef = useRef<HTMLDivElement>(null)
-  const [error, setError] = useState<string | null>(null)
-  // Created once; the effect plugs the keyboard in and starts and stops the game (twice under
+  // Created once; the effects plug the keyboard in and start and stop the game (twice under
   // StrictMode, which is fine).
-  const [{ game, input }] = useState(() => {
+  const [{ game, input, options }] = useState(() => {
     const input = createKeyboardInput()
-    return { game: createLocalGame({ readInput: input.read }), input }
+    const game = createLocalGame({ readInput: input.read })
+    const options: GameViewOptions = { source: game, playerNames: PLAYER_NAMES }
+    return { game, input, options }
   })
   const hud = useSyncExternalStore(game.subscribe, game.getHud)
+  const { hostRef, error } = useGameCanvas(options, input)
 
   useEffect(() => {
-    const host = hostRef.current
-    if (!host) return
-    const keyboard = createKeyboardTracker(window)
-    input.plug(keyboard)
-    const view = mountGameView(host, { source: game, playerNames: PLAYER_NAMES })
-    let active = true
-    view.ready.catch((reason: unknown) => {
-      if (!active) return
-      const detail = reason instanceof Error ? reason.message : String(reason)
-      setError(`The game view could not start (${detail}). WebGL may be unavailable.`)
-    })
     game.start()
-    return () => {
-      active = false
-      view.destroy()
-      game.stop()
-      keyboard.dispose()
-      input.plug(null)
-    }
-  }, [game, input])
+    return () => game.stop()
+  }, [game])
 
   const interactKey = keyLabel(DEFAULT_KEY_BINDINGS.interact[0])
   const placeKey = keyLabel(DEFAULT_KEY_BINDINGS.pickUpPlace[0])

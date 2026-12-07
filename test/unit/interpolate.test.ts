@@ -58,4 +58,24 @@ describe('interpolatePlayers', () => {
     const view = interpolatePlayers({ previous: start, current: next, alpha: 0.5 })[1]
     expect([view.facingX, view.facingY]).toEqual([-1, 1])
   })
+
+  it("lets a player have its own alpha (the guest's partner, drawn between snapshots)", () => {
+    const p2 = start.players[1]
+    const next = withPlayer(withPlayer(start, 'p1', { x: p1.x + 100 }), 'p2', { x: p2.x + 100 })
+    const views = interpolatePlayers({
+      previous: start,
+      current: next,
+      alpha: 0.25,
+      playerAlpha: { p2: 0.75 },
+    })
+    expect(views[0].x).toBeCloseTo((p1.x + 25) / CONFIG.positionScale)
+    expect(views[1].x).toBeCloseTo((p2.x + 75) / CONFIG.positionScale)
+    const clamped = interpolatePlayers({
+      previous: start,
+      current: next,
+      alpha: 0,
+      playerAlpha: { p2: Infinity },
+    })
+    expect(clamped[1].x).toBeCloseTo((p2.x + 100) / CONFIG.positionScale)
+  })
 })

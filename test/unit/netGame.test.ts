@@ -1,0 +1,370 @@
+import { NET_CONFIG } from '../../src/net'
+import { CONFIG, canInSlot, carriedCan, createGame, type Can, type GameState } from '../../src/sim'
+import { netGamePair, positionOf } from './netGameHelpers'
+
+const TICK_MS = 1000 / CONFIG.tickRate
+
+/** A new game with both players standing in front of the front counter and cans in its slots. */
+function atCounter(
+  p1: { x: number; y: number },
+  p2: { x: number; y: number },
+  slots: number[]
+): GameState {
+  const game = createGame(1)
+  const cans: Can[] = slots.map((slot, i) => ({
+    id: `can-${i + 1}`,
+    base: 'white',
+    state: 'open',
+    location: { kind: 'slot', stationId: 'front-counter', slot },
+  }))
+  return {
+    ...game,
+    players: game.players.map((p) => ({ ...p, ...(p.id === 'p1' ? p1 : p2) })),
+    cans,
+    nextCanId: cans.length + 1,
+  }
+}
+
+/** A new game with one player holding a can at the disposal bin, the other out of the way. */
+function holding(id: 'p1' | 'p2'): GameState {
+  const game = createGame(1)
+  return {
+    ...game,
+    players: game.players.map((p) =>
+      p.id === id ? { ...p, x: 12500, y: 2400 } : { ...p, x: 5500, y: 5500 }
+    ),
+    cans: [
+      { id: 'can-1', base: 'white', state: 'open', location: { kind: 'player', playerId: id } },
+    ],
+    nextCanId: 2,
+  }
+}
+
+describe('networked play', () => {
+  it('ticks the host from timers alone, so a hidden tab (no animation frames) keeps going', async () => {
+    const pair = await netGamePair()
+    await pair.run(1000)
+    // No getFrame (animation frame) call at all: the timer did every tick.
+    expect(pair.host.getFrame().current.tick).toBeGreaterThanOrEqual(CONFIG.tickRate - 1)
+    expect(pair.guest.getFrame().current.tick).toBeGreaterThan(CONFIG.tickRate - 3)
+  })
+
+  it('moves the host player on its next tick, with no added latency', async () => {
+    const pair = await netGamePair({ conditions: { latencyMs: 150 } })
+    const start = positionOf(pair.host.getFrame().current, 'p1')
+    pair.hostKeys.walk(1, 0)
+    await pair.run(TICK_MS, TICK_MS)
+    expect(positionOf(pair.host.getFrame().current, 'p1').x).toBeGreaterThan(start.x)
+  })
+
+  it('predicts the guest at once and converges to the host under latency and jitter', async () => {
+    const pair = await netGamePair({ conditions: { latencyMs: 80, jitterMs: 40, seed: 3 } })
+    await pair.run(400)
+    const start = positionOf(pair.guest.getFrame().current, 'p2')
+
+    // The guest walks north (away from the desk) for a while; the host walks west.
+    pair.guestKeys.walk(0, -1)
+    pair.hostKeys.walk(-1, 0)
+    let last = start.y
+    let backwards = 0
+    await pair.run(TICK_MS * 2, 5)
+    // Moved on screen before any snapshot could have answered (round trip is 160 ms or more).
+    expect(positionOf(pair.guest.getFrame().current, 'p2').y).toBeLessThan(start.y)
+    await pair.run(500, 5, () => {
+      const y = positionOf(pair.guest.getFrame().current, 'p2').y
+      if (y > last) backwards++
+      last = y
+    })
+    // Ahead of what the host has seen of it.
+    expect(positionOf(pair.guest.getFrame().current, 'p2').y).toBeLessThan(
+      positionOf(pair.host.getFrame().current, 'p2').y
+    )
+    // Corrections never pull the guest back while walking.
+    expect(backwards).toBe(0)
+
+    pair.guestKeys.walk(0, 0)
+    pair.hostKeys.walk(0, 0)
+    await pair.run(1000)
+    const hostState = pair.host.getFrame().current
+    const guestFrame = pair.guest.getFrame()
+    expect(positionOf(guestFrame.current, 'p2')).toEqual(positionOf(hostState, 'p2'))
+    // The partner, drawn from snapshots, has caught up with the host too.
+    expect(positionOf(guestFrame.current, 'p1')).toEqual(positionOf(hostState, 'p1'))
+    expect(positionOf(guestFrame.previous, 'p1')).toEqual(positionOf(hostState, 'p1'))
+    expect(positionOf(hostState, 'p2').y).toBeLessThan(start.y)
+  })
+
+  it('converges when the guest walks into its partner', async () => {
+    // p1 stands still right below the guest's path; the guest walks into it and keeps pushing.
+    const game = createGame(1)
+    const p1 = positionOf(game, 'p1')
+    const p2 = positionOf(game, 'p2')
+    const pair = await netGamePair({ conditions: { latencyMs: 60, jitterMs: 20, seed: 9 } })
+    await pair.run(300)
+    expect(p2.x).toBeGreaterThan(p1.x)
+    pair.guestKeys.walk(-1, 0)
+    let jumps = 0
+    let last = positionOf(pair.guest.getFrame().current, 'p2').x
+    await pair.run(1500, 5, () => {
+      const x = positionOf(pair.guest.getFrame().current, 'p2').x
+      if (x > last) jumps++
+      last = x
+    })
+    // Pressed against the partner, the guest holds still instead of jittering.
+    expect(jumps).toBe(0)
+    const host = pair.host.getFrame().current
+    expect(positionOf(pair.guest.getFrame().current, 'p2')).toEqual(positionOf(host, 'p2'))
+    expect(positionOf(host, 'p2').x - positionOf(host, 'p1').x).toBe(2 * CONFIG.playerHalfSize)
+  })
+
+  it('lets the host settle a can both players grab: the host was first', async () => {
+    const state = atCounter({ x: 5100, y: 5500 }, { x: 5900, y: 5500 }, [1])
+    const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 70 } })
+    await pair.run(300)
+    expect(pair.guest.getHud().focus).toMatchObject({ stationId: 'front-counter', slot: 1 })
+    pair.guestKeys.press('pickUpPlace')
+    pair.hostKeys.press('pickUpPlace')
+    let guestEverCarried = false
+    await pair.run(800, 5, () => {
+      if (pair.guest.getHud().carrying) guestEverCarried = true
+    })
+    const host = pair.host.getFrame().current
+    expect(carriedCan(host, 'p1')?.id).toBe('can-1')
+    expect(carriedCan(host, 'p2')).toBeUndefined()
+    // The guest never showed the can in its hands, and now sees it with the host.
+    expect(guestEverCarried).toBe(false)
+    expect(carriedCan(pair.guest.getFrame().current, 'p1')?.id).toBe('can-1')
+  })
+
+  it('lets the host settle a can both players grab: the guest was first', async () => {
+    const state = atCounter({ x: 5100, y: 5500 }, { x: 5900, y: 5500 }, [1])
+    const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 70 } })
+    await pair.run(300)
+    pair.guestKeys.press('pickUpPlace')
+    await pair.run(120) // the guest's press reaches the host and is used
+    pair.hostKeys.press('pickUpPlace')
+    await pair.run(600)
+    const host = pair.host.getFrame().current
+    expect(carriedCan(host, 'p2')?.id).toBe('can-1')
+    expect(carriedCan(host, 'p1')).toBeUndefined()
+    expect(pair.guest.getHud().carrying?.id).toBe('can-1')
+  })
+
+  it('lets the host settle a can both players grab in the same host tick', async () => {
+    const state = atCounter({ x: 5100, y: 5500 }, { x: 5900, y: 5500 }, [1])
+    const pair = await netGamePair({ initialState: state })
+    await pair.run(300)
+    // Hold the guest's press back until just after a host tick (ticks fall on multiples of the
+    // tick length), then press on the host too: both reach the host's next tick together.
+    pair.guestKeys.press('pickUpPlace')
+    const arrival = 300 + 2.5 * TICK_MS
+    pair.network.stall(arrival)
+    await pair.run(arrival - 300)
+    expect(pair.host.getFrame().current.cans[0].location.kind).toBe('slot')
+    pair.hostKeys.press('pickUpPlace')
+    await pair.run(500)
+    const host = pair.host.getFrame().current
+    // The host runs players in order, p1 first: the host gets it, the guest's press is refused.
+    expect(carriedCan(host, 'p1')?.id).toBe('can-1')
+    expect(carriedCan(host, 'p2')).toBeUndefined()
+    expect(carriedCan(pair.guest.getFrame().current, 'p1')?.id).toBe('can-1')
+  })
+
+  it('rejects a guest command whose focus changed before it reached the host', async () => {
+    // Cans in slots 1 and 2. The guest aims at slot 1, the nearer one; the host takes that can
+    // first. Without the focus check the guest's late press would take slot 2's can instead.
+    const state = atCounter({ x: 5200, y: 5500 }, { x: 5900, y: 5500 }, [1, 2])
+    const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 80 } })
+    await pair.run(300)
+    expect(pair.guest.getHud().focus).toMatchObject({ slot: 1, action: 'pickUp' })
+    pair.hostKeys.press('pickUpPlace')
+    pair.guestKeys.press('pickUpPlace')
+    await pair.run(800)
+    const host = pair.host.getFrame().current
+    expect(carriedCan(host, 'p1')?.id).toBe('can-1')
+    expect(carriedCan(host, 'p2')).toBeUndefined()
+    expect(canInSlot(host, 'front-counter', 2)?.id).toBe('can-2')
+    // The guest's prompt now points at the other can, and a fresh press takes it.
+    expect(pair.guest.getHud().focus).toMatchObject({ slot: 2, action: 'pickUp' })
+    pair.guestKeys.press('pickUpPlace')
+    await pair.run(500)
+    expect(carriedCan(pair.host.getFrame().current, 'p2')?.id).toBe('can-2')
+  })
+
+  it('shows both players carrying, placing and throwing away cans', async () => {
+    const state = atCounter({ x: 5100, y: 5500 }, { x: 5900, y: 5500 }, [1])
+    const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 50 } })
+    await pair.run(300)
+    // The host picks the can up and puts it into slot 0; the guest takes it from there.
+    pair.hostKeys.press('pickUpPlace')
+    await pair.run(200)
+    pair.hostKeys.walk(-1, 0)
+    await pair.run(TICK_MS * 4)
+    pair.hostKeys.walk(0, 0)
+    pair.hostKeys.press('pickUpPlace')
+    await pair.run(400)
+    expect(canInSlot(pair.guest.getFrame().current, 'front-counter', 0)?.id).toBe('can-1')
+    pair.hostKeys.walk(-1, 0)
+    await pair.run(TICK_MS * 6)
+    pair.hostKeys.walk(0, 0)
+    pair.guestKeys.walk(-1, 0)
+    await pair.run(TICK_MS * 8)
+    pair.guestKeys.walk(0, 0)
+    await pair.run(300)
+    expect(pair.guest.getHud().focus).toMatchObject({ slot: 0, action: 'pickUp' })
+    pair.guestKeys.press('pickUpPlace')
+    await pair.run(400)
+    expect(carriedCan(pair.host.getFrame().current, 'p2')?.id).toBe('can-1')
+    expect(pair.guest.getHud().carrying?.id).toBe('can-1')
+  })
+
+  it('lets the guest throw a can away, confirming once the host has armed the bin', async () => {
+    const state = holding('p2')
+    const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 60 } })
+    await pair.run(300)
+    expect(pair.guest.getHud().focus).toMatchObject({
+      stationId: 'disposal-bin',
+      action: 'dispose',
+    })
+    pair.guestKeys.press('interact')
+    await pair.run(400)
+    expect(pair.guest.getHud().focus?.action).toBe('confirmDispose')
+    expect(pair.host.getFrame().current.cans).toHaveLength(1)
+    pair.guestKeys.press('interact')
+    await pair.run(400)
+    expect(pair.host.getFrame().current.cans).toEqual([])
+    expect(pair.guest.getFrame().current.cans).toEqual([])
+    expect(pair.guest.getHud().carrying).toBeNull()
+  })
+
+  it('lets the guest throw a can away with a quick double press', async () => {
+    const pair = await netGamePair({ initialState: holding('p2'), conditions: { latencyMs: 60 } })
+    await pair.run(300)
+    pair.guestKeys.press('interact')
+    await pair.run(TICK_MS)
+    // The host's confirm hasn't come back yet: the guest still sees "throw away".
+    expect(pair.guest.getHud().focus?.action).toBe('dispose')
+    pair.guestKeys.press('interact')
+    await pair.run(500)
+    expect(pair.host.getFrame().current.cans).toEqual([])
+    expect(pair.guest.getHud().carrying).toBeNull()
+  })
+
+  it("keeps a can in the partner's hands on the guest's screen until the partner gets there", async () => {
+    const state = atCounter({ x: 5500, y: 5500 }, { x: 9500, y: 4500 }, [])
+    const withCan = {
+      ...state,
+      cans: [
+        {
+          id: 'can-1',
+          base: 'white' as const,
+          state: 'open' as const,
+          location: { kind: 'player' as const, playerId: 'p1' as const },
+        },
+      ],
+      nextCanId: 2,
+    }
+    const pair = await netGamePair({ initialState: withCan })
+    await pair.run(300)
+    pair.hostKeys.press('pickUpPlace')
+    const seen: string[] = []
+    await pair.run(400, 5, () => {
+      const host = pair.host.getFrame().current.cans[0].location.kind
+      const guest = pair.guest.getFrame().current.cans[0].location.kind
+      const last = seen[seen.length - 1]
+      const now = `${host}/${guest}`
+      if (now !== last) seen.push(now)
+    })
+    // The host puts it down first; the guest draws it in p1's hands a little longer.
+    expect(seen).toEqual(['player/player', 'slot/player', 'slot/slot'])
+  })
+
+  it("highlights the guest's focus from the newest snapshot, not the drawn cans", async () => {
+    const state = atCounter({ x: 5100, y: 5500 }, { x: 5900, y: 5500 }, [1])
+    const pair = await netGamePair({ initialState: state })
+    await pair.run(300)
+    pair.hostKeys.press('pickUpPlace')
+    let checked = 0
+    await pair.run(300, 5, () => {
+      const frame = pair.guest.getFrame()
+      expect(frame.focus).toEqual(
+        pair.guest.getHud().focus && {
+          stationId: pair.guest.getHud().focus?.stationId,
+          slot: pair.guest.getHud().focus?.slot,
+          action: pair.guest.getHud().focus?.action,
+        }
+      )
+      checked++
+    })
+    expect(checked).toBeGreaterThan(0)
+    expect(pair.guest.getFrame().focus).toBeNull()
+  })
+
+  it('sends the layout once and keeps the guest layout object between snapshots', async () => {
+    const pair = await netGamePair({ conditions: { latencyMs: 30 } })
+    await pair.run(200)
+    const layout = pair.guest.getFrame().current.layout
+    pair.guestKeys.walk(0, 1)
+    await pair.run(500)
+    expect(pair.guest.getFrame().current.layout).toBe(layout)
+    expect(pair.guest.getFrame().previous.layout).toBe(layout)
+    const snapshots = pair.hostSent.filter((m) => m?.t === 'snapshot')
+    expect(snapshots.length).toBeGreaterThan(10)
+    expect(snapshots.filter((m) => m?.t === 'snapshot' && m.layout !== null)).toHaveLength(1)
+  })
+
+  it('skips snapshots on a slow link so the guest still gets recent state', async () => {
+    // About 1 KB/s: a fifth of what 20 snapshots a second need.
+    const charsPerMs = 1
+    const pair = await netGamePair({ conditions: { latencyMs: 40, charsPerMs } })
+    pair.guestKeys.walk(0, -1)
+    pair.hostKeys.walk(-1, 0)
+    const seconds = 15
+    await pair.run(seconds * 1000, 10)
+    const snapshots = pair.hostSent.filter((m) => m?.t === 'snapshot')
+    const size = JSON.stringify(snapshots[snapshots.length - 1]).length
+    const hostTick = pair.host.getFrame().current.tick
+    // No more was sent than the link could carry (plus one backlog's worth).
+    expect(snapshots.length).toBeLessThan(hostTick / 3)
+    expect(snapshots.length * size).toBeLessThan(
+      seconds * 1000 * charsPerMs + NET_CONFIG.snapshotSkipBufferedBytes + 20000
+    )
+    // The guest's newest snapshot is at most about one backlog behind, not ever further.
+    const backlogMs = (NET_CONFIG.snapshotSkipBufferedBytes + 2 * size) / charsPerMs + 40
+    const backlogTicks = backlogMs / TICK_MS
+    const guestTick = pair.guest.getFrame().current.tick
+    expect(hostTick - guestTick).toBeLessThan(backlogTicks)
+  })
+
+  it('gets back to a short input delay after a stall', async () => {
+    const pair = await netGamePair({ conditions: { latencyMs: 40 } })
+    pair.guestKeys.walk(0, -1)
+    await pair.run(500)
+    const lastAck = () => {
+      const snapshots = pair.hostSent.filter((m) => m?.t === 'snapshot')
+      const newest = snapshots[snapshots.length - 1]
+      return newest?.t === 'snapshot' ? newest.ack : 0
+    }
+    const steady = pair.newestInput() - lastAck()
+    expect(steady).toBeLessThanOrEqual(1)
+    pair.network.stall(pair.clock.now() + 600)
+    await pair.run(600)
+    // The burst arrives; within a second the host is using inputs as they come again.
+    await pair.run(1000)
+    const lags: number[] = []
+    await pair.run(1000, TICK_MS, () => lags.push(pair.newestInput() - lastAck()))
+    expect(Math.max(...lags)).toBeLessThanOrEqual(steady + 1)
+  })
+
+  it('catches up after a stall delivers a burst of inputs and snapshots', async () => {
+    const pair = await netGamePair({ conditions: { latencyMs: 40 } })
+    await pair.run(200)
+    pair.guestKeys.walk(0, 1)
+    pair.network.stall(pair.clock.now() + 600)
+    await pair.run(600)
+    pair.guestKeys.walk(0, 0)
+    await pair.run(1200)
+    const host = pair.host.getFrame().current
+    expect(positionOf(pair.guest.getFrame().current, 'p2')).toEqual(positionOf(host, 'p2'))
+  })
+})

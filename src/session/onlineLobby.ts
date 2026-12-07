@@ -30,7 +30,10 @@ import {
   type LobbyState,
   type PlayerId,
 } from '@/src/sim'
-import { realTimers, type Timers } from './timers'
+import type { NetGame } from './gameFrame'
+import { createGuestGame, type GuestGame } from './guestGame'
+import { createHostGame, type HostGame } from './hostGame'
+import { backgroundTimers, realClock, realTimers, type Clock, type Timers } from './timers'
 
 /*
  * Online rooms and the lobby, for both sides of a connection.
@@ -46,7 +49,7 @@ export type LobbyPhase =
   | 'connecting'
   /** In the lobby, picking names and aprons. */
   | 'lobby'
-  /** The host started the game. (Networked play arrives in chunk 1.6.) */
+  /** The host started the game; `game` is set once it is running on this side. */
   | 'started'
   /** The room closed, couldn't open, or turned the guest away; `error` says why. */
   | 'ended'
@@ -65,6 +68,11 @@ export interface LobbyView {
   error: string | null
   /** A passing message (partner left, an apron is taken, ...). */
   notice: string | null
+  /**
+   * The game, once started (for the guest, once the host's first snapshot is in). Kept after it
+   * stops (the room ended or the partner left) so its last frame can stay on screen.
+   */
+  game: NetGame | null
 }
 
 export interface OnlineLobby {
@@ -131,13 +139,25 @@ function createViewStore(initial: LobbyView) {
 // ---------------------------------------------------------------------------------------------
 // Host
 
-export interface HostLobbyOptions {
+/** Options both sides share. */
+interface LobbyOptions {
+  /** For timeouts, and (unless `loopTimers` is given) the game loop. Default: real timers. */
+  timers?: Timers
+  /**
+   * Drives the game loop. Default: `timers` if given, otherwise background timers, which keep the
+   * host ticking while its tab is hidden.
+   */
+  loopTimers?: Timers
+  /** The game loop's clock. Default `performance.now`. */
+  now?: Clock
+  config?: Config
+}
+
+export interface HostLobbyOptions extends LobbyOptions {
   transport: Transport
   /** The host's name to start with (cleaned; a default if empty). */
   name?: string
   randomBytes?: RandomBytes
-  timers?: Timers
-  config?: Config
   /** This client's versions (tests override them to check a mismatch). */
   version?: ClientVersion
 }
@@ -156,17 +176,25 @@ function hostOpenError(error: TransportError): string {
 }
 
 /** Opens a room with a fresh code and runs its lobby as the host (`p1`). */
+const cryptoBytes: RandomBytes = (bytes) => {
+  crypto.getRandomValues(bytes)
+}
+
 export function createHostLobby({
   transport,
   name = '',
-  randomBytes,
-  timers = realTimers,
+  randomBytes = cryptoBytes,
+  timers,
+  loopTimers,
+  now = realClock,
   config = CONFIG,
   version = CLIENT_VERSION,
 }: HostLobbyOptions): HostLobby {
+  const timeouts = timers ?? realTimers
   let lobby = createLobby(name, config)
   let listener: Listener | null = null
   let guest: Connection | null = null
+  let game: HostGame | null = null
   /** Connections that haven't said hello yet, with their handshake timeout. */
   const pending = new Map<Connection, () => void>()
   /** Turned-away connections waiting to be closed. */
@@ -182,6 +210,7 @@ export function createHostLobby({
     canStart: false,
     error: null,
     notice: null,
+    game: null,
   })
 
   const send = (connection: Connection, message: HostMessage) =>
@@ -197,6 +226,7 @@ export function createHostLobby({
 
   const shutDown = () => {
     closed = true
+    game?.stop()
     for (const [connection, cancel] of [...pending, ...refusing]) {
       cancel()
       connection.close()
@@ -218,7 +248,7 @@ export function createHostLobby({
   const refuse = (connection: Connection, reason: RefusalReason) => {
     send(connection, { t: 'refused', reason, ...version })
     // The guest closes when it reads the refusal; close anyway after a moment in case it doesn't.
-    const cancel = timers.setTimeout(() => {
+    const cancel = timeouts.setTimeout(() => {
       refusing.delete(connection)
       connection.close()
     }, NET_CONFIG.refusalCloseDelayMs)
@@ -243,6 +273,10 @@ export function createHostLobby({
 
   const onGuestMessage = (data: unknown) => {
     const message = decodeGuestMessage(data)
+    if (message?.t === 'input') {
+      game?.receive(message.input)
+      return
+    }
     // Junk, a repeated hello, or a request after the start: ignore it.
     if (message?.t !== 'lobby' || store.get().phase !== 'lobby') return
     const result = applyLobbyRequest(lobby, 'p2', message.request, config)
@@ -260,7 +294,7 @@ export function createHostLobby({
       connection.close()
       return
     }
-    const cancel = timers.setTimeout(() => {
+    const cancel = timeouts.setTimeout(() => {
       pending.delete(connection)
       connection.close()
     }, NET_CONFIG.handshakeTimeoutMs)
@@ -279,7 +313,9 @@ export function createHostLobby({
       if (store.get().phase === 'lobby') {
         commit(removeLobbyPlayer(lobby, 'p2'), 'Your partner left the room.')
       } else {
-        store.set({ notice: 'Your partner disconnected.' })
+        // Pausing and rejoining come later (chunk 1.7); for now the game just stops.
+        game?.stop()
+        store.set({ notice: 'Your partner disconnected. The game has stopped.' })
       }
     })
   }
@@ -332,7 +368,18 @@ export function createHostLobby({
     start() {
       if (closed || store.get().phase !== 'lobby' || !guest || !lobbyCanStart(lobby)) return false
       send(guest, { t: 'start', lobby })
-      store.set({ phase: 'started', notice: null })
+      const seedBytes = new Uint8Array(4)
+      randomBytes(seedBytes)
+      game = createHostGame({
+        connection: guest,
+        seed: new DataView(seedBytes.buffer).getUint32(0),
+        selfId: 'p1',
+        timers: loopTimers ?? timers ?? backgroundTimers(),
+        now,
+        config,
+      })
+      game.start()
+      store.set({ phase: 'started', notice: null, game })
       return true
     },
     leave: () => end(null),
@@ -342,14 +389,12 @@ export function createHostLobby({
 // ---------------------------------------------------------------------------------------------
 // Guest
 
-export interface GuestLobbyOptions {
+export interface GuestLobbyOptions extends LobbyOptions {
   transport: Transport
   /** A valid room code (see `parseRoomCode`). */
   roomCode: string
   /** The guest's name to start with (cleaned by the host; a default if empty). */
   name?: string
-  timers?: Timers
-  config?: Config
   /** This client's versions (tests override them to check a mismatch). */
   version?: ClientVersion
 }
@@ -386,11 +431,15 @@ export function createGuestLobby({
   transport,
   roomCode,
   name = '',
-  timers = realTimers,
+  timers,
+  loopTimers,
+  now = realClock,
   config = CONFIG,
   version = CLIENT_VERSION,
 }: GuestLobbyOptions): OnlineLobby {
+  const timeouts = timers ?? realTimers
   let connection: Connection | null = null
+  let game: GuestGame | null = null
   let lobby: LobbyState | null = null
   let selfId: PlayerId | null = null
   let cancelTimer: (() => void) | null = null
@@ -406,17 +455,19 @@ export function createGuestLobby({
     canStart: false,
     error: null,
     notice: null,
+    game: null,
   })
 
   const setTimer = (callback: () => void, ms: number) => {
     cancelTimer?.()
-    cancelTimer = timers.setTimeout(callback, ms)
+    cancelTimer = timeouts.setTimeout(callback, ms)
   }
 
   const end = (error: string | null) => {
     if (closed) return
     closed = true
     cancelTimer?.()
+    game?.stop()
     abort.abort()
     connection?.close()
     connection = null
@@ -428,11 +479,41 @@ export function createGuestLobby({
     store.set({ phase, lobby, selfId, canStart: lobbyCanStart(lobby) })
   }
 
+  /** Unreadable messages in a row since the start (after it, the host only sends snapshots). */
+  let badSnapshots = 0
+  const unreadableGame = () =>
+    end(
+      "The game from the host didn't arrive or couldn't be read. Both players should refresh " +
+        'the page and start again.'
+    )
+
   const onMessage = (data: unknown) => {
-    const message = decodeHostMessage(data, config)
-    if (!message) return
+    const message = decodeHostMessage(data, config, game?.layout ?? null)
     const phase = store.get().phase
+    if (!message) {
+      if (phase === 'started' && ++badSnapshots >= NET_CONFIG.maxBadSnapshots) unreadableGame()
+      return
+    }
     switch (message.t) {
+      case 'snapshot':
+        if (phase !== 'started' || !connection) return
+        badSnapshots = 0
+        if (game) {
+          game.receive(message)
+        } else if (message.layout && selfId) {
+          game = createGuestGame({
+            connection,
+            selfId,
+            first: { ...message, layout: message.layout },
+            timers: loopTimers ?? timers ?? backgroundTimers(),
+            now,
+            config,
+          })
+          cancelTimer?.()
+          game.start()
+          store.set({ game })
+        }
+        return
       case 'refused':
         end(refusalMessage(message.reason, message, version))
         return
@@ -450,7 +531,9 @@ export function createGuestLobby({
         if (phase === 'lobby') showLobby(message.lobby, 'lobby')
         return
       case 'start':
-        if (phase === 'lobby') showLobby(message.lobby, 'started')
+        if (phase !== 'lobby') return
+        showLobby(message.lobby, 'started')
+        setTimer(unreadableGame, NET_CONFIG.firstSnapshotTimeoutMs)
         return
       case 'lobbyRejected':
         if (phase === 'lobby') store.set({ notice: LOBBY_ERROR_NOTICES[message.error] })

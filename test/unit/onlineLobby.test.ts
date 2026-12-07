@@ -16,6 +16,7 @@ import {
   type HostLobby,
   type OnlineLobby,
 } from '../../src/session'
+import { createGame } from '../../src/sim'
 import { manualTimers, scriptedBytes } from './netHelpers'
 
 const ALPHABET = NET_CONFIG.roomCodeAlphabet
@@ -28,6 +29,7 @@ function setup(codes = ['HUE234']) {
     name: 'Rosa',
     randomBytes: scriptedBytes(ALPHABET, codes),
     timers: clock.timers,
+    now: clock.now,
   })
   return { network, clock, host }
 }
@@ -43,6 +45,7 @@ function join(
     roomCode: 'HUE234',
     name,
     timers: clock.timers,
+    now: clock.now,
     version,
   })
 }
@@ -452,5 +455,138 @@ describe('starting the game', () => {
     const late = join(network, clock, 'Late')
     await network.flush()
     expect(late.getView().error).toBe('That room already has two players.')
+  })
+})
+
+describe('playing online', () => {
+  async function started() {
+    const ctx = await joined()
+    ctx.host.setReady(true)
+    ctx.guest.setReady(true)
+    await ctx.network.flush()
+    ctx.host.start()
+    await ctx.network.flush()
+    return ctx
+  }
+
+  /** Moves time on in ticks, delivering messages after each. */
+  async function run(ctx: Awaited<ReturnType<typeof started>>, ms: number) {
+    for (let t = 0; t < ms; t += 10) {
+      ctx.clock.advance(10)
+      await ctx.network.flush()
+    }
+  }
+
+  it('starts a game on both sides: the host at once, the guest with the first snapshot', async () => {
+    const ctx = await joined()
+    ctx.host.setReady(true)
+    ctx.guest.setReady(true)
+    await ctx.network.flush()
+    ctx.host.start()
+    const hostGame = ctx.host.getView().game
+    expect(hostGame).toMatchObject({ role: 'host', selfId: 'p1', running: true })
+    expect(ctx.guest.getView().game).toBeNull()
+    await ctx.network.flush()
+    const guestGame = ctx.guest.getView().game
+    expect(guestGame).toMatchObject({ role: 'guest', selfId: 'p2', running: true })
+    expect(guestGame?.getFrame().current).toEqual(hostGame?.getFrame().current)
+  })
+
+  it("runs the guest's movement on the host", async () => {
+    const ctx = await started()
+    const guestGame = ctx.guest.getView().game!
+    const hostGame = ctx.host.getView().game!
+    const before = hostGame.getFrame().current.players[1]
+    guestGame.input.plug({
+      direction: () => ({ x: -1, y: -1 }), // up the screen
+      takeCommand: () => 'none',
+      dispose() {},
+    })
+    await run(ctx, 500)
+    const after = hostGame.getFrame().current.players[1]
+    expect(after.x).toBeLessThan(before.x)
+    expect(hostGame.getFrame().current.tick).toBeGreaterThanOrEqual(9)
+  })
+
+  it('stops the game and tells the host when the guest disconnects', async () => {
+    const ctx = await started()
+    const hostGame = ctx.host.getView().game!
+    ctx.network.connections()[0][0].drop()
+    await ctx.network.flush()
+    expect(hostGame.running).toBe(false)
+    expect(ctx.host.getView().notice).toMatch(/partner disconnected/)
+    // The last frame stays on screen.
+    expect(ctx.host.getView().game).toBe(hostGame)
+    const tickNow = hostGame.getFrame().current.tick
+    await run(ctx, 500)
+    expect(hostGame.getFrame().current.tick).toBe(tickNow)
+  })
+
+  it('stops the game and tells the guest when the host leaves', async () => {
+    const ctx = await started()
+    const guestGame = ctx.guest.getView().game!
+    ctx.host.leave()
+    await ctx.network.flush()
+    expect(guestGame.running).toBe(false)
+    expect(ctx.guest.getView()).toMatchObject({
+      phase: 'ended',
+      error: 'The host closed the room.',
+    })
+    expect(ctx.clock.pending()).toBe(0)
+  })
+
+  it('ignores snapshots before the start and inputs from a lobby', async () => {
+    const ctx = await joined()
+    const [, hostEnd] = ctx.network.connections()[0]
+    const { layout, ...state } = createGame(1)
+    hostEnd.sendRaw(JSON.stringify({ t: 'snapshot', ack: 0, layout, state }))
+    await ctx.network.flush()
+    expect(ctx.guest.getView().game).toBeNull()
+    expect(ctx.guest.getView().phase).toBe('lobby')
+  })
+
+  it('gives up with a clear error if no snapshot arrives after the start', async () => {
+    const ctx = await joined()
+    ctx.host.setReady(true)
+    ctx.guest.setReady(true)
+    await ctx.network.flush()
+    // A host that starts but never sends a game.
+    const [, hostEnd] = ctx.network.connections()[0]
+    hostEnd.sendRaw(JSON.stringify({ t: 'start', lobby: ctx.host.getView().lobby }))
+    await ctx.network.flush()
+    expect(ctx.guest.getView().phase).toBe('started')
+    ctx.clock.advance(NET_CONFIG.firstSnapshotTimeoutMs - 1)
+    expect(ctx.guest.getView().phase).toBe('started')
+    ctx.clock.advance(1)
+    expect(ctx.guest.getView()).toMatchObject({
+      phase: 'ended',
+      error: expect.stringMatching(/didn't arrive or couldn't be read/),
+    })
+  })
+
+  it('gives up after too many unreadable snapshots in a row', async () => {
+    const ctx = await joined()
+    ctx.host.setReady(true)
+    ctx.guest.setReady(true)
+    await ctx.network.flush()
+    const [, hostEnd] = ctx.network.connections()[0]
+    hostEnd.sendRaw(JSON.stringify({ t: 'start', lobby: ctx.host.getView().lobby }))
+    const { layout, ...state } = createGame(1)
+    const broken = JSON.stringify({ t: 'snapshot', ack: 0, layout, state: { ...state, tick: -1 } })
+    for (let i = 0; i < NET_CONFIG.maxBadSnapshots - 1; i++) hostEnd.sendRaw(broken)
+    await ctx.network.flush()
+    expect(ctx.guest.getView().phase).toBe('started')
+    hostEnd.sendRaw(broken)
+    await ctx.network.flush()
+    expect(ctx.guest.getView().phase).toBe('ended')
+    expect(ctx.guest.getView().game).toBeNull()
+  })
+
+  it('cancels the wait once the first snapshot arrives', async () => {
+    const ctx = await started()
+    ctx.clock.advance(NET_CONFIG.firstSnapshotTimeoutMs * 2)
+    await ctx.network.flush()
+    expect(ctx.guest.getView().phase).toBe('started')
+    expect(ctx.guest.getView().game?.running).toBe(true)
   })
 })

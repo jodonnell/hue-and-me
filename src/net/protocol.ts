@@ -1,16 +1,23 @@
 import {
   APRONS,
   CONFIG,
+  FOCUS_ACTION_COMMAND,
+  FOCUS_ACTIONS,
   cleanName,
   type Apron,
+  type Axis,
   type Config,
+  type Focus,
   type LobbyError,
   type LobbyPlayer,
   type LobbyRequest,
   type LobbyState,
+  type PlayerAction,
   type PlayerId,
+  type StoreLayout,
 } from '@/src/sim'
 import { NET_CONFIG } from './config'
+import { decodeLayout, decodeSnapshotState, type SnapshotState } from './gameCodec'
 
 /*
  * The message protocol between host and guest.
@@ -31,12 +38,40 @@ export type RefusalReason =
   /** The room already has a guest (or the game has started). */
   | 'full'
 
+/**
+ * The guest's input for one of its ticks. Inputs are numbered from 1 so the host can drop late or
+ * repeated ones, run each command at most once, and acknowledge how far it got.
+ */
+export interface GuestInput {
+  seq: number
+  moveX: Axis
+  moveY: Axis
+  /** At most one command per tick. */
+  action: PlayerAction
+  /**
+   * The focus the guest saw when it pressed the key (`null` with no command). The host runs the
+   * command only if its own focus for the guest still matches.
+   */
+  seenFocus: Focus | null
+}
+
 /** Guest → host. */
 export type GuestMessage =
   /** First message on a new connection. */
   | { t: 'hello'; protocol: number; build: string; name: string }
   /** A change the guest asks for in the lobby. */
   | { t: 'lobby'; request: LobbyRequest }
+  /** One tick of input during the game. */
+  | { t: 'input'; input: GuestInput }
+
+/** The host's game state after one of its ticks. */
+export interface Snapshot {
+  /** The last guest input (`seq`) the host has used, or 0 for none yet. */
+  ack: number
+  /** The store layout: sent with the first snapshot and whenever it changes, otherwise `null`. */
+  layout: StoreLayout | null
+  state: SnapshotState
+}
 
 /** Host → guest. */
 export type HostMessage =
@@ -50,6 +85,8 @@ export type HostMessage =
   | { t: 'start'; lobby: LobbyState }
   /** The host refused the guest's last lobby request (a `lobbyState` follows). */
   | { t: 'lobbyRejected'; error: LobbyError }
+  /** The game as the host has it, sent after its ticks. */
+  | ({ t: 'snapshot' } & Snapshot)
 
 export function encodeMessage(message: GuestMessage | HostMessage): string {
   return JSON.stringify(message)
@@ -58,6 +95,8 @@ export function encodeMessage(message: GuestMessage | HostMessage): string {
 type Fields = Record<string, unknown>
 
 const LOBBY_ERRORS: readonly LobbyError[] = ['unknownPlayer', 'emptyName', 'apronTaken', 'noApron']
+const COMMANDS: readonly PlayerAction[] = ['interact', 'pickUpPlace']
+const AXES: readonly Axis[] = [-1, 0, 1]
 
 /** Parses a JSON object from untrusted data, or returns `null`. */
 function parseObject(data: unknown): Fields | null {
@@ -140,6 +179,46 @@ function decodeLobby(value: unknown, config: Config): LobbyState | null {
   return { players }
 }
 
+function decodeFocus(value: unknown): Focus | null {
+  if (!isObject(value)) return null
+  const stationId = shortString(field(value, 'stationId'))
+  const rawSlot = field(value, 'slot')
+  const slot =
+    rawSlot === null
+      ? null
+      : typeof rawSlot === 'number' &&
+          Number.isInteger(rawSlot) &&
+          rawSlot >= 0 &&
+          rawSlot < NET_CONFIG.maxStationSlots
+        ? rawSlot
+        : undefined
+  const action = FOCUS_ACTIONS.find((a) => a === field(value, 'action'))
+  if (!stationId || slot === undefined || !action) return null
+  return { stationId, slot, action }
+}
+
+/**
+ * One tick of guest input: a positive sequence number, axes of exactly -1, 0 or 1, and either no
+ * command or a command with the focus it was meant for (a command without one is meaningless,
+ * since the host checks it, so the whole input is refused).
+ */
+function decodeGuestInput(value: unknown): GuestInput | null {
+  if (!isObject(value)) return null
+  const seq = field(value, 'seq')
+  const moveX = AXES.find((a) => a === field(value, 'moveX'))
+  const moveY = AXES.find((a) => a === field(value, 'moveY'))
+  if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1) return null
+  if (moveX === undefined || moveY === undefined) return null
+  const rawAction = field(value, 'action')
+  if (rawAction === 'none' || rawAction === undefined) {
+    return { seq, moveX, moveY, action: 'none', seenFocus: null }
+  }
+  const action = COMMANDS.find((c) => c === rawAction)
+  const seenFocus = decodeFocus(field(value, 'seenFocus'))
+  if (!action || !seenFocus || FOCUS_ACTION_COMMAND[seenFocus.action] !== action) return null
+  return { seq, moveX, moveY, action, seenFocus }
+}
+
 /** Decodes a message from the guest, or returns `null` if it isn't a valid one. */
 export function decodeGuestMessage(data: unknown): GuestMessage | null {
   const fields = parseObject(data)
@@ -158,13 +237,25 @@ export function decodeGuestMessage(data: unknown): GuestMessage | null {
       const request = decodeLobbyRequest(field(fields, 'request'))
       return request && { t: 'lobby', request }
     }
+    case 'input': {
+      const input = decodeGuestInput(field(fields, 'input'))
+      return input && { t: 'input', input }
+    }
     default:
       return null
   }
 }
 
-/** Decodes a message from the host, or returns `null` if it isn't a valid one. */
-export function decodeHostMessage(data: unknown, config: Config = CONFIG): HostMessage | null {
+/**
+ * Decodes a message from the host, or returns `null` if it isn't a valid one. A snapshot is
+ * checked against the layout it carries or, if it carries none, against `layout` (the guest's
+ * current one); without either it is refused.
+ */
+export function decodeHostMessage(
+  data: unknown,
+  config: Config = CONFIG,
+  layout: StoreLayout | null = null
+): HostMessage | null {
   const fields = parseObject(data)
   if (!fields) return null
   switch (field(fields, 't')) {
@@ -194,6 +285,17 @@ export function decodeHostMessage(data: unknown, config: Config = CONFIG): HostM
       const lobby = decodeLobby(field(fields, 'lobby'), config)
       if (!lobby) return null
       return field(fields, 't') === 'start' ? { t: 'start', lobby } : { t: 'lobbyState', lobby }
+    }
+    case 'snapshot': {
+      const ack = field(fields, 'ack')
+      if (typeof ack !== 'number' || !Number.isSafeInteger(ack) || ack < 0) return null
+      const rawLayout = field(fields, 'layout')
+      const sent = rawLayout === null || rawLayout === undefined ? null : decodeLayout(rawLayout)
+      if (rawLayout !== null && rawLayout !== undefined && !sent) return null
+      const against = sent ?? layout
+      if (!against) return null
+      const state = decodeSnapshotState(field(fields, 'state'), against, config)
+      return state && { t: 'snapshot', ack, layout: sent, state }
     }
     default:
       return null

@@ -1,5 +1,6 @@
 import { CONFIG, type Config } from './config'
-import { applyAction, expireDisposalConfirms, findFocus } from './interaction'
+import { applyAction, expireDisposalConfirms, findFocus, seenFocusMatches } from './interaction'
+import { log } from './log'
 import { IDLE_INPUT, isPlayerPlacementFree, movePlayer, sanitizeInput } from './movement'
 import { createRng } from './rng'
 import { createStoreLayout } from './store'
@@ -44,7 +45,9 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  * straight in; a player without input stands still and does nothing.
  *
  * Order within a tick:
- * 1. Each player's focus is found from the state as it was before the tick (what they saw).
+ * 1. Each player's focus is found from the state as it was before the tick (what they saw). A
+ *    command that carries the focus its player saw (`seenFocus`, sent by a networked guest) is
+ *    dropped unless that still matches (see `seenFocusMatches`).
  * 2. Commands run one at a time in player order (p1, then p2), each re-checked against the state
  *    left by the one before, so two players can never take the same can.
  * 3. Players move in array order, each seeing the others' latest positions.
@@ -60,7 +63,15 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
 
   let next = state
   state.players.forEach(({ id }, index) => {
-    next = applyAction(next, id, playerInputs[index].action ?? 'none', focuses[index], config)
+    const input = playerInputs[index]
+    let action = input.action ?? 'none'
+    if (action !== 'none' && input.seenFocus !== undefined) {
+      if (!seenFocusMatches(input.seenFocus, focuses[index])) {
+        log.debug('Command rejected', { playerId: id, action, reason: 'focus changed' })
+        action = 'none'
+      }
+    }
+    next = applyAction(next, id, action, focuses[index], config)
   })
 
   let players = next.players

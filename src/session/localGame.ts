@@ -4,12 +4,12 @@ import {
   tick,
   tickDurationMs,
   type Config,
-  type GameState,
   type PlayerId,
   type PlayerInput,
 } from '@/src/sim'
 import { createFixedStepClock } from './fixedStep'
-import { playerHudEqual, selectPlayerHud, type PlayerHud } from './hud'
+import type { GameFrame, PlayableGame } from './gameFrame'
+import { playerHudEqual, selectPlayerHud } from './hud'
 
 /*
  * Local test play: runs the simulation in this browser, with no networking, for one
@@ -18,18 +18,8 @@ import { playerHudEqual, selectPlayerHud, type PlayerHud } from './hud'
  * between the last two states, and the HUD subscribes to the controlled player's `PlayerHud`.
  */
 
-/**
- * The two latest states and how far (0..1) the present lies between them.
- *
- * Must stay structurally identical to `RenderFrame` in `src/render/interpolate.ts`: session may
- * not import render, so the UI hands a `LocalGame` to the renderer as its `FrameSource` by shape.
- * `test/unit/frameTypes.test.ts` fails the type check if the two drift apart.
- */
-export interface LocalGameFrame {
-  previous: GameState
-  current: GameState
-  alpha: number
-}
+/** The two latest states and how far (0..1) the present lies between them (see `GameFrame`). */
+export type LocalGameFrame = GameFrame
 
 /** Schedules a callback for the next animation frame; returns a function that cancels it. */
 export type FrameScheduler = (callback: () => void) => () => void
@@ -47,12 +37,7 @@ export interface LocalGameOptions {
   scheduleFrame?: FrameScheduler
 }
 
-export interface LocalGame {
-  getFrame(): LocalGameFrame
-  /** The controlled player's HUD. The same object until something on it changes. */
-  getHud(): PlayerHud
-  /** Calls `listener` whenever `getHud()` changes; returns a function that unsubscribes. */
-  subscribe(listener: () => void): () => void
+export interface LocalGame extends PlayableGame {
   /** Starts (or resumes) ticking. */
   start(): void
   /** Pauses ticking; the frame stays readable. Call before throwing the game away. */
@@ -101,6 +86,7 @@ export function createLocalGame({
   }
 
   return {
+    selfId: playerId,
     getFrame() {
       // Catch up first, so a renderer frame never lands past the latest tick.
       if (cancelFrame) clock.advance(now())

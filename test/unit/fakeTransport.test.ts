@@ -68,3 +68,76 @@ describe('fake network', () => {
     await expect(network.flush()).rejects.toThrow('boom')
   })
 })
+
+describe('fake network with time', () => {
+  async function linked(
+    conditions: Parameters<ReturnType<typeof createFakeNetwork>['setConditions']>[0]
+  ) {
+    let time = 0
+    const network = createFakeNetwork({ now: () => time })
+    const listener = await network.transport().listen('host')
+    const received: [number, unknown][] = []
+    listener.onConnection((connection) =>
+      connection.onMessage((data) => received.push([time, data]))
+    )
+    const pending = network.transport().connect('host')
+    await network.flush()
+    const guest = await pending
+    network.setConditions(conditions)
+    return {
+      network,
+      guest,
+      received,
+      async at(ms: number) {
+        time = ms
+        await network.flush()
+      },
+    }
+  }
+
+  it('delays messages by the latency and keeps them in order despite jitter', async () => {
+    const link = await linked({ latencyMs: 100, jitterMs: 80, seed: 1 })
+    for (let i = 0; i < 20; i++) link.guest.send(`m${i}`)
+    await link.at(99)
+    expect(link.received).toEqual([])
+    await link.at(1000)
+    expect(link.received.map(([, data]) => data)).toEqual(
+      Array.from({ length: 20 }, (_, i) => `m${i}`)
+    )
+  })
+
+  it('counts what is still leaving a slow link in bufferedAmount', async () => {
+    const link = await linked({ charsPerMs: 10 })
+    link.guest.send('x'.repeat(100))
+    link.guest.send('y'.repeat(100))
+    expect(link.guest.bufferedAmount).toBe(200)
+    await link.at(10)
+    expect(link.guest.bufferedAmount).toBe(100)
+    expect(link.received).toHaveLength(1)
+    await link.at(20)
+    expect(link.guest.bufferedAmount).toBe(0)
+    expect(link.received.map(([t]) => t)).toEqual([10, 20])
+  })
+
+  it('holds deliveries during a stall and lets them through in one burst', async () => {
+    const link = await linked({ latencyMs: 10 })
+    link.guest.send('before')
+    link.network.stall(500)
+    await link.at(100)
+    link.guest.send('during')
+    await link.at(499)
+    expect(link.received).toEqual([])
+    await link.at(500)
+    expect(link.received).toEqual([
+      [500, 'before'],
+      [500, 'during'],
+    ])
+  })
+
+  it('reports 0 buffered once closed', async () => {
+    const link = await linked({ charsPerMs: 1 })
+    link.guest.send('slow')
+    link.guest.close()
+    expect(link.guest.bufferedAmount).toBe(0)
+  })
+})

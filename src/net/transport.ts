@@ -46,6 +46,11 @@ export interface Connection {
   readonly remoteId: string
   /** True until the connection closes; then it stays false for good. */
   readonly open: boolean
+  /**
+   * Bytes (roughly: UTF-16 characters for the fake) sent but not yet handed to the network, so a
+   * sender can skip messages that would only add to a backlog. 0 once closed.
+   */
+  readonly bufferedAmount: number
   /** Sends one message. Ignored once the connection has closed. */
   send(message: string): void
   /** Calls `listener` with each message received. Data is untrusted and may not even be a string. */

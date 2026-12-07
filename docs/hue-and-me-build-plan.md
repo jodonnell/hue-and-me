@@ -54,7 +54,7 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - Broker host and ICE servers come from Vite env vars with public-PeerJS defaults; document them in README.
   - **Done when:** tests with the fake transport cover join, version mismatch, a full room (third peer refused), lobby state changes and start; two browser tabs can join each other via PeerJS.
 
-- [ ] **1.6 Networked play**
+- [x] **1.6 Networked play**
   - The host and guest loops live in `src/session/`. Host runs the sim at the configured tick rate and sends snapshots to the guest; the guest sends sequenced inputs and commands, validated by the host sim.
   - Guest predicts its own movement and reconciles with snapshots; other entities are interpolated. The host plays with no added latency.
   - Both players see each other move, carry, place and dispose of cans.
@@ -66,7 +66,15 @@ Release chunk ids: `1.x` = v0.1, `2.x` = v0.2, and so on.
   - The renderer's `RenderFrame` has one interpolation alpha; the guest loop combines its predicted self with the interpolated partner into that shape (or extend `RenderFrame` if that gets awkward).
   - **Done when:** tests with the fake transport and simulated latency show guest prediction converging to the host state and guest commands that conflict with the host resolved by the host (e.g. both grab one can); two browser tabs play together smoothly.
 
+- [ ] **1.6b Test shortcuts (solo and two-tab seats)**
+  - `?solo`: skip the menu and start a one-player game in this browser (the Local Test setup: one keyboard player, partner idle). Available in every build, not just dev.
+  - `?seat=1` / `?seat=2`: two tabs in the same browser go straight into a two-player game with default names and aprons, auto-ready and auto-start once both seats are open. Seat 1 is the host. The tabs talk over a `BroadcastChannel` transport (a third `Transport` implementation in `src/net/`, no PeerJS or broker needed, works offline). Reloading a seat's tab rejoins as that seat (if reconnect isn't built yet, reloading either tab restarts the game for both).
+  - `?seat=1&net=peer` / `?seat=2&net=peer`: the same over real PeerJS; seat 1 hosts and publishes its room code in `localStorage`, seat 2 reads it and joins.
+  - These shortcuts only change how a game starts: the host still validates everything, and the handshake still checks versions. Unknown or invalid values fall back to the main menu. The README documents them.
+  - **Done when:** tests cover URL parsing, the BroadcastChannel transport (behind the same transport tests as the fake, using an in-memory `BroadcastChannel` stand-in in jsdom), seat auto-start and the solo start; in a real browser, `?solo` plays, and two tabs with `?seat=1` and `?seat=2` play together, both over `BroadcastChannel` and with `&net=peer`.
+
 - [ ] **1.7 Disconnect, pause and reconnect**
+  - Explain connection failures in plain words instead of PeerJS's raw message: e.g. for `negotiation-failed`, say the two networks couldn't connect directly and suggest trying another network; point to the TURN setup in the README.
   - Detect silently dead links with a protocol-level ping and idle timeout (PeerJS may take a long time, or never, to report a closed channel after a crash, Wi-Fi loss or sleep).
   - The host reconnects to the PeerJS broker after a broker disconnect (`peer.reconnect()`), and `createHostLobby` can reopen a specific room code.
   - If either player disconnects, the game pauses for both with a visible status.
@@ -133,6 +141,17 @@ Defaults chosen during building, one line each, with the chunk that chose them.
 - 1.5: PeerJS is lazy-loaded into its own chunk; `App` takes an injectable `createTransport` so tests use the in-memory fake.
 - 1.5: An invite link opens Join Game with the code filled in (the player presses Join); leaving to the menu removes `?room=` and the remembered code.
 - 1.5: Broker and ICE settings come from `VITE_PEER_*` and `VITE_ICE_SERVERS` env vars (documented in README), defaulting to the PeerJS cloud broker.
+- 1.6: Protocol 2 adds `input` (`seq`, movement, action, `seenFocus`) and `snapshot` (`ack`, `layout` only when it changes, the rest of `GameState`); snapshots carry full state, no deltas.
+- 1.6: A guest command carries the focus it saw (`PlayerInput.seenFocus`); `tick` runs it only if it matches the sim's own `findFocus` (a seen `dispose` also matches `confirmDispose` at the same bin, so a quick double E works online).
+- 1.6: Host input queue: repeats a late guest's last movement for up to 3 ticks, drains extra waiting inputs two per tick after 3 ticks of backlog, never drops or merges commands, refuses repeated or already-used sequence numbers, hard cap 64 held inputs.
+- 1.6: The host skips a snapshot while more than 4 KB waits on the connection; the next one carries the latest state.
+- 1.6: The guest draws its partner and the partner's cans 2 ticks (100 ms) behind the newest snapshot (render clock speeds up or slows by up to 20%, jumps when more than 10 ticks off); its own player and cans come from its prediction and the newest snapshot; focus comes from the newest snapshot.
+- 1.6: Guest prediction blocks against the partner's newest-snapshot position; commands are not predicted.
+- 1.6: `RenderFrame` gained optional `playerAlpha` and `focus`.
+- 1.6: Host and guest loops tick from a worker-backed timer (Blob URL worker, falls back to `setTimeout`) so hidden tabs keep ticking; host catch-up up to 40 ticks, guest 5.
+- 1.6: The guest's game starts with the host's first snapshot; it gives up with a "refresh and start again" message after 10 s or 20 unreadable snapshots in a row. The host seed comes from `crypto.getRandomValues`.
+- 1.6: A disconnect stops the game and leaves the last frame with a notice and "Back to menu" (pause and reconnect come in 1.7).
+- 1.6: Game-rule numbers live in `src/sim/config.ts`; connection and sync constants in `NET_CONFIG` (`src/net/config.ts`).
 
 ## Phase 0 — Development instructions
 

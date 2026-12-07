@@ -145,12 +145,40 @@ export interface Player {
  */
 export type PlayerAction = 'none' | 'interact' | 'pickUpPlace'
 
+/** What a player would do to their focus. Each action belongs to one command key. */
+export type FocusAction =
+  /** Take a new open can from the base supply (interact). */
+  | 'takeBase'
+  /** Pick the can up from a slot (pick up / place). */
+  | 'pickUp'
+  /** Put the carried can into an empty slot (pick up / place). */
+  | 'place'
+  /** Start throwing the carried can away at the disposal bin (interact). */
+  | 'dispose'
+  /** Confirm a started disposal (interact again within the confirm window). */
+  | 'confirmDispose'
+
+/** The nearest thing a player can act on: a station, the slot (if it has slots) and the action. */
+export interface Focus {
+  stationId: string
+  /** The slot acted on, or `null` for stations without slots (supply, disposal bin). */
+  slot: number | null
+  action: FocusAction
+}
+
 /** One player's input for one tick. Plain data; guest input is sanitized before use. */
 export interface PlayerInput {
   moveX: Axis
   moveY: Axis
   /** At most one command per tick. Missing means `none`. */
   action?: PlayerAction
+  /**
+   * The focus the player saw when they pressed the command key (a networked guest sends it, since
+   * its view lags the host's). If present, the command runs only if it still equals the sim's own
+   * focus for that player; otherwise it is rejected, so a delayed press can't act on a different
+   * can or slot than the one shown. Missing means no check (local players see the current state).
+   */
+  seenFocus?: Focus | null
 }
 
 /** Inputs for one tick, keyed by player. A missing player stands still. */
