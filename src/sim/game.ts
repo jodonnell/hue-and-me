@@ -11,6 +11,7 @@ import {
   isKeyCommand,
   seenFocusMatches,
 } from './interaction'
+import { noClosingValue } from './ledger'
 import { log } from './log'
 import { advancePours, applyMixerCommand, expireMixerLocks, movementInput } from './mixer'
 import { IDLE_INPUT, isPlayerPlacementFree, movePlayer, sanitizeInput } from './movement'
@@ -72,6 +73,7 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
     day: newDay(config.debug.startDay, seed),
     cash: config.pricing.startingCash,
     stats: emptyStats(),
+    closing: noClosingValue(),
     moneyEvents: [],
     nextMoneyEventId: 1,
   }

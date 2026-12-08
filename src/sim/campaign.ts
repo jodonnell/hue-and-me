@@ -5,10 +5,12 @@ import { newDay, settleReview } from './days'
 import { canGroupProblem } from './delivery'
 import { placeProblem } from './finishing'
 import type { Apron, LobbyState } from './lobby'
+import { cansValue, recordClosing, recordWaste } from './ledger'
 import { log } from './log'
 import type {
   Can,
   CanContents,
+  ClosingValue,
   GameState,
   PlayerId,
   Station,
@@ -68,6 +70,8 @@ export interface CampaignState {
   cash: number
   /** Running totals (sales, customers served and lost, ...). */
   stats: StoreStats
+  /** What the last round-end review kept, at material cost (see `ledger.ts`). */
+  closing: ClosingValue
   /**
    * The day a continued game starts on (before opening): the day after the one saved, if it was
    * over (lights out or results), otherwise the day saved, played again from the start.
@@ -87,6 +91,9 @@ export function dayToContinue(game: Pick<GameState, 'day'>): number {
  * the review the results would start with), since the save continues at the next day; every
  * mixer pours what it still owes at once (each ounce using stock as it would have; an ounce the
  * stock can't cover is left out), and cans set aside for an order are plain finished paint again.
+ * When the review was carried out, its closing figures are recorded after the pours, so they
+ * match the cans saved. (In a running game the review's figures are taken at confirm, before a
+ * pending pour carries on the next day; its ounces are still stock until then.)
  */
 export function settleForSave(game: GameState, config: Config = CONFIG): GameState {
   const reviewed = settleReview(game, config)
@@ -98,12 +105,13 @@ export function settleForSave(game: GameState, config: Config = CONFIG): GameSta
       else log.warn('Pour left out of a save', { canId: pour.canId, reason: poured.reason })
     }
   }
-  return {
+  const settled: GameState = {
     ...next,
     cans: next.cans.map((c) =>
       c.state === 'ready' ? { ...c, state: 'finished', assignment: null } : c
     ),
   }
+  return reviewed === game ? settled : recordClosing(settled, game.day.number, config)
 }
 
 /**
@@ -141,6 +149,7 @@ export function captureCampaign(
     unlocks: settled.unlocks,
     cash: settled.cash,
     stats: { ...settled.stats },
+    closing: { ...settled.closing },
     day: dayToContinue(settled),
   }
 }
@@ -176,9 +185,9 @@ function fallbackRank(station: Readonly<Station>): number {
  * stock, cash, totals, unlocks and cans.
  * A stored can goes back into its own slot if that still exists and would take it, otherwise
  * into the first free slot that would (shelves first, then the front counter, then the rest);
- * cans with no room left are dropped. Carried cans go back into the same player's hands. A can
- * saved as set aside for an order (`ready`) or put away (`stored`, older saves) comes back as
- * plain finished paint, so it can be sold.
+ * cans with no room left are thrown away (their material cost recorded as waste). Carried cans
+ * go back into the same player's hands. A can saved as set aside for an order (`ready`) or put
+ * away (`stored`, older saves) comes back as plain finished paint, so it can be sold.
  */
 export function createGameFromCampaign(
   seed: number,
@@ -204,6 +213,7 @@ export function createGameFromCampaign(
     cans.push({ id: canId(nextCanId++), ...contents, location, assignment: null })
   }
   const unplaced: CanContents[] = []
+  const dropped: CanContents[] = []
   // Own slots first, so a can that lost its slot never takes one another can still has.
   for (const stored of campaign.storedCans) {
     const contents = plain(stored)
@@ -238,18 +248,26 @@ export function createGameFromCampaign(
       }
       if (placed) break
     }
-    if (!placed) log.warn('Saved can dropped: no room for it', { state: contents.state })
+    if (!placed) {
+      log.warn('Saved can dropped: no room for it', { state: contents.state })
+      dropped.push(contents)
+    }
   }
-  return {
-    ...game,
-    cans,
-    nextCanId,
-    stock: campaign.stock,
-    unlocks: campaign.unlocks,
-    cash: campaign.cash,
-    stats: { ...campaign.stats },
-    day: newDay(campaign.day, seed),
-  }
+  // A can with nowhere to go is thrown away: its material cost is waste, so it's still counted.
+  return recordWaste(
+    {
+      ...game,
+      cans,
+      nextCanId,
+      stock: campaign.stock,
+      unlocks: campaign.unlocks,
+      cash: campaign.cash,
+      stats: { ...campaign.stats },
+      closing: { ...campaign.closing },
+      day: newDay(campaign.day, seed),
+    },
+    cansValue(dropped)
+  )
 }
 
 /** A campaign's players with `selfId`'s player first: who this browser plays, and the partner. */

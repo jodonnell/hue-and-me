@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   CONFIG,
+  zeroStats,
   canGroupProblem,
   createGame,
   customerQueue,
@@ -156,9 +157,11 @@ describe('delivering a can straight to the customer', () => {
     // 1500 of 1900 patience left is 78.95% satisfaction (kept in basis points).
     expect(start.cans[0].cost).toBe(10)
     expect(done.stats).toEqual({
+      ...zeroStats(),
       cansSold: 1,
       sales: SKY_BLUE_MATTE,
       tips: tip + extra,
+      walkOutTips: extra,
       customersServed: 1,
       customersLost: 0,
       materialCost: 10,

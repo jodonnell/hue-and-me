@@ -15,6 +15,7 @@ import {
   type Can,
   type CanAssignment,
   type CanLocation,
+  type ClosingValue,
   type Config,
   type Customer,
   type CustomerPhase,
@@ -621,6 +622,16 @@ function decodeStats(value: unknown): StoreStats | null {
   return stats
 }
 
+/** What the last round-end review kept: a day from 0 and two amounts, all whole numbers. */
+function decodeClosing(value: unknown): ClosingValue | null {
+  if (!isObject(value)) return null
+  const day = int(field(value, 'day'), 0, NET_CONFIG.maxDay)
+  const storedValue = int(field(value, 'storedValue'), 0, Number.MAX_SAFE_INTEGER)
+  const workInProgress = int(field(value, 'workInProgress'), 0, Number.MAX_SAFE_INTEGER)
+  if (day === null || storedValue === null || workInProgress === null) return null
+  return { day, storedValue, workInProgress }
+}
+
 /**
  * Floating payment amounts: at most `maxMoneyEvents`, ids increasing and below `nextId`, paid
  * no later than `tick`, at least $1, floating from near the store (where customers walk).
@@ -701,10 +712,13 @@ export function decodeSnapshotState(
   const day = decodeDay(field(value, 'day'))
   const cash = int(field(value, 'cash'), 0, Number.MAX_SAFE_INTEGER)
   const stats = decodeStats(field(value, 'stats'))
+  const closing = decodeClosing(field(value, 'closing'))
   const nextMoneyEventId = int(field(value, 'nextMoneyEventId'), 1, Number.MAX_SAFE_INTEGER)
-  if (cash === null || !stats || nextMoneyEventId === null) return null
+  if (cash === null || !stats || !closing || nextMoneyEventId === null) return null
   if (tick === null || seed === null || nextCanId === null || !stock || !unlocks) return null
   if (nextCustomerId === null || nextOrderNumber === null || !day) return null
+  // The last review was of an earlier day.
+  if (closing.day >= day.number) return null
   if (!Array.isArray(rawPours) || rawPours.length > NET_CONFIG.maxStations) return null
   if (!Array.isArray(rawPlayers) || rawPlayers.length !== PLAYER_IDS.length) return null
   if (!Array.isArray(rawCans) || rawCans.length > NET_CONFIG.maxCans) return null
@@ -804,6 +818,7 @@ export function decodeSnapshotState(
     day,
     cash,
     stats,
+    closing,
     moneyEvents,
     nextMoneyEventId,
   }

@@ -9,6 +9,7 @@ import {
   parseSave,
 } from '../../src/save'
 import {
+  CONFIG,
   emptyStats,
   emptyCanContents,
   hammerTicks,
@@ -177,6 +178,7 @@ describe('parseSave', () => {
           unlocks: unlocks(),
           cash: 150,
           stats: sampleSave().campaign.stats,
+          closing: { day: 0, storedValue: 0, workInProgress: 0 },
           day: 1,
         },
       })
@@ -245,10 +247,12 @@ describe('parseSave', () => {
           storedCans: [{ stationId: 'shelf-1', slot: 1, ...emptyCanContents() }],
           stock: startingStock(),
           unlocks: startingUnlocks(),
+          // Format 6 counts the empty can kept as work in progress.
+          closing: { day: 0, storedValue: 0, workInProgress: CONFIG.pricing.canCost },
         },
       },
     })
-    expect(SAVE_FORMAT_VERSION).toBe(5)
+    expect(SAVE_FORMAT_VERSION).toBe(6)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -508,7 +512,12 @@ describe('format 5: end-of-day results', () => {
       ok: true,
       save: {
         ...sampleSave(),
-        campaign: { ...sampleSave().campaign, stats: { ...emptyStats(), ...v4Stats }, day: 6 },
+        campaign: {
+          ...sampleSave().campaign,
+          stats: { ...emptyStats(), ...v4Stats },
+          closing: { ...sampleSave().campaign.closing, day: 5 },
+          day: 6,
+        },
       },
     })
   })
@@ -526,5 +535,61 @@ describe('format 5: end-of-day results', () => {
     const missing: Partial<typeof stats> = { ...stats }
     delete missing.waste
     expect(parseSave(rawCampaign({ stats: missing }))).toEqual({ ok: false, error: 'invalid' })
+  })
+})
+
+describe('format 6: accounting', () => {
+  it('loads a format 5 save keeping every total, with zero new ones and what it holds as kept', () => {
+    const v5Stats = {
+      cansSold: 4,
+      sales: 110,
+      tips: 7,
+      customersServed: 3,
+      customersLost: 2,
+      materialCost: 40,
+      waste: 9,
+      fulfilmentTicks: 3600,
+      satisfaction: 21_000,
+    }
+    const v5Campaign = { ...(raw().campaign as Record<string, unknown>) }
+    delete v5Campaign.closing
+    const result = parseSave({
+      ...raw(),
+      version: 5,
+      campaign: {
+        ...v5Campaign,
+        stats: v5Stats,
+        day: 4,
+        carriedCans: [{ playerId: 'p2', ...emptyCanContents(), sheen: 'matte', cost: 5 }],
+      },
+    })
+    expect(result.ok && result.save.campaign).toMatchObject({
+      stats: { ...emptyStats(), ...v5Stats },
+      // The shelf's Sky Blue is stored value; the carried empty Matte can work in progress.
+      closing: { day: 3, storedValue: 10, workInProgress: 5 },
+    })
+  })
+
+  it('keeps the closing figures of a format 6 save and refuses broken ones', () => {
+    const closing = { day: 4, storedValue: 19, workInProgress: 5 }
+    const result = parseSave(rawCampaign({ closing, day: 5 }))
+    expect(result.ok && result.save.campaign.closing).toEqual(closing)
+    for (const bad of [
+      undefined,
+      null,
+      { ...closing, day: 5 },
+      { ...closing, day: -1 },
+      { ...closing, storedValue: -1 },
+      { ...closing, workInProgress: 2.5 },
+      { day: 4, storedValue: 19 },
+    ]) {
+      expect(parseSave(rawCampaign({ closing: bad, day: 5 }))).toEqual({
+        ok: false,
+        error: 'invalid',
+      })
+    }
+    const stats = { ...emptyStats(), walkOutTips: 3, spentOnCans: 15, spentOnStorage: 100 }
+    const parsed = parseSave(rawCampaign({ stats }))
+    expect(parsed.ok && parsed.save.campaign.stats).toEqual(stats)
   })
 })

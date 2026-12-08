@@ -1,15 +1,8 @@
-import { finishShaking, shakingDone, type Outcome } from './cans'
+import { finishShaking, type Outcome } from './cans'
 import { CONFIG, type Config } from './config'
+import { cansValue, isCompletedPaint, keptValue, operatingProfit } from './ledger'
 import { log } from './log'
-import type {
-  Can,
-  CanContents,
-  CanReview,
-  GameState,
-  PlayerId,
-  StoreLayout,
-  StoreStats,
-} from './types'
+import type { Can, CanReview, GameState, PlayerId, StoreLayout, StoreStats } from './types'
 
 /*
  * The round-end review and the day's results (the Days, Pricing and Leftover paint specs).
@@ -34,7 +27,8 @@ import type {
  * `days.ts`), with the review's pending throw-aways counted as waste and the completed paint it
  * keeps as stored value, so the screen shows what confirming will record. Operating profit is
  * sales and tips less the material cost of the cans sold and the waste; stored paint keeps its
- * material value (it's neither a cost nor a profit until it's sold or thrown away).
+ * material value (it's neither a cost nor a profit until it's sold or thrown away), as do kept
+ * unfinished cans (work in progress), and purchases are left out (see `ledger.ts`).
  */
 
 function ok<T>(value: T): Outcome<T> {
@@ -43,16 +37,6 @@ function ok<T>(value: T): Outcome<T> {
 
 function refuse<T>(reason: string): Outcome<T> {
   return { ok: false, reason }
-}
-
-/** True if a can is completed paint: finished (or put away), or shaken and still in the shaker. */
-export function isCompletedPaint(can: Readonly<CanContents>, config: Config = CONFIG): boolean {
-  return (
-    can.state === 'finished' ||
-    can.state === 'ready' ||
-    can.state === 'stored' ||
-    shakingDone(can, config)
-  )
 }
 
 /** Every slot of every completed-paint shelf, in station then slot order. */
@@ -231,9 +215,9 @@ export function applyReview(
 
 /** Material value of the completed paint kept on the shelf, in whole dollars. */
 export function storedValue(state: ReviewState, config: Config = CONFIG): number {
-  return state.cans
-    .filter((c) => isCompletedPaint(c, config) && isOnShelf(c, state.layout))
-    .reduce((sum, c) => sum + c.cost, 0)
+  return cansValue(
+    state.cans.filter((c) => isCompletedPaint(c, config) && isOnShelf(c, state.layout))
+  )
 }
 
 /** A can as the review lists it. */
@@ -290,11 +274,13 @@ export interface DayResults {
   waste: number
   /** Material value of the completed paint kept on the shelf (after the review). */
   storedValue: number
+  /** Material value of the unfinished cans kept (after the review): work in progress. */
+  workInProgress: number
   /** Average seconds from order to completion over served customers, or `null` if none. */
   averageFulfilmentSeconds: number | null
   /** Satisfaction in whole percent (rounded half up), or `null` with no customers. */
   satisfactionPercent: number | null
-  /** Sales and tips less material cost and waste. */
+  /** Sales and tips less material cost and waste (purchases and stored paint left out). */
   operatingProfit: number
   /** Shared cash now. */
   cash: number
@@ -307,22 +293,23 @@ export interface DayResults {
 export function pendingWaste(state: Pick<GameState, 'cans' | 'day'>): number {
   if (state.day.phase !== 'results') return 0
   const marked = new Set(state.day.discard)
-  return state.cans.filter((c) => marked.has(c.id)).reduce((sum, c) => sum + c.cost, 0)
+  return cansValue(state.cans.filter((c) => marked.has(c.id)))
 }
 
 /**
- * Material value of the completed paint the review keeps (at the results), else of what's on
- * the shelf now.
+ * Material value of what the review keeps: completed paint (stored value) and unfinished cans
+ * (work in progress), as confirming will record them (`recordClosing`). Outside the results
+ * nothing is marked, so that's every can.
  */
-export function keptStoredValue(
-  state: Pick<GameState, 'cans' | 'day' | 'layout'>,
+export function keptValues(
+  state: Pick<GameState, 'cans' | 'day'>,
   config: Config = CONFIG
-): number {
-  if (state.day.phase !== 'results') return storedValue(state, config)
+): { storedValue: number; workInProgress: number } {
   const marked = new Set(state.day.discard)
-  return state.cans
-    .filter((c) => !marked.has(c.id) && isCompletedPaint(c, config))
-    .reduce((sum, c) => sum + c.cost, 0)
+  return keptValue(
+    state.cans.filter((c) => !marked.has(c.id)),
+    config
+  )
 }
 
 /** The day's results so far (see the top of the file). */
@@ -330,6 +317,7 @@ export function dayResults(state: GameState, config: Config = CONFIG): DayResult
   const stats: StoreStats = state.day.stats
   const waste = stats.waste + pendingWaste(state)
   const customers = stats.customersServed + stats.customersLost
+  const kept = keptValues(state, config)
   return {
     day: state.day.number,
     customersServed: stats.customersServed,
@@ -339,13 +327,14 @@ export function dayResults(state: GameState, config: Config = CONFIG): DayResult
     tips: stats.tips,
     materialCost: stats.materialCost,
     waste,
-    storedValue: keptStoredValue(state, config),
+    storedValue: kept.storedValue,
+    workInProgress: kept.workInProgress,
     averageFulfilmentSeconds:
       stats.customersServed > 0
         ? Math.round(stats.fulfilmentTicks / stats.customersServed / config.tickRate)
         : null,
     satisfactionPercent: customers > 0 ? Math.round(stats.satisfaction / customers / 100) : null,
-    operatingProfit: stats.sales + stats.tips - stats.materialCost - waste,
+    operatingProfit: operatingProfit(stats, waste),
     cash: state.cash,
     lifetimeSales: state.stats.sales,
     rating: dayRating(stats, config),

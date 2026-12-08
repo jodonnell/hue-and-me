@@ -595,8 +595,9 @@ function ingredientName(ingredient: IngredientId, config: Config): string {
 }
 
 /**
- * The debug restock (`CONFIG.debug.restock`; v0.2 has no buying yet): every supply goes back up
- * to at least its starting amount. Never part of normal play.
+ * The debug restock (`CONFIG.debug.restock`, dev builds only): every supply goes back up to at
+ * least its starting amount. Never part of normal play, and not a purchase: it charges no cash
+ * and records nothing in the totals (buying goes through `recordPurchase`, 3.4).
  */
 export function restock(state: GameState, config: Config = CONFIG): GameState {
   const start = startingStock(config)

@@ -13,7 +13,7 @@
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 13/13 ✅    |
-| 3    | Days, finances, inventory and storage      | 2/7         |
+| 3    | Days, finances, inventory and storage      | 3/7         |
 | 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
@@ -226,7 +226,7 @@ What Task 2 leaves for this task to build on (read the 2.x "Decisions made" firs
   - Autosave at the end of every day (replacing the v0.1 manual Save as the main path); save format bump with a migration.
   - **Done when:** tests cover every results number against a scripted day, ratings, the shelf review, autosave and loading mid-campaign.
 
-- [ ] **3.3 Accounting**
+- [x] **3.3 Accounting**
   - Cost of goods sold vs waste vs stored value, recorded when cans are sold, thrown away or kept (Pricing spec); purchases charge cash once; consumption never charges again.
   - **Done when:** tests prove sales are credited once, purchases charged once, waste and stored value correct across days and saves.
 
@@ -456,6 +456,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 3.2: Average time per order runs from the order being revealed to completion, served orders only, whole seconds. Satisfaction is each served customer's patience left at completion averaged over everyone served or lost (lost = 0), stored in basis points and rounded only for display; ratings compare unrounded figures. Old `stored`-state cans load as finished paint.
 - 3.2: Shelf review (`src/sim/review.ts`) at results lists every can with Keep / Throw away for either player (`reviewCan`, host-validated; keeping beyond shelf room is refused; any change clears both ready marks). It starts with finished cans kept while the shelf has room (cans already on the shelf first, then oldest first), the rest marked to throw away, and unfinished cans kept. "Completed paint" is finished cans plus cans done shaking. The shelf holds 2 and accepts any can during the day. On confirm the review runs once: thrown cans removed as waste, kept finished cans move to free shelf slots (a shaken can comes out finished), kept unfinished cans stay put so machines resume.
 - 3.2: The host autosaves when the results appear (with the starting review) and again when it confirms them (final marks win; each save replaces the last); solo doesn't save. The guest gets a copy each time, as with manual saves, and the manual Save stays in the host's menu. A manual save at results applies the review as it stands; one at lights out applies the starting review. Continue lists "Day N · $cash · N cans". Save format 5 (format 4 loads with zero new totals); protocol 16.
+- 3.3: All money goes through `src/sim/ledger.ts`: `recordSale` (a list of `{canId, price}`; only cans still present are paid, so nothing is credited twice), `recordTip`, `recordWaste`/`throwAwayCans`, `recordPurchase` and `recordClosing`. Totals stay in `StoreStats` (today and lifetime); walk-out tips count inside `tips` and also on their own (`walkOutTips`).
+- 3.3: Purchases are totalled by category (cans, sheens, ingredients, storage; equipment in Task 4), charged once, refused when cash is short (spending the last dollar is allowed), and left out of operating profit. The dev restock is not a purchase. `stockValue` (raw materials at cost) exists for 3.7 and isn't shown.
+- 3.3: At each review the day records stored value (kept completed paint) and work in progress (kept unfinished cans at full material cost) in `closing`; both are shown separately and neither counts in profit. Results show a Purchases row and an "Unfinished cans value" line only when non-zero. A saved can with no room on load is thrown away as waste. Save format 6; protocol 17.
 
 ## Development spec: development instructions
 

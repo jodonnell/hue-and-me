@@ -45,6 +45,11 @@ describe('captureCampaign', () => {
       customersLost: 1,
       materialCost: 0,
       waste: 0,
+      walkOutTips: 0,
+      spentOnCans: 0,
+      spentOnSheens: 0,
+      spentOnIngredients: 0,
+      spentOnStorage: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
     }
@@ -67,6 +72,7 @@ describe('captureCampaign', () => {
       unlocks,
       cash: 205,
       stats,
+      closing: { day: 0, storedValue: 0, workInProgress: 0 },
       day: 1,
     })
   })
@@ -86,7 +92,13 @@ describe('createGameFromCampaign', () => {
 
   const stock = startingStock()
   const unlocks = startingUnlocks()
-  const money = { carriedCans: [], cash: 150, stats: emptyStats(), day: 1 }
+  const money = {
+    carriedCans: [],
+    cash: 150,
+    stats: emptyStats(),
+    closing: { day: 0, storedValue: 0, workInProgress: 0 },
+    day: 1,
+  }
 
   it('starts a fresh game with the stock, unlocks and stored cans back in their slots', () => {
     const lowStock = { ...stock, emptyCans: 1 }
@@ -136,6 +148,11 @@ describe('createGameFromCampaign', () => {
     const storedCans = Array.from({ length: 12 }, () => ({ ...can, stationId: 'gone', slot: 0 }))
     const game = createGameFromCampaign(1, { players, ...money, stock, unlocks, storedCans })
     expect(game.cans.length).toBeLessThan(12)
+    // Thrown away: their material cost is waste, so no can's cost goes missing.
+    const dropped = 12 - game.cans.length
+    expect(game.stats.waste).toBe(dropped * CONFIG.pricing.canCost)
+    expect(game.day.stats.waste).toBe(dropped * CONFIG.pricing.canCost)
+    expect(game.cash).toBe(money.cash)
     const places = game.cans.map((c) => JSON.stringify(c.location))
     expect(new Set(places).size).toBe(places.length)
     expect(
@@ -285,6 +302,11 @@ describe('saving unfinished business', () => {
       customersLost: 1,
       materialCost: 0,
       waste: 0,
+      walkOutTips: 0,
+      spentOnCans: 0,
+      spentOnSheens: 0,
+      spentOnIngredients: 0,
+      spentOnStorage: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
     }
@@ -299,6 +321,7 @@ describe('saving unfinished business', () => {
       unlocks: startingUnlocks(),
       cash: 234,
       stats,
+      closing: { day: 0, storedValue: 0, workInProgress: 0 },
       day: 1,
     })
     expect(game.cash).toBe(234)

@@ -8,6 +8,7 @@ import {
   cleanName,
   emptyCanContents,
   emptyStats,
+  keptValue,
   log,
   readCanContents,
   readStock,
@@ -16,6 +17,8 @@ import {
   type CampaignPlayer,
   type CampaignState,
   type CarriedCan,
+  type CanContents,
+  type ClosingValue,
   type PlayerId,
   type StoreStats,
   type StoredCan,
@@ -173,12 +176,51 @@ function migrateV4(save: Fields): Fields {
   }
 }
 
+/**
+ * Format 5 → format 6 (3.3: accounting). Format 6's running totals add walk-out tips and cash spent
+ * on purchases by category (zero for older campaigns, which couldn't buy anything and counted
+ * walk-out tips only inside the tips), keeping every existing total. It also holds the value of
+ * what the last round-end review kept: a format 5 save was made after its review (or mid-day,
+ * from that day's start), so that's every can it holds (completed paint as stored value, the
+ * rest as work in progress), for the day before the one it continues on. Cans the decoder will
+ * leave out (unreadable) count for nothing.
+ */
+function migrateV5(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 6 }
+  const stats = field(campaign, 'stats')
+  const day = field(campaign, 'day')
+  const cans: CanContents[] = []
+  for (const key of ['storedCans', 'carriedCans']) {
+    const list = field(campaign, key)
+    if (!Array.isArray(list)) continue
+    for (const entry of list as unknown[]) {
+      const contents = readCanContents(entry, CONFIG, { fitToConfig: true })
+      if (contents) cans.push(contents)
+    }
+  }
+  const closing: ClosingValue = {
+    day: typeof day === 'number' && Number.isSafeInteger(day) && day > 1 ? day - 1 : 0,
+    ...keptValue(cans, CONFIG),
+  }
+  return {
+    ...save,
+    version: 6,
+    campaign: {
+      ...campaign,
+      stats: isObject(stats) ? { ...emptyStats(), ...stats } : stats,
+      closing,
+    },
+  }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
   2: migrateV2,
   3: migrateV3,
   4: migrateV4,
+  5: migrateV5,
 }
 
 export interface FormatOptions {
@@ -315,6 +357,16 @@ function decodeStats(value: unknown): StoreStats | null {
   return stats
 }
 
+/** What the last round-end review kept: a day before `day` and two amounts within bounds. */
+function decodeClosing(value: unknown, day: number): ClosingValue | null {
+  if (!isObject(value)) return null
+  const reviewed = int(field(value, 'day'), 0, day - 1)
+  const storedValue = int(field(value, 'storedValue'), 0, SAVE_CONFIG.maxMoney)
+  const workInProgress = int(field(value, 'workInProgress'), 0, SAVE_CONFIG.maxMoney)
+  if (reviewed === null || storedValue === null || workInProgress === null) return null
+  return { day: reviewed, storedValue, workInProgress }
+}
+
 /**
  * Unlock lists, in config order. Unknown entries are left out (a color retired in tuning just
  * isn't unlocked any more), but each list must be an array of strings.
@@ -349,7 +401,9 @@ function decodeCampaign(value: unknown): CampaignState | null {
   const day = int(field(value, 'day'), 1, SAVE_CONFIG.maxDay)
   if (!players || !storedCans || !carriedCans || !stock || !unlocks) return null
   if (cash === null || !stats || day === null) return null
-  return { players, storedCans, carriedCans, stock, unlocks, cash, stats, day }
+  const closing = decodeClosing(field(value, 'closing'), day)
+  if (!closing) return null
+  return { players, storedCans, carriedCans, stock, unlocks, cash, stats, closing, day }
 }
 
 /** Brings a save up to `version` with `migrations`, or says why it can't. */

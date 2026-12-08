@@ -1,6 +1,6 @@
 import { canInSlot, pourIngredient, pourOut, type Outcome } from './cans'
 import { CONFIG, pourTicks, type Config } from './config'
-import { addStats } from './days'
+import { recordWaste } from './ledger'
 import { log } from './log'
 import { INGREDIENT_IDS, toOunces, totalOunces } from './paint'
 import type {
@@ -160,9 +160,9 @@ export function emptyMixerCan(
   if (!result.ok) return result
   log.info('Paint poured out', { playerId, canId: can.id, wasted: result.value.wasted })
   return ok(
-    addStats(
+    recordWaste(
       { ...state, cans: state.cans.map((c) => (c.id === can.id ? result.value.can : c)) },
-      { waste: result.value.wasted }
+      result.value.wasted
     )
   )
 }

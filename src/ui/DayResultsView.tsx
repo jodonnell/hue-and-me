@@ -1,5 +1,5 @@
 import type { DayHud, ReviewHud } from '@/src/session'
-import type { DayResults, StoreStats } from '@/src/sim'
+import { purchasesTotal, type DayResults, type StoreStats } from '@/src/sim'
 import { clockText, moneyText, ratingText, reviewCanName, reviewCanPlace } from './dayText'
 
 /*
@@ -23,8 +23,15 @@ export function ResultsTable({ day, results }: { day: DayHud; results: DayResult
     ['Material cost', (s) => moneyText(s.materialCost)],
     ['Waste', (s) => moneyText(s.waste + pending)],
   ]
+  // Purchases (3.4) aren't part of operating profit: listed only once something was bought.
+  if (purchasesTotal(totals) > 0) {
+    rows.push(['Purchases', (s) => moneyText(purchasesTotal(s))])
+  }
   const figures: [string, string][] = [
     ['Stored paint value', moneyText(results.storedValue)],
+    ...(results.workInProgress > 0
+      ? [['Unfinished cans value', moneyText(results.workInProgress)] as [string, string]]
+      : []),
     [
       'Average time per order',
       results.averageFulfilmentSeconds === null ? '–' : clockText(results.averageFulfilmentSeconds),

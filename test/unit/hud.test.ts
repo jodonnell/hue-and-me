@@ -1,7 +1,7 @@
 import { playerHudEqual, selectPlayerHud, type PlayerHud } from '@/src/session/hud'
 import { startingStock, startingUnlocks } from '@/src/sim/cans'
 import { CONFIG } from '@/src/sim/config'
-import { zeroStats } from '@/src/sim/days'
+import { zeroStats } from '@/src/sim/ledger'
 import type { GameState } from '@/src/sim/types'
 import { gameWithPlayers, testCan } from './simHelpers'
 

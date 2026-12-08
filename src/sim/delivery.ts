@@ -1,7 +1,7 @@
 import { carriedCan, type Outcome } from './cans'
 import { CONFIG, secondsToTicks, type Config } from './config'
 import { collectionSpotOf } from './customers'
-import { addStats, zeroStats } from './days'
+import { addStats, recordSale, recordTip, zeroStats, type Sale } from './ledger'
 import { log } from './log'
 import { assignedItemKeys, orderItemPrice, orderTotal } from './orders'
 import { colorByCode, matchMix, recipeOunces, roundDollars, sameOunces } from './paint'
@@ -543,23 +543,17 @@ export function handOver(
   const order = deliverableOrder(state, customer)
   if (!order) return refuse('This customer is not waiting for paint.')
   const items = order.items.map((item) => ({ ...item }))
-  const sold = new Set<string>()
+  const sales: Sale[] = []
   let next = state
-  let paid = 0
   for (const { canId, item } of plan.value) {
     const price = orderItemPrice(items[item], config)
     items[item].status = 'delivered'
-    sold.add(canId)
-    paid += price
+    sales.push({ canId, price })
     next = addMoneyEvent(next, price, 'sale', customer, config)
     log.info('Can delivered', { canId, order: order.number, price })
   }
-  // Cost of goods sold: the material cost of each can handed over (2.1).
-  const materialCost = next.cans.reduce((sum, c) => sum + (sold.has(c.id) ? c.cost : 0), 0)
-  next = addStats(
-    { ...next, cans: next.cans.filter((c) => !sold.has(c.id)), cash: next.cash + paid },
-    { cansSold: sold.size, sales: paid, materialCost }
-  )
+  // The cans leave the game as they're paid for, their material cost counted as sold (2.1).
+  next = recordSale(next, sales)
   if (!items.every((item) => item.status === 'delivered')) {
     return ok({
       ...next,
@@ -574,13 +568,12 @@ export function handOver(
   next = addMoneyEvent(next, tip, 'tip', customer, config)
   next = addMoneyEvent(next, extra, 'walkOut', customer, config)
   next = addStats(
+    recordTip(
+      { ...next, orders: next.orders.filter((o) => o.number !== order.number) },
+      tip,
+      extra
+    ),
     {
-      ...next,
-      cash: next.cash + tip + extra,
-      orders: next.orders.filter((o) => o.number !== order.number),
-    },
-    {
-      tips: tip + extra,
       customersServed: 1,
       fulfilmentTicks: Math.max(0, state.tick - order.placedTick),
       satisfaction: satisfactionPoints(customer),

@@ -1,0 +1,225 @@
+import { shakingDone, type Outcome } from './cans'
+import { CONFIG, type Config } from './config'
+import { INGREDIENT_IDS, SHEEN_IDS, ounceCost, sheenCost } from './paint'
+import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './types'
+
+/*
+ * The books (the Pricing spec): every change to the shared cash and every money total goes
+ * through the few entry points here, so each is made exactly once and in one place.
+ *
+ * - A sale (`recordSale`) takes the cans handed over out of the game, pays their price into the
+ *   cash and records their material cost as cost of goods sold, in one step: a can can't be sold
+ *   twice, and its cost is counted when it leaves.
+ * - A tip (`recordTip`), paid once when an order completes, goes into the cash, with the extra
+ *   tip for walking out counted inside it.
+ * - Waste (`recordWaste`, `throwAwayCans`) records material value thrown away: cans in the bin or
+ *   thrown away in the round-end review, paint poured out at the mixer. No cash moves (no refund).
+ * - A purchase (`recordPurchase`) charges the cash once, refused when there isn't enough, and is
+ *   totalled by what was bought. Supplies are paid for when bought; taking cans, sheens and
+ *   ingredients from stock (`cans.ts`) never touches the cash. The dev-only restock (`restock`)
+ *   is not a purchase: it charges nothing and records nothing.
+ * - The round-end review records what it kept (`recordClosing`): completed paint on the shelf
+ *   (stored value) and unfinished cans (work in progress), both at material cost, as the day's
+ *   closing figures.
+ *
+ * Every can holds the material cost of its contents (2.1), and that cost leaves the store exactly
+ * once: sold (cost of goods sold), thrown or poured away (waste), or it stays in a can (stored
+ * value or work in progress). So the stock's value at cost, plus every can's cost, plus cost of
+ * goods sold and waste, only changes when supplies come in (purchases, the debug restock). And the
+ * cash is always the starting cash plus sales and tips less purchases.
+ *
+ * Operating profit is sales and tips less cost of goods sold and waste; purchases and stored paint
+ * are left out (supplies and equipment are assets until used, sold or thrown away).
+ *
+ * Every total runs twice, for today (`DayState.stats`) and for the campaign (`GameState.stats`).
+ */
+
+/** What a purchase is for (equipment and expansion come in Task 4). */
+export type PurchaseCategory = 'cans' | 'sheens' | 'ingredients' | 'storage'
+
+export const PURCHASE_CATEGORIES: readonly PurchaseCategory[] = [
+  'cans',
+  'sheens',
+  'ingredients',
+  'storage',
+]
+
+/** The total each purchase category adds to. */
+const PURCHASE_TOTALS: Readonly<Record<PurchaseCategory, keyof StoreStats>> = {
+  cans: 'spentOnCans',
+  sheens: 'spentOnSheens',
+  ingredients: 'spentOnIngredients',
+  storage: 'spentOnStorage',
+}
+
+/** Plain zero totals. */
+export function zeroStats(): StoreStats {
+  return {
+    cansSold: 0,
+    sales: 0,
+    tips: 0,
+    walkOutTips: 0,
+    customersServed: 0,
+    customersLost: 0,
+    materialCost: 0,
+    waste: 0,
+    spentOnCans: 0,
+    spentOnSheens: 0,
+    spentOnIngredients: 0,
+    spentOnStorage: 0,
+    fulfilmentTicks: 0,
+    satisfaction: 0,
+  }
+}
+
+/** Adds `delta` to both the lifetime totals and the day's. */
+export function addStats(state: GameState, delta: Partial<StoreStats>): GameState {
+  const add = (stats: StoreStats): StoreStats => {
+    const next = { ...stats }
+    for (const key of Object.keys(delta) as (keyof StoreStats)[]) next[key] += delta[key] ?? 0
+    return next
+  }
+  return { ...state, stats: add(state.stats), day: { ...state.day, stats: add(state.day.stats) } }
+}
+
+/** The closing figures before any review: nothing kept yet. */
+export function noClosingValue(): ClosingValue {
+  return { day: 0, storedValue: 0, workInProgress: 0 }
+}
+
+/** True if a can is completed paint: finished (or put away), or shaken and still in the shaker. */
+export function isCompletedPaint(can: Readonly<CanContents>, config: Config = CONFIG): boolean {
+  return (
+    can.state === 'finished' ||
+    can.state === 'ready' ||
+    can.state === 'stored' ||
+    shakingDone(can, config)
+  )
+}
+
+/** Material value of `cans`, in whole dollars. */
+export function cansValue(cans: readonly Readonly<CanContents>[]): number {
+  return cans.reduce((sum, c) => sum + c.cost, 0)
+}
+
+/**
+ * `cans` split into completed paint (stored value) and everything else (work in progress), at
+ * material cost.
+ */
+export function keptValue(
+  cans: readonly Readonly<CanContents>[],
+  config: Config = CONFIG
+): { storedValue: number; workInProgress: number } {
+  let storedValue = 0
+  let workInProgress = 0
+  for (const can of cans) {
+    if (isCompletedPaint(can, config)) storedValue += can.cost
+    else workInProgress += can.cost
+  }
+  return { storedValue, workInProgress }
+}
+
+/**
+ * Raw materials on hand at material cost, in whole dollars: empty cans (lids included), sheen
+ * units and ingredient ounces. For the economy simulation (3.7); not shown yet.
+ */
+export function stockValue(stock: Readonly<Stock>, config: Config = CONFIG): number {
+  let value = stock.emptyCans * config.pricing.canCost
+  for (const id of SHEEN_IDS) value += stock.sheens[id] * sheenCost(id, config)
+  for (const id of INGREDIENT_IDS) value += stock.ounces[id] * ounceCost(id, config)
+  return value
+}
+
+/** Everything spent on purchases in `stats`, in whole dollars. */
+export function purchasesTotal(stats: Readonly<StoreStats>): number {
+  return PURCHASE_CATEGORIES.reduce((sum, c) => sum + stats[PURCHASE_TOTALS[c]], 0)
+}
+
+/** Sales and tips less cost of goods sold and `waste` (default the recorded waste). */
+export function operatingProfit(stats: Readonly<StoreStats>, waste = stats.waste): number {
+  return stats.sales + stats.tips - stats.materialCost - waste
+}
+
+/** A can sold and its price (whole dollars). */
+export interface Sale {
+  canId: string
+  price: number
+}
+
+/**
+ * A sale: each can sold leaves the game, its price goes into the cash, and its material cost is
+ * recorded as cost of goods sold, together. A can that isn't there (already sold or thrown away)
+ * or is listed twice is paid for only once, so nothing is ever credited twice.
+ */
+export function recordSale(state: GameState, sales: readonly Readonly<Sale>[]): GameState {
+  const prices = new Map<string, number>()
+  for (const { canId, price } of sales) if (!prices.has(canId)) prices.set(canId, price)
+  const gone = state.cans.filter((c) => prices.has(c.id))
+  const paid = gone.reduce((sum, c) => sum + (prices.get(c.id) ?? 0), 0)
+  if (gone.length === 0) return state
+  return addStats(
+    { ...state, cans: state.cans.filter((c) => !prices.has(c.id)), cash: state.cash + paid },
+    { cansSold: gone.length, sales: paid, materialCost: cansValue(gone) }
+  )
+}
+
+/**
+ * An order's tip, paid once when it completes: `tip` for patience and `walkOut` for walking out
+ * to the customer (whole dollars), both into the cash and the tips (`walkOut` also on its own).
+ */
+export function recordTip(state: GameState, tip: number, walkOut: number): GameState {
+  return addStats(
+    { ...state, cash: state.cash + tip + walkOut },
+    { tips: tip + walkOut, walkOutTips: walkOut }
+  )
+}
+
+/** Material value thrown or poured away (whole dollars): waste, with no refund. */
+export function recordWaste(state: GameState, amount: number): GameState {
+  return amount > 0 ? addStats(state, { waste: amount }) : state
+}
+
+/**
+ * Throws the cans with these ids away (the bin): they leave the game and their material cost is
+ * waste. `wasted` is that cost.
+ */
+export function throwAwayCans(
+  state: GameState,
+  canIds: Iterable<string>
+): { state: GameState; wasted: number } {
+  const thrown = new Set(canIds)
+  const wasted = cansValue(state.cans.filter((c) => thrown.has(c.id)))
+  const without = { ...state, cans: state.cans.filter((c) => !thrown.has(c.id)) }
+  return { state: recordWaste(without, wasted), wasted }
+}
+
+/** A purchase: what it's for and its price (whole dollars, discounts already applied). */
+export interface Purchase {
+  category: PurchaseCategory
+  amount: number
+}
+
+/**
+ * Charges a purchase to the shared cash, once, and adds it to its category's totals. Refused,
+ * changing nothing, for an amount that isn't a whole number of dollars from 0, an unknown
+ * category, or more than the cash there is. The caller (3.4's purchasing) adds what was bought
+ * in the same step.
+ */
+export function recordPurchase(state: GameState, purchase: Readonly<Purchase>): Outcome<GameState> {
+  const { category, amount } = purchase
+  if (!PURCHASE_CATEGORIES.includes(category)) return { ok: false, reason: 'Unknown purchase.' }
+  if (!Number.isSafeInteger(amount) || amount < 0) return { ok: false, reason: 'Invalid price.' }
+  if (amount > state.cash) return { ok: false, reason: 'Not enough cash.' }
+  if (amount === 0) return { ok: true, value: state }
+  const charged = { ...state, cash: state.cash - amount }
+  return { ok: true, value: addStats(charged, { [PURCHASE_TOTALS[category]]: amount }) }
+}
+
+/**
+ * Records what a round-end review just kept (every can left in the store, see `review.ts`) as
+ * day `day`'s closing figures: completed paint (stored value) and unfinished cans (work in
+ * progress), at material cost.
+ */
+export function recordClosing(state: GameState, day: number, config: Config = CONFIG): GameState {
+  return { ...state, closing: { day, ...keptValue(state.cans, config) } }
+}

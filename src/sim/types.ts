@@ -559,6 +559,8 @@ export interface StoreStats {
   sales: number
   /** Tips, including the extra tips for walking out. */
   tips: number
+  /** The extra tips for walking out to the customer (already counted in `tips`). */
+  walkOutTips: number
   /** Customers who got their whole order. */
   customersServed: number
   /** Customers who ran out of patience (before or after ordering) and left. */
@@ -573,6 +575,15 @@ export interface StoreStats {
    * review, and paint poured out at the mixer.
    */
   waste: number
+  /**
+   * Cash spent on supplies and upgrades (3.4's purchasing; see `ledger.ts`), in whole dollars, by
+   * what was bought: empty cans, sheens, ingredients and shelf storage. Charged once, when bought;
+   * using the supplies never charges again. Not part of operating profit (the Pricing spec).
+   */
+  spentOnCans: number
+  spentOnSheens: number
+  spentOnIngredients: number
+  spentOnStorage: number
   /** Ticks from each served customer's order being revealed to its completion, added up. */
   fulfilmentTicks: number
   /**
@@ -581,6 +592,22 @@ export interface StoreStats {
    * day's satisfaction.
    */
   satisfaction: number
+}
+
+/**
+ * The value of the cans kept at a round-end review, at material cost (2.1), recorded once when
+ * the review is carried out (see `ledger.ts`).
+ */
+export interface ClosingValue {
+  /** The day whose review it was; 0 before the first. */
+  day: number
+  /** Completed paint kept (on the shelf), in whole dollars. */
+  storedValue: number
+  /**
+   * Unfinished cans kept (work in progress: empty, mixing, lidded, sealed or still shaking), in
+   * whole dollars.
+   */
+  workInProgress: number
 }
 
 export interface GameState {
@@ -612,6 +639,8 @@ export interface GameState {
   /** Shared cash, in whole dollars. */
   cash: number
   stats: StoreStats
+  /** What the last round-end review kept (see `ledger.ts`). */
+  closing: ClosingValue
   /** Recent payments, oldest first, kept for `CONFIG.delivery.moneyFloatSeconds`. */
   moneyEvents: MoneyEvent[]
   /** Id for the next money event. */

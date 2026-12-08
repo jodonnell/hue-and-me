@@ -24,6 +24,11 @@ function day(patch: Partial<DayHud> = {}): DayHud {
       customersLost: 1,
       materialCost: 0,
       waste: 0,
+      walkOutTips: 0,
+      spentOnCans: 0,
+      spentOnSheens: 0,
+      spentOnIngredients: 0,
+      spentOnStorage: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
     },
@@ -35,6 +40,11 @@ function day(patch: Partial<DayHud> = {}): DayHud {
       customersLost: 2,
       materialCost: 0,
       waste: 0,
+      walkOutTips: 0,
+      spentOnCans: 0,
+      spentOnSheens: 0,
+      spentOnIngredients: 0,
+      spentOnStorage: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
     },
@@ -141,6 +151,7 @@ describe('the day panel', () => {
           materialCost: 36,
           waste: 14,
           storedValue: 19,
+          workInProgress: 0,
           averageFulfilmentSeconds: 65,
           satisfactionPercent: 58,
           operatingProfit: 63,
@@ -175,6 +186,62 @@ describe('the day panel', () => {
     expect(screen.getByRole('button', { name: 'Next day' })).toBeDisabled()
   })
 
+  it('lists purchases and unfinished cans only once there are some, outside operating profit', () => {
+    const results = {
+      day: 3,
+      customersServed: 3,
+      customersLost: 1,
+      cansSold: 4,
+      sales: 104,
+      tips: 9,
+      materialCost: 36,
+      waste: 5,
+      storedValue: 19,
+      workInProgress: 0,
+      averageFulfilmentSeconds: 65,
+      satisfactionPercent: 58,
+      operatingProfit: 72,
+      cash: 213,
+      lifetimeSales: 260,
+      rating: 'bronze' as const,
+    }
+    const results3 = (patch: Partial<DayHud>) =>
+      day({ phase: 'results', readyFor: { day: 3, step: 'next' }, results, ...patch })
+    const { unmount } = render(
+      <DayPanel
+        day={results3({})}
+        unlocks={{ colors: [], sheens: [] }}
+        partnerName="Theo"
+        confirms={false}
+        hostName="Rosa"
+        onReady={vi.fn()}
+        onConfirm={null}
+      />
+    )
+    expect(screen.queryByText('Purchases')).toBeNull()
+    expect(screen.queryByText('Unfinished cans value')).toBeNull()
+    unmount()
+    render(
+      <DayPanel
+        day={results3({
+          stats: { ...day().stats, spentOnCans: 15 },
+          totals: { ...day().totals, spentOnCans: 15, spentOnStorage: 100 },
+          results: { ...results, workInProgress: 5 },
+        })}
+        unlocks={{ colors: [], sheens: [] }}
+        partnerName="Theo"
+        confirms={false}
+        hostName="Rosa"
+        onReady={vi.fn()}
+        onConfirm={null}
+      />
+    )
+    expect(screen.getByText('Purchases').nextSibling).toHaveTextContent('$15')
+    expect(screen.getByText('Purchases').nextSibling?.nextSibling).toHaveTextContent('$115')
+    expect(screen.getByText('Unfinished cans value').nextSibling).toHaveTextContent('$5')
+    expect(screen.getByText('Operating profit').nextSibling).toHaveTextContent('$72')
+  })
+
   it('lists every can for the review; keeping one the shelf has no room for is off', () => {
     const can = (patch: Partial<ReviewCanHud>): ReviewCanHud => ({
       id: 'can-1',
@@ -200,6 +267,7 @@ describe('the day panel', () => {
             ...day().stats,
             day: 3,
             storedValue: 10,
+            workInProgress: 0,
             averageFulfilmentSeconds: null,
             satisfactionPercent: null,
             operatingProfit: 0,

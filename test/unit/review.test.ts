@@ -226,10 +226,12 @@ describe('the end-of-day results', () => {
     expect(SKY_BLUE).toBe(10)
     expect(WHITE).toBe(9)
     expect(s.day.stats).toEqual({
+      ...zeroStats(),
       cansSold: 2,
       sales: 26 + 20,
       // 10% of $26 is $2.60, so $3; 5% of $20 is $1, and $1 more for walking out.
       tips: 3 + 1 + 1,
+      walkOutTips: 1,
       customersServed: 2,
       customersLost: 1,
       materialCost: SKY_BLUE + WHITE,
@@ -252,6 +254,8 @@ describe('the end-of-day results', () => {
       // $2 poured out, plus the two cans the review throws away.
       waste: 2 + SKY_BLUE + SKY_BLUE,
       storedValue: SKY_BLUE + WHITE,
+      // The poured-out can is kept as an empty Matte can ($5): work in progress.
+      workInProgress: 3 + 2,
       // 500 ticks over 2 customers is 12.5 s, rounded up to 13.
       averageFulfilmentSeconds: Math.round((200 + 300) / 2 / SHORT.tickRate),
       // 13158 / 3 is 43.86%, rounded once.

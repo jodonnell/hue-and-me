@@ -1,6 +1,7 @@
 import { applySheen, canInSlot, carriedCan, takeEmptyCan } from './cans'
 import { CONFIG, disposalConfirmTicks, type Config } from './config'
-import { addStats, productionOpen } from './days'
+import { productionOpen } from './days'
+import { throwAwayCans } from './ledger'
 import { log } from './log'
 import {
   lidAction,
@@ -676,14 +677,9 @@ export function applyAction(
       }
       if (disposalArmed(state, player, carried, station)) {
         // Everything in the player's hands goes: one can, or a whole bundle.
-        const thrown = new Set(carriedCans(state, playerId).map((c) => c.id))
-        log.info('Can thrown away', { playerId, canId: carried.id, cans: thrown.size })
-        const wasted = state.cans.reduce((sum, c) => sum + (thrown.has(c.id) ? c.cost : 0), 0)
-        const without = addStats(
-          { ...state, cans: state.cans.filter((c) => !thrown.has(c.id)) },
-          { waste: wasted }
-        )
-        return setDisposalConfirm(without, playerId, null)
+        const thrown = carriedCans(state, playerId).map((c) => c.id)
+        log.info('Can thrown away', { playerId, canId: carried.id, cans: thrown.length })
+        return setDisposalConfirm(throwAwayCans(state, thrown).state, playerId, null)
       }
       return setDisposalConfirm(state, playerId, {
         canId: carried.id,

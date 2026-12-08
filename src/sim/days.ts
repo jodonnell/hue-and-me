@@ -1,10 +1,11 @@
 import type { Outcome } from './cans'
 import { CONFIG, secondsToTicks, type Config } from './config'
 import { daySchedule, openTicks } from './demand'
+import { addStats, recordClosing, recordWaste, zeroStats } from './ledger'
 import { log } from './log'
 import { releaseAllMixerLocks } from './mixer'
 import { applyReview, defaultDiscards } from './review'
-import type { DayState, DayStep, GameState, PlayerId, StoreStats } from './types'
+import type { DayState, DayStep, GameState, PlayerId } from './types'
 
 /*
  * The business day (the Days spec, decided for Task 3): before opening, both players mark ready
@@ -26,31 +27,6 @@ import type { DayState, DayStep, GameState, PlayerId, StoreStats } from './types
  * Ready marks come in as player commands (`dayReady`); confirming is the host's alone, so it is a
  * function the host's session calls (`confirmDay`), never a guest command.
  */
-
-/** Plain zero totals. */
-export function zeroStats(): StoreStats {
-  return {
-    cansSold: 0,
-    sales: 0,
-    tips: 0,
-    customersServed: 0,
-    customersLost: 0,
-    materialCost: 0,
-    waste: 0,
-    fulfilmentTicks: 0,
-    satisfaction: 0,
-  }
-}
-
-/** Adds `delta` to both the lifetime totals and the day's. */
-export function addStats(state: GameState, delta: Partial<StoreStats>): GameState {
-  const add = (stats: StoreStats): StoreStats => {
-    const next = { ...stats }
-    for (const key of Object.keys(delta) as (keyof StoreStats)[]) next[key] += delta[key] ?? 0
-    return next
-  }
-  return { ...state, stats: add(state.stats), day: { ...state.day, stats: add(state.day.stats) } }
-}
 
 /** Day `number`, before opening: nobody ready, no countdown, fresh day totals. */
 export function newDay(number: number, seed: number): DayState {
@@ -118,16 +94,17 @@ export function confirmDayProblem(state: GameState): string | null {
 }
 
 /**
- * Carries out the round-end review (see `review.ts`) and records what it threw away as waste in
- * today's and the lifetime totals, once: the review is empty afterwards. Only at lights out (with
- * the review the results would start with) or the results; any other time it changes nothing.
+ * Carries out the round-end review (see `review.ts`), records what it threw away as waste in
+ * today's and the lifetime totals and what it kept as the day's closing figures (`ledger.ts`),
+ * once: the review is empty afterwards. Only at lights out (with the review the results would
+ * start with) or the results; any other time it changes nothing.
  */
 export function settleReview(state: GameState, config: Config = CONFIG): GameState {
   const { phase } = state.day
   if (phase !== 'results' && phase !== 'lightsOut') return state
   const discard = phase === 'results' ? state.day.discard : defaultDiscards(state, config)
   const { state: reviewed, wasted } = applyReview(state, discard, config)
-  return wasted > 0 ? addStats(reviewed, { waste: wasted }) : reviewed
+  return recordClosing(recordWaste(reviewed, wasted), state.day.number, config)
 }
 
 /**
