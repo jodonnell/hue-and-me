@@ -21,7 +21,7 @@ import {
   type StoreLayout,
 } from '@/src/sim'
 import { createPlaceholderAtlas, type ArtAtlas } from './atlas'
-import { canKey, type ArtKey, type CharacterLook } from './artKeys'
+import { canKey, type ArtKey, type CharacterLook, type DoorSign } from './artKeys'
 import { canTags, shelfCard, type CanTag, type ShelfCard } from './canTags'
 import {
   cameraFromPlan,
@@ -35,6 +35,17 @@ import {
   type Rect,
 } from './camera'
 import { createDepthSorter, type DepthSorter, type Footprint } from './depth'
+import { createEffectViews } from './effectViews'
+import {
+  customerInDoorway,
+  doorAlpha,
+  doorSign,
+  doorWanted,
+  entranceDoorways,
+  planDecor,
+  slideDoor,
+  type Doorway,
+} from './storeDecor'
 import { canGroupPlaces, groupOffset, moneyFloats, type MoneyFloatView } from './deliveryViews'
 import { createCustomerBadge, updateCustomerBadge, type CustomerBadge } from './customerBadges'
 import {
@@ -44,7 +55,7 @@ import {
   type FrameSource,
   type PlayerView,
 } from './interpolate'
-import { worldToScreen } from './iso'
+import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
 import { isoCircleRadii, isoRoundedRect } from './isoShapes'
 import { createMachineGauges, type StationOffset } from './machineGauges'
 import { mixerIcons, type MixerIcon } from './machineIcons'
@@ -242,6 +253,21 @@ interface CanSprite {
   key: ArtKey
 }
 
+/** A doorway's two sliding leaves and how open they are (0 shut .. 1 open). */
+interface DoorView {
+  door: Doorway
+  west: Sprite
+  east: Sprite
+  sign: DoorSign
+  openness: number
+  /** The leaves' depth footprints, moved with them. */
+  westFootprint: Footprint
+  eastFootprint: Footprint
+}
+
+/** The leaves' depth footprint across the doorway's row (behind the wall they slide into). */
+const DOOR_LEAF_ROWS = { minY: 0.4, maxY: 0.5 }
+
 function startScene(app: Application, options: GameViewOptions): () => void {
   const config = options.config ?? CONFIG
   const names = { ...DEFAULT_NAMES, ...options.playerNames }
@@ -293,6 +319,10 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   const floats = new Map<number, Text>()
   // Lid station progress and blows, the shaker's clock and shaking.
   const gauges = createMachineGauges(labelLayer, config)
+  // Sparks, checkmarks, bouncing cans and paint pouring.
+  const effects = createEffectViews(labelLayer, config)
+  // The front door's sliding glass leaves.
+  let doors: DoorView[] = []
 
   // The local player's focus: an outline on the floor around the station, a brighter station and
   // a marker bobbing above the slot. Redrawn only when the focus changes.
@@ -366,7 +396,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       const p = worldToScreen(plan.x, plan.y)
       floorLayer.addChild(placeSprite(atlas, plan.key, p.x, p.y))
     }
-    const plans = planObjects(next)
+    // Walls, stations, and the posters and signs on the back walls.
+    const plans = [...planObjects(next), ...planDecor(next)]
     statics = plans.map((plan) => {
       const p = worldToScreen(plan.footprint.minX, plan.footprint.minY)
       const sprite = placeSprite(atlas, plan.key, p.x, p.y)
@@ -395,6 +426,25 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         .ellipse(p.x, p.y, rx, ry)
         .stroke({ width: 2, color: shade(PALETTE.wood, 0.3), alpha: 0.8 })
     }
+    for (const view of doors) {
+      view.west.destroy()
+      view.east.destroy()
+    }
+    doors = entranceDoorways(next).map((door) => {
+      const west = placeSprite(atlas, 'door/front/closed', 0, 0)
+      const east = placeSprite(atlas, 'door/front/plain', 0, 0)
+      objectLayer.addChild(west, east)
+      const row = { minY: door.y + DOOR_LEAF_ROWS.minY, maxY: door.y + DOOR_LEAF_ROWS.maxY }
+      return {
+        door,
+        west,
+        east,
+        sign: 'closed' as DoorSign,
+        openness: 0,
+        westFootprint: { minX: 0, maxX: 0, ...row },
+        eastFootprint: { minX: 0, maxX: 0, ...row },
+      }
+    })
     focusKey = '' // redraw the focus highlight against the new layout
     focusSprite = null
     // Walls and stations never move, so their relations are worked out once per layout.
@@ -551,6 +601,43 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     return bodies
   }
 
+  /**
+   * Slides a doorway's leaves open while customers come and go (jumping with reduced motion, and
+   * already open for anyone in the doorway), each one tile wide, into the wall on its side,
+   * fading as they open so they don't hide customers just inside; turns the sign to open or
+   * closed.
+   */
+  function updateDoor(view: DoorView, state: GameState, deltaMs: number): void {
+    const { door } = view
+    view.openness = customerInDoorway(state, door, config)
+      ? 1
+      : slideDoor(view.openness, doorWanted(state, door, config), deltaMs, still)
+    const alpha = doorAlpha(view.openness)
+    view.west.alpha = alpha
+    view.east.alpha = alpha
+    const sign = doorSign(state)
+    if (sign !== view.sign) {
+      view.sign = sign
+      setFrame(view.west, `door/front/${sign}`)
+    }
+    const middle = door.x + door.width / 2
+    const westU = middle - 1 - view.openness
+    const eastU = middle + view.openness
+    // As `worldToScreen(u, door.y)`, without allocating each frame.
+    view.west.position.set(
+      ((westU - door.y) * TILE_WIDTH) / 2,
+      ((westU + door.y) * TILE_HEIGHT) / 2
+    )
+    view.east.position.set(
+      ((eastU - door.y) * TILE_WIDTH) / 2,
+      ((eastU + door.y) * TILE_HEIGHT) / 2
+    )
+    view.westFootprint.minX = westU
+    view.westFootprint.maxX = westU + 1
+    view.eastFootprint.minX = eastU
+    view.eastFootprint.maxX = eastU + 1
+  }
+
   /** Moves the ring and arrow to the selected ticket's customer, or hides them. */
   function updateTicketHighlight(view: CustomerView | null, ticker: Ticker): void {
     ticketRing.visible = view !== null
@@ -602,6 +689,11 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       moverSprites.push(customerBodies[index])
       movers.push(playerFootprint(view.x, view.y, halfSize))
     })
+    for (const view of doors) {
+      updateDoor(view, frame.current, ticker.deltaMS)
+      moverSprites.push(view.west, view.east)
+      movers.push(view.westFootprint, view.eastFootprint)
+    }
     updateTicketHighlight(highlightedCustomer(customerViews, highlightedOrder()), ticker)
     pings.update({
       markers: pingMarkers(),
@@ -629,6 +721,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       marks.zIndex = (stationSprites.get(stationId)?.sprite.zIndex ?? 0) + 0.4
     }
     updateCans(frame.current.cans, offsets)
+    effects.update(frame.current, ticker.lastTime, still, contrastOn, (id) => cans.get(id)?.sprite)
     const focus =
       frame.focus !== undefined ? frame.focus : findFocus(frame.current, localId, config)
     const shown = shelfCard(frame.current, focus, config)
@@ -746,6 +839,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         setFrame(entry.sprite, key)
       }
       const { sprite } = entry
+      sprite.scale.set(1) // a bounce (see effectViews) squashes it for a moment
       const loc = can.location
       if (loc.kind === 'player') {
         const holder = players.get(loc.playerId)
@@ -907,6 +1001,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   return () => {
     app.ticker.remove(update)
     gauges.destroy()
+    effects.destroy()
     pings.destroy()
     floats.clear()
     shelfMarks = []

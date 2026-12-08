@@ -6,11 +6,13 @@
  * `gameView` (and through it `atlas` and `placeholderArt`) loads PixiJS; the other modules are
  * pure math that can be imported without it.
  */
+export * from './artHeights'
 export * from './artKeys'
 export * from './camera'
 export * from './canTags'
 export * from './deliveryViews'
 export * from './depth'
+export * from './effects'
 export * from './gameView'
 export * from './interpolate'
 export * from './iso'
@@ -19,4 +21,5 @@ export * from './pingPlacement'
 export * from './playArea'
 export * from './scene'
 export * from './screenShake'
+export * from './storeDecor'
 export * from './ticketHighlight'

@@ -26,3 +26,21 @@ export const ART_HEIGHTS = {
   /** A paint can. */
   can: 30,
 } as const
+
+/**
+ * Where the mixer's ingredient canisters stand on its top, in ingredient order: fractions of its
+ * tile and each canister's height above the mixer's top, in world pixels. They stand in an arc
+ * behind the can's spot in the middle; the ones further back stand taller, so every label shows
+ * over a can in the mixer. Shared by the art and the poured paint.
+ */
+export const MIXER_CANISTERS: readonly { u: number; v: number; h: number }[] = [
+  { angle: -225, h: 26 },
+  { angle: -180, h: 37 },
+  { angle: -135, h: 47 },
+  { angle: -90, h: 37 },
+  { angle: -45, h: 26 },
+].map(({ angle, h }) => ({
+  u: 0.5 + 0.3 * Math.cos((angle * Math.PI) / 180),
+  v: 0.5 + 0.3 * Math.sin((angle * Math.PI) / 180),
+  h,
+}))

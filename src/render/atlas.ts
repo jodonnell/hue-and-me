@@ -32,19 +32,19 @@ export function createPlaceholderAtlas(renderer: Renderer): ArtAtlas {
     frame(key) {
       const cached = frames.get(key)
       if (cached) return cached
-      const graphics = drawPlaceholder(key)
-      const bounds = graphics.getLocalBounds()
+      const image = drawPlaceholder(key)
+      const bounds = image.getLocalBounds()
       const x = Math.floor(bounds.minX) - PADDING
       const y = Math.floor(bounds.minY) - PADDING
       const width = Math.ceil(bounds.maxX) + PADDING - x
       const height = Math.ceil(bounds.maxY) + PADDING - y
       const texture = renderer.generateTexture({
-        target: graphics,
+        target: image,
         frame: new Rectangle(x, y, width, height),
         resolution: PLACEHOLDER_RESOLUTION,
         antialias: true,
       })
-      graphics.destroy()
+      image.destroy({ children: true })
       const frame = { texture, anchor: { x: -x / width, y: -y / height } }
       frames.set(key, frame)
       return frame

@@ -17,6 +17,15 @@ export type CharacterLook = 'teal' | 'orange'
 /** Which side of a character faces the viewer. */
 export type CharacterView = 'front' | 'back'
 
+/** What hangs on a back wall (see `storeDecor.ts`). */
+export type DecorKind = 'storeSign' | 'swatchPoster' | 'brandPoster' | 'primerPoster'
+
+/** Which way a wall decoration faces: south (on the north wall) or east (on the west wall). */
+export type DecorFace = 'south' | 'east'
+
+/** Whether the front door's sign says open or closed. */
+export type DoorSign = 'open' | 'closed'
+
 export type ArtKey =
   | `floor/${FloorKind}`
   | 'wall/back'
@@ -29,6 +38,10 @@ export type ArtKey =
   /** A customer: one of `CONFIG.customers.looks` placeholder looks, no apron. */
   | `customer/${number}/${CharacterView}`
   | `can/${CanState}`
+  /** A poster or sign flat on a back wall's inside face. */
+  | `decor/${DecorKind}/${DecorFace}`
+  /** One sliding glass leaf of the front door; the west one carries the open/closed sign. */
+  | `door/front/${DoorSign | 'plain'}`
 
 export function floorKind(zone: TileZone, area: TileArea, entrance: boolean): FloorKind {
   if (entrance) return 'entrance'

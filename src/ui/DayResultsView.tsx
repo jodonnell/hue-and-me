@@ -1,5 +1,7 @@
 import type { DayHud, ReviewHud } from '@/src/session'
 import { purchasesTotal, type DayResults, type StoreStats } from '@/src/sim'
+import type { CSSProperties } from 'react'
+import { celebrationFor, type Rating } from './celebration'
 import { clockText, moneyText, ratingText, reviewCanName, reviewCanPlace } from './dayText'
 
 /*
@@ -54,6 +56,7 @@ export function ResultsTable({ day, results }: { day: DayHud; results: DayResult
   ]
   return (
     <>
+      <ResultsCelebration rating={results.rating} />
       <p className={`day-rating rating-${results.rating ?? 'none'}`} role="status">
         Rating: <strong>{ratingText(results.rating)}</strong>
       </p>
@@ -84,6 +87,46 @@ export function ResultsTable({ day, results }: { day: DayHud; results: DayResult
         ))}
       </dl>
     </>
+  )
+}
+
+/** A paint splat with a few flecks, in a 20×20 box (filled with the current color). */
+const SPLAT_PATH =
+  'M10 3.2c1.6 0 2.4 1.6 3.8 1.7s2.9-.9 3.6.6-.9 2.6-.6 4.1 2 2.3 1.1 3.7-2.8.6-3.9 1.6-.9 3.1-2.6 3.3-2.1-2-3.7-2.2-3 1.3-4.2.2.3-2.6-.4-3.9-2.6-1.8-2-3.4 2.4-1.2 2.8-2.7-.6-3.1.9-3.6 2.1.9 3.2.5S8.4 3.2 10 3.2z'
+
+/**
+ * The banner over a rated day's results: what kind of day it was, with paint splats landing round
+ * it (`celebrationFor`). Decorative: the rating line under it says the same to screen readers.
+ */
+export function ResultsCelebration({ rating }: { rating: Rating }) {
+  const celebration = celebrationFor(rating)
+  if (!celebration) return null
+  return (
+    <div className={`day-celebration rating-${celebration.rating}`} aria-hidden="true">
+      {celebration.splats.map((splat, i) => (
+        <svg
+          key={i}
+          className="day-celebration-splat"
+          viewBox="0 0 20 20"
+          style={
+            {
+              left: splat.side === 'left' ? `${splat.inset}rem` : `calc(100% - ${splat.inset}rem)`,
+              top: `${splat.top}%`,
+              width: `${splat.size}rem`,
+              height: `${splat.size}rem`,
+              color: splat.color,
+              animationDelay: `${splat.delayMs}ms`,
+              '--splat-turn': `${splat.rotate}deg`,
+            } as CSSProperties
+          }
+        >
+          <path d={SPLAT_PATH} fill="currentColor" />
+          <circle cx="18.2" cy="17.6" r="1.1" fill="currentColor" />
+          <circle cx="2" cy="16.4" r="0.8" fill="currentColor" />
+        </svg>
+      ))}
+      <span className="day-celebration-title">{celebration.title}</span>
+    </div>
   )
 }
 

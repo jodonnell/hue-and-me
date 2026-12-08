@@ -1,10 +1,10 @@
 import {
   CONFIG,
+  canChange,
+  canHolder,
   customerMood,
   secondsToTicks,
-  shakingDone,
   stockWarnings,
-  type Can,
   type Config,
   type GameState,
   type PlayerId,
@@ -132,16 +132,6 @@ export function musicGain(settings: Pick<Settings, 'masterVolume' | 'musicVolume
   return effectsGain({ ...settings, effectsVolume: settings.musicVolume })
 }
 
-const totalOunces = (can: Can) =>
-  can.ounces.white + can.ounces.yellow + can.ounces.blue + can.ounces.red + can.ounces.black
-
-/** Who holds `can`, if a player does. */
-const holder = (can: Can): PlayerId | null =>
-  can.location.kind === 'player' ? can.location.playerId : null
-
-/** Whether a can has its lid on (loose, being hammered, sealed or further). */
-const hasLid = (can: Can) => can.state !== 'empty' && can.state !== 'mixing'
-
 const working = (state: GameState) => state.day.phase === 'open' || state.day.phase === 'afterHours'
 
 const spent = (state: GameState) => {
@@ -238,31 +228,27 @@ export function soundCues(
     const old = oldCans.get(can.id)
     if (!old) {
       // A new can, from the can supply into someone's hands.
-      if (holder(can)) add('pickup', by(holder(can)))
+      const change = canChange(undefined, can, config)
+      if (change.pickedUpBy) add('pickup', by(change.pickedUpBy))
       continue
     }
     kept.add(can.id)
-    const from = holder(old)
-    const to = holder(can)
-    // A lid went on (an auto-lid hammer may get further in the same tick).
-    const lidded = !hasLid(old) && hasLid(can)
-    if (!from && to) add('pickup', by(to))
-    else if (from && !to) {
-      if (lidded) add('lid', by(from), `lid:${can.id}`)
-      else if (can.state === 'shaking' && old.state !== 'shaking') {
-        add('shakerStart', by(from), `shake:${can.id}`)
-      } else add('place', by(from))
-    } else if (lidded) add('lid', 'shared', `lid:${can.id}`)
-    if (can.sheen !== null && old.sheen === null) add('pour', by(to))
-    if (totalOunces(can) > totalOunces(old)) add('pour', 'shared')
-    if (can.state === 'sealed' && (old.state === 'looseLid' || old.state === 'hammering')) {
-      add('sealed', 'shared', `sealed:${can.id}`)
-    } else if (Math.floor(can.hammerTicks / tapTicks) > Math.floor(old.hammerTicks / tapTicks)) {
+    const change = canChange(old, can, config)
+    const from = change.putDownBy
+    if (change.pickedUpBy) add('pickup', by(change.pickedUpBy))
+    else if (from) {
+      if (change.lidded) add('lid', by(from), `lid:${can.id}`)
+      else if (change.shakeStarted) add('shakerStart', by(from), `shake:${can.id}`)
+      else add('place', by(from))
+    } else if (change.lidded) add('lid', 'shared', `lid:${can.id}`)
+    if (change.sheenAdded) add('pour', by(canHolder(can)))
+    if (change.poured) add('pour', 'shared')
+    if (change.sealed) add('sealed', 'shared', `sealed:${can.id}`)
+    else if (Math.floor(can.hammerTicks / tapTicks) > Math.floor(old.hammerTicks / tapTicks)) {
       add('hammer', 'shared')
     }
-    if (shakingDone(can, config) && !shakingDone(old, config)) {
-      add('shakerDone', 'shared', `shaken:${can.id}`)
-    } else if (
+    if (change.shaken) add('shakerDone', 'shared', `shaken:${can.id}`)
+    else if (
       can.state === 'shaking' &&
       old.state === 'shaking' &&
       Math.floor(can.shakeTicks / rattleTicks) > Math.floor(old.shakeTicks / rattleTicks)
@@ -273,7 +259,7 @@ export function soundCues(
   // Paint wasted: a can in the bin, or paint poured out at the mixer (by whoever held the can).
   if (next.stats.waste > prev.stats.waste) {
     const gone = prev.cans.find((c) => !kept.has(c.id))
-    add('trash', by(gone ? holder(gone) : null))
+    add('trash', by(gone ? canHolder(gone) : null))
   }
   return cues
 }

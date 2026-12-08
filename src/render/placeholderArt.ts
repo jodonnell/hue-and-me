@@ -1,4 +1,4 @@
-import { Graphics } from 'pixi.js'
+import { Container, Graphics, Text } from 'pixi.js'
 import {
   CONFIG,
   SEALED_STATES,
@@ -9,11 +9,19 @@ import {
   type MachineKind,
   type StationType,
 } from '@/src/sim'
-import { parseStationKey, type ArtKey, type CharacterLook, type CharacterView } from './artKeys'
-import { worldToScreen } from './iso'
+import {
+  parseStationKey,
+  type ArtKey,
+  type CharacterLook,
+  type CharacterView,
+  type DecorFace,
+  type DecorKind,
+  type DoorSign,
+} from './artKeys'
+import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
 import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
 import { PALETTE, mix, shade, tint } from './palette'
-import { ART_HEIGHTS } from './artHeights'
+import { ART_HEIGHTS, MIXER_CANISTERS } from './artHeights'
 
 /*
  * Placeholder art drawn in code: rounded, outlined, softly shaded shapes in the spirit of the Store spec.
@@ -24,15 +32,43 @@ import { ART_HEIGHTS } from './artHeights'
 
 const INK = PALETTE.ink
 const OUTLINE = 3
+const FONT = 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
 
-/** Draws the image for `key` into a new Graphics, anchored at (0, 0). */
-export function drawPlaceholder(key: ArtKey): Graphics {
+/**
+ * Where `faceText` puts lettering while an image is being drawn: over all of its shapes (only
+ * used where nothing in the same image stands in front of the words).
+ */
+let lettering: Container | null = null
+
+/**
+ * Draws the image for `key` into a new container (shapes, and any lettering over them),
+ * anchored at (0, 0).
+ */
+export function drawPlaceholder(key: ArtKey): Container {
+  const root = new Container()
   const g = new Graphics()
+  const words = new Container()
+  root.addChild(g, words)
+  lettering = words
+  try {
+    drawInto(g, key)
+  } finally {
+    lettering = null
+  }
+  return root
+}
+
+function drawInto(g: Graphics, key: ArtKey): void {
   if (key.startsWith('floor/')) drawFloor(g, key.slice('floor/'.length))
   else if (key === 'wall/back') drawWall(g, ART_HEIGHTS.backWall)
   else if (key === 'wall/front') drawWall(g, ART_HEIGHTS.frontWall)
   else if (key === 'door/warehouse') drawWarehouseDoor(g)
   else if (key === 'door/warehouseLow') drawLowWarehouseDoor(g)
+  else if (key.startsWith('decor/')) {
+    const [, kind, face] = key.split('/') as [string, DecorKind, DecorFace]
+    drawDecor(g, kind, face)
+  } else if (key.startsWith('door/front/'))
+    drawDoorLeaf(g, key.slice('door/front/'.length) as DoorSign | 'plain')
   else if (key.startsWith('can/')) drawCan(g, key.slice('can/'.length) as CanState)
   else if (key.startsWith('customer/')) {
     const [, look, view] = key.split('/') as [string, string, CharacterView]
@@ -44,7 +80,6 @@ export function drawPlaceholder(key: ArtKey): Graphics {
     const station = parseStationKey(key)
     if (station) STATION_ART[station.type](g, station.width, station.height, station.facing)
   }
-  return g
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -373,7 +408,7 @@ function counterBody(g: Graphics, w: number, h: number, top: number = PALETTE.co
   g.stroke({ width: 1.5, color: shade(PALETTE.counterBody, 0.3) })
 }
 
-function crate(g: Graphics, height: number): void {
+function crate(g: Graphics, height: number, brand?: string): void {
   shadow(g, 0, 0, 1, 1)
   block(g, {
     u0: 0.08,
@@ -392,6 +427,11 @@ function crate(g: Graphics, height: number): void {
     g.moveTo(a.x, a.y).lineTo(b.x, b.y).lineTo(c.x, c.y)
   }
   g.stroke({ width: 1.5, color: shade(PALETTE.wood, 0.35) })
+  if (brand) {
+    // A stencilled supplier's name on a label across the front.
+    g.poly(southFace(0.2, 0.8, 0.92, height * 0.38, height * 0.67)).fill(PALETTE.cream)
+    faceText(brand, worldToScreen(0.5, 0.92, height * 0.525), 'south', 6, PALETTE.ink)
+  }
 }
 
 /** Draws cylinders back to front so nearer ones overlap further ones. */
@@ -460,7 +500,7 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
   },
 
   canSupply(g) {
-    crate(g, 30)
+    crate(g, 30, BRANDS.cans)
     const can = {
       r: 0.15,
       z0: 30,
@@ -478,7 +518,7 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
   },
 
   sheenSupply(g) {
-    crate(g, 30)
+    crate(g, 30, BRANDS.sheens)
     const tub = { r: 0.14, z0: 30, h: 20, top: PALETTE.cream }
     cylinders(g, [
       { u: 0.3, v: 0.35, body: 0xe6e0d4, band: PALETTE.metalDark, ...tub },
@@ -688,9 +728,17 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
       block(g, { u0: u, v0: v, u1: u + 0.1, v1: v + 0.1, h: z - 8, r: 0.02, ...wood })
     }
     block(g, { u0: 0.04, v0: 0.06, u1: w - 0.04, v1: h - 0.06, z0: z - 8, h: 8, r: 0.05, ...wood })
-    // A paint splash on the top.
+    // Old paint on the top: splashes, a ring where a wet can stood, a drip down the front.
     const splash = worldToScreen(w * 0.3, h * 0.7, z)
     g.ellipse(splash.x, splash.y, 10, 4).fill({ color: PALETTE.orange, alpha: 0.7 })
+    const blue = worldToScreen(w * 0.72, h * 0.35, z)
+    g.ellipse(blue.x, blue.y, 7, 3).fill({ color: PALETTE.pigments[1], alpha: 0.6 })
+    g.circle(blue.x + 9, blue.y + 1, 1.6).fill({ color: PALETTE.pigments[1], alpha: 0.6 })
+    const ring = worldToScreen(w * 0.55, h * 0.6, z)
+    const { rx, ry } = isoCircleRadii(0.13)
+    g.ellipse(ring.x, ring.y, rx, ry).stroke({ width: 2, color: PALETTE.pigments[0], alpha: 0.55 })
+    const drip = worldToScreen(w * 0.3, h - 0.06, z - 2)
+    g.roundRect(drip.x - 2, drip.y - 2, 4, 9, 2).fill({ color: PALETTE.orange, alpha: 0.8 })
   },
 
   supplyRack(g, w, h) {
@@ -761,6 +809,13 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
             outline: 2,
           })
         }
+        // The front row's cartons carry a (made-up) maker's name and stripe.
+        if (v === h - 1) {
+          const brand = BRANDS.cartons[u % BRANDS.cartons.length]
+          const stripe = u % 2 === 0 ? PALETTE.orange : PALETTE.teal
+          g.poly(southFace(u + 0.1, u + 0.9, v + 0.88, 12, 18)).fill(stripe)
+          faceText(brand, worldToScreen(u + 0.5, v + 0.88, 24), 'south', 7, PALETTE.ink)
+        }
         // Tape across the top box.
         const z = 8 + levels * 26 - 2
         const a = worldToScreen(u + 0.5, v + 0.12, z)
@@ -806,17 +861,7 @@ function drawMixer(g: Graphics, body: number): void {
   // ingredient is known by its color alone), in an arc behind the can's spot in the middle.
   // Labels sit near the tops, and the ones further back stand taller, so every label shows
   // over a can in the mixer.
-  const spots = [
-    { angle: -225, h: 26 },
-    { angle: -180, h: 37 },
-    { angle: -135, h: 47 },
-    { angle: -90, h: 37 },
-    { angle: -45, h: 26 },
-  ].map(({ angle, h }) => ({
-    u: 0.5 + 0.3 * Math.cos((angle * Math.PI) / 180),
-    v: 0.5 + 0.3 * Math.sin((angle * Math.PI) / 180),
-    h,
-  }))
+  const spots = MIXER_CANISTERS
   const ring = CONFIG.ingredients.map((ingredient, i) => {
     const spot = spots[i % spots.length]
     return {
@@ -1003,6 +1048,7 @@ function drawCharacter(g: Graphics, look: CharacterLook, view: CharacterView): v
       .fill(apron)
       .stroke({ ...line, width: 2 })
     g.roundRect(-8, -38, 16, 9, 3).fill(shade(apron, 0.2))
+    apronStains(g, look, view)
   } else {
     // Apron straps crossing the back and a bow at the waist.
     g.moveTo(-14, -62)
@@ -1017,6 +1063,7 @@ function drawCharacter(g: Graphics, look: CharacterLook, view: CharacterView): v
     g.ellipse(6, -36, 6, 4)
       .fill(apron)
       .stroke({ ...line, width: 1.5 })
+    apronStains(g, look, view)
   }
   // Oversized head.
   const headY = -90
@@ -1186,4 +1233,224 @@ function drawCan(g: Graphics, state: CanState): void {
   g.moveTo(top.x - rx, top.y)
     .quadraticCurveTo(top.x, top.y - h * 0.75, top.x + rx, top.y)
     .stroke({ width: 2, color: INK, cap: 'round' })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lettering, stains and decoration
+
+/** How much a vertical face's horizontal lines slope on screen (2:1 tiles). */
+const FACE_SKEW = Math.atan2(TILE_HEIGHT, TILE_WIDTH)
+
+/**
+ * Words painted on a vertical face, centred on `at`: a south face (its lines slope down to the
+ * right) or an east face (up to the right, read from the south-east).
+ */
+function faceText(
+  text: string,
+  at: { x: number; y: number },
+  face: DecorFace,
+  size: number,
+  fill: number,
+  weight: '600' | '800' = '800'
+): void {
+  if (!lettering) return
+  const words = new Text({
+    text,
+    resolution: 2,
+    style: { fontFamily: FONT, fontSize: size, fontWeight: weight, fill, letterSpacing: 0.5 },
+  })
+  words.anchor.set(0.5)
+  words.position.set(at.x, at.y)
+  words.skew.y = face === 'south' ? FACE_SKEW : -FACE_SKEW
+  lettering.addChild(words)
+}
+
+/** A paint splat: a blob with a few flecks around it. */
+function splat(g: Graphics, x: number, y: number, r: number, color: number, alpha = 1): void {
+  g.circle(x, y, r).fill({ color, alpha })
+  g.circle(x + r * 1.35, y - r * 0.55, r * 0.38).fill({ color, alpha })
+  g.circle(x - r * 1.15, y + r * 0.85, r * 0.3).fill({ color, alpha })
+  g.circle(x + r * 0.3, y + r * 1.45, r * 0.26).fill({ color, alpha })
+}
+
+/** Old paint on each apron (front, then a fleck on the back), in character pixels. */
+const APRON_STAINS: Record<CharacterLook, { x: number; y: number; r: number; color: number }[]> = {
+  teal: [
+    { x: -7, y: -47, r: 3.2, color: PALETTE.pigments[2] },
+    { x: 8, y: -27, r: 2.6, color: PALETTE.pigments[0] },
+    { x: 7, y: -51, r: 1.7, color: PALETTE.whitePaint },
+  ],
+  orange: [
+    { x: 7, y: -46, r: 3.2, color: PALETTE.pigments[1] },
+    { x: -8, y: -29, r: 2.6, color: PALETTE.pigments[3] },
+    { x: -5, y: -52, r: 1.7, color: PALETTE.whitePaint },
+  ],
+}
+
+/** The paint stains on an apron, seen from the front or (a fleck on the bow) from behind. */
+function apronStains(g: Graphics, look: CharacterLook, view: CharacterView): void {
+  const stains = APRON_STAINS[look]
+  if (view === 'front') {
+    for (const s of stains) splat(g, s.x, s.y, s.r, s.color)
+  } else {
+    splat(g, -9, -37, 1.6, stains[0].color)
+  }
+}
+
+/** Made-up brand names on posters, cartons and crates (no real paint brand). */
+const BRANDS = {
+  poster: 'SWIRLOO!',
+  primer: 'PRIMLY',
+  cans: 'TWIRLWELL',
+  sheens: 'GLAZEBY',
+  cartons: ['SWIRLOO', 'DABBLETON'],
+} as const
+
+/**
+ * A point on a wall decoration's face, `a` tiles from its left edge (as seen) and `z` pixels up.
+ * The face lies against the wall, on the decoration's anchor line.
+ */
+function decorPoint(face: DecorFace, width: number, a: number, z: number) {
+  return face === 'south' ? worldToScreen(a, 0, z) : worldToScreen(0, width - a, z)
+}
+
+/** A quad on a decoration's face, from `a0` to `a1` across and `z0` to `z1` up. */
+function decorQuad(
+  face: DecorFace,
+  width: number,
+  a0: number,
+  a1: number,
+  z0: number,
+  z1: number
+): number[] {
+  const p = (a: number, z: number) => decorPoint(face, width, a, z)
+  const corners = [p(a0, z0), p(a1, z0), p(a1, z1), p(a0, z1)]
+  return corners.flatMap((c) => [c.x, c.y])
+}
+
+/**
+ * Posters and the store's sign, flat on a back wall: swatch cards, a made-up paint brand, a
+ * primer advert, and a wooden "Hue & Me" sign with paint dripping off it.
+ */
+function drawDecor(g: Graphics, kind: DecorKind, face: DecorFace): void {
+  const width = kind === 'storeSign' ? 2 : 1
+  const quad = (a0: number, a1: number, z0: number, z1: number) =>
+    decorQuad(face, width, a0, a1, z0, z1)
+  const at = (a: number, z: number) => decorPoint(face, width, a, z)
+  // A thin shadow behind each poster, as if it stood a little off the wall.
+  const shadowed = (a0: number, a1: number, z0: number, z1: number) =>
+    g.poly(quad(a0 + 0.03, a1 + 0.03, z0 - 3, z1 - 3)).fill({ color: PALETTE.shadow, alpha: 0.18 })
+  switch (kind) {
+    case 'storeSign': {
+      shadowed(0.1, 1.9, 58, 104)
+      panel(g, quad(0.1, 1.9, 58, 104), PALETTE.woodLight, 2.5)
+      g.poly(quad(0.18, 1.82, 63, 99)).stroke({ width: 1.5, color: shade(PALETTE.wood, 0.25) })
+      // Paint dripping off the bottom edge.
+      PALETTE.pigments.slice(0, 4).forEach((color, i) => {
+        const a = 0.35 + i * 0.42
+        const length = 8 + ((i * 5) % 9)
+        const top = at(a, 59)
+        g.roundRect(top.x - 2.5, top.y - 2, 5, length, 2.5).fill(color)
+        g.circle(top.x, top.y + length - 1, 3.4).fill(color)
+      })
+      faceText('HUE & ME', at(1, 87), face, 19, PALETTE.ink)
+      faceText('PAINT CO.', at(1, 70), face, 9, PALETTE.teal)
+      return
+    }
+    case 'swatchPoster': {
+      shadowed(0.14, 0.86, 34, 100)
+      panel(g, quad(0.14, 0.86, 34, 100), PALETTE.cream)
+      g.poly(quad(0.14, 0.86, 86, 100)).fill(PALETTE.teal)
+      faceText('SWATCHES', at(0.5, 93), face, 7, PALETTE.cream)
+      const chips = PALETTE.pigments
+      for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 3; col++) {
+          const a = 0.21 + col * 0.2
+          const z = 42 + (2 - row) * 14
+          g.poly(quad(a, a + 0.16, z, z + 10))
+            .fill(tint(chips[(row * 3 + col) % chips.length], row === 0 ? 0.45 : 0))
+            .stroke({ width: 1, color: INK })
+        }
+      }
+      return
+    }
+    case 'brandPoster': {
+      shadowed(0.14, 0.86, 34, 100)
+      panel(g, quad(0.14, 0.86, 34, 100), PALETTE.orange)
+      // A big splash with a can in front of it.
+      const middle = at(0.5, 62)
+      splat(g, middle.x, middle.y - 2, 9, PALETTE.cream, 0.9)
+      g.poly(quad(0.38, 0.62, 50, 70))
+        .fill(PALETTE.can)
+        .stroke({ width: 1.5, color: INK })
+      g.poly(quad(0.38, 0.62, 56, 63)).fill(PALETTE.pigments[1])
+      faceText(BRANDS.poster, at(0.5, 86), face, 10, PALETTE.cream)
+      faceText('one-coat wonder', at(0.5, 41), face, 5, PALETTE.ink, '600')
+      return
+    }
+    case 'primerPoster': {
+      shadowed(0.14, 0.86, 34, 100)
+      panel(g, quad(0.14, 0.86, 34, 100), PALETTE.teal)
+      // A brush with a fresh stroke of paint.
+      g.poly(quad(0.24, 0.76, 50, 58)).fill(PALETTE.cream)
+      const handle = at(0.66, 62)
+      g.roundRect(handle.x - 3, handle.y - 14, 6, 14, 2)
+        .fill(PALETTE.woodLight)
+        .stroke({ width: 1.2, color: INK })
+      g.poly(quad(0.56, 0.76, 58, 64))
+        .fill(PALETTE.metal)
+        .stroke({ width: 1.2, color: INK })
+      faceText(BRANDS.primer, at(0.5, 88), face, 10, PALETTE.cream)
+      faceText('PRIMER', at(0.5, 77), face, 6, PALETTE.doorLock)
+      faceText('sticks like gossip', at(0.5, 41), face, 5, PALETTE.cream, '600')
+      return
+    }
+  }
+}
+
+/** Height of the front door's glass leaves, in world pixels. */
+const DOOR_LEAF_HEIGHT = 64
+
+/**
+ * One sliding glass leaf of the front door, filling its tile along the wall line: a teal frame
+ * round clear glass, a pull handle at the edge where the leaves meet, and on the west leaf a
+ * plaque saying "OPEN" or "CLOSED". See-through, and faded while open (see `gameView`), so it
+ * doesn't hide customers walking past just inside.
+ */
+function drawDoorLeaf(g: Graphics, sign: DoorSign | 'plain'): void {
+  const v = 0.5
+  const h = DOOR_LEAF_HEIGHT
+  const frame = PALETTE.teal
+  // The leaf's top edge and the glass, framed.
+  g.poly(isoRoundedRect(0.02, v - 0.05, 0.98, v + 0.05, h, 0)).fill(tint(frame, 0.2))
+  g.poly(southFace(0.06, 0.94, v + 0.05, 5, h - 5)).fill({ color: 0xcfeef2, alpha: 0.38 })
+  g.poly(southFace(0.06, 0.94, v + 0.05, 5, h - 5)).stroke({
+    width: 5,
+    color: frame,
+    join: 'round',
+  })
+  g.poly(southFace(0.02, 0.98, v + 0.05, 0, h)).stroke({ width: 2, color: INK, join: 'round' })
+  // A glint across the glass.
+  const a = worldToScreen(0.24, v + 0.05, h - 12)
+  const b = worldToScreen(0.44, v + 0.05, 14)
+  g.moveTo(a.x, a.y)
+    .lineTo(b.x, b.y)
+    .stroke({ width: 4, color: 0xffffff, alpha: 0.5, cap: 'round' })
+  // The handle, at the edge that meets the other leaf.
+  const handle = worldToScreen(sign === 'plain' ? 0.14 : 0.86, v + 0.05, 30)
+  g.roundRect(handle.x - 2.5, handle.y - 12, 5, 24, 2.5)
+    .fill(PALETTE.metal)
+    .stroke({ width: 1.5, color: INK })
+  if (sign === 'plain') return
+  const open = sign === 'open'
+  g.poly(southFace(0.14, 0.78, v + 0.05, 32, 47))
+    .fill(PALETTE.cream)
+    .stroke({ width: 1.5, color: INK, join: 'round' })
+  faceText(
+    open ? 'OPEN' : 'CLOSED',
+    worldToScreen(0.46, v + 0.05, 39.5),
+    'south',
+    9,
+    open ? PALETTE.money : PALETTE.focusWarning
+  )
 }

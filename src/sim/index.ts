@@ -4,6 +4,7 @@
  */
 export * from './arrange'
 export * from './campaign'
+export * from './canChanges'
 export * from './cans'
 export * from './config'
 export * from './credit'

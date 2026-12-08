@@ -117,6 +117,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Sound in a background tab (from 5.1).** Default: silent while the tab is hidden. Alternative: keep playing.
 - **Music while paused (from 5.2).** Default: keeps playing at 40% loudness. Alternative: switch to the calm section.
 - **Music tempo and volume (from 5.2).** Default: 112 bpm while open, 124 in the last minute and after hours; quiet under the effects. Listen: `48-music-*.wav` in the session scratchpad. Alternative: same tempo throughout, or louder.
+- **Unrated days (from 5.3).** Default: no celebration banner. Alternative: a small consolation banner.
+- **Brand names (from 5.3).** Default: SWIRLOO, PRIMLY, TWIRLWELL, GLAZEBY, DABBLETON (all made up).
 
 ## Defaults to tune in playtesting
 
