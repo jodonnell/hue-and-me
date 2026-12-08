@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 9/10        |
+| 2    | Paint production and customers             | 9/11        |
 | 3    | Days, finances, inventory and storage      | 0/7 (draft) |
 | 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
@@ -176,13 +176,19 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - Record tuning choices in "Decisions made" and open questions in `questions.md`.
   - **Done when:** a scripted two-tab browser run completes several orders including a multi-can one, and lint, tests, build and format pass.
 
+- [ ] **2.11 Serving across the desk**
+  - Requested by the user: paint can be handed over both across the desk and by walking out to the customer; walking out earns a small extra tip.
+  - When an order is ready (its bundle is in the pickup area, or a player holds a finished can for it), the customer walks up to the customer side of the pickup area/front counter; a player behind the desk hands over with Interact. Walking out to the customer still works.
+  - Walking out adds an extra tip (config, e.g. +5% of the can's price, whole dollars, paid once per order or per can — decide) shown as its own floating amount; record it in the Pricing spec.
+  - **Done when:** tests cover serving across the desk (single can and bundle), the customer walking up and returning, the walk-out bonus paid exactly once, and both ways in networked play.
+
 ### Task 3 — Days, finances, inventory and storage (specs: Days, Pricing, Inventory, Leftover paint)
 
-Drafted early at the user's request; revisit when Task 2 is done (it will have taught us things). First decision: the day structure (questions.md, "Day structure"). The subtasks below assume the Days spec as written (180 s opening, then an after-closing period) with an optional cap; swap in the `ideas.md` version if that's chosen.
+Drafted early at the user's request; revisit when Task 2 is done. Day structure (answered): 4 minutes open, then a fixed ~1 minute after hours ending in "lights out" (`ideas.md`, ideas 10/17).
 
 - [ ] **3.1 The day loop**
-  - Sim day phases: before opening (unlocks, forecast, stock; both ready, host confirms, 3 s countdown), open (customers arrive only now), closed (no arrivals, existing customers keep waiting, players keep working), end of day (both ready, host confirms; remaining customers leave as lost). Day number and a HUD timer (top centre).
-  - Replace Task 2's endless open store with days; arrivals per day follow the Days spec's demand table (counted in cans), seeded per day.
+  - Sim day phases: before opening (unlocks, forecast, stock; both ready, host confirms, 3 s countdown), open for 4 minutes (customers arrive only now), after hours for about 1 minute (no arrivals; customers inside keep waiting; players finish orders and prep paint for tomorrow with supplies on hand), lights out (production stops; customers still inside leave as lost), then results. Day number and a HUD timer (top centre).
+  - Update the Days spec text and the shaker-capacity design notes for the 4-minute day (at most 16 cans per shaker while open). Replace Task 2's endless open store with days; arrivals per day follow the Days spec's demand table (counted in cans), seeded per day.
   - Unfinished cans carry over: machine timers resume next day; pending decisions happen in 3.2.
   - **Done when:** tests cover phase transitions and confirmations from both players, arrivals only while open, end-of-day losses, timers resuming, and a day played through in networked play.
 
@@ -230,7 +236,7 @@ Drafted early; revisit when Task 3 is done.
   - **Done when:** tests cover valid and invalid placements, path checks, persistence, and both players seeing the same layout.
 
 - [ ] **4.3 Warehouse and expansions**
-  - Warehouse unlock (after four completed days, 18 cans sold and a $250 purchase) opens the locked door: new floor space with bulk storage and ingredient racks. Further expansions (Warehouse spec table) add navigable space. Camera handles the bigger store (fit or follow; see questions.md "Store size on screen").
+  - Warehouse unlock (after four completed days, 18 cans sold and a $250 purchase) opens the locked door: new floor space with bulk storage and ingredient racks. Further expansions (Warehouse spec table) add navigable space. The camera switches from fitting the whole store to following the player (or a zoom key) once the store is bigger (answered).
   - **Done when:** tests cover unlock conditions, the new space being walkable for players and not customers, storage there, and saves.
 
 - [ ] **4.4 Pings and quick messages**
@@ -400,6 +406,11 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.9: Delivering means walking into the customer area through the employee opening and pressing Interact next to a waiting customer with a can or bundle; each can is checked for exact ounces, sheen and finished state and paid at once (shared whole-dollar cash, starting at $150) with a floating "+$N" (1.5 s). The tip is paid once when the order completes, from patience left then (10% at ≥75%, 5% at ≥50%, rounded half up once). Refusals give a reason and change nothing.
 - 2.9: Customers whose patience runs out leave angry; the order closes as lost and its set-aside cans revert to finished paint where they are. Closed orders are removed at once; totals live in `stats` (cans sold, sales, tips, served, lost). Patience runs only while queueing or waiting, not while ordering. Protocol 10.
 - 2.9: Save format 3 (migrates from 2): cash, stats, stock and every can in every station, including carried cans (back to the same player's hands, else shelf, counter, other stations, pickup area, else dropped with a warning) and cans in machines (pending mixer pours are finished at save time, deducting stock; hammer and shake progress kept). Set-aside cans are saved as plain finished paint. Customers and orders still aren't saved.
+- 2.10: Tuning is measured with playtest bots (`test/unit/playtestBot.ts`, smoke-tested in `test/unit/playtest.test.ts`) that play the real sim with key-press commands at walking speed (Manhattan paths, a reaction pause after each press, a few ticks per mixer key). One can takes about 30 s from order to payment at best (15 s shaking); one shaker caps two good players at about 3.2 cans a minute (shaker busy about 85%) and one player at about 2.
+- 2.10: Arrivals every 15–25 s (about 3 customers a minute, roughly three quarters of the two-player ceiling): bots serve everyone as a pair (shaker busy about 70%, orders done in about 36–42 s), while one player loses about 1–9% of customers, more when slow. First arrival (4 s), queue patience (45 s, no queue losses seen with two players), 6 customers at most and 30 s per extra can unchanged.
+- 2.10: Production patience is the Customers spec's steps plus 30 s (110/125/140/155 s by complexity), since with 80–125 s even a perfect delivery found the customer "neutral" and the 10% tip could never be earned; now quick teams earn it on about a quarter of orders.
+- 2.10: Until days exist the open store unlocks the start and early colors (nine White/Yellow/Blue colors, complexity 1–3); their average ingredient use fits the starting stock, which the start colors alone (3.3 oz White per can) ran out of after about 10 cans. Sheens stay Matte and Semi-Gloss; orders stay 1 can.
+- 2.10: In `vite dev`, `&orders=N` or `&orders=A-B` (1–3 cans) sets the order size of a `?solo` or `?seat` game, and `window.__hueFrame()` exposes the drawn frame (read-only) for browser scripts; both are left out of release builds. The scripted two-tab run drives both seats with real key presses, using the frame only to steer.
 
 ## Development spec: development instructions
 

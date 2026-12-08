@@ -5,7 +5,6 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 ## Open
 
 - **Final art (matters from 1.3).** Who supplies final character and equipment art? Default: original placeholder art drawn in code, loaded through one swappable texture module so sprite sheets can replace it later.
-- **After-closing time limit (matters in Task 3, the Days spec).** After the doors close there is no time limit, so players could keep making paint for the next day as long as they have stock and shelf space. Default: no limit; shelf capacity and inventory are the only constraints. Alternative: cap after-closing time (e.g. 60 seconds after the last customer leaves).
 - **Order size (matters in Task 2).** Default: 1 can per order on days 1–4, up to 2 from day 5, up to 3 from day 10.
 - **Mixer after confirming (matters in Task 2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
 - **Pickup area size (matters in Task 2).** Default: holds bundles for up to 3 orders at once (configurable).
@@ -14,7 +13,6 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Front counter size (from 1.2).** Default: 4 slots for temporarily putting cans down.
 - **Movement direction (from 1.3).** Default: screen-relative, so W walks up the screen (diagonal in the store's grid). Alternative: W moves along the store's grid.
 - **Viewing angle (from 1.3).** Default: viewed from the south-east, entrance at the lower left. Alternative: from the south-west.
-- **Store size on screen (from 1.3).** The camera fits the whole store, so on wide screens it's fairly small. Default: fit the whole store (the Store spec says to start that way). Alternative: zoom in and follow the player.
 - **Throw-away confirm (from 1.4).** Default: press E at the bin, then E again within 1.5 s. Alternative: hold E about 1 s (but that's close to the hammer's hold-E).
 - **Hint when nothing can be done (from 1.4).** Default: no prompt or highlight (e.g. empty-handed at an empty counter). Alternative: a passive hint like "Shaker (empty)".
 - **Interaction reach (from 1.4).** Default: 1 tile, so on the 4-slot counter you stand roughly in front of the slot you want. A longer reach makes slot choice depend more on exact position.
@@ -22,7 +20,6 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Swapping aprons (from 1.5).** Default: one player takes theirs off and the other picks it. Alternative: a one-click swap request the partner accepts.
 - **Ready after a partner's change (from 1.5).** Default: only your own name/apron changes clear your ready mark. Alternative: any change clears both.
 - **Emoji names (from 1.5).** Names need at least one letter or number, so emoji-only names are refused, and combined emoji are split. Default: keep it strict. Alternative: allow emoji-only names.
-- **Relay (TURN) server for online play (matters now).** PeerJS's built-in relay no longer exists (its hostnames don't resolve), so players on networks that need a relay can't join. Default: none until credentials are provided. Recommended: Metered.ca free TURN credentials in `VITE_ICE_SERVERS` via an uncommitted `.env` (they end up public in the bundle); later, Cloudflare TURN with a small Worker issuing short-lived credentials.
 - **Connection details in more places (from 2.4).** Default: the button is in the lobby and on the in-game "room ended" notice. Alternative: also on the seat-tab screen and in the pause panel while the link is lost.
 - **Partner smoothing delay (from 1.6).** Default: the partner is drawn 100 ms behind the newest update. 150 ms absorbs more jitter but shows them later. Best judged in a real two-machine playtest.
 - **Easing your own corrections (from 1.6).** Default: when the host corrects your position it snaps (one-tick glide); corrections were rare and small in testing. Alternative: ease them over several frames.
@@ -37,7 +34,6 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Settings during a game (from 1.9).** Default: only from the main menu in Task 1. Alternative: add Settings to the host's Esc menu and a guest menu.
 - **Tab during play (from 1.9).** Default: Tab is the recipe-book key during play, so keyboard-only players can't Tab to on-screen buttons until paused (remapping frees it).
 - **Color catalog and prices (from the Task 2 plan).** The Mixing spec's 23 colors, their recipes and unlock groups, and the Pricing spec's per-ounce prices are a first draft for volume mixing. Default: build them as written and tune in 2.10.
-- **Day structure (matters in Task 3).** The Days spec (180 s open, no after-closing limit) vs. `ideas.md` (4 min open, ~1 min after hours, "lights out"). Default: decide when Task 3 is planned.
 - **Ingredient unlocks (from the Task 2 plan).** Default: White, Yellow, Blue at the start; Red on days 5–6; Black on days 10–12 (the Days spec table). `ideas.md` suggests Red earlier.
 - **Empty keeps the sheen (from 2.1).** Default: the mixer's Empty wastes only the paint; the can keeps its sheen. Alternative: the sheen is wasted too.
 - **Stock in saves during Task 2 (from 2.1).** Default: a continued campaign keeps its used-up stock, so with no buying until Task 3 it can run dry (subtask 2.2 adds a debug restock). Alternative: refill to starting stock on Continue during Task 2.
@@ -57,18 +53,27 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Queue patience variation (from 2.7).** Default: only production patience varies (±5 s). Alternative: vary queue patience too.
 - **Color book and order list together (from 2.8).** Default: they share the right side, so opening one closes the other. Alternative: the list on the left so both can be open.
 - **Choosing tickets by keyboard (from 2.8).** Default: mouse only (click a ticket card or list entry); Q and Esc open and close the list. Alternative: keys to step through tickets and toggle Mine.
-- **Serving across the desk (from 2.9).** Default: walk out through the employee opening to hand paint to a customer. Alternative: serve customers across the front desk or from the pickup area.
 - **Tip timing (from 2.9).** Default: the tip uses patience left at the last delivery. Alternative: at the first.
 - **Leftover paint in the pickup area (from 2.9).** Default: refused; it goes on the shelf or counter. Alternative: the pickup area accepts it.
+- **Open-store pace (from 2.10).** Measured with playtest bots (`test/unit/playtestBot.ts`): one shaker lets two players make about 3.2 cans a minute at best, one player alone about 2. Default: a customer every 15–25 s (about 3 a minute) with production patience 110/125/140/155 s, so two players stay busy without losing customers and one player loses some. Alternative: the old relaxed pace (20–35 s, which one player keeps up with), or tighter patience instead of more customers.
+- **Patience vs. the fastest possible order (from 2.10).** One can takes about 30 s from order to payment even when played perfectly (15 s of it shaking), so with the spec's 80–125 s patience every customer was already "neutral" by delivery and the 10% tip could never be earned. Default: 30 s added to every production patience step. Alternative: keep the spec's patience and lower the tip/mood thresholds, or start production patience once the order is revealed plus a grace period.
+- **Early colors in the open store (from 2.10).** Default: until days exist, the store opens with the start and early colors (nine White/Yellow/Blue colors); their average ingredient use fits the starting stock, where the three start colors alone ran out of White after about 10 cans. Alternative: start colors only, as the Days spec has for days 1–2.
+- **Running out of stock in Task 2 (from 2.10).** The 12 starting cans last about 4 minutes at this pace, and there's no buying until Task 3; after that every customer is lost. Default: the debug Restock button (dev builds, or `CONFIG.debug.restock`). Alternative: show Restock in every build until Task 3, or start Task 2 games with more stock.
+- **Pickup area far from the employee opening (from 2.10).** The pickup area is at the west end of the desk and the opening at the east end, so carrying a bundle out costs about 11 tiles (3 s) each way; delivering straight from the shaker is usually faster. Default: keep the layout (serving across the desk is already a separate question). Alternative: move the opening (or the pickup area) so they're next to each other.
 
 ## Defaults to tune in playtesting
 
 These were left to judgment; the starting values are in the plan.
 
 - Satisfaction, bronze/silver/gold thresholds and emergency supplier credit terms (the Pricing spec).
-- Demand table, lowered for 3-minute openings and counted in cans; second shaker affordable around rounds 7–9 (the Days spec).
+- Demand table, lowered for 3-minute openings and counted in cans; second shaker affordable around rounds 7–9 (the Days spec). 2.10 measured one shaker at about 3.2 cans a minute for two good players (about 9–10 cans in a 3-minute opening) and about 2 for one player; Task 3 can rerun `runBots` per day's demand.
 
 ## Answered
+
+- Day structure (Task 3): 4 minutes open, then a fixed ~1 minute after hours ending in "lights out" (from `ideas.md`); customers still inside at lights out are lost. Replaces the after-closing time limit question.
+- Serving: both across the desk and by walking out to the customer; walking out earns a small extra tip (subtask 2.11).
+- Relay: online play across two computers worked in a real test after 2.4, so no extra relay for now; the connection details button stays for diagnosing failures. Add a TURN relay only if players hit "Negotiation ... failed" again.
+- Camera: fit the whole store for now; switch to following the player (or a zoom key) when the warehouse expands the store in Task 4.
 
 - Pickup area vs. shelf: the shelf only stores completed paint. Finished cans go straight to the customer or into the pickup area, where they bundle per order; orders complete when every item is delivered.
 - Space picks up / places; E interacts.
