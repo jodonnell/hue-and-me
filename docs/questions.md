@@ -142,6 +142,8 @@ These were left to judgment; the starting values are in the plan.
 
 ## Answered
 
+- **Warehouse from the start, physical restocking (user, after 5.9; became 5.10).** The warehouse is open from day 1. Up front only 6 empty cans; carry a case from the warehouse to refill the front. Sheens the same way. Each mixer canister holds 8 oz; carry a cartridge from the warehouse to refill it, and installing one on a partly full canister uses the whole cartridge (the remainder is lost). This replaces the earlier "no per-mixer cartridges" choice (5.4).
+
 - **Customer speech bubbles (user, after the 5.8 deploy; became 5.9).** Taking an order shows a big, somewhat translucent word bubble below the customer saying what they'd like (e.g. painting the baby's room Baby Blue) with the colour; it doesn't lock controls.
 
 - **Between-days screen too busy (user, after the 5.7 deploy; became 5.8).** "It should just be like buy more x"; remove projected cans and the other analysis from the results and shop.

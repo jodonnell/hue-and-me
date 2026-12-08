@@ -15,7 +15,7 @@
 | 2    | Paint production and customers             | 13/13 ✅ |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅   |
 | 4    | Warehouse, equipment and cooperation       | 7/7 ✅   |
-| 5    | Polish, tutorial, balancing and deployment | 9/9 ✅   |
+| 5    | Polish, tutorial, balancing and deployment | 9/10     |
 
 How this plan is organized:
 
@@ -337,6 +337,12 @@ Revised after Task 4. What changed from the draft: sounds and music are generate
   - From the user (after the 5.8 deploy): "when a customer comes in and you hit the interact button a big word bubble appears below them, it's somewhat translucent so you can see what's going on behind them. it should say something like hello, i'd like to paint my baby's room baby blue (or whatever the code is). i don't think it should lock the interacted controls or anything they just talk".
   - When an order is taken, a large, somewhat translucent speech bubble appears below that customer with a friendly line naming what they want (colour name and code, sheen, and each can of a multi-can order), e.g. "Hello! I'd like to paint my baby's room Baby Blue (BLU-02), Matte." It never locks controls or pauses anything; it fades after a few seconds. Both players see it. Original, varied lines (rooms, projects, small personalities), picked deterministically so both screens show the same words.
   - **Done when:** tests cover when a bubble appears and disappears, the text for one- and multi-can orders, both screens agreeing, no effect on input, and reduced motion / high contrast; screenshots.
+
+- [ ] **5.10 Warehouse from the start and physical restocking**
+  - From the user (after 5.9): "we want the warehouse opened from the start. the idea is you can only have 6 empty cans up front from the start; you can refill them from the back like you carry them over. you carry a case so it resets the stock up front. likewise the paint machine can't hold much of the base colors … you have to run back to the back to pick up red or whatever and then refill the machine. if you top off an almost full one it uses the whole cartridge. so this will introduce many trips to the warehouse." Their choices: sheens work the same way as cans; each mixer canister holds 8 oz.
+  - The warehouse is part of the store from day 1 (no longer bought; other expansions stay). Bought stock lands in the warehouse. Up front, the can supply holds at most 6 empty cans and the sheen supply a few of each sheen; a player carries a case (of cans, or of one sheen) from a warehouse shelf to the front supply, which refills it to full. Each mixer has its own canister per ingredient holding 8 oz; a player carries a cartridge of one ingredient from the warehouse to a mixer, and installing it fills that canister to 8 oz, whatever was left in it is lost (recorded as waste). Pouring draws from the mixer's canister; an empty canister can't pour (the panel shows its level and "Empty"/"Low"). Numbers in config.
+  - Host-authoritative carrying (one thing in hand at a time), prompts and HUD (front levels, low warnings pointing at the warehouse), tutorial and economy (bots fetch cases and cartridges; retune demand and prices so the extra trips feel busy but fair), saves (format bump and migration: existing stock goes to the warehouse, fronts start full), protocol bump.
+  - **Done when:** tests cover the front limits, carrying and installing a case and a cartridge (including the lost remainder), pouring stopping on an empty canister, bought stock landing in the warehouse, a networked guest restocking, save migration, and the economy simulation targets passing with bots that make the trips.
 
 ### Decisions made
 
