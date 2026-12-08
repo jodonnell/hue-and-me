@@ -394,6 +394,10 @@ export function createGuestGame({
         focus: findFocus(view, selfId, config),
       }
     },
+    latestState() {
+      pump()
+      return view
+    },
     getHud: () => hud,
     subscribe(listener) {
       listeners.add(listener)

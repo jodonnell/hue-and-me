@@ -204,6 +204,10 @@ export function createHostGame({
       pump()
       return { previous, current, alpha: running && !paused ? clock.alpha(now()) : 1 }
     },
+    latestState() {
+      pump()
+      return current
+    },
     getHud: () => hud,
     subscribe(listener) {
       listeners.add(listener)

@@ -35,6 +35,7 @@ function makeGame(): NetGame {
     running: true,
     stop: vi.fn(),
     getFrame: () => ({ previous: state, current: state, alpha: 1 }),
+    latestState: () => state,
     getHud: () => HUD,
     subscribe: () => () => {},
     sendPanel: vi.fn(),

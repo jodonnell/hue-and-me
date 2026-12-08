@@ -112,6 +112,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Slow pairs fall behind from day 7 (from 4.7).** They lose 1–4 customers a day, topping out near 15–16 cans. Default: accept as learning players falling behind. Alternative: lower mid-game demand.
 - **Late-game difficulty (from 4.7).** Days 21+ demand now tops out at 22 cans, so later difficulty has to come from something other than volume (5.5). Default: 20–22.
 - **Three shakers by day 16 (from 4.7).** The spec target stays, though the third adds little for a pair. Default: keep the target.
+- **Mute key (from 5.1).** Default: no key; Mute is in Settings → Sound. Alternative: M toggles mute.
+- **Shaker rattle (from 5.1).** Default: a quiet rattle every 3 s while a shaker runs, plus start and done sounds. Alternative: only start and done.
+- **Sound in a background tab (from 5.1).** Default: silent while the tab is hidden. Alternative: keep playing.
 
 ## Defaults to tune in playtesting
 

@@ -56,6 +56,7 @@ function netGame(role: 'host' | 'guest', input: KeyboardInput = createKeyboardIn
     running: true,
     stop: () => {},
     getFrame: () => ({ previous: state, current: state, alpha: 1 }),
+    latestState: () => state,
     getHud: () => hud,
     subscribe: () => () => {},
     sendPanel: () => {},

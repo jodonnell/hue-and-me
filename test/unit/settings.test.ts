@@ -275,12 +275,31 @@ describe('parseSettings (untrusted stored values)', () => {
     })
     store.update({ highContrast: true })
     expect(JSON.parse(storage.getItem(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
-      version: 3,
+      version: 4,
       highContrast: true,
     })
     // Reset all turns high contrast off again.
     store.resetAll()
     expect(store.get().highContrast).toBe(false)
+  })
+
+  it('keeps mute (version 4); older settings come back unmuted', () => {
+    const storage = memoryStorage()
+    storage.setItem(
+      SETTINGS_CONFIG.storageKey,
+      JSON.stringify({ version: 3, masterVolume: 40, effectsVolume: 60 })
+    )
+    const store = createSettingsStore(storage)
+    expect(store.get()).toMatchObject({ muted: false, masterVolume: 40, effectsVolume: 60 })
+    store.update({ muted: true })
+    expect(JSON.parse(storage.getItem(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
+      version: 4,
+      muted: true,
+    })
+    expect(createSettingsStore(storage).get().muted).toBe(true)
+    expect(parseSettings({ muted: 'yes' }).muted).toBe(false)
+    store.resetAll()
+    expect(store.get().muted).toBe(false)
   })
 
   it('never shakes the view with reduced motion', () => {

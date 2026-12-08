@@ -12,7 +12,7 @@ import {
 } from './keyboardLayouts'
 
 /*
- * This browser's settings: key bindings, keyboard layout, volumes, UI scale, reduced motion, high
+ * This browser's settings: key bindings, keyboard layout, volumes and mute, UI scale, reduced motion, high
  * contrast, screen shake, the name and
  * apron to start a lobby with, the colors pinned in the color book and whether the in-game info
  * panel is minimized. They are the player's own: kept in this browser's `localStorage`
@@ -33,10 +33,12 @@ export interface Settings {
    * named layout. Labels only: bindings stay by key position.
    */
   keyboardLayout: KeyboardLayoutSetting
-  /** Volumes, 0–100. Stored only; there is no audio yet. */
+  /** Volumes, 0–100 (see `effectsGain` in `sounds.ts`). Music arrives in 5.2. */
   masterVolume: number
   musicVolume: number
   effectsVolume: number
+  /** Silences every sound, whatever the volumes. */
+  muted: boolean
   /** Size of the HTML overlay (menus, HUD), in percent: one of `SETTINGS_CONFIG.uiScales`. */
   uiScale: number
   /** Drop bobbing, pulsing and transitions: follow the system setting, or always on or off. */
@@ -73,9 +75,10 @@ export const SETTINGS_CONFIG = {
   /**
    * Bump when the stored shape changes, and read the older shape in `parseSettings`. 2: the
    * pick up / place binding is gone (its key becomes Interact's second key, see `parseBindings`).
-   * 3: high contrast and screen shake (older settings get their defaults).
+   * 3: high contrast and screen shake (older settings get their defaults). 4: mute (older
+   * settings aren't muted).
    */
-  version: 3,
+  version: 4,
   /** Longest stored value read back, in characters (far above what is written). */
   maxStoredChars: 16 * 1024,
   /** Most keys one action can have (a main key and a second key). */
@@ -92,6 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
   masterVolume: 80,
   musicVolume: 70,
   effectsVolume: 80,
+  muted: false,
   uiScale: 100,
   reducedMotion: 'system',
   highContrast: false,
@@ -399,6 +403,7 @@ export function parseSettings(value: unknown): Settings {
     masterVolume: volume(get('masterVolume'), d.masterVolume),
     musicVolume: volume(get('musicVolume'), d.musicVolume),
     effectsVolume: volume(get('effectsVolume'), d.effectsVolume),
+    muted: flag(get('muted'), d.muted),
     uiScale:
       typeof uiScale === 'number' && SETTINGS_CONFIG.uiScales.includes(uiScale)
         ? uiScale

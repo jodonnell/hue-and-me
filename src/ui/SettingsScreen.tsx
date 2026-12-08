@@ -118,7 +118,7 @@ function bindMessage(
 }
 
 /**
- * Settings (the UI spec's accessibility rules): remappable keys, volumes (stored for when sound arrives),
+ * Settings (the UI spec's accessibility rules): remappable keys, volumes and mute,
  * UI scale and reduced motion. Everything is saved in this browser as it changes, and applies at
  * once, also in a game (from the game menu, `inGame`).
  */
@@ -132,6 +132,7 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
   const motionId = useId()
   const contrastId = useId()
   const shakeId = useId()
+  const muteId = useId()
   const layoutId = useId()
   const titleId = useId()
   const panelRef = useRef<HTMLElement>(null)
@@ -336,8 +337,16 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
 
         <section aria-labelledby="sound-title" className="settings-section">
           <h2 id="sound-title">Sound</h2>
-          <p className="form-note">
-            There's no sound yet; these levels are kept for when there is.
+          <p className="setting-row">
+            <label htmlFor={muteId}>Mute</label>
+            <select
+              id={muteId}
+              value={settings.muted ? 'on' : 'off'}
+              onChange={(event) => update({ muted: event.target.value === 'on' })}
+            >
+              <option value="off">Off</option>
+              <option value="on">On</option>
+            </select>
           </p>
           {VOLUMES.map(({ key, label }) => (
             <VolumeSlider
@@ -347,6 +356,9 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
               onChange={(value) => update({ [key]: value })}
             />
           ))}
+          <p className="form-note">
+            Sound starts after your first click or key press. Music comes later.
+          </p>
         </section>
 
         <section aria-labelledby="display-title" className="settings-section">

@@ -143,6 +143,10 @@ export function createLocalGame({
       if (ticking()) return { previous, current, alpha: clock.alpha(now()) }
       return { previous, current, alpha: paused && cancelFrame ? frozenAlpha : 1 }
     },
+    latestState() {
+      if (ticking()) clock.advance(now())
+      return current
+    },
     getHud: () => hud,
     subscribe(listener) {
       listeners.add(listener)

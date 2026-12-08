@@ -26,6 +26,7 @@ import { MainMenu } from './ui/MainMenu'
 import { SeatScreen } from './ui/SeatScreen'
 import { SettingsScreen } from './ui/SettingsScreen'
 import { SettingsContext, useApplyDisplaySettings } from './ui/settingsContext'
+import { pageSoundEngine } from './ui/soundEngine'
 import { SubScreen } from './ui/SubScreen'
 import type { ScreenId } from './ui/menuItems'
 import {
@@ -68,6 +69,10 @@ function App({
   const [saves] = useState(() => givenSaves ?? createSaveStore())
   const [settings] = useState(() => givenSettings ?? createSettingsStore())
   useApplyDisplaySettings(settings)
+  // Listen for the first click or key press from the start, so sound can begin with the game.
+  useEffect(() => {
+    pageSoundEngine()
+  }, [])
   // Test shortcuts (`?solo`, `?seat=`), read once.
   const [startMode, setStartMode] = useState<StartMode>(() =>
     startModeFromUrl(window.location.href)

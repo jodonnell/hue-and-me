@@ -25,6 +25,7 @@ import type { CartChangeHandler } from './ShopView'
 import { StockWarnings } from './StockWarnings'
 import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
+import { useGameSounds } from './useGameSounds'
 import { useGameOverlays } from './useGameOverlays'
 import { useFocusTrap } from './useFocusTrap'
 import { useGameMenuKeys, type MenuView } from './useGameMenu'
@@ -74,6 +75,7 @@ export default function LocalTestScreen({
   // The color book (Tab) and the order list (Q): play goes on while they're open.
   const overlays = useGameOverlays(hud.tickets)
   const { hostRef, error, zoomedOut, toggleZoom } = useGameCanvas(options, input, overlays.selected)
+  useGameSounds(game)
   const claim = useCallback(
     (orderNumber: number, mine: boolean) =>
       game.sendPanel({ kind: 'claimOrder', orderNumber, mine }),

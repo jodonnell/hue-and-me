@@ -24,6 +24,7 @@ const GAME: NetGame = {
   running: true,
   stop: () => {},
   getFrame: () => ({ previous: state, current: state, alpha: 1 }),
+  latestState: () => state,
   getHud: (() => {
     const hud = selectPlayerHud(state, 'p1')
     return () => hud

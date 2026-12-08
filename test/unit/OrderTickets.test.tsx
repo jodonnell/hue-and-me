@@ -100,6 +100,7 @@ function makeGame(hud: PlayerHud) {
     running: true,
     stop: vi.fn(),
     getFrame: () => ({ previous: state, current: state, alpha: 1 }),
+    latestState: () => state,
     getHud: () => hud,
     subscribe: () => () => {},
     sendPanel,

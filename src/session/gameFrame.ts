@@ -34,6 +34,12 @@ export interface PlayableGame {
   /** The player this browser controls. */
   readonly selfId: PlayerId
   getFrame(): GameFrame
+  /**
+   * The newest state this browser has: the sim's own on the host and in local play, the newest
+   * snapshot (with the predicted self) on the guest. Unlike `getFrame()` it is never drawn from
+   * older states, so sounds follow it (see `sounds.ts`).
+   */
+  latestState(): GameState
   /** The controlled player's HUD. The same object until something on it changes. */
   getHud(): PlayerHud
   /** Calls `listener` whenever `getHud()` changes; returns a function that unsubscribes. */

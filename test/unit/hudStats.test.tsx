@@ -157,6 +157,7 @@ function gameShowing(hud: PlayerHud): NetGame {
     running: true,
     stop: () => {},
     getFrame: () => ({ previous: state, current: state, alpha: 1 }),
+    latestState: () => state,
     getHud: () => hud,
     subscribe: () => () => {},
     sendPanel: () => {},
