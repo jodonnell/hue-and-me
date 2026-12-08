@@ -2053,7 +2053,7 @@
 /* Arranging machines between days (4.2): a top-down grid of the equipment area */
 
 .arrange {
-  --arrange-tile: 3.2rem;
+  container-type: inline-size;
   text-align: left;
 }
 
@@ -2062,9 +2062,16 @@
 }
 
 .arrange-grid {
+  /* Tiles up to 3.2rem, smaller when the store is too wide for the panel (all columns fit). */
+  --arrange-tile: min(
+    3.2rem,
+    calc((100cqi - (var(--arrange-columns, 1) - 1) * 2px) / var(--arrange-columns, 1))
+  );
   display: grid;
   gap: 2px;
-  justify-content: center;
+  justify-content: safe center;
+  max-width: 100%;
+  overflow-x: auto;
   margin: 0.4rem 0;
 }
 
@@ -2083,6 +2090,10 @@
 .arrange-tile.tile-wall,
 .arrange-tile.tile-door {
   background: #8a7a68;
+}
+
+.arrange-tile.tile-outside {
+  background: transparent;
 }
 
 .arrange-tile.tile-customer {
@@ -2160,6 +2171,11 @@
   gap: 0.4rem 1rem;
   align-items: center;
   justify-content: center;
+}
+
+.arrange-selected {
+  flex-basis: 100%;
+  text-align: center;
 }
 
 .arrange-controls [aria-pressed='true'] {

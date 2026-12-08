@@ -32,6 +32,7 @@ export function drawPlaceholder(key: ArtKey): Graphics {
   else if (key === 'wall/back') drawWall(g, ART_HEIGHTS.backWall)
   else if (key === 'wall/front') drawWall(g, ART_HEIGHTS.frontWall)
   else if (key === 'door/warehouse') drawWarehouseDoor(g)
+  else if (key === 'door/warehouseLow') drawLowWarehouseDoor(g)
   else if (key.startsWith('can/')) drawCan(g, key.slice('can/'.length) as CanState)
   else if (key.startsWith('customer/')) {
     const [, look, view] = key.split('/') as [string, string, CharacterView]
@@ -238,7 +239,8 @@ function panel(g: Graphics, points: number[], color: number, outline = 2): void 
 // Floor, walls and door
 
 function drawFloor(g: Graphics, kind: string): void {
-  const employee = kind === 'employee' || kind === 'equipment' || kind === 'opening'
+  const employee =
+    kind === 'employee' || kind === 'equipment' || kind === 'opening' || kind === 'doorway'
   const base = employee ? PALETTE.employeeFloor : PALETTE.customerFloor
   const line = employee ? PALETTE.employeeFloorLine : PALETTE.customerFloorLine
   g.poly(isoRoundedRect(0, 0, 1, 1, 0, 0)).fill(base)
@@ -270,6 +272,9 @@ function drawFloor(g: Graphics, kind: string): void {
       color: PALETTE.equipmentMark,
       alpha: 0.75,
     })
+  } else if (kind === 'doorway') {
+    g.poly(isoRoundedRect(0.06, 0.06, 0.94, 0.94, 0, 0.04)).fill(shade(PALETTE.door, 0.1))
+    g.poly(isoRoundedRect(0.18, 0.18, 0.82, 0.82, 0, 0.06)).fill(PALETTE.openingMat)
   } else if (kind === 'opening') {
     g.poly(isoRoundedRect(0.12, 0.12, 0.88, 0.88, 0, 0.1)).fill(PALETTE.openingMat)
   } else if (kind === 'entrance') {
@@ -309,6 +314,31 @@ function drawWarehouseDoor(g: Graphics): void {
   g.stroke({ width: 1.5, color: shade(PALETTE.door, 0.35) })
   // Padlock: it stays locked until the warehouse is bought.
   const lock = worldToScreen(0.5, 1, 40)
+  g.roundRect(lock.x - 9, lock.y - 6, 18, 15, 3)
+    .fill(PALETTE.doorLock)
+    .stroke({ width: 2, color: INK })
+  g.moveTo(lock.x - 6, lock.y - 6)
+    .arc(lock.x, lock.y - 6, 6, Math.PI, 0)
+    .stroke({ width: 3, color: INK })
+}
+
+/**
+ * The locked warehouse door in a low (cut-away) wall: a door leaf lying in the wall's line, its
+ * face turned away from the viewer, so its top and a padlock floating over it say what it is.
+ */
+function drawLowWarehouseDoor(g: Graphics): void {
+  block(g, {
+    u0: 0.3,
+    v0: 0.04,
+    u1: 0.7,
+    v1: 0.96,
+    h: ART_HEIGHTS.frontWall + 10,
+    r: 0.02,
+    top: PALETTE.door,
+    side: shade(PALETTE.door, 0.25),
+    outline: 1.5,
+  })
+  const lock = worldToScreen(0.5, 0.5, ART_HEIGHTS.frontWall + 34)
   g.roundRect(lock.x - 9, lock.y - 6, 18, 15, 3)
     .fill(PALETTE.doorLock)
     .stroke({ width: 2, color: INK })
@@ -641,6 +671,103 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
         const a = 0.08 + i * 0.15
         panel(g, face(a, a + 0.06, z, z + 14), PALETTE.woodLight, 1.5)
         panel(g, face(a - 0.01, a + 0.07, z + 14, z + 22), PALETTE.pigments[(i + z) % 8], 1.5)
+      }
+    }
+  },
+
+  worktable(g, w, h) {
+    shadow(g, 0, 0, w, h)
+    const wood = { top: PALETTE.woodLight, side: PALETTE.wood, outline: 2 }
+    const z = ART_HEIGHTS.counter
+    for (const [u, v] of [
+      [0.08, 0.1],
+      [w - 0.18, 0.1],
+      [0.08, h - 0.2],
+      [w - 0.18, h - 0.2],
+    ]) {
+      block(g, { u0: u, v0: v, u1: u + 0.1, v1: v + 0.1, h: z - 8, r: 0.02, ...wood })
+    }
+    block(g, { u0: 0.04, v0: 0.06, u1: w - 0.04, v1: h - 0.06, z0: z - 8, h: 8, r: 0.05, ...wood })
+    // A paint splash on the top.
+    const splash = worldToScreen(w * 0.3, h * 0.7, z)
+    g.ellipse(splash.x, splash.y, 10, 4).fill({ color: PALETTE.orange, alpha: 0.7 })
+  },
+
+  supplyRack(g, w, h) {
+    // Metal shelving with jugs of ingredients and tubs of sheen on two shelves.
+    shadow(g, 0, 0, w, h)
+    const metal = { top: PALETTE.metal, side: PALETTE.metalDark, outline: 2 }
+    const post = (u: number, v: number) =>
+      block(g, { u0: u, v0: v, u1: u + 0.08, v1: v + 0.08, h: 92, r: 0.02, ...metal })
+    post(0.06, 0.12)
+    post(w - 0.14, 0.12)
+    for (const z of [4, 46, 86]) {
+      block(g, { u0: 0.06, v0: 0.12, u1: w - 0.06, v1: h - 0.12, z0: z, h: 5, r: 0.02, ...metal })
+    }
+    const jugs: CylinderSpec[] = []
+    const along = Math.max(w, h)
+    for (const [z, row] of [
+      [9, 0],
+      [51, 1],
+    ] as const) {
+      for (let i = 0; i < along * 2; i++) {
+        const t = (i + 0.5) / 2
+        const color = CONFIG.ingredients[(i + row * 2) % CONFIG.ingredients.length].swatch
+        jugs.push({
+          u: w >= h ? t : w / 2,
+          v: w >= h ? h / 2 : t,
+          r: 0.13,
+          z0: z,
+          h: 26,
+          body: PALETTE.can,
+          top: PALETTE.canLid,
+          band: color,
+        })
+      }
+    }
+    cylinders(g, jugs)
+    post(0.06, h - 0.2)
+    post(w - 0.14, h - 0.2)
+  },
+
+  bulkStorage(g, w, h) {
+    // Pallets of boxed supplies, stacked two and three high.
+    shadow(g, 0, 0, w, h)
+    for (let u = 0; u < w; u++) {
+      for (let v = 0; v < h; v++) {
+        block(g, {
+          u0: u + 0.04,
+          v0: v + 0.06,
+          u1: u + 0.96,
+          v1: v + 0.94,
+          h: 8,
+          r: 0.02,
+          top: PALETTE.wood,
+          side: shade(PALETTE.wood, 0.2),
+          outline: 2,
+        })
+        const levels = (u + v) % 2 === 0 ? 3 : 2
+        for (let level = 0; level < levels; level++) {
+          block(g, {
+            u0: u + 0.1,
+            v0: v + 0.12,
+            u1: u + 0.9,
+            v1: v + 0.88,
+            z0: 8 + level * 26,
+            h: 24,
+            r: 0.04,
+            top: tint(PALETTE.woodLight, 0.3),
+            side: PALETTE.woodLight,
+            outline: 2,
+          })
+        }
+        // Tape across the top box.
+        const z = 8 + levels * 26 - 2
+        const a = worldToScreen(u + 0.5, v + 0.12, z)
+        const b = worldToScreen(u + 0.5, v + 0.88, z)
+        g.moveTo(a.x, a.y)
+          .lineTo(b.x, b.y)
+          .stroke({ width: 4, color: tint(PALETTE.wood, 0.2) })
       }
     }
   },

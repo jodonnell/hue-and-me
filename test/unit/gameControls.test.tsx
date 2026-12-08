@@ -160,4 +160,33 @@ describe('the HUD', () => {
       vi.useRealTimers()
     }
   })
+
+  it('shows the zoom shortcut only once the store has grown, and toggles the whole-store view', () => {
+    const onZoom = vi.fn()
+    const { rerender } = render(<ShortcutHints bindings={DEFAULT_KEY_BINDINGS} active />)
+    expect(screen.queryByRole('button', { name: 'Z Zoom out' })).toBeNull()
+    // Without the warehouse the key does nothing.
+    expect(press('KeyZ').defaultPrevented).toBe(false)
+    rerender(<ShortcutHints bindings={DEFAULT_KEY_BINDINGS} active onZoom={onZoom} zoomedOut />)
+    const hint = screen.getByRole('button', { name: 'Z Zoom out' })
+    expect(hint).toHaveAttribute('aria-pressed', 'true')
+    expect(press('KeyZ').defaultPrevented).toBe(true)
+    expect(onZoom).toHaveBeenCalledTimes(1)
+    fireEvent.click(hint)
+    expect(onZoom).toHaveBeenCalledTimes(2)
+    // A remapped zoom key.
+    rerender(
+      <ShortcutHints
+        bindings={{ ...DEFAULT_KEY_BINDINGS, zoom: ['KeyX'] }}
+        active
+        onZoom={onZoom}
+      />
+    )
+    expect(screen.getByRole('button', { name: 'X Zoom out' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    )
+    press('KeyX')
+    expect(onZoom).toHaveBeenCalledTimes(3)
+  })
 })

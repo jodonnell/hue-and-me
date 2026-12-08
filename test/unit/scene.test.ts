@@ -84,8 +84,11 @@ describe('planObjects', () => {
     expect(
       objects.find((o) => o.key === 'wall/front' && o.footprint.minY === layout.height - 1)
     ).toBeDefined()
-    const doors = objects.filter((o) => o.key === 'door/warehouse')
-    expect(doors.map((d) => [d.footprint.minX, d.footprint.minY])).toEqual([[10, 0]])
+    // The warehouse door is in the low east wall, behind the desk.
+    const doors = objects.filter((o) => o.key.startsWith('door/'))
+    expect(doors.map((d) => [d.key, d.footprint.minX, d.footprint.minY])).toEqual([
+      ['door/warehouseLow', 13, 5],
+    ])
   })
 
   it('gives every object a unique id', () => {

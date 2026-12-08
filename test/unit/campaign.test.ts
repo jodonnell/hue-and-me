@@ -78,6 +78,7 @@ describe('captureCampaign', () => {
       stats,
       closing: { day: 0, storedValue: 0, workInProgress: 0 },
       shelfCapacity: 2,
+      expansions: 0,
       machines: [],
       day: 1,
     })
@@ -105,6 +106,7 @@ describe('createGameFromCampaign', () => {
     stats: emptyStats(),
     closing: { day: 0, storedValue: 0, workInProgress: 0 },
     shelfCapacity: 2,
+    expansions: 0,
     machines: [],
     day: 1,
   }
@@ -336,6 +338,7 @@ describe('saving unfinished business', () => {
       stats,
       closing: { day: 0, storedValue: 0, workInProgress: 0 },
       shelfCapacity: 2,
+      expansions: 0,
       machines: [],
       day: 1,
     })

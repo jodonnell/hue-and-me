@@ -20,7 +20,7 @@ import {
 import { createPlaceholderAtlas, type ArtAtlas } from './atlas'
 import { canKey, type ArtKey, type CharacterLook } from './artKeys'
 import { canTags, shelfCard, type CanTag, type ShelfCard } from './canTags'
-import { fitCamera, storeBounds } from './camera'
+import { chooseCamera, easeCamera, storeBounds, type Camera } from './camera'
 import { createDepthSorter, type DepthSorter, type Footprint } from './depth'
 import { canGroupPlaces, groupOffset, moneyFloats, type MoneyFloatView } from './deliveryViews'
 import { createCustomerBadge, updateCustomerBadge, type CustomerBadge } from './customerBadges'
@@ -74,6 +74,11 @@ export interface GameViewOptions {
    * ring and an arrow. Local only. Default: none.
    */
   highlightedOrder?: () => number | null
+  /**
+   * Whether this player zoomed out (the zoom key), read every frame: once the store is bigger
+   * than the screen, the camera shows all of it instead of following them. Default: no.
+   */
+  zoomedOut?: () => boolean
   config?: Config
 }
 
@@ -89,6 +94,10 @@ const DEFAULT_LOOKS: Record<PlayerId, CharacterLook> = { p1: 'teal', p2: 'orange
 
 /** Canvas pixels kept clear around the store when the camera fits it to the window. */
 const CAMERA_MARGIN = 24
+/** How quickly the following camera catches up with its player, in ms (about two thirds). */
+const CAMERA_SMOOTHING_MS = 140
+/** The followed point is this far above the player's feet, in world pixels (their middle). */
+const CAMERA_FOCUS_LIFT = 50
 /** Walk cycle: bob height in world pixels and speed in radians per millisecond. */
 const BOB_HEIGHT = 5
 const BOB_SPEED = 0.018
@@ -263,6 +272,14 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   let focusTime = 0
   let viewW = -1
   let viewH = -1
+  let camera: Camera | null = null
+  const zoomedOut = options.zoomedOut ?? (() => false)
+  // The starting store's size: the camera shows the store at the scale that fits it, however
+  // big the expansions make it.
+  const home = storeBounds(config.store.rows[0]?.length ?? 1, config.store.rows.length, {
+    above: ART_HEIGHTS.backWall + 16,
+    below: ART_HEIGHTS.frontWall + 16,
+  })
 
   function buildLayout(next: StoreLayout): void {
     layout = next
@@ -308,16 +325,37 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     viewW = -1 // refit the camera to the new size
   }
 
-  function updateCamera(next: StoreLayout): void {
+  /**
+   * Moves the camera (the Store spec): fitting the whole store, or once the store has grown
+   * bigger than that, following the local player (`focus`, in tiles) at the starting store's
+   * scale, easing after them (snapping with reduced motion, a new layout or a new window size).
+   */
+  function updateCamera(
+    next: StoreLayout,
+    focus: { x: number; y: number } | null,
+    deltaMs: number
+  ): void {
     const { width, height } = app.screen
-    if (width === viewW && height === viewH) return
+    const resized = width !== viewW || height !== viewH
     viewW = width
     viewH = height
-    const bounds = storeBounds(next.width, next.height, {
+    const map = storeBounds(next.width, next.height, {
       above: ART_HEIGHTS.backWall + 16,
       below: ART_HEIGHTS.frontWall + 16,
     })
-    const camera = fitCamera(bounds, { width, height }, CAMERA_MARGIN)
+    const point = focus ? worldToScreen(focus.x, focus.y, CAMERA_FOCUS_LIFT) : null
+    const target = chooseCamera({
+      map,
+      home,
+      view: { width, height },
+      focus: point,
+      zoomedOut: zoomedOut(),
+      margin: CAMERA_MARGIN,
+    }).camera
+    camera = easeCamera(camera, target, deltaMs, {
+      snap: still || resized,
+      smoothingMs: CAMERA_SMOOTHING_MS,
+    })
     world.scale.set(camera.scale)
     world.position.set(camera.offsetX, camera.offsetY)
   }
@@ -425,9 +463,10 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     still = reducedMotion()
     const frame = options.source.getFrame()
     if (frame.current.layout !== layout) buildLayout(frame.current.layout)
-    updateCamera(frame.current.layout)
 
     const views = interpolatePlayers(frame, config)
+    const self = views.find((v) => v.id === localId)
+    updateCamera(frame.current.layout, self ? { x: self.x, y: self.y } : null, ticker.deltaMS)
     const halfSize = config.playerHalfSize / config.positionScale
     for (const view of views) updatePlayer(view, ticker.deltaMS)
     for (const [id, entry] of players) {

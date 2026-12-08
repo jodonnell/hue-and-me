@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { KeyBindings, KeyLayoutMap } from '@/src/session'
 import { MovementKeys } from './MovementKeys'
-import { keyLabel, movementKeyGroups } from './prompts'
+import { keyLabel, mainKeyLabel, movementKeyGroups } from './prompts'
 import { useSettings, useSettingsStore } from './settingsContext'
 
 interface GameInfoPanelProps {
@@ -90,6 +90,7 @@ export function ControlsHelp({
   extra?: string
 }) {
   const interactKeys = bindings.interact.map((code) => keyLabel(code, layout))
+  const zoomKey = mainKeyLabel(bindings, 'zoom', layout)
   return (
     <details className="hud-help">
       {/* Let go of focus, or Space (a second Interact key) would fold it again. */}
@@ -104,7 +105,9 @@ export function ControlsHelp({
         ))}
         ) does everything: take a can, choose its sheen, put cans down and pick them up, use the
         mixer, lid station and shaker, take orders, hand paint to customers, and throw a can away
-        (press twice). Hold it at the lid station to lid and hammer in one go.
+        (press twice). Hold it at the lid station to lid and hammer in one go. Once the warehouse
+        makes the store bigger than the screen, the view follows you; <kbd>{zoomKey}</kbd> shows the
+        whole store and back.
         {extra ? ` ${extra}` : ''}
       </p>
     </details>

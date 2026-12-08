@@ -335,6 +335,46 @@ function migrateV9(save: Fields): Fields {
   return { ...save, version: 10, campaign: { ...campaign, machines } }
 }
 
+/**
+ * Format 10 → format 11 (4.3: warehouse and expansions). Format 11 holds how many expansions the
+ * store has bought (none: they couldn't be bought), and its unlocks list the expansions the shop
+ * sells, worked out from the progression rules for its day and lifetime totals
+ * (`campaignUnlocks`), as format 9 did for machines (the warehouse rule also unlocks the worktable
+ * and supply rack, so those are worked out again too).
+ */
+function migrateV10(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 11 }
+  const stats = field(campaign, 'stats')
+  const totals = emptyStats()
+  if (isObject(stats)) {
+    for (const key of Object.keys(totals) as (keyof StoreStats)[]) {
+      totals[key] = int(field(stats, key), 0, SAVE_CONFIG.maxMoney) ?? 0
+    }
+  }
+  const day = int(field(campaign, 'day'), 1, SAVE_CONFIG.maxDay) ?? 1
+  const earned = campaignUnlocks(day, totals, CONFIG)
+  const unlocks = field(campaign, 'unlocks')
+  const machines = isObject(unlocks) ? field(unlocks, 'machines') : undefined
+  return {
+    ...save,
+    version: 11,
+    campaign: {
+      ...campaign,
+      expansions: 0,
+      unlocks: isObject(unlocks)
+        ? {
+            ...unlocks,
+            machines: Array.isArray(machines)
+              ? [...new Set([...(machines as unknown[]), ...earned.machines])]
+              : machines,
+            expansions: earned.expansions,
+          }
+        : unlocks,
+    },
+  }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -346,6 +386,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   7: migrateV7,
   8: migrateV8,
   9: migrateV9,
+  10: migrateV10,
 }
 
 export interface FormatOptions {
@@ -509,13 +550,17 @@ function decodeUnlocks(value: unknown): Unlocks | null {
   const colors = list('colors', SAVE_CONFIG.maxUnlockEntries)
   const orderSize = int(field(value, 'orderSize'), 1, SAVE_CONFIG.maxOrderSize)
   const machines = list('machines', SAVE_CONFIG.maxUnlockEntries)
-  if (!ingredients || !sheens || !colors || orderSize === null || !machines) return null
+  const expansions = list('expansions', SAVE_CONFIG.maxUnlockEntries)
+  if (!ingredients || !sheens || !colors || orderSize === null || !machines || !expansions) {
+    return null
+  }
   return {
     ingredients: INGREDIENT_IDS.filter((id) => ingredients.includes(id)),
     sheens: SHEEN_IDS.filter((id) => sheens.includes(id)),
     colors: CONFIG.colors.map((c) => c.code).filter((code) => colors.includes(code)),
     orderSize,
     machines: MACHINE_KINDS.filter((kind) => machines.includes(kind)),
+    expansions: CONFIG.expansions.map((e) => e.id).filter((id) => expansions.includes(id)),
   }
 }
 
@@ -571,8 +616,11 @@ function decodeCampaign(value: unknown): CampaignState | null {
   // A capacity no upgrade gives any more (the upgrades were retuned) becomes the nearest below.
   const savedCapacity = int(field(value, 'shelfCapacity'), 0, SAVE_CONFIG.maxSlots)
   const machines = decodeMachines(field(value, 'machines'))
-  if (!closing || savedCapacity === null || !machines) return null
+  // More expansions than the game has (some retired in tuning): all it has.
+  const savedExpansions = int(field(value, 'expansions'), 0, SAVE_CONFIG.maxUnlockEntries)
+  if (!closing || savedCapacity === null || !machines || savedExpansions === null) return null
   const shelfCapacity = fitShelfCapacity(savedCapacity)
+  const expansions = Math.min(savedExpansions, CONFIG.expansions.length)
   return {
     players,
     storedCans,
@@ -584,6 +632,7 @@ function decodeCampaign(value: unknown): CampaignState | null {
     stats,
     closing,
     shelfCapacity,
+    expansions,
     machines,
     day,
   }

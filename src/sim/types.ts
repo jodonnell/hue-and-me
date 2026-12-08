@@ -18,8 +18,16 @@ export type TileKind =
   | 'floor'
   /** Walkable floor at the customer entrance (customers arrive and leave here). */
   | 'entrance'
-  /** The warehouse door. Locked (solid) in the starting store; unlocking comes with the Warehouse spec. */
+  /**
+   * The warehouse door. Locked (solid) in the starting store; buying the warehouse opens it (it
+   * becomes a doorway, see `expansions.ts`).
+   */
   | 'warehouseDoor'
+  /**
+   * Outside the building: solid and never drawn. Only in the corners of a grid the expansions
+   * haven't filled (see `expansions.ts`).
+   */
+  | 'void'
 
 /** Who may stand on a tile. Customers never enter employee tiles; players may go anywhere walkable. */
 export type TileZone = 'employee' | 'customer' | 'none'
@@ -33,6 +41,8 @@ export type TileArea =
   | 'equipment'
   /** The gap in the front counter that lets employees through. */
   | 'employeeOpening'
+  /** A gap in a wall into an expansion (the opened warehouse door and the doors between rooms). */
+  | 'doorway'
 
 export interface Tile {
   kind: TileKind
@@ -57,6 +67,15 @@ export type StationType =
   /** Decorative retail aisles (customer side). */
   | 'brushAisle'
   | 'sampleAisle'
+  /** Holds two cans for a while (the Warehouse spec's worktable, bought). */
+  | 'worktable'
+  /**
+   * Racks of ingredients and sheens: a supply rack (bought; raises the storage limits) or the
+   * warehouse's own ingredient racks (decorative, part of its bulk storage).
+   */
+  | 'supplyRack'
+  /** Pallets of supplies in the warehouse's bulk storage (decorative). */
+  | 'bulkStorage'
 
 /** A piece of equipment or furniture. Its footprint is solid. */
 export interface Station {
@@ -105,6 +124,12 @@ export type MachineKind =
   | 'advancedMixer'
   | 'lidStation'
   | 'autoLidHammer'
+  /** Not a machine as such, but bought and placed like one (from the warehouse on). */
+  | 'worktable'
+  | 'supplyRack'
+
+/** A store expansion (the Warehouse spec's table), bought in this order (see `expansions.ts`). */
+export type ExpansionId = 'warehouse' | 'warehouseExtension' | 'bulkSupplyRoom' | 'productionAnnex'
 
 /** A tile position. */
 export interface TilePoint {
@@ -256,9 +281,11 @@ export type ProductId = 'emptyCans' | SheenId | IngredientId
  * completed-paint shelf (its `pack` is the upgrade's index in `CONFIG.storageUpgrades`, one of
  * each at most; see `purchasing.ts`), `credit`, the emergency supplier credit's kit (`pack`
  * 0, once; see `credit.ts`), or `machine`, a piece of equipment (its `pack` is the machine's
- * index in `MACHINE_KINDS`, `count` how many; see `equipment.ts`).
+ * index in `MACHINE_KINDS`, `count` how many; see `equipment.ts`), or `expansion`, a store
+ * expansion (its `pack` is its index in `CONFIG.expansions`, once each, in order; see
+ * `expansions.ts`).
  */
-export type CartProduct = ProductId | 'shelf' | 'credit' | 'machine'
+export type CartProduct = ProductId | 'shelf' | 'credit' | 'machine' | 'expansion'
 
 /**
  * A line in the shared shopping cart: `count` packages of `product` in its package size `pack`
@@ -506,6 +533,8 @@ export interface Unlocks {
   orderSize: number
   /** Machines the shop sells (in `MACHINE_KINDS` order). */
   machines: MachineKind[]
+  /** Expansions the shop sells (in `CONFIG.expansions` order). */
+  expansions: ExpansionId[]
 }
 
 /**

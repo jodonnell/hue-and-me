@@ -182,6 +182,7 @@ describe('parseSave', () => {
           stats: sampleSave().campaign.stats,
           closing: { day: 0, storedValue: 0, workInProgress: 0 },
           shelfCapacity: 2,
+          expansions: 0,
           machines: [],
           day: 1,
         },
@@ -222,6 +223,7 @@ describe('parseSave', () => {
           colors: ['RED-01', 'OLD-99'],
           orderSize: 2,
           machines: ['dualShaker', 'shaker', 'hoverShaker'],
+          expansions: ['warehouseExtension', 'spaceStation', 'warehouse'],
         },
       })
     )
@@ -241,6 +243,7 @@ describe('parseSave', () => {
       colors: ['RED-01'],
       orderSize: 2,
       machines: ['shaker', 'dualShaker'],
+      expansions: ['warehouse', 'warehouseExtension'],
     })
   })
 
@@ -260,7 +263,7 @@ describe('parseSave', () => {
         },
       },
     })
-    expect(SAVE_FORMAT_VERSION).toBe(10)
+    expect(SAVE_FORMAT_VERSION).toBe(11)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -764,7 +767,7 @@ describe('format 10: machine places', () => {
       version: 9,
     }
     const parsed = parseSave(v9)
-    expect(parsed.ok && parsed.save.version).toBe(10)
+    expect(parsed.ok && parsed.save.version).toBe(11)
     expect(parsed.ok && parsed.save.campaign.machines).toEqual([
       { kind: 'shaker', id: 'shaker-2', x: 8, y: 3, facing: 'west' },
       { kind: 'dualShaker', id: 'dual-shaker-1', x: 10, y: 3, facing: 'west' },

@@ -42,7 +42,7 @@ const ok = <T>(outcome: { ok: true; value: T } | { ok: false; reason: string }):
 }
 
 const totals = (patch: Partial<StoreStats> = {}): StoreStats => ({ ...zeroStats(), ...patch })
-const RICH = totals({ sales: 100_000, spentOnCans: 100_000 })
+const RICH = totals({ sales: 100_000, spentOnCans: 100_000, cansSold: 1000 })
 
 const readyBoth = (state: GameState) => setDayReady(setDayReady(state, 'p1', true), 'p2', true)
 
@@ -78,6 +78,7 @@ describe('the unlock table', () => {
       colors: ['WHT-01', 'BLU-02', 'YLW-02'],
       orderSize: 1,
       machines: ['shaker', 'mixer', 'lidStation'],
+      expansions: [],
     })
   })
 
@@ -208,7 +209,7 @@ describe('starting a day', () => {
     const game = createGame(1, dev)
     expect(game.day.number).toBe(5)
     expect(game.unlocks).toEqual(campaignUnlocks(5, RICH))
-    expect(game.day.newUnlocks).toEqual(['early', 'eggshell', 'red', 'twoCans'])
+    expect(game.day.newUnlocks).toEqual(['early', 'eggshell', 'red', 'twoCans', 'warehouse'])
   })
 
   it('a loaded campaign gets what it has earned by its day, keeping what it had', () => {

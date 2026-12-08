@@ -8,7 +8,7 @@
  * whenever a save changes shape or meaning, and add a migration from the old version in
  * `format.ts`, so older saves still load.
  */
-export const SAVE_FORMAT_VERSION = 10
+export const SAVE_FORMAT_VERSION = 11
 
 /**
  * The version of the save-code wrapper (`HUE<n>.<checksum>.<data>`): how the JSON is packed, not

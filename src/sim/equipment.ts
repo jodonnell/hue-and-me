@@ -1,6 +1,7 @@
 import { MACHINE_KINDS } from './machineKinds'
 import { canInSlot } from './cans'
 import { CONFIG, secondsToTicks, type Config, type MachineSpec, type MachineSpot } from './config'
+import { expansionsOwned } from './expansions'
 import { log } from './log'
 import { matchMix, totalOunces } from './paint'
 import { footprintTiles, interactionTiles, isSolidTile, tileAt, tilesAlongSide } from './store'
@@ -65,6 +66,8 @@ const ID_PREFIXES: Readonly<Record<MachineKind, string>> = {
   advancedMixer: 'advanced-mixer',
   lidStation: 'lid-station',
   autoLidHammer: 'auto-lid',
+  worktable: 'worktable',
+  supplyRack: 'supply-rack',
 }
 
 /** True if `value` names a machine. */
@@ -273,12 +276,18 @@ function reachable(layout: Readonly<StoreLayout>, config: Config): Set<string> {
   return seen
 }
 
-/** The tiles in front of the warehouse door (walkable floor next to it). */
+/**
+ * The doors players must always be able to get through: the floor in front of the locked
+ * warehouse door, and each doorway into an expansion with the floor on both sides of it.
+ */
 function doorTiles(layout: Readonly<StoreLayout>): TilePoint[] {
   const tiles: TilePoint[] = []
   for (let y = 0; y < layout.height; y++) {
     for (let x = 0; x < layout.width; x++) {
-      if (tileAt(layout, x, y)?.kind !== 'warehouseDoor') continue
+      const tile = tileAt(layout, x, y)
+      const doorway = tile?.kind === 'floor' && tile.area === 'doorway'
+      if (tile?.kind !== 'warehouseDoor' && !doorway) continue
+      if (doorway) tiles.push({ x, y })
       for (const step of STEPS) {
         const n = { x: x + step.x, y: y + step.y }
         if (tileAt(layout, n.x, n.y)?.kind === 'floor') tiles.push(n)
@@ -286,6 +295,13 @@ function doorTiles(layout: Readonly<StoreLayout>): TilePoint[] {
     }
   }
   return tiles
+}
+
+/** True if `t` is a doorway into an expansion or one of the floor tiles next to one. */
+function nextToDoorway(layout: Readonly<StoreLayout>, t: TilePoint): boolean {
+  return [{ x: 0, y: 0 }, ...STEPS].some(
+    (step) => tileAt(layout, t.x + step.x, t.y + step.y)?.area === 'doorway'
+  )
 }
 
 /** What players call each kind of station, for messages. */
@@ -303,6 +319,9 @@ const STATION_NAMES: Readonly<Record<StationType, string>> = {
   disposalBin: 'bin',
   brushAisle: 'brush aisle',
   sampleAisle: 'sample aisle',
+  worktable: 'worktable',
+  supplyRack: 'supply rack',
+  bulkStorage: 'bulk storage',
 }
 
 /** What players call a kind of station, in lower case: "pickup area", "bin". */
@@ -322,14 +341,16 @@ export function stationLabel(
 /**
  * Why the layout leaves something out of reach, or `null` if it doesn't: from the first spawn
  * tile, players must be able to reach the other spawn tiles, every working spot of every station,
- * the employee opening and the floor in front of the warehouse door.
+ * the employee opening, the floor in front of the warehouse door and every doorway into an
+ * expansion with the floor on both sides of it.
  */
 export function reachProblem(layout: Readonly<StoreLayout>, config: Config = CONFIG) {
   const open = reachable(layout, config)
   const has = (t: TilePoint) => open.has(`${t.x},${t.y}`)
   if (!config.store.spawns.every(has)) return 'It would block a way through.'
   for (const station of layout.stations) {
-    if (!interactionTiles(station).every(has)) {
+    // Only stations that are worked need their working spot (not the bulk storage).
+    if (station.interactive && !interactionTiles(station).every(has)) {
       return `It would block the way to ${stationLabel(station, config)}.`
     }
   }
@@ -340,7 +361,11 @@ export function reachProblem(layout: Readonly<StoreLayout>, config: Config = CON
       }
     }
   }
-  if (!doorTiles(layout).every(has)) return 'It would block the warehouse door.'
+  if (!doorTiles(layout).every(has)) {
+    return expansionsOwned(layout, config) > 0
+      ? 'It would block a doorway.'
+      : 'It would block the warehouse door.'
+  }
   return null
 }
 
@@ -379,7 +404,7 @@ function withEveryShelfUnit(layout: Readonly<StoreLayout>, config: Config): Stor
  * Why `station` can't stand in `layout` (which doesn't hold it yet), or `null` if it can (the
  * Warehouse spec's checks for collisions, doors, pathways and machine access):
  *
- * - its footprint is on free floor of the equipment area;
+ * - its footprint is on free floor of the equipment area, not on or next to a doorway;
  * - it's worked from open employee floor that no other station is worked from (shelf units the
  *   shelf upgrades will build included), so every station has its own working spot;
  * - every station (and every shelf unit a later upgrade builds), the employee opening, the
@@ -396,9 +421,12 @@ export function placementProblem(
   for (const t of footprintTiles(station)) {
     const tile = tileAt(layout, t.x, t.y)
     if (tile?.kind !== 'floor' || tile.area !== 'equipment') {
-      return 'Machines go on the open floor behind the desk.'
+      return expansionsOwned(layout, config) > 0
+        ? 'Machines go on the open equipment floor.'
+        : 'Machines go on the open floor behind the desk.'
     }
     if (isSolidTile(layout, t.x, t.y)) return 'Something is already there.'
+    if (nextToDoorway(layout, t)) return 'It would block a doorway.'
   }
   const full = withEveryShelfUnit(layout, config)
   for (const t of tilesAlongSide(station, station.facing)) {
@@ -406,8 +434,9 @@ export function placementProblem(
     if (tile?.kind !== 'floor' || tile.zone !== 'employee' || isSolidTile(full, t.x, t.y)) {
       return "It couldn't be worked from there."
     }
-    const other = full.stations.find((s) =>
-      interactionTiles(s).some((w) => w.x === t.x && w.y === t.y)
+    // Decorative stations (the warehouse's bulk storage) aren't worked, so their side is free.
+    const other = full.stations.find(
+      (s) => s.interactive && interactionTiles(s).some((w) => w.x === t.x && w.y === t.y)
     )
     if (other) return `That's where ${stationLabel(other, config)} is worked from.`
   }
@@ -642,13 +671,22 @@ export function machineSlotStatus(
   return can.shakeTicks >= secondsToTicks(config.shakeSeconds, config) ? 'complete' : 'processing'
 }
 
+/**
+ * True for the machines with state indicators (mixers, lid stations and shakers): not the
+ * worktable or the supply rack, which only hold cans or supplies.
+ */
+export function hasIndicator(kind: MachineKind, config: Config = CONFIG): boolean {
+  const { type } = config.machines[kind]
+  return type === 'mixer' || type === 'lidStation' || type === 'shaker'
+}
+
 /** The state of every machine slot in the store, in layout and slot order. */
 export function machineStatuses(state: GameState, config: Config = CONFIG): MachineSlotStatus[] {
   const working = state.day.phase === 'open' || state.day.phase === 'afterHours'
   const result: MachineSlotStatus[] = []
   for (const station of state.layout.stations) {
     const kind = machineOf(station)
-    if (!kind) continue
+    if (!kind || !hasIndicator(kind, config)) continue
     for (let slot = 0; slot < station.slots; slot++) {
       const status = machineSlotStatus(state, station, slot, config)
       result.push({

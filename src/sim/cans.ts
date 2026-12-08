@@ -424,9 +424,9 @@ export function startingStock(config: Config = CONFIG): Stock {
   }
 }
 
-/** Nothing unlocked yet: no ingredients, sheens or colors, and one-can orders. */
+/** Nothing unlocked yet: no ingredients, sheens, colors, machines or expansions; one-can orders. */
 export function noUnlocks(): Unlocks {
-  return { ingredients: [], sheens: [], colors: [], orderSize: 1, machines: [] }
+  return { ingredients: [], sheens: [], colors: [], orderSize: 1, machines: [], expansions: [] }
 }
 
 /**
@@ -441,6 +441,7 @@ export function allUnlocks(config: Config = CONFIG): Unlocks {
     colors: config.colors.filter((c) => open.has(c.unlockGroup)).map((c) => c.code),
     orderSize: Math.max(1, ...config.unlocks.map((rule) => rule.orderSize ?? 1)),
     machines: [...MACHINE_KINDS],
+    expansions: config.expansions.map((e) => e.id),
   }
 }
 
@@ -460,6 +461,7 @@ export function unlockGroup(
     colors: config.colors.map((c) => c.code).filter((code) => colors.has(code)),
     orderSize: unlocks.orderSize,
     machines: [...unlocks.machines],
+    expansions: [...unlocks.expansions],
   }
 }
 
@@ -471,6 +473,7 @@ export function unlockSheen(unlocks: Readonly<Unlocks>, sheen: SheenId): Unlocks
     colors: [...unlocks.colors],
     orderSize: unlocks.orderSize,
     machines: [...unlocks.machines],
+    expansions: [...unlocks.expansions],
   }
 }
 

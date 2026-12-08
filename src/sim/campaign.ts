@@ -4,6 +4,7 @@ import { canBeHammered, canId, contentsOf, pourIngredient } from './cans'
 import { newDay, settleReview } from './days'
 import { canGroupProblem } from './delivery'
 import { isAutoLid, placedMachines, withPlacedMachines, type PlacedMachine } from './equipment'
+import { expansionsOwned, withExpansions } from './expansions'
 import { placeProblem } from './finishing'
 import type { Apron, LobbyState } from './lobby'
 import { cansValue, recordClosing, recordWaste } from './ledger'
@@ -30,7 +31,8 @@ import { earnDayUnlocks } from './unlocks'
  * positions or open panels. They do hold every can in the store wherever it is (in a station,
  * a machine or a player's hands) with its progress, the shared cash and stock, the running
  * totals, the two players' names and aprons, what's unlocked, the day to play next and how big
- * the completed-paint shelf is (its upgrades, see `storage.ts`) and the machines bought (in the
+ * the completed-paint shelf is (its upgrades, see `storage.ts`), the expansions bought (see
+ * `expansions.ts`) and the machines bought (in the
  * order bought, see `equipment.ts`: built again in that order, they stand where they stood).
  *
  * Saving a running game (`captureCampaign`) settles what can't wait for the next session: a mixer
@@ -80,6 +82,8 @@ export interface CampaignState {
   closing: ClosingValue
   /** How many cans the completed-paint shelf holds (one of `shelfCapacities`). */
   shelfCapacity: number
+  /** How many of the expansions (`CONFIG.expansions`, bought in order) the store has. */
+  expansions: number
   /**
    * The machines bought (beyond the starting store's), in the order bought, each with where it
    * stands (moved there between days, see `arrange.ts`).
@@ -165,6 +169,7 @@ export function captureCampaign(
     stats: { ...settled.stats },
     closing: { ...settled.closing },
     shelfCapacity: shelfCapacity(settled.layout),
+    expansions: expansionsOwned(settled.layout, config),
     machines: placedMachines(settled.layout, config),
     day: dayToContinue(settled),
   }
@@ -205,7 +210,7 @@ function fallbackRank(station: Readonly<Station>): number {
 
 /**
  * A new game (fresh spawn positions), before opening on the campaign's day, with the campaign's
- * shelf (built for its capacity), machines (built in the order bought where they stood; one whose
+ * expansions, shelf (built for its capacity), machines (built in the order bought where they stood; one whose
  * place is taken goes to the first free spot, and one with no room left is left out), stock, cash,
  * credit owed, totals, unlocks and cans; the day starts as every day does, with the unlocks the
  * campaign has earned by now added (`earnDayUnlocks`). A stored can goes back into its own slot if
@@ -221,10 +226,11 @@ export function createGameFromCampaign(
   config: Config = CONFIG
 ): GameState {
   const fresh = createGame(seed, config)
+  const expanded = withExpansions(fresh.layout, campaign.expansions, config)
   const shelved =
-    shelfCapacity(fresh.layout) === campaign.shelfCapacity
-      ? fresh.layout
-      : withShelfCapacity(fresh.layout, campaign.shelfCapacity, config)
+    shelfCapacity(expanded) === campaign.shelfCapacity
+      ? expanded
+      : withShelfCapacity(expanded, campaign.shelfCapacity, config)
   const game: GameState =
     campaign.machines.length === 0 && shelved === fresh.layout
       ? fresh

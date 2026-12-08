@@ -90,7 +90,11 @@ export default function OnlineGameScreen({
   // they're open. The selected ticket's customer is highlighted in the store.
   const overlays = useGameOverlays(hud.tickets)
   const { bookOpen, ordersOpen } = overlays
-  const { hostRef, error } = useGameCanvas(options, game.input, overlays.selected)
+  const { hostRef, error, zoomedOut, toggleZoom } = useGameCanvas(
+    options,
+    game.input,
+    overlays.selected
+  )
   const claim = useCallback(
     (orderNumber: number, mine: boolean) =>
       game.sendPanel({ kind: 'claimOrder', orderNumber, mine }),
@@ -266,6 +270,8 @@ export default function OnlineGameScreen({
         onOrders={overlays.toggleOrders}
         ordersOpen={ordersOpen}
         tabMovesFocus={hud.day.phase === 'beforeOpening' || hud.day.phase === 'results'}
+        onZoom={hud.storeExpanded ? toggleZoom : undefined}
+        zoomedOut={zoomedOut}
       >
         {running && <StockWarnings warnings={hud.stockWarnings} />}
       </ShortcutHints>

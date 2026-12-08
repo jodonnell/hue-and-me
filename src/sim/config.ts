@@ -1,6 +1,7 @@
 import type {
   CartProduct,
   Direction,
+  ExpansionId,
   IngredientId,
   MachineKind,
   Ounces,
@@ -14,18 +15,20 @@ import type {
  * The starting store (the Store spec). One character per tile; see `TILE_LEGEND` in `store.ts`:
  * `#` wall, `W` locked warehouse door, `,` employee floor, `o` employee floor kept open for
  * equipment, `O` employee opening in the front counter, `.` customer floor, `q` customer queue,
- * `E` entrance. North (row 0) is the back wall; customers come in from the south.
+ * `E` entrance. North (row 0) is the back wall; customers come in from the south. The warehouse
+ * door is in the east wall, behind the desk: the warehouse and the later expansions are built
+ * east of the store (see `expansions`), so the store's tiles keep their coordinates.
  *
  * Stations stand on floor tiles and are solid. `facing` is the side players work from.
  */
 const startingStore: StoreDefinition = {
   rows: [
-    '##########W###',
+    '##############',
     '#,,,,,,,,,,,,#',
     '#,,,,,,,,,,,,#',
     '#,,,,,,,ooo,,#',
     '#,,,,,,,ooo,,#',
-    '#,,,,,,,,,,,,#',
+    '#,,,,,,,,,,,,W',
     '#,,,,,,,,,,,O#',
     '#q...........#',
     '#q...........#',
@@ -134,10 +137,128 @@ const startingStore: StoreDefinition = {
   ],
 }
 
+/**
+ * The expansions (see `CONFIG.expansions`): the warehouse east of the store, through the door in
+ * the east wall behind the desk, with bulk storage (pallets) and ingredient racks along its back
+ * wall and open floor for machines; the extension opens its south wall into more open floor; the
+ * bulk supply room (more bulk storage) is through a door in its east wall, and the production
+ * annex (the most open floor) south of that, through a door from the extension.
+ */
+const expansions: ExpansionDefinition[] = [
+  {
+    id: 'warehouse',
+    name: 'Warehouse',
+    cost: 800,
+    tiles: {
+      x: 13,
+      rows: [
+        ' #######',
+        ' ,,,,,,#',
+        ' ,,,,,,#',
+        ' ,oooo,#',
+        ' ,oooo,#',
+        'D,,,,,,#',
+        ' ,,,,,,#',
+        ' #######',
+      ],
+    },
+    stations: [
+      decor({ id: 'bulk-storage-1', type: 'bulkStorage', x: 14, y: 1, width: 2, facing: 'south' }),
+      decor({ id: 'bulk-storage-2', type: 'bulkStorage', x: 16, y: 1, width: 2, facing: 'south' }),
+      decor({
+        id: 'ingredient-rack-1',
+        type: 'supplyRack',
+        x: 18,
+        y: 1,
+        width: 2,
+        facing: 'south',
+      }),
+    ],
+    capacity: { emptyCans: 20, sheenUnits: 30, ouncesPerIngredient: 64 },
+  },
+  {
+    id: 'warehouseExtension',
+    name: 'Warehouse extension',
+    cost: 2000,
+    tiles: {
+      x: 14,
+      rows: [
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        ',,,,,,#',
+        ',oooo,#',
+        ',oooo,#',
+        ',oooo,#',
+        ',,,,,,#',
+        '#######',
+      ],
+    },
+    stations: [],
+    capacity: { emptyCans: 0, sheenUnits: 0, ouncesPerIngredient: 0 },
+  },
+  {
+    id: 'bulkSupplyRoom',
+    name: 'Bulk supply room',
+    cost: 3800,
+    tiles: {
+      x: 20,
+      rows: [' #####', ' ,,,,#', ' ,,,,#', 'D,,,,#', ' oo,,#', ' oo,,#', ' #####'],
+    },
+    stations: [
+      decor({ id: 'bulk-storage-3', type: 'bulkStorage', x: 21, y: 1, width: 2, facing: 'south' }),
+      decor({ id: 'bulk-storage-4', type: 'bulkStorage', x: 23, y: 1, width: 2, facing: 'south' }),
+      decor({
+        id: 'ingredient-rack-2',
+        type: 'supplyRack',
+        x: 24,
+        y: 3,
+        height: 2,
+        facing: 'west',
+      }),
+    ],
+    capacity: { emptyCans: 40, sheenUnits: 60, ouncesPerIngredient: 128 },
+  },
+  {
+    id: 'productionAnnex',
+    name: 'Production annex',
+    cost: 6400,
+    tiles: {
+      x: 20,
+      rows: [
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        ' ,,,,#',
+        ' ,ooo#',
+        'D,ooo#',
+        ' ,ooo#',
+        ' ,,,,#',
+        ' #####',
+      ],
+    },
+    stations: [],
+    capacity: { emptyCans: 0, sheenUnits: 0, ouncesPerIngredient: 0 },
+  },
+]
+
 /** Where one unit of the completed-paint shelf stands (see `CONFIG.storage`). */
 export type ShelfUnit = Pick<Station, 'id' | 'x' | 'y' | 'width' | 'height' | 'facing'>
 
 type StationSpec = Pick<Station, 'id' | 'type' | 'x' | 'y' | 'facing'> & Partial<Station>
+
+/** A decorative station (not interactive), as `station` makes them. */
+function decor(spec: StationSpec): Station {
+  return station({ ...spec, interactive: false })
+}
 
 /**
  * A station with the common defaults: 1×1, interactive, no slots, not used by customers, not a
@@ -161,7 +282,7 @@ function station(spec: StationSpec): Station {
  * how it works. Its price is in `CONFIG.equipment`.
  */
 export interface MachineSpec {
-  type: 'mixer' | 'lidStation' | 'shaker'
+  type: 'mixer' | 'lidStation' | 'shaker' | 'worktable' | 'supplyRack'
   name: string
   /** Tiles along its working side (it's one tile deep). */
   length: number
@@ -172,6 +293,38 @@ export interface MachineSpec {
   ouncesPerPour?: number
   /** Auto-lid hammer: seconds it takes to lid and seal a can on its own. */
   sealSeconds?: number
+  /** Sold only once the store has this expansion (the worktable and supply rack: the warehouse). */
+  requires?: ExpansionId
+  /** Supply rack: what each one adds to the storage limits for supplies. */
+  capacity?: StockCapacityBonus
+}
+
+/** Room for supplies added to the store's storage limits (`stockCapacity`). */
+export interface StockCapacityBonus {
+  emptyCans: number
+  /** All sheens together. */
+  sheenUnits: number
+  ouncesPerIngredient: number
+}
+
+/**
+ * A store expansion (the Warehouse spec's table; see `expansions.ts`): bought in order, each
+ * once, it changes tiles of the store's grid and adds its own stations.
+ *
+ * `tiles` is drawn over the grid with its first row at row 0 and its first column at column `x`:
+ * a space keeps the tile there, any other character sets it (`TILE_LEGEND` in `store.ts`). Tiles
+ * past the grid's east edge grow it; tiles no expansion has built yet are outside (`_`, void).
+ */
+export interface ExpansionDefinition {
+  id: ExpansionId
+  name: string
+  /** Price in whole dollars (charged as equipment). */
+  cost: number
+  tiles: { x: number; rows: string[] }
+  /** Its decorative bulk storage and ingredient racks (not interactive). */
+  stations: Station[]
+  /** What it adds to the storage limits for supplies (its bulk storage). */
+  capacity: StockCapacityBonus
 }
 
 /** Where a bought machine can stand (see `CONFIG.equipmentArea`). */
@@ -237,6 +390,8 @@ export interface UnlockRule {
   minSales?: number
   /** Lifetime purchases needed (all categories), in whole dollars. */
   minPurchases?: number
+  /** Lifetime cans sold needed. */
+  minCansSold?: number
   /** Color and ingredient groups it unlocks. */
   groups?: readonly UnlockGroup[]
   sheens?: readonly SheenId[]
@@ -244,11 +399,13 @@ export interface UnlockRule {
   orderSize?: number
   /** Machines the shop sells from then on. */
   machines?: readonly MachineKind[]
+  /** Expansions the shop sells from then on (still bought in order). */
+  expansions?: readonly ExpansionId[]
 }
 
 /** A line of the emergency supplier credit's kit (see `CONFIG.credit`): a supply package. */
 export interface CreditKitLine {
-  product: Exclude<CartProduct, 'shelf' | 'credit' | 'machine'>
+  product: Exclude<CartProduct, 'shelf' | 'credit' | 'machine' | 'expansion'>
   /** Package size index (see `CONFIG.purchasing.packs`). */
   pack: number
   count: number
@@ -530,8 +687,10 @@ const values = {
   /**
    * The machines (the Warehouse spec's table): what each is and how it works (see
    * `equipment.ts`). The starting store has one mixer, lid station and shaker; more of those, and
-   * the advanced machines, are bought in the shop's equipment tab. The worktable and supply rack
-   * belong to the warehouse (Task 4.3) and aren't sold yet.
+   * the advanced machines, are bought in the shop's equipment tab. The worktable (two cans kept
+   * for a while; completed paint still has to fit on the shelf at night) and the supply rack
+   * (more room for supplies) are sold once the warehouse is bought (`requires`), and stand
+   * anywhere a machine can.
    */
   machines: {
     shaker: { type: 'shaker', name: 'Shaker', length: 1, slots: 1, shakeSeconds: 15 },
@@ -559,6 +718,15 @@ const values = {
       slots: 1,
       sealSeconds: 3,
     },
+    worktable: { type: 'worktable', name: 'Worktable', length: 1, slots: 2, requires: 'warehouse' },
+    supplyRack: {
+      type: 'supplyRack',
+      name: 'Supply rack',
+      length: 1,
+      slots: 0,
+      requires: 'warehouse',
+      capacity: { emptyCans: 10, sheenUnits: 15, ouncesPerIngredient: 32 },
+    },
   } as Record<MachineKind, MachineSpec>,
   /**
    * Where a bought machine goes first: the open equipment area behind the front desk (the `o`
@@ -582,13 +750,13 @@ const values = {
       { x: 10, y: 3, facing: 'west' },
     ] as MachineSpot[],
   },
-  /** Expansion prices in dollars (the Warehouse spec), retuned with the equipment in 3.7. */
-  expansions: {
-    warehouse: 800,
-    warehouseExtension: 2000,
-    bulkSupplyRoom: 3800,
-    productionAnnex: 6400,
-  },
+  /**
+   * The store's expansions (the Warehouse spec's table), in the order they're bought (each needs
+   * the one before; prices retuned with the equipment in 3.7). Each is employee-only floor east
+   * of the store, behind the warehouse door (customers never go in), with open equipment floor
+   * for machines (`o`) and doorways (`D`) that are kept clear. See `expansions.ts`.
+   */
+  expansions: expansions as ExpansionDefinition[],
   /**
    * Completed-paint shelf upgrades (the Leftover paint spec): the shelf's capacity after each and
    * its price in dollars, in the order they're bought (each needs the one before). Prices retuned
@@ -640,8 +808,12 @@ const values = {
    * Rules with `fromDay` 1 and no other condition are the starting set. Every group and sheen is
    * unlocked by some rule, and so is every machine (the starting mixer, lid station and shaker can
    * be bought again from the start; the Days spec's automation row, days 13–15, brings the
-   * advanced machines). The Days spec's Warehouse (days 5–6) and expansion (16–20) rows come with
-   * the warehouse (Task 4.3) and aren't listed here.
+   * advanced machines). The Days spec's Warehouse row (days 5–6) is the warehouse rule: after
+   * four completed days and 18 cans sold (the Warehouse spec), the shop sells the warehouse, and
+   * with it the worktable and supply rack (which need it bought). The later expansions are sold
+   * from day 13 (the extension, room for the automation row's machines) and the expansion row's
+   * days 16–20 (the bulk supply room, then the production annex), each still bought in order
+   * (and each needing the warehouse's 18 cans sold, so none is sold before the warehouse).
    */
   unlocks: [
     {
@@ -656,6 +828,13 @@ const values = {
     { id: 'eggshell', fromDay: 3, sheens: ['eggshell'] },
     { id: 'red', fromDay: 5, minSales: 150, groups: ['red'] },
     { id: 'twoCans', fromDay: 5, orderSize: 2 },
+    {
+      id: 'warehouse',
+      fromDay: 5,
+      minCansSold: 18,
+      expansions: ['warehouse'],
+      machines: ['worktable', 'supplyRack'],
+    },
     { id: 'satin', fromDay: 7, minPurchases: 100, sheens: ['satin'] },
     { id: 'black', fromDay: 10, minSales: 600, groups: ['black'] },
     { id: 'threeCans', fromDay: 10, orderSize: 3 },
@@ -665,7 +844,10 @@ const values = {
       fromDay: 13,
       machines: ['expressShaker', 'dualShaker', 'advancedMixer', 'autoLidHammer'],
     },
+    { id: 'warehouseExtension', fromDay: 13, minCansSold: 18, expansions: ['warehouseExtension'] },
     { id: 'late', fromDay: 16, minSales: 1500, groups: ['late'] },
+    { id: 'bulkSupplyRoom', fromDay: 16, minCansSold: 18, expansions: ['bulkSupplyRoom'] },
+    { id: 'productionAnnex', fromDay: 18, minCansSold: 18, expansions: ['productionAnnex'] },
   ] as UnlockRule[],
   /**
    * Emergency supplier credit (the Pricing spec's starting default), so a campaign can't get

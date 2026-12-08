@@ -17,6 +17,14 @@ import {
   withMachines,
 } from './equipment'
 import { dayDemand } from './demand'
+import {
+  expansionUnlocked,
+  expansionsOwned,
+  equipmentTileCount,
+  hasExpansion,
+  storageBonus,
+  withExpansions,
+} from './expansions'
 import { recordCredit, recordPurchase, type PurchaseCategory } from './ledger'
 import { log } from './log'
 import { clearPlayersFromStations, upgradesOwned, withShelfCapacity } from './storage'
@@ -24,6 +32,7 @@ import { shelfCapacity } from './review'
 import { INGREDIENT_IDS, SHEEN_IDS, recipeOunces } from './paint'
 import {
   PRODUCT_IDS,
+  isProductId,
   isSheenProduct,
   packPrice,
   packSizes,
@@ -118,6 +127,7 @@ export const CART_PRODUCT_IDS: readonly CartProduct[] = [
   'shelf',
   'credit',
   'machine',
+  'expansion',
 ]
 
 /** True if `value` names something the cart can hold. */
@@ -128,6 +138,7 @@ export function isCartProduct(value: unknown): value is CartProduct {
 /** A product's name: "Empty cans", a sheen's or an ingredient's, or "Shelf upgrade". */
 export function productName(product: CartProduct, config: Config = CONFIG): string {
   if (product === 'machine') return 'Machine'
+  if (product === 'expansion') return 'Expansion'
   if (product === 'shelf') return 'Shelf upgrade'
   if (product === 'credit') return 'Supplier credit'
   if (product === 'emptyCans') return 'Empty cans'
@@ -140,6 +151,7 @@ export function maxPackSizes(config: Config = CONFIG): number {
   return Math.max(
     config.storageUpgrades.length,
     MACHINE_KINDS.length,
+    config.expansions.length,
     ...Object.values(config.purchasing.packs).map((sizes) => sizes.length)
   )
 }
@@ -156,17 +168,21 @@ export function isPack(product: CartProduct, pack: unknown, config: Config = CON
         ? config.storageUpgrades.length
         : product === 'machine'
           ? MACHINE_KINDS.length
-          : packSizes(product, config).length
+          : product === 'expansion'
+            ? config.expansions.length
+            : packSizes(product, config).length
   return typeof pack === 'number' && Number.isSafeInteger(pack) && pack >= 0 && pack < sizes
 }
 
 /**
- * Most packages of one size of `product` in the cart: one shelf upgrade or credit kit, as many
- * machines of a kind as the equipment area has spots.
+ * Most packages of one size of `product` in the cart: one shelf upgrade, credit kit or expansion,
+ * as many machines of a kind as the equipment area behind the desk has spots.
  */
 export function maxLineCount(product: CartProduct, config: Config = CONFIG): number {
-  if (product === 'machine') return config.equipmentArea.spots.length
-  return product === 'shelf' || product === 'credit' ? 1 : config.purchasing.maxPacksPerLine
+  if (product === 'machine') return equipmentTileCount(config)
+  return product === 'shelf' || product === 'credit' || product === 'expansion'
+    ? 1
+    : config.purchasing.maxPacksPerLine
 }
 
 /**
@@ -180,6 +196,9 @@ export function lineTotal(line: Readonly<CartLine>, config: Config = CONFIG): nu
     return kind ? machinePrice(kind, config) * line.count : 0
   }
   if (line.product === 'shelf') return (config.storageUpgrades[line.pack]?.cost ?? 0) * line.count
+  if (line.product === 'expansion') {
+    return (config.expansions[line.pack]?.cost ?? 0) * line.count
+  }
   return packPrice(line.product, line.pack, config) * line.count
 }
 
@@ -199,7 +218,7 @@ export function cartCategoryTotals(
     const category =
       line.product === 'shelf'
         ? 'storage'
-        : line.product === 'machine'
+        : line.product === 'machine' || line.product === 'expansion'
           ? 'equipment'
           : PURCHASE_CATEGORY[productKind(line.product)]
     totals[category] = (totals[category] ?? 0) + lineTotal(line, config)
@@ -245,6 +264,47 @@ function upgradesProblem(
   return null
 }
 
+/** The expansions in the cart (indexes into `CONFIG.expansions`), in order. */
+export function cartExpansions(cart: readonly Readonly<CartLine>[]): number[] {
+  return cart.filter((line) => line.product === 'expansion').map((line) => line.pack)
+}
+
+/**
+ * How many expansions the store has once the cart is bought: the last one in it (they're bought
+ * in order), or `owned` without one.
+ */
+export function projectedExpansions(owned: number, cart: readonly Readonly<CartLine>[]): number {
+  const bought = cartExpansions(cart)
+  return bought.length > 0 ? Math.max(owned, bought[bought.length - 1] + 1) : owned
+}
+
+/**
+ * Why the cart's expansions can't be bought, or `null`: each one unlocked, at most once, none
+ * already owned, in order from the first not owned yet with none skipped.
+ */
+function expansionsProblem(
+  state: Pick<GameState, 'layout' | 'unlocks'>,
+  cart: readonly Readonly<CartLine>[],
+  config: Config
+): string | null {
+  const bought = cartExpansions(cart)
+  if (bought.length === 0) return null
+  if (cart.some((line) => line.product === 'expansion' && line.count !== 1)) {
+    return 'Each expansion is bought once.'
+  }
+  for (const index of bought) {
+    const expansion = config.expansions[index]
+    if (!expansion) return 'Unknown expansion.'
+    if (!expansionUnlocked(state.unlocks, expansion.id)) {
+      return `The ${expansion.name.toLowerCase()} isn't unlocked yet.`
+    }
+  }
+  const owned = expansionsOwned(state.layout, config)
+  if (bought.some((e) => e < owned)) return 'The store already has that expansion.'
+  if (bought.some((e, i) => e !== owned + i)) return 'Expansions are bought in order.'
+  return null
+}
+
 /** The machines in the cart, in the order they'll be built (shop order, then count). */
 export function cartMachines(cart: readonly Readonly<CartLine>[]): MachineKind[] {
   return cart.flatMap((line) => {
@@ -254,26 +314,31 @@ export function cartMachines(cart: readonly Readonly<CartLine>[]): MachineKind[]
 }
 
 /**
- * The layout once the cart is bought: the shelf built for its upgrades, then its machines in the
- * first free spots (`dropped` lists any with no room left).
+ * The layout once the cart is bought: its expansions built, the shelf built for its upgrades,
+ * then its machines in the first free spots (`dropped` lists any with no room left).
  */
 export function projectedLayout(
   state: Pick<GameState, 'layout'>,
   cart: readonly Readonly<CartLine>[],
   config: Config = CONFIG
 ): { layout: GameState['layout']; dropped: MachineKind[] } {
-  const capacity = shelfCapacity(state.layout)
+  const owned = expansionsOwned(state.layout, config)
+  const expansions = projectedExpansions(owned, cart)
+  const expanded =
+    expansions === owned ? state.layout : withExpansions(state.layout, expansions, config)
+  const capacity = shelfCapacity(expanded)
   const newCapacity = projectedShelfCapacity(capacity, cart, config)
   const shelved =
-    newCapacity === capacity ? state.layout : withShelfCapacity(state.layout, newCapacity, config)
+    newCapacity === capacity ? expanded : withShelfCapacity(expanded, newCapacity, config)
   const machines = cartMachines(cart)
   if (machines.length === 0) return { layout: shelved, dropped: [] }
   return withMachines(shelved, machines, config)
 }
 
 /**
- * Why the cart's machines can't be bought, or `null`: each must be unlocked, and all must fit in
- * the equipment area (after the cart's shelf upgrades).
+ * Why the cart's machines can't be bought, or `null`: each must be unlocked, the store must have
+ * (or the cart buy) the expansion it needs, and all must fit on the equipment floor (after the
+ * cart's expansions and shelf upgrades).
  */
 function machinesProblem(
   state: Pick<GameState, 'layout' | 'unlocks'>,
@@ -288,8 +353,18 @@ function machinesProblem(
     }
   }
   if (cart.some((l) => l.product === 'machine' && !MACHINE_KINDS[l.pack])) return 'Unknown machine.'
-  if (projectedLayout(state, cart, config).dropped.length > 0) {
-    return 'No room for another machine behind the desk.'
+  const projected = projectedLayout(state, cart, config)
+  for (const kind of machines) {
+    const needs = config.machines[kind].requires
+    if (needs && !hasExpansion(projected.layout, needs, config)) {
+      const expansion = config.expansions.find((e) => e.id === needs)
+      return `The ${machineName(kind, config).toLowerCase()} needs the ${
+        expansion?.name.toLowerCase() ?? needs
+      }.`
+    }
+  }
+  if (projected.dropped.length > 0) {
+    return 'No room for another machine.'
   }
   return null
 }
@@ -327,12 +402,40 @@ export interface StockCapacity {
   ouncesPerIngredient: number
 }
 
-/** The store's storage limits for supplies (later tasks add supply racks). */
+/**
+ * The store's storage limits for supplies: the Inventory spec's starting ones
+ * (`CONFIG.stockCapacity`), plus the bulk storage of each expansion and each supply rack bought
+ * (`storageBonus`).
+ */
 export function stockCapacity(
-  _state: Pick<GameState, 'layout'>,
+  state: Pick<GameState, 'layout'>,
   config: Config = CONFIG
 ): StockCapacity {
-  return { ...config.stockCapacity }
+  const base = config.stockCapacity
+  const bonus = storageBonus(state.layout, config)
+  return {
+    emptyCans: base.emptyCans + bonus.emptyCans,
+    sheenUnits: base.sheenUnits + bonus.sheenUnits,
+    ouncesPerIngredient: base.ouncesPerIngredient + bonus.ouncesPerIngredient,
+  }
+}
+
+/**
+ * The storage limits once the cart is bought: with the expansions and supply racks in it built
+ * (so supplies can be bought with the room they bring), otherwise the limits now.
+ */
+export function cartStockCapacity(
+  state: Pick<GameState, 'layout'>,
+  cart: readonly Readonly<CartLine>[],
+  config: Config = CONFIG
+): StockCapacity {
+  const grows = cart.some(
+    (line) =>
+      line.product === 'expansion' ||
+      (line.product === 'machine' && MACHINE_KINDS[line.pack] === 'supplyRack')
+  )
+  if (!grows) return stockCapacity(state, config)
+  return stockCapacity({ layout: projectedLayout(state, cart, config).layout }, config)
 }
 
 /** Total sheen units in `stock`. */
@@ -350,7 +453,7 @@ export function roomFor(
   product: ProductId,
   config: Config = CONFIG
 ): number {
-  const capacity = stockCapacity(state, config)
+  const capacity = cartStockCapacity(state, cart, config)
   const projected = projectedStock(state.stock, cart, config)
   const left =
     product === 'emptyCans'
@@ -383,7 +486,7 @@ export function cartProblem(
     const offer = creditOfferProblem(state, config)
     if (offer) return offer
   }
-  const capacity = stockCapacity(state, config)
+  const capacity = cartStockCapacity(state, cart, config)
   const projected = projectedStock(state.stock, cart, config)
   // What the cart brings, the supplier credit's kit included.
   const brought = cartHasCredit(cart) ? [...cart, ...creditKit(state.stock, config)] : cart
@@ -399,6 +502,8 @@ export function cartProblem(
       return `No room: the store keeps ${capacity.ouncesPerIngredient} oz of ${productName(id, config)}.`
     }
   }
+  const expansions = expansionsProblem(state, cart, config)
+  if (expansions) return expansions
   const upgrades = upgradesProblem(state, cart, config)
   if (upgrades) return upgrades
   const machines = machinesProblem(state, cart, config)
@@ -440,34 +545,85 @@ function changedCart(
     return refuse(
       product === 'shelf'
         ? 'That upgrade is in the cart.'
-        : product === 'credit'
-          ? 'The supplier credit is in the cart.'
-          : product === 'machine'
-            ? 'No room for another machine behind the desk.'
-            : `At most ${most} of one package.`
+        : product === 'expansion'
+          ? 'That expansion is in the cart.'
+          : product === 'credit'
+            ? 'The supplier credit is in the cart.'
+            : product === 'machine'
+              ? 'No room for another machine.'
+              : `At most ${most} of one package.`
     )
   }
-  // Taking a shelf upgrade out takes the later ones out too (they're bought in order).
+  // Taking a shelf upgrade or an expansion out takes the later ones out too (they're bought in
+  // order).
+  const ordered = product === 'shelf' || product === 'expansion'
   const others = day.cart
     .filter(
-      (l) =>
-        l !== line &&
-        !(count === 0 && product === 'shelf' && l.product === 'shelf' && l.pack > pack)
+      (l) => l !== line && !(count === 0 && ordered && l.product === product && l.pack > pack)
     )
     .map((l) => ({ ...l }))
-  const cart = sortCart(count > 0 ? [...others, { product, pack, count }] : others)
+  const changed = sortCart(count > 0 ? [...others, { product, pack, count }] : others)
+  // Taking out an expansion or a supply rack can take away what other lines needed: they go too.
+  const shrinks =
+    delta < 0 &&
+    (product === 'expansion' || (product === 'machine' && MACHINE_KINDS[pack] === 'supplyRack'))
+  const cart = shrinks ? trimmedCart(state, changed, config) : changed
   if (delta > 0) {
-    if (!productUnlocked(state.unlocks, product)) {
-      return refuse(`${productName(product, config)} isn't unlocked yet.`)
-    }
     const kind = product === 'machine' ? MACHINE_KINDS[pack] : undefined
     if (kind && !machineUnlocked(state.unlocks, kind)) {
       return refuse(`The ${machineName(kind, config).toLowerCase()} isn't unlocked yet.`)
+    }
+    const expansion = product === 'expansion' ? config.expansions[pack] : undefined
+    if (expansion && !expansionUnlocked(state.unlocks, expansion.id)) {
+      return refuse(`The ${expansion.name.toLowerCase()} isn't unlocked yet.`)
+    }
+    if (!productUnlocked(state.unlocks, product)) {
+      return refuse(`${productName(product, config)} isn't unlocked yet.`)
     }
     const problem = cartProblem(state, cart, config)
     if (problem) return refuse(problem)
   }
   return ok(cart)
+}
+
+/**
+ * `cart` without what it can no longer buy after an expansion or supply rack came out: machines
+ * needing an expansion that's no longer owned or in the cart, and supply packages (the latest
+ * first) until what's left fits the storage.
+ */
+function trimmedCart(
+  state: CartState,
+  cart: readonly Readonly<CartLine>[],
+  config: Config
+): CartLine[] {
+  const expanded = projectedLayout(
+    state,
+    cart.filter((l) => l.product === 'expansion'),
+    config
+  ).layout
+  let lines = cart
+    .filter((l) => {
+      if (l.product !== 'machine') return true
+      const needs = MACHINE_KINDS[l.pack] && config.machines[MACHINE_KINDS[l.pack]].requires
+      return !needs || hasExpansion(expanded, needs, config)
+    })
+    .map((l) => ({ ...l }))
+  const capacity = cartStockCapacity(state, lines, config)
+  const overflows = (product: ProductId) => {
+    const projected = projectedStock(state.stock, lines, config)
+    return product === 'emptyCans'
+      ? projected.emptyCans > capacity.emptyCans
+      : isSheenProduct(product)
+        ? sheenUnits(projected) > capacity.sheenUnits
+        : projected.ounces[product as IngredientId] > capacity.ouncesPerIngredient
+  }
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]
+    if (!isProductId(line.product)) continue
+    while (line.count > 0 && overflows(line.product)) line.count -= 1
+  }
+  lines = lines.filter((l) => l.count > 0)
+  return lines
 }
 
 /**
@@ -553,12 +709,18 @@ export function buyCart(state: GameState, config: Config = CONFIG): Outcome<Game
   const capacity = shelfCapacity(state.layout)
   const newCapacity = projectedShelfCapacity(capacity, cart, config)
   const machines = cartMachines(cart)
+  const expansions = cartExpansions(cart)
   const bought: GameState = {
     ...next,
     stock: projectedStock(state.stock, cart, config),
     day: { ...next.day, cart: [] },
   }
-  if (newCapacity === capacity && machines.length === 0) return ok(bought)
+  if (newCapacity === capacity && machines.length === 0 && expansions.length === 0) {
+    return ok(bought)
+  }
+  for (const index of expansions) {
+    log.info('Expansion bought', { expansion: config.expansions[index]?.id ?? String(index) })
+  }
   if (newCapacity !== capacity) log.info('Shelf upgraded', { capacity: newCapacity })
   if (machines.length > 0) log.info('Machines bought', { machines: machines.join(' ') })
   // `cartProblem` checked that every machine fits.

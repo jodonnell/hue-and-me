@@ -45,6 +45,7 @@ const ACTION_NOTES: Partial<Record<BindingAction, string>> = {
   recipeBook: 'Coming soon',
   orders: 'Coming soon',
   ping: 'Coming soon',
+  zoom: 'Show the whole store once it is bigger than the screen',
 }
 
 const SLOTS = [0, 1] as const

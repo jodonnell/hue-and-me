@@ -1,7 +1,7 @@
 import { CONFIG, type Config } from './config'
 import type { PurchaseCategory } from './ledger'
 import { INGREDIENT_IDS, recipeOunces, roundDollars } from './paint'
-import { packPrice, packSizes, packUnits, productKind, stockAmount } from './products'
+import { isProductId, packPrice, packSizes, packUnits, productKind, stockAmount } from './products'
 import type { CartLine, GameState, ProductId, Stock } from './types'
 
 /*
@@ -71,8 +71,7 @@ export function creditKitTotals(
   }
   const totals: Partial<Record<PurchaseCategory, number>> = {}
   for (const line of kit) {
-    if (line.product === 'shelf' || line.product === 'credit' || line.product === 'machine')
-      continue
+    if (!isProductId(line.product)) continue
     const category = categories[productKind(line.product)]
     totals[category] =
       (totals[category] ?? 0) + packPrice(line.product, line.pack, config) * line.count

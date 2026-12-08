@@ -42,6 +42,9 @@ const STATION_WORDS: Record<FocusTargetType, { name: string; preposition: 'on' |
   disposalBin: { name: 'disposal bin', preposition: 'in' },
   brushAisle: { name: 'brush aisle', preposition: 'on' },
   sampleAisle: { name: 'sample aisle', preposition: 'on' },
+  worktable: { name: 'worktable', preposition: 'on' },
+  supplyRack: { name: 'supply rack', preposition: 'on' },
+  bulkStorage: { name: 'bulk storage', preposition: 'in' },
 }
 
 const STATE_NAMES: Record<CanState, string> = {
@@ -240,6 +243,7 @@ export const ACTION_LABELS: Record<BindingAction, string> = {
   recipeBook: 'Recipe book',
   orders: 'Active orders',
   ping: 'Ping',
+  zoom: 'Zoom out',
   cancel: 'Cancel / menu',
 }
 

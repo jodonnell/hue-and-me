@@ -4,6 +4,7 @@ import {
   productName,
   unlockRule,
   type CartProduct,
+  type ExpansionId,
   type MachineKind,
   type UnlockGroup,
   type UnlockRule,
@@ -32,6 +33,10 @@ export function unlockRuleGrants(rule: Readonly<UnlockRule>): string[] {
   }
   if ((rule.orderSize ?? 1) > 1) parts.push(`orders of up to ${rule.orderSize} cans`)
   const machines = (rule.machines ?? []).map((m) => CONFIG.machines[m].name.toLowerCase())
+  for (const id of rule.expansions ?? []) {
+    const expansion = CONFIG.expansions.find((e) => e.id === id)
+    parts.push(`the ${(expansion?.name ?? id).toLowerCase()} in the shop`)
+  }
   if (machines.length > 0 && !isStartingRule(rule)) {
     parts.push(`new machines in the shop: ${machines.join(', ')}`)
   }
@@ -55,6 +60,7 @@ export function unlockCondition(rule: Readonly<UnlockRule>, today?: number): str
   const needs: string[] = []
   if (rule.minSales) needs.push(`lifetime sales reach $${rule.minSales}`)
   if (rule.minPurchases) needs.push(`$${rule.minPurchases} has been spent on supplies`)
+  if (rule.minCansSold) needs.push(`${rule.minCansSold} cans have been sold`)
   const day = rule.fromDay <= 1 ? 'from the start' : `on day ${rule.fromDay}`
   if (needs.length === 0) return day
   // Its day has come: only the totals are still missing.
@@ -88,6 +94,15 @@ export function productUnlockNote(product: CartProduct, today?: number): string 
 export function machineUnlockNote(kind: MachineKind, today?: number): string {
   const rule = CONFIG.unlocks.find((r) => r.machines?.includes(kind))
   const name = CONFIG.machines[kind].name
+  return rule
+    ? `${name} unlocks ${unlockCondition(rule, today)}.`
+    : `${name} unlocks later in the campaign.`
+}
+
+/** What unlocks a locked expansion in the shop, e.g. "Warehouse unlocks on day 5 once …". */
+export function expansionUnlockNote(id: ExpansionId, today?: number): string {
+  const rule = CONFIG.unlocks.find((r) => r.expansions?.includes(id))
+  const name = CONFIG.expansions.find((e) => e.id === id)?.name ?? id
   return rule
     ? `${name} unlocks ${unlockCondition(rule, today)}.`
     : `${name} unlocks later in the campaign.`

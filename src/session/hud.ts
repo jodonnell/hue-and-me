@@ -35,14 +35,19 @@ import {
   packSizes,
   productKind,
   productUnlocked,
+  isProductId,
   projectedShelfCapacity,
   projectedStock,
   storedPaintMatches,
   upgradesOwned,
   sheenUnits,
   stockAmount,
-  stockCapacity,
   stockWarnings,
+  cartStockCapacity,
+  expansionUnlocked,
+  expansionsOwned,
+  type ExpansionId,
+  type StockCapacityBonus,
   type DayForecast,
   type ProductId,
   type ProductKind,
@@ -173,6 +178,11 @@ export interface PlayerHud {
   day: DayHud
   /** Supplies running low or out (empty cans, unlocked sheens and ingredients), in shop order. */
   stockWarnings: StockWarning[]
+  /**
+   * True once the store has an expansion (it's bigger than the starting store): the camera
+   * follows the player, and the zoom key shows the whole store.
+   */
+  storeExpanded: boolean
 }
 
 /** What the HUD shows of the business day (the same for both players but for the ready marks). */
@@ -223,7 +233,15 @@ export interface DayHud {
 }
 
 /** What a tile of the arrange grid is. */
-export type ArrangeTile = 'wall' | 'door' | 'floor' | 'equipment' | 'opening' | 'customer'
+export type ArrangeTile =
+  | 'wall'
+  | 'door'
+  | 'floor'
+  | 'equipment'
+  | 'opening'
+  | 'customer'
+  /** Outside the building (a corner the expansions haven't filled). */
+  | 'outside'
 
 /** A station in (or partly in) the arrange grid. */
 export interface ArrangeStationHud {
@@ -299,7 +317,7 @@ export interface ShopHud {
   cashAfter: number
   /** Why the cart can't be bought (so the host can't confirm), or `null`. */
   problem: string | null
-  /** Storage limits for supplies. */
+  /** Storage limits for supplies once the cart is bought (expansions and supply racks in it). */
   capacity: StockCapacity
   /** Sheen units on hand, all sheens together, now and once the cart is delivered. */
   sheenUnits: { now: number; projected: number }
@@ -320,6 +338,25 @@ export interface ShopHud {
    * shaker takes two).
    */
   machineRoom: number
+  /** The store's expansions (the expansion tab), in the order they're bought. */
+  expansions: ShopExpansionHud[]
+}
+
+/** An expansion in the shop's expansion tab. */
+export interface ShopExpansionHud {
+  /** Its index in `CONFIG.expansions` (sent with a cart change as the `pack`). */
+  pack: number
+  id: ExpansionId
+  name: string
+  /** Price in whole dollars. */
+  cost: number
+  owned: boolean
+  inCart: boolean
+  unlocked: boolean
+  /** What its bulk storage adds to the storage limits for supplies. */
+  capacity: StockCapacityBonus
+  /** Why adding it to the cart would be refused now, or `null`. */
+  addProblem: string | null
 }
 
 /** A machine in the shop's equipment tab. */
@@ -639,6 +676,7 @@ export function selectPlayerHud(
     cash: state.cash,
     day: selectDayHud(state, playerId, config),
     stockWarnings: stockWarnings(state, config),
+    storeExpanded: expansionsOwned(state.layout, config) > 0,
   }
 }
 
@@ -686,7 +724,9 @@ let arrangeCache: {
 function arrangeTile(state: GameState, x: number, y: number): ArrangeTile {
   const tile = tileAt(state.layout, x, y)
   if (!tile || tile.kind === 'wall') return 'wall'
+  if (tile.kind === 'void') return 'outside'
   if (tile.kind === 'warehouseDoor') return 'door'
+  if (tile.area === 'doorway') return 'opening'
   if (tile.zone === 'customer') return 'customer'
   if (tile.area === 'equipment') return 'equipment'
   return tile.area === 'employeeOpening' ? 'opening' : 'floor'
@@ -778,10 +818,54 @@ function forecastUnlocks(state: GameState, config: Config) {
   return earnUnlocks(state.unlocks, forecastDayNumber(day), state.stats, config).unlocks
 }
 
+/**
+ * The last shop worked out, kept while everything it reads stays the same (it checks every
+ * machine and expansion against the layout, which takes a while in a big store).
+ */
+let shopCache: {
+  state: Pick<GameState, 'layout' | 'stock' | 'unlocks' | 'cash' | 'creditOwed'>
+  cart: GameState['day']['cart']
+  step: DayStep
+  config: Config
+  hud: ShopHud
+} | null = null
+
 /** The shared shop as the HUD shows it, or `null` when it's closed (see `ShopHud`). */
 export function selectShop(state: GameState, config: Config = CONFIG): ShopHud | null {
   const step = dayStep(state.day)
   if (!step) return null
+  const cached = shopCache
+  if (
+    cached &&
+    cached.config === config &&
+    cached.state.layout === state.layout &&
+    cached.state.stock === state.stock &&
+    cached.state.unlocks === state.unlocks &&
+    cached.state.cash === state.cash &&
+    cached.state.creditOwed === state.creditOwed &&
+    sameData(cached.cart, state.day.cart) &&
+    sameDayStep(cached.step, step)
+  ) {
+    return cached.hud
+  }
+  const hud = buildShop(state, step, config)
+  shopCache = {
+    state: {
+      layout: state.layout,
+      stock: state.stock,
+      unlocks: state.unlocks,
+      cash: state.cash,
+      creditOwed: state.creditOwed,
+    },
+    cart: state.day.cart,
+    step,
+    config,
+    hud,
+  }
+  return hud
+}
+
+function buildShop(state: GameState, step: DayStep, config: Config): ShopHud {
   const { cart } = state.day
   const projected = projectedStock(state.stock, cart, config)
   const total = cartTotal(cart, config)
@@ -813,7 +897,7 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
     total,
     cashAfter: state.cash - total,
     problem: cartProblem(state, cart, config),
-    capacity: stockCapacity(state, config),
+    capacity: cartStockCapacity(state, cart, config),
     sheenUnits: { now: sheenUnits(state.stock), projected: sheenUnits(projected) },
     packages: cart.reduce((sum, l) => sum + (l.product === 'credit' ? 0 : l.count), 0),
     shelfCapacity: capacity,
@@ -832,7 +916,28 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
     credit: selectCredit(state, step, config),
     machines: selectMachines(state, step, config),
     machineRoom: machineRoom(state, config),
+    expansions: selectExpansions(state, step, config),
   }
+}
+
+function selectExpansions(state: GameState, step: DayStep, config: Config): ShopExpansionHud[] {
+  const owned = expansionsOwned(state.layout, config)
+  return config.expansions.map((expansion, pack): ShopExpansionHud => {
+    const unlocked = expansionUnlocked(state.unlocks, expansion.id)
+    return {
+      pack,
+      id: expansion.id,
+      name: expansion.name,
+      cost: expansion.cost,
+      owned: pack < owned,
+      inCart: state.day.cart.some((l) => l.product === 'expansion' && l.pack === pack),
+      unlocked,
+      capacity: { ...expansion.capacity },
+      addProblem: unlocked
+        ? cartChangeProblem(state, { step, product: 'expansion', pack, delta: 1 }, config)
+        : 'Locked',
+    }
+  })
 }
 
 function selectMachines(state: GameState, step: DayStep, config: Config): ShopMachineHud[] {
@@ -855,14 +960,15 @@ function selectMachines(state: GameState, step: DayStep, config: Config): ShopMa
   })
 }
 
-/** How many more one-tile machines fit behind the desk once the cart is bought. */
+/** How many more one-tile machines fit on the equipment floor once the cart is bought. */
 function machineRoom(state: GameState, config: Config): number {
   let { layout } = projectedLayout(state, state.day.cart, config)
   // Counted in machines of one tile (the smallest).
   const oneTile = MACHINE_KINDS.find((kind) => config.machines[kind].length === 1)
   if (!oneTile) return 0
   let room = 0
-  for (let i = 0; i < config.equipmentArea.spots.length; i++) {
+  const tiles = layout.tiles.filter((t) => t.area === 'equipment').length
+  for (let i = 0; i < tiles; i++) {
     const next = withMachine(layout, oneTile, config)
     if (!next) break
     layout = next
@@ -878,7 +984,7 @@ function selectCredit(state: GameState, step: DayStep, config: Config): ShopCred
     addProblem: cartChangeProblem(state, { step, product: 'credit', pack: 0, delta: 1 }, config),
     inCart: state.day.cart.some((l) => l.product === 'credit'),
     kit: kit.flatMap((line) =>
-      line.product === 'shelf' || line.product === 'credit' || line.product === 'machine'
+      !isProductId(line.product)
         ? []
         : [
             {
@@ -1096,6 +1202,7 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
     a.notice === b.notice &&
     a.cash === b.cash &&
     sameData(a.stockWarnings, b.stockWarnings) &&
+    a.storeExpanded === b.storeExpanded &&
     sameDay(a.day, b.day) &&
     sameList(a.unlocks.colors, b.unlocks.colors, (x, y) => x === y) &&
     sameList(a.unlocks.sheens, b.unlocks.sheens, (x, y) => x === y) &&

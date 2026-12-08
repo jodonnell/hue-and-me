@@ -65,7 +65,8 @@ export function planObjects(layout: StoreLayout): ObjectPlan[] {
         const key = isBackWall(x, y) ? 'wall/back' : 'wall/front'
         result.push({ id: `wall-${x}-${y}`, key, footprint })
       } else if (tile?.kind === 'warehouseDoor') {
-        result.push({ id: `door-${x}-${y}`, key: 'door/warehouse', footprint })
+        const key = isBackWall(x, y) ? 'door/warehouse' : 'door/warehouseLow'
+        result.push({ id: `door-${x}-${y}`, key, footprint })
       }
     }
   }

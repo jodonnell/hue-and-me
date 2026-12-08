@@ -392,6 +392,7 @@ describe('unlocks', () => {
       colors: ['WHT-01', 'BLU-02', 'YLW-02'],
       orderSize: 1,
       machines: ['shaker', 'mixer', 'lidStation'],
+      expansions: [],
     })
     expect(createGame(1).unlocks).toEqual(startingUnlocks())
   })

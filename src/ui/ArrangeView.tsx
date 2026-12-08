@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import type { ArrangeHud, ArrangeStationHud } from '@/src/session'
 import type { Direction, MachineMove } from '@/src/sim'
+import { shortStationName } from './stationNames'
 
 /*
  * The arrange tab between days (the Warehouse spec's grid-based placement): a top-down grid of the
@@ -139,6 +140,7 @@ export function ArrangeTab({
         className={className}
         style={stationArea(arrange, s)}
         aria-label={`Choose ${label}`}
+        title={label}
         aria-pressed={s.id === selected?.id}
         disabled={disabled}
         onClick={() => {
@@ -147,11 +149,17 @@ export function ArrangeTab({
           setMessage(null)
         }}
       >
-        {s.name}
+        {shortStationName(s.name)}
       </button>
     ) : (
-      <div key={s.id} className={className} style={stationArea(arrange, s)} title={label}>
-        {s.name}
+      <div
+        key={s.id}
+        className={className}
+        style={stationArea(arrange, s)}
+        title={label}
+        aria-label={label}
+      >
+        <span aria-hidden="true">{shortStationName(s.name)}</span>
       </div>
     )
   })
@@ -159,10 +167,10 @@ export function ArrangeTab({
   return (
     <div className="arrange">
       <p>
-        Machines you buy stand on the open floor behind the desk (dashed; tiles where the chosen
-        machine fits are outlined). Pick one, then click a tile to move it there, or choose the side
-        it's worked from (the thick edge). The starting machines stay by the supplies. North is the
-        back wall.
+        Machines you buy stand on the open floor behind the desk and in the warehouse (dashed; tiles
+        where the chosen machine fits are outlined). Pick one, then click a tile to move it there,
+        or choose the side it's worked from (the thick edge). The starting machines stay by the
+        supplies. North is the back wall.
       </p>
       {movable.length === 0 ? (
         <p className="arrange-empty">No machines to arrange yet: buy one in the Equipment tab.</p>
@@ -172,6 +180,8 @@ export function ArrangeTab({
         role="group"
         aria-label="Equipment area"
         style={{
+          // The tiles shrink to fit the panel's width (see `.arrange-grid`).
+          ...({ '--arrange-columns': arrange.width } as CSSProperties),
           gridTemplateColumns: `repeat(${arrange.width}, var(--arrange-tile))`,
           gridTemplateRows: `repeat(${arrange.height}, var(--arrange-tile))`,
         }}
@@ -181,6 +191,7 @@ export function ArrangeTab({
       </div>
       {selected && (
         <div className="arrange-controls">
+          <strong className="arrange-selected">{selected.name}</strong>
           <div role="group" aria-label={`Turn ${selected.name}`}>
             <span>Worked from: </span>
             {SIDES.map(([side, label]) => {

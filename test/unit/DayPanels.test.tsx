@@ -436,7 +436,7 @@ describe('the shop between days', () => {
     return { onCartChange, onConfirm }
   }
 
-  it('opens on the results, with tabs for cans, sheens, ingredients, storage and equipment', () => {
+  it('opens on the results, with tabs for cans, sheens, ingredients, storage, equipment and expansions', () => {
     shopPanel(atResults())
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
     expect(tabs).toEqual([
@@ -446,6 +446,7 @@ describe('the shop between days', () => {
       'Ingredients',
       'Storage',
       'Equipment',
+      'Expansion',
       'Arrange',
     ])
     expect(screen.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-selected', 'true')

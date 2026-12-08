@@ -16,6 +16,14 @@ interface ShortcutHintsProps {
   /** Whether the order list is open (its hint shows as pressed). */
   ordersOpen?: boolean
   /**
+   * Toggles the camera between following this player and showing the whole store (the zoom key,
+   * or clicking its hint). Only once the store is bigger than the starting one: without it the
+   * zoom hint is left out and its key does nothing.
+   */
+  onZoom?: () => void
+  /** Whether the camera shows the whole store (the zoom hint shows as pressed). */
+  zoomedOut?: boolean
+  /**
    * Tab (the browser's key) moves focus instead of working as a shortcut: while the day panel is
    * open, so its tabs, shop and arrange grid can be used from the keyboard. Its hint still works.
    */
@@ -24,15 +32,16 @@ interface ShortcutHintsProps {
   children?: ReactNode
 }
 
-const SHORTCUTS: readonly ShortcutAction[] = ['recipeBook', 'orders', 'ping']
+const SHORTCUTS: readonly ShortcutAction[] = ['recipeBook', 'orders', 'ping', 'zoom']
 
 /** How long the "coming soon" note stays up, in ms. */
 export const COMING_SOON_MS = 2000
 
 /**
- * Bottom-right HUD (the UI spec): the recipe book, orders and ping shortcuts with their bound keys.
- * The recipe-book key (or clicking its hint) opens and closes the color book, the orders key the
- * order list; ping doesn't exist yet, so it says "coming soon". While `active`, their keys don't
+ * Bottom-right HUD (the UI spec): the recipe book, orders, ping and zoom shortcuts with their bound
+ * keys. The recipe-book key (or clicking its hint) opens and closes the color book, the orders key
+ * the order list, the zoom key (once the store has grown) the camera's whole-store view; ping
+ * doesn't exist yet, so it says "coming soon". While `active`, their keys don't
  * do what the browser would (Tab doesn't move focus), except Tab while `tabMovesFocus`.
  */
 export function ShortcutHints({
@@ -42,6 +51,8 @@ export function ShortcutHints({
   recipeBookOpen = false,
   onOrders,
   ordersOpen = false,
+  onZoom,
+  zoomedOut = false,
   tabMovesFocus = false,
   children,
 }: ShortcutHintsProps) {
@@ -59,11 +70,15 @@ export function ShortcutHints({
         onOrders()
         return
       }
+      if (action === 'zoom') {
+        onZoom?.()
+        return
+      }
       setNote(`${ACTION_LABELS[action]}: coming soon`)
       if (hideTimer.current) clearTimeout(hideTimer.current)
       hideTimer.current = setTimeout(() => setNote(null), COMING_SOON_MS)
     },
-    [onRecipeBook, onOrders]
+    [onRecipeBook, onOrders, onZoom]
   )
   useEffect(
     () => () => {
@@ -78,13 +93,13 @@ export function ShortcutHints({
       if (isTyping(event) || event.ctrlKey || event.metaKey || event.altKey) return
       if (tabMovesFocus && event.key === 'Tab') return
       const action = shortcutForKey(event.code, bindings)
-      if (!action) return
+      if (!action || (action === 'zoom' && !onZoom)) return
       event.preventDefault()
       if (!event.repeat) show(action)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [active, bindings, show, tabMovesFocus])
+  }, [active, bindings, show, tabMovesFocus, onZoom])
 
   return (
     <section className="shortcut-hints" aria-label="Shortcuts">
@@ -95,7 +110,7 @@ export function ShortcutHints({
         </p>
       )}
       <ul>
-        {SHORTCUTS.map((action) => (
+        {SHORTCUTS.filter((action) => action !== 'zoom' || onZoom).map((action) => (
           <li key={action}>
             <button
               type="button"
@@ -106,7 +121,9 @@ export function ShortcutHints({
                   ? recipeBookOpen
                   : action === 'orders' && onOrders
                     ? ordersOpen
-                    : undefined
+                    : action === 'zoom'
+                      ? zoomedOut
+                      : undefined
               }
               onClick={(event) => {
                 // Don't keep focus: Space (a second Interact key) would press the button again.

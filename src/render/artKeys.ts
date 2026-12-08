@@ -8,7 +8,8 @@ export type StationLook = StationType | MachineKind
  * placeholder art and a future sprite sheet only have to agree on these names.
  */
 
-export type FloorKind = 'employee' | 'customer' | 'queue' | 'equipment' | 'opening' | 'entrance'
+export type FloorKind =
+  'employee' | 'customer' | 'queue' | 'equipment' | 'opening' | 'doorway' | 'entrance'
 
 /** Apron colours; the lobby (1.5) lets each player pick one. */
 export type CharacterLook = 'teal' | 'orange'
@@ -21,6 +22,8 @@ export type ArtKey =
   | 'wall/back'
   | 'wall/front'
   | 'door/warehouse'
+  /** The locked warehouse door in a low (cut-away) wall. */
+  | 'door/warehouseLow'
   | `station/${StationLook}/${number}x${number}/${Direction}`
   | `player/${CharacterLook}/${CharacterView}`
   /** A customer: one of `CONFIG.customers.looks` placeholder looks, no apron. */
@@ -32,6 +35,7 @@ export function floorKind(zone: TileZone, area: TileArea, entrance: boolean): Fl
   if (area === 'queue') return 'queue'
   if (area === 'equipment') return 'equipment'
   if (area === 'employeeOpening') return 'opening'
+  if (area === 'doorway') return 'doorway'
   return zone === 'customer' ? 'customer' : 'employee'
 }
 

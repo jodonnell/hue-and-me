@@ -35,6 +35,7 @@ import {
   type DayState,
   type Direction,
   type DisposalConfirm,
+  type ExpansionId,
   type GameState,
   type IngredientId,
   type MachineKind,
@@ -105,6 +106,7 @@ const TILE_KINDS = members<TileKind>({
   floor: true,
   entrance: true,
   warehouseDoor: true,
+  void: true,
 })
 const TILE_ZONES = members<TileZone>({ employee: true, customer: true, none: true })
 const TILE_AREAS = members<TileArea>({
@@ -112,6 +114,7 @@ const TILE_AREAS = members<TileArea>({
   queue: true,
   equipment: true,
   employeeOpening: true,
+  doorway: true,
 })
 const DIRECTIONS = members<Direction>({ north: true, south: true, east: true, west: true })
 const STATION_TYPES = members<StationType>({
@@ -128,6 +131,9 @@ const STATION_TYPES = members<StationType>({
   disposalBin: true,
   brushAisle: true,
   sampleAisle: true,
+  worktable: true,
+  supplyRack: true,
+  bulkStorage: true,
 })
 const AXES: readonly Axis[] = [-1, 0, 1]
 const CUSTOMER_PHASES = members<CustomerPhase>({
@@ -384,8 +390,12 @@ function decodeUnlocks(value: unknown, config: Config): Unlocks | null {
   )
   const orderSize = int(field(value, 'orderSize'), 1, NET_CONFIG.maxOrderItems)
   const machines = orderedSubset<MachineKind>(field(value, 'machines'), MACHINE_KINDS)
-  return ingredients && sheens && colors && orderSize !== null && machines
-    ? { ingredients, sheens, colors, orderSize, machines }
+  const expansions = orderedSubset<ExpansionId>(
+    field(value, 'expansions'),
+    config.expansions.map((e) => e.id)
+  )
+  return ingredients && sheens && colors && orderSize !== null && machines && expansions
+    ? { ingredients, sheens, colors, orderSize, machines, expansions }
     : null
 }
 

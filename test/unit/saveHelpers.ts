@@ -59,6 +59,7 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
         workInProgress: 0,
       },
       shelfCapacity: 2,
+      expansions: 0,
       machines: [],
       day: 1,
     },

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { selectDayHud } from '@/src/session'
 import { MACHINE_KINDS, createGame, startingUnlocks, withMachines, type GameState } from '@/src/sim'
 import { DayPanel } from '@/src/ui/DayPanels'
+import { shortStationName } from '@/src/ui/stationNames'
 import { ShortcutHints } from '@/src/ui/ShortcutHints'
 import { DEFAULT_KEY_BINDINGS } from '@/src/session'
 
@@ -141,5 +142,15 @@ describe('Tab while the day panel is open', () => {
     render(<ShortcutHints bindings={DEFAULT_KEY_BINDINGS} active onRecipeBook={onRecipeBook} />)
     expect(tab().defaultPrevented).toBe(true)
     expect(onRecipeBook).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('station names in the grid (4.3)', () => {
+  it('are short in the tile, full in the label', () => {
+    expect(shortStationName('Shaker 2')).toBe('Sha 2')
+    expect(shortStationName('Supply rack')).toBe('SR')
+    expect(shortStationName('Express shaker 3')).toBe('ES 3')
+    expect(shortStationName('Shelf')).toBe('She')
+    expect(shortStationName('Bin')).toBe('Bin')
   })
 })

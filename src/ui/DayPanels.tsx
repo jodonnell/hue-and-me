@@ -8,6 +8,7 @@ import {
   CartSummary,
   CreditOffer,
   EquipmentTab,
+  ExpansionTab,
   ForecastView,
   ShopTab,
   StorageTab,
@@ -75,7 +76,8 @@ interface DayPanelProps {
   disabled?: boolean
 }
 
-type DayTab = 'main' | 'emptyCans' | 'sheen' | 'ingredient' | 'storage' | 'equipment' | 'arrange'
+type DayTab =
+  'main' | 'emptyCans' | 'sheen' | 'ingredient' | 'storage' | 'equipment' | 'expansion' | 'arrange'
 
 const SHOP_TABS: [DayTab, string][] = [
   ['emptyCans', 'Cans'],
@@ -83,6 +85,7 @@ const SHOP_TABS: [DayTab, string][] = [
   ['ingredient', 'Ingredients'],
   ['storage', 'Storage'],
   ['equipment', 'Equipment'],
+  ['expansion', 'Expansion'],
   ['arrange', 'Arrange'],
 ]
 
@@ -162,6 +165,8 @@ function DayPanelContent({
           <StorageTab shop={shop} onChange={onChange} disabled={disabled} />
         ) : tab === 'equipment' && shop ? (
           <EquipmentTab shop={shop} onChange={onChange} disabled={disabled} />
+        ) : tab === 'expansion' && shop ? (
+          <ExpansionTab shop={shop} onChange={onChange} disabled={disabled} />
         ) : tab === 'arrange' ? (
           day.arrange && (
             <ArrangeTab
@@ -170,7 +175,7 @@ function DayPanelContent({
               disabled={disabled}
             />
           )
-        ) : shop && tab !== 'storage' && tab !== 'equipment' ? (
+        ) : shop && tab !== 'storage' && tab !== 'equipment' && tab !== 'expansion' ? (
           <>
             <ForecastView forecast={day.forecast} today={!results} notYet={day.forecastNotYet} />
             <ShopTab

@@ -11,6 +11,8 @@ export const TILE_LEGEND: Readonly<Record<string, Tile>> = {
   '.': { kind: 'floor', zone: 'customer', area: 'none' },
   q: { kind: 'floor', zone: 'customer', area: 'queue' },
   E: { kind: 'entrance', zone: 'customer', area: 'none' },
+  D: { kind: 'floor', zone: 'employee', area: 'doorway' },
+  _: { kind: 'void', zone: 'none', area: 'none' },
 }
 
 const OFFSETS: Readonly<Record<Direction, TilePoint>> = {
@@ -75,10 +77,13 @@ export function stationAt(layout: StoreLayout, x: number, y: number): Station | 
   )
 }
 
-/** True if players can't stand on the tile: outside the grid, a wall, a locked door, a station. */
+/**
+ * True if players can't stand on the tile: outside the grid, a wall, a locked door, outside the
+ * building (void), a station.
+ */
 export function isSolidTile(layout: StoreLayout, x: number, y: number): boolean {
   const tile = tileAt(layout, x, y)
-  if (!tile || tile.kind === 'wall' || tile.kind === 'warehouseDoor') return true
+  if (!tile || (tile.kind !== 'floor' && tile.kind !== 'entrance')) return true
   return stationAt(layout, x, y) !== undefined
 }
 

@@ -228,11 +228,17 @@ export function clearKey(bindings: KeyBindings, action: BindingAction, slot: num
 const MOVE_ACTIONS: readonly BindingAction[] = ['moveUp', 'moveDown', 'moveLeft', 'moveRight']
 
 /**
+ * Actions left where they are by "Put actions on their letters": zoom's Z is printed on a
+ * movement key on AZERTY (where W is), so it stays by position, next to movement.
+ */
+const POSITIONAL_ACTIONS: readonly BindingAction[] = [...MOVE_ACTIONS, 'zoom']
+
+/**
  * The actions "Put actions on their letters" moves, with their letters: every action whose
- * default key is a letter, except movement (which keeps its shape by position).
+ * default key is a letter, except movement (which keeps its shape by position) and zoom.
  */
 export const LETTER_ACTIONS: readonly { action: BindingAction; letter: string }[] =
-  BINDING_ACTIONS.filter((action) => !MOVE_ACTIONS.includes(action)).flatMap((action) => {
+  BINDING_ACTIONS.filter((action) => !POSITIONAL_ACTIONS.includes(action)).flatMap((action) => {
     const letter = /^Key([A-Z])$/.exec(DEFAULT_KEY_BINDINGS[action][0] ?? '')?.[1]
     return letter ? [{ action, letter }] : []
   })

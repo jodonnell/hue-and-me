@@ -158,7 +158,8 @@ const held = (playerId: PlayerId) => ({ kind: 'player', playerId }) as const
 
 describe('buying machines', () => {
   it('buys each machine once: charged once as equipment, built in the first free spot', () => {
-    for (const kind of MACHINE_KINDS) {
+    // The worktable and supply rack need the warehouse (see expansions.test.ts).
+    for (const kind of MACHINE_KINDS.filter((k) => !CONFIG.machines[k].requires)) {
       const results = atResults()
       const carted = ok(addMachine(results, kind))
       expect(carted.cash).toBe(RICH)

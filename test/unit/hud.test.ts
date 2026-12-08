@@ -56,6 +56,7 @@ describe('selectPlayerHud', () => {
         arrange: null,
       },
       stockWarnings: [],
+      storeExpanded: false,
     })
   })
 

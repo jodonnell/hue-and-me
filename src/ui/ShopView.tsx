@@ -1,4 +1,11 @@
-import type { DayHud, ShopHud, ShopMachineHud, ShopPackHud, ShopProductHud } from '@/src/session'
+import type {
+  DayHud,
+  ShopExpansionHud,
+  ShopHud,
+  ShopMachineHud,
+  ShopPackHud,
+  ShopProductHud,
+} from '@/src/session'
 import {
   CONFIG,
   productKind,
@@ -11,12 +18,12 @@ import {
   type ProductKind,
 } from '@/src/sim'
 import { moneyText } from './dayText'
-import { machineUnlockNote, productUnlockNote } from './unlockText'
+import { expansionUnlockNote, machineUnlockNote, productUnlockNote } from './unlockText'
 
 /*
  * The shared shop between days (the Inventory spec): a tab per kind of supply (empty cans,
- * sheens, ingredients), one for storage and one for equipment (machines), with what's on hand now and once the cart is
- * delivered, the package sizes with their prices and discounts, the shelf upgrades (bought in
+ * sheens, ingredients), one for storage, one for equipment (machines) and one for expansions (the
+ * warehouse and the rooms after it), with what's on hand now and once the cart is delivered, the package sizes with their prices and discounts, the shelf upgrades (bought in
  * order, one at a time), and the cart's total and the cash it leaves. Either player adds
  * packages or takes them out; the sim checks every change (cash, storage room, unlocks) and a
  * change clears both ready marks, so both agree to the final cart. The host's confirm buys it.
@@ -342,6 +349,10 @@ const MACHINE_BLURBS: Readonly<Record<MachineKind, string>> = {
   advancedMixer: 'Pours twice as fast. You still enter the formula yourself.',
   lidStation: 'Another lid station, for hammering two lids at once.',
   autoLidHammer: `Lids and seals a full can on its own in ${CONFIG.machines.autoLidHammer.sealSeconds} s. Holds one can.`,
+  worktable: `Holds ${CONFIG.machines.worktable.slots} cans for a while. Finished paint still goes on the shelf at night.`,
+  supplyRack: `Room for ${CONFIG.machines.supplyRack.capacity?.emptyCans ?? 0} more empty cans, ${
+    CONFIG.machines.supplyRack.capacity?.sheenUnits ?? 0
+  } more sheen units and ${CONFIG.machines.supplyRack.capacity?.ouncesPerIngredient ?? 0} oz more of each ingredient.`,
 }
 
 /**
@@ -359,10 +370,13 @@ export function EquipmentTab({
   disabled: boolean
 }) {
   const room = shop.machineRoom
+  const warehouse = shop.expansions.some((e) => e.owned || e.inCart)
   return (
     <div className="shop-tab">
       <p className="shop-room">
-        New machines go in the open area behind the front desk:{' '}
+        {warehouse
+          ? 'New machines go on the open floor behind the front desk, then in the warehouse: '
+          : 'New machines go in the open area behind the front desk: '}
         {room === 0
           ? 'it is full.'
           : `room for ${room} more ${room === 1 ? 'machine' : 'machines'} (a dual shaker takes two).`}
@@ -443,6 +457,108 @@ function MachineRow({
         <p className="shop-locked">Locked: {machineUnlockNote(machine.kind, shopDay(shop))}</p>
       )}
     </li>
+  )
+}
+
+/** "Bulk storage: room for 20 more empty cans, …", or `null` for an expansion without any. */
+function capacityText(capacity: ShopExpansionHud['capacity']): string | null {
+  if (capacity.emptyCans + capacity.sheenUnits + capacity.ouncesPerIngredient === 0) return null
+  return (
+    `Bulk storage: room for ${capacity.emptyCans} more empty cans, ${capacity.sheenUnits} more ` +
+    `sheen units and ${capacity.ouncesPerIngredient} oz more of each ingredient.`
+  )
+}
+
+/** What each expansion is, in a few words. */
+const EXPANSION_BLURBS: Readonly<Record<ShopExpansionHud['id'], string>> = {
+  warehouse:
+    'Opens the locked door behind the desk: open floor for more machines, and the worktable and ' +
+    'supply rack in the equipment tab.',
+  warehouseExtension: 'Opens the warehouse’s south wall into more open floor for machines.',
+  bulkSupplyRoom: 'A storage room through the warehouse’s east wall, with a little open floor.',
+  productionAnnex: 'The largest open floor for machines, through the extension’s east wall.',
+}
+
+/**
+ * The expansion tab: the warehouse and the rooms after it, bought in order, each once, with its
+ * price, what it adds and whether it can be added (locked ones say when they unlock). It's built
+ * when the cart is bought: the new floor is staff-only, and machines can be moved onto it.
+ */
+export function ExpansionTab({
+  shop,
+  onChange,
+  disabled,
+}: {
+  shop: ShopHud
+  onChange: CartChangeHandler
+  disabled: boolean
+}) {
+  // Only the next one to buy says why it can't be added (the later ones wait for it).
+  const next = shop.expansions.find((e) => !e.owned && !e.inCart)?.pack
+  return (
+    <div className="shop-tab">
+      <p className="shop-room">
+        More room behind the scenes, for staff only: buy them in order. Each is built when the cart
+        is bought.
+      </p>
+      <ul className="shop-products">
+        {shop.expansions.map((expansion) => {
+          const label = expansion.name
+          const room = capacityText(expansion.capacity)
+          return (
+            <li
+              key={expansion.id}
+              className={expansion.unlocked ? 'shop-product' : 'shop-product locked'}
+            >
+              <div className="shop-product-head">
+                <strong>{expansion.name}</strong>
+                <span className="shop-onhand">{moneyText(expansion.cost)}</span>
+                <span className="shop-needed">
+                  {EXPANSION_BLURBS[expansion.id]}
+                  {room && ` ${room}`}
+                </span>
+              </div>
+              {expansion.owned ? (
+                <p className="shop-owned">Owned</p>
+              ) : !expansion.unlocked ? (
+                <p className="shop-locked">
+                  Locked: {expansionUnlockNote(expansion.id, shopDay(shop))}
+                </p>
+              ) : expansion.inCart ? (
+                <p>
+                  In cart{' '}
+                  <button
+                    type="button"
+                    className="small-button"
+                    aria-label={`Remove ${label}`}
+                    disabled={disabled}
+                    onClick={() => onChange(shop.step, 'expansion', expansion.pack, -1)}
+                  >
+                    Remove
+                  </button>
+                </p>
+              ) : (
+                <p>
+                  <button
+                    type="button"
+                    className="small-button"
+                    aria-label={`Add ${label}`}
+                    title={expansion.addProblem ?? undefined}
+                    disabled={disabled || expansion.addProblem !== null}
+                    onClick={() => onChange(shop.step, 'expansion', expansion.pack, 1)}
+                  >
+                    Add
+                  </button>
+                  {expansion.pack === next && expansion.addProblem && (
+                    <span className="shop-refusal"> {expansion.addProblem}</span>
+                  )}
+                </p>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
 

@@ -97,6 +97,7 @@ function hud(
       forecastNotYet: [],
     },
     stockWarnings: [],
+    storeExpanded: false,
   }
 }
 

@@ -59,7 +59,7 @@ export default function LocalTestScreen({
   const layout = useKeyLayout()
   // The color book (Tab) and the order list (Q): play goes on while they're open.
   const overlays = useGameOverlays(hud.tickets)
-  const { hostRef, error } = useGameCanvas(options, input, overlays.selected)
+  const { hostRef, error, zoomedOut, toggleZoom } = useGameCanvas(options, input, overlays.selected)
   const claim = useCallback(
     (orderNumber: number, mine: boolean) =>
       game.sendPanel({ kind: 'claimOrder', orderNumber, mine }),
@@ -196,6 +196,8 @@ export default function LocalTestScreen({
         onOrders={overlays.toggleOrders}
         ordersOpen={overlays.ordersOpen}
         tabMovesFocus={hud.day.phase === 'beforeOpening' || hud.day.phase === 'results'}
+        onZoom={hud.storeExpanded ? toggleZoom : undefined}
+        zoomedOut={zoomedOut}
       >
         <StockWarnings warnings={hud.stockWarnings} />
       </ShortcutHints>

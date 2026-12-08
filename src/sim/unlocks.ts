@@ -8,8 +8,9 @@ import type { GameState, StoreStats, Unlocks } from './types'
 /*
  * Progression (the Days spec): what's unlocked grows with the days played, lifetime sales and
  * purchases, following the rule table in `CONFIG.unlocks`. Each rule names the first day it can
- * unlock on and, optionally, the lifetime sales and purchases it needs; when it's met it unlocks
- * its color/ingredient groups, sheens, larger orders and machines for the shop.
+ * unlock on and, optionally, the lifetime sales, purchases and cans sold it needs; when it's met
+ * it unlocks its color/ingredient groups, sheens, larger orders, and machines and expansions for
+ * the shop.
  *
  * Rules are checked at the start of every day, before opening (`earnDayUnlocks`): when a new game
  * or a loaded campaign starts its day, and when the host confirms the results and the next day
@@ -28,7 +29,12 @@ export function unlockRule(id: string, config: Config = CONFIG): UnlockRule | un
 
 /** True for the rules a campaign starts with: day 1, no other condition. */
 export function isStartingRule(rule: Readonly<UnlockRule>): boolean {
-  return rule.fromDay <= 1 && !(rule.minSales ?? 0) && !(rule.minPurchases ?? 0)
+  return (
+    rule.fromDay <= 1 &&
+    !(rule.minSales ?? 0) &&
+    !(rule.minPurchases ?? 0) &&
+    !(rule.minCansSold ?? 0)
+  )
 }
 
 /** True if everything `rule` unlocks is already unlocked. */
@@ -45,13 +51,14 @@ export function ruleGranted(
     config.colors.every((c) => !groups.has(c.unlockGroup) || unlocks.colors.includes(c.code)) &&
     (rule.sheens ?? []).every((s) => unlocks.sheens.includes(s)) &&
     (rule.machines ?? []).every((m) => unlocks.machines.includes(m)) &&
+    (rule.expansions ?? []).every((e) => unlocks.expansions.includes(e)) &&
     (rule.orderSize ?? 1) <= unlocks.orderSize
   )
 }
 
 /**
  * True if the campaign meets `rule` on day `day` with these lifetime totals: the day reached, and
- * the lifetime sales and purchases it needs made (`ignoreTotals` checks the day alone).
+ * the lifetime sales, purchases and cans sold it needs made (`ignoreTotals` checks the day alone).
  */
 export function ruleMet(
   rule: Readonly<UnlockRule>,
@@ -61,7 +68,11 @@ export function ruleMet(
 ): boolean {
   if (day < rule.fromDay) return false
   if (ignoreTotals) return true
-  return totals.sales >= (rule.minSales ?? 0) && purchasesTotal(totals) >= (rule.minPurchases ?? 0)
+  return (
+    totals.sales >= (rule.minSales ?? 0) &&
+    purchasesTotal(totals) >= (rule.minPurchases ?? 0) &&
+    totals.cansSold >= (rule.minCansSold ?? 0)
+  )
 }
 
 /** `unlocks` with everything `rule` unlocks added (config order kept). */
@@ -74,9 +85,11 @@ export function grantRule(
   for (const group of rule.groups ?? []) next = unlockGroup(next, group, config)
   for (const sheen of rule.sheens ?? []) next = unlockSheen(next, sheen)
   const machines = new Set([...next.machines, ...(rule.machines ?? [])])
+  const expansions = new Set([...next.expansions, ...(rule.expansions ?? [])])
   next = {
     ...next,
     machines: MACHINE_KINDS.filter((m) => machines.has(m)),
+    expansions: config.expansions.map((e) => e.id).filter((id) => expansions.has(id)),
   }
   return next
 }

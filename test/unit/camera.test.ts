@@ -1,4 +1,13 @@
-import { applyCamera, fitCamera, storeBounds, unapplyCamera, type Rect } from '@/src/render/camera'
+import {
+  applyCamera,
+  chooseCamera,
+  easeCamera,
+  fitCamera,
+  followCamera,
+  storeBounds,
+  unapplyCamera,
+  type Rect,
+} from '@/src/render/camera'
 import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from '@/src/render/iso'
 
 describe('storeBounds', () => {
@@ -71,5 +80,87 @@ describe('fitCamera', () => {
     const back = unapplyCamera(camera, applyCamera(camera, point))
     expect(back.x).toBeCloseTo(point.x)
     expect(back.y).toBeCloseTo(point.y)
+  })
+})
+
+describe('following the player once the store grows (4.3)', () => {
+  const view = { width: 1200, height: 800 }
+  const home = storeBounds(14, 13, { above: 128, below: 38 })
+  const grown = storeBounds(26, 13, { above: 128, below: 38 })
+
+  it('fits the starting store, as before the warehouse', () => {
+    const focus = worldToScreen(5, 5)
+    const { camera, following } = chooseCamera({
+      map: home,
+      home,
+      view,
+      focus,
+      zoomedOut: false,
+      margin: 24,
+    })
+    expect(following).toBe(false)
+    expect(camera).toEqual(fitCamera(home, view, 24))
+  })
+
+  it('follows the player at the starting store’s scale once the store is bigger', () => {
+    const focus = worldToScreen(16, 8)
+    const { camera, following } = chooseCamera({
+      map: grown,
+      home,
+      view,
+      focus,
+      zoomedOut: false,
+      margin: 24,
+    })
+    expect(following).toBe(true)
+    expect(camera.scale).toBeCloseTo(fitCamera(home, view, 24).scale)
+    // The player is in the middle of the view, unless the map's edge stops it.
+    const onScreen = applyCamera(camera, focus)
+    expect(onScreen.x).toBeCloseTo(view.width / 2)
+    // Zoomed out: the whole store fits again.
+    const zoomed = chooseCamera({ map: grown, home, view, focus, zoomedOut: true, margin: 24 })
+    expect(zoomed.following).toBe(false)
+    expect(zoomed.camera).toEqual(fitCamera(grown, view, 24))
+  })
+
+  it('never scrolls past the edges of the store', () => {
+    const bounds: Rect = { x: -500, y: -100, width: 3000, height: 2400 }
+    const scale = 0.5
+    const margin = 10
+    for (const focus of [
+      { x: -2000, y: -2000 },
+      { x: 9000, y: 9000 },
+      { x: 1000, y: 500 },
+    ]) {
+      const camera = followCamera(bounds, view, scale, focus, margin)
+      const topLeft = applyCamera(camera, { x: bounds.x, y: bounds.y })
+      const bottomRight = applyCamera(camera, {
+        x: bounds.x + bounds.width,
+        y: bounds.y + bounds.height,
+      })
+      expect(topLeft.x).toBeLessThanOrEqual(margin + 1e-9)
+      expect(topLeft.y).toBeLessThanOrEqual(margin + 1e-9)
+      expect(bottomRight.x).toBeGreaterThanOrEqual(view.width - margin - 1e-9)
+      expect(bottomRight.y).toBeGreaterThanOrEqual(view.height - margin - 1e-9)
+    }
+    // An axis where the whole store fits is centred.
+    const flat: Rect = { x: 0, y: 0, width: 3000, height: 200 }
+    const camera = followCamera(flat, view, scale, { x: 0, y: 0 }, margin)
+    expect(applyCamera(camera, { x: 0, y: 100 }).y).toBeCloseTo(view.height / 2)
+  })
+
+  it('eases towards the target, and snaps with reduced motion', () => {
+    const from = { scale: 1, offsetX: 0, offsetY: 0 }
+    const to = { scale: 0.5, offsetX: 300, offsetY: -200 }
+    expect(easeCamera(null, to, 16)).toEqual(to)
+    expect(easeCamera(from, to, 16, { snap: true })).toEqual(to)
+    const step = easeCamera(from, to, 16)
+    expect(step.offsetX).toBeGreaterThan(0)
+    expect(step.offsetX).toBeLessThan(300)
+    expect(step.scale).toBeLessThan(1)
+    // It settles exactly on the target.
+    let camera = from
+    for (let i = 0; i < 200; i++) camera = easeCamera(camera, to, 16)
+    expect(camera).toEqual(to)
   })
 })

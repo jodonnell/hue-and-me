@@ -96,6 +96,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Moving the starting machines (from 4.2).** Default: no, the starting mixer, lid station and shaker stay by the supplies. Alternative: make them movable too.
 - **Placeable floor before the warehouse (from 4.2).** The 3×2 area holds about 4 one-tile machines. Default: unchanged until the warehouse (4.3). Alternative: open more floor now.
 - **Arranging covers the store (from 4.2).** The Arrange grid sits in the day panel over most of the store. Default: keep. Alternative: an in-world overlay later.
+- **Later expansion conditions (from 4.3).** Default: extension day 13, bulk supply room day 16, annex day 18, each with 18 cans sold. Alternative: cash or rating thresholds.
+- **Warehouse storage numbers (from 4.3).** Default: warehouse +20 cans / +30 sheen / +64 oz; bulk supply room +40/+60/+128; supply rack +10/+15/+32. Alternative: different amounts.
+- **Zoom key (from 4.3).** Default: Z. Alternative: another key.
 
 ## Defaults to tune in playtesting
 
@@ -105,6 +108,8 @@ These were left to judgment; the starting values are in the plan.
 - Demand table, lowered for 3-minute openings and counted in cans; second shaker affordable around rounds 7–9 (the Days spec). 2.10 measured one shaker at about 3.2 cans a minute for two good players (about 12–13 cans in a 4-minute opening) and about 2 for one player; Task 3 can rerun `runBots` per day's demand.
 
 ## Answered
+
+- **Early days, ending the day, and counter hand-over (user, after playing the 4.1 deploy).** Day 1 and 2 are far too easy and slow (first customer after ~40 s); at least double the customers. An "End day" button at the top right during after hours that both players must select. Handing a can over the counter is awkward: putting it on any counter slot should let the matching customer pick it up. A bronze rating for an easy day felt wrong. Also: the shop is too cramped; drop the bulk buttons and buy by 1; bulk discounts apply automatically above a quantity threshold. Became subtask 4.4.
 
 - Final art: keep the drawn-in-code placeholder art for now and polish it as we go; decide on real sprites closer to Task 5.
 - Solo: two-player only for now; `?solo` stays a test mode (idle partner, no saving). Revisit after Task 3.

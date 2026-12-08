@@ -126,7 +126,8 @@ describe('starting store', () => {
     }
     const door = allTiles(layout).find((t) => t.tile.kind === 'warehouseDoor')!
     expect(isSolidTile(layout, door.x, door.y)).toBe(true)
-    expect(fromSpawn.has(key({ x: door.x, y: door.y + 1 }))).toBe(true)
+    // In the east wall: the floor in front of it is west of it.
+    expect(fromSpawn.has(key({ x: door.x - 1, y: door.y }))).toBe(true)
   })
 
   it('separates the employee area from the customer area except at the employee opening', () => {

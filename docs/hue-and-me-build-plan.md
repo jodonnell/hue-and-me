@@ -14,7 +14,7 @@
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 13/13 ✅    |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅      |
-| 4    | Warehouse, equipment and cooperation       | 2/6         |
+| 4    | Warehouse, equipment and cooperation       | 3/7         |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
 How this plan is organized:
@@ -270,19 +270,28 @@ Revised after Task 3. What Task 3 leaves for this task (read the 3.x "Decisions 
   - Between days, grid-based placement in the open area behind the front desk (and expansions later): move, rotate, rearrange; validated for collisions, doors, paths and machine access. No placement during a day. Layout saved.
   - **Done when:** tests cover valid and invalid placements, path checks, persistence, and both players seeing the same layout.
 
-- [ ] **4.3 Warehouse and expansions**
+- [x] **4.3 Warehouse and expansions**
   - Warehouse: after four completed days and 18 cans sold it can be bought for $800 (3.7 prices); buying it opens the locked door: new floor space with bulk storage and ingredient racks. Further expansions (Warehouse spec table) add navigable space. The camera switches from fitting the whole store to following the player (or a zoom key) once the store is bigger (answered).
   - **Done when:** tests cover unlock conditions, the new space being walkable for players and not customers, storage there, and saves.
 
-- [ ] **4.4 Pings and quick messages**
+- [ ] **4.4 Playtest feedback: busier days, ending the day, setting paint on the counter, a simpler shop**
+  - From the user's first playtest of days (deployed build at 4.1): "day 1 is stupid easy. the first customer doesnt even come in for 40 seconds so thats boring. at least double the customers but maybe even more." "day 2 is ridiculous too." "i scored a bronze for day 1, but i dont really think i could have done better it was so easy."
+  - Busier early days: at least double day 1–2 demand (more if the bots show room), and the first customer arrives within a few seconds of opening. Retune the rest of the demand table to match, re-run the economy simulation and keep its targets (retune prices if income moves the shaker milestones).
+  - Ratings that reflect play: find out why an easy, fully served day rated bronze (satisfaction vs. the shaker's 15 s and patience, the gold/silver thresholds) and fix the rules or numbers so a well-played day can earn gold.
+  - End the day early: an "End day" button at the top right during after hours; both players must select it (shown to the partner, either can unselect; solo needs one press); then lights out at once. Customers still waiting count as lost, so the button warns when anyone is waiting.
+  - Setting paint on the counter: putting a finished can on any front counter or pickup area slot hands it to a waiting customer whose order it matches (oldest first); that customer walks up and takes it with no Interact needed, and it's paid as a delivery across the desk. Keep walking out (with its extra tip) and handing over with Interact working.
+  - Simpler shop (user: "the ui for purchasing new stuff is way too cramped... remove all the buttons for bulk buying and just leave purchase by 1"): one package size per product — 1 empty can, 1 sheen unit, 8 oz of an ingredient (the smallest package) — with a single "−" and "+" per row; give the rows room. Bulk discounts stay but apply automatically once a line's quantity passes a threshold (user: "there can be bulk discounts still, they just trigger when you have gone above a threshold"), e.g. 5% from 5 units / 16 oz and 10% from 10 units / 32 oz, shown on the row ("10% off from 10") and in the line total. Update the Inventory spec's package sizes and discounts to match.
+  - **Done when:** tests cover the new arrival timing and demand, the economy targets, ratings for a fully served day, the single-size shop, the end-day vote (both players, solo, unselecting, warning) in networked play, and customers collecting cans set on the counter (single can, multi-can orders, two matching customers, a can picked back up before they arrive).
+
+- [ ] **4.5 Pings and quick messages**
   - Ping customers, machines, orders, storage, shortages and locations; quick messages (UI spec list) shown to the partner with icon and text. Local key bindings and layout-aware labels.
   - **Done when:** tests cover sending each ping/message, display on the partner's screen, rate limiting, and validation of guest messages.
 
-- [ ] **4.5 Full HUD and accessibility**
+- [ ] **4.6 Full HUD and accessibility**
   - UI spec HUD layout: top left day/cash/revenue, top centre timer and tickets, top right served/lost/satisfaction, bottom left player panel, bottom right stock warnings and shortcuts. Machine state indicators with icons and labels. High-contrast mode and screen-shake option.
   - **Done when:** tests cover each HUD element's data, high contrast, and the play area staying unobstructed at common window sizes.
 
-- [ ] **4.6 Mid-game playtest and tuning**
+- [ ] **4.7 Mid-game playtest and tuning**
   - Play middle-game days (division of labour, warehouse logistics) in two tabs; retune equipment prices and demand with the economy simulation.
   - **Done when:** a scripted run reaches the warehouse unlock and uses a bought machine, and the simulation targets still pass.
 
@@ -487,6 +496,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 4.1: The economy simulation buys real shakers through the cart (replacing 3.7's model); the bots use every shaker slot but only the first mixer and lid station. Measured (human-speed, 6 seeds): second shaker at day 7's results, third at day 10–11; lost per day 0.06 (days 10–15), 0.63 (16–20), 1.10 (21–25); flat out a pair makes about 12 / 22.7 / 23 cans a day with 1 / 2 / 3 shakers (labour-bound after two).
 - 4.2: Either player arranges bought machines in an "Arrange" tab of the day panel (`src/sim/arrange.ts`, `src/ui/ArrangeView.tsx`): a top-down grid of the equipment area plus 2 tiles around it; click a machine, click a tile, turn it with North/East/South/West, or nudge it with arrows. Each move is one absolute command (`moveMachine`: step, station id, top-left tile, facing), allowed only while the shop is open (before opening until the countdown, and at results); it clears both ready marks; refused places show the reason (also in each tile's label) and send nothing; while the day panel is up Tab moves focus instead of opening the color book. Only bought machines move (the starting mixer, lid station and shaker and the shelves stay fixed). Machines move with their contents; anyone standing there steps aside.
 - 4.2: A machine must stand on free equipment-area (`o`) floor; its working tile must be open employee floor and not any other station's working tile, including shelf units not built yet; with every shelf unit built, every station, spawn, the opening and the door stay reachable. A move that leaves the cart's machines no room is refused. New machines try the 4.1 spots first, then any tile and facing. Save format 10 stores `{kind, id, x, y, facing}` per bought machine (ids survive gaps, so cans return to the right machine; a machine with no room is dropped and its cans count as waste once) (4.1 saves migrate to their 4.1 spots; a saved place that no longer fits falls back to the first free spot). Protocol 22.
+- 4.3: Expansions (`src/sim/expansions.ts`, `CONFIG.expansions`: warehouse $800, extension $2,000, bulk supply room $3,800, production annex $6,400) are a cart product in a new Expansion tab, bought in order, once each (removing one removes the later ones), charged once under the ledger's `equipment` category and built at confirm. The map grows east so existing coordinates stay: the warehouse door moved from the back wall (10,0) to the east wall (13,5); the warehouse (x 13–20) has bulk storage ×2, an ingredient rack and 4×2 of placeable floor; the extension (south) 4×3 of floor; the bulk supply room (x 20–25 north) bulk storage ×2, an ingredient rack and 2×2 of floor; the annex (x 20–25 south) 3×3 of floor. New tiles: `D` doorway (employee floor; no machine may stand on it or next to it) and `_` void. Customers never get the new floor. The number owned is derived from the layout's tiles. Removing an expansion or supply rack from the cart also removes machines that need it and trims supplies to the room left. Decorative stations (bulk storage) reserve no working tile.
+- 4.3: Unlocks: the warehouse from day 5 with 18 cans sold (which also unlocks the worktable and supply rack, both needing the warehouse owned or in the same cart); extension day 13, bulk supply room day 16, annex day 18, each also with 18 cans sold. Storage is capacities only (stock doesn't physically live in the warehouse): base 20 cans / 30 sheen units / 64 oz per ingredient; the warehouse adds 20/30/64, the bulk supply room 40/60/128, each supply rack 10/15/32. The worktable holds two cans. Machines bought once the area behind the desk is full go onto warehouse floor. Save format 11; protocol 23.
+- 4.3: Camera (`src/render/camera.ts`): fit the store while the whole map fits at the starting scale (i.e. until an expansion is owned); then each player's camera follows their own player at the starting store's scale, clamped to the map, easing about 140 ms (snapping with reduced motion or on resize). A new Zoom action (Z by default, in Settings, help and the shortcut hints; left alone by "Put actions on their letters") toggles a fit-the-whole-map view once the store is expanded.
 
 ## Development spec: development instructions
 
