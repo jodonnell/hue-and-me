@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 9/11        |
+| 2    | Paint production and customers             | 9/12        |
 | 3    | Days, finances, inventory and storage      | 0/7 (draft) |
 | 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
@@ -181,6 +181,11 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - When an order is ready (its bundle is in the pickup area, or a player holds a finished can for it), the customer walks up to the customer side of the pickup area/front counter; a player behind the desk hands over with Interact. Walking out to the customer still works.
   - Walking out adds an extra tip (config, e.g. +5% of the can's price, whole dollars, paid once per order or per can — decide) shown as its own floating amount; record it in the Pricing spec.
   - **Done when:** tests cover serving across the desk (single can and bundle), the customer walking up and returning, the walk-out bonus paid exactly once, and both ways in networked play.
+
+- [ ] **2.12 Settings in game**
+  - Requested by the user: Settings (keys, keyboard layout, volume, UI scale, reduced motion) reachable during a game from the host's Esc menu and a new guest menu (the guest gets an Esc menu with Settings, Resume and Leave game). Opening either pauses both players like the host menu (1.8), with the reason shown to the partner.
+  - Changes apply live (bindings, labels, scale, motion) without leaving the game.
+  - **Done when:** tests cover opening Settings from both menus, both players pausing and resuming, live-applied changes in local and networked play, and Esc/Cancel handling with overlays open.
 
 ### Task 3 — Days, finances, inventory and storage (specs: Days, Pricing, Inventory, Leftover paint)
 

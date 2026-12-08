@@ -4,7 +4,6 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 
 ## Open
 
-- **Final art (matters from 1.3).** Who supplies final character and equipment art? Default: original placeholder art drawn in code, loaded through one swappable texture module so sprite sheets can replace it later.
 - **Order size (matters in Task 2).** Default: 1 can per order on days 1–4, up to 2 from day 5, up to 3 from day 10.
 - **Mixer after confirming (matters in Task 2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
 - **Pickup area size (matters in Task 2).** Default: holds bundles for up to 3 orders at once (configurable).
@@ -23,17 +22,13 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Connection details in more places (from 2.4).** Default: the button is in the lobby and on the in-game "room ended" notice. Alternative: also on the seat-tab screen and in the pause panel while the link is lost.
 - **Partner smoothing delay (from 1.6).** Default: the partner is drawn 100 ms behind the newest update. 150 ms absorbs more jitter but shows them later. Best judged in a real two-machine playtest.
 - **Easing your own corrections (from 1.6).** Default: when the host corrects your position it snaps (one-tick glide); corrections were rare and small in testing. Alternative: ease them over several frames.
-- **Solo partner (from 1.6b).** Default: the partner stands idle in `?solo`. Alternative: a second set of keys controls the partner on the same keyboard.
 - **Noticing a closed tab (from 1.7).** Default: a closed guest tab is noticed after the 6 s silence timeout. Alternative: the guest sends "leaving" on page hide so the host pauses at once.
 - **Resume countdown (from 1.7).** Default: 3 s countdown after both press Ready. Alternative: resume immediately.
 - **Guest presses Leave game (from 1.7).** Default: their place is held and they can rejoin from the same browser while the host waits paused. Alternative: leaving gives up the place.
 - **Who takes the partner's place in a continued room (from 1.8).** Default: whoever joins, offered the saved apron and name. Alternative: a way to claim a specific saved player.
-- **Saving in solo (from 1.8).** Default: no Save in solo for Task 1. Alternative: solo campaigns.
 - **Key conflicts (from 1.9).** Default: choosing a key another action uses swaps the two. Alternative: refuse until the other action's key is freed.
 - **Remembered name in a continued room (from 1.9).** Default: as a guest, your remembered name replaces the partner name saved in that campaign.
-- **Settings during a game (from 1.9).** Default: only from the main menu in Task 1. Alternative: add Settings to the host's Esc menu and a guest menu.
 - **Tab during play (from 1.9).** Default: Tab is the recipe-book key during play, so keyboard-only players can't Tab to on-screen buttons until paused (remapping frees it).
-- **Color catalog and prices (from the Task 2 plan).** The Mixing spec's 23 colors, their recipes and unlock groups, and the Pricing spec's per-ounce prices are a first draft for volume mixing. Default: build them as written and tune in 2.10.
 - **Ingredient unlocks (from the Task 2 plan).** Default: White, Yellow, Blue at the start; Red on days 5–6; Black on days 10–12 (the Days spec table). `ideas.md` suggests Red earlier.
 - **Empty keeps the sheen (from 2.1).** Default: the mixer's Empty wastes only the paint; the can keeps its sheen. Alternative: the sheen is wasted too.
 - **Stock in saves during Task 2 (from 2.1).** Default: a continued campaign keeps its used-up stock, so with no buying until Task 3 it can run dry (subtask 2.2 adds a debug restock). Alternative: refill to starting stock on Continue during Task 2.
@@ -59,16 +54,21 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Patience vs. the fastest possible order (from 2.10).** One can takes about 30 s from order to payment even when played perfectly (15 s of it shaking), so with the spec's 80–125 s patience every customer was already "neutral" by delivery and the 10% tip could never be earned. Default: 30 s added to every production patience step. Alternative: keep the spec's patience and lower the tip/mood thresholds, or start production patience once the order is revealed plus a grace period.
 - **Early colors in the open store (from 2.10).** Default: until days exist, the store opens with the start and early colors (nine White/Yellow/Blue colors); their average ingredient use fits the starting stock, where the three start colors alone ran out of White after about 10 cans. Alternative: start colors only, as the Days spec has for days 1–2.
 - **Running out of stock in Task 2 (from 2.10).** The 12 starting cans last about 4 minutes at this pace, and there's no buying until Task 3; after that every customer is lost. Default: the debug Restock button (dev builds, or `CONFIG.debug.restock`). Alternative: show Restock in every build until Task 3, or start Task 2 games with more stock.
-- **Pickup area far from the employee opening (from 2.10).** The pickup area is at the west end of the desk and the opening at the east end, so carrying a bundle out costs about 11 tiles (3 s) each way; delivering straight from the shaker is usually faster. Default: keep the layout (serving across the desk is already a separate question). Alternative: move the opening (or the pickup area) so they're next to each other.
+- **Pickup area far from the employee opening (from 2.10).** The pickup area is at the west end of the desk and the opening at the east end, so carrying a bundle out costs about 11 tiles (3 s) each way; delivering straight from the shaker is usually faster. Default: keep the layout; serving across the desk (subtask 2.11) removes most of the walk. Alternative: also move the opening (or the pickup area) so they're next to each other.
 
 ## Defaults to tune in playtesting
 
 These were left to judgment; the starting values are in the plan.
 
 - Satisfaction, bronze/silver/gold thresholds and emergency supplier credit terms (the Pricing spec).
-- Demand table, lowered for 3-minute openings and counted in cans; second shaker affordable around rounds 7–9 (the Days spec). 2.10 measured one shaker at about 3.2 cans a minute for two good players (about 9–10 cans in a 3-minute opening) and about 2 for one player; Task 3 can rerun `runBots` per day's demand.
+- Demand table, lowered for 3-minute openings and counted in cans; second shaker affordable around rounds 7–9 (the Days spec). 2.10 measured one shaker at about 3.2 cans a minute for two good players (about 12–13 cans in a 4-minute opening) and about 2 for one player; Task 3 can rerun `runBots` per day's demand.
 
 ## Answered
+
+- Final art: keep the drawn-in-code placeholder art for now and polish it as we go; decide on real sprites closer to Task 5.
+- Solo: two-player only for now; `?solo` stays a test mode (idle partner, no saving). Revisit after Task 3.
+- Settings in game: add Settings to the host's Esc menu and a new guest menu; opening it pauses both players (subtask 2.12).
+- Color catalog and prices: keep the drafted 23 colors and per-ounce prices; 2.10 and 3.7 tune them from measurements.
 
 - Day structure (Task 3): 4 minutes open, then a fixed ~1 minute after hours ending in "lights out" (from `ideas.md`); customers still inside at lights out are lost. Replaces the after-closing time limit question.
 - Serving: both across the desk and by walking out to the customer; walking out earns a small extra tip (subtask 2.11).
