@@ -17,6 +17,7 @@ import type {
   TilePoint,
 } from './types'
 import { orderSizes } from './unlocks'
+import { colorWeight } from './demand'
 
 /*
  * Customers (the Customers spec): they come in from outside the entrance, line up on the queue
@@ -419,8 +420,8 @@ export function productionPatienceSeconds(
 
 /**
  * The customer reveals their order: the cans they came for (`Customer.orderSize`), each an
- * unlocked color and sheen picked by the RNG. Their production patience starts, and they head for a free spot by an aisle (or to
- * the side).
+ * unlocked color (by the day's weights, see `colorWeight`) and sheen picked by the RNG. Their
+ * production patience starts, and they head for a free spot by an aisle (or to the side).
  */
 function placeOrder(state: GameState, customer: Customer, config: Config): GameState {
   if (freeWaitSpots(state).length === 0) return state
@@ -438,8 +439,24 @@ function placeOrder(state: GameState, customer: Customer, config: Config): GameS
   // A tutorial's customers order what its script says (see `tutorial.ts`).
   const scripted = state.tutorial?.customers.find((c) => c.customerId === customer.id)
   if (scripted) items.push({ color: scripted.color, sheen: scripted.sheen, status: 'toDo' })
+  // Colors are picked by weight (`colorWeight`): evenly unless the day favours some (or every
+  // weight is 0).
+  const weights = colors.map((code) => {
+    const color = colorByCode(code, config)
+    return color ? colorWeight(color, state.day.number, config) : 1
+  })
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0)
+  const pickColor = (): string => {
+    if (totalWeight <= 0) return colors[draw(0, colors.length)]
+    let roll = draw(0, totalWeight)
+    for (let c = 0; c < colors.length; c++) {
+      roll -= weights[c]
+      if (roll < 0) return colors[c]
+    }
+    return colors[colors.length - 1]
+  }
   for (let i = items.length; i < size; i++) {
-    const color = colors[draw(0, colors.length)]
+    const color = pickColor()
     const sheen = sheens[draw(0, sheens.length)]
     items.push({ color, sheen, status: 'toDo' })
   }

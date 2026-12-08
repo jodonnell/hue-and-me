@@ -290,3 +290,12 @@ A humorous in-store server coordinates equipment and automation (e.g. "Server ut
 | Smart sensors        | Detects equipment problems       |
 | Backup power         | Fewer operational interruptions  |
 | Advanced server      | Large-scale automated production |
+
+## From the late-game balance (5.6)
+
+- An auto-lid hammer that moves the sealed can into an adjacent free shaker: the first machine that saves labour (past two shakers a pair is labour-bound).
+- Mixer memory as a late-game reward: one key fills a pinned recipe; helps slow pairs.
+- A "colour of the day" or popular colours, so making leftover paint ahead and shelving it pays off.
+- Physical restocking: deliveries land in the warehouse and must be carried to the front supplies during the day (real storage logistics).
+- Demand that adapts to how the pair did yesterday, or an optional relaxed difficulty.
+- A hint when the mixer is the bottleneck (a slow pair that buys the second mixer before the auto-lid hammer earns medals on about 90% of late days instead of 75%).

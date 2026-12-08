@@ -40,6 +40,7 @@ export function unlockRuleGrants(rule: Readonly<UnlockRule>): string[] {
   if (machines.length > 0 && !isStartingRule(rule)) {
     parts.push(`new machines in the shop: ${machines.join(', ')}`)
   }
+  if (rule.notice) parts.push(rule.notice)
   return parts
 }
 

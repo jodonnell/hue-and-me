@@ -133,11 +133,16 @@ export function startingUnlocks(config: Config = CONFIG): Unlocks {
   return campaignUnlocks(1, zeroStats(), config)
 }
 
+/** True for a rule that unlocks nothing and only gives a notice (`UnlockRule.notice`). */
+export function noticeOnly(rule: Readonly<UnlockRule>, config: Config = CONFIG): boolean {
+  return Boolean(rule.notice) && ruleGranted(noUnlocks(), rule, config)
+}
+
 /**
  * The start of the day (before opening): every rule the campaign now meets unlocks what it
- * unlocks, and the day lists those rules (`newUnlocks`, leaving out the starting set). A day
- * started straight from the dev switch `debug.startDay` (`ignoreTotals`) gets every rule up to
- * that day, whatever the totals.
+ * unlocks, and the day lists those rules (`newUnlocks`, leaving out the starting set) and any
+ * notice-only rule (`UnlockRule.notice`) whose day it is. A day started straight from the dev
+ * switch `debug.startDay` (`ignoreTotals`) gets every rule up to that day, whatever the totals.
  */
 export function earnDayUnlocks(
   state: GameState,
@@ -151,10 +156,18 @@ export function earnDayUnlocks(
     config,
     ignoreTotals
   )
-  const newUnlocks = earned.filter((id) => {
-    const rule = unlockRule(id, config)
-    return rule !== undefined && !isStartingRule(rule)
-  })
+  // In config order: the rules that unlocked something (not the starting set), and (5.6) the
+  // notices due today (from the dev switch, every notice up to today).
+  const day = state.day.number
+  const newUnlocks = config.unlocks
+    .filter((rule) =>
+      earned.includes(rule.id)
+        ? !isStartingRule(rule)
+        : noticeOnly(rule, config) &&
+          (ignoreTotals ? rule.fromDay <= day : rule.fromDay === day) &&
+          ruleMet(rule, day, state.stats, ignoreTotals)
+    )
+    .map((rule) => rule.id)
   if (earned.length > 0) log.info('Unlocked', { day: state.day.number, rules: earned.join(' ') })
   return { ...state, unlocks, day: { ...state.day, newUnlocks } }
 }

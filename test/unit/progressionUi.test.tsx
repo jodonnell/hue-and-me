@@ -46,6 +46,7 @@ describe('unlocks in words', () => {
     ])
     expect(unlockRuleGrants(rule('twoCans'))).toEqual(['orders of up to 2 cans'])
     expect(unlockRuleGrants(rule('satin'))).toEqual(['Satin sheen'])
+    expect(unlockRuleGrants(rule('harderColors'))).toEqual(['Customers want harder colors'])
     expect(unlockCondition(rule('red'))).toBe('on day 5 once lifetime sales reach $600')
     expect(unlockCondition(rule('satin'))).toBe('on day 7 once $350 has been spent on supplies')
     // Its day has passed: only the totals are still missing.
@@ -68,6 +69,13 @@ describe('before opening', () => {
     expect(
       screen.getByText('Coming up: Satin sheen (on day 7 once $350 has been spent on supplies).')
     ).toBeInTheDocument()
+  })
+
+  it('announces the harder colors on day 21 (5.6)', () => {
+    const dev: Config = { ...CONFIG, debug: { ...CONFIG.debug, startDay: 21 } }
+    dayPanel(createGame(1, dev))
+    const news = screen.getByText('New today:').closest('div') as HTMLElement
+    expect(news).toHaveTextContent('Customers want harder colors')
   })
 
   it('lists nothing new on a day with no unlocks', () => {

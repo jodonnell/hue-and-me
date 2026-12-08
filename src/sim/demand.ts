@@ -1,4 +1,5 @@
-import { CONFIG, secondsToTicks, type Config } from './config'
+import { CONFIG, secondsToTicks, type CatalogColor, type Config } from './config'
+import { complexity, recipeOunces } from './paint'
 import { createRng, nextInt, nextUint32 } from './rng'
 import type { DayArrival, RngState, Unlocks } from './types'
 import { orderSizes } from './unlocks'
@@ -38,6 +39,23 @@ export function dayDemand(day: number, config: Config = CONFIG): DayDemand {
   const min = Math.min(cap, whole(row.cans.min, 1))
   const max = Math.min(cap, Math.max(min, whole(row.cans.max, min)))
   return { cans: { min, max } }
+}
+
+/**
+ * How often customers on day `day` pick `color` compared with the other unlocked colors: the
+ * weight for its complexity in the last `customers.colorWeights` row the day has reached (5.6:
+ * the late game's "advanced demand" favours harder colors), or 1 (even picks) before the first
+ * row or for a complexity the row leaves out. A whole number, never below 0.
+ */
+export function colorWeight(
+  color: Readonly<CatalogColor>,
+  day: number,
+  config: Config = CONFIG
+): number {
+  let row: (typeof config.customers.colorWeights)[number] | undefined
+  for (const entry of config.customers.colorWeights) if (day >= entry.fromDay) row = entry
+  const weight = row?.byComplexity[complexity(recipeOunces(color)) - 1] ?? 1
+  return Number.isFinite(weight) ? Math.max(0, Math.round(weight)) : 1
 }
 
 /** A seed for one day's schedule, mixed from the game's seed and the day number. */

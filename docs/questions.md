@@ -125,6 +125,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Pouring mistakes and difficulty (from 5.4).** The bots show days 13–25 have little room for pouring errors. Default: unchanged for now; 5.6 retunes with this in mind.
 - **After an online tutorial (from 5.5).** Default: Back to menu. Alternative: offer to start a campaign together straight away.
 - **Tutorial from the main menu (from 5.5).** Default: solo; online through the lobby checkbox. Alternative: the menu entry can also host online.
+- **Slow pairs in the late game (from 5.6).** They lose about a third of customers from day 13, though never go broke and earn medals on most days. Default: accept. Alternative: an adaptive or "relaxed" difficulty, or lower demand from day 13 (quieter days for good pairs too).
+- **4-can orders (from 5.6).** Default: from day 26. Alternative: day 21 (harder for slow pairs).
+- **Late machines barely used (from 5.6).** An express shaker bought late sits far away and is rarely the nearest free shaker. Default: leave it as something to spend on. Alternative: make late machines save work (see ideas.md).
 
 ## Defaults to tune in playtesting
 

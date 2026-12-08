@@ -172,6 +172,10 @@ export interface EconomyDay {
   satisfaction: number
   /** The day's rating at the results. */
   rating: Medal | null
+  /** What the campaign had unlocked on this day (5.6). */
+  unlocks: GameState['unlocks']
+  /** The day's "New today" rules (`DayState.newUnlocks`). */
+  newUnlocks: string[]
 }
 
 export interface EconomyRun {
@@ -342,6 +346,7 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
         throw new Error(`day ${state.day.number}: bought equipment not built (${missing.join()})`)
     }
     const { day } = state
+    const { unlocks } = state
     const stats = day.stats
     const scheduled = daySchedule(day.seed, day.number, state.unlocks, config)
     const cash = state.cash
@@ -408,6 +413,8 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
       orders: report.served,
       satisfaction: stats.satisfaction,
       rating: dayRating(stats, config),
+      unlocks,
+      newUnlocks: [...day.newUnlocks],
     })
   }
   return { days, shakerBoughtAfterDay: boughtAfter, state }
@@ -481,9 +488,26 @@ export function saturatedCapacity(
   }
 }
 
-/** Each demand table row that starts by day `days`: its first day and its largest demand. */
+/**
+ * The first days, up to day `days`, on which the customers' demand changes: each demand table
+ * row, and (5.6) each day the color weights or the largest order size change.
+ */
+export function demandSteps(days: number, config: Config = CONFIG): number[] {
+  const steps = new Set([
+    ...config.days.demand.map((row) => row.fromDay),
+    ...config.customers.colorWeights.map((row) => row.fromDay),
+    ...config.unlocks.filter((rule) => (rule.orderSize ?? 1) > 1).map((rule) => rule.fromDay),
+  ])
+  return [...steps].filter((day) => day <= days).sort((a, b) => a - b)
+}
+
+/**
+ * Each day demand changes on, up to day `days` (`demandSteps`): that day and the largest demand
+ * of its demand table row.
+ */
 export function demandRows(days: number, config: Config = CONFIG) {
-  return config.days.demand
-    .filter((row) => row.fromDay <= days)
-    .map((row) => ({ fromDay: row.fromDay, max: dayDemand(row.fromDay, config).cans.max }))
+  return demandSteps(days, config).map((fromDay) => ({
+    fromDay,
+    max: dayDemand(fromDay, config).cans.max,
+  }))
 }

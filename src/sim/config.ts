@@ -410,6 +410,12 @@ export interface UnlockRule {
   machines?: readonly MachineKind[]
   /** Expansions the shop sells from then on (still bought in order). */
   expansions?: readonly ExpansionId[]
+  /**
+   * A line for the before-opening panel's "New today" on day `fromDay`, for a change the rule
+   * table doesn't unlock (5.6: the harder colors of `customers.colorWeights`). A rule with only a
+   * notice unlocks nothing.
+   */
+  notice?: string
 }
 
 /** A line of the emergency supplier credit's kit (see `CONFIG.credit`): a supply package. */
@@ -923,6 +929,10 @@ const values = {
     { id: 'late', fromDay: 16, minSales: 3200, groups: ['late'] },
     { id: 'bulkSupplyRoom', fromDay: 16, minCansSold: 18, expansions: ['bulkSupplyRoom'] },
     { id: 'productionAnnex', fromDay: 18, minCansSold: 18, expansions: ['productionAnnex'] },
+    // 5.6: the late game's harder colors (`customers.colorWeights`, same day): a notice only.
+    { id: 'harderColors', fromDay: 21, notice: 'Customers want harder colors' },
+    // 5.6: the late game's logistics: bigger bundles at the same volume (see `days.demand`).
+    { id: 'fourCans', fromDay: 26, orderSize: 4 },
   ] as UnlockRule[],
   /**
    * Emergency supplier credit (the Pricing spec's starting default), so a campaign can't get
@@ -977,6 +987,23 @@ const values = {
      * multi-can orders unlock (`unlocks[].orderSize`); a larger `max` here (a dev override) wins.
      */
     orderSize: { min: 1, max: 1 },
+    /**
+     * How often customers pick each unlocked color, by its complexity 1, 2, 3, 4, from day
+     * `fromDay` on (rows in day order; before the first row every color is as likely). Weights
+     * are relative and whole; a complexity left out weighs 1. See `colorWeight` in `demand.ts`.
+     *
+     * 5.6: the Days spec's "advanced demand" from day 21. A pair is labour-bound at about 22–23
+     * cans a day, so the late game gets harder colors instead of more cans: three- and
+     * four-ingredient colors go from about 35% of cans to about 49%, complexity 1 from 22% to
+     * 10%. More canisters per can, more Red and Black to stock, higher prices. Measured with the
+     * economy simulation: it costs a pair no more customers than even picks (days 21–25: human
+     * speed about 2% lost, slow about 35%); days 26–30, with 4-can orders too, are a little
+     * harder (human speed about 3.4% lost). Announced on day 21 (the `harderColors` notice).
+     */
+    colorWeights: [{ fromDay: 21, byComplexity: [1, 2, 3, 3] }] as {
+      fromDay: number
+      byComplexity: number[]
+    }[],
     /** Queue patience: from arriving until their order is taken. */
     queuePatienceSeconds: 45,
     /**
@@ -1030,7 +1057,9 @@ const values = {
      * day). How many cans one order may hold comes from the unlocks (`unlocks[].orderSize`).
      * Rows in day order; the first has day 1. 4.7: days 21+ were 20–25, but a human-speed pair
      * makes about 22–23 cans flat out whatever machines it owns past two shakers (it's labour-
-     * bound), so the row now tops out at 22. 5.4: days 7–9 were 13–15, but pouring by hand takes
+     * bound), so the row now tops out at 22. 5.6: so days 21+ get harder instead through harder
+     * colors (`customers.colorWeights`, from day 21) and orders of up to 4 cans (from day 26,
+     * `unlocks`), at the same volume. 5.4: days 7–9 were 13–15, but pouring by hand takes
      * a pair with one shaker (the second comes at day 7's results) to about 14 cans flat out.
      */
     demand: [

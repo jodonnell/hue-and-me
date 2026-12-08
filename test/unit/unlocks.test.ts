@@ -166,6 +166,28 @@ describe('each unlock trigger', () => {
     expect(nextDay(supplies).unlocks.sheens).toContain('satin')
   })
 
+  it('notices: "Customers want harder colors" on day 21 only, unlocking nothing (5.6)', () => {
+    const rule = CONFIG.unlocks.find((r) => r.id === 'harderColors')!
+    expect(rule.notice).toBe('Customers want harder colors')
+    // Announced the day the color weights start.
+    expect(rule.fromDay).toBe(CONFIG.customers.colorWeights[0].fromDay)
+    const at = (day: number) => nextDay(atResults(day - 1, RICH))
+    const day21 = at(21)
+    expect(day21.day.newUnlocks).toEqual(['harderColors'])
+    expect(day21.unlocks).toEqual(at(20).unlocks)
+    expect(at(20).day.newUnlocks).toEqual([])
+    expect(at(22).day.newUnlocks).toEqual([])
+    expect(at(26).day.newUnlocks).toEqual(['fourCans'])
+    // Never "still to come", since it unlocks nothing.
+    expect(selectDayHud(at(20), 'p1').comingUnlocks).not.toContain('harderColors')
+    // Started from the dev switch: listed with everything else up to that day.
+    const dev: Config = { ...CONFIG, debug: { ...CONFIG.debug, startDay: 21 } }
+    expect(createGame(1, dev).day.newUnlocks).toContain('harderColors')
+    expect(
+      createGame(1, { ...dev, debug: { ...dev.debug, startDay: 20 } }).day.newUnlocks
+    ).not.toContain('harderColors')
+  })
+
   it('days and sales: Black and three-can orders from day 10, High-Gloss 13, complexity 4 at 16', () => {
     const day10 = nextDay(atResults(9, totals({ sales: 1600, spentOnCans: 100 })))
     expect(day10.day.newUnlocks).toEqual(['black', 'threeCans'])
@@ -191,10 +213,12 @@ describe('each unlock trigger', () => {
     expect(day16.unlocks.colors).toHaveLength(CONFIG.colors.length)
   })
 
-  it('order sizes: two-can orders from day 5 and three from day 10, in the schedule', () => {
+  it('order sizes: two-can orders from day 5, three from day 10 and four from day 26, in the schedule', () => {
     const at = (day: number) => campaignUnlocks(day, RICH)
-    expect([1, 4, 5, 9, 10, 30].map((d) => at(d).orderSize)).toEqual([1, 1, 2, 2, 3, 3])
-    for (const day of [5, 10]) {
+    expect([1, 4, 5, 9, 10, 25, 26, 30].map((d) => at(d).orderSize)).toEqual([
+      1, 1, 2, 2, 3, 3, 4, 4,
+    ])
+    for (const day of [5, 10, 26]) {
       const sizes = daySchedule(11, day, at(day)).map((a) => a.cans)
       expect(Math.max(...sizes)).toBeLessThanOrEqual(at(day).orderSize)
     }

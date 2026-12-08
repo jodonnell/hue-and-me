@@ -840,7 +840,15 @@ async function hostLoop(page) {
       inMixer && Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) >= canOunces() - 0.75
     if (full && !onLid && !f.players.some((p) => p.lock)) {
       await goTo(page, me, workTile(mixer))
-      await act(page, 'Take the can', 'KeyE')
+      // 5.4: a can with room left reopens the panel (only a brim-full one is picked up), so
+      // take it with the panel's button. (5.6: this used to wait for a "Take the can" prompt.)
+      await act(page, /Open the mixer panel|Take the can/, 'KeyE')
+      const panel = await page.waitForSelector('.mixer-panel', { timeout: 1500 }).catch(() => null)
+      if (panel) {
+        const [take] = await page.$$('xpath/.//button[contains(., "Take the can")]')
+        await take?.click()
+        await sleep(200)
+      }
       await goTo(page, me, workTile(lid))
       // One hold: the can goes down, gets its lid and is hammered shut.
       await holdToSeal(page, 'Lid it', lid)

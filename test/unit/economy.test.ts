@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeAll, describe, expect, it } from 'vitest'
-import { CONFIG, type Config, type MachineKind } from '@/src/sim'
+import { CONFIG, allUnlocks, type Config, type MachineKind } from '@/src/sim'
 import {
   MODEL_SHAKERS,
   demandRows,
@@ -10,12 +10,13 @@ import {
 } from './economySim'
 
 /*
- * The economy simulation's targets (the Days spec), checked with human-speed bots over 25 days
- * (see `economySim.ts` for the bots' buying policy). The full report over more seeds and every
- * bot speed is `pnpm sim:economy` (`economyReport.test.ts`).
+ * The economy simulation's targets (the Days spec), checked with human-speed bots over 30 days
+ * (see `economySim.ts` for the bots' buying policy); a slow pair's are in `economySlow.test.ts`.
+ * The full report over more seeds and every bot speed is `pnpm sim:economy`
+ * (`economyReport.test.ts`).
  */
 
-const DAYS = 25
+const DAYS = 30
 const SEEDS = [1, 2]
 
 let human: EconomyRun[] = []
@@ -94,13 +95,59 @@ describe('the economy simulation', () => {
   }, 30_000)
 
   it('keeps losses low in the middle game for a pair that buys sensibly', () => {
-    // 4.7: days 13–20, with the warehouse and the machines the wishlist brings.
+    // 4.7: days 13–20, with the warehouse and the machines the wishlist brings (5.6: and on).
     for (const run of human) {
       const middle = run.days.filter((d) => d.day >= 13 && d.day <= 20)
+      expect(run.days.filter((d) => d.day >= 13).every((d) => d.expansions >= 1)).toBe(true)
       const customers = middle.reduce((sum, d) => sum + d.customers, 0)
       const lost = middle.reduce((sum, d) => sum + d.lost, 0)
       expect(lost / customers).toBeLessThanOrEqual(0.03)
       expect(middle.every((d) => d.expansions >= 1)).toBe(true)
+    }
+  })
+
+  it('keeps the late game busy but fair for a pair that plays well (days 21–30)', () => {
+    // 5.6: harder colors from day 21 and 4-can orders from day 26 at the same volume. A good
+    // pair loses few customers and earns gold on a good share of days, but not on nearly all.
+    for (const run of human) {
+      const late = run.days.filter((d) => d.day >= 21)
+      const customers = late.reduce((sum, d) => sum + d.customers, 0)
+      const lost = late.reduce((sum, d) => sum + d.lost, 0)
+      expect(lost / customers).toBeLessThanOrEqual(0.06)
+      for (const d of late) expect(d.lost, `day ${d.day}`).toBeLessThanOrEqual(2)
+      expect(late.every((d) => d.rating !== null)).toBe(true)
+      const golds = late.filter((d) => d.rating === 'gold').length
+      expect(golds).toBeGreaterThanOrEqual(4)
+      expect(golds).toBeLessThanOrEqual(8)
+    }
+  })
+
+  it('reaches every unlock by day 26, and orders harder colors and bigger orders late', () => {
+    const every = allUnlocks(CONFIG)
+    for (const run of human) {
+      // As of day 26 (the last rule's day; 5.6: not just at the end of the run).
+      expect(Math.max(...CONFIG.unlocks.map((rule) => rule.fromDay))).toBeLessThanOrEqual(26)
+      const { unlocks } = run.days[25]
+      expect(run.days[25].day).toBe(26)
+      const sorted = (list: readonly string[]) => [...list].sort()
+      for (const key of ['colors', 'sheens', 'ingredients', 'machines', 'expansions'] as const) {
+        expect(sorted(unlocks[key]), key).toEqual(sorted(every[key]))
+      }
+      expect(unlocks.orderSize).toBe(4)
+      expect(run.days[24].unlocks.orderSize).toBe(3)
+      // The harder colors are announced on day 21 (and only then).
+      expect(
+        run.days.filter((d) => d.newUnlocks.includes('harderColors')).map((d) => d.day)
+      ).toEqual([21])
+      // Served orders with four cans from day 26, and harder colors more often from day 21.
+      const orders = (from: number, to: number) =>
+        run.days.filter((d) => d.day >= from && d.day <= to).flatMap((d) => d.orders)
+      expect(orders(21, 25).every((o) => o.cans <= 3)).toBe(true)
+      expect(orders(26, 30).some((o) => o.cans === 4)).toBe(true)
+      expect(orders(16, 25).some((o) => o.complexity === 4)).toBe(true)
+      const hard = (list: { complexity: number }[]) =>
+        list.filter((o) => o.complexity >= 3).length / list.length
+      expect(hard(orders(21, 30))).toBeGreaterThan(hard(orders(16, 20)))
     }
   })
 
@@ -109,15 +156,24 @@ describe('the economy simulation', () => {
       const bought = run.days.flatMap((d) => d.bought)
       expect(bought).toContain('warehouse')
       expect(bought.some((b) => b !== 'shaker' && b !== 'warehouse')).toBe(true)
-      // Every machine bought gets cans put in it on the days after.
+      // Every machine bought by day 27 gets cans put in it on the days after. (5.6: a fourth
+      // shaker, the express shaker bought around day 29, goes on the warehouse floor and is
+      // rarely the nearest free shaker, so it sees little use.)
       const last = run.days[DAYS - 1]
-      for (const [kind, owned] of Object.entries(last.machines)) {
+      const lastDays = run.days.slice(26)
+      for (const [kind, owned] of Object.entries(run.days[26].machines)) {
         if (!owned || kind === 'supplyRack' || kind === 'worktable') continue
-        expect(last.uses[kind as keyof typeof last.uses] ?? 0, kind).toBeGreaterThan(0)
+        const uses = lastDays.reduce(
+          (sum, d) => sum + (d.uses[kind as keyof typeof d.uses] ?? 0),
+          0
+        )
+        expect(uses, kind).toBeGreaterThan(0)
       }
       // Most of what the pair earned beyond its supplies went into the store, not the bank (the
-      // ledger's lifetime total; `runEconomy` also checks each night's buys get built).
+      // ledger's lifetime total; `runEconomy` also checks each night's buys get built), and it
+      // still has machines to save up for at day 30 (5.6: the wishlist isn't exhausted).
       expect(run.state.stats.spentOnEquipment).toBeGreaterThanOrEqual(2 * last.cash)
+      expect(run.days.slice(20).some((d) => d.bought.length > 0)).toBe(true)
     }
   })
 

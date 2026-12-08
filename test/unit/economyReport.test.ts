@@ -4,6 +4,7 @@ import { CONFIG, type MachineKind } from '@/src/sim'
 import {
   BOT_SPEEDS,
   MODEL_SHAKERS,
+  demandSteps,
   runEconomy,
   saturatedCapacity,
   SHAKERS_ONLY,
@@ -13,15 +14,16 @@ import {
 
 /*
  * The economy simulation's full report (3.7): `pnpm sim:economy`. Skipped in `pnpm test` (it
- * takes about 3 minutes); `economy.test.ts` asserts the targets on a shorter run. Prints, for
- * every bot speed over several seeds, each demand row's days (demand, customers, losses, money,
- * cash, equipment spent, shakers, satisfaction and golds), where the pair's time goes, what each
- * run bought and when, the totals the sales- and purchase-gated unlocks see, when the extra
- * shakers become affordable, how often each complexity earns the top tip, and (4.7) the same
- * campaign buying shakers only and with one shaker all along; then what a pair makes flat out
- * with 1–3 shakers and with other machines. See `economySim.ts` for the buying policy.
- * `ECONOMY_SEEDS=1,2`, `ECONOMY_SPEEDS=human`, `ECONOMY_DAYS=20` and `ECONOMY_COMPARE=0` (no
- * comparison runs) narrow it down.
+ * takes about 3 minutes); `economy.test.ts` and `economySlow.test.ts` assert the targets on a
+ * shorter run. Prints, for every bot speed over several seeds and 30 days (5.6), each stretch of
+ * days with the same demand (demand, customers, losses, money, cash, equipment spent, shakers,
+ * satisfaction, golds and days with any medal), where the pair's time goes, what each run bought
+ * and when, the totals the sales- and purchase-gated unlocks see, when the extra shakers become
+ * affordable, how often each complexity earns the top tip, and (4.7) the same campaign buying
+ * shakers only and with one shaker all along; then what a pair makes flat out with 1–3 shakers
+ * and with other machines. See `economySim.ts` for the buying policy. `ECONOMY_SEEDS=1,2`,
+ * `ECONOMY_SPEEDS=human`, `ECONOMY_DAYS=20` and `ECONOMY_COMPARE=0` (no comparison runs) narrow
+ * it down.
  */
 
 /** Node's `process`, which the test tsconfig has no types for. */
@@ -38,7 +40,7 @@ const REPORT = node?.env.ECONOMY_REPORT === '1'
 /** `ECONOMY_SEEDS=1,2` and `ECONOMY_SPEEDS=human` narrow the report down (4.7). */
 const SEEDS = (node?.env.ECONOMY_SEEDS ?? '1,2,3,4,5,6').split(',').map(Number)
 const SPEEDS = (node?.env.ECONOMY_SPEEDS?.split(',') ?? Object.keys(BOT_SPEEDS)) as BotSpeed[]
-const DAYS = Number(node?.env.ECONOMY_DAYS ?? 25)
+const DAYS = Number(node?.env.ECONOMY_DAYS ?? 30)
 
 /** Machine sets whose flat-out capacity the report compares (4.7). */
 const MACHINE_SETS: {
@@ -72,15 +74,15 @@ function fixed(value: number, digits = 1): string {
   return value.toFixed(digits)
 }
 
-/** Each demand row's days, `[first, last]`, up to `DAYS`. */
+/** Each stretch of days with the same demand (`demandSteps`), `[first, last]`, up to `DAYS`. */
 function ranges(): [number, number][] {
-  const rows = CONFIG.days.demand.filter((row) => row.fromDay <= DAYS)
-  return rows.map((row, i) => [row.fromDay, (rows[i + 1]?.fromDay ?? DAYS + 1) - 1])
+  const steps = demandSteps(DAYS)
+  return steps.map((from, i) => [from, (steps[i + 1] ?? DAYS + 1) - 1])
 }
 
 function table(runs: readonly EconomyRun[]) {
   print(
-    'days   demand  cust  lost/day  sold  sales+tips  supplies  cash(end)  equip$  shakers  tip%  busy  sat%  gold%'
+    'days   demand  cust  lost/day  sold  sales+tips  supplies  cash(end)  equip$  shakers  tip%  busy  sat%  gold%  medal%'
   )
   for (const [from, to] of ranges()) {
     const days = runs.flatMap((run) => run.days.filter((d) => d.day >= from && d.day <= to))
@@ -124,6 +126,7 @@ function table(runs: readonly EconomyRun[]) {
           0
         ).padStart(5),
         fixed((100 * days.filter((d) => d.rating === 'gold').length) / days.length, 0).padStart(6),
+        fixed((100 * days.filter((d) => d.rating !== null).length) / days.length, 0).padStart(7),
       ].join(' ')
     )
   }
@@ -274,7 +277,7 @@ describe.runIf(REPORT)('economy report', () => {
     print('== cans a pair makes flat out in a day (more customers than they can serve) ==')
     print('speed  unlocks of day  1 shaker  2 shakers  3 shakers')
     for (const speed of SPEEDS) {
-      for (const day of [3, 10, 16]) {
+      for (const day of [3, 10, 16, 26]) {
         const cans = [1, 2, 3].map(
           (shakers) => saturatedCapacity({ shakers, day, speed, seeds: [1, 2, 3] }, CONFIG).cans
         )
@@ -284,13 +287,13 @@ describe.runIf(REPORT)('economy report', () => {
       }
     }
     print()
-    print('== the same with other machines (day 16 unlocks, 3 seeds) ==')
+    print('== the same with other machines (day 26 unlocks, 3 seeds) ==')
     print(`speed  ${MACHINE_SETS.map((m) => m.name.padStart(13)).join('')}`)
     for (const speed of SPEEDS) {
       const cans = MACHINE_SETS.map(
         (set) =>
           saturatedCapacity(
-            { ...set, day: 16, speed, seeds: [1, 2, 3], expansions: set.expansions ?? 0 },
+            { ...set, day: 26, speed, seeds: [1, 2, 3], expansions: set.expansions ?? 0 },
             CONFIG
           ).cans
       )

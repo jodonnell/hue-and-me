@@ -16,7 +16,7 @@ import {
   machineUnlocked,
   withMachines,
 } from './equipment'
-import { dayDemand } from './demand'
+import { colorWeight, dayDemand } from './demand'
 import {
   expansionUnlocked,
   expansionsOwned,
@@ -80,7 +80,8 @@ import { orderSizes } from './unlocks'
  *
  * The forecast (`dayForecast`) gives the next day's demand as a range of cans (the Days spec's
  * table) and, from what's unlocked, roughly how many cans of each sheen and ounces of each
- * ingredient it takes on average: customers pick unlocked colors and sheens evenly. It's worked
+ * ingredient it takes on average: customers pick unlocked sheens evenly and colors by the day's
+ * weights (5.6, `colorWeight`). It's worked
  * out from the day number and the unlocks alone, never the day's seeded schedule, so it can't
  * give away the actual orders.
  *
@@ -751,7 +752,8 @@ export function forecastDayNumber(day: Readonly<Pick<DayState, 'number' | 'phase
 /**
  * The forecast for day `day` with these unlocks: the demand table's range of cans, and an even
  * share of it for each unlocked sheen, and the unlocked colors' average ounces per can of each
- * unlocked ingredient times it (rounded outwards). Never uses the seeded schedule.
+ * unlocked ingredient (weighted as customers pick them, see `colorWeight`) times it (rounded
+ * outwards). Never uses the seeded schedule.
  */
 export function dayForecast(
   day: number,
@@ -766,10 +768,15 @@ export function dayForecast(
     max: Math.ceil(max / unlocks.sheens.length),
   }))
   const colors = config.colors.filter((c) => unlocks.colors.includes(c.code))
+  // Customers pick colors by weight (`colorWeight`), as the day's orders will (evenly if every
+  // weight is 0).
+  const weighted = colors.some((c) => colorWeight(c, day, config) > 0)
+  const weight = (c: (typeof colors)[number]) => (weighted ? colorWeight(c, day, config) : 1)
+  const totalWeight = colors.reduce((sum, c) => sum + weight(c), 0)
   const ingredients = unlocks.ingredients.flatMap((id) => {
-    const used = colors.reduce((sum, c) => sum + ouncesOf(recipeOunces(c)[id]), 0)
-    if (colors.length === 0 || used === 0) return []
-    const perCan = used / colors.length
+    const used = colors.reduce((sum, c) => sum + weight(c) * ouncesOf(recipeOunces(c)[id]), 0)
+    if (totalWeight <= 0 || used === 0) return []
+    const perCan = used / totalWeight
     return [{ id, min: Math.floor(min * perCan), max: Math.ceil(max * perCan) }]
   })
   return {

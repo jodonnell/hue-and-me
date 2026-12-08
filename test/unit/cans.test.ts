@@ -441,7 +441,7 @@ describe('unlocks', () => {
     expect(all.ingredients).toHaveLength(5)
     expect(all.sheens).toHaveLength(5)
     expect(all.colors).toEqual(CONFIG.colors.map((c) => c.code))
-    expect(all.orderSize).toBe(3)
+    expect(all.orderSize).toBe(4)
     expect(unlockEverything(createGame(1)).unlocks).toEqual(all)
     const debug = { ...CONFIG, debug: { ...CONFIG.debug, unlockEverything: true } }
     expect(createGame(1, debug).unlocks).toEqual(all)

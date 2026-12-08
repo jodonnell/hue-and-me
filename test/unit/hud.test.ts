@@ -52,8 +52,11 @@ describe('selectPlayerHud', () => {
         review: null,
         shop: null,
         newUnlocks: [],
-        // Everything but the starting set is still to come.
-        comingUnlocks: CONFIG.unlocks.slice(1).map((rule) => rule.id),
+        // Everything but the starting set is still to come (5.6: notices aren't unlocks).
+        comingUnlocks: CONFIG.unlocks
+          .slice(1)
+          .filter((rule) => !rule.notice)
+          .map((rule) => rule.id),
         arrange: null,
         endDay: null,
       },

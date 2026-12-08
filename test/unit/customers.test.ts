@@ -1,6 +1,8 @@
 import {
   CONFIG,
+  allUnlocks,
   colorByCode,
+  colorWeight,
   complexity,
   createGame,
   customerMood,
@@ -291,6 +293,54 @@ describe('taking orders', () => {
     s = tick(s, { p1: { moveX: 0, moveY: 0, action: 'interact' } }, config)
     s = run(s, ORDER_TICKS, config)
     expect(s.orders[0].items).toHaveLength(3)
+  })
+
+  it('picks colors by the weights for their complexity from the day the weights start', () => {
+    // 5.6: the late game favours harder colors (`customers.colorWeights`).
+    const config: Config = {
+      ...NO_ARRIVALS,
+      customers: {
+        ...NO_ARRIVALS.customers,
+        orderSize: { min: 8, max: 8 },
+        colorWeights: [{ fromDay: 21, byComplexity: [0, 0, 0, 1] }],
+      },
+    }
+    const orderOn = (day: number) => {
+      const game = quietGame(AT_REGISTER)
+      let s: GameState = {
+        ...game,
+        unlocks: allUnlocks(config),
+        day: { ...game.day, number: day },
+      }
+      s = settle(spawn(s, config), config)
+      s = tick(s, { p1: { moveX: 0, moveY: 0, action: 'interact' } }, config)
+      s = run(s, ORDER_TICKS, config)
+      return s.orders[0].items.map((item) => complexity(recipeOunces(colorByCode(item.color)!)))
+    }
+    expect(orderOn(21)).toEqual(Array(8).fill(4))
+    expect(orderOn(20).some((c) => c < 4)).toBe(true)
+  })
+
+  it('weighs colors evenly until day 21, then favours harder ones', () => {
+    const byCode = (code: string) => colorByCode(code)!
+    for (const code of ['WHT-01', 'BLU-02', 'GRN-02', 'PUR-05']) {
+      expect(colorWeight(byCode(code), 20)).toBe(1)
+    }
+    expect(colorWeight(byCode('WHT-01'), 21)).toBe(1)
+    expect(colorWeight(byCode('BLU-02'), 21)).toBe(2)
+    expect(colorWeight(byCode('GRN-02'), 30)).toBe(3)
+    expect(colorWeight(byCode('PUR-05'), 30)).toBe(3)
+    // A complexity the row leaves out weighs 1; negative or broken weights never count.
+    const odd: Config = {
+      ...CONFIG,
+      customers: {
+        ...CONFIG.customers,
+        colorWeights: [{ fromDay: 1, byComplexity: [-2, Number.NaN] }],
+      },
+    }
+    expect(colorWeight(byCode('WHT-01'), 1, odd)).toBe(0)
+    expect(colorWeight(byCode('BLU-02'), 1, odd)).toBe(1)
+    expect(colorWeight(byCode('GRN-02'), 1, odd)).toBe(1)
   })
 
   it('serves only the first customer, and only one player at a time', () => {

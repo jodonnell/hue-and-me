@@ -3,6 +3,7 @@ import { createLocalGame, selectDayHud, selectPlayerHud } from '@/src/session'
 import {
   CONFIG,
   addLobbyPlayer,
+  allUnlocks,
   buyCart,
   captureCampaign,
   createLobbyAs,
@@ -11,6 +12,7 @@ import {
   changeCart,
   confirmDay,
   createGame,
+  dayDemand,
   dayForecast,
   daySchedule,
   dayStep,
@@ -443,6 +445,43 @@ describe('the forecast', () => {
       ['semiGloss', 3, 5],
       ['eggshell', 3, 5],
     ])
+  })
+
+  it('weighs the ingredients by how often customers pick each color (5.6)', () => {
+    const every = allUnlocks()
+    const ounces = (day: number, config: Config = CONFIG) =>
+      Object.fromEntries(dayForecast(day, every, config).ingredients.map((x) => [x.id, x.max]))
+    // From day 21 the pure colors (4 oz of one ingredient, such as Inkognito's Black) are rarer
+    // and the mixes (most with White in them) commoner than with even picks.
+    const even: Config = { ...CONFIG, customers: { ...CONFIG.customers, colorWeights: [] } }
+    expect(ounces(20)).toEqual(ounces(20, even))
+    expect(ounces(21).black).toBeLessThan(ounces(21, even).black)
+    expect(ounces(21).white).toBeGreaterThan(ounces(21, even).white)
+    // Only Drama Queen (1 oz each of White, Red, Blue and Black): 1 oz a can of each.
+    const onlyHardest: Config = {
+      ...CONFIG,
+      customers: {
+        ...CONFIG.customers,
+        colorWeights: [{ fromDay: 1, byComplexity: [0, 0, 0, 1] }],
+      },
+    }
+    const max = dayDemand(21).cans.max
+    expect(ounces(21, onlyHardest)).toEqual({
+      white: max,
+      yellow: undefined,
+      blue: max,
+      red: max,
+      black: max,
+    })
+    // Every weight 0: even picks, as with no weights.
+    const none: Config = {
+      ...CONFIG,
+      customers: {
+        ...CONFIG.customers,
+        colorWeights: [{ fromDay: 1, byComplexity: [0, 0, 0, 0] }],
+      },
+    }
+    expect(ounces(21, none)).toEqual(ounces(21, even))
   })
 
   it("is for today before opening and tomorrow at the results, and never the seed's schedule", () => {
