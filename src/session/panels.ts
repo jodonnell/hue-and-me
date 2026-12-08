@@ -10,6 +10,7 @@ import {
   type IngredientId,
   type PlayerId,
   type PlayerInput,
+  type ProductId,
   type SheenId,
 } from '@/src/sim'
 import type { MixerPanelHud } from './hud'
@@ -44,6 +45,8 @@ export type PanelCommand =
   | { kind: 'dayReady'; ready: boolean; readyFor: DayStep }
   /** The results' review: keep a can or throw it away (see `reviewCan` in the sim). */
   | { kind: 'reviewCan'; day: number; canId: string; keep: boolean }
+  /** The shop: add packages to the shared cart or take them out (see `changeCart` in the sim). */
+  | { kind: 'cartChange'; step: DayStep; product: ProductId; pack: number; delta: number }
 
 /** At most this many panel presses wait for the sim. */
 const MAX_QUEUED_PANEL_COMMANDS = 3
@@ -84,6 +87,16 @@ export function panelCommandInput(command: PanelCommand): Omit<PlayerInput, 'mov
       return {
         action: 'reviewCan',
         review: { day: command.day, canId: command.canId, keep: command.keep },
+      }
+    case 'cartChange':
+      return {
+        action: 'cartChange',
+        cart: {
+          step: { ...command.step },
+          product: command.product,
+          pack: command.pack,
+          delta: command.delta,
+        },
       }
     case 'claimOrder':
       return {
@@ -132,7 +145,10 @@ export function createProductionPanels({
       // A claim ("mine") never swallows a key press: it waits for a tick without one.
       const keyPressed = (read.action ?? 'none') !== 'none'
       const noFocus = (c: PanelCommand | undefined) =>
-        c?.kind === 'claimOrder' || c?.kind === 'dayReady' || c?.kind === 'reviewCan'
+        c?.kind === 'claimOrder' ||
+        c?.kind === 'dayReady' ||
+        c?.kind === 'reviewCan' ||
+        c?.kind === 'cartChange'
       let command = noFocus(queue[0]) && keyPressed ? undefined : queue.shift()
       if (noFocus(command) && command) {
         // Holding interact (hammering) goes on while the claim is sent.

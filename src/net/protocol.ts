@@ -6,12 +6,14 @@ import {
   SHEEN_IDS,
   cleanName,
   toCanReview,
+  toCartChange,
   toClaim,
   toDayStep,
   toPours,
   type Apron,
   type Axis,
   type CanReview,
+  type CartChange,
   type Config,
   type DayStep,
   type Focus,
@@ -85,6 +87,8 @@ export interface GuestInput {
   readyFor?: DayStep
   /** With `reviewCan`: the can, whether it's kept, and the day whose review it was made at. */
   review?: CanReview
+  /** With `cartChange`: packages added to the shared cart (or taken out) and the step it's for. */
+  cart?: CartChange
 }
 
 /** Guest → host. */
@@ -336,7 +340,8 @@ function decodeFocus(value: unknown): Focus | null {
  * sheen), or a mixer panel command with no focus (Dispense with its pours: one to a can's worth
  * of known ingredients), an order claim with no focus (an order number from 1 and whether
  * it's now the guest's), or a day ready mark with no focus (`ready`, a boolean), or a round-end review mark with no
- * focus (`review`: a day, a can id and whether it's kept). `hold` (interact held down, for hammering) is missing, `false` or
+ * focus (`review`: a day, a can id and whether it's kept), or a shopping cart change with no focus
+ * (`cart`: a day step, a product, a package size and a number of packages). `hold` (interact held down, for hammering) is missing, `false` or
  * `true`, with any of these; anything else refuses the input.
  */
 function decodeGuestInput(value: unknown): GuestInput | null {
@@ -369,6 +374,12 @@ function decodeInputCommand(value: Fields): GuestInput | null {
     const review = toCanReview(field(value, 'review'))
     if (field(value, 'seenFocus') !== null || !review || review.day > NET_CONFIG.maxDay) return null
     return { seq, moveX, moveY, action: 'reviewCan', seenFocus: null, review }
+  }
+  if (rawAction === 'cartChange') {
+    const cart = toCartChange(field(value, 'cart'), CONFIG.purchasing.maxPacksPerLine)
+    if (field(value, 'seenFocus') !== null || !cart || cart.step.day > NET_CONFIG.maxDay)
+      return null
+    return { seq, moveX, moveY, action: 'cartChange', seenFocus: null, cart }
   }
   if (rawAction === 'claimOrder') {
     if (field(value, 'seenFocus') !== null) return null

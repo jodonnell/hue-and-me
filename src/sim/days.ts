@@ -4,6 +4,7 @@ import { daySchedule, openTicks } from './demand'
 import { addStats, recordClosing, recordWaste, zeroStats } from './ledger'
 import { log } from './log'
 import { releaseAllMixerLocks } from './mixer'
+import { buyCart, cartProblem } from './purchasing'
 import { applyReview, defaultDiscards } from './review'
 import type { DayState, DayStep, GameState, PlayerId } from './types'
 
@@ -17,7 +18,8 @@ import type { DayState, DayStep, GameState, PlayerId } from './types'
  * and once they're out (or after `lightsOutSeconds`) the results show. From the results both
  * mark ready again and the host confirms to go on to the next day's before opening. At the
  * results players also make the round-end review (which cans are kept; see `review.ts`), carried
- * out once when the host confirms.
+ * out once when the host confirms. Before opening and at the results both players also fill a
+ * shared shopping cart (see `purchasing.ts`), bought once when the host confirms.
  *
  * Production only happens while `open` or `after hours`: in every other phase nobody can
  * interact (players can still walk around), mixers stop pouring and shakers and lids keep their
@@ -39,6 +41,7 @@ export function newDay(number: number, seed: number): DayState {
     stats: zeroStats(),
     seed: seed >>> 0,
     discard: [],
+    cart: [],
   }
 }
 
@@ -83,14 +86,17 @@ export function setDayReady(
   return { ...state, day: { ...day, ready: ordered } }
 }
 
-/** Why the host can't confirm right now, or `null` if they can. */
-export function confirmDayProblem(state: GameState): string | null {
+/**
+ * Why the host can't confirm right now, or `null` if they can: not waiting for ready marks, a
+ * player not ready, or a cart that can't be bought (see `purchasing.ts`).
+ */
+export function confirmDayProblem(state: GameState, config: Config = CONFIG): string | null {
   const { day } = state
   if (!dayAwaitsReady(day)) {
     return day.phase === 'beforeOpening' ? 'The store is about to open.' : 'The day is under way.'
   }
   if (!state.players.every((p) => day.ready.includes(p.id))) return 'Both players must be ready.'
-  return null
+  return cartProblem(state, day.cart, config)
 }
 
 /**
@@ -108,25 +114,33 @@ export function settleReview(state: GameState, config: Config = CONFIG): GameSta
 }
 
 /**
- * The host confirms: before opening, the countdown starts (the store opens at once with no
- * countdown configured) and the ready marks are done with; from the results, the round-end
- * review is carried out (`settleReview`) and the next day's before opening follows. Refused
- * unless every player is ready (see `confirmDayProblem`).
+ * The host confirms: the shared cart is bought (`buyCart`: charged once, supplies delivered at
+ * once). Before opening, the countdown then starts (the store opens at once with no countdown
+ * configured) and the ready marks are done with; from the results, the round-end review is
+ * carried out first (`settleReview`), the next day's before opening follows, and the cart is
+ * bought as part of that day (its spending counts in the next day's totals, the day the supplies
+ * are for). Refused, changing nothing, unless every player is ready and the cart can be bought
+ * (see `confirmDayProblem`).
  */
 export function confirmDay(state: GameState, config: Config = CONFIG): Outcome<GameState> {
-  const problem = confirmDayProblem(state)
+  const problem = confirmDayProblem(state, config)
   if (problem) return { ok: false, reason: problem }
   if (state.day.phase === 'results') {
     log.info('Next day', { day: state.day.number + 1 })
+    // The supplies are for the next day, so the purchase counts in its totals: the new day
+    // starts with the cart, and buying it empties it.
     const reviewed = settleReview(state, config)
-    return {
-      ok: true,
-      value: { ...reviewed, day: newDay(state.day.number + 1, state.day.seed) },
-    }
+    const next = newDay(state.day.number + 1, state.day.seed)
+    return buyCart({ ...reviewed, day: { ...next, cart: state.day.cart } }, config)
   }
-  if (config.days.countdownSeconds <= 0) return { ok: true, value: openStore(state, config) }
+  const bought = buyCart(state, config)
+  if (!bought.ok) return bought
+  if (config.days.countdownSeconds <= 0) return { ok: true, value: openStore(bought.value, config) }
   const ticksLeft = secondsToTicks(config.days.countdownSeconds, config)
-  return { ok: true, value: { ...state, day: { ...state.day, ticksLeft, ready: [] } } }
+  return {
+    ok: true,
+    value: { ...bought.value, day: { ...bought.value.day, ticksLeft, ready: [] } },
+  }
 }
 
 /** The store opens now: the open timer starts and the day's customers are scheduled. */
@@ -138,7 +152,14 @@ export function openStore(state: GameState, config: Config = CONFIG): GameState 
   log.info('Store open', { day: state.day.number, customers: arrivals.length })
   return {
     ...state,
-    day: { ...state.day, phase: 'open', ticksLeft: openTicks(config), ready: [], arrivals },
+    day: {
+      ...state.day,
+      phase: 'open',
+      ticksLeft: openTicks(config),
+      ready: [],
+      arrivals,
+      cart: [],
+    },
   }
 }
 
@@ -203,7 +224,15 @@ function showResults(state: GameState, config: Config): GameState {
     customers: [],
     orders: [],
     cans,
-    day: { ...state.day, phase: 'results', ticksLeft: null, ready: [], arrivals: [], discard },
+    day: {
+      ...state.day,
+      phase: 'results',
+      ticksLeft: null,
+      ready: [],
+      arrivals: [],
+      discard,
+      cart: [],
+    },
   }
 }
 

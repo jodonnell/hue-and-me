@@ -12,6 +12,8 @@ import { SettingsScreen } from './SettingsScreen'
 import { OrdersPanel, TicketStrip } from './OrderTickets'
 import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
+import type { CartChangeHandler } from './ShopView'
+import { StockWarnings } from './StockWarnings'
 import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
 import { useGameOverlays } from './useGameOverlays'
@@ -70,6 +72,11 @@ export default function LocalTestScreen({
   const reviewCan = useCallback(
     (canId: string, keep: boolean, day: number) =>
       game.sendPanel({ kind: 'reviewCan', canId, keep, day }),
+    [game]
+  )
+  const changeCart = useCallback<CartChangeHandler>(
+    (step, product, pack, delta) =>
+      game.sendPanel({ kind: 'cartChange', step, product, pack, delta }),
     [game]
   )
   const confirmDay = useCallback(() => {
@@ -136,6 +143,7 @@ export default function LocalTestScreen({
         hostName={PLAYER_NAMES.p1}
         onReady={readyForDay}
         onReview={reviewCan}
+        onCartChange={changeCart}
         onConfirm={confirmDay}
         disabled={menuOpen}
       />
@@ -182,7 +190,9 @@ export default function LocalTestScreen({
         recipeBookOpen={overlays.bookOpen}
         onOrders={overlays.toggleOrders}
         ordersOpen={overlays.ordersOpen}
-      />
+      >
+        <StockWarnings warnings={hud.stockWarnings} />
+      </ShortcutHints>
       {menuView === 'menu' && (
         <section
           ref={menuRef}

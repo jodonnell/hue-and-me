@@ -13,7 +13,7 @@
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 13/13 ✅    |
-| 3    | Days, finances, inventory and storage      | 3/7         |
+| 3    | Days, finances, inventory and storage      | 4/7         |
 | 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
@@ -230,7 +230,7 @@ What Task 2 leaves for this task to build on (read the 2.x "Decisions made" firs
   - Cost of goods sold vs waste vs stored value, recorded when cans are sold, thrown away or kept (Pricing spec); purchases charge cash once; consumption never charges again.
   - **Done when:** tests prove sales are credited once, purchases charged once, waste and stored value correct across days and saves.
 
-- [ ] **3.4 Purchasing between days**
+- [x] **3.4 Purchasing between days**
   - Shared purchasing screen between days with tabs (results, cans, sheens, ingredients, storage; equipment and expansion tabs appear in Task 4): either player edits a shared cart, both approve, host confirms. Current and projected quantities, prices, package sizes and discounts (Inventory spec), totals, remaining cash.
   - Capacity and funds validated in sim; deliveries arrive before the next day. Low/out-of-stock indicators in the HUD.
   - Demand forecast: approximate cans, likely sheens and ingredients, not exact orders.
@@ -459,6 +459,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 3.3: All money goes through `src/sim/ledger.ts`: `recordSale` (a list of `{canId, price}`; only cans still present are paid, so nothing is credited twice), `recordTip`, `recordWaste`/`throwAwayCans`, `recordPurchase` and `recordClosing`. Totals stay in `StoreStats` (today and lifetime); walk-out tips count inside `tips` and also on their own (`walkOutTips`).
 - 3.3: Purchases are totalled by category (cans, sheens, ingredients, storage; equipment in Task 4), charged once, refused when cash is short (spending the last dollar is allowed), and left out of operating profit. The dev restock is not a purchase. `stockValue` (raw materials at cost) exists for 3.7 and isn't shown.
 - 3.3: At each review the day records stored value (kept completed paint) and work in progress (kept unfinished cans at full material cost) in `closing`; both are shown separately and neither counts in profit. Results show a Purchases row and an "Unfinished cans value" line only when non-zero. A saved can with no room on load is thrown away as waste. Save format 6; protocol 17.
+- 3.4: The shop (`src/sim/purchasing.ts`) is a shared cart in `DayState.cart`, open before opening (until the countdown) and at the results; the day panel gets tabs Results/Today, Cans, Sheens, Ingredients, Storage with a cart summary under each. Either player sends `cartChange` (+1/−1 package, so simultaneous clicks both count); adding is refused for locked products, beyond cash, or beyond storage (20 empty cans, 30 sheen units, 64 oz per ingredient — checked only for what the cart adds); removing is always allowed; any change clears both ready marks. The host's one confirm applies the review, starts the next day, then buys the cart (so results-time purchases count in the day they're for) (charged once per category via `recordPurchase`, stock delivered at once), re-checking it first. Protocol 18.
+- 3.4: Each package has a whole-dollar price rounded once, half up (5%/10% off medium/large); a line costs price × count. Prices: cans $3/14/27, Matte $2/10/18, White $8/15/29. Locked sheens and ingredients are listed and marked. Shelf upgrades are listed as "Coming soon" until 3.5. The cart is never saved (a save at results drops it unbought).
+- 3.4: Forecast (today before opening, tomorrow at results): the demand table's cans range, an even share per unlocked sheen, and each unlocked ingredient's average ounces per can across unlocked colors × that range, rounded outwards; it never uses the seed. Low-stock warnings bottom-right: 4 empty cans, 2 units of a sheen, 8 oz of an ingredient ("Out" at zero), unlocked items only. The playtest bot buys up to twice the forecast's high end.
 
 ## Development spec: development instructions
 

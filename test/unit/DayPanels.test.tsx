@@ -1,9 +1,18 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { act } from 'react'
-import { createLocalGame, type DayHud, type ReviewCanHud } from '@/src/session'
-import { CONFIG, createGame, startingStock } from '@/src/sim'
+import { createLocalGame, selectDayHud, type DayHud, type ReviewCanHud } from '@/src/session'
+import {
+  CONFIG,
+  createGame,
+  dayForecast,
+  setDayReady,
+  startingStock,
+  startingUnlocks,
+  type GameState,
+} from '@/src/sim'
 import { DayClock, DayPanel } from '@/src/ui/DayPanels'
 import { clockText, dayClockText } from '@/src/ui/dayText'
+import { StockWarnings } from '@/src/ui/StockWarnings'
 
 function day(patch: Partial<DayHud> = {}): DayHud {
   return {
@@ -15,7 +24,7 @@ function day(patch: Partial<DayHud> = {}): DayHud {
     selfReady: false,
     partnerReady: false,
     canConfirm: false,
-    forecast: { min: 5, max: 7 },
+    forecast: dayForecast(3, startingUnlocks()),
     stats: {
       cansSold: 4,
       sales: 104,
@@ -51,6 +60,7 @@ function day(patch: Partial<DayHud> = {}): DayHud {
     stock: startingStock(),
     results: null,
     review: null,
+    shop: null,
     ...patch,
   }
 }
@@ -379,5 +389,126 @@ describe('solo play', () => {
     game.setPaused(true)
     expect(game.confirmDay()).toBe('The game is paused.')
     expect(game.getHud().day.secondsLeft).toBe(CONFIG.days.countdownSeconds)
+  })
+})
+
+describe('the shop between days', () => {
+  function atResults(cart: GameState['day']['cart'] = []): GameState {
+    const base = createGame(2)
+    return { ...base, day: { ...base.day, phase: 'results', ticksLeft: null, cart } }
+  }
+
+  function shopPanel(state: GameState, confirms = true) {
+    const onCartChange = vi.fn()
+    const onConfirm = vi.fn()
+    const hud = selectDayHud(state, 'p1')
+    render(
+      <DayPanel
+        day={hud}
+        unlocks={{ colors: [...state.unlocks.colors], sheens: [...state.unlocks.sheens] }}
+        partnerName="Theo"
+        confirms={confirms}
+        hostName="Rosa"
+        onReady={vi.fn()}
+        onConfirm={confirms ? onConfirm : null}
+        onCartChange={onCartChange}
+      />
+    )
+    return { onCartChange, onConfirm }
+  }
+
+  it('opens on the results, with tabs for cans, sheens, ingredients and storage', () => {
+    shopPanel(atResults())
+    const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
+    expect(tabs).toEqual(['Results', 'Cans', 'Sheens', 'Ingredients', 'Storage'])
+    expect(screen.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText(/Rating:/)).toBeInTheDocument()
+    expect(screen.getByText('Cart: empty.')).toBeInTheDocument()
+  })
+
+  it('shows stock now and after delivery, package prices, and sends cart changes', () => {
+    const { onCartChange } = shopPanel(atResults([{ product: 'emptyCans', pack: 1, count: 1 }]))
+    fireEvent.click(screen.getByRole('tab', { name: 'Cans' }))
+    expect(screen.getByText(/The store keeps up to 20 empty cans/)).toBeInTheDocument()
+    expect(screen.getByText('On hand 12 cans → 17 cans')).toBeInTheDocument()
+    // Tomorrow is day 2: still 3–5 cans.
+    expect(screen.getByText('Needed: about 3–5 cans')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Empty cans, 5 cans' })).toHaveTextContent(
+      '5 cans $14 −5%'
+    )
+    expect(screen.getByRole('status', { name: 'Empty cans, 5 cans in cart' })).toHaveTextContent(
+      '1'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Add Empty cans, 1 can' }))
+    expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'emptyCans', 0, 1)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Empty cans, 5 cans' }))
+    expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'emptyCans', 1, -1)
+    expect(screen.getByRole('button', { name: 'Remove Empty cans, 10 cans' })).toBeDisabled()
+    // 17 of 20: no room for 10 more, and it says why.
+    const large = screen.getByRole('button', { name: 'Add Empty cans, 10 cans' })
+    expect(large).toBeDisabled()
+    expect(large).toHaveAttribute('title', 'No room: the store keeps 20 empty cans.')
+    expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(
+      'Cart: 1 package, $14. Cash after: $136. Delivered before the next day.'
+    )
+  })
+
+  it('marks locked products and lists shelf upgrades as coming soon', () => {
+    shopPanel(atResults())
+    fireEvent.click(screen.getByRole('tab', { name: 'Sheens' }))
+    expect(screen.getAllByText('Locked: unlocks later in the campaign.')).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: /Add Eggshell/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add Matte, 5 units' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('tab', { name: 'Ingredients' }))
+    expect(screen.getByText(/64 oz of each ingredient/)).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'White, 32 oz' })).toHaveTextContent('$29')
+    fireEvent.click(screen.getByRole('tab', { name: 'Storage' }))
+    expect(screen.getByText(/The shelf holds 2 cans/)).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /4 cans \$100 Coming soon/ })).toBeInTheDocument()
+  })
+
+  it("says when the cart can't be bought, and the host can't confirm", () => {
+    const state = atResults([{ product: 'white', pack: 2, count: 1 }])
+    const poor = setDayReady(setDayReady({ ...state, cash: 10 }, 'p1', true), 'p2', true)
+    shopPanel(poor)
+    expect(screen.getByRole('alert')).toHaveTextContent('Not enough cash.')
+    expect(screen.getByText(/Cash after: −\$19/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next day' })).toBeDisabled()
+  })
+
+  it('is part of the panel before opening too, with the forecast first', () => {
+    shopPanel(createGame(2))
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)[0]).toBe('Today')
+    expect(
+      screen.getByText(/Likely sheens \(cans\): Matte 1–3, Semi-Gloss 1–3/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Likely ingredients: White 5–9 oz, Yellow 3–6 oz, Blue 3–7 oz/)
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Cans' }))
+    expect(screen.getByRole('button', { name: 'Add Empty cans, 5 cans' })).toBeEnabled()
+  })
+})
+
+describe('stock warnings', () => {
+  it('say low or out in words, for each supply', () => {
+    render(
+      <StockWarnings
+        warnings={[
+          { product: 'emptyCans', amount: 3, level: 'low' },
+          { product: 'blue', amount: 0, level: 'out' },
+          { product: 'white', amount: 6, level: 'low' },
+        ]}
+      />
+    )
+    const items = within(screen.getByRole('region', { name: 'Stock warnings' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent)
+    expect(items).toEqual(['Low Empty cans (3 left)', 'Out Blue', 'Low White (6 oz)'])
+  })
+
+  it('show nothing when every supply is fine', () => {
+    const { container } = render(<StockWarnings warnings={[]} />)
+    expect(container).toBeEmptyDOMElement()
   })
 })

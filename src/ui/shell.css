@@ -1645,10 +1645,205 @@
   text-align: center;
 }
 
-.day-panel-results {
-  width: min(34rem, calc(100vw - 2rem));
+.day-panel-wide {
+  width: min(36rem, calc(100vw - 2rem));
   max-height: calc(100vh - 5rem);
   overflow-y: auto;
+}
+
+/* Tabs between days: results or today, then the shop */
+
+.day-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0 0 0.6rem;
+  border-bottom: 2px solid var(--line);
+}
+
+.day-tab {
+  cursor: pointer;
+  padding: 0.3rem 0.75rem;
+  font: inherit;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--cream);
+  border: 2px solid var(--line);
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+}
+
+.day-tab[aria-selected='true'] {
+  color: var(--paper);
+  background: var(--orange-dark);
+  border-color: var(--orange-dark);
+}
+
+.day-tab-panel {
+  text-align: left;
+}
+
+.day-forecast-detail p {
+  margin: 0 0 0.3rem;
+}
+
+.day-forecast-note {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+/* The shop */
+
+.shop-room {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.shop-products {
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.shop-product {
+  padding: 0.35rem 0;
+  border-top: 1px solid rgb(0 0 0 / 12%);
+}
+
+.shop-product.locked {
+  opacity: 0.65;
+}
+
+.shop-product-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+.shop-onhand,
+.shop-needed {
+  font-size: 0.85rem;
+}
+
+.shop-needed {
+  color: var(--ink-soft);
+}
+
+.shop-packs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  margin-top: 0.25rem;
+}
+
+.shop-pack {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+}
+
+.shop-pack-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.shop-pack-count output {
+  min-width: 1.4rem;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-pack-count .small-button {
+  padding: 0 0.45rem;
+  line-height: 1.3;
+}
+
+.shop-discount {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--teal-dark);
+}
+
+.day-panel .shop-refusal,
+.day-panel .shop-locked {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  font-style: italic;
+}
+
+.shop-storage {
+  width: 100%;
+  margin: 0 0 0.5rem;
+  border-collapse: collapse;
+}
+
+.shop-storage th,
+.shop-storage td {
+  padding: 0.1rem 0.5rem 0.1rem 0;
+  text-align: left;
+}
+
+.shop-cart {
+  margin: 0.4rem 0 0.6rem;
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  background: var(--cream);
+  border: 2px solid var(--line);
+  border-radius: 10px;
+}
+
+.day-panel .shop-cart p {
+  margin: 0;
+}
+
+.day-panel .shop-cart .shop-cart-note {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.day-panel .shop-cart .shop-problem {
+  font-weight: 800;
+  color: #a3261b;
+}
+
+/* Bottom-right stock warnings: words first, color second */
+
+.stock-warnings ul {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stock-warning {
+  padding: 0.15rem 0.55rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+}
+
+.stock-level {
+  padding: 0 0.3rem;
+  font-weight: 800;
+  border-radius: 4px;
+}
+
+.stock-out .stock-level {
+  color: var(--paper);
+  background: #a3261b;
+}
+
+.stock-low .stock-level {
+  background: #f6d32d;
 }
 
 .day-rating {

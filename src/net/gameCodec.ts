@@ -3,8 +3,13 @@ import {
   CONFIG,
   INGREDIENT_IDS,
   PLAYER_IDS,
+  PRODUCT_IDS,
   SHEEN_IDS,
   canGroupProblem,
+  cartInOrder,
+  isPack,
+  isProductId,
+  maxPackSizes,
   collectionSpots,
   isCustomerTile,
   readCanContents,
@@ -15,6 +20,7 @@ import {
   type Can,
   type CanAssignment,
   type CanLocation,
+  type CartLine,
   type ClosingValue,
   type Config,
   type Customer,
@@ -566,7 +572,7 @@ function decodeCustomersAndOrders(
  * ticks in order, each 1 to `maxOrderItems` cans), the day's totals and the seed. Customers and
  * orders only exist while the store is open, after hours or at lights out (checked by the caller).
  */
-function decodeDay(value: unknown): DayState | null {
+function decodeDay(value: unknown, config: Config): DayState | null {
   if (!isObject(value)) return null
   const number = int(field(value, 'number'), 1, NET_CONFIG.maxDay)
   const phase = oneOf(DAY_PHASES, field(value, 'phase'))
@@ -589,12 +595,15 @@ function decodeDay(value: unknown): DayState | null {
     discard.push(id)
   }
   if (phase !== 'results' && discard.length > 0) return null
+  const cart = decodeCart(field(value, 'cart'), config)
   if (rawTicks !== null && ticksLeft === null) return null
   const timed = phase === 'open' || phase === 'afterHours' || phase === 'lightsOut'
   if (timed && ticksLeft === null) return null
   if (phase === 'results' && ticksLeft !== null) return null
   const waiting = (phase === 'beforeOpening' && ticksLeft === null) || phase === 'results'
   if (!waiting && ready.length > 0) return null
+  // The shared cart is only open while waiting for ready marks.
+  if (!cart || (!waiting && cart.length > 0)) return null
   if (!Array.isArray(rawArrivals) || rawArrivals.length > NET_CONFIG.maxDayArrivals) return null
   if (phase !== 'open' && rawArrivals.length > 0) return null
   const arrivals: DayArrival[] = []
@@ -607,7 +616,26 @@ function decodeDay(value: unknown): DayState | null {
     if (last && tick < last.tick) return null
     arrivals.push({ tick, cans })
   }
-  return { number, phase, ticksLeft, ready, arrivals, stats, seed, discard }
+  return { number, phase, ticksLeft, ready, arrivals, stats, seed, discard, cart }
+}
+
+/**
+ * The shared shopping cart: lines of a known product, one of its package sizes and 1 to
+ * `maxPacksPerLine` packages, one line per product and size, in shop order. Whether the cash and
+ * storage cover it is the host's business.
+ */
+function decodeCart(value: unknown, config: Config): CartLine[] | null {
+  if (!Array.isArray(value) || value.length > PRODUCT_IDS.length * maxPackSizes(config)) return null
+  const cart: CartLine[] = []
+  for (const raw of value as unknown[]) {
+    if (!isObject(raw)) return null
+    const product = field(raw, 'product')
+    const pack = field(raw, 'pack')
+    const count = int(field(raw, 'count'), 1, config.purchasing.maxPacksPerLine)
+    if (!isProductId(product) || !isPack(product, pack, config) || count === null) return null
+    cart.push({ product, pack: pack as number, count })
+  }
+  return cartInOrder(cart) ? cart : null
 }
 
 /** Running totals: every total a whole number from 0. */
@@ -709,7 +737,7 @@ export function decodeSnapshotState(
   const rawPours = field(value, 'pours')
   const nextCustomerId = int(field(value, 'nextCustomerId'), 1, Number.MAX_SAFE_INTEGER)
   const nextOrderNumber = int(field(value, 'nextOrderNumber'), 1, Number.MAX_SAFE_INTEGER)
-  const day = decodeDay(field(value, 'day'))
+  const day = decodeDay(field(value, 'day'), config)
   const cash = int(field(value, 'cash'), 0, Number.MAX_SAFE_INTEGER)
   const stats = decodeStats(field(value, 'stats'))
   const closing = decodeClosing(field(value, 'closing'))

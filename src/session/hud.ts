@@ -10,8 +10,28 @@ import {
   dayAwaitsReady,
   dayStep,
   sameDayStep,
-  dayDemand,
+  dayForecast,
   dayResults,
+  forecastDayNumber,
+  PRODUCT_IDS,
+  cartChangeProblem,
+  cartProblem,
+  cartTotal,
+  packDiscountPercent,
+  packPrice,
+  packSizes,
+  productKind,
+  productUnlocked,
+  projectedStock,
+  sheenUnits,
+  stockAmount,
+  stockCapacity,
+  stockWarnings,
+  type DayForecast,
+  type ProductId,
+  type ProductKind,
+  type StockCapacity,
+  type StockWarning,
   daySecondsLeft,
   reviewEntries,
   reviewProblem,
@@ -125,6 +145,8 @@ export interface PlayerHud {
   cash: number
   /** The business day: its number, phase, timer, ready marks, forecast and totals. */
   day: DayHud
+  /** Supplies running low or out (empty cans, unlocked sheens and ingredients), in shop order. */
+  stockWarnings: StockWarning[]
 }
 
 /** What the HUD shows of the business day (the same for both players but for the ready marks). */
@@ -141,8 +163,11 @@ export interface DayHud {
   partnerReady: boolean
   /** Whether the host could confirm now (everyone is ready). */
   canConfirm: boolean
-  /** The day's demand range, in cans (a rough forecast). */
-  forecast: { min: number; max: number }
+  /**
+   * Roughly what the next day to open will ask for (today before opening, tomorrow from the
+   * results): cans, sheens and ingredients (see `dayForecast`).
+   */
+  forecast: DayForecast
   /** The day's totals so far. */
   stats: StoreStats
   /** The totals over every day played (the lifetime ones, saved with the campaign). */
@@ -153,6 +178,57 @@ export interface DayHud {
   results: DayResults | null
   /** At the results: the round-end review; `null` at other times. */
   review: ReviewHud | null
+  /** Before opening (until the countdown) and at the results: the shared shop; else `null`. */
+  shop: ShopHud | null
+}
+
+/** One package size of a product in the shop. */
+export interface ShopPackHud {
+  /** The package size index (sent with a cart change). */
+  pack: number
+  /** Units in it (cans, sheen units or ounces). */
+  units: number
+  /** Price of one package, in whole dollars. */
+  price: number
+  discountPercent: number
+  /** Packages of this size in the cart. */
+  count: number
+  /** Why adding one more would be refused now, or `null`. */
+  addProblem: string | null
+}
+
+/** A product in the shop. */
+export interface ShopProductHud {
+  id: ProductId
+  kind: ProductKind
+  /** Locked sheens and ingredients are listed but can't be bought. */
+  unlocked: boolean
+  /** On hand now. */
+  stock: number
+  /** On hand once the cart is delivered. */
+  projected: number
+  packs: ShopPackHud[]
+}
+
+/** The shared shop between days (see `purchasing.ts` in the sim). */
+export interface ShopHud {
+  /** The step cart changes are made at (sent with each). */
+  step: DayStep
+  products: ShopProductHud[]
+  /** What the cart costs, in whole dollars. */
+  total: number
+  /** Cash left once it's bought (negative if it can't be). */
+  cashAfter: number
+  /** Why the cart can't be bought (so the host can't confirm), or `null`. */
+  problem: string | null
+  /** Storage limits for supplies. */
+  capacity: StockCapacity
+  /** Sheen units on hand, all sheens together, now and once the cart is delivered. */
+  sheenUnits: { now: number; projected: number }
+  /** Packages in the cart. */
+  packages: number
+  /** How many completed cans the shelf holds now. */
+  shelfCapacity: number
 }
 
 /** Where a can in the review is. */
@@ -397,6 +473,7 @@ export function selectPlayerHud(
     tickets: selectTickets(state, playerId, config),
     cash: state.cash,
     day: selectDayHud(state, playerId, config),
+    stockWarnings: stockWarnings(state, config),
   }
 }
 
@@ -415,13 +492,54 @@ export function selectDayHud(
     readyFor: dayStep(day),
     selfReady: day.ready.includes(playerId),
     partnerReady: day.ready.some((id) => id !== playerId),
-    canConfirm: confirmDayProblem(state) === null,
-    forecast: { ...dayDemand(day.number, config).cans },
+    canConfirm: confirmDayProblem(state, config) === null,
+    forecast: dayForecast(forecastDayNumber(day), state.unlocks, config),
     stats: { ...day.stats },
     totals: { ...state.stats },
     stock: state.stock,
     results: day.phase === 'results' ? dayResults(state, config) : null,
     review: day.phase === 'results' ? selectReview(state, playerId, config) : null,
+    shop: selectShop(state, config),
+  }
+}
+
+/** The shared shop as the HUD shows it, or `null` when it's closed (see `ShopHud`). */
+export function selectShop(state: GameState, config: Config = CONFIG): ShopHud | null {
+  const step = dayStep(state.day)
+  if (!step) return null
+  const { cart } = state.day
+  const projected = projectedStock(state.stock, cart, config)
+  const total = cartTotal(cart, config)
+  const products = PRODUCT_IDS.map((id): ShopProductHud => {
+    const unlocked = productUnlocked(state.unlocks, id)
+    return {
+      id,
+      kind: productKind(id),
+      unlocked,
+      stock: stockAmount(state.stock, id),
+      projected: stockAmount(projected, id),
+      packs: packSizes(id, config).map((units, pack) => ({
+        pack,
+        units,
+        price: packPrice(id, pack, config),
+        discountPercent: packDiscountPercent(pack, config),
+        count: cart.find((l) => l.product === id && l.pack === pack)?.count ?? 0,
+        addProblem: unlocked
+          ? cartChangeProblem(state, { step, product: id, pack, delta: 1 }, config)
+          : 'Locked',
+      })),
+    }
+  })
+  return {
+    step,
+    products,
+    total,
+    cashAfter: state.cash - total,
+    problem: cartProblem(state, cart, config),
+    capacity: stockCapacity(state, config),
+    sheenUnits: { now: sheenUnits(state.stock), projected: sheenUnits(projected) },
+    packages: cart.reduce((sum, l) => sum + l.count, 0),
+    shelfCapacity: shelfCapacity(state.layout),
   }
 }
 
@@ -513,8 +631,8 @@ function sameDay(a: DayHud, b: DayHud): boolean {
     a.selfReady === b.selfReady &&
     a.partnerReady === b.partnerReady &&
     a.canConfirm === b.canConfirm &&
-    a.forecast.min === b.forecast.min &&
-    a.forecast.max === b.forecast.max &&
+    sameData(a.forecast, b.forecast) &&
+    sameData(a.shop, b.shop) &&
     sameStats(a.stats, b.stats) &&
     sameStats(a.totals, b.totals) &&
     sameStock(a.stock, b.stock) &&
@@ -545,6 +663,19 @@ function sameDetail(a: FocusDetail | null, b: FocusDetail | null): boolean {
       a.color === b.color &&
       a.cans === b.cans)
   )
+}
+
+/** Deep equality for plain HUD data (objects, arrays and primitives). */
+function sameData(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  if (keysA.length !== keysB.length) return false
+  const recordA = a as Record<string, unknown>
+  const recordB = b as Record<string, unknown>
+  return keysA.every((key) => Object.hasOwn(recordB, key) && sameData(recordA[key], recordB[key]))
 }
 
 function sameList<T>(a: readonly T[], b: readonly T[], same: (x: T, y: T) => boolean): boolean {
@@ -597,6 +728,7 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
     samePicker(a.sheenPicker, b.sheenPicker) &&
     a.notice === b.notice &&
     a.cash === b.cash &&
+    sameData(a.stockWarnings, b.stockWarnings) &&
     sameDay(a.day, b.day) &&
     sameList(a.unlocks.colors, b.unlocks.colors, (x, y) => x === y) &&
     sameList(a.unlocks.sheens, b.unlocks.sheens, (x, y) => x === y) &&

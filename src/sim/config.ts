@@ -376,13 +376,51 @@ const values = {
     sheens: { matte: 8, semiGloss: 8 } as Partial<Record<SheenId, number>>,
     ounces: { white: 32, yellow: 16, blue: 16 } as Partial<Ounces>,
   },
-  /** Starting storage limits (the Inventory spec), checked by purchases (v0.3). */
+  /** Starting storage limits (the Inventory spec), checked by purchases (see `purchasing.ts`). */
   stockCapacity: {
     emptyCans: 20,
     /** All sheens together. */
     sheenUnits: 30,
     ouncesPerIngredient: 64,
   },
+  /**
+   * Buying supplies between days (the Inventory spec). Unit prices are the material costs (the
+   * Pricing spec: `pricing.canCost`, each sheen's `materialCost`, each ingredient's
+   * `costPerOunce`). Each product comes in three package sizes (small, medium, large: empty cans
+   * and sheen units, or ounces of an ingredient) with a discount in whole percent for each; a
+   * package's price is rounded once to whole dollars, half up.
+   */
+  purchasing: {
+    packs: {
+      emptyCans: [1, 5, 10],
+      sheen: [1, 5, 10],
+      ingredient: [8, 16, 32],
+    },
+    packDiscountPercent: [0, 5, 10],
+    /** Most packages of one size of one product in the cart. */
+    maxPacksPerLine: 20,
+  },
+  /**
+   * Low-stock warnings in the HUD (the UI spec): a supply at or below its threshold is low, at 0
+   * it's out. Only unlocked sheens and ingredients are checked.
+   */
+  lowStock: {
+    emptyCans: 4,
+    /** Units of one sheen. */
+    sheenUnits: 2,
+    /** Ounces of one ingredient (a can holds 4). */
+    ounces: 8,
+  },
+  /**
+   * Completed-paint shelf upgrades (the Leftover paint spec): the shelf's capacity after each and
+   * its price in dollars. Listed in the shop's storage tab; bought and built in 3.5.
+   */
+  storageUpgrades: [
+    { capacity: 4, cost: 100 },
+    { capacity: 8, cost: 250 },
+    { capacity: 16, cost: 500 },
+    { capacity: 24, cost: 800 },
+  ],
   /**
    * What's unlocked when a campaign starts: these color/ingredient groups and sheens. Until days
    * exist (Task 3) the open store also has the early colors: still only White, Yellow and Blue,
@@ -501,7 +539,8 @@ const values = {
     unlockEverything: false,
     /**
      * Shows a "Restock" button that refills the shared supplies to at least the starting amounts
-     * in the solo screen and for the host (v0.2 has no buying yet). Always shown in `vite dev`.
+     * in the solo screen and for the host (free; normal play buys supplies between days). Always
+     * shown in `vite dev`.
      */
     restock: false,
     /**

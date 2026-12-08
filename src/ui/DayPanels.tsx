@@ -1,14 +1,17 @@
+import { useState } from 'react'
 import type { DayHud, UnlocksHud } from '@/src/session'
 import { CONFIG, colorByCode, type DayStep, type IngredientId, type SheenId } from '@/src/sim'
 import { dayClockText } from './dayText'
 import { ResultsTable, ShelfReview } from './DayResultsView'
+import { CartSummary, ForecastView, ShopTab, StorageTab, type CartChangeHandler } from './ShopView'
 
 /*
  * The business day on screen: a clock at the top centre (day number, phase and time left) and,
  * before opening and after the day, a panel with what players need then: the forecast, stock and
  * colors before opening (and whether the last day was saved), the day's results, rating and the
- * round-end review after it, and the ready flow (both ready, the host confirms). Purchasing (3.4)
- * joins it later.
+ * round-end review after it, and the ready flow (both ready, the host confirms). Both times the
+ * panel also has the shared shop's tabs (cans, sheens, ingredients, storage) and the cart, which
+ * the host's confirm buys.
  */
 
 /** The clock at the top centre. */
@@ -51,14 +54,32 @@ interface DayPanelProps {
   onConfirm: (() => void) | null
   /** A review mark: keep a can or throw it away, at the review of day `day`. */
   onReview?: (canId: string, keep: boolean, day: number) => void
+  /** A shop button: packages added to the shared cart, or taken out. */
+  onCartChange?: CartChangeHandler
   /** Before opening: what became of the last day's autosave, or `null`. */
   saveNote?: string | null
   /** Buttons are disabled (the game is paused). */
   disabled?: boolean
 }
 
+type DayTab = 'main' | 'emptyCans' | 'sheen' | 'ingredient' | 'storage'
+
+const SHOP_TABS: [DayTab, string][] = [
+  ['emptyCans', 'Cans'],
+  ['sheen', 'Sheens'],
+  ['ingredient', 'Ingredients'],
+  ['storage', 'Storage'],
+]
+
 /** The panel before opening and with the day's results; nothing at other times. */
-export function DayPanel({
+export function DayPanel(props: DayPanelProps) {
+  const { day } = props
+  if (day.phase !== 'beforeOpening' && day.phase !== 'results') return null
+  // A fresh panel (first tab) for each step.
+  return <DayPanelContent key={`${day.number}-${day.phase}`} {...props} />
+}
+
+function DayPanelContent({
   day,
   unlocks,
   partnerName,
@@ -67,49 +88,76 @@ export function DayPanel({
   onReady,
   onConfirm,
   onReview,
+  onCartChange,
   saveNote = null,
   disabled = false,
 }: DayPanelProps) {
-  if (day.phase !== 'beforeOpening' && day.phase !== 'results') return null
+  const [chosenTab, setTab] = useState<DayTab>('main')
   const results = day.phase === 'results'
   const counting = day.phase === 'beforeOpening' && day.secondsLeft !== null
   const confirmLabel = results ? 'Next day' : 'Open the store'
-  const { stock } = day
-  const sheens = unlocks.sheens.map((id) => `${sheenName(id)} ${stock.sheens[id]}`)
-  const ingredients = (Object.keys(stock.ounces) as IngredientId[])
-    .filter((id) => stock.ounces[id] > 0)
-    .map((id) => `${ingredientName(id)} ${stock.ounces[id]} oz`)
-  const colors = unlocks.colors.map((code) => colorByCode(code)?.name ?? code)
+  const { shop } = day
+  const tab = shop ? chosenTab : 'main'
+  const tabs: [DayTab, string][] = [['main', results ? 'Results' : 'Today'], ...SHOP_TABS]
+  const onChange: CartChangeHandler = onCartChange ?? (() => {})
   return (
-    <section
-      className={results ? 'day-panel day-panel-results' : 'day-panel'}
-      aria-labelledby="day-panel-title"
-    >
+    <section className="day-panel day-panel-wide" aria-labelledby="day-panel-title">
       <h2 id="day-panel-title">{results ? `Day ${day.number} results` : `Day ${day.number}`}</h2>
-      {results && day.results ? (
-        <>
-          <ResultsTable day={day} results={day.results} />
-          {day.review && (
-            <ShelfReview
-              review={day.review}
-              partnerName={partnerName}
-              onReview={onReview ?? (() => {})}
-              disabled={disabled}
-            />
-          )}
-        </>
-      ) : (
-        <div className="day-forecast">
-          <p>
-            Forecast: about {day.forecast.min}–{day.forecast.max} cans of paint today.
-          </p>
-          <p>
-            On hand: {stock.emptyCans} empty cans; {sheens.join(', ')}; {ingredients.join(', ')}.
-          </p>
-          <p>Colors: {colors.join(', ')}.</p>
-          {saveNote && <p className="day-save-note">{saveNote}</p>}
+      {shop && (
+        <div className="day-tabs" role="tablist" aria-label="Between days">
+          {tabs.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`day-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls="day-tab-panel"
+              className="day-tab"
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       )}
+      <div
+        id="day-tab-panel"
+        className="day-tab-panel"
+        {...(shop ? { role: 'tabpanel', 'aria-labelledby': `day-tab-${tab}` } : {})}
+      >
+        {tab === 'main' ? (
+          results && day.results ? (
+            <>
+              <ResultsTable day={day} results={day.results} />
+              {day.review && (
+                <ShelfReview
+                  review={day.review}
+                  partnerName={partnerName}
+                  onReview={onReview ?? (() => {})}
+                  disabled={disabled}
+                />
+              )}
+            </>
+          ) : (
+            <BeforeOpening day={day} unlocks={unlocks} saveNote={saveNote} />
+          )
+        ) : tab === 'storage' && shop ? (
+          <StorageTab shop={shop} />
+        ) : shop && tab !== 'storage' ? (
+          <>
+            <ForecastView forecast={day.forecast} today={!results} />
+            <ShopTab
+              kind={tab}
+              shop={shop}
+              forecast={day.forecast}
+              onChange={onChange}
+              disabled={disabled}
+            />
+          </>
+        ) : null}
+      </div>
+      {shop && <CartSummary day={day} shop={shop} />}
       {counting ? (
         <p className="day-countdown" role="status">
           Opening in {day.secondsLeft}…
@@ -151,5 +199,33 @@ export function DayPanel({
         </>
       )}
     </section>
+  )
+}
+
+/** Before opening: the forecast, what's on hand, the colors and the autosave note. */
+function BeforeOpening({
+  day,
+  unlocks,
+  saveNote,
+}: {
+  day: DayHud
+  unlocks: UnlocksHud
+  saveNote: string | null
+}) {
+  const { stock } = day
+  const sheens = unlocks.sheens.map((id) => `${sheenName(id)} ${stock.sheens[id]}`)
+  const ingredients = (Object.keys(stock.ounces) as IngredientId[])
+    .filter((id) => stock.ounces[id] > 0)
+    .map((id) => `${ingredientName(id)} ${stock.ounces[id]} oz`)
+  const colors = unlocks.colors.map((code) => colorByCode(code)?.name ?? code)
+  return (
+    <div className="day-forecast">
+      <ForecastView forecast={day.forecast} today />
+      <p>
+        On hand: {stock.emptyCans} empty cans; {sheens.join(', ')}; {ingredients.join(', ')}.
+      </p>
+      <p>Colors: {colors.join(', ')}.</p>
+      {saveNote && <p className="day-save-note">{saveNote}</p>}
+    </div>
   )
 }

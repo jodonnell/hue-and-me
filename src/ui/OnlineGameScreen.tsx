@@ -21,6 +21,8 @@ import { OrdersPanel, TicketStrip } from './OrderTickets'
 import { mainKeyLabel } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
+import type { CartChangeHandler } from './ShopView'
+import { StockWarnings } from './StockWarnings'
 import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
 import { useGameMenuKeys, type MenuView } from './useGameMenu'
@@ -100,6 +102,11 @@ export default function OnlineGameScreen({
   const reviewCan = useCallback(
     (canId: string, keep: boolean, day: number) =>
       game.sendPanel({ kind: 'reviewCan', canId, keep, day }),
+    [game]
+  )
+  const changeCart = useCallback<CartChangeHandler>(
+    (step, product, pack, delta) =>
+      game.sendPanel({ kind: 'cartChange', step, product, pack, delta }),
     [game]
   )
   const confirmDay = useCallback(() => {
@@ -195,6 +202,7 @@ export default function OnlineGameScreen({
           hostName={game.role === 'host' ? (me?.name ?? 'the host') : partnerName}
           onReady={readyForDay}
           onReview={reviewCan}
+          onCartChange={changeCart}
           saveNote={saveNote}
           onConfirm={game.role === 'host' ? confirmDay : null}
           disabled={paused}
@@ -251,7 +259,9 @@ export default function OnlineGameScreen({
         recipeBookOpen={bookOpen}
         onOrders={overlays.toggleOrders}
         ordersOpen={ordersOpen}
-      />
+      >
+        {running && <StockWarnings warnings={hud.stockWarnings} />}
+      </ShortcutHints>
       {!problem && !error && menuView !== 'settings' && (
         <PausePanel
           view={view}

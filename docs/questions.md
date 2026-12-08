@@ -73,6 +73,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Unfinished cans on the shelf during the day (from 3.2).** Default: the shelf takes any can; unfinished cans only cost a slot at review. Alternative: refuse unfinished cans on the shelf (3.5).
 - **Starting the shelf review pre-filled (from 3.2).** Default: it starts with a valid choice (oldest finished cans kept), so Next day is never blocked. Alternative: nothing marked, players must choose.
 - **Unfinished cans value on results (from 3.3).** Default: shown as its own line when above $0. Alternative: fold into stored paint value, or hide.
+- **When the shop is open (from 3.4).** Default: before opening and at the results. Alternative: results only.
+- **Package price rounding (from 3.4).** Default: per package (e.g. 5 Matte for $10). Alternative: per line.
+- **Locked products in the shop (from 3.4).** Default: shown and marked locked. Alternative: hidden.
 
 ## Defaults to tune in playtesting
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { isTyping, shortcutForKey, type KeyBindings, type ShortcutAction } from '@/src/session'
 import { ACTION_LABELS, mainKeyLabel } from './prompts'
 import { useKeyLayout } from './settingsContext'
@@ -15,6 +15,8 @@ interface ShortcutHintsProps {
   onOrders?: () => void
   /** Whether the order list is open (its hint shows as pressed). */
   ordersOpen?: boolean
+  /** Shown above the shortcuts (the stock warnings). */
+  children?: ReactNode
 }
 
 const SHORTCUTS: readonly ShortcutAction[] = ['recipeBook', 'orders', 'ping']
@@ -35,6 +37,7 @@ export function ShortcutHints({
   recipeBookOpen = false,
   onOrders,
   ordersOpen = false,
+  children,
 }: ShortcutHintsProps) {
   const layout = useKeyLayout()
   const [note, setNote] = useState<string | null>(null)
@@ -78,6 +81,7 @@ export function ShortcutHints({
 
   return (
     <section className="shortcut-hints" aria-label="Shortcuts">
+      {children}
       {note && (
         <p className="coming-soon" role="status">
           {note}

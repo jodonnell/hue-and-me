@@ -3,9 +3,11 @@ import { FOCUS_ACTIONS } from './interaction'
 import { log } from './log'
 import { INGREDIENT_IDS, SHEEN_IDS } from './paint'
 import { isSolidTile } from './store'
+import { isProductId, maxPackSizes } from './purchasing'
 import type {
   Axis,
   CanReview,
+  CartChange,
   Focus,
   IngredientId,
   DayStep,
@@ -43,6 +45,7 @@ const ACTIONS: readonly PlayerAction[] = [
   'claimOrder',
   'dayReady',
   'reviewCan',
+  'cartChange',
 ]
 
 /** An order claim from untrusted input, or `null` if malformed. */
@@ -82,6 +85,30 @@ export function toCanReview(value: unknown): CanReview | null {
   if (typeof day !== 'number' || !Number.isSafeInteger(day) || day < 1) return null
   if (typeof canId !== 'string' || !CAN_ID.test(canId) || typeof keep !== 'boolean') return null
   return { day, canId, keep }
+}
+
+/**
+ * A shopping cart change from untrusted input, or `null` if malformed: a day step, a known
+ * product, a package size index below the most sizes a product has and a whole, non-zero number of packages (at most
+ * `maxDelta` either way). Whether that product comes in that size is checked by the sim.
+ */
+export function toCartChange(
+  value: unknown,
+  maxDelta: number,
+  config: Config = CONFIG
+): CartChange | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  const step = toDayStep(Object.hasOwn(record, 'step') ? record.step : undefined)
+  const product = Object.hasOwn(record, 'product') ? record.product : undefined
+  const pack = Object.hasOwn(record, 'pack') ? record.pack : undefined
+  const delta = Object.hasOwn(record, 'delta') ? record.delta : undefined
+  if (!step || !isProductId(product)) return null
+  if (typeof pack !== 'number' || !Number.isSafeInteger(pack) || pack < 0) return null
+  if (pack >= maxPackSizes(config)) return null
+  if (typeof delta !== 'number' || !Number.isSafeInteger(delta) || delta === 0) return null
+  if (Math.abs(delta) > maxDelta) return null
+  return { step, product, pack, delta }
 }
 
 /** Pours from untrusted input: at most `max` known ingredients, or `null`. */
@@ -128,9 +155,9 @@ function toAction(value: unknown): PlayerAction | null {
  * or 1 by sign; anything that isn't a finite number becomes 0. A missing or unknown action
  * becomes `none`. `hold` is kept only when it is exactly `true`. `sheen` is kept only with
  * `interact`, `pours` only with `mixerDispense`, `claim` only with `claimOrder`, and `ready` (a
- * boolean) and `readyFor` (a day step) only with `dayReady`, and `review` only with `reviewCan`;
- * an unknown sheen, pours that aren't a can's worth of known ingredients, a malformed claim, ready
- * mark or review mark drop the command.
+ * boolean) and `readyFor` (a day step) only with `dayReady`, `review` only with `reviewCan`, and
+ * `cart` only with `cartChange`; an unknown sheen, pours that aren't a can's worth of known
+ * ingredients, a malformed claim, ready mark, review mark or cart change drop the command.
  */
 export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInput {
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
@@ -194,6 +221,15 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     if (review) input.review = review
     else {
       log.warn('Invalid review mark; command ignored', { review: typeof record.review })
+      input.action = 'none'
+    }
+  }
+  if (input.action === 'cartChange') {
+    const raw = Object.hasOwn(record, 'cart') ? record.cart : undefined
+    const cart = toCartChange(raw, config.purchasing.maxPacksPerLine, config)
+    if (cart) input.cart = cart
+    else {
+      log.warn('Invalid cart change; command ignored', { cart: typeof raw })
       input.action = 'none'
     }
   }

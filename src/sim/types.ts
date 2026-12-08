@@ -184,6 +184,10 @@ export interface Player {
  *
  * `reviewCan` keeps a can or marks it to be thrown away in the round-end review at the results
  * (`PlayerInput.review`, see `review.ts`); it needs no focus and is ignored at any other time.
+ *
+ * `cartChange` adds packages to the shared shopping cart or takes them out (`PlayerInput.cart`,
+ * see `purchasing.ts`), before opening or at the results; it needs no focus and is ignored at any
+ * other step.
  */
 export type PlayerAction =
   | 'none'
@@ -195,6 +199,7 @@ export type PlayerAction =
   | 'claimOrder'
   | 'dayReady'
   | 'reviewCan'
+  | 'cartChange'
 
 /**
  * With `claimOrder`: mark an order as this player's ("mine", `mine: true`) or drop that mark.
@@ -214,6 +219,35 @@ export interface CanReview {
   day: number
   canId: string
   keep: boolean
+}
+
+/**
+ * Something the store buys between days (the Inventory spec): empty cans (lids included), units
+ * of a sheen, or ounces of an ingredient.
+ */
+export type ProductId = 'emptyCans' | SheenId | IngredientId
+
+/**
+ * A line in the shared shopping cart: `count` packages of `product` in its package size `pack`
+ * (0 small, 1 medium, 2 large; see `CONFIG.purchasing.packs`).
+ */
+export interface CartLine {
+  product: ProductId
+  pack: number
+  /** Whole packages, from 1. */
+  count: number
+}
+
+/**
+ * With `cartChange`: add `delta` packages of `product` in size `pack` to the cart (negative takes
+ * them out). `step` is the step the change was made at (before opening or the results of a day);
+ * at any other it's ignored.
+ */
+export interface CartChange {
+  step: DayStep
+  product: ProductId
+  pack: number
+  delta: number
 }
 
 /** The command bound to a key, whose target is the player's focus. */
@@ -304,6 +338,8 @@ export interface PlayerInput {
   readyFor?: DayStep
   /** With `reviewCan`: which can, and whether it's kept. */
   review?: CanReview
+  /** With `cartChange`: what to add to the shared cart or take out of it. */
+  cart?: CartChange
   /**
    * The focus the player saw when they pressed the command key (a networked guest sends it, since
    * its view lags the host's). If present, the command runs only if it still equals the sim's own
@@ -707,4 +743,10 @@ export interface DayState {
    * Every other can is kept when the host confirms (see `review.ts`). Empty in every other phase.
    */
   discard: string[]
+  /**
+   * The shared shopping cart (see `purchasing.ts`): edited by either player before opening (until
+   * the countdown) and at the results, bought once when the host confirms. One line per product
+   * and package size, in product then size order. Empty at every other time.
+   */
+  cart: CartLine[]
 }

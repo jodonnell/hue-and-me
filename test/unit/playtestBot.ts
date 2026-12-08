@@ -1,6 +1,14 @@
 import {
   CONFIG,
+  PRODUCT_IDS,
   canInSlot,
+  changeCart,
+  dayForecast,
+  forecastDayNumber,
+  packSizes,
+  productUnlocked,
+  projectedStock,
+  stockAmount,
   canMatchesItem,
   carriedCan,
   collectionSpots,
@@ -29,6 +37,7 @@ import {
   type PlayerAction,
   type PlayerId,
   type PlayerInput,
+  type ProductId,
   type SheenId,
   type Station,
   type TickInputs,
@@ -54,6 +63,8 @@ import {
  * Days: before opening and at the results, each bot marks itself ready (a `dayReady` press),
  * players without a bot count as ready (like solo play's idle partner), and the runner confirms
  * as the host would once everyone is. `untilResults` stops the run when a day's results show.
+ * With `buy`, before marking ready the runner fills the shared cart for the forecast day (see
+ * `shopFor`), so the bots can keep playing day after day without the debug restock.
  */
 
 export interface BotOptions {
@@ -63,8 +74,10 @@ export interface BotOptions {
   reactionTicks?: number
   /** Ticks per key in the mixer panel (4 pours and Enter). Default 4 (0.2 s). */
   panelTicksPerKey?: number
-  /** Refill supplies whenever one runs low (Task 2 has no buying). Default true. */
+  /** Refill supplies for free whenever one runs low (the debug restock). Default true. */
   restock?: boolean
+  /** Buy supplies between days (before opening and at the results, see `shopFor`). Default false. */
+  buy?: boolean
   /** Called with a line about what each bot is doing while the shaker stands idle. */
   trace?: (line: string) => void
   /** Stop as soon as a day's results show (before `ticks` run out). Default false. */
@@ -353,6 +366,42 @@ function stockLow(state: GameState): boolean {
   )
 }
 
+/**
+ * A simple buy-what-runs-low policy, as player p1 through the shared cart: each unlocked supply
+ * is topped up towards twice the forecast day's high estimate (empty cans: the forecast's cans;
+ * sheens and ingredients: their share), with the largest package that doesn't overshoot (else the
+ * smallest), until the target, the storage room or the cash stops it.
+ */
+export function shopFor(state: GameState, config: Config = CONFIG): GameState {
+  const step = dayStep(state.day)
+  if (!step) return state
+  const forecast = dayForecast(forecastDayNumber(state.day), state.unlocks, config)
+  const target = (product: ProductId): number => {
+    if (product === 'emptyCans') return forecast.cans.max * 2
+    const sheen = forecast.sheens.find((x) => x.id === product)
+    if (sheen) return sheen.max * 2
+    return (forecast.ingredients.find((x) => x.id === product)?.max ?? 0) * 2
+  }
+  let next = state
+  for (const product of PRODUCT_IDS) {
+    if (!productUnlocked(next.unlocks, product)) continue
+    const sizes = packSizes(product, config)
+    for (let tries = 0; tries < 20; tries++) {
+      const have = stockAmount(projectedStock(next.stock, next.day.cart, config), product)
+      const missing = target(product) - have
+      if (missing <= 0) break
+      let pack = 0
+      sizes.forEach((units, i) => {
+        if (units <= missing) pack = i
+      })
+      const changed = changeCart(next, 'p1', { step, product, pack, delta: 1 }, config)
+      if (!changed.ok) break
+      next = changed.value
+    }
+  }
+  return next
+}
+
 /** Runs the bots for `ticks` ticks from `start`. */
 export function runBots(
   start: GameState,
@@ -624,20 +673,23 @@ export function runBots(
     return null
   }
 
-  const machineTiles = [mixer, lid, shaker, canSupply, sheenSupply].map(workTile)
+  const machineTiles = [mixer, lid, shaker, canSupply, sheenSupply, register].map(workTile)
 
   /**
-   * An idle bot standing where a machine is worked steps back a tile (as a person would), so it
-   * doesn't block the partner who needs that machine.
+   * An idle bot standing where a machine (or the register) is worked steps back a tile (as a
+   * person would), so it doesn't block the partner who needs it: down the store, else up it.
    */
   function stepAside(state: GameState, bot: Bot): PlayerInput {
     const me = state.players.find((p) => p.id === bot.id)
     if (!me) return IDLE
     const here = tileOf(me, config)
     if (!machineTiles.some((t) => t.x === here.x && t.y === here.y)) return IDLE
-    const below = { x: here.x, y: here.y + 1 }
-    if (isSolidTile(state.layout, below.x, below.y)) return IDLE
-    return moveToward(state, bot, below, config) ?? IDLE
+    for (const dy of [1, -1]) {
+      const next = { x: here.x, y: here.y + dy }
+      if (isSolidTile(state.layout, next.x, next.y)) continue
+      return moveToward(state, bot, next, config) ?? IDLE
+    }
+    return IDLE
   }
 
   function inputFor(state: GameState, bot: Bot): PlayerInput {
@@ -688,6 +740,7 @@ export function runBots(
   }
 
   let state = start
+  let shopped: string | null = null
   let thrownAway = 0
   let ran = 0
   let workingTicks = 0
@@ -697,6 +750,13 @@ export function runBots(
     if (doRestock && stockLow(state)) state = restock(state, config)
     const inputs: TickInputs = {}
     if (dayAwaitsReady(state.day)) {
+      // Shop once per step, before anyone is ready (a cart change clears the ready marks).
+      const step = dayStep(state.day)
+      const stepKey = step ? `${step.day}/${step.step}` : null
+      if (options.buy && stepKey && stepKey !== shopped) {
+        shopped = stepKey
+        state = shopFor(state, config)
+      }
       // Before opening or at the results: everyone ready, then the host confirms.
       for (const p of state.players) {
         if (!options.bots.includes(p.id)) state = setDayReady(state, p.id, true)
