@@ -423,8 +423,13 @@ export function productionPatienceSeconds(
  * unlocked color (by the day's weights, see `colorWeight`) and sheen picked by the RNG. Their
  * production patience starts, and they head for a free spot by an aisle (or to the side).
  */
-function placeOrder(state: GameState, customer: Customer, config: Config): GameState {
-  if (freeWaitSpots(state).length === 0) return state
+function placeOrder(
+  state: GameState,
+  customer: Customer,
+  config: Config,
+  spot?: TilePoint
+): GameState {
+  if (!spot && freeWaitSpots(state).length === 0) return state
   const settings = customerSettings(config)
   let rng = state.rng
   const draw = (min: number, maxExclusive: number) => {
@@ -467,9 +472,12 @@ function placeOrder(state: GameState, customer: Customer, config: Config): GameS
   // Somewhere to wait that no other customer has picked. Taking the order made sure there is
   // one; if not (the layout changed), the customer keeps ordering until a spot frees up rather
   // than wait in the queue or the doorway.
-  const chosen = pick(rng, freeWaitSpots(state))
-  rng = chosen.rng
-  const waitSpot = chosen.value
+  let waitSpot = spot
+  if (!waitSpot) {
+    const chosen = pick(rng, freeWaitSpots(state))
+    rng = chosen.rng
+    waitSpot = chosen.value
+  }
 
   const order: Order = {
     number: state.nextOrderNumber,
@@ -736,6 +744,11 @@ export function spawnCustomer(
 ): Outcome<GameState> {
   const problem = arrivalProblem(state, config)
   if (problem) return refuse(problem)
+  return ok(admitCustomer(state, config, orderSize))
+}
+
+/** `spawnCustomer` without its checks: needs a free entrance. */
+function admitCustomer(state: GameState, config: Config, orderSize?: number): GameState {
   const entrance = pick(state.rng, freeEntrances(state, config))
   let rng = entrance.rng
   let size = orderSize
@@ -767,12 +780,87 @@ export function spawnCustomer(
     orderSize: Math.max(1, Math.round(Number.isFinite(size) ? size : 1)),
   }
   log.info('Customer arrived', { customerId: customer.id })
-  return ok({
+  return {
     ...state,
     rng: look.rng,
     customers: [...state.customers, customer],
     nextCustomerId: state.nextCustomerId + 1,
-  })
+  }
+}
+
+/**
+ * The developer stress fill (`config.debug.stressCustomers`, `&stress=N` in `vite dev` only; 0,
+ * off, in every release): while the store is open and has fewer than N customers, one more comes
+ * in this tick, past `maxInStore`. They line up while the queue has room; after that they come in
+ * with their order already placed (as if it had been taken) and walk to a free wait spot, and
+ * none come in once every wait spot is taken (the fullest spots first, furthest from the doors).
+ * Nobody serves them, so their patience runs out as usual; with 30 in the starting store there is
+ * little room to walk, so those leaving may stand stuck in the crowd until others go. At most
+ * `debug.maxStressCustomers`. For measuring the frame rate with a crowded store (5.7), not play.
+ */
+export function stressArrival(state: GameState, config: Config = CONFIG): GameState {
+  const target = Math.min(
+    whole(config.debug.maxStressCustomers, 0),
+    whole(config.debug.stressCustomers, 0)
+  )
+  if (target === 0 || state.day.phase !== 'open' || state.customers.length >= target) return state
+  if (freeEntrances(state, config).length === 0) return state
+  const queueFull = customerQueue(state).length >= queueSpots(state.layout).length
+  const spot = queueFull ? stressWaitSpot(state, config) : null
+  if (queueFull && !spot) return state
+  const unordered = state.customers.filter(
+    (c) => c.orderNumber === null && c.phase !== 'leaving'
+  ).length
+  if (state.orders.length + unordered >= customerSettings(config).maxOrders) return state
+  const admitted = admitCustomer(state, config)
+  if (!queueFull) return admitted
+  const customer = admitted.customers[admitted.customers.length - 1]
+  return placeOrder(admitted, customer, config, spot ?? undefined)
+}
+
+/**
+ * Where the next stress customer waits: of the free wait spots (by an aisle or to the side), the
+ * one furthest from the entrances by a walk that keeps off every spot already picked (ties to the
+ * first in row order), so the store fills from the back and newcomers needn't squeeze past those
+ * already standing.
+ */
+function stressWaitSpot(state: GameState, config: Config): TilePoint | null {
+  const { layout } = state
+  const { width, height } = layout
+  const { browse, side } = waitSpots(layout)
+  const taken = new Set(
+    state.customers.flatMap((c) => (c.waitSpot ? [c.waitSpot.y * width + c.waitSpot.x] : []))
+  )
+  const distance = new Int32Array(width * height).fill(-1)
+  const queue: number[] = []
+  for (const { tile } of entrances(layout, config)) {
+    distance[tile.y * width + tile.x] = 0
+    queue.push(tile.y * width + tile.x)
+  }
+  for (let head = 0; head < queue.length; head++) {
+    const index = queue[head]
+    const x = index % width
+    const y = Math.floor(index / width)
+    for (const { dx, dy } of NEIGHBOURS) {
+      const nx = x + dx
+      const ny = y + dy
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue
+      const next = ny * width + nx
+      if (distance[next] !== -1 || taken.has(next) || !isCustomerTile(layout, nx, ny)) continue
+      distance[next] = distance[index] + 1
+      queue.push(next)
+    }
+  }
+  let best: TilePoint | null = null
+  let bestDistance = 0
+  for (const t of [...browse, ...side]) {
+    const d = distance[t.y * width + t.x]
+    if (d > bestDistance) {
+      best = t
+      bestDistance = d
+    }
+  }
+  return best
 }
 
 /**
@@ -815,6 +903,8 @@ export function advanceCustomers(state: GameState, config: Config = CONFIG): Gam
       }
     }
   }
+
+  next = stressArrival(next, config)
 
   if (next.customers.length === 0) return next
   const spots = queueSpots(next.layout)

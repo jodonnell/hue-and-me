@@ -25,7 +25,7 @@ import {
 } from '@/src/sim'
 import { createFixedStepClock } from './fixedStep'
 import type { GameFrame, NetGame } from './gameFrame'
-import { playerHudEqual, selectPlayerHud } from './hud'
+import { selectPlayerHud, shareHud } from './hud'
 import { createKeyboardInput } from './keyboard'
 import { createProductionPanels } from './panels'
 import { createSignalChannel } from './signals'
@@ -162,8 +162,8 @@ export function createGuestGame({
       notice: panels.notice,
     })
   const notify = () => {
-    const next = selectHud()
-    if (playerHudEqual(next, hud)) return
+    const next = shareHud(hud, selectHud())
+    if (next === hud) return
     hud = next
     for (const listener of [...listeners]) listener()
   }

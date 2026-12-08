@@ -29,6 +29,20 @@ function buildId(): string {
 export default defineConfig(({ command }) => ({
   plugins: [react()],
   base: './',
+  build: {
+    rolldownOptions: {
+      output: {
+        // React in its own chunk: it changes less often than the game (browsers keep it cached
+        // across deploys), and the entry stays under Vite's 500 kB warning. PixiJS is already
+        // split off: only the lazily loaded game screens import it.
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   define: {
     // `vite dev` (and Vitest) use a fixed "dev" so dev servers on the same code always match.
     __APP_BUILD__: JSON.stringify(command === 'build' ? buildId() : 'dev'),

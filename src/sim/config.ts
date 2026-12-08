@@ -1142,6 +1142,14 @@ const values = {
      * if there's room. Always shown in `vite dev`.
      */
     spawnCustomer: false,
+    /**
+     * Keeps this many customers in the store while it's open, past `customers.maxInStore`
+     * (`stressArrival` in `customers.ts`; dev builds set it with `&stress=N`), to measure the
+     * frame rate with a crowded store. 0 (off) in every release.
+     */
+    stressCustomers: 0,
+    /** The most `stressCustomers` may be (within the snapshot limit, `NET_CONFIG.maxCustomers`). */
+    maxStressCustomers: 60,
   },
 }
 

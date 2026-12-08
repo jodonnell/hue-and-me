@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import type { DayHud, EndDayHud, UnlocksHud } from '@/src/session'
 import {
   CONFIG,
@@ -34,7 +34,13 @@ import { unlockCondition, unlockIdText, unlockRuleName } from './unlockText'
  */
 
 /** The clock at the top centre. */
-export function DayClock({ day, tutorial = false }: { day: DayHud; tutorial?: boolean }) {
+export const DayClock = memo(function DayClock({
+  day,
+  tutorial = false,
+}: {
+  day: DayHud
+  tutorial?: boolean
+}) {
   // The tutorial's clock doesn't run (5.5): say so rather than show a frozen time.
   if (tutorial) {
     return (
@@ -58,7 +64,7 @@ export function DayClock({ day, tutorial = false }: { day: DayHud; tutorial?: bo
       {hint && <p className="day-clock-hint">{hint}</p>}
     </section>
   )
-}
+})
 
 /**
  * After hours, at the top right: "End day" (4.4). Lights out comes once both players have chosen

@@ -1,4 +1,4 @@
-import { playerHudEqual, selectPlayerHud, type PlayerHud } from '@/src/session/hud'
+import { playerHudEqual, selectPlayerHud, shareHud, type PlayerHud } from '@/src/session/hud'
 import { startingStock } from '@/src/sim/cans'
 import { startingUnlocks } from '@/src/sim/unlocks'
 import { CONFIG } from '@/src/sim/config'
@@ -130,5 +130,48 @@ describe('playerHudEqual', () => {
       sheens: [...base.unlocks.sheens, 'satin' as const],
     }
     expect(playerHudEqual(base, { ...base, unlocks: sheens })).toBe(false)
+  })
+})
+
+describe('shareHud (5.7)', () => {
+  const base: PlayerHud = selectPlayerHud(game({ x: 1500, y: 2400 }), 'p1')
+  const ticket = (orderNumber: number, patienceSeconds: number): PlayerHud['tickets'][number] => ({
+    orderNumber,
+    customerId: `customer-${orderNumber}`,
+    items: [{ color: 'WHT-01', sheen: 'matte', price: 20, status: 'toDo', onShelf: false }],
+    total: 20,
+    status: 'toDo',
+    patienceSeconds,
+    patienceTotalSeconds: 90,
+    mood: 'happy',
+    mine: false,
+    partners: false,
+  })
+  const withTickets: PlayerHud = { ...base, tickets: [ticket(1, 80), ticket(2, 70)] }
+
+  it('keeps the previous value when nothing shown changed', () => {
+    expect(shareHud(withTickets, structuredClone(withTickets))).toBe(withTickets)
+  })
+
+  it('keeps the unchanged parts, so memoized components skip them', () => {
+    const next = structuredClone(withTickets)
+    next.tickets[1] = { ...next.tickets[1], patienceSeconds: 69 }
+    const shared = shareHud(withTickets, next)
+    expect(shared).not.toBe(withTickets)
+    expect(shared.tickets).not.toBe(withTickets.tickets)
+    expect(shared.tickets[0]).toBe(withTickets.tickets[0])
+    expect(shared.tickets[1]).toBe(next.tickets[1])
+    expect(shared.day).toBe(withTickets.day)
+    expect(shared.unlocks).toBe(withTickets.unlocks)
+    expect(shared.focus).toBe(withTickets.focus)
+    expect(shared.stockWarnings).toBe(withTickets.stockWarnings)
+    expect(playerHudEqual(shared, next)).toBe(true)
+  })
+
+  it('keeps the ticket list when only something else changed', () => {
+    const next = { ...structuredClone(withTickets), cash: 999 }
+    const shared = shareHud(withTickets, next)
+    expect(shared.cash).toBe(999)
+    expect(shared.tickets).toBe(withTickets.tickets)
   })
 })

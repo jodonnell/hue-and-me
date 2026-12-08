@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { memo, useEffect, useSyncExternalStore } from 'react'
 import { NET_CONFIG } from '@/src/net'
 import {
   actionForKey,
@@ -32,7 +32,7 @@ interface SignalFeedProps {
  * The latest pings and quick messages, oldest first, each with its icon and words ("Jacob pinged
  * the shaker"), and why your last one was refused. Lines go once their time is up.
  */
-export function SignalFeed({ board, names, looks = {} }: SignalFeedProps) {
+export const SignalFeed = memo(function SignalFeed({ board, names, looks = {} }: SignalFeedProps) {
   const feed = useSyncExternalStore(board.subscribe, board.getFeed)
   const showing = feed.entries.length > 0 || feed.note !== null
   useEffect(() => {
@@ -64,7 +64,7 @@ export function SignalFeed({ board, names, looks = {} }: SignalFeedProps) {
       )}
     </section>
   )
-}
+})
 
 /**
  * The message a digit key (number row or pad, with or without Shift) sends, by index; `null` for

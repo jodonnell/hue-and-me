@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import type { DayHud } from '@/src/session'
 import { moneyText } from './dayText'
 import { hudStyle, topLayout } from './hudLayout'
@@ -11,7 +11,7 @@ import { useHudFrame } from './useHudFrame'
  */
 
 /** Top left: the day, shared cash and today's revenue (sales and tips). */
-export function DayStats({ day, cash }: { day: DayHud; cash: number }) {
+export const DayStats = memo(function DayStats({ day, cash }: { day: DayHud; cash: number }) {
   return (
     <dl className="hud-figures day-stats" role="group" aria-label="Day and money">
       <div className="hud-figure hud-day">
@@ -30,10 +30,10 @@ export function DayStats({ day, cash }: { day: DayHud; cash: number }) {
       </div>
     </dl>
   )
-}
+})
 
 /** Top right: today's customers served and lost, and satisfaction so far. */
-export function ServiceStats({ day }: { day: DayHud }) {
+export const ServiceStats = memo(function ServiceStats({ day }: { day: DayHud }) {
   const { served, lost, satisfactionPercent } = day.today
   return (
     <dl className="hud-figures service-stats" role="group" aria-label="Today's customers">
@@ -51,7 +51,7 @@ export function ServiceStats({ day }: { day: DayHud }) {
       </div>
     </dl>
   )
-}
+})
 
 interface GameHudProps {
   topLeft: ReactNode

@@ -16,7 +16,9 @@ import { CONFIG, type Config } from '@/src/sim'
  * the order size of a `?solo` or `?seat` game, to try multi-can orders before days unlock them;
  * `&day=N` starts a new game on day N (1 to 999), and `&daylen=S` shortens the open period to S
  * seconds (10 to 600; after hours becomes a quarter of that, at least 5 s and at most the usual);
- * `&broke` starts a new game with no cash and no supplies, to try the emergency supplier credit.
+ * `&broke` starts a new game with no cash and no supplies, to try the emergency supplier credit;
+ * `&stress=N` (1 to 60) keeps N customers in the store while it's open, to measure the frame rate
+ * (see `stressArrival` in `src/sim/customers.ts` and `scripts/perf-stress.mjs`).
  */
 
 export type StartMode =
@@ -62,7 +64,7 @@ export function startModeFromUrl(pageUrl: string): StartMode {
 }
 
 /** Parameters removed with the shortcuts when leaving a shortcut game. */
-const CLEARED_PARAMS = [...START_PARAMS, 'orders', 'day', 'daylen', 'broke', 'cash']
+const CLEARED_PARAMS = [...START_PARAMS, 'orders', 'day', 'daylen', 'broke', 'cash', 'stress']
 
 /** The page address without the shortcut parameters (so a reload opens the menu). */
 export function withoutStartParams(pageUrl: string): string {
@@ -132,6 +134,14 @@ export function startCashFromUrl(pageUrl: string): number | null {
   return wholeParam(pageUrl, 'cash', 1, 999_999)
 }
 
+/**
+ * The stress fill from `&stress=N` (1 to `debug.maxStressCustomers` customers), or `null`. Only
+ * `vite dev` reads it.
+ */
+export function stressCustomersFromUrl(pageUrl: string): number | null {
+  return wholeParam(pageUrl, 'stress', 1, CONFIG.debug.maxStressCustomers)
+}
+
 /** Whether the page address has `&broke` (once, with no value or `1`). Only `vite dev` reads it. */
 export function brokeFromUrl(pageUrl: string): boolean {
   try {
@@ -146,7 +156,8 @@ export function brokeFromUrl(pageUrl: string): boolean {
  * The game config for a shortcut game: when `dev` (`import.meta.env.DEV`), `config` with the
  * order size from `&orders=`, the starting day from `&day=`, the open period from `&daylen=`
  * (after hours shortened to match), a broke start from `&broke` and the starting cash from
- * `&cash=` (to try buying machines); otherwise `config` unchanged.
+ * `&cash=` (to try buying machines) and the stress fill from `&stress=`; otherwise `config`
+ * unchanged.
  */
 export function devConfigFromUrl(pageUrl: string, dev: boolean, config: Config = CONFIG): Config {
   if (!dev) return config
@@ -155,10 +166,19 @@ export function devConfigFromUrl(pageUrl: string, dev: boolean, config: Config =
   const openSeconds = dayLengthFromUrl(pageUrl)
   const broke = brokeFromUrl(pageUrl)
   const cash = startCashFromUrl(pageUrl)
-  if (!orderSize && startDay === null && openSeconds === null && !broke && cash === null) {
+  const stress = stressCustomersFromUrl(pageUrl)
+  if (
+    !orderSize &&
+    startDay === null &&
+    openSeconds === null &&
+    !broke &&
+    cash === null &&
+    stress === null
+  ) {
     return config
   }
   let next: Config = config
+  if (stress !== null) next = { ...next, debug: { ...next.debug, stressCustomers: stress } }
   if (cash !== null) next = { ...next, pricing: { ...next.pricing, startingCash: cash } }
   if (broke) next = { ...next, debug: { ...next.debug, startBroke: true } }
   if (orderSize) next = { ...next, customers: { ...next.customers, orderSize } }

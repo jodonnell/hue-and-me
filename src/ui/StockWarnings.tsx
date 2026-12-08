@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   formatOunces,
   isIngredientProduct,
@@ -26,7 +27,11 @@ interface StockWarningsProps {
 }
 
 /** The warnings, or nothing when every supply is fine. */
-export function StockWarnings({ warnings, onPing, pingEnabled = true }: StockWarningsProps) {
+export const StockWarnings = memo(function StockWarnings({
+  warnings,
+  onPing,
+  pingEnabled = true,
+}: StockWarningsProps) {
   if (warnings.length === 0) return null
   return (
     <section className="stock-warnings" aria-label="Stock warnings">
@@ -58,4 +63,4 @@ export function StockWarnings({ warnings, onPing, pingEnabled = true }: StockWar
       </ul>
     </section>
   )
-}
+})

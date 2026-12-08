@@ -8,6 +8,7 @@ import {
   startDayFromUrl,
   orderSizeFromUrl,
   startModeFromUrl,
+  stressCustomersFromUrl,
   withoutStartParams,
 } from '../../src/ui/startMode'
 
@@ -184,6 +185,18 @@ describe('dev day shortcuts', () => {
     expect(brokeFromUrl('https://example.com/?solo&broke&broke')).toBe(false)
     expect(devConfigFromUrl(url, true).debug.startBroke).toBe(true)
     expect(devConfigFromUrl(url, false)).toBe(CONFIG)
+    expect(withoutStartParams(url)).toBe('https://example.com/')
+  })
+
+  it('keeps &stress=N customers in the store in dev builds only (to measure the frame rate)', () => {
+    const url = 'https://example.com/?solo&stress=30&daylen=600'
+    expect(stressCustomersFromUrl(url)).toBe(30)
+    for (const bad of ['&stress=0', '&stress=61', '&stress=x', '&stress=1&stress=2']) {
+      expect(stressCustomersFromUrl(`https://example.com/?solo${bad}`), bad).toBeNull()
+    }
+    expect(devConfigFromUrl(url, true).debug.stressCustomers).toBe(30)
+    expect(devConfigFromUrl(url, false)).toBe(CONFIG)
+    expect(CONFIG.debug.stressCustomers).toBe(0)
     expect(withoutStartParams(url)).toBe('https://example.com/')
   })
 })

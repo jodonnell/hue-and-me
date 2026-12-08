@@ -128,6 +128,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Slow pairs in the late game (from 5.6).** They lose about a third of customers from day 13, though never go broke and earn medals on most days. Default: accept. Alternative: an adaptive or "relaxed" difficulty, or lower demand from day 13 (quieter days for good pairs too).
 - **4-can orders (from 5.6).** Default: from day 26. Alternative: day 21 (harder for slow pairs).
 - **Late machines barely used (from 5.6).** An express shaker bought late sits far away and is rarely the nearest free shaker. Default: leave it as something to spend on. Alternative: make late machines save work (see ideas.md).
+- **Checks left to the user (from 5.7).** Firefox and Safari (main menu; `?solo`, open the store, customers walk in; pour at the mixer; a `&daylen=10` day reaching results; sound after the first click; no console errors; on a dev server `?solo&stress=30&daylen=600` stays smooth). For Safari automation, turn on Develop → Allow Remote Automation. A two-network connection test, with and without a TURN server in `VITE_ICE_SERVERS`.
 
 ## Defaults to tune in playtesting
 

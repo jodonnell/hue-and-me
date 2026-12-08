@@ -1,8 +1,9 @@
 /*
  * Where PeerJS finds the signaling broker and which ICE (STUN/TURN) servers WebRTC uses. Read
  * from Vite env vars at build time so a self-hosted PeerServer or a TURN server can be swapped in
- * without code changes. Every variable is optional; the defaults are the public PeerJS cloud
- * broker and PeerJS's own ICE list. See README.md.
+ * without code changes (no relay service is bundled). Every variable is optional; the defaults are
+ * the public PeerJS cloud broker and PeerJS's own ICE list. See README.md, "Online play: broker
+ * and relay".
  */
 
 export interface PeerOptions {
@@ -11,7 +12,10 @@ export interface PeerOptions {
   path: string
   secure: boolean
   key: string
-  /** `null` keeps PeerJS's built-in ICE servers (a Google STUN server and PeerJS's TURN relay). */
+  /**
+   * `null` keeps PeerJS's built-in ICE list: a Google STUN server and PeerJS's public TURN hosts,
+   * which no longer resolve (2.4), so in practice no relay. Set `VITE_ICE_SERVERS` to add one.
+   */
   iceServers: RTCIceServer[] | null
 }
 

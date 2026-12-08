@@ -110,7 +110,9 @@ import {
 /*
  * What the HUD shows for one player, picked out of sim state. React reads it through a store
  * (`useSyncExternalStore`), so it's rebuilt every tick but only replaced, and only re-renders the
- * HUD, when something it shows changes (`playerHudEqual`).
+ * HUD, when something it shows changes (`playerHudEqual`). The replacement keeps the previous
+ * value's parts that didn't change (`shareHud`), so memoized components (a ticket card, the day
+ * panel) skip rendering when theirs is the same object.
  */
 
 /** What the HUD shows of a carried can (the first, for a bundle). */
@@ -1421,21 +1423,32 @@ function samePicker(a: SheenPickerHud | null, b: SheenPickerHud | null): boolean
   )
 }
 
+function sameCarried(a: CarriedCanHud | null, b: CarriedCanHud | null): boolean {
+  return (
+    a === b ||
+    (a !== null &&
+      b !== null &&
+      a.id === b.id &&
+      a.sheen === b.sheen &&
+      sameOunces(a.ounces, b.ounces) &&
+      a.state === b.state &&
+      a.count === b.count &&
+      a.orderNumber === b.orderNumber)
+  )
+}
+
+function sameUnlocks(a: UnlocksHud, b: UnlocksHud): boolean {
+  return (
+    sameList(a.colors, b.colors, (x, y) => x === y) &&
+    sameList(a.sheens, b.sheens, (x, y) => x === y)
+  )
+}
+
 /** True if two HUD values show the same thing. */
 export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
-  const sameCan =
-    a.carrying === b.carrying ||
-    (a.carrying !== null &&
-      b.carrying !== null &&
-      a.carrying.id === b.carrying.id &&
-      a.carrying.sheen === b.carrying.sheen &&
-      sameOunces(a.carrying.ounces, b.carrying.ounces) &&
-      a.carrying.state === b.carrying.state &&
-      a.carrying.count === b.carrying.count &&
-      a.carrying.orderNumber === b.carrying.orderNumber)
   return (
     a.playerId === b.playerId &&
-    sameCan &&
+    sameCarried(a.carrying, b.carrying) &&
     sameFocusHud(a.focus, b.focus) &&
     sameMixer(a.mixer, b.mixer) &&
     samePicker(a.sheenPicker, b.sheenPicker) &&
@@ -1446,8 +1459,42 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
     a.warehouseUnlocked === b.warehouseUnlocked &&
     sameData(a.tutorial, b.tutorial) &&
     sameDay(a.day, b.day) &&
-    sameList(a.unlocks.colors, b.unlocks.colors, (x, y) => x === y) &&
-    sameList(a.unlocks.sheens, b.unlocks.sheens, (x, y) => x === y) &&
+    sameUnlocks(a.unlocks, b.unlocks) &&
     sameList(a.tickets, b.tickets, sameTicket)
   )
+}
+
+/** `previous` if it shows the same as `next`, else `next`. */
+function keep<T>(previous: T, next: T, same: (a: T, b: T) => boolean): T {
+  return same(previous, next) ? previous : next
+}
+
+/**
+ * The HUD to publish after `previous`: `previous` itself if nothing it shows changed (see
+ * `playerHudEqual`), else `next` with every part that didn't change (the day, each ticket, the
+ * ticket list, the carried can, the panels...) taken from `previous`, so components memoized on
+ * those parts don't re-render. With 30 customers a ticket's patience changes about every tick
+ * somewhere (5.7); this keeps a change to one ticket from redrawing them all.
+ */
+export function shareHud(previous: PlayerHud, next: PlayerHud): PlayerHud {
+  if (playerHudEqual(previous, next)) return previous
+  const byNumber = new Map(previous.tickets.map((t) => [t.orderNumber, t]))
+  const tickets = next.tickets.map((ticket) => {
+    const old = byNumber.get(ticket.orderNumber)
+    return old && sameTicket(old, ticket) ? old : ticket
+  })
+  const sameTickets =
+    tickets.length === previous.tickets.length && tickets.every((t, i) => t === previous.tickets[i])
+  return {
+    ...next,
+    carrying: keep(previous.carrying, next.carrying, sameCarried),
+    focus: keep(previous.focus, next.focus, sameFocusHud),
+    mixer: keep(previous.mixer, next.mixer, sameMixer),
+    sheenPicker: keep(previous.sheenPicker, next.sheenPicker, samePicker),
+    unlocks: keep(previous.unlocks, next.unlocks, sameUnlocks),
+    tickets: sameTickets ? previous.tickets : tickets,
+    day: keep(previous.day, next.day, sameDay),
+    stockWarnings: keep(previous.stockWarnings, next.stockWarnings, sameData),
+    tutorial: keep(previous.tutorial, next.tutorial, sameData),
+  }
 }

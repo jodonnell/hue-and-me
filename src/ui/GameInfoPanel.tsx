@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import type { KeyBindings, KeyLayoutMap } from '@/src/session'
 import { MovementKeys } from './MovementKeys'
 import { keyLabel, mainKeyLabel, movementKeyGroups } from './prompts'
@@ -89,7 +89,7 @@ export function GameInfoPanel({
  * The controls help: how to walk, and that Interact (with its second key, if any) does
  * everything. Folded by default: open, it covers the pickup area at the desk's west end.
  */
-export function ControlsHelp({
+export const ControlsHelp = memo(function ControlsHelp({
   bindings,
   layout,
   extra,
@@ -125,4 +125,4 @@ export function ControlsHelp({
       </p>
     </details>
   )
-}
+})

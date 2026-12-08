@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { memo, useEffect } from 'react'
 import { isCancelKey, type KeyBindings, type TicketHud, type TicketItemHud } from '@/src/session'
 import { SHEEN_SHORT_NAMES, mainKeyLabel, sheenName } from './prompts'
 import { useKeyLayout } from './settingsContext'
@@ -57,66 +57,93 @@ interface TicketStripProps {
  * patience bar, who claimed it). Clicking a card selects it (its customer is highlighted), and
  * clicking it again lets go.
  */
-export function TicketStrip({ tickets, selected, onSelect, partnerName }: TicketStripProps) {
+export const TicketStrip = memo(function TicketStrip({
+  tickets,
+  selected,
+  onSelect,
+  partnerName,
+}: TicketStripProps) {
   if (tickets.length === 0) return null
   return (
     <section className="ticket-strip" aria-label="Order tickets">
       <ul>
-        {tickets.map((ticket) => {
-          const isSelected = ticket.orderNumber === selected
-          const claim = claimText(ticket, partnerName)
-          const description = `Order ${ticket.orderNumber}: ${ticket.items
-            .map(
-              (i) =>
-                `${itemColorName(i)}, ${sheenName(i.sheen)}${i.onShelf ? ' (on the shelf)' : ''}`
-            )
-            .join('; ')}. ${TICKET_STATUS_LABELS[ticket.status]}. ${patienceText(ticket)}${
-            claim ? `. ${claim}` : ''
-          }`
-          return (
-            <li key={ticket.orderNumber}>
-              <button
-                type="button"
-                className={`ticket-card status-${ticket.status}${ticket.mine ? ' is-mine' : ''}`}
-                tabIndex={-1}
-                aria-pressed={isSelected}
-                aria-label={description}
-                title={description}
-                onClick={(event) => {
-                  // Don't keep focus: Space (a second Interact key) would press it again.
-                  event.currentTarget.blur()
-                  onSelect(isSelected ? null : ticket.orderNumber)
-                }}
-              >
-                <span className="ticket-card-top">
-                  <strong>#{ticket.orderNumber}</strong>
-                  <span className="ticket-card-status">{TICKET_STATUS_LABELS[ticket.status]}</span>
-                  {claim && <span className="claim-badge">{claim}</span>}
-                </span>
-                <span className="ticket-card-items">
-                  {ticket.items.map((item, index) => (
-                    <span key={index} className={`ticket-card-item item-${item.status}`}>
-                      <Swatch item={item} />
-                      {item.color}
-                      <abbr className="ticket-card-sheen" title={sheenName(item.sheen)}>
-                        {SHEEN_SHORT_NAMES[item.sheen]}
-                      </abbr>
-                      <span className="item-mark" aria-hidden="true">
-                        {ITEM_STATUS_MARKS[item.status]}
-                      </span>
-                      {item.onShelf && <span className="ticket-shelf-badge">Shelf</span>}
-                    </span>
-                  ))}
-                </span>
-                <PatienceBar ticket={ticket} />
-              </button>
-            </li>
-          )
-        })}
+        {tickets.map((ticket) => (
+          <TicketCard
+            key={ticket.orderNumber}
+            ticket={ticket}
+            isSelected={ticket.orderNumber === selected}
+            onSelect={onSelect}
+            partnerName={partnerName}
+          />
+        ))}
       </ul>
     </section>
   )
+})
+
+interface TicketCardProps {
+  ticket: TicketHud
+  isSelected: boolean
+  onSelect: (orderNumber: number | null) => void
+  partnerName: string
 }
+
+/**
+ * One card of the strip. Memoized: the session keeps a ticket's object while it shows the same
+ * (`shareHud`), so with a full store only the cards whose patience or status changed re-render.
+ */
+const TicketCard = memo(function TicketCard({
+  ticket,
+  isSelected,
+  onSelect,
+  partnerName,
+}: TicketCardProps) {
+  const claim = claimText(ticket, partnerName)
+  const description = `Order ${ticket.orderNumber}: ${ticket.items
+    .map((i) => `${itemColorName(i)}, ${sheenName(i.sheen)}${i.onShelf ? ' (on the shelf)' : ''}`)
+    .join('; ')}. ${TICKET_STATUS_LABELS[ticket.status]}. ${patienceText(ticket)}${
+    claim ? `. ${claim}` : ''
+  }`
+  return (
+    <li>
+      <button
+        type="button"
+        className={`ticket-card status-${ticket.status}${ticket.mine ? ' is-mine' : ''}`}
+        tabIndex={-1}
+        aria-pressed={isSelected}
+        aria-label={description}
+        title={description}
+        onClick={(event) => {
+          // Don't keep focus: Space (a second Interact key) would press it again.
+          event.currentTarget.blur()
+          onSelect(isSelected ? null : ticket.orderNumber)
+        }}
+      >
+        <span className="ticket-card-top">
+          <strong>#{ticket.orderNumber}</strong>
+          <span className="ticket-card-status">{TICKET_STATUS_LABELS[ticket.status]}</span>
+          {claim && <span className="claim-badge">{claim}</span>}
+        </span>
+        <span className="ticket-card-items">
+          {ticket.items.map((item, index) => (
+            <span key={index} className={`ticket-card-item item-${item.status}`}>
+              <Swatch item={item} />
+              {item.color}
+              <abbr className="ticket-card-sheen" title={sheenName(item.sheen)}>
+                {SHEEN_SHORT_NAMES[item.sheen]}
+              </abbr>
+              <span className="item-mark" aria-hidden="true">
+                {ITEM_STATUS_MARKS[item.status]}
+              </span>
+              {item.onShelf && <span className="ticket-shelf-badge">Shelf</span>}
+            </span>
+          ))}
+        </span>
+        <PatienceBar ticket={ticket} />
+      </button>
+    </li>
+  )
+})
 
 interface OrdersPanelProps {
   tickets: readonly TicketHud[]

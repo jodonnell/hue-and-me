@@ -19,7 +19,7 @@ import {
 import { createFixedStepClock } from './fixedStep'
 import type { GameFrame, NetGame } from './gameFrame'
 import { createGuestInputQueue } from './guestInputQueue'
-import { playerHudEqual, selectPlayerHud } from './hud'
+import { selectPlayerHud, shareHud } from './hud'
 import { createKeyboardInput } from './keyboard'
 import { createProductionPanels } from './panels'
 import { createSignalChannel } from './signals'
@@ -139,8 +139,8 @@ export function createHostGame({
       notice: panels.notice,
     })
   const updateHud = () => {
-    const next = selectHud()
-    if (playerHudEqual(next, hud)) return
+    const next = shareHud(hud, selectHud())
+    if (next === hud) return
     hud = next
     for (const listener of [...listeners]) listener()
   }
