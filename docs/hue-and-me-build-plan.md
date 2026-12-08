@@ -11,7 +11,7 @@
 
 | Task | Goal                                       | Done     |
 | ---- | ------------------------------------------ | -------- |
-| 1    | Multiplayer shared store                   | 10/10 ✅ |
+| 1    | Multiplayer shared store                   | 10/11    |
 | 2    | Paint production and customers             | 13/13 ✅ |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅   |
 | 4    | Warehouse, equipment and cooperation       | 7/7 ✅   |
@@ -343,6 +343,11 @@ Revised after Task 4. What changed from the draft: sounds and music are generate
   - The warehouse is part of the store from day 1 (no longer bought; other expansions stay). Bought stock lands in the warehouse. Up front, the can supply holds at most 6 empty cans and the sheen supply a few of each sheen; a player carries a case (of cans, or of one sheen) from a warehouse shelf to the front supply, which refills it to full. Each mixer has its own canister per ingredient holding 8 oz; a player carries a cartridge of one ingredient from the warehouse to a mixer, and installing it fills that canister to 8 oz, whatever was left in it is lost (recorded as waste). Pouring draws from the mixer's canister; an empty canister can't pour (the panel shows its level and "Empty"/"Low"). Numbers in config.
   - Host-authoritative carrying (one thing in hand at a time), prompts and HUD (front levels, low warnings pointing at the warehouse), tutorial and economy (bots fetch cases and cartridges; retune demand and prices so the extra trips feel busy but fair), saves (format bump and migration: existing stock goes to the warehouse, fronts start full), protocol bump.
   - **Done when:** tests cover the front limits, carrying and installing a case and a cartridge (including the lost remainder), pouring stopping on an empty canister, bought stock landing in the warehouse, a networked guest restocking, save migration, and the economy simulation targets passing with bots that make the trips.
+
+- [ ] **5.11 Eased pouring**
+  - From the user (after 5.10): "we want for the paint mixing machine to have a slight easing curve to both starting up and turning off. so it pours slower for a second and continues to pour for a little bit after letting go of the button".
+  - Holding a canister starts the pour slow and eases up to full rate (default: from about 25% to 100% over about 0.6 s); letting go keeps it pouring briefly while it eases to a stop (default: about 0.35 s). Host-authoritative in the sim, numbers in config; the guest's panel prediction, the 5.4 accuracy bands, canister and can limits (5.10), sounds and the pour effect all follow the eased flow. Bots learn to let go early.
+  - **Done when:** tests cover the ease-in and ease-out amounts, taps, the tail stopping at an empty canister or a full can, a networked guest pour landing where the host says, perfect mixes still reachable, and the economy targets passing.
 
 ### Decisions made
 
