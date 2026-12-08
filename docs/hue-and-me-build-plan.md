@@ -14,7 +14,7 @@
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 13/13 ✅    |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅      |
-| 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
+| 4    | Warehouse, equipment and cooperation       | 0/6         |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
 How this plan is organized:
@@ -253,10 +253,17 @@ What Task 2 leaves for this task to build on (read the 2.x "Decisions made" firs
 
 ### Task 4 — Warehouse, equipment and cooperation (specs: Warehouse, UI)
 
-Drafted early; revisit when Task 3 is done.
+Revised after Task 3. What Task 3 leaves for this task (read the 3.x "Decisions made" first):
+
+- Prices are already retuned: `CONFIG.equipment` and `CONFIG.expansions` (3.7, about 3.2× the draft; shaker $800, warehouse $800). Purchases go through the 3.4 cart and the 3.3 ledger (`recordPurchase`, a new `equipment` category, kept out of operating profit).
+- The economy simulation (`test/unit/economySim.ts`) models extra shakers as one faster shaker; 4.1 replaces the model with real purchases and the bots using real machines, and keeps its targets passing (expect somewhat lower numbers: the model is an upper bound).
+- Layout changes already flow to the guest (3.5's shelf units, equal-tick snapshots) and must keep walking paths, the queue, collection spots (2.12), the door, the employee opening and station reach clear; 3.5's tests check this for shelves and should be extended to equipment.
+- Machines already pause overnight and draw as paused (3.1). Shaker, mixer and lid station logic live in `finishing.ts` and `mixer.ts`.
+- Days 21+ sit at a human pair's three-standard-shaker limit (3.7): express/dual shakers or a second mixer/lid station are what lets demand keep growing.
 
 - [ ] **4.1 Equipment purchases and new machines**
   - Equipment tab in purchasing: extra shakers, express/dual shakers, advanced mixer, auto-lid hammer (Warehouse spec table, retuned in 3.7). Each machine's behaviour in sim with states and indicators (available, occupied, processing, complete, missing ingredients, invalid).
+  - Until 4.2 adds placement, a bought machine goes into the first free spot of the open area behind the front desk (the 3×2 equipment area); buying is refused when there's no room. The bots buy and use real machines, replacing 3.7's model.
   - **Done when:** tests cover buying each machine once, its timings and states, and both players using it in networked play.
 
 - [ ] **4.2 Placing equipment**
@@ -264,7 +271,7 @@ Drafted early; revisit when Task 3 is done.
   - **Done when:** tests cover valid and invalid placements, path checks, persistence, and both players seeing the same layout.
 
 - [ ] **4.3 Warehouse and expansions**
-  - Warehouse unlock (after four completed days, 18 cans sold and an $800 purchase (3.7 prices)) opens the locked door: new floor space with bulk storage and ingredient racks. Further expansions (Warehouse spec table) add navigable space. The camera switches from fitting the whole store to following the player (or a zoom key) once the store is bigger (answered).
+  - Warehouse: after four completed days and 18 cans sold it can be bought for $800 (3.7 prices); buying it opens the locked door: new floor space with bulk storage and ingredient racks. Further expansions (Warehouse spec table) add navigable space. The camera switches from fitting the whole store to following the player (or a zoom key) once the store is bigger (answered).
   - **Done when:** tests cover unlock conditions, the new space being walkable for players and not customers, storage there, and saves.
 
 - [ ] **4.4 Pings and quick messages**
