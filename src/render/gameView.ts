@@ -63,6 +63,7 @@ import { mixerIcons, type MixerIcon } from './machineIcons'
 import { PALETTE, shade } from './palette'
 import type { PingMarker } from './pingPlacement'
 import { createPingViews } from './pingViews'
+import { createSpeechBubbleViews } from './speechBubbleViews'
 import { cameraTargets, playArea } from './playArea'
 import { createShaker } from './screenShake'
 import { TICKET_RING_HALF, highlightedCustomer } from './ticketHighlight'
@@ -288,9 +289,12 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   storeLayer.addChild(floorLayer, focusFloorLayer, objectLayer)
   world.addChild(storeLayer, labelLayer)
   const localId = options.localPlayerId ?? 'p1'
-  // Over the store, outside the camera: the arrows to pings off screen.
+  // Over the store, outside the camera: the customers' speech bubbles, then the arrows to pings
+  // off screen.
+  const bubbleLayer = new Container()
   const screenLayer = new Container()
-  app.stage.addChild(world, screenLayer)
+  app.stage.addChild(world, bubbleLayer, screenLayer)
+  const bubbles = createSpeechBubbleViews(bubbleLayer, config)
   const pingMarkers = options.pings ?? (() => [])
   const pings = createPingViews({
     floorLayer: focusFloorLayer,
@@ -708,6 +712,25 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       time: ticker.lastTime,
       still,
     })
+    const hud = hudSpace()
+    const { previous, current } = frame
+    bubbles.update({
+      state: current,
+      now: frame.ordersTick ?? previous.tick + (current.tick - previous.tick) * frame.alpha,
+      customers: customerViews,
+      camera,
+      view: { width: app.screen.width, height: app.screen.height },
+      insets: hud.insets,
+      obstacles: hud.obstacles,
+      self: () => {
+        const body = self ? players.get(localId)?.body : undefined
+        if (!body?.visible) return null
+        const { x, y, width, height } = body.getBounds()
+        return { x, y, width, height }
+      },
+      still,
+      highContrast: contrastOn,
+    })
     depthSorter.order(movers).forEach((index, rank) => {
       const sprite =
         index < statics.length ? statics[index].sprite : moverSprites[index - statics.length]
@@ -1096,6 +1119,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     gauges.destroy()
     effects.destroy()
     pings.destroy()
+    bubbles.destroy()
     floats.clear()
     shelfMarks = []
     card = null

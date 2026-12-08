@@ -30,6 +30,12 @@ export interface RenderFrame {
    */
   customerAlpha?: number
   /**
+   * The moment the customers and orders are drawn at, in ticks (fractional): the guest draws
+   * them between two older snapshots. Missing means `alpha` of the way from `previous` to
+   * `current`.
+   */
+  ordersTick?: number
+  /**
    * The local player's focus, when the frame's source works it out itself (the online guest acts
    * on a newer state than the cans it draws). Missing means `findFocus` on `current`.
    */

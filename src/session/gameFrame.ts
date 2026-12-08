@@ -22,6 +22,12 @@ export interface GameFrame {
   /** Alpha for customers overriding `alpha` (the guest draws them between two snapshots). */
   customerAlpha?: number
   /**
+   * The moment the customers and orders are drawn at, in ticks (fractional): the guest draws
+   * them between two older snapshots. Missing means `alpha` of the way from `previous` to
+   * `current`.
+   */
+  ordersTick?: number
+  /**
    * The local player's focus, if the frame's source works it out itself. The guest draws cans as
    * of an older snapshot, but acts on the newest one, so the highlight must come from there.
    * Missing means `findFocus` on `current`.

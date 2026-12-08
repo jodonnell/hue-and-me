@@ -128,6 +128,8 @@ describe('shareHud (5.7)', () => {
   const ticket = (orderNumber: number, patienceSeconds: number): PlayerHud['tickets'][number] => ({
     orderNumber,
     customerId: `customer-${orderNumber}`,
+    daySeed: 1,
+    day: 1,
     items: [{ color: 'WHT-01', sheen: 'matte', price: 20, status: 'toDo', onShelf: false }],
     total: 20,
     status: 'toDo',

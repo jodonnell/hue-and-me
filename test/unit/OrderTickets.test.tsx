@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { highlightedCustomer, type CustomerView } from '@/src/render'
+import { speechDay, speechLine } from '@/src/render/speechBubbles'
 import {
   DEFAULT_KEY_BINDINGS,
   QWERTY_LAYOUT,
@@ -288,6 +289,13 @@ describe('the order list', () => {
     expect(second).toHaveTextContent('$20')
     expect(second).toHaveTextContent('Total $46')
     expect(second).toHaveTextContent('Nobody has claimed it')
+    // What the customer said (their speech bubble, 5.9), for anyone who missed it.
+    expect(first).toHaveTextContent(
+      `The customer said: “${speechLine('customer-1', 1, [{ color: 'BLU-02', sheen: 'semiGloss' }], speechDay(createGame(1)))}”`
+    )
+    expect(second).toHaveTextContent(
+      /two cans: White \(WHT-01\) Matte and Butter Up \(YLW-02\) Matte/
+    )
   })
 
   it('sends "mine" claims for this player, and shows the partner’s', () => {

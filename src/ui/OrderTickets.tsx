@@ -1,4 +1,5 @@
 import { memo, useEffect } from 'react'
+import { speechLine } from '@/src/render/speechBubbles'
 import { isCancelKey, type KeyBindings, type TicketHud, type TicketItemHud } from '@/src/session'
 import { SHEEN_SHORT_NAMES, mainKeyLabel, sheenName } from './prompts'
 import { useKeyLayout } from './settingsContext'
@@ -243,6 +244,14 @@ export function OrdersPanel({
                   <strong>Order #{ticket.orderNumber}</strong> · {customerLabel(ticket.customerId)}
                   <span className="order-ticket-status">{TICKET_STATUS_LABELS[ticket.status]}</span>
                 </button>
+                <p className="order-ticket-line">
+                  <span className="visually-hidden">The customer said: </span>“
+                  {speechLine(ticket.customerId, ticket.orderNumber, ticket.items, {
+                    seed: ticket.daySeed,
+                    day: ticket.day,
+                  })}
+                  ”
+                </p>
                 <ul className="order-items">
                   {ticket.items.map((item, index) => (
                     <li key={index} className={`order-item item-${item.status}`}>

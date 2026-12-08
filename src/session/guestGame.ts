@@ -358,6 +358,7 @@ export function createGuestGame({
         alpha: running && !paused ? clock.alpha(now()) : 1,
         playerAlpha,
         customerAlpha: partnerAlpha,
+        ordersTick: from.tick + (to.tick - from.tick) * partnerAlpha,
         // What this player acts on: the newest snapshot with its predicted self.
         focus: findFocus(view, selfId, config),
       }

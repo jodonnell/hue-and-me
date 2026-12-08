@@ -130,6 +130,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Late machines barely used (from 5.6).** An express shaker bought late sits far away and is rarely the nearest free shaker. Default: leave it as something to spend on. Alternative: make late machines save work (see ideas.md).
 - **Checks left to the user (from 5.7).** Firefox and Safari (main menu; `?solo`, open the store, customers walk in; pour at the mixer; a `&daylen=10` day reaching results; sound after the first click; no console errors; on a dev server `?solo&stress=30&daylen=600` stays smooth). For Safari automation, turn on Develop → Allow Remote Automation. A two-network connection test, with and without a TURN server in `VITE_ICE_SERVERS`.
 - **How much Restock buys (from 5.8).** Default: the forecast's top of range (leftovers carry over). Alternative: a margin above it (the bots buy twice the top).
+- **Speech bubbles off screen (from 5.9).** Default: no bubble when the customer is off camera (the ticket has the order). Alternative: a small edge hint.
+- **Speech bubble text size (from 5.9).** Default: fixed 21 px. Alternative: follow the UI scale setting.
 
 ## Defaults to tune in playtesting
 

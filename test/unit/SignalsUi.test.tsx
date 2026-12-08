@@ -310,6 +310,8 @@ describe('pinging from the HUD', () => {
   const ticket: TicketHud = {
     orderNumber: 4,
     customerId: 'customer-4',
+    daySeed: 1,
+    day: 1,
     items: [],
     total: 26,
     status: 'toDo',

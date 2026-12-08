@@ -92,6 +92,8 @@ describe('ticket contents', () => {
       {
         orderNumber: 1,
         customerId: 'customer-1',
+        daySeed: claimed.value.day.seed,
+        day: claimed.value.day.number,
         items: [{ color: 'BLU-02', sheen: 'semiGloss', price: 31, status: 'toDo', onShelf: false }],
         total: 31,
         status: 'toDo',
