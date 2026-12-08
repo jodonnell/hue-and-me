@@ -139,6 +139,8 @@ These were left to judgment; the starting values are in the plan.
 
 ## Answered
 
+- **Between-days screen too busy (user, after the 5.7 deploy; became 5.8).** "It should just be like buy more x"; remove projected cans and the other analysis from the results and shop.
+
 - **Hold-to-pour mixer (user, after 5.2; became 5.4).** Turn the mixer panel into a dispenser like the user's sketch, with the can drawn like a measuring cup (1 oz lines); hold to pour, so a recipe like 3 oz White + 1 oz Yellow is done by eye. No per-mixer cartridges for now. Accuracy: all ingredients within ±0.25 oz earn a bonus, within ±0.75 oz a normal sale, further off and the customer doesn't pay.
 
 - **Early days, ending the day, and counter hand-over (user, after playing the 4.1 deploy).** Day 1 and 2 are far too easy and slow (first customer after ~40 s); at least double the customers. An "End day" button at the top right during after hours that both players must select. Handing a can over the counter is awkward: putting it on any counter slot should let the matching customer pick it up. A bronze rating for an easy day felt wrong. Also: the shop is too cramped; drop the bulk buttons and buy by 1; bulk discounts apply automatically above a quantity threshold. Became subtask 4.4.

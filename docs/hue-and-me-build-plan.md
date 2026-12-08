@@ -15,7 +15,7 @@
 | 2    | Paint production and customers             | 13/13 ✅ |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅   |
 | 4    | Warehouse, equipment and cooperation       | 7/7 ✅   |
-| 5    | Polish, tutorial, balancing and deployment | 7/7 ✅   |
+| 5    | Polish, tutorial, balancing and deployment | 7/8      |
 
 How this plan is organized:
 
@@ -328,6 +328,10 @@ Revised after Task 4. What changed from the draft: sounds and music are generate
 - [x] **5.7 Performance, browsers and release** (Firefox, Safari and the two-network test are left to the user: see questions.md "Checks left to the user")
   - 60 FPS with 30 customers in the store; Chrome, Firefox and Safari checked on this Mac (Edge shares Chrome's engine; checked if available); ICE/TURN servers configurable through env vars and documented (no relay service bundled); README and deploy finalised.
   - **Done when:** a performance test with 30 customers holds the target, each browser has been checked with screenshots, and the README covers setup, development, deploy and relay configuration. A two-network connection test is left to the user.
+
+- [ ] **5.8 Simpler between-days screen**
+  - From the user (after the 5.7 deploy): "the ui in the in between days is overwhelming. i think it should just be like buy more x and get rid of a ton of all the extra bs like projected cans or whatever". Cut the results and shop down to what a player needs: a short results summary (served, lost, money made, rating) with the rest out of the way; a shop that reads as "buy more X": each supply with what you have and a + / − (bulk discounts still automatic), plus one "Restock for tomorrow" button; no forecasts, projected or "needed" numbers, per-ingredient averages or other analysis on screen. Machines, storage, the warehouse and arranging stay reachable but out of the way of the everyday restock.
+  - **Done when:** tests cover the slimmer results and shop (what's shown and what isn't), the restock button's purchase, and that buying, the cart and confirming still work for both players; screenshots before and after.
 
 ### Decisions made
 
