@@ -1,5 +1,6 @@
 import type { DayHud, ShopHud, ShopPackHud, ShopProductHud } from '@/src/session'
 import {
+  productKind,
   productName,
   type CartProduct,
   type DayForecast,
@@ -8,6 +9,7 @@ import {
   type ProductKind,
 } from '@/src/sim'
 import { moneyText } from './dayText'
+import { productUnlockNote } from './unlockText'
 
 /*
  * The shared shop between days (the Inventory spec): a tab per kind of supply (empty cans,
@@ -54,13 +56,24 @@ function forecastFor(forecast: DayForecast, product: ProductId): string | null {
 }
 
 /** The forecast in words: cans, sheens and ingredients, not exact orders. */
-export function ForecastView({ forecast, today }: { forecast: DayForecast; today: boolean }) {
+export function ForecastView({
+  forecast,
+  today,
+  notYet = [],
+}: {
+  forecast: DayForecast
+  today: boolean
+  /** Products that unlock on the forecast day: the shop doesn't sell them tonight. */
+  notYet?: readonly ProductId[]
+}) {
   const when = today ? 'today' : `on day ${forecast.day}`
+  const later = (id: ProductId) =>
+    notYet.includes(id) ? ' (unlocks tomorrow — buy before opening)' : ''
   const sheens = forecast.sheens
-    .map((s) => `${productName(s.id)} ${rangeText(s.min, s.max)}`)
+    .map((s) => `${productName(s.id)} ${rangeText(s.min, s.max)}${later(s.id)}`)
     .join(', ')
   const ingredients = forecast.ingredients
-    .map((i) => `${productName(i.id)} ${rangeText(i.min, i.max)} oz`)
+    .map((i) => `${productName(i.id)} ${rangeText(i.min, i.max)} oz${later(i.id)}`)
     .join(', ')
   return (
     <div className="day-forecast-detail">
@@ -129,6 +142,11 @@ function PackControl({
 }
 
 /** A product's row: name, on hand now and after delivery, forecast, package sizes. */
+/** The day the shop buys for: today before opening, tomorrow at the results. */
+function shopDay(shop: ShopHud): number {
+  return shop.step.step === 'next' ? shop.step.day + 1 : shop.step.day
+}
+
 function ProductRow({
   product,
   shop,
@@ -179,7 +197,7 @@ function ProductRow({
           {refusal && <p className="shop-refusal">{refusal}</p>}
         </>
       ) : (
-        <p className="shop-locked">Locked: unlocks later in the campaign.</p>
+        <p className="shop-locked">Locked: {productUnlockNote(product.id, shopDay(shop))}</p>
       )}
     </li>
   )
@@ -313,18 +331,98 @@ export function StorageTab({
   )
 }
 
+/** "5 empty cans, 5 Matte, 16 oz White": the supplier credit's kit in words. */
+function kitText(kit: ShopHud['credit']['kit']): string {
+  return kit
+    .map(({ product, units }) => {
+      const kind = productKind(product)
+      if (kind === 'ingredient') return `${units} oz ${productName(product)}`
+      if (kind === 'sheen') return `${units} ${productName(product)}`
+      return `${units} empty ${units === 1 ? 'can' : 'cans'}`
+    })
+    .join(', ')
+}
+
+/**
+ * The emergency supplier credit, under every tab: what's still owed on it, and, when the players
+ * can't make paint and can't afford to, the offer (added to anything still owed) (a basic kit paid by the supplier, repaid from
+ * the next sales with a surcharge) and a button to put it in the cart or take it out.
+ */
+export function CreditOffer({
+  shop,
+  onChange,
+  disabled,
+}: {
+  shop: ShopHud
+  onChange: CartChangeHandler
+  disabled: boolean
+}) {
+  const { credit } = shop
+  const offered = credit.inCart || credit.addProblem === null
+  if (!offered && credit.owed === 0) return null
+  const owed = credit.owed > 0 && (
+    <p>
+      Supplier credit: <strong>{moneyText(credit.owed)}</strong> still owed, repaid from your next
+      sales.
+    </p>
+  )
+  if (!offered) {
+    return (
+      <section className="shop-credit" aria-label="Supplier credit">
+        {owed}
+      </section>
+    )
+  }
+  const terms = (
+    <>
+      {kitText(credit.kit)} ({moneyText(credit.amount)}), repaid from your next sales with a
+      surcharge: {moneyText(credit.repay)}
+      {credit.owed > 0
+        ? `, making ${moneyText(credit.owed + credit.repay)} owed in all`
+        : ' in all'}
+      .
+    </>
+  )
+  return (
+    <section className="shop-credit" aria-label="Supplier credit">
+      {owed}
+      {credit.inCart ? (
+        <p>Supplier credit in the cart: {terms}</p>
+      ) : (
+        <p>
+          You can&apos;t make any paint and can&apos;t afford supplies. The supplier offers credit:{' '}
+          {terms}
+        </p>
+      )}
+      <button
+        type="button"
+        className="small-button"
+        disabled={disabled}
+        onClick={() => onChange(shop.step, 'credit', 0, credit.inCart ? -1 : 1)}
+      >
+        {credit.inCart ? 'Remove supplier credit' : 'Take supplier credit'}
+      </button>
+    </section>
+  )
+}
+
 /** The cart's total, the cash it leaves and why it can't be bought, under every tab. */
 export function CartSummary({ day, shop }: { day: DayHud; shop: ShopHud }) {
   const when = day.phase === 'results' ? 'before the next day' : 'before opening'
   return (
     <section className="shop-cart" aria-label="Cart">
       {shop.packages === 0 ? (
-        <p>Cart: empty.</p>
+        <p>
+          {shop.credit.inCart
+            ? `Cart: supplier credit only (no cash). Delivered ${when}.`
+            : 'Cart: empty.'}
+        </p>
       ) : (
         <p>
           Cart: {shop.packages} {shop.packages === 1 ? 'package' : 'packages'},{' '}
-          <strong>{moneyText(shop.total)}</strong>. Cash after: {moneyText(shop.cashAfter)}.
-          Delivered {when}.
+          <strong>{moneyText(shop.total)}</strong>
+          {shop.credit.inCart ? ' and the supplier credit' : ''}. Cash after:{' '}
+          {moneyText(shop.cashAfter)}. Delivered {when}.
         </p>
       )}
       <p className="shop-cart-note">

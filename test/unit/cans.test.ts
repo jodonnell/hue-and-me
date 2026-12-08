@@ -385,21 +385,12 @@ describe('stock', () => {
 })
 
 describe('unlocks', () => {
-  it('start with the start and early groups (the open store) and Matte and Semi-Gloss', () => {
+  it('start with the start group (the Days spec, days 1–2), Matte and Semi-Gloss, one-can orders', () => {
     expect(startingUnlocks()).toEqual({
       ingredients: ['white', 'yellow', 'blue'],
       sheens: ['matte', 'semiGloss'],
-      colors: [
-        'WHT-01',
-        'BLU-02',
-        'YLW-02',
-        'YLW-01',
-        'BLU-01',
-        'BLU-03',
-        'GRN-01',
-        'GRN-02',
-        'GRN-03',
-      ],
+      colors: ['WHT-01', 'BLU-02', 'YLW-02'],
+      orderSize: 1,
     })
     expect(createGame(1).unlocks).toEqual(startingUnlocks())
   })
@@ -429,6 +420,7 @@ describe('unlocks', () => {
     expect(all.ingredients).toHaveLength(5)
     expect(all.sheens).toHaveLength(5)
     expect(all.colors).toEqual(CONFIG.colors.map((c) => c.code))
+    expect(all.orderSize).toBe(3)
     expect(unlockEverything(createGame(1)).unlocks).toEqual(all)
     const debug = { ...CONFIG, debug: { ...CONFIG.debug, unlockEverything: true } }
     expect(createGame(1, debug).unlocks).toEqual(all)

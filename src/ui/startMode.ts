@@ -13,7 +13,8 @@ import { CONFIG, type Config } from '@/src/sim'
  * In `vite dev` only, `&orders=2` (every order is 2 cans) or `&orders=1-3` (1 to 3 cans) changes
  * the order size of a `?solo` or `?seat` game, to try multi-can orders before days unlock them;
  * `&day=N` starts a new game on day N (1 to 999), and `&daylen=S` shortens the open period to S
- * seconds (10 to 600; after hours becomes a quarter of that, at least 5 s and at most the usual).
+ * seconds (10 to 600; after hours becomes a quarter of that, at least 5 s and at most the usual);
+ * `&broke` starts a new game with no cash and no supplies, to try the emergency supplier credit.
  */
 
 export type StartMode =
@@ -55,7 +56,7 @@ export function startModeFromUrl(pageUrl: string): StartMode {
 }
 
 /** Parameters removed with the shortcuts when leaving a shortcut game. */
-const CLEARED_PARAMS = [...START_PARAMS, 'orders', 'day', 'daylen']
+const CLEARED_PARAMS = [...START_PARAMS, 'orders', 'day', 'daylen', 'broke']
 
 /** The page address without the shortcut parameters (so a reload opens the menu). */
 export function withoutStartParams(pageUrl: string): string {
@@ -120,18 +121,30 @@ export function dayLengthFromUrl(pageUrl: string): number | null {
   return wholeParam(pageUrl, 'daylen', 10, 600)
 }
 
+/** Whether the page address has `&broke` (once, with no value or `1`). Only `vite dev` reads it. */
+export function brokeFromUrl(pageUrl: string): boolean {
+  try {
+    const values = new URL(pageUrl).searchParams.getAll('broke')
+    return values.length === 1 && SOLO_VALUES.has(values[0])
+  } catch {
+    return false
+  }
+}
+
 /**
  * The game config for a shortcut game: when `dev` (`import.meta.env.DEV`), `config` with the
- * order size from `&orders=`, the starting day from `&day=` and the open period from `&daylen=`
- * (after hours shortened to match); otherwise `config` unchanged.
+ * order size from `&orders=`, the starting day from `&day=`, the open period from `&daylen=`
+ * (after hours shortened to match) and a broke start from `&broke`; otherwise `config` unchanged.
  */
 export function devConfigFromUrl(pageUrl: string, dev: boolean, config: Config = CONFIG): Config {
   if (!dev) return config
   const orderSize = orderSizeFromUrl(pageUrl)
   const startDay = startDayFromUrl(pageUrl)
   const openSeconds = dayLengthFromUrl(pageUrl)
-  if (!orderSize && startDay === null && openSeconds === null) return config
+  const broke = brokeFromUrl(pageUrl)
+  if (!orderSize && startDay === null && openSeconds === null && !broke) return config
   let next: Config = config
+  if (broke) next = { ...next, debug: { ...next.debug, startBroke: true } }
   if (orderSize) next = { ...next, customers: { ...next.customers, orderSize } }
   if (startDay !== null) next = { ...next, debug: { ...next.debug, startDay } }
   if (openSeconds !== null) {

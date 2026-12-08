@@ -3,7 +3,15 @@ import type { DayHud, UnlocksHud } from '@/src/session'
 import { CONFIG, colorByCode, type DayStep, type IngredientId, type SheenId } from '@/src/sim'
 import { dayClockText } from './dayText'
 import { ResultsTable, ShelfReview } from './DayResultsView'
-import { CartSummary, ForecastView, ShopTab, StorageTab, type CartChangeHandler } from './ShopView'
+import {
+  CartSummary,
+  CreditOffer,
+  ForecastView,
+  ShopTab,
+  StorageTab,
+  type CartChangeHandler,
+} from './ShopView'
+import { unlockCondition, unlockIdText, unlockRuleName } from './unlockText'
 
 /*
  * The business day on screen: a clock at the top centre (day number, phase and time left) and,
@@ -146,7 +154,7 @@ function DayPanelContent({
           <StorageTab shop={shop} onChange={onChange} disabled={disabled} />
         ) : shop && tab !== 'storage' ? (
           <>
-            <ForecastView forecast={day.forecast} today={!results} />
+            <ForecastView forecast={day.forecast} today={!results} notYet={day.forecastNotYet} />
             <ShopTab
               kind={tab}
               shop={shop}
@@ -157,6 +165,7 @@ function DayPanelContent({
           </>
         ) : null}
       </div>
+      {shop && <CreditOffer shop={shop} onChange={onChange} disabled={disabled} />}
       {shop && <CartSummary day={day} shop={shop} />}
       {counting ? (
         <p className="day-countdown" role="status">
@@ -218,13 +227,36 @@ function BeforeOpening({
     .filter((id) => stock.ounces[id] > 0)
     .map((id) => `${ingredientName(id)} ${stock.ounces[id]} oz`)
   const colors = unlocks.colors.map((code) => colorByCode(code)?.name ?? code)
+  // What unlocks next: the pending rules with the earliest day.
+  const coming = day.comingUnlocks.flatMap((id) => CONFIG.unlocks.filter((r) => r.id === id))
+  const soonest = Math.min(...coming.map((r) => Math.max(r.fromDay, day.number)))
+  const next = coming.filter((r) => Math.max(r.fromDay, day.number) === soonest)
   return (
     <div className="day-forecast">
+      {day.newUnlocks.length > 0 && (
+        <div className="day-unlocks" role="status">
+          <p>
+            <strong>New today:</strong>
+          </p>
+          <ul>
+            {day.newUnlocks.map((id) => (
+              <li key={id}>{unlockIdText(id)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <ForecastView forecast={day.forecast} today />
       <p>
-        On hand: {stock.emptyCans} empty cans; {sheens.join(', ')}; {ingredients.join(', ')}.
+        On hand: {stock.emptyCans} empty cans; {sheens.join(', ')};{' '}
+        {ingredients.length > 0 ? ingredients.join(', ') : 'no ingredients'}.
       </p>
       <p>Colors: {colors.join(', ')}.</p>
+      {next.length > 0 && (
+        <p className="day-coming">
+          Coming up:{' '}
+          {next.map((r) => `${unlockRuleName(r)} (${unlockCondition(r, day.number)})`).join('; ')}.
+        </p>
+      )}
       {saveNote && <p className="day-save-note">{saveNote}</p>}
     </div>
   )

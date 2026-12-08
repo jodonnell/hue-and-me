@@ -1,7 +1,6 @@
 import type { Outcome } from './cans'
 import { CONFIG, customerStepPerTick, secondsToTicks, type Config } from './config'
 import { log } from './log'
-import { dayOrderSize } from './demand'
 import { colorByCode, complexity, recipeOunces } from './paint'
 import { nextInt } from './rng'
 import { customerTiles, isSolidTile, stationAt, tileAt } from './store'
@@ -17,6 +16,7 @@ import type {
   StoreLayout,
   TilePoint,
 } from './types'
+import { orderSizes } from './unlocks'
 
 /*
  * Customers (the Customers spec): they come in from outside the entrance, line up on the queue
@@ -693,7 +693,7 @@ function freeEntrances(state: GameState, config: Config) {
 /**
  * A new customer comes in at a free entrance (picked by the RNG, as is their look), just outside
  * the store, and heads for the queue, to order `orderSize` cans (default: picked by the RNG from
- * the day's order sizes, see `dayOrderSize`). Refused unless the store is open, and when the store
+ * the order sizes unlocked, see `orderSizes`). Refused unless the store is open, and when the store
  * or queue is full or every entrance is blocked. Used by the day's schedule and the debug spawn.
  */
 export function spawnCustomer(
@@ -707,7 +707,7 @@ export function spawnCustomer(
   let rng = entrance.rng
   let size = orderSize
   if (size === undefined) {
-    const sizes = dayOrderSize(state.day.number, config)
+    const sizes = orderSizes(state.unlocks, config)
     const drawn = nextInt(rng, sizes.min, sizes.max + 1)
     rng = drawn.rng
     size = drawn.value

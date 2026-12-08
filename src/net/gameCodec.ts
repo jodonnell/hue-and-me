@@ -10,6 +10,7 @@ import {
   isCartProduct,
   isPack,
   isShelfCapacity,
+  maxLineCount,
   maxPackSizes,
   shelfCapacity,
   collectionSpots,
@@ -354,6 +355,7 @@ function orderedSubset<T>(value: unknown, options: readonly T[]): T[] | null {
     : null
 }
 
+/** Unlock lists in config order, and the largest order (1 to `maxOrderItems` cans). */
 function decodeUnlocks(value: unknown, config: Config): Unlocks | null {
   if (!isObject(value)) return null
   const ingredients = orderedSubset<IngredientId>(field(value, 'ingredients'), INGREDIENT_IDS)
@@ -362,7 +364,10 @@ function decodeUnlocks(value: unknown, config: Config): Unlocks | null {
     field(value, 'colors'),
     config.colors.map((c) => c.code)
   )
-  return ingredients && sheens && colors ? { ingredients, sheens, colors } : null
+  const orderSize = int(field(value, 'orderSize'), 1, NET_CONFIG.maxOrderItems)
+  return ingredients && sheens && colors && orderSize !== null
+    ? { ingredients, sheens, colors, orderSize }
+    : null
 }
 
 /** A tile inside the layout, or `null`. */
@@ -598,6 +603,12 @@ function decodeDay(value: unknown, config: Config): DayState | null {
   }
   if (phase !== 'results' && discard.length > 0) return null
   const cart = decodeCart(field(value, 'cart'), config)
+  // The rules that unlocked something this morning: known ids, in config order.
+  const newUnlocks = orderedSubset(
+    field(value, 'newUnlocks'),
+    config.unlocks.map((rule) => rule.id)
+  )
+  if (!newUnlocks) return null
   if (rawTicks !== null && ticksLeft === null) return null
   const timed = phase === 'open' || phase === 'afterHours' || phase === 'lightsOut'
   if (timed && ticksLeft === null) return null
@@ -618,7 +629,7 @@ function decodeDay(value: unknown, config: Config): DayState | null {
     if (last && tick < last.tick) return null
     arrivals.push({ tick, cans })
   }
-  return { number, phase, ticksLeft, ready, arrivals, stats, seed, discard, cart }
+  return { number, phase, ticksLeft, ready, arrivals, stats, seed, discard, cart, newUnlocks }
 }
 
 /**
@@ -634,11 +645,9 @@ function decodeCart(value: unknown, config: Config): CartLine[] | null {
     if (!isObject(raw)) return null
     const product = field(raw, 'product')
     const pack = field(raw, 'pack')
-    const count = int(
-      field(raw, 'count'),
-      1,
-      product === 'shelf' ? 1 : config.purchasing.maxPacksPerLine
-    )
+    const count = isCartProduct(product)
+      ? int(field(raw, 'count'), 1, maxLineCount(product, config))
+      : null
     if (!isCartProduct(product) || !isPack(product, pack, config) || count === null) return null
     cart.push({ product, pack: pack as number, count })
   }
@@ -726,7 +735,8 @@ function assignmentsMatchOrders(cans: readonly Can[], orders: readonly Order[]):
  * `canGroupProblem`), stock and unlocks within bounds, a completed-paint shelf of a capacity its
  * upgrades give, players held only at a mixer, at most one
  * pour per mixer, into the can in it, customers and orders the sim could have made, cans set
- * aside only for items of open orders, and cash, totals and floating amounts within bounds.
+ * aside only for items of open orders, and cash, credit owed, totals and floating amounts within
+ * bounds.
  */
 export function decodeSnapshotState(
   value: unknown,
@@ -747,10 +757,13 @@ export function decodeSnapshotState(
   const nextOrderNumber = int(field(value, 'nextOrderNumber'), 1, Number.MAX_SAFE_INTEGER)
   const day = decodeDay(field(value, 'day'), config)
   const cash = int(field(value, 'cash'), 0, Number.MAX_SAFE_INTEGER)
+  const creditOwed = int(field(value, 'creditOwed'), 0, Number.MAX_SAFE_INTEGER)
   const stats = decodeStats(field(value, 'stats'))
   const closing = decodeClosing(field(value, 'closing'))
   const nextMoneyEventId = int(field(value, 'nextMoneyEventId'), 1, Number.MAX_SAFE_INTEGER)
-  if (cash === null || !stats || !closing || nextMoneyEventId === null) return null
+  if (cash === null || creditOwed === null || !stats || !closing || nextMoneyEventId === null) {
+    return null
+  }
   if (tick === null || seed === null || nextCanId === null || !stock || !unlocks) return null
   if (nextCustomerId === null || nextOrderNumber === null || !day) return null
   // The completed-paint shelf has one of the capacities its upgrades give.
@@ -855,6 +868,7 @@ export function decodeSnapshotState(
     nextOrderNumber,
     day,
     cash,
+    creditOwed,
     stats,
     closing,
     moneyEvents,

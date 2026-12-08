@@ -42,6 +42,7 @@ import {
   type Station,
   type TickInputs,
   type TilePoint,
+  creditOfferProblem,
 } from '@/src/sim'
 
 /*
@@ -343,13 +344,35 @@ function customerFor(state: GameState, can: Can, config: Config) {
   })
 }
 
-/** Order items no can is on yet and no bot has claimed, oldest first. */
-function freeItems(state: GameState, claimed: ReadonlySet<string>) {
+/**
+ * True if the supplies (less what the mixers still have to pour) make this color and sheen now:
+ * customers order unlocked paint whether it's in stock or not (3.6), and the bots skip what they
+ * can't make rather than wait for it.
+ */
+function canMake(state: GameState, color: string, sheen: SheenId, config: Config): boolean {
+  const recipe = colorByCode(color, config)?.recipe ?? {}
+  if (state.stock.sheens[sheen] <= 0) return false
+  const queued = state.pours.flatMap((p) => p.queue)
+  return Object.entries(recipe).every(([id, oz]) => {
+    const ingredient = id as IngredientId
+    if (!oz) return true
+    if (!state.unlocks.ingredients.includes(ingredient)) return false
+    const left = state.stock.ounces[ingredient] - queued.filter((q) => q === id).length
+    return left >= oz
+  })
+}
+
+/** Order items no can is on yet, no bot has claimed and the supplies make, oldest first. */
+function freeItems(state: GameState, claimed: ReadonlySet<string>, config: Config = CONFIG) {
   const result: { order: number; index: number; color: string; sheen: SheenId }[] = []
   for (const order of state.orders) {
     if (order.status !== 'open') continue
     order.items.forEach((item, index) => {
-      if (item.status === 'toDo' && !claimed.has(`${order.number}/${index}`)) {
+      if (
+        item.status === 'toDo' &&
+        !claimed.has(`${order.number}/${index}`) &&
+        canMake(state, item.color, item.sheen, config)
+      ) {
         result.push({ order: order.number, index, color: item.color, sheen: item.sheen })
       }
     })
@@ -367,7 +390,8 @@ function stockLow(state: GameState): boolean {
 }
 
 /**
- * A simple buy-what-runs-low policy, as player p1 through the shared cart: each unlocked supply
+ * A simple buy-what-runs-low policy, as player p1 through the shared cart (taking the supplier
+ * credit first when it's offered): each unlocked supply
  * is topped up towards twice the forecast day's high estimate (empty cans: the forecast's cans;
  * sheens and ingredients: their share), with the largest package that doesn't overshoot (else the
  * smallest), until the target, the storage room or the cash stops it.
@@ -383,6 +407,11 @@ export function shopFor(state: GameState, config: Config = CONFIG): GameState {
     return (forecast.ingredients.find((x) => x.id === product)?.max ?? 0) * 2
   }
   let next = state
+  // Stuck (no paint can be made, nothing affordable): take the supplier credit's kit.
+  if (creditOfferProblem(next, config) === null) {
+    const taken = changeCart(next, 'p1', { step, product: 'credit', pack: 0, delta: 1 }, config)
+    if (taken.ok) next = taken.value
+  }
   for (const product of PRODUCT_IDS) {
     if (!productUnlocked(next.unlocks, product)) continue
     const sizes = packSizes(product, config)
@@ -665,7 +694,7 @@ export function runBots(
       const claimed = new Set(
         bots.flatMap((b) => (b.job?.item ? [`${b.job.item.order}/${b.job.item.index}`] : []))
       )
-      const [item] = freeItems(state, claimed)
+      const [item] = freeItems(state, claimed, config)
       if (item && state.stock.emptyCans > 0) {
         return { kind: 'start', item: { order: item.order, index: item.index } }
       }

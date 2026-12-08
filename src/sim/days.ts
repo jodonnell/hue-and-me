@@ -7,6 +7,7 @@ import { releaseAllMixerLocks } from './mixer'
 import { buyCart, cartProblem } from './purchasing'
 import { applyReview, defaultDiscards } from './review'
 import type { DayState, DayStep, GameState, PlayerId } from './types'
+import { earnDayUnlocks } from './unlocks'
 
 /*
  * The business day (the Days spec, decided for Task 3): before opening, both players mark ready
@@ -42,6 +43,7 @@ export function newDay(number: number, seed: number): DayState {
     seed: seed >>> 0,
     discard: [],
     cart: [],
+    newUnlocks: [],
   }
 }
 
@@ -119,7 +121,7 @@ export function settleReview(state: GameState, config: Config = CONFIG): GameSta
  * configured) and the ready marks are done with; from the results, the round-end review is
  * carried out first (`settleReview`), the next day's before opening follows, and the cart is
  * bought as part of that day (its spending counts in the next day's totals, the day the supplies
- * are for). Refused, changing nothing, unless every player is ready and the cart can be bought
+ * are for), and then the new day's unlocks are earned (`earnDayUnlocks`). Refused, changing nothing, unless every player is ready and the cart can be bought
  * (see `confirmDayProblem`).
  */
 export function confirmDay(state: GameState, config: Config = CONFIG): Outcome<GameState> {
@@ -129,9 +131,11 @@ export function confirmDay(state: GameState, config: Config = CONFIG): Outcome<G
     log.info('Next day', { day: state.day.number + 1 })
     // The supplies are for the next day, so the purchase counts in its totals: the new day
     // starts with the cart, and buying it empties it.
+    // Then the new day's unlocks, so tonight's purchases count towards them.
     const reviewed = settleReview(state, config)
     const next = newDay(state.day.number + 1, state.day.seed)
-    return buyCart({ ...reviewed, day: { ...next, cart: state.day.cart } }, config)
+    const bought = buyCart({ ...reviewed, day: { ...next, cart: state.day.cart } }, config)
+    return bought.ok ? { ok: true, value: earnDayUnlocks(bought.value, config) } : bought
   }
   const bought = buyCart(state, config)
   if (!bought.ok) return bought
@@ -145,10 +149,12 @@ export function confirmDay(state: GameState, config: Config = CONFIG): Outcome<G
 
 /** The store opens now: the open timer starts and the day's customers are scheduled. */
 export function openStore(state: GameState, config: Config = CONFIG): GameState {
-  const arrivals = daySchedule(state.day.seed, state.day.number, config).map((a) => ({
-    tick: state.tick + a.tick,
-    cans: a.cans,
-  }))
+  const arrivals = daySchedule(state.day.seed, state.day.number, state.unlocks, config).map(
+    (a) => ({
+      tick: state.tick + a.tick,
+      cans: a.cans,
+    })
+  )
   log.info('Store open', { day: state.day.number, customers: arrivals.length })
   return {
     ...state,

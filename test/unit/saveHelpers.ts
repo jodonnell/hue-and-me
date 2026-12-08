@@ -32,6 +32,7 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
       stock: startingStock(),
       unlocks: startingUnlocks(),
       cash: 150,
+      creditOwed: 0,
       stats: {
         cansSold: 0,
         sales: 0,
@@ -45,6 +46,8 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
         spentOnSheens: 0,
         spentOnIngredients: 0,
         spentOnStorage: 0,
+        creditTaken: 0,
+        creditRepaid: 0,
         fulfilmentTicks: 0,
         satisfaction: 0,
       },

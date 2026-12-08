@@ -1,4 +1,4 @@
-import { startingStock, startingUnlocks } from './cans'
+import { emptyStock, startingStock } from './cans'
 import { CONFIG, type Config } from './config'
 import { advanceCustomers } from './customers'
 import { advanceDay, newDay, productionOpen, setDayReady } from './days'
@@ -22,6 +22,7 @@ import { createRng } from './rng'
 import { advanceCollection } from './serving'
 import { createStoreLayout } from './store'
 import type { GameState, Player, PlayerId, TickInputs } from './types'
+import { earnDayUnlocks, startingUnlocks } from './unlocks'
 
 export const PLAYER_IDS: readonly PlayerId[] = ['p1', 'p2']
 
@@ -32,7 +33,9 @@ export function tileCenter(tile: number, config: Config = CONFIG): number {
 
 /**
  * A new game in the starting store with both players at their spawn tiles, behind the desk,
- * before opening on day `config.debug.startDay` (normally day 1).
+ * before opening on day `config.debug.startDay` (normally day 1), with the starting unlocks (and,
+ * for a later dev start day, everything the progression rules unlock up to it, whatever the
+ * totals; see `unlocks.ts`).
  */
 export function createGame(seed: number, config: Config = CONFIG): GameState {
   const layout = createStoreLayout(config.store)
@@ -57,14 +60,14 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
       )
     }
   })
-  return {
+  const game: GameState = {
     tick: 0,
     rng: createRng(seed),
     layout,
     players,
     cans: [],
     nextCanId: 1,
-    stock: startingStock(config),
+    stock: config.debug.startBroke ? emptyStock() : startingStock(config),
     unlocks: startingUnlocks(config),
     pours: [],
     customers: [],
@@ -72,12 +75,14 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
     nextCustomerId: 1,
     nextOrderNumber: 1,
     day: newDay(config.debug.startDay, seed),
-    cash: config.pricing.startingCash,
+    cash: config.debug.startBroke ? 0 : config.pricing.startingCash,
+    creditOwed: 0,
     stats: emptyStats(),
     closing: noClosingValue(),
     moneyEvents: [],
     nextMoneyEventId: 1,
   }
+  return game.day.number > 1 ? earnDayUnlocks(game, config, true) : game
 }
 
 /**

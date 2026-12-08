@@ -24,6 +24,7 @@ import {
   pourIngredient,
   purchasesTotal,
   putLid,
+  recordCredit,
   recordPurchase,
   recordSale,
   recordTip,
@@ -211,11 +212,21 @@ const money = (stats: StoreStats) => ({
   spentOnSheens: stats.spentOnSheens,
   spentOnIngredients: stats.spentOnIngredients,
   spentOnStorage: stats.spentOnStorage,
+  creditTaken: stats.creditTaken,
+  creditRepaid: stats.creditRepaid,
 })
 
-/** Cash is the starting cash plus sales and tips, less purchases. */
+/**
+ * Cash is the starting cash plus sales and tips, less purchases, plus supplier credit taken (its
+ * supplies are counted as purchases but no cash is paid) less credit repaid from sales.
+ */
 const expectedCash = (state: GameState) =>
-  START + state.stats.sales + state.stats.tips - purchasesTotal(state.stats)
+  START +
+  state.stats.sales +
+  state.stats.tips -
+  purchasesTotal(state.stats) +
+  state.stats.creditTaken -
+  state.stats.creditRepaid
 
 describe('recordPurchase', () => {
   it('charges the cash once and totals by category, today and for the campaign', () => {
@@ -296,6 +307,28 @@ describe('sales, tips and waste', () => {
     const s = recordTip(openGame(1), 3, 1)
     expect(s.cash).toBe(START + 4)
     expect(s.stats).toMatchObject({ tips: 4, walkOutTips: 1 })
+  })
+
+  it('keeps the cash identity with supplier credit, sales repaying it and tips paid in cash', () => {
+    let s: GameState = {
+      ...openGame(1),
+      cans: [finished('can-1', 'BLU-02', hands('p1')), finished('can-2', 'WHT-01', hands('p2'))],
+      nextCanId: 3,
+    }
+    s = ok(recordCredit(s, { cans: 14, sheens: 10, ingredients: 31 }, 66))
+    expect(s.cash).toBe(START)
+    expect(s.cash).toBe(expectedCash(s))
+    // A sale with a tip: the sale goes to the credit, the tip to the cash.
+    s = recordTip(recordSale(s, [{ canId: 'can-1', price: 26 }]), 3, 0)
+    expect(s.creditOwed).toBe(40)
+    expect(s.cash).toBe(START + 3)
+    expect(s.cash).toBe(expectedCash(s))
+    s = recordTip(recordSale(s, [{ canId: 'can-2', price: 50 }]), 2, 1)
+    expect(s.creditOwed).toBe(0)
+    expect(s.cash).toBe(START + 3 + 10 + 3)
+    expect(s.cash).toBe(expectedCash(s))
+    expect(money(s.stats)).toMatchObject({ creditTaken: 55, creditRepaid: 66, tips: 6 })
+    expect(s.day.stats).toEqual(s.stats)
   })
 
   it('records waste without touching the cash, and throws cans away once', () => {
@@ -498,6 +531,8 @@ describe('the books over several days and saves', () => {
       spentOnSheens: 0,
       spentOnIngredients: 16,
       spentOnStorage: 0,
+      creditTaken: 0,
+      creditRepaid: 0,
     }
     const day3 = saveAndContinue(s, 12)
     expect(day3.day.number).toBe(3)

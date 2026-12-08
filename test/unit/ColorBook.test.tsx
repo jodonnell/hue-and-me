@@ -165,7 +165,7 @@ describe('the color book', () => {
     expect(listed().slice(0, 3)).toEqual(['WHT-01', 'BLU-02', 'YLW-02'])
     const red = within(book()).getByText('RED-01').closest('li') as HTMLElement
     expect(red).toHaveClass('is-locked')
-    expect(red).toHaveTextContent('Locked · Unlocks with Red')
+    expect(red).toHaveTextContent('Locked · Unlocks on day 5 once lifetime sales reach $150')
     const sky = within(book()).getByText('BLU-02').closest('li') as HTMLElement
     expect(sky).not.toHaveTextContent('Locked')
   })

@@ -50,6 +50,8 @@ describe('captureCampaign', () => {
       spentOnSheens: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
+      creditTaken: 0,
+      creditRepaid: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
     }
@@ -71,6 +73,7 @@ describe('captureCampaign', () => {
       stock,
       unlocks,
       cash: 205,
+      creditOwed: 0,
       stats,
       closing: { day: 0, storedValue: 0, workInProgress: 0 },
       shelfCapacity: 2,
@@ -96,6 +99,7 @@ describe('createGameFromCampaign', () => {
   const money = {
     carriedCans: [],
     cash: 150,
+    creditOwed: 0,
     stats: emptyStats(),
     closing: { day: 0, storedValue: 0, workInProgress: 0 },
     shelfCapacity: 2,
@@ -309,6 +313,8 @@ describe('saving unfinished business', () => {
       spentOnSheens: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
+      creditTaken: 0,
+      creditRepaid: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
     }
@@ -322,6 +328,7 @@ describe('saving unfinished business', () => {
       stock: startingStock(),
       unlocks: startingUnlocks(),
       cash: 234,
+      creditOwed: 0,
       stats,
       closing: { day: 0, storedValue: 0, workInProgress: 0 },
       shelfCapacity: 2,

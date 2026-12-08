@@ -5,16 +5,17 @@ import {
   addLobbyPlayer,
   confirmDay,
   createGame,
+  campaignUnlocks,
   createGameFromCampaign,
   createLobbyAs,
   dayDemand,
-  dayOrderSize,
   dayStep,
   daySchedule,
   finishedCanContents,
   findFocus,
   openStore,
   openTicks,
+  orderSizes,
   secondsToTicks,
   setDayReady,
   shakeTicks,
@@ -28,6 +29,11 @@ import {
   type TickInputs,
 } from '@/src/sim'
 import { testCan } from './simHelpers'
+
+/** What a campaign that has sold plenty has unlocked by `day`. */
+function unlockedOn(day: number) {
+  return campaignUnlocks(day, { ...zeroStats(), sales: 100_000, spentOnCans: 100_000 })
+}
 
 /** A short day so tests run quickly: 10 s open, 5 s after hours, 3 s lights out. */
 const SHORT: Config = {
@@ -240,30 +246,37 @@ describe("the day's customers", () => {
     for (let day = 1; day <= 25; day++) {
       const demand = dayDemand(day)
       for (const seed of [1, 99, 12345]) {
-        const schedule = daySchedule(seed, day)
+        const schedule = daySchedule(seed, day, unlockedOn(day))
         const cans = schedule.reduce((sum, a) => sum + a.cans, 0)
         expect(cans).toBeGreaterThanOrEqual(demand.cans.min)
         expect(cans).toBeLessThanOrEqual(demand.cans.max)
-        expect(daySchedule(seed, day)).toEqual(schedule)
+        expect(daySchedule(seed, day, unlockedOn(day))).toEqual(schedule)
         for (const arrival of schedule) {
-          expect(arrival.cans).toBeLessThanOrEqual(dayOrderSize(day).max)
+          expect(arrival.cans).toBeLessThanOrEqual(orderSizes(unlockedOn(day)).max)
         }
       }
     }
-    expect(daySchedule(1, 4)).not.toEqual(daySchedule(2, 4))
-    expect(daySchedule(1, 4)).not.toEqual(daySchedule(1, 5).slice(0, daySchedule(1, 4).length))
+    const one = unlockedOn(4)
+    expect(daySchedule(1, 4, one)).not.toEqual(daySchedule(2, 4, one))
+    expect(daySchedule(1, 4, one)).not.toEqual(
+      daySchedule(1, 5, one).slice(0, daySchedule(1, 4, one).length)
+    )
   })
 
   it('order one can at a time until day 5, up to 2 from day 5 and up to 3 from day 10', () => {
-    expect(dayOrderSize(1)).toEqual({ min: 1, max: 1 })
-    expect(dayOrderSize(4)).toEqual({ min: 1, max: 1 })
-    expect(dayOrderSize(5)).toEqual({ min: 1, max: 2 })
-    expect(dayOrderSize(10)).toEqual({ min: 1, max: 3 })
+    expect(orderSizes(unlockedOn(1))).toEqual({ min: 1, max: 1 })
+    expect(orderSizes(unlockedOn(4))).toEqual({ min: 1, max: 1 })
+    expect(orderSizes(unlockedOn(5))).toEqual({ min: 1, max: 2 })
+    expect(orderSizes(unlockedOn(10))).toEqual({ min: 1, max: 3 })
     const forced: Config = {
       ...CONFIG,
       customers: { ...CONFIG.customers, orderSize: { min: 2, max: 2 } },
     }
-    expect(dayOrderSize(1, forced)).toEqual({ min: 2, max: 2 })
+    expect(orderSizes(unlockedOn(1), forced)).toEqual({ min: 2, max: 2 })
+    // A day's schedule holds orders of the sizes unlocked.
+    const sizes = daySchedule(7, 12, unlockedOn(12)).map((a) => a.cans)
+    expect(Math.max(...sizes)).toBe(3)
+    expect(Math.max(...daySchedule(7, 12, unlockedOn(1)).map((a) => a.cans))).toBe(1)
     // The configured cap on a day's cans holds whatever the table says.
     const capped: Config = { ...CONFIG, days: { ...CONFIG.days, maxDayCans: 10 } }
     expect(dayDemand(25, capped).cans).toEqual({ min: 10, max: 10 })
@@ -272,7 +285,7 @@ describe("the day's customers", () => {
   it('are spread over the open period, one per slot, never after closing', () => {
     const open = openTicks()
     for (const seed of [3, 4, 5]) {
-      const schedule = daySchedule(seed, 21)
+      const schedule = daySchedule(seed, 21, unlockedOn(21))
       const span = Math.floor(open * CONFIG.days.arrivalShare)
       for (let i = 0; i < schedule.length; i++) {
         expect(schedule[i].tick).toBeLessThan(span)

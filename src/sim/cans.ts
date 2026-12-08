@@ -405,6 +405,13 @@ export function unmarkFinished<T extends CanContents>(can: T): Outcome<T> {
 // ---------------------------------------------------------------------------------------------
 // Stock and unlocks
 
+/** No supplies at all. */
+export function emptyStock(): Stock {
+  const sheens = {} as Record<SheenId, number>
+  for (const id of SHEEN_IDS) sheens[id] = 0
+  return { emptyCans: 0, sheens, ounces: noOunces() }
+}
+
 /** The campaign's starting supplies (the Inventory spec). */
 export function startingStock(config: Config = CONFIG): Stock {
   const sheens = {} as Record<SheenId, number>
@@ -416,25 +423,23 @@ export function startingStock(config: Config = CONFIG): Stock {
   }
 }
 
-/** Unlocks with exactly the given groups' ingredients and colors opened, plus the given sheens. */
-function unlocksFor(groups: readonly UnlockGroup[], sheens: readonly SheenId[], config: Config) {
-  const open = new Set(groups)
+/** Nothing unlocked yet: no ingredients, sheens or colors, and one-can orders. */
+export function noUnlocks(): Unlocks {
+  return { ingredients: [], sheens: [], colors: [], orderSize: 1 }
+}
+
+/**
+ * Every ingredient, sheen and color unlocked, and the largest order any progression rule allows
+ * (the debug "unlock everything").
+ */
+export function allUnlocks(config: Config = CONFIG): Unlocks {
+  const open = new Set<UnlockGroup>(config.unlockGroups)
   return {
     ingredients: config.ingredients.filter((i) => open.has(i.unlockGroup)).map((i) => i.id),
-    sheens: SHEEN_IDS.filter((s) => sheens.includes(s)),
+    sheens: [...SHEEN_IDS],
     colors: config.colors.filter((c) => open.has(c.unlockGroup)).map((c) => c.code),
+    orderSize: Math.max(1, ...config.unlocks.map((rule) => rule.orderSize ?? 1)),
   }
-}
-
-/** What a new campaign has unlocked (or everything, with the `debug.unlockEverything` switch). */
-export function startingUnlocks(config: Config = CONFIG): Unlocks {
-  if (config.debug.unlockEverything) return allUnlocks(config)
-  return unlocksFor(config.startingUnlocks.groups, config.startingUnlocks.sheens, config)
-}
-
-/** Every ingredient, sheen and color unlocked (the debug "unlock everything"). */
-export function allUnlocks(config: Config = CONFIG): Unlocks {
-  return unlocksFor(config.unlockGroups, SHEEN_IDS, config)
 }
 
 /** `unlocks` with an unlock group's ingredients and colors added (config order kept). */
@@ -451,6 +456,7 @@ export function unlockGroup(
     ingredients: INGREDIENT_IDS.filter((id) => ingredients.has(id)),
     sheens: [...unlocks.sheens],
     colors: config.colors.map((c) => c.code).filter((code) => colors.has(code)),
+    orderSize: unlocks.orderSize,
   }
 }
 
@@ -460,6 +466,7 @@ export function unlockSheen(unlocks: Readonly<Unlocks>, sheen: SheenId): Unlocks
     ingredients: [...unlocks.ingredients],
     sheens: SHEEN_IDS.filter((s) => s === sheen || unlocks.sheens.includes(s)),
     colors: [...unlocks.colors],
+    orderSize: unlocks.orderSize,
   }
 }
 

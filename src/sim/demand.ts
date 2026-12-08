@@ -1,6 +1,7 @@
 import { CONFIG, secondsToTicks, type Config } from './config'
 import { createRng, nextInt, nextUint32 } from './rng'
-import type { DayArrival, RngState } from './types'
+import type { DayArrival, RngState, Unlocks } from './types'
+import { orderSizes } from './unlocks'
 
 /*
  * Each day's demand (the Days spec's table, counted in cans) and the arrival schedule drawn
@@ -13,12 +14,13 @@ import type { DayArrival, RngState } from './types'
  * randomness, but never all at once or all at the end.
  */
 
-/** A day's demand: how many cans its customers order in all, and the largest order. */
+/**
+ * A day's demand: how many cans its customers order in all. (How many cans one order may hold
+ * comes from the unlocks, see `orderSizes`.)
+ */
 export interface DayDemand {
   /** Whole cans, 1 <= min <= max. */
   cans: { min: number; max: number }
-  /** Largest order, in cans (at least 1). */
-  maxOrderSize: number
 }
 
 function whole(value: number, min: number): number {
@@ -29,22 +31,11 @@ function whole(value: number, min: number): number {
 export function dayDemand(day: number, config: Config = CONFIG): DayDemand {
   let row = config.days.demand[0]
   for (const entry of config.days.demand) if (day >= entry.fromDay) row = entry
-  if (!row) return { cans: { min: 1, max: 1 }, maxOrderSize: 1 }
+  if (!row) return { cans: { min: 1, max: 1 } }
   const cap = whole(config.days.maxDayCans, 1)
   const min = Math.min(cap, whole(row.cans.min, 1))
   const max = Math.min(cap, Math.max(min, whole(row.cans.max, min)))
-  return { cans: { min, max }, maxOrderSize: whole(row.maxOrderSize, 1) }
-}
-
-/**
- * The order sizes customers pick from on `day`: `customers.orderSize`, with its largest size
- * raised to what the day's demand allows (multi-can orders unlock with days).
- */
-export function dayOrderSize(day: number, config: Config = CONFIG): { min: number; max: number } {
-  const base = config.customers.orderSize
-  const min = whole(base.min, 1)
-  const max = Math.max(min, whole(base.max, min), dayDemand(day, config).maxOrderSize)
-  return { min, max }
+  return { cans: { min, max } }
 }
 
 /** A seed for one day's schedule, mixed from the game's seed and the day number. */
@@ -60,10 +51,16 @@ export function openTicks(config: Config = CONFIG): number {
 
 /**
  * The customers due on `day`, as ticks after the store opens and the cans each orders: the total
- * is picked from the day's demand range, split into orders of the day's sizes (the last one
- * smaller if that's all that's left), and spread over the open period (see the top of the file).
+ * is picked from the day's demand range, split into orders of the sizes the unlocks allow
+ * (`orderSizes`; the last one smaller if that's all that's left), and spread over the open period
+ * (see the top of the file).
  */
-export function daySchedule(seed: number, day: number, config: Config = CONFIG): DayArrival[] {
+export function daySchedule(
+  seed: number,
+  day: number,
+  unlocks: Readonly<Pick<Unlocks, 'orderSize'>>,
+  config: Config = CONFIG
+): DayArrival[] {
   let rng = daySeed(seed, day)
   const draw = (min: number, maxInclusive: number) => {
     const next = nextInt(rng, min, maxInclusive + 1)
@@ -71,7 +68,7 @@ export function daySchedule(seed: number, day: number, config: Config = CONFIG):
     return next.value
   }
   const demand = dayDemand(day, config)
-  const sizes = dayOrderSize(day, config)
+  const sizes = orderSizes(unlocks, config)
   let left = draw(demand.cans.min, demand.cans.max)
   const orders: number[] = []
   while (left > 0) {

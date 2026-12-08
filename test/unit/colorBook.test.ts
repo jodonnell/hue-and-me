@@ -72,12 +72,10 @@ describe('color book entries', () => {
     })
   })
 
-  it("unlocks the open store's nine White, Yellow and Blue colors", () => {
+  it('unlocks the three start colors on day 1', () => {
     const open = codes({ showLocked: false, unlockedColors: startingUnlocks(CONFIG).colors })
-    expect(open).toHaveLength(9)
-    for (const code of open) {
-      expect(['start', 'early']).toContain(colorByCode(code)?.unlockGroup)
-    }
+    expect(open).toHaveLength(3)
+    for (const code of open) expect(colorByCode(code)?.unlockGroup).toBe('start')
   })
 
   it('can leave locked colors out', () => {

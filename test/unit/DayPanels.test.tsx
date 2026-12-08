@@ -39,6 +39,8 @@ function day(patch: Partial<DayHud> = {}): DayHud {
       spentOnSheens: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
+      creditTaken: 0,
+      creditRepaid: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
     },
@@ -55,6 +57,8 @@ function day(patch: Partial<DayHud> = {}): DayHud {
       spentOnSheens: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
+      creditTaken: 0,
+      creditRepaid: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
     },
@@ -62,6 +66,9 @@ function day(patch: Partial<DayHud> = {}): DayHud {
     results: null,
     review: null,
     shop: null,
+    newUnlocks: [],
+    comingUnlocks: [],
+    forecastNotYet: [],
     ...patch,
   }
 }
@@ -168,6 +175,7 @@ describe('the day panel', () => {
           operatingProfit: 63,
           cash: 213,
           lifetimeSales: 260,
+          creditOwed: 0,
           rating: 'bronze',
         },
         review: { day: 3, shelfCapacity: 2, shelfUsed: 0, cans: [] },
@@ -214,6 +222,7 @@ describe('the day panel', () => {
       operatingProfit: 72,
       cash: 213,
       lifetimeSales: 260,
+      creditOwed: 0,
       rating: 'bronze' as const,
     }
     const results3 = (patch: Partial<DayHud>) =>
@@ -284,6 +293,7 @@ describe('the day panel', () => {
             operatingProfit: 0,
             cash: 150,
             lifetimeSales: 0,
+            creditOwed: 0,
             rating: null,
           },
           review: {
@@ -457,7 +467,11 @@ describe('the shop between days', () => {
   it('marks locked products and lists the shelf upgrades', () => {
     shopPanel(atResults())
     fireEvent.click(screen.getByRole('tab', { name: 'Sheens' }))
-    expect(screen.getAllByText('Locked: unlocks later in the campaign.')).toHaveLength(3)
+    expect(screen.getByText('Locked: Eggshell unlocks on day 3.')).toBeInTheDocument()
+    expect(
+      screen.getByText('Locked: Satin unlocks on day 7 once $100 has been spent on supplies.')
+    ).toBeInTheDocument()
+    expect(screen.getByText('Locked: High-Gloss unlocks on day 13.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Add Eggshell/ })).toBeNull()
     expect(screen.getByRole('button', { name: 'Add Matte, 5 units' })).toBeEnabled()
     fireEvent.click(screen.getByRole('tab', { name: 'Ingredients' }))
@@ -505,7 +519,7 @@ describe('the shop between days', () => {
       screen.getByText(/Likely sheens \(cans\): Matte 1–3, Semi-Gloss 1–3/)
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/Likely ingredients: White 5–9 oz, Yellow 3–6 oz, Blue 3–7 oz/)
+      screen.getByText(/Likely ingredients: White 10–17 oz, Yellow 1–2 oz, Blue 1–2 oz/)
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: 'Cans' }))
     expect(screen.getByRole('button', { name: 'Add Empty cans, 5 cans' })).toBeEnabled()

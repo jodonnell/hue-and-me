@@ -19,7 +19,7 @@ const BUSY: Config = {
   ...CONFIG,
   days: {
     ...CONFIG.days,
-    demand: [{ fromDay: 1, cans: { min: 12, max: 16 }, maxOrderSize: 1 }],
+    demand: [{ fromDay: 1, cans: { min: 12, max: 16 } }],
   },
 }
 
@@ -30,7 +30,7 @@ describe('playtest bots', () => {
     const { day } = report.state
     expect(day.phase).toBe('results')
     expect(day.number).toBe(1)
-    const due = daySchedule(start.day.seed, 1)
+    const due = daySchedule(start.day.seed, 1, start.unlocks)
     expect(report.customersArrived).toBe(due.length)
     expect(report.customersServed).toBe(due.length)
     expect(report.lostInQueue + report.lostWaiting).toBe(0)

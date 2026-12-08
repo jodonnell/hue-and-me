@@ -12,6 +12,11 @@ import {
   sameDayStep,
   dayForecast,
   dayResults,
+  earnUnlocks,
+  pendingUnlocks,
+  creditKit,
+  creditKitTotal,
+  creditRepayment,
   forecastDayNumber,
   PRODUCT_IDS,
   cartChangeProblem,
@@ -171,6 +176,11 @@ export interface DayHud {
    * results): cans, sheens and ingredients (see `dayForecast`).
    */
   forecast: DayForecast
+  /**
+   * Sheens and ingredients in the forecast that aren't unlocked yet (at the results: they unlock
+   * tomorrow, so the shop sells them before opening, not tonight).
+   */
+  forecastNotYet: ProductId[]
   /** The day's totals so far. */
   stats: StoreStats
   /** The totals over every day played (the lifetime ones, saved with the campaign). */
@@ -183,6 +193,13 @@ export interface DayHud {
   review: ReviewHud | null
   /** Before opening (until the countdown) and at the results: the shared shop; else `null`. */
   shop: ShopHud | null
+  /**
+   * The progression rules (`CONFIG.unlocks` ids) that unlocked something at the start of this day
+   * ("New today"), in config order.
+   */
+  newUnlocks: string[]
+  /** The rules still to unlock something, in config order (what's coming). */
+  comingUnlocks: string[]
 }
 
 /** One package size of a product in the shop. */
@@ -236,6 +253,24 @@ export interface ShopHud {
   projectedShelfCapacity: number
   /** The shelf upgrades, in the order they're bought. */
   upgrades: ShopUpgradeHud[]
+  /** The emergency supplier credit (see `credit.ts` in the sim). */
+  credit: ShopCreditHud
+}
+
+/** The emergency supplier credit in the shop. */
+export interface ShopCreditHud {
+  /** Why it can't be added to the cart now (not offered, already in it), or `null`. */
+  addProblem: string | null
+  /** Whether its kit is in the cart. */
+  inCart: boolean
+  /** The kit it would bring now: products and units (cans, sheen units or ounces). */
+  kit: { product: ProductId; units: number }[]
+  /** The kit's price at shop prices, in whole dollars (paid by the supplier). */
+  amount: number
+  /** What repaying it costs, surcharge included, in whole dollars. */
+  repay: number
+  /** Still owed on an earlier credit, in whole dollars (0 with none). */
+  owed: number
 }
 
 /** A shelf upgrade in the shop's storage tab. */
@@ -522,6 +557,7 @@ export function selectDayHud(
   config: Config = CONFIG
 ): DayHud {
   const { day } = state
+  const forecast = dayForecast(forecastDayNumber(day), forecastUnlocks(state, config), config)
   return {
     number: day.number,
     phase: day.phase,
@@ -531,14 +567,29 @@ export function selectDayHud(
     selfReady: day.ready.includes(playerId),
     partnerReady: day.ready.some((id) => id !== playerId),
     canConfirm: confirmDayProblem(state, config) === null,
-    forecast: dayForecast(forecastDayNumber(day), state.unlocks, config),
+    forecast,
+    forecastNotYet: [...forecast.sheens, ...forecast.ingredients]
+      .map((line) => line.id)
+      .filter((id) => !productUnlocked(state.unlocks, id)),
     stats: { ...day.stats },
     totals: { ...state.stats },
     stock: state.stock,
     results: day.phase === 'results' ? dayResults(state, config) : null,
     review: day.phase === 'results' ? selectReview(state, playerId, config) : null,
     shop: selectShop(state, config),
+    newUnlocks: [...day.newUnlocks],
+    comingUnlocks: pendingUnlocks(state.unlocks, config).map((rule) => rule.id),
   }
+}
+
+/**
+ * The unlocks the forecast day will have as far as is known now: at the results, tomorrow's
+ * (today's totals; tonight's purchases aren't made yet), otherwise today's.
+ */
+function forecastUnlocks(state: GameState, config: Config) {
+  const { day } = state
+  if (day.phase !== 'results') return state.unlocks
+  return earnUnlocks(state.unlocks, forecastDayNumber(day), state.stats, config).unlocks
 }
 
 /** The shared shop as the HUD shows it, or `null` when it's closed (see `ShopHud`). */
@@ -578,7 +629,7 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
     problem: cartProblem(state, cart, config),
     capacity: stockCapacity(state, config),
     sheenUnits: { now: sheenUnits(state.stock), projected: sheenUnits(projected) },
-    packages: cart.reduce((sum, l) => sum + l.count, 0),
+    packages: cart.reduce((sum, l) => sum + (l.product === 'credit' ? 0 : l.count), 0),
     shelfCapacity: capacity,
     projectedShelfCapacity: projectedShelfCapacity(capacity, cart, config),
     upgrades: config.storageUpgrades.map((upgrade, pack): ShopUpgradeHud => {
@@ -592,6 +643,29 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
         addProblem: cartChangeProblem(state, { step, product: 'shelf', pack, delta: 1 }, config),
       }
     }),
+    credit: selectCredit(state, step, config),
+  }
+}
+
+function selectCredit(state: GameState, step: DayStep, config: Config): ShopCreditHud {
+  const kit = creditKit(state.stock, config)
+  const amount = creditKitTotal(kit, config)
+  return {
+    addProblem: cartChangeProblem(state, { step, product: 'credit', pack: 0, delta: 1 }, config),
+    inCart: state.day.cart.some((l) => l.product === 'credit'),
+    kit: kit.flatMap((line) =>
+      line.product === 'shelf' || line.product === 'credit'
+        ? []
+        : [
+            {
+              product: line.product,
+              units: packSizes(line.product, config)[line.pack] * line.count,
+            },
+          ]
+    ),
+    amount,
+    repay: creditRepayment(amount, config),
+    owed: state.creditOwed,
   }
 }
 
@@ -675,6 +749,9 @@ function sameStock(a: Stock, b: Stock): boolean {
 
 function sameDay(a: DayHud, b: DayHud): boolean {
   return (
+    sameList(a.newUnlocks, b.newUnlocks, (x, y) => x === y) &&
+    sameList(a.comingUnlocks, b.comingUnlocks, (x, y) => x === y) &&
+    sameList(a.forecastNotYet, b.forecastNotYet, (x, y) => x === y) &&
     a.number === b.number &&
     a.phase === b.phase &&
     a.secondsLeft === b.secondsLeft &&

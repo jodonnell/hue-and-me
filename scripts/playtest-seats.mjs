@@ -13,6 +13,12 @@
  * the store" / "Next day", and the loops only work while the store is open or after hours.
  * `dayLength` (seconds open, dev-only `&daylen=`) shortens the day; default the full 4 minutes.
  *
+ * Unlocks (3.6): customers order any unlocked color and sheen, in stock or not, so the host only
+ * starts items the stock can make (a unit of the sheen and every ounce of the recipe) and leaves
+ * the rest. Before opening the day loop logs what's new today, and when the shop offers the
+ * supplier credit the guest takes it. `PLAYTEST_PARAMS` adds dev URL parameters to both seats,
+ * e.g. `&day=3&broke` to start on day 3 with no cash or supplies.
+ *
  * Not part of `pnpm test`. Needs:
  * - a dev server (`pnpm dev`, or `pnpm exec vite --port 5310 --bypass-lock` beside one already running);
  * - `puppeteer-core`, installed separately (not a project dependency), e.g. in a scratch folder
@@ -36,6 +42,7 @@ const base = process.argv[2] ?? 'http://localhost:5173/'
 const ordersParam = process.argv[3] ?? '1-2'
 const target = Number(process.argv[4] ?? 5)
 const dayLength = process.argv[5] ? `&daylen=${Number(process.argv[5])}` : ''
+const extraParams = process.env.PLAYTEST_PARAMS ?? ''
 const deadline = Date.now() + 9 * 60 * 1000
 
 const browser = await puppeteer.launch({
@@ -56,7 +63,7 @@ const DIR_KEYS = {
   E: ['KeyS', 'KeyD'],
 }
 const RECIPE_KEYS = { white: 'Digit1', yellow: 'Digit2', blue: 'Digit3' }
-const SHEEN_KEYS = { matte: 'Digit1', semiGloss: 'Digit2' }
+const SHEEN_KEYS = { matte: 'Digit1', semiGloss: 'Digit2', eggshell: 'Digit3' }
 const SCALE = 1000
 
 async function newPage(ctx, name) {
@@ -107,6 +114,9 @@ async function frame(page) {
       stats: s.stats,
       cash: s.cash,
       stock: s.stock,
+      creditOwed: s.creditOwed,
+      newUnlocks: s.day.newUnlocks,
+      unlockedColors: s.unlocks.colors.length,
     }
   })
 }
@@ -313,6 +323,19 @@ async function loadCatalog(page) {
   )
 }
 
+/**
+ * True if the stock makes this item now: a unit of its sheen (one the picker has a key for) and
+ * every ounce of its recipe (with keys for each ingredient), less what's still being poured.
+ */
+function canMake(f, item) {
+  const recipe = COLORS[item.color]
+  if (!recipe || !SHEEN_KEYS[item.sheen] || !(f.stock.sheens[item.sheen] > 0)) return false
+  if (f.stock.emptyCans <= 0 || f.pours > 0) return false
+  return Object.entries(recipe).every(
+    ([ing, oz]) => !oz || (RECIPE_KEYS[ing] && (f.stock.ounces[ing] ?? 0) >= oz)
+  )
+}
+
 function pourKeys(code) {
   const recipe = COLORS[code]
   const keys = []
@@ -339,12 +362,31 @@ async function clickButton(page, label) {
  * the work loops for the whole playtest, screenshotting each phase once per day.
  */
 async function dayLoop(host, guest) {
+  const logged = new Set()
   while (!stop) {
     const f = await frame(host)
     const phase = f?.day.phase
     if (phase) await shotOnce(host, `day${f.day.number}-${phase}`)
     if (phase === 'beforeOpening' || phase === 'results') {
       if (f.day.ticksLeft === null) {
+        const step = `${f.day.number}-${phase}`
+        if (!logged.has(step)) {
+          logged.add(step)
+          if (phase === 'beforeOpening') {
+            say(
+              `day ${f.day.number} new:`,
+              JSON.stringify(f.newUnlocks),
+              `colors ${f.unlockedColors}`
+            )
+          }
+          if (f.creditOwed > 0) say('supplier credit owed:', f.creditOwed)
+          // Stuck (no paint can be made, no cash for supplies): take the supplier credit.
+          if (await clickButton(guest, 'Take supplier credit')) {
+            say('guest: took the supplier credit')
+            await shotOnce(guest, `day${f.day.number}-credit`)
+            await sleep(400)
+          }
+        }
         await clickButton(host, 'Ready')
         await clickButton(guest, 'Ready')
         await sleep(300)
@@ -530,6 +572,8 @@ async function hostLoop(page) {
       o.items
         .map((it, i) => ({ ...it, order: o.number, index: i }))
         .filter((it) => it.status === 'toDo' && !startedItems.has(`${it.order}/${it.index}`))
+        // Orders for paint the stock can't make (out of stock) are left for later.
+        .filter((it) => canMake(f, it))
     )[0]
     if (item && !inMixer) {
       startedItems.add(`${item.order}/${item.index}`)
@@ -701,10 +745,10 @@ async function guestLoop(page) {
 
 const ctx = await browser.createBrowserContext()
 const s1 = await newPage(ctx, 'seat1')
-await s1.goto(`${base}?seat=1&orders=${ordersParam}${dayLength}`)
+await s1.goto(`${base}?seat=1&orders=${ordersParam}${dayLength}${extraParams}`)
 await sleep(500)
 const s2 = await newPage(ctx, 'seat2')
-await s2.goto(`${base}?seat=2&orders=${ordersParam}${dayLength}`)
+await s2.goto(`${base}?seat=2&orders=${ordersParam}${dayLength}${extraParams}`)
 await s1.waitForSelector('.game-host canvas', { timeout: 30000 })
 await s2.waitForSelector('.game-host canvas', { timeout: 30000 })
 await s1.waitForFunction(() => window.__hueFrame?.().current.tick > 0, { timeout: 15000 })

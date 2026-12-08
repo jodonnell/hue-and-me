@@ -78,6 +78,11 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Locked products in the shop (from 3.4).** Default: shown and marked locked. Alternative: hidden.
 - **Shelf upgrade bought at the results (from 3.5).** Default: it doesn't raise tonight's review limit (it's built after the review). Alternative: let it count for tonight.
 - **The decorative desk end becomes storage (from 3.5).** Default: yes, at the 4-can upgrade. Alternative: put that shelf elsewhere.
+- **Unlock thresholds (from 3.6).** Default: Red at day 5 + $150 sales, Satin at day 7 + $100 purchases, Black at day 10 + $600 sales, complexity 4 at day 16 + $1,500 sales. 3.7 may retune.
+- **Credit repayment share (from 3.6).** Default: 100% of each sale until repaid. Alternative: a share of each sale.
+- **Credit kit (from 3.6).** Default: a fixed White/Blue/Matte kit. Alternative: a kit that adapts to what's missing.
+- **Orders for out-of-stock unlocked sheens (from 3.6).** Default: yes, per the spec (e.g. Eggshell before anyone buys it). Alternative: only order sheens the store stocks.
+- **Credit while still owing (from 3.6 review).** The spec says both "credit prevents softlocks" and "one credit outstanding at a time", which conflict when a team uses up the kit before repaying. Default: one credit account; a stuck team can take another kit, added to what's owed. Alternatives: forgive the balance when stuck, or repay only part of each sale.
 
 ## Defaults to tune in playtesting
 

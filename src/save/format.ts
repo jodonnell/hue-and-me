@@ -5,6 +5,7 @@ import {
   INGREDIENT_IDS,
   PLAYER_IDS,
   SHEEN_IDS,
+  campaignUnlocks,
   cleanName,
   emptyCanContents,
   emptyStats,
@@ -229,6 +230,39 @@ function migrateV6(save: Fields): Fields {
   }
 }
 
+/**
+ * Format 7 → format 8 (3.6: progression and supplier credit). Format 8's running totals add the
+ * supplier credit taken and repaid (zero: there was none), the campaign holds what's still owed
+ * on it (nothing), and its unlocks hold the largest order. Older campaigns' unlocks are worked out
+ * again from the progression rules, their day and their lifetime totals (`campaignUnlocks`), so a
+ * campaign saved before progression (Task 2's open store unlocked the early colors from the
+ * start, and multi-can orders came with the demand table) lines up with one played since.
+ */
+function migrateV7(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 8 }
+  const rawStats = field(campaign, 'stats')
+  const stats = isObject(rawStats) ? { ...emptyStats(), ...rawStats } : rawStats
+  // Totals that won't pass the decoder count as nothing here: the decoder refuses the save.
+  const totals = emptyStats()
+  if (isObject(stats)) {
+    for (const key of Object.keys(totals) as (keyof StoreStats)[]) {
+      totals[key] = int(field(stats, key), 0, SAVE_CONFIG.maxMoney) ?? 0
+    }
+  }
+  const day = int(field(campaign, 'day'), 1, SAVE_CONFIG.maxDay) ?? 1
+  return {
+    ...save,
+    version: 8,
+    campaign: {
+      ...campaign,
+      stats,
+      creditOwed: 0,
+      unlocks: campaignUnlocks(day, totals, CONFIG),
+    },
+  }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -237,6 +271,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   4: migrateV4,
   5: migrateV5,
   6: migrateV6,
+  7: migrateV7,
 }
 
 export interface FormatOptions {
@@ -384,8 +419,9 @@ function decodeClosing(value: unknown, day: number): ClosingValue | null {
 }
 
 /**
- * Unlock lists, in config order. Unknown entries are left out (a color retired in tuning just
- * isn't unlocked any more), but each list must be an array of strings.
+ * Unlock lists, in config order, and the largest order. Unknown entries are left out (a color
+ * retired in tuning just isn't unlocked any more), but each list must be an array of strings.
+ * Loading a campaign adds whatever progression has unlocked by its day (`earnDayUnlocks`).
  */
 function decodeUnlocks(value: unknown): Unlocks | null {
   if (!isObject(value)) return null
@@ -397,11 +433,13 @@ function decodeUnlocks(value: unknown): Unlocks | null {
   const ingredients = list('ingredients', SAVE_CONFIG.maxUnlockEntries)
   const sheens = list('sheens', SAVE_CONFIG.maxUnlockEntries)
   const colors = list('colors', SAVE_CONFIG.maxUnlockEntries)
-  if (!ingredients || !sheens || !colors) return null
+  const orderSize = int(field(value, 'orderSize'), 1, SAVE_CONFIG.maxOrderSize)
+  if (!ingredients || !sheens || !colors || orderSize === null) return null
   return {
     ingredients: INGREDIENT_IDS.filter((id) => ingredients.includes(id)),
     sheens: SHEEN_IDS.filter((id) => sheens.includes(id)),
     colors: CONFIG.colors.map((c) => c.code).filter((code) => colors.includes(code)),
+    orderSize,
   }
 }
 
@@ -413,10 +451,11 @@ function decodeCampaign(value: unknown): CampaignState | null {
   const stock = readStock(field(value, 'stock'), SAVE_CONFIG.maxStockAmount)
   const unlocks = decodeUnlocks(field(value, 'unlocks'))
   const cash = int(field(value, 'cash'), 0, SAVE_CONFIG.maxMoney)
+  const creditOwed = int(field(value, 'creditOwed'), 0, SAVE_CONFIG.maxMoney)
   const stats = decodeStats(field(value, 'stats'))
   const day = int(field(value, 'day'), 1, SAVE_CONFIG.maxDay)
   if (!players || !storedCans || !carriedCans || !stock || !unlocks) return null
-  if (cash === null || !stats || day === null) return null
+  if (cash === null || creditOwed === null || !stats || day === null) return null
   const closing = decodeClosing(field(value, 'closing'), day)
   // A capacity no upgrade gives any more (the upgrades were retuned) becomes the nearest below.
   const savedCapacity = int(field(value, 'shelfCapacity'), 0, SAVE_CONFIG.maxSlots)
@@ -429,6 +468,7 @@ function decodeCampaign(value: unknown): CampaignState | null {
     stock,
     unlocks,
     cash,
+    creditOwed,
     stats,
     closing,
     shelfCapacity,

@@ -1,4 +1,5 @@
-import { emptyCanContents, startingStock, startingUnlocks } from '@/src/sim/cans'
+import { emptyCanContents, startingStock } from '@/src/sim/cans'
+import { startingUnlocks } from '@/src/sim/unlocks'
 import { CONFIG, type Config } from '@/src/sim/config'
 import { PLAYER_IDS, createGame } from '@/src/sim/game'
 import { newDay } from '@/src/sim/days'
@@ -67,6 +68,7 @@ export function gameWithPlayers(
     nextOrderNumber: 1,
     day: openDay(),
     cash: config.pricing.startingCash,
+    creditOwed: 0,
     stats: {
       cansSold: 0,
       sales: 0,
@@ -80,6 +82,8 @@ export function gameWithPlayers(
       spentOnSheens: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
+      creditTaken: 0,
+      creditRepaid: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
     },

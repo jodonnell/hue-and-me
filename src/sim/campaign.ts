@@ -20,6 +20,7 @@ import type {
   StoreStats,
   Unlocks,
 } from './types'
+import { earnDayUnlocks } from './unlocks'
 
 /*
  * Campaign state: what carries over from one play session to the next, and what a save holds.
@@ -71,6 +72,8 @@ export interface CampaignState {
   unlocks: Unlocks
   /** Shared cash, in whole dollars. */
   cash: number
+  /** Still owed on the emergency supplier credit, surcharge included (see `credit.ts`). */
+  creditOwed: number
   /** Running totals (sales, customers served and lost, ...). */
   stats: StoreStats
   /** What the last round-end review kept, at material cost (see `ledger.ts`). */
@@ -153,6 +156,7 @@ export function captureCampaign(
     stock: settled.stock,
     unlocks: settled.unlocks,
     cash: settled.cash,
+    creditOwed: settled.creditOwed,
     stats: { ...settled.stats },
     closing: { ...settled.closing },
     shelfCapacity: shelfCapacity(settled.layout),
@@ -188,7 +192,9 @@ function fallbackRank(station: Readonly<Station>): number {
 
 /**
  * A new game (fresh spawn positions), before opening on the campaign's day, with the campaign's
- * shelf (built for its capacity), stock, cash, totals, unlocks and cans.
+ * shelf (built for its capacity), stock, cash, credit owed, totals, unlocks and cans; the day
+ * starts as every day does, with the unlocks the campaign has earned by now added
+ * (`earnDayUnlocks`).
  * A stored can goes back into its own slot if that still exists and would take it, otherwise
  * into the first free slot that would (shelves first, then the front counter, then the rest);
  * cans with no room left are thrown away (their material cost recorded as waste). Carried cans
@@ -264,7 +270,7 @@ export function createGameFromCampaign(
     }
   }
   // A can with nowhere to go is thrown away: its material cost is waste, so it's still counted.
-  return recordWaste(
+  const restored = recordWaste(
     {
       ...game,
       cans,
@@ -272,12 +278,14 @@ export function createGameFromCampaign(
       stock: campaign.stock,
       unlocks: campaign.unlocks,
       cash: campaign.cash,
+      creditOwed: campaign.creditOwed,
       stats: { ...campaign.stats },
       closing: { ...campaign.closing },
       day: newDay(campaign.day, seed),
     },
     cansValue(dropped)
   )
+  return earnDayUnlocks(restored, config)
 }
 
 /** A campaign's players with `selfId`'s player first: who this browser plays, and the partner. */

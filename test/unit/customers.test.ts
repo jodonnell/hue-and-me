@@ -137,7 +137,9 @@ describe('customer arrivals', () => {
     expect(a.seen).toEqual(b.seen)
     expect(a.state).toEqual(b.state)
     // Nobody takes orders here, so once the queue is full the rest wait for room.
-    const schedule = daySchedule(createGame(42).day.seed, 1).map((s) => s.tick)
+    const schedule = daySchedule(createGame(42).day.seed, 1, createGame(42).unlocks).map(
+      (s) => s.tick
+    )
     const queue = queueSpots(a.state.layout).length
     expect(a.seen.length).toBeGreaterThanOrEqual(Math.min(queue, schedule.length))
     expect(a.seen.map((s) => s.tick)).toEqual(schedule.slice(0, a.seen.length))
@@ -156,7 +158,7 @@ describe('customer arrivals', () => {
       ...patient,
       days: {
         ...patient.days,
-        demand: [{ fromDay: 1, cans: { min: 40, max: 40 }, maxOrderSize: 1 }],
+        demand: [{ fromDay: 1, cans: { min: 40, max: 40 } }],
       },
     }
     let s = openStore(createGame(9, busy), busy)

@@ -438,7 +438,7 @@ describe('leaving at the results', () => {
       afterHoursSeconds: 1,
       lightsOutSeconds: 1,
       firstArrivalSeconds: 1,
-      demand: [{ fromDay: 1, cans: { min: 2, max: 2 }, maxOrderSize: 1 }],
+      demand: [{ fromDay: 1, cans: { min: 2, max: 2 } }],
     },
   }
 

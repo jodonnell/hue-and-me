@@ -1,4 +1,12 @@
-import type { IngredientId, Ounces, SheenId, Station, StoreDefinition, UnlockGroup } from './types'
+import type {
+  CartProduct,
+  IngredientId,
+  Ounces,
+  SheenId,
+  Station,
+  StoreDefinition,
+  UnlockGroup,
+} from './types'
 
 /**
  * The starting store (the Store spec). One character per tile; see `TILE_LEGEND` in `store.ts`:
@@ -158,6 +166,34 @@ export interface CatalogColor {
   /** Ounces per ingredient; ingredients not listed are 0. */
   recipe: Partial<Ounces>
   unlockGroup: UnlockGroup
+}
+
+/**
+ * A progression rule (see `CONFIG.unlocks`): what it unlocks and when. Conditions not given
+ * don't apply.
+ */
+export interface UnlockRule {
+  /** Unique; names the rule in day state (`DayState.newUnlocks`). */
+  id: string
+  /** The first day it can unlock on (from 1). */
+  fromDay: number
+  /** Lifetime sales needed, in whole dollars. */
+  minSales?: number
+  /** Lifetime purchases needed (all categories), in whole dollars. */
+  minPurchases?: number
+  /** Color and ingredient groups it unlocks. */
+  groups?: readonly UnlockGroup[]
+  sheens?: readonly SheenId[]
+  /** Customers may order up to this many cans at once from then on. */
+  orderSize?: number
+}
+
+/** A line of the emergency supplier credit's kit (see `CONFIG.credit`): a supply package. */
+export interface CreditKitLine {
+  product: Exclude<CartProduct, 'shelf' | 'credit'>
+  /** Package size index (see `CONFIG.purchasing.packs`). */
+  pack: number
+  count: number
 }
 
 /** The Mixing spec's ingredients, in display order. */
@@ -458,14 +494,45 @@ const values = {
     ] as ShelfUnit[],
   },
   /**
-   * What's unlocked when a campaign starts: these color/ingredient groups and sheens. Until days
-   * exist (Task 3) the open store also has the early colors: still only White, Yellow and Blue,
-   * but nine colors instead of three, and their average use of each ingredient fits the starting
-   * stock (the start colors alone use up White after about 10 cans).
+   * Progression (the Days spec's unlock table): each rule unlocks its color/ingredient groups,
+   * sheens and largest order size once the campaign reaches day `fromDay` and, if given, has made
+   * `minSales` dollars of lifetime sales (`StoreStats.sales`, tips not included) and spent
+   * `minPurchases` dollars on purchases (every category, see `ledger.ts`). Rules are checked at
+   * the start of each day (before opening, see `unlocks.ts`), and what they unlock stays unlocked.
+   * Rules with `fromDay` 1 and no other condition are the starting set. Every group and sheen is
+   * unlocked by some rule. The Days spec's Warehouse (days 5–6), automation (13–15) and expansion
+   * (16–20) rows are Task 4's and aren't listed here.
    */
-  startingUnlocks: {
-    groups: ['start', 'early'] as UnlockGroup[],
-    sheens: ['matte', 'semiGloss'] as SheenId[],
+  unlocks: [
+    { id: 'start', fromDay: 1, groups: ['start'], sheens: ['matte', 'semiGloss'], orderSize: 1 },
+    { id: 'early', fromDay: 3, groups: ['early'] },
+    { id: 'eggshell', fromDay: 3, sheens: ['eggshell'] },
+    { id: 'red', fromDay: 5, minSales: 150, groups: ['red'] },
+    { id: 'twoCans', fromDay: 5, orderSize: 2 },
+    { id: 'satin', fromDay: 7, minPurchases: 100, sheens: ['satin'] },
+    { id: 'black', fromDay: 10, minSales: 600, groups: ['black'] },
+    { id: 'threeCans', fromDay: 10, orderSize: 3 },
+    { id: 'highGloss', fromDay: 13, sheens: ['highGloss'] },
+    { id: 'late', fromDay: 16, minSales: 1500, groups: ['late'] },
+  ] as UnlockRule[],
+  /**
+   * Emergency supplier credit (the Pricing spec's starting default), so a campaign can't get
+   * stuck: offered in the shop between days when the players can't make any unlocked color from
+   * their supplies and can't afford what they'd need to. Taking it adds `kit` to the cart, paid
+   * by the supplier (its lines at shop prices, at most `maxAmount` in all; a line the store has
+   * no room for is left out). It is repaid automatically from the next sales (the whole of each
+   * sale until it's paid off) with `surchargePercent` on top, rounded once to whole dollars, half
+   * up. One credit at a time. See `credit.ts`.
+   */
+  credit: {
+    maxAmount: 60,
+    surchargePercent: 20,
+    kit: [
+      { product: 'emptyCans', pack: 1, count: 1 },
+      { product: 'matte', pack: 1, count: 1 },
+      { product: 'white', pack: 1, count: 1 },
+      { product: 'blue', pack: 0, count: 1 },
+    ] as CreditKitLine[],
   },
   /** Customers (the Customers spec). Times in seconds, speeds in tiles per second. */
   customers: {
@@ -487,8 +554,8 @@ const values = {
     /** Seconds from pressing Interact at the register until the order is revealed. */
     orderSeconds: 1,
     /**
-     * Cans per order, picked evenly from this range. Days raise the largest size as multi-can
-     * orders unlock (`days.demand[].maxOrderSize`); a larger `max` here (a dev override) wins.
+     * Cans per order, picked evenly from this range. Progression raises the largest size as
+     * multi-can orders unlock (`unlocks[].orderSize`); a larger `max` here (a dev override) wins.
      */
     orderSize: { min: 1, max: 1 },
     /** Queue patience: from arriving until their order is taken. */
@@ -531,22 +598,23 @@ const values = {
      */
     arrivalShare: 0.875,
     firstArrivalSeconds: 4,
+    /** Most cans a day's schedule holds, whatever the demand table says. */
+    maxDayCans: 200,
     /**
      * Demand per day (the Days spec's table, counted in cans): from day `fromDay` on, the day's
      * customers order between `cans.min` and `cans.max` cans in all (picked evenly, seeded per
-     * day), in orders of up to `maxOrderSize` cans. Rows in day order; the first has day 1.
+     * day). How many cans one order may hold comes from the unlocks (`unlocks[].orderSize`).
+     * Rows in day order; the first has day 1.
      */
-    /** Most cans a day's schedule holds, whatever the demand table says. */
-    maxDayCans: 200,
     demand: [
-      { fromDay: 1, cans: { min: 3, max: 5 }, maxOrderSize: 1 },
-      { fromDay: 3, cans: { min: 5, max: 7 }, maxOrderSize: 1 },
-      { fromDay: 5, cans: { min: 7, max: 9 }, maxOrderSize: 2 },
-      { fromDay: 7, cans: { min: 8, max: 11 }, maxOrderSize: 2 },
-      { fromDay: 10, cans: { min: 10, max: 13 }, maxOrderSize: 3 },
-      { fromDay: 13, cans: { min: 12, max: 16 }, maxOrderSize: 3 },
-      { fromDay: 16, cans: { min: 15, max: 19 }, maxOrderSize: 3 },
-      { fromDay: 21, cans: { min: 17, max: 24 }, maxOrderSize: 3 },
+      { fromDay: 1, cans: { min: 3, max: 5 } },
+      { fromDay: 3, cans: { min: 5, max: 7 } },
+      { fromDay: 5, cans: { min: 7, max: 9 } },
+      { fromDay: 7, cans: { min: 8, max: 11 } },
+      { fromDay: 10, cans: { min: 10, max: 13 } },
+      { fromDay: 13, cans: { min: 12, max: 16 } },
+      { fromDay: 16, cans: { min: 15, max: 19 } },
+      { fromDay: 21, cans: { min: 17, max: 24 } },
     ],
   },
   /**
@@ -571,6 +639,11 @@ const values = {
   debug: {
     /** The day a new game starts on (dev builds set it with `&day=N`). */
     startDay: 1,
+    /**
+     * New games start with no cash and no supplies (dev builds set it with `&broke`), to try the
+     * emergency supplier credit.
+     */
+    startBroke: false,
     /** New games start with every ingredient, sheen and color unlocked. */
     unlockEverything: false,
     /**

@@ -17,7 +17,8 @@ import {
   type SheenId,
 } from '@/src/sim'
 import { IngredientSymbol } from './IngredientSymbol'
-import { UNLOCK_GROUP_NOTES, cssColor, ingredientName, mainKeyLabel, sheenName } from './prompts'
+import { cssColor, ingredientName, mainKeyLabel, sheenName } from './prompts'
+import { unlockGroupNote } from './unlockText'
 import { useKeyLayout, useSettings, useSettingsStore } from './settingsContext'
 
 /** A recipe as its symbols and ounces, in ingredient order: "3 oz White, 1 oz Blue". */
@@ -225,9 +226,7 @@ export function ColorBook({
                 </span>
                 <RecipeParts ounces={entry.ounces} />
                 {!entry.unlocked && (
-                  <span className="locked-note">
-                    Locked · {UNLOCK_GROUP_NOTES[entry.unlockGroup]}
-                  </span>
+                  <span className="locked-note">Locked · {unlockGroupNote(entry.unlockGroup)}</span>
                 )}
               </span>
               <span className="color-price">${entry.price}</span>

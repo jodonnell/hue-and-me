@@ -263,6 +263,7 @@ describe('the end-of-day results', () => {
       operatingProfit: 46 + 5 - 19 - 22,
       cash: CONFIG.pricing.startingCash + 46 + 5,
       lifetimeSales: 46,
+      creditOwed: 0,
       rating: 'bronze',
     })
     expect(Math.round((200 + 300) / 2 / SHORT.tickRate)).toBe(13)

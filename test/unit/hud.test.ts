@@ -1,5 +1,6 @@
 import { playerHudEqual, selectPlayerHud, type PlayerHud } from '@/src/session/hud'
-import { startingStock, startingUnlocks } from '@/src/sim/cans'
+import { startingStock } from '@/src/sim/cans'
+import { startingUnlocks } from '@/src/sim/unlocks'
 import { CONFIG } from '@/src/sim/config'
 import { zeroStats } from '@/src/sim/ledger'
 import { dayForecast } from '@/src/sim/purchasing'
@@ -41,12 +42,16 @@ describe('selectPlayerHud', () => {
         partnerReady: false,
         canConfirm: false,
         forecast: dayForecast(1, startingUnlocks(CONFIG)),
+        forecastNotYet: [],
         stats: zeroStats(),
         totals: zeroStats(),
         stock: startingStock(CONFIG),
         results: null,
         review: null,
         shop: null,
+        newUnlocks: [],
+        // Everything but the starting set is still to come.
+        comingUnlocks: CONFIG.unlocks.slice(1).map((rule) => rule.id),
       },
       stockWarnings: [],
     })

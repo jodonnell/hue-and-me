@@ -228,11 +228,12 @@ export interface CanReview {
 export type ProductId = 'emptyCans' | SheenId | IngredientId
 
 /**
- * Anything the shared cart holds: a supply (`ProductId`), or `shelf`, an upgrade of the
+ * Anything the shared cart holds: a supply (`ProductId`), `shelf`, an upgrade of the
  * completed-paint shelf (its `pack` is the upgrade's index in `CONFIG.storageUpgrades`, one of
- * each at most; see `purchasing.ts`).
+ * each at most; see `purchasing.ts`), or `credit`, the emergency supplier credit's kit (`pack`
+ * 0, once; see `credit.ts`).
  */
-export type CartProduct = ProductId | 'shelf'
+export type CartProduct = ProductId | 'shelf' | 'credit'
 
 /**
  * A line in the shared shopping cart: `count` packages of `product` in its package size `pack`
@@ -451,12 +452,17 @@ export interface Stock {
   ounces: Ounces
 }
 
-/** What the players may use and customers may order. Lists keep config order. */
+/**
+ * What the players may use and customers may order. Lists keep config order. Progression only
+ * ever adds to it (see `unlocks.ts`).
+ */
 export interface Unlocks {
   ingredients: IngredientId[]
   sheens: SheenId[]
   /** Catalog color codes. */
   colors: string[]
+  /** The most cans one customer may order (from 1). */
+  orderSize: number
 }
 
 /**
@@ -628,6 +634,14 @@ export interface StoreStats {
   spentOnSheens: number
   spentOnIngredients: number
   spentOnStorage: number
+  /**
+   * The emergency supplier credit (see `credit.ts`): the supplies received on credit, in whole
+   * dollars (also counted in the purchase totals above, though no cash was paid), and what has
+   * been repaid from sales, surcharge included. The cash is always the starting cash plus sales
+   * and tips, less purchases, plus credit taken, less credit repaid.
+   */
+  creditTaken: number
+  creditRepaid: number
   /** Ticks from each served customer's order being revealed to its completion, added up. */
   fulfilmentTicks: number
   /**
@@ -682,6 +696,11 @@ export interface GameState {
   day: DayState
   /** Shared cash, in whole dollars. */
   cash: number
+  /**
+   * Still owed on the emergency supplier credit, surcharge included, in whole dollars (0 with
+   * none); repaid from sales (see `credit.ts`).
+   */
+  creditOwed: number
   stats: StoreStats
   /** What the last round-end review kept (see `ledger.ts`). */
   closing: ClosingValue
@@ -757,4 +776,9 @@ export interface DayState {
    * and package size, in product then size order. Empty at every other time.
    */
   cart: CartLine[]
+  /**
+   * The progression rules (`CONFIG.unlocks` ids, in config order) that unlocked something at the
+   * start of this day, shown before opening ("New today"). Empty if none did.
+   */
+  newUnlocks: string[]
 }

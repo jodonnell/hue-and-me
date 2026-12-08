@@ -1822,6 +1822,42 @@
   color: #a3261b;
 }
 
+/* The emergency supplier credit (3.6): above the cart, set off as a notice */
+
+.shop-credit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+  margin: 0.4rem 0 0;
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  background: #fff4dc;
+  border: 2px solid #d9a441;
+  border-radius: 10px;
+}
+
+.day-panel .shop-credit p {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+/* New unlocks before opening (3.6) */
+
+.day-unlocks {
+  text-align: left;
+}
+
+.day-unlocks p,
+.day-unlocks ul {
+  margin: 0.2rem 0;
+}
+
+.day-coming {
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
 /* Bottom-right stock warnings: words first, color second */
 
 .stock-warnings ul {

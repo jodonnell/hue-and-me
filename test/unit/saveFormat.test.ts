@@ -14,6 +14,7 @@ import {
   emptyCanContents,
   hammerTicks,
   setLogSink,
+  campaignUnlocks,
   startingStock,
   startingUnlocks,
 } from '../../src/sim'
@@ -177,6 +178,7 @@ describe('parseSave', () => {
           stock: stock(),
           unlocks: unlocks(),
           cash: 150,
+          creditOwed: 0,
           stats: sampleSave().campaign.stats,
           closing: { day: 0, storedValue: 0, workInProgress: 0 },
           shelfCapacity: 2,
@@ -217,6 +219,7 @@ describe('parseSave', () => {
           ingredients: ['red', 'white', 'glue'],
           sheens: ['satin'],
           colors: ['RED-01', 'OLD-99'],
+          orderSize: 2,
         },
       })
     )
@@ -234,6 +237,7 @@ describe('parseSave', () => {
       ingredients: ['white', 'red'],
       sheens: ['satin'],
       colors: ['RED-01'],
+      orderSize: 2,
     })
   })
 
@@ -253,7 +257,7 @@ describe('parseSave', () => {
         },
       },
     })
-    expect(SAVE_FORMAT_VERSION).toBe(7)
+    expect(SAVE_FORMAT_VERSION).toBe(8)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -517,6 +521,8 @@ describe('format 5: end-of-day results', () => {
           ...sampleSave().campaign,
           stats: { ...emptyStats(), ...v4Stats },
           closing: { ...sampleSave().campaign.closing, day: 5 },
+          // Worked out again from day 6 and $110 of sales (3.6): not enough sales for Red yet.
+          unlocks: campaignUnlocks(6, { ...emptyStats(), ...v4Stats }),
           day: 6,
         },
       },
@@ -623,6 +629,71 @@ describe('format 7: shelf storage', () => {
     }
     for (const bad of [undefined, null, 8.5, '8', -2, 65]) {
       expect(parseSave(rawCampaign({ shelfCapacity: bad }))).toEqual({
+        ok: false,
+        error: 'invalid',
+      })
+    }
+  })
+})
+
+describe('format 8: progression and supplier credit', () => {
+  it("works out a format 7 save's unlocks again from its day and totals, with no credit", () => {
+    const v7Campaign = { ...(raw().campaign as Record<string, unknown>) }
+    delete v7Campaign.creditOwed
+    const {
+      creditTaken: _taken,
+      creditRepaid: _repaid,
+      ...v7Stats
+    } = {
+      ...emptyStats(),
+      sales: 900,
+      spentOnCans: 120,
+    }
+    void _taken
+    void _repaid
+    // Task 2's open store unlocked the early colors on day 1 and kept one-can orders.
+    const openStore = {
+      ingredients: ['white', 'yellow', 'blue'],
+      sheens: ['matte', 'semiGloss'],
+      colors: CONFIG.colors
+        .filter((c) => c.unlockGroup === 'start' || c.unlockGroup === 'early')
+        .map((c) => c.code),
+    }
+    const load = (day: number) =>
+      parseSave({
+        ...raw(),
+        version: 7,
+        campaign: { ...v7Campaign, stats: v7Stats, unlocks: openStore, day },
+      })
+    const day1 = load(1)
+    expect(day1.ok && day1.save.campaign).toMatchObject({
+      creditOwed: 0,
+      stats: { ...emptyStats(), sales: 900, spentOnCans: 120 },
+      // Lined up with day 1 of the progression: the start colors only.
+      unlocks: { ...startingUnlocks(), orderSize: 1 },
+    })
+    const day11 = load(11)
+    expect(day11.ok && day11.save.campaign.unlocks).toEqual(
+      campaignUnlocks(11, { ...emptyStats(), sales: 900, spentOnCans: 120 })
+    )
+    expect(day11.ok && day11.save.campaign.unlocks).toMatchObject({
+      ingredients: ['white', 'yellow', 'blue', 'red', 'black'],
+      sheens: ['matte', 'semiGloss', 'eggshell', 'satin'],
+      orderSize: 3,
+    })
+  })
+
+  it('keeps the credit owed and the unlocked order size, and refuses broken ones', () => {
+    const owed = parseSave(rawCampaign({ creditOwed: 66 }))
+    expect(owed.ok && owed.save.campaign.creditOwed).toBe(66)
+    const stats = { ...emptyStats(), creditTaken: 55, creditRepaid: 30 }
+    const parsed = parseSave(rawCampaign({ stats, creditOwed: 36 }))
+    expect(parsed.ok && parsed.save.campaign.stats).toEqual(stats)
+    for (const bad of [undefined, null, -1, 2.5, '66']) {
+      expect(parseSave(rawCampaign({ creditOwed: bad }))).toEqual({ ok: false, error: 'invalid' })
+    }
+    for (const orderSize of [undefined, 0, 1.5, SAVE_CONFIG.maxOrderSize + 1]) {
+      expect(parseSave(rawCampaign({ unlocks: { ...unlocks(), orderSize } }))).toEqual({
         ok: false,
         error: 'invalid',
       })

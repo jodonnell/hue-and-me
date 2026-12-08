@@ -1,5 +1,6 @@
 import { CONFIG } from '@/src/sim'
 import {
+  brokeFromUrl,
   dayLengthFromUrl,
   devConfigFromUrl,
   hasStartParams,
@@ -138,5 +139,16 @@ describe('dev day shortcuts', () => {
     ).toBe(CONFIG.days.afterHoursSeconds)
     expect(withoutStartParams(url)).toBe('https://example.com/')
     expect(hasStartParams('https://example.com/?daylen=40')).toBe(true)
+  })
+
+  it('starts broke with &broke in dev builds only (to try the supplier credit)', () => {
+    const url = 'https://example.com/?solo&broke'
+    expect(brokeFromUrl(url)).toBe(true)
+    expect(brokeFromUrl('https://example.com/?solo&broke=1')).toBe(true)
+    expect(brokeFromUrl('https://example.com/?solo&broke=no')).toBe(false)
+    expect(brokeFromUrl('https://example.com/?solo&broke&broke')).toBe(false)
+    expect(devConfigFromUrl(url, true).debug.startBroke).toBe(true)
+    expect(devConfigFromUrl(url, false)).toBe(CONFIG)
+    expect(withoutStartParams(url)).toBe('https://example.com/')
   })
 })

@@ -42,7 +42,7 @@ const BUSY: Config = {
     ...CONFIG.days,
     openSeconds: 600,
     firstArrivalSeconds: 1,
-    demand: [{ fromDay: 1, cans: { min: 200, max: 200 }, maxOrderSize: 2 }],
+    demand: [{ fromDay: 1, cans: { min: 200, max: 200 } }],
   },
   customers: {
     ...CONFIG.customers,

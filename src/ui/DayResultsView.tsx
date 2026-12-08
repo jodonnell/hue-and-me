@@ -27,6 +27,11 @@ export function ResultsTable({ day, results }: { day: DayHud; results: DayResult
   if (purchasesTotal(totals) > 0) {
     rows.push(['Purchases', (s) => moneyText(purchasesTotal(s))])
   }
+  // The supplier credit (3.6): supplies taken on credit and what was repaid from sales.
+  if (totals.creditTaken > 0) {
+    rows.push(['Supplier credit', (s) => moneyText(s.creditTaken)])
+    rows.push(['Credit repaid', (s) => moneyText(s.creditRepaid)])
+  }
   const figures: [string, string][] = [
     ['Stored paint value', moneyText(results.storedValue)],
     ...(results.workInProgress > 0
@@ -42,6 +47,9 @@ export function ResultsTable({ day, results }: { day: DayHud; results: DayResult
     ],
     ['Operating profit', moneyText(results.operatingProfit)],
     ['Cash', moneyText(results.cash)],
+    ...(results.creditOwed > 0
+      ? [['Supplier credit owed', moneyText(results.creditOwed)] as [string, string]]
+      : []),
     ['Lifetime sales', moneyText(results.lifetimeSales)],
   ]
   return (

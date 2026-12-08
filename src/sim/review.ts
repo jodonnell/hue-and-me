@@ -284,6 +284,8 @@ export interface DayResults {
   operatingProfit: number
   /** Shared cash now. */
   cash: number
+  /** Still owed on the emergency supplier credit (see `credit.ts`). */
+  creditOwed: number
   /** Sales over every day played (the lifetime total). */
   lifetimeSales: number
   rating: Medal | null
@@ -336,6 +338,7 @@ export function dayResults(state: GameState, config: Config = CONFIG): DayResult
     satisfactionPercent: customers > 0 ? Math.round(stats.satisfaction / customers / 100) : null,
     operatingProfit: operatingProfit(stats, waste),
     cash: state.cash,
+    creditOwed: state.creditOwed,
     lifetimeSales: state.stats.sales,
     rating: dayRating(stats, config),
   }

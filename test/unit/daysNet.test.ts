@@ -19,7 +19,7 @@ const SHORT: Config = {
     afterHoursSeconds: 5,
     lightsOutSeconds: 3,
     firstArrivalSeconds: 1,
-    demand: [{ fromDay: 1, cans: { min: 2, max: 2 }, maxOrderSize: 1 }],
+    demand: [{ fromDay: 1, cans: { min: 2, max: 2 } }],
   },
 }
 

@@ -183,6 +183,15 @@ describe('snapshot messages', () => {
       { unlocks: { ...game.unlocks, colors: ['BLU-02', 'WHT-01'] } }, // out of order
       { unlocks: { ...game.unlocks, sheens: ['matte', 'matte'] } },
       { unlocks: { ...game.unlocks, ingredients: 'all' as never } },
+      { unlocks: { ...game.unlocks, orderSize: 0 } },
+      { unlocks: { ...game.unlocks, orderSize: NET_CONFIG.maxOrderItems + 1 } },
+      { unlocks: { ...game.unlocks, orderSize: undefined as never } },
+      { creditOwed: -1 },
+      { creditOwed: 1.5 },
+      { creditOwed: undefined as never },
+      { day: { ...game.day, newUnlocks: ['nope'] } },
+      { day: { ...game.day, newUnlocks: ['red', 'early'] } }, // out of order
+      { day: { ...game.day, newUnlocks: undefined as never } },
       { cans: Array.from({ length: NET_CONFIG.maxCans + 1 }, () => inSlot) },
       { nextCanId: 0 },
       { tick: -1 },

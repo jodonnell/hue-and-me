@@ -357,7 +357,7 @@ describe('buying the cart', () => {
       s = report.state
       expect(s.day).toMatchObject({ number: day, phase: 'results' })
       expect(report.lostInQueue + report.lostWaiting).toBe(0)
-      expect(s.day.stats.customersServed).toBe(daySchedule(s.day.seed, day).length)
+      expect(s.day.stats.customersServed).toBe(daySchedule(s.day.seed, day, s.unlocks).length)
       // The host's side of the results: the bots' shopping, both ready, confirm.
       s = ok(confirmDay(readyBoth(shopFor(s))))
       expect(s.day.cart).toEqual([])
@@ -379,14 +379,15 @@ describe('the forecast', () => {
         { id: 'matte', min: 1, max: 3 },
         { id: 'semiGloss', min: 1, max: 3 },
       ],
-      // The nine start and early colors use 15, 10 and 11 oz of White, Yellow and Blue.
+      // The three start colors use 10, 1 and 1 oz of White, Yellow and Blue.
       ingredients: [
-        { id: 'white', min: 5, max: 9 },
-        { id: 'yellow', min: 3, max: 6 },
-        { id: 'blue', min: 3, max: 7 },
+        { id: 'white', min: 10, max: 17 },
+        { id: 'yellow', min: 1, max: 2 },
+        { id: 'blue', min: 1, max: 2 },
       ],
     })
-    const day5 = dayForecast(5, unlockSheen(startingUnlocks(), 'eggshell'))
+    // Two-can orders unlock on day 5.
+    const day5 = dayForecast(5, { ...unlockSheen(startingUnlocks(), 'eggshell'), orderSize: 2 })
     expect(day5).toMatchObject({ cans: { min: 7, max: 9 }, maxOrderSize: 2 })
     expect(day5.sheens.map((x) => [x.id, x.min, x.max])).toEqual([
       ['matte', 2, 3],
@@ -404,7 +405,7 @@ describe('the forecast', () => {
     // Different seeds, different schedules, the same forecast.
     const a = atResults(4, 1)
     const b = atResults(4, 2)
-    expect(daySchedule(a.day.seed, 5)).not.toEqual(daySchedule(b.day.seed, 5))
+    expect(daySchedule(a.day.seed, 5, a.unlocks)).not.toEqual(daySchedule(b.day.seed, 5, b.unlocks))
     expect(selectDayHud(a, 'p1').forecast).toEqual(selectDayHud(b, 'p2').forecast)
   })
 })
