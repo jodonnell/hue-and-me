@@ -9,6 +9,7 @@ import { MovementKeys } from './MovementKeys'
 import { mainKeyLabel, movementKeyGroups } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
+import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
 
 interface LocalTestScreenProps {
@@ -21,6 +22,8 @@ const PLAYER_NAMES = { p1: 'You', p2: 'Partner' }
 
 /** The debug restock button: in `vite dev`, or with `CONFIG.debug.restock`. */
 const SHOW_RESTOCK = import.meta.env.DEV || CONFIG.debug.restock
+/** The debug "Spawn customer" button: in `vite dev`, or with `CONFIG.debug.spawnCustomer`. */
+const SHOW_SPAWN_CUSTOMER = import.meta.env.DEV || CONFIG.debug.spawnCustomer
 
 /**
  * Runs the simulation in this browser with one keyboard-controlled player, so rendering,
@@ -72,6 +75,7 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
               Restock (debug)
             </button>
           )}
+          {SHOW_SPAWN_CUSTOMER && <SpawnCustomerButton onSpawn={game.spawnCustomer} />}
           <button type="button" className="back-button" onClick={onBack}>
             Back to menu
           </button>

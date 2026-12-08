@@ -10,6 +10,7 @@ import {
   slotUnavailableReason,
   takeCanFrom,
 } from './finishing'
+import { registerStatus, registerUnavailableReason, startTakingOrder } from './customers'
 import { canBeMixed, openMixer } from './mixer'
 import type {
   Can,
@@ -46,6 +47,7 @@ export const FOCUS_ACTION_COMMAND: Readonly<Record<FocusAction, KeyCommand>> = {
   chooseSheen: 'interact',
   openMixer: 'interact',
   putLid: 'interact',
+  takeOrder: 'interact',
   hammer: 'interact',
   unavailable: 'interact',
   dispose: 'interact',
@@ -206,6 +208,12 @@ function actionsAt(
       const ready = carried?.state === 'empty' && carried.sheen === null && sheenInStock(state)
       return [{ slot: null, action: ready ? 'chooseSheen' : 'unavailable' }]
     }
+    case 'register': {
+      // Only the first customer in the queue can be served, once they're at the register.
+      const status = registerStatus(state, config)
+      if (status.kind === 'none') return []
+      return [{ slot: null, action: status.kind === 'ready' ? 'takeOrder' : 'unavailable' }]
+    }
     case 'disposalBin': {
       if (!carried) return []
       const action = disposalArmed(state, player, carried, station) ? 'confirmDispose' : 'dispose'
@@ -316,6 +324,8 @@ export function unavailableReason(
       if (carried.sheen !== null) return 'This can already has a sheen.'
       return 'Out of sheens.'
     }
+    case 'register':
+      return registerUnavailableReason(state, playerId, config)
     default:
       return null
   }
@@ -423,6 +433,18 @@ export function applyAction(
         return state
       }
       const result = lidCanAt(state, station, focus.slot, config)
+      if (!result.ok) {
+        reject(playerId, action, result.reason)
+        return state
+      }
+      return result.value
+    }
+    case 'takeOrder': {
+      if (station.type !== 'register') {
+        reject(playerId, action, 'not a register')
+        return state
+      }
+      const result = startTakingOrder(state, playerId, config)
       if (!result.ok) {
         reject(playerId, action, result.reason)
         return state

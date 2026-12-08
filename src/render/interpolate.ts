@@ -1,6 +1,9 @@
 import {
   CONFIG,
+  customerMood,
+  patienceShare,
   type Axis,
+  type CustomerMood,
   type Config,
   type Focus,
   type GameState,
@@ -21,6 +24,11 @@ export interface RenderFrame {
    * ticks but its partner between two older snapshots, which are at different points in time.
    */
   playerAlpha?: Partial<Record<PlayerId, number>>
+  /**
+   * Alpha for customers, overriding `alpha` (an online guest draws them between two older
+   * snapshots, like its partner).
+   */
+  customerAlpha?: number
   /**
    * The local player's focus, when the frame's source works it out itself (the online guest acts
    * on a newer state than the cans it draws). Missing means `findFocus` on `current`.
@@ -66,6 +74,63 @@ export function interpolatePlayers(frame: RenderFrame, config: Config = CONFIG):
       facingX: curr.facingX,
       facingY: curr.facingY,
       moving: curr.moving,
+    }
+  })
+}
+
+/** A customer as drawn this frame. Positions are in tiles. */
+export interface CustomerView {
+  id: string
+  look: number
+  x: number
+  y: number
+  facingX: Axis
+  facingY: Axis
+  moving: boolean
+  mood: CustomerMood
+  /** Share of patience left, 0..1, for the meter. */
+  patience: number
+  /** Order number shown above them once they've ordered, else `null`. */
+  orderNumber: number | null
+  /**
+   * How visible they are, 0..1: customers fade in as they walk in from outside the store (they
+   * start a tile beyond the entrance), so they don't pop up out of nowhere.
+   */
+  opacity: number
+}
+
+/** Customers fully fade in this many tiles before reaching the store's edge from outside. */
+export const CUSTOMER_FADE_TILES = 0.5
+
+/** Customers from `frame.current`, placed between their previous and current positions. */
+export function interpolateCustomers(frame: RenderFrame, config: Config = CONFIG): CustomerView[] {
+  const raw = frame.customerAlpha ?? frame.alpha
+  const alpha = Math.min(1, Math.max(0, Number.isFinite(raw) ? raw : 1))
+  const scale = config.positionScale
+  return frame.current.customers.map((curr) => {
+    const prev = frame.previous.customers.find((c) => c.id === curr.id)
+    let x = curr.x
+    let y = curr.y
+    if (prev && Math.hypot(curr.x - prev.x, curr.y - prev.y) <= SNAP_DISTANCE_TILES * scale) {
+      x = prev.x + (curr.x - prev.x) * alpha
+      y = prev.y + (curr.y - prev.y) * alpha
+    }
+    const { width, height } = frame.current.layout
+    const tx = x / scale
+    const ty = y / scale
+    const outside = Math.max(0, -tx, -ty, tx - width, ty - height)
+    return {
+      id: curr.id,
+      look: curr.look,
+      x: tx,
+      y: ty,
+      facingX: curr.facingX,
+      facingY: curr.facingY,
+      moving: curr.moving,
+      mood: customerMood(curr, config),
+      patience: patienceShare(curr),
+      orderNumber: curr.orderNumber,
+      opacity: Math.min(1, Math.max(0, 1 - outside / CUSTOMER_FADE_TILES)),
     }
   })
 }

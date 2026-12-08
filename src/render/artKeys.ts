@@ -20,6 +20,8 @@ export type ArtKey =
   | 'door/warehouse'
   | `station/${StationType}/${number}x${number}/${Direction}`
   | `player/${CharacterLook}/${CharacterView}`
+  /** A customer: one of `CONFIG.customers.looks` placeholder looks, no apron. */
+  | `customer/${number}/${CharacterView}`
   | `can/${CanState}`
 
 export function floorKind(zone: TileZone, area: TileArea, entrance: boolean): FloorKind {
@@ -41,6 +43,10 @@ export function stationKey(station: {
 
 export function playerKey(look: CharacterLook, view: CharacterView): ArtKey {
   return `player/${look}/${view}`
+}
+
+export function customerKey(look: number, view: CharacterView): ArtKey {
+  return `customer/${look}/${view}`
 }
 
 /** A can's image shows its production state (the Store spec: cans reflect their state). */

@@ -2,6 +2,7 @@ import {
   CONFIG,
   createGame,
   restock,
+  spawnCustomer,
   tick,
   tickDurationMs,
   type Config,
@@ -50,6 +51,11 @@ export interface LocalGame extends PlayableGame {
   readonly running: boolean
   /** The debug restock (`CONFIG.debug.restock`): supplies back up to the starting amounts. */
   restock(): void
+  /**
+   * The debug spawn (`CONFIG.debug.spawnCustomer`): a customer comes in now, if there's room.
+   * Returns why not, or `null`.
+   */
+  spawnCustomer(): string | null
 }
 
 const animationFrame: FrameScheduler = (callback) => {
@@ -117,6 +123,12 @@ export function createLocalGame({
       current = restock(current, config)
       previous = { ...previous, stock: current.stock }
       updateHud()
+    },
+    spawnCustomer() {
+      const result = spawnCustomer(current, config)
+      if (!result.ok) return result.reason
+      current = result.value
+      return null
     },
     start() {
       if (cancelFrame) return

@@ -59,6 +59,11 @@ export function gameWithPlayers(
     stock: startingStock(config),
     unlocks: startingUnlocks(config),
     pours: [],
+    customers: [],
+    orders: [],
+    nextCustomerId: 1,
+    nextOrderNumber: 1,
+    nextArrivalTick: Number.MAX_SAFE_INTEGER,
   }
 }
 

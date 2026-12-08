@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 6/10        |
+| 2    | Paint production and customers             | 7/10        |
 | 3    | Days, finances, inventory and storage      | not planned |
 | 4    | Warehouse, equipment and cooperation       | not planned |
 | 5    | Polish, tutorial, balancing and deployment | not planned |
@@ -152,7 +152,7 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - Ingredient symbols or patterns on canisters, in the mixer panel and in the book; cans and machine icons show code/name text as well as color (the Mixing spec accessibility).
   - **Done when:** tests cover search by code and name, pinning, locked colors being hidden or marked, the book not pausing the game, and every ingredient having a distinct name and symbol.
 
-- [ ] **2.7 Customers arrive and order**
+- [x] **2.7 Customers arrive and order**
   - Customers (sim entities with seeded randomness) walk in from offscreen, queue at the register, and avoid employee tiles and players, using simple grid pathfinding (the Customers spec).
   - Interacting with the first customer in the queue takes their order (about 1 s): 1 can for now (order size comes from config; multi-can orders unlock later), picked from unlocked colors and sheens. Then they browse an aisle or wait to the side.
   - Arrivals follow a configurable schedule in the open store; a debug option spawns a customer on demand. Queue patience 45 s, production patience by complexity (the Customers spec, adjusted for complexity 1–4) with small random variation.
@@ -290,6 +290,12 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.6: Search matches every typed word against code or name, ignoring case, dashes and spaces. Locked colors are listed after unlocked ones, marked with what unlocks them; pins come first. Prices are shown for a chosen sheen using the sim's `sellingPrice`.
 - 2.6: Pins live in settings (`pinnedColors`), at most 6, catalog codes only, kept by Reset all; locked colors can be pinned. The mixer panel shows pinned recipes read-only.
 - 2.6: The mixer carries 5 labelled ingredient canisters (symbol on each). Cans outside the mixer carry a tag: the code for a full catalog color, "Custom" for other full cans, and "W1 B1 · 2/4 oz" for partly filled cans; empty cans and cans in the mixer have none. Book search and sort live in `src/session/colorBook.ts` (presentation, not game rules).
+- 2.7: Customers walk tile centre to tile centre at 2.5 tiles/s, stepping by BFS over customer tiles (tiles a player overlaps and tiles other customers hold are blocked), only taking steps that get closer and otherwise waiting; they freeze mid-step if a player walks into their target tile. Customers never block players.
+- 2.7: Taking an order is one Interact press at the register on the first customer once they're at the front spot; the order is revealed 1 s later (queue patience pauses meanwhile) and the player is free to walk. Order numbers count up from 1. Order size comes from `CONFIG.customers.orderSize` (1 for now); items start as `toDo`.
+- 2.7: Arrivals: first at 4 s, then every 20–35 whole seconds (seeded); at most 6 customers in the store; an arrival waits while the store or queue is full or the entrance is blocked.
+- 2.7: Queue patience 45 s (no variation). Production patience from the hardest color's complexity 1–4: 80/95/110/125 s, plus 30 s per extra can, ±5 s. Moods: happy ≥75%, neutral ≥50%, impatient ≥25%, angry below. At 0 the customer stays angry until 2.9 adds leaving.
+- 2.7: After ordering, customers wait next to a decorative aisle or on another free customer tile (never queue tiles, the entrance or the tiles in front of the register and pickup area). Customers and orders aren't saved; a continued campaign starts with an empty store. Protocol 8. Debug "Spawn customer" button in dev or with `CONFIG.debug.spawnCustomer`.
+- 2.7: Customers come in only while every customer in the store has a free wait spot; side spots never include tiles next to the entrance. Orders plus customers yet to order are capped at `CONFIG.customers.maxOrders` (200, within the snapshot limit of 256). Customer config is checked and rounded once by `customerSettings`. Customers fade in over the tile before the door.
 
 ## Development spec: development instructions
 

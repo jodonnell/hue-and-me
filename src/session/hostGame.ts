@@ -5,6 +5,7 @@ import {
   releaseAllMixerLocks,
   releaseMixerLock,
   restock,
+  spawnCustomer,
   tick,
   tickDurationMs,
   ticksPerSnapshot,
@@ -57,6 +58,11 @@ export interface HostGame extends NetGame {
   readonly state: GameState
   /** The debug restock (`CONFIG.debug.restock`): supplies back up to the starting amounts. */
   restock(): void
+  /**
+   * The debug spawn (`CONFIG.debug.spawnCustomer`): a customer comes in now, if there's room.
+   * Returns why not, or `null`.
+   */
+  spawnCustomer(): string | null
 }
 
 export interface HostGameOptions {
@@ -187,6 +193,14 @@ export function createHostGame({
       previous = { ...previous, stock: current.stock }
       snapshotDue = true
       updateHud()
+    },
+    spawnCustomer() {
+      if (stopped) return 'The game has ended.'
+      const result = spawnCustomer(current, config)
+      if (!result.ok) return result.reason
+      current = result.value
+      snapshotDue = true
+      return null
     },
     receive(guestInput) {
       if (running && !paused && connection) guestInputs.push(guestInput)

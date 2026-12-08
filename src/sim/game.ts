@@ -1,5 +1,6 @@
 import { startingStock, startingUnlocks } from './cans'
-import { CONFIG, type Config } from './config'
+import { CONFIG, secondsToTicks, type Config } from './config'
+import { advanceCustomers } from './customers'
 import { advanceHammering, advanceShakers } from './finishing'
 import {
   applyAction,
@@ -56,6 +57,11 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
     stock: startingStock(config),
     unlocks: startingUnlocks(config),
     pours: [],
+    customers: [],
+    orders: [],
+    nextCustomerId: 1,
+    nextOrderNumber: 1,
+    nextArrivalTick: secondsToTicks(config.customers.firstArrivalSeconds, config),
   }
 }
 
@@ -78,7 +84,9 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  *    mixer panel (after the commands) stays put.
  * 5. Mixers pour whatever is due at the new tick, and shakers that were already running shake
  *    one more tick.
- * 6. Started disposals that can no longer be confirmed are dropped, and players whose mixer
+ * 6. Customers: patience runs down, taken orders are revealed, a due customer arrives, and
+ *    every customer walks a step (around the players' new positions).
+ * 7. Started disposals that can no longer be confirmed are dropped, and players whose mixer
  *    panel's can is gone are let go.
  */
 export function tick(state: GameState, inputs: TickInputs, config: Config = CONFIG): GameState {
@@ -135,5 +143,5 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
     advancePours({ ...next, tick: state.tick + 1, players }, config),
     config
   )
-  return expireMixerLocks(expireDisposalConfirms(moved, config))
+  return expireMixerLocks(expireDisposalConfirms(advanceCustomers(moved, config), config))
 }

@@ -32,7 +32,10 @@ export function drawPlaceholder(key: ArtKey): Graphics {
   else if (key === 'wall/front') drawWall(g, ART_HEIGHTS.frontWall)
   else if (key === 'door/warehouse') drawWarehouseDoor(g)
   else if (key.startsWith('can/')) drawCan(g, key.slice('can/'.length) as CanState)
-  else if (key.startsWith('player/')) {
+  else if (key.startsWith('customer/')) {
+    const [, look, view] = key.split('/') as [string, string, CharacterView]
+    drawCustomer(g, Number(look), view)
+  } else if (key.startsWith('player/')) {
     const [, look, view] = key.split('/') as [string, CharacterLook, CharacterView]
     drawCharacter(g, look, view)
   } else {
@@ -834,6 +837,90 @@ function drawCharacter(g: Graphics, look: CharacterLook, view: CharacterView): v
   } else {
     g.circle(0, headY - 1, 27)
       .fill(hair)
+      .stroke(line)
+  }
+}
+
+/**
+ * Customer looks: shirt, trousers, skin, hair, and a hair style. Customers wear no apron, so they
+ * never pass for staff.
+ */
+const CUSTOMER_LOOKS: {
+  shirt: number
+  trousers: number
+  skin: number
+  hair: number
+  style: 'short' | 'cap' | 'bun' | 'bald'
+}[] = [
+  { shirt: 0x7c5cbf, trousers: 0x3e3a52, skin: 0xf1c6a1, hair: 0x2b1d14, style: 'short' },
+  { shirt: 0xd8504d, trousers: 0x55606e, skin: 0x8d5a3b, hair: 0x1d1612, style: 'cap' },
+  { shirt: 0x4f9d5d, trousers: 0x6b4f35, skin: 0xe5b48f, hair: 0xc9892f, style: 'bun' },
+  { shirt: 0xe9b949, trousers: 0x2f4a6b, skin: 0xb27a55, hair: 0x3a2a20, style: 'bald' },
+  { shirt: 0x4b86c8, trousers: 0x4a4038, skin: 0xf6d2b5, hair: 0x9b4a2a, style: 'short' },
+  { shirt: 0xe07fae, trousers: 0x3b4a3f, skin: 0x6f4630, hair: 0x15110e, style: 'bun' },
+]
+
+/** A big-headed customer in a plain shirt (no apron), feet at (0, 0), facing down-right or away. */
+function drawCustomer(g: Graphics, lookIndex: number, view: CharacterView): void {
+  const look = CUSTOMER_LOOKS[Math.abs(Math.trunc(lookIndex)) % CUSTOMER_LOOKS.length]
+  const line = { width: 2.5, color: INK, join: 'round' as const }
+  g.ellipse(0, 0, 23, 10).fill({ color: PALETTE.shadow, alpha: 0.22 })
+  // Legs and shoes.
+  g.roundRect(-13, -24, 10, 22, 5).fill(look.trousers).stroke(line)
+  g.roundRect(3, -24, 10, 22, 5).fill(look.trousers).stroke(line)
+  g.ellipse(-8, -3, 7.5, 4.5).fill(INK)
+  g.ellipse(8, -3, 7.5, 4.5).fill(INK)
+  // Arms, hands and body.
+  g.roundRect(-26, -54, 11, 28, 6).fill(look.shirt).stroke(line)
+  g.roundRect(15, -54, 11, 28, 6).fill(look.shirt).stroke(line)
+  g.circle(-20, -26, 5.5).fill(look.skin).stroke(line)
+  g.circle(20, -26, 5.5).fill(look.skin).stroke(line)
+  g.roundRect(-19, -60, 38, 40, 14).fill(look.shirt).stroke(line)
+  if (view === 'front') {
+    // A collar and a pocket, so the plain shirt reads as a shirt.
+    g.moveTo(-7, -59)
+      .lineTo(0, -51)
+      .lineTo(7, -59)
+      .stroke({ width: 2, color: shade(look.shirt, 0.35), cap: 'round', join: 'round' })
+    g.roundRect(4, -46, 9, 8, 2).stroke({ width: 1.5, color: shade(look.shirt, 0.3) })
+  }
+  const headY = -84
+  if (look.style === 'bun') {
+    g.circle(view === 'front' ? 3 : 0, headY - 27, 10)
+      .fill(look.hair)
+      .stroke(line)
+  }
+  g.circle(0, headY, 26).fill(look.skin).stroke(line)
+  if (view === 'front') {
+    if (look.style === 'cap') {
+      g.moveTo(-26, headY - 4)
+        .arc(0, headY - 4, 26, Math.PI, 0)
+        .closePath()
+        .fill(look.shirt)
+        .stroke(line)
+      g.ellipse(14, headY - 4, 16, 5)
+        .fill(shade(look.shirt, 0.2))
+        .stroke(line)
+    } else if (look.style !== 'bald') {
+      g.moveTo(-26, headY - 3)
+        .arc(0, headY - 3, 26, Math.PI, 0)
+        .quadraticCurveTo(-4, headY - 6, -26, headY - 3)
+        .closePath()
+        .fill(look.hair)
+        .stroke(line)
+    }
+    g.ellipse(-3, headY + 5, 3, 4.3).fill(INK)
+    g.ellipse(11, headY + 5, 3, 4.3).fill(INK)
+    g.moveTo(1, headY + 15)
+      .lineTo(9, headY + 15)
+      .stroke({ width: 2, color: INK, cap: 'round' })
+  } else if (look.style === 'cap') {
+    g.circle(0, headY - 2, 25)
+      .fill(look.shirt)
+      .stroke(line)
+  } else if (look.style !== 'bald') {
+    g.circle(0, headY - 1, 25)
+      .fill(look.hair)
       .stroke(line)
   }
 }

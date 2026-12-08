@@ -53,6 +53,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Where the color book sits (from 2.6).** Default: a 22rem panel on the right, which covers the shaker and shelf on narrower windows. Alternative: left side, or narrower.
 - **Pins in two tabs of one browser (from 2.6).** Default: pins are per browser, so `?seat` tabs share them. Alternative: per seat.
 - **Locked colors in the book (from 2.6).** Default: shown and marked with what unlocks them. Alternative: hidden.
+- **Customers blocking players (from 2.7).** Default: players walk through customers, so nobody gets trapped. Alternative: customers block players too.
+- **Taking an order (from 2.7).** Default: one press, and you can walk away during the 1 s reveal. Alternative: you're held at the register for that second.
+- **Queue patience variation (from 2.7).** Default: only production patience varies (±5 s). Alternative: vary queue patience too.
 
 ## Defaults to tune in playtesting
 

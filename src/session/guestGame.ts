@@ -340,19 +340,24 @@ export function createGuestGame({
       // Each mixer's pour from the same snapshot as the can it pours into, so the icon (can
       // ounces plus what's left to pour) never comes out an ounce short.
       const pours = poursForGuestFrame(cans, from, view)
-      const place = (self: Player, partners: readonly Player[]): GameState => ({
+      // Customers walk between the same two snapshots as the partner; the orders they carry
+      // come from the newer one, so a number never shows before its order.
+      const place = (self: Player, partners: readonly Player[], at: GameState): GameState => ({
         ...view,
         cans,
         pours,
+        customers: at.customers,
+        orders: to.orders,
         players: view.players.map((p) =>
           p.id === selfId ? self : (partners.find((o) => o.id === p.id) ?? p)
         ),
       })
       return {
-        previous: place(selfPrevious, others(from)),
-        current: place(selfCurrent, others(to)),
+        previous: place(selfPrevious, others(from), from),
+        current: place(selfCurrent, others(to), to),
         alpha: running && !paused ? clock.alpha(now()) : 1,
         playerAlpha,
+        customerAlpha: partnerAlpha,
         // What this player acts on: the newest snapshot with its predicted self.
         focus: findFocus(view, selfId, config),
       }

@@ -262,8 +262,8 @@ export function createFakeNetwork({ now = () => 0 }: FakeNetworkOptions = {}): F
 
   return {
     transport(): Transport {
-      // The report's times are wall-clock times, not the network's simulated clock.
-      return recordAttempts(transportFor(), 'memory')
+      // The report's times follow the network's clock, so tests see exact, repeatable times.
+      return recordAttempts(transportFor(), 'memory', now)
     },
     async flush() {
       await settle()

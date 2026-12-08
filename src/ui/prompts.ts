@@ -96,6 +96,8 @@ export function promptText(action: FocusAction, stationType: StationType): strin
       return 'Put the lid on'
     case 'hammer':
       return 'Hold to hammer the lid shut'
+    case 'takeOrder':
+      return "Take the customer's order"
     case 'unavailable':
       return `Nothing to do at the ${name}`
     case 'dispose':

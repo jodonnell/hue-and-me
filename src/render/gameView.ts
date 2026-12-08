@@ -22,7 +22,14 @@ import { canKey, type ArtKey, type CharacterLook } from './artKeys'
 import { canTags, type CanTag } from './canTags'
 import { fitCamera, storeBounds } from './camera'
 import { createDepthSorter, type DepthSorter, type Footprint } from './depth'
-import { interpolatePlayers, type FrameSource, type PlayerView } from './interpolate'
+import { createCustomerBadge, updateCustomerBadge, type CustomerBadge } from './customerBadges'
+import {
+  interpolateCustomers,
+  interpolatePlayers,
+  type CustomerView,
+  type FrameSource,
+  type PlayerView,
+} from './interpolate'
 import { worldToScreen } from './iso'
 import { isoRoundedRect } from './isoShapes'
 import { createMachineGauges, type StationOffset } from './machineGauges'
@@ -32,6 +39,7 @@ import { ART_HEIGHTS } from './artHeights'
 import {
   FOCUS_MARKER_LIFT,
   carriedCanOffset,
+  customerPose,
   planFloor,
   planObjects,
   playerFootprint,
@@ -79,6 +87,9 @@ const BOB_SPEED = 0.018
 /** Focus highlight: pulse speed (radians per millisecond) and marker bob height (world pixels). */
 const FOCUS_PULSE_SPEED = 0.006
 const FOCUS_MARKER_BOB = 6
+/** An angry customer's badge rocks this far (radians) at this speed (radians per millisecond). */
+const ANGRY_ROCK = 0.18
+const ANGRY_ROCK_SPEED = 0.02
 /** Height above a mixer's can spot of the bottom of its icon, clear of the focus arrow. */
 const MIXER_ICON_LIFT = FOCUS_MARKER_LIFT + 44
 /** Gap between the top of a can and the bottom of its code tag, in world pixels. */
@@ -141,6 +152,13 @@ interface PlayerSprites {
   carryOffset: { dx: number; dy: number; behind: boolean }
 }
 
+interface CustomerSprites {
+  body: Sprite
+  badge: CustomerBadge
+  key: ArtKey | null
+  walkTime: number
+}
+
 interface CanSprite {
   sprite: Sprite
   key: ArtKey
@@ -172,6 +190,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   >()
   let depthSorter: DepthSorter = createDepthSorter([])
   const players = new Map<PlayerId, PlayerSprites>()
+  const customers = new Map<string, CustomerSprites>()
   const cans = new Map<string, CanSprite>()
   const icons = new Map<string, { key: string; label: Container }>()
   const tags = new Map<string, { key: string; label: Container }>()
@@ -275,6 +294,51 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     entry.label.zIndex = p.y
   }
 
+  /** Draws each customer (body, mood badge, order tag) and removes those who are gone. */
+  function updateCustomers(list: readonly CustomerView[], ticker: Ticker): Sprite[] {
+    const seen = new Set<string>()
+    const bodies: Sprite[] = []
+    for (const view of list) {
+      seen.add(view.id)
+      let entry = customers.get(view.id)
+      if (!entry) {
+        const body = new Sprite()
+        objectLayer.addChild(body)
+        const badge = createCustomerBadge()
+        labelLayer.addChild(badge.root)
+        entry = { body, badge, key: null, walkTime: 0 }
+        customers.set(view.id, entry)
+      }
+      const pose = customerPose(view.look, view.facingX, view.facingY)
+      if (pose.key !== entry.key) {
+        setFrame(entry.body, pose.key)
+        entry.key = pose.key
+      }
+      entry.walkTime = view.moving && !still ? entry.walkTime + ticker.deltaMS : 0
+      const bob = Math.abs(Math.sin(entry.walkTime * BOB_SPEED)) * BOB_HEIGHT
+      const p = worldToScreen(view.x, view.y)
+      entry.body.position.set(p.x, p.y - bob)
+      entry.body.scale.x = pose.flip ? -1 : 1
+      entry.body.alpha = view.opacity
+      entry.badge.root.alpha = view.opacity
+      updateCustomerBadge(entry.badge, view.mood, view.patience, view.orderNumber)
+      entry.badge.root.position.set(p.x, p.y - ART_HEIGHTS.customerBadge - bob)
+      entry.badge.root.rotation =
+        view.mood === 'angry' && !still
+          ? Math.sin(ticker.lastTime * ANGRY_ROCK_SPEED) * ANGRY_ROCK
+          : 0
+      entry.badge.root.zIndex = p.y
+      bodies.push(entry.body)
+    }
+    for (const [id, entry] of customers) {
+      if (seen.has(id)) continue
+      entry.body.destroy()
+      entry.badge.root.destroy({ children: true })
+      customers.delete(id)
+    }
+    return bodies
+  }
+
   function update(ticker: Ticker): void {
     still = reducedMotion()
     const frame = options.source.getFrame()
@@ -297,6 +361,12 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       moverSprites.push(playerSprites(view.id).body)
       movers.push(playerFootprint(view.x, view.y, halfSize))
     }
+    const customerViews = interpolateCustomers(frame, config)
+    const customerBodies = updateCustomers(customerViews, ticker)
+    customerViews.forEach((view, index) => {
+      moverSprites.push(customerBodies[index])
+      movers.push(playerFootprint(view.x, view.y, halfSize))
+    })
     depthSorter.order(movers).forEach((index, rank) => {
       const sprite =
         index < statics.length ? statics[index].sprite : moverSprites[index - statics.length]

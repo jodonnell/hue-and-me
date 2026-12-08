@@ -11,6 +11,7 @@ import { MovementKeys } from './MovementKeys'
 import { mainKeyLabel, movementKeyGroups } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
+import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
 
 interface OnlineGameScreenProps {
@@ -33,6 +34,8 @@ interface OnlineGameScreenProps {
 
 /** The host's debug restock button: in `vite dev`, or with `CONFIG.debug.restock`. */
 const SHOW_RESTOCK = import.meta.env.DEV || CONFIG.debug.restock
+/** The debug "Spawn customer" button: in `vite dev`, or with `CONFIG.debug.spawnCustomer`. */
+const SHOW_SPAWN_CUSTOMER = import.meta.env.DEV || CONFIG.debug.spawnCustomer
 
 const DEFAULT_LOOKS: Record<PlayerId, CharacterLook> = { p1: 'teal', p2: 'orange' }
 
@@ -67,6 +70,8 @@ export default function OnlineGameScreen({
   }, [game, players])
   const { hostRef, error } = useGameCanvas(options, game.input)
   const onRestock = SHOW_RESTOCK && game.role === 'host' ? () => (game as HostGame).restock() : null
+  const onSpawnCustomer =
+    SHOW_SPAWN_CUSTOMER && game.role === 'host' ? () => (game as HostGame).spawnCustomer() : null
 
   const me = players?.find((p) => p.id === game.selfId)
   const partner = players?.find((p) => p.id !== game.selfId)
@@ -132,6 +137,7 @@ export default function OnlineGameScreen({
               Restock (debug)
             </button>
           )}
+          {onSpawnCustomer && running && <SpawnCustomerButton onSpawn={onSpawnCustomer} />}
           <button type="button" className="back-button" onClick={onLeave}>
             Leave game
           </button>

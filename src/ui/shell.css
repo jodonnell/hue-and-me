@@ -619,7 +619,8 @@
   gap: 0.75rem;
 }
 
-.online-notice {
+.online-notice,
+.spawn-notice {
   color: var(--orange-dark);
   font-weight: 700;
 }

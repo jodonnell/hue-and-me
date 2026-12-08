@@ -1,6 +1,7 @@
 import { tileAt, type Station, type StationType, type StoreLayout } from '@/src/sim'
 import { ART_HEIGHTS } from './artHeights'
 import {
+  customerKey,
   floorKind,
   playerKey,
   stationKey,
@@ -96,6 +97,16 @@ export function playerPose(
   const screenY = facingX + facingY
   const view: CharacterView = screenY < 0 ? 'back' : 'front'
   return { key: playerKey(look, view), view, flip: screenX < 0 }
+}
+
+/** How to show a customer walking in world direction (`facingX`, `facingY`), as `playerPose`. */
+export function customerPose(
+  look: number,
+  facingX: number,
+  facingY: number
+): { key: ArtKey; view: CharacterView; flip: boolean } {
+  const { view, flip } = playerPose('teal', facingX, facingY)
+  return { key: customerKey(look, view), view, flip }
 }
 
 /** A player's depth footprint, in tiles, from its centre and the collision half size. */

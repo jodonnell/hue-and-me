@@ -3,18 +3,24 @@ import {
   INGREDIENT_IDS,
   PLAYER_IDS,
   SHEEN_IDS,
+  isCustomerTile,
   readCanContents,
   readStock,
   type Axis,
   type Can,
   type CanLocation,
   type Config,
+  type Customer,
+  type CustomerPhase,
   type Direction,
   type DisposalConfirm,
   type GameState,
   type IngredientId,
   type MixerLock,
   type MixerPour,
+  type Order,
+  type OrderItem,
+  type OrderItemStatus,
   type Player,
   type PlayerId,
   type SheenId,
@@ -22,6 +28,7 @@ import {
   type StationType,
   type StoreLayout,
   type Tile,
+  type TilePoint,
   type TileArea,
   type TileKind,
   type TileZone,
@@ -98,6 +105,13 @@ const STATION_TYPES = members<StationType>({
   sampleAisle: true,
 })
 const AXES: readonly Axis[] = [-1, 0, 1]
+const CUSTOMER_PHASES = members<CustomerPhase>({ queueing: true, ordering: true, waiting: true })
+const ORDER_ITEM_STATUSES = members<OrderItemStatus>({
+  toDo: true,
+  inProgress: true,
+  ready: true,
+  delivered: true,
+})
 
 /** An id (station or can): a short, non-empty string. */
 function id(value: unknown): string | null {
@@ -309,12 +323,177 @@ function decodeUnlocks(value: unknown, config: Config): Unlocks | null {
   return ingredients && sheens && colors ? { ingredients, sheens, colors } : null
 }
 
+/** A tile inside the layout, or `null`. */
+function decodeTilePoint(value: unknown, layout: StoreLayout): TilePoint | null {
+  if (!isObject(value)) return null
+  const x = int(field(value, 'x'), 0, layout.width - 1)
+  const y = int(field(value, 'y'), 0, layout.height - 1)
+  return x === null || y === null ? null : { x, y }
+}
+
+const CUSTOMER_ID = /^customer-([1-9][0-9]{0,15})$/
+
+/**
+ * A customer: on (or stepping onto) a customer tile, at most a tile from its centre (they come in
+ * from just outside the store), with patience within its stage's total, an order-taking record
+ * exactly while ordering, and a wait spot (on a customer tile) only while waiting.
+ */
+function decodeCustomer(
+  value: unknown,
+  layout: StoreLayout,
+  config: Config
+): { customer: Customer; number: number } | null {
+  if (!isObject(value)) return null
+  const customerId = id(field(value, 'id'))
+  const match = customerId === null ? null : CUSTOMER_ID.exec(customerId)
+  const look = int(field(value, 'look'), 0, Math.max(0, config.customers.looks - 1))
+  const scale = config.positionScale
+  const x = int(field(value, 'x'), -scale, (layout.width + 1) * scale)
+  const y = int(field(value, 'y'), -scale, (layout.height + 1) * scale)
+  const tile = decodeTilePoint(field(value, 'tile'), layout)
+  const facingX = oneOf(AXES, field(value, 'facingX'))
+  const facingY = oneOf(AXES, field(value, 'facingY'))
+  const moving = field(value, 'moving')
+  const phase = oneOf(CUSTOMER_PHASES, field(value, 'phase'))
+  const patienceTotal = int(field(value, 'patienceTotal'), 1, NET_CONFIG.maxPatienceTicks)
+  const patience = patienceTotal === null ? null : int(field(value, 'patience'), 0, patienceTotal)
+  const rawOrdering = field(value, 'ordering')
+  const rawOrderNumber = field(value, 'orderNumber')
+  const orderNumber =
+    rawOrderNumber === null ? null : int(rawOrderNumber, 1, Number.MAX_SAFE_INTEGER)
+  const rawWaitSpot = field(value, 'waitSpot')
+  const waitSpot = rawWaitSpot === null ? null : decodeTilePoint(rawWaitSpot, layout)
+  if (customerId === null || !match || look === null || x === null || y === null || !tile) {
+    return null
+  }
+  if (facingX === undefined || facingY === undefined || typeof moving !== 'boolean' || !phase) {
+    return null
+  }
+  if (patience === null || patienceTotal === null) return null
+  if (rawOrderNumber !== null && orderNumber === null) return null
+  if (
+    rawWaitSpot !== null &&
+    (waitSpot === null || !isCustomerTile(layout, waitSpot.x, waitSpot.y))
+  )
+    return null
+  if (!isCustomerTile(layout, tile.x, tile.y)) return null
+  const cx = tile.x * scale + Math.floor(scale / 2)
+  const cy = tile.y * scale + Math.floor(scale / 2)
+  if (Math.abs(x - cx) > scale || Math.abs(y - cy) > scale) return null
+  let ordering: Customer['ordering'] = null
+  if (rawOrdering !== null) {
+    if (!isObject(rawOrdering)) return null
+    const playerId = oneOf(PLAYER_IDS, field(rawOrdering, 'playerId'))
+    const doneTick = int(field(rawOrdering, 'doneTick'), 0, Number.MAX_SAFE_INTEGER)
+    if (!playerId || doneTick === null) return null
+    ordering = { playerId, doneTick }
+  }
+  if ((phase === 'ordering') !== (ordering !== null)) return null
+  if (
+    (phase === 'waiting') !== (orderNumber !== null) ||
+    (phase === 'waiting') !== (waitSpot !== null)
+  ) {
+    return null
+  }
+  return {
+    customer: {
+      id: customerId,
+      look,
+      x,
+      y,
+      tile,
+      facingX,
+      facingY,
+      moving,
+      phase,
+      patience,
+      patienceTotal,
+      ordering,
+      orderNumber,
+      waitSpot,
+    },
+    number: Number(match[1]),
+  }
+}
+
+function decodeOrderItem(value: unknown, config: Config): OrderItem | null {
+  if (!isObject(value)) return null
+  const rawColor = field(value, 'color')
+  const color = config.colors.find((c) => c.code === rawColor)?.code
+  const sheen = oneOf(SHEEN_IDS, field(value, 'sheen'))
+  const status = oneOf(ORDER_ITEM_STATUSES, field(value, 'status'))
+  return color && sheen && status ? { color, sheen, status } : null
+}
+
+function decodeOrder(value: unknown, tick: number, config: Config): Order | null {
+  if (!isObject(value)) return null
+  const number = int(field(value, 'number'), 1, Number.MAX_SAFE_INTEGER)
+  const customerId = id(field(value, 'customerId'))
+  const placedTick = int(field(value, 'placedTick'), 0, tick)
+  const rawItems = field(value, 'items')
+  if (number === null || customerId === null || placedTick === null) return null
+  if (!Array.isArray(rawItems) || rawItems.length < 1) return null
+  if (rawItems.length > NET_CONFIG.maxOrderItems) return null
+  const items: OrderItem[] = []
+  for (const raw of rawItems as unknown[]) {
+    const item = decodeOrderItem(raw, config)
+    if (!item) return null
+    items.push(item)
+  }
+  return { number, customerId, items, placedTick }
+}
+
+/**
+ * Customers and orders, checked together: unique customer ids below `nextCustomerId` holding
+ * distinct tiles, at most one customer ordering, orders numbered below `nextOrderNumber` in
+ * increasing order, and every waiting customer's order number naming an order of theirs.
+ */
+function decodeCustomersAndOrders(
+  rawCustomers: unknown,
+  rawOrders: unknown,
+  nextCustomerId: number,
+  nextOrderNumber: number,
+  tick: number,
+  layout: StoreLayout,
+  config: Config
+): { customers: Customer[]; orders: Order[] } | null {
+  if (!Array.isArray(rawCustomers) || rawCustomers.length > NET_CONFIG.maxCustomers) return null
+  if (!Array.isArray(rawOrders) || rawOrders.length > NET_CONFIG.maxOrders) return null
+  const customers: Customer[] = []
+  const ids = new Set<string>()
+  const tiles = new Set<string>()
+  for (const raw of rawCustomers as unknown[]) {
+    const decoded = decodeCustomer(raw, layout, config)
+    if (!decoded || decoded.number >= nextCustomerId || ids.has(decoded.customer.id)) return null
+    const tile = `${decoded.customer.tile.x},${decoded.customer.tile.y}`
+    if (tiles.has(tile)) return null
+    ids.add(decoded.customer.id)
+    tiles.add(tile)
+    customers.push(decoded.customer)
+  }
+  if (customers.filter((c) => c.phase === 'ordering').length > 1) return null
+  const orders: Order[] = []
+  for (const raw of rawOrders as unknown[]) {
+    const order = decodeOrder(raw, tick, config)
+    if (!order || order.number >= nextOrderNumber) return null
+    const last = orders[orders.length - 1]
+    if (last && order.number <= last.number) return null
+    orders.push(order)
+  }
+  for (const customer of customers) {
+    if (customer.orderNumber === null) continue
+    const order = orders.find((o) => o.number === customer.orderNumber)
+    if (!order || order.customerId !== customer.id) return null
+  }
+  return { customers, orders }
+}
+
 /**
  * The snapshot state (everything but the layout), checked against the layout it belongs to:
  * both players in order and inside the store, cans with unique ids below `nextCanId` and contents
  * the sim could have made, every can in a real slot or a player's hands, no slot or pair of hands
- * holding two cans, stock and unlocks within bounds, players held only at a mixer, and at most one
- * pour per mixer, into the can in it.
+ * holding two cans, stock and unlocks within bounds, players held only at a mixer, at most one
+ * pour per mixer, into the can in it, and customers and orders the sim could have made.
  */
 export function decodeSnapshotState(
   value: unknown,
@@ -331,7 +510,11 @@ export function decodeSnapshotState(
   const stock = readStock(field(value, 'stock'), NET_CONFIG.maxStockAmount)
   const unlocks = decodeUnlocks(field(value, 'unlocks'), config)
   const rawPours = field(value, 'pours')
+  const nextCustomerId = int(field(value, 'nextCustomerId'), 1, Number.MAX_SAFE_INTEGER)
+  const nextOrderNumber = int(field(value, 'nextOrderNumber'), 1, Number.MAX_SAFE_INTEGER)
+  const nextArrivalTick = int(field(value, 'nextArrivalTick'), 0, Number.MAX_SAFE_INTEGER)
   if (tick === null || seed === null || nextCanId === null || !stock || !unlocks) return null
+  if (nextCustomerId === null || nextOrderNumber === null || nextArrivalTick === null) return null
   if (!Array.isArray(rawPours) || rawPours.length > NET_CONFIG.maxStations) return null
   if (!Array.isArray(rawPlayers) || rawPlayers.length !== PLAYER_IDS.length) return null
   if (!Array.isArray(rawCans) || rawCans.length > NET_CONFIG.maxCans) return null
@@ -377,5 +560,29 @@ export function decodeSnapshotState(
     }
     pours.push(pour)
   }
-  return { tick, rng: { seed }, players, cans, nextCanId, stock, unlocks, pours }
+  const visitors = decodeCustomersAndOrders(
+    field(value, 'customers'),
+    field(value, 'orders'),
+    nextCustomerId,
+    nextOrderNumber,
+    tick,
+    layout,
+    config
+  )
+  if (!visitors) return null
+  return {
+    tick,
+    rng: { seed },
+    players,
+    cans,
+    nextCanId,
+    stock,
+    unlocks,
+    pours,
+    customers: visitors.customers,
+    orders: visitors.orders,
+    nextCustomerId,
+    nextOrderNumber,
+    nextArrivalTick,
+  }
 }

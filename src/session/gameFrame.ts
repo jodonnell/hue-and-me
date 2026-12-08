@@ -18,6 +18,8 @@ export interface GameFrame {
   alpha: number
   /** Per-player alpha overriding `alpha` (same 0..1 meaning). */
   playerAlpha?: Partial<Record<PlayerId, number>>
+  /** Alpha for customers overriding `alpha` (the guest draws them between two snapshots). */
+  customerAlpha?: number
   /**
    * The local player's focus, if the frame's source works it out itself. The guest draws cans as
    * of an older snapshot, but acts on the newest one, so the highlight must come from there.

@@ -1,0 +1,672 @@
+import type { Outcome } from './cans'
+import { CONFIG, customerStepPerTick, secondsToTicks, type Config } from './config'
+import { log } from './log'
+import { colorByCode, complexity, recipeOunces } from './paint'
+import { nextInt } from './rng'
+import { customerTiles, isSolidTile, stationAt, tileAt } from './store'
+import type {
+  Axis,
+  Customer,
+  CustomerMood,
+  GameState,
+  Order,
+  OrderItem,
+  PlayerId,
+  RngState,
+  StoreLayout,
+  TilePoint,
+} from './types'
+
+/*
+ * Customers (the Customers spec): they come in from outside the entrance, line up on the queue
+ * tiles for the register, give their order when a player takes it there, then browse an aisle
+ * or wait to the side for their paint.
+ *
+ * Movement is on the tile grid: a customer stands on a tile centre, picks the next tile towards
+ * its goal and walks there in a straight line at `walkSpeed`, then picks again. The step is a
+ * shortest path over customer tiles (never employee tiles, walls or stations) found by a
+ * breadth-first search from the goal, which treats tiles a player overlaps and tiles other
+ * customers stand on or are stepping onto as blocked: customers walk around people, and wait
+ * when there's no way round. If a player walks into the tile a customer is stepping onto, the
+ * customer stops until it's clear, so customers never walk into players. Customers don't block
+ * players (a player can walk through a customer), so they can never trap a player.
+ *
+ * Arrivals follow a seeded schedule (`nextArrivalTick`); every random choice (arrival gaps,
+ * entrance, look, the order, patience variation, where to wait) comes from the RNG in state, so
+ * host and guest never disagree and a seed always plays out the same way.
+ */
+
+/** `CONFIG.customers`, checked and rounded once per config so a bad value can't break a tick. */
+export interface CustomerSettings {
+  arrivals: boolean
+  firstArrivalSeconds: number
+  /** Whole seconds, 1 <= min <= max. */
+  arrivalIntervalSeconds: { min: number; max: number }
+  maxInStore: number
+  maxOrders: number
+  orderSeconds: number
+  /** Whole cans, 1 <= min <= max. */
+  orderSize: { min: number; max: number }
+  queuePatienceSeconds: number
+  /** At least one entry, each at least 1. */
+  productionPatienceSeconds: number[]
+  extraCanPatienceSeconds: number
+  /** Whole seconds, at least 0. */
+  patienceVariationSeconds: number
+  moods: { happy: number; neutral: number; impatient: number }
+  /** At least 1. */
+  looks: number
+}
+
+const settingsCache = new WeakMap<Config, CustomerSettings>()
+
+/** A finite number, or `fallback`. */
+function finite(value: number, fallback: number): number {
+  return Number.isFinite(value) ? value : fallback
+}
+
+/** A whole number at least `min` (non-finite values become `min`). */
+function whole(value: number, min: number): number {
+  return Math.max(min, Math.round(finite(value, min)))
+}
+
+/** A whole-number range with `min <= low <= high`. */
+function range(value: { min: number; max: number }, min: number) {
+  const low = whole(value.min, min)
+  return { min: low, max: Math.max(low, whole(value.max, low)) }
+}
+
+/**
+ * The customer settings of a config, checked: ranges in whole numbers with min <= max, at least
+ * one can per order, at least one look, counts and times never negative. Worked out once per
+ * config object.
+ */
+export function customerSettings(config: Config = CONFIG): CustomerSettings {
+  const cached = settingsCache.get(config)
+  if (cached) return cached
+  const raw = config.customers
+  const table = raw.productionPatienceSeconds.map((s) => Math.max(1, finite(s, 1)))
+  const settings: CustomerSettings = {
+    arrivals: raw.arrivals === true,
+    firstArrivalSeconds: Math.max(0, finite(raw.firstArrivalSeconds, 0)),
+    arrivalIntervalSeconds: range(raw.arrivalIntervalSeconds, 1),
+    maxInStore: whole(raw.maxInStore, 0),
+    maxOrders: whole(raw.maxOrders, 0),
+    orderSeconds: Math.max(0, finite(raw.orderSeconds, 0)),
+    orderSize: range(raw.orderSize, 1),
+    queuePatienceSeconds: Math.max(0, finite(raw.queuePatienceSeconds, 0)),
+    productionPatienceSeconds: table.length > 0 ? table : [60],
+    extraCanPatienceSeconds: Math.max(0, finite(raw.extraCanPatienceSeconds, 0)),
+    patienceVariationSeconds: whole(raw.patienceVariationSeconds, 0),
+    moods: {
+      happy: finite(raw.moods.happy, 0.75),
+      neutral: finite(raw.moods.neutral, 0.5),
+      impatient: finite(raw.moods.impatient, 0.25),
+    },
+    looks: whole(raw.looks, 1),
+  }
+  settingsCache.set(config, settings)
+  return settings
+}
+
+function ok<T>(value: T): Outcome<T> {
+  return { ok: true, value }
+}
+
+function refuse<T>(reason: string): Outcome<T> {
+  return { ok: false, reason }
+}
+
+const NEIGHBOURS: readonly { dx: Axis; dy: Axis }[] = [
+  { dx: 0, dy: -1 },
+  { dx: 1, dy: 0 },
+  { dx: 0, dy: 1 },
+  { dx: -1, dy: 0 },
+]
+
+function center(tile: number, config: Config): number {
+  return tile * config.positionScale + Math.floor(config.positionScale / 2)
+}
+
+function sameTile(a: Readonly<TilePoint>, b: Readonly<TilePoint>): boolean {
+  return a.x === b.x && a.y === b.y
+}
+
+/** True if the customer stands exactly on the centre of its tile (not mid-step). */
+export function customerSettled(customer: Readonly<Customer>, config: Config = CONFIG): boolean {
+  return (
+    customer.x === center(customer.tile.x, config) && customer.y === center(customer.tile.y, config)
+  )
+}
+
+/** True if customers may walk on the tile: customer floor (or the entrance) with no station. */
+export function isCustomerTile(layout: StoreLayout, x: number, y: number): boolean {
+  return tileAt(layout, x, y)?.zone === 'customer' && !isSolidTile(layout, x, y)
+}
+
+/** The register customers queue for (the first in the layout), if any. */
+function registerOf(layout: StoreLayout) {
+  return layout.stations.find((s) => s.type === 'register')
+}
+
+/**
+ * The queue's places, front first: the queue tiles, nearest the register's customer side first
+ * (ties by row, then column). Empty without a register or queue tiles.
+ */
+export function queueSpots(layout: StoreLayout): TilePoint[] {
+  const register = registerOf(layout)
+  const front = register ? customerTiles(register)[0] : undefined
+  if (!front) return []
+  const spots: TilePoint[] = []
+  for (let y = 0; y < layout.height; y++) {
+    for (let x = 0; x < layout.width; x++) {
+      if (tileAt(layout, x, y)?.area === 'queue' && isCustomerTile(layout, x, y)) {
+        spots.push({ x, y })
+      }
+    }
+  }
+  const distance = (t: TilePoint) => Math.abs(t.x - front.x) + Math.abs(t.y - front.y)
+  return spots.sort((a, b) => distance(a) - distance(b) || a.y - b.y || a.x - b.x)
+}
+
+/**
+ * Entrance tiles customers come in by, each with where a customer starts: the centre of the
+ * tile just outside the store (or the entrance itself if it has no outside neighbour).
+ */
+export function entrances(
+  layout: StoreLayout,
+  config: Config = CONFIG
+): { tile: TilePoint; start: { x: number; y: number } }[] {
+  const result: { tile: TilePoint; start: { x: number; y: number } }[] = []
+  for (let y = 0; y < layout.height; y++) {
+    for (let x = 0; x < layout.width; x++) {
+      if (tileAt(layout, x, y)?.kind !== 'entrance' || !isCustomerTile(layout, x, y)) continue
+      const outside = NEIGHBOURS.find(({ dx, dy }) => !tileAt(layout, x + dx, y + dy))
+      const ox = x + (outside?.dx ?? 0)
+      const oy = y + (outside?.dy ?? 0)
+      result.push({ tile: { x, y }, start: { x: center(ox, config), y: center(oy, config) } })
+    }
+  }
+  return result
+}
+
+/**
+ * Where customers wait after ordering, in row order: customer tiles beside the decorative aisles
+ * (browsing), not in the queue, at the entrance or in front of the register or pickup area.
+ * If those run out, any other such customer tile not beside the entrance ("waiting to the
+ * side"). Customers are only let in while there's a spot for each of them (`arrivalProblem`).
+ */
+export function waitSpots(layout: StoreLayout): { browse: TilePoint[]; side: TilePoint[] } {
+  const reserved = layout.stations.flatMap((s) => customerTiles(s))
+  const browse: TilePoint[] = []
+  const side: TilePoint[] = []
+  for (let y = 0; y < layout.height; y++) {
+    for (let x = 0; x < layout.width; x++) {
+      const tile = tileAt(layout, x, y)
+      if (!tile || !isCustomerTile(layout, x, y)) continue
+      if (tile.area === 'queue' || tile.kind === 'entrance') continue
+      if (reserved.some((r) => r.x === x && r.y === y)) continue
+      const byEntrance = NEIGHBOURS.some(
+        ({ dx, dy }) => tileAt(layout, x + dx, y + dy)?.kind === 'entrance'
+      )
+      const byAisle = NEIGHBOURS.some(({ dx, dy }) => {
+        const type = stationAt(layout, x + dx, y + dy)?.type
+        return type === 'brushAisle' || type === 'sampleAisle'
+      })
+      if (byAisle) browse.push({ x, y })
+      else if (!byEntrance) side.push({ x, y })
+    }
+  }
+  return { browse, side }
+}
+
+/** The customers in the queue (lining up or ordering), front first. */
+export function customerQueue(state: Pick<GameState, 'customers'>): Customer[] {
+  return state.customers.filter((c) => c.phase === 'queueing' || c.phase === 'ordering')
+}
+
+/** What the register offers: nobody queueing, someone on their way, ready to order, ordering. */
+export type RegisterStatus =
+  | { kind: 'none' }
+  | { kind: 'onTheWay'; customer: Customer }
+  /** A player stands on the front spot, so the first customer can't get there. */
+  | { kind: 'blocked'; customer: Customer }
+  /** At the register, but there's nowhere for them to wait (or too many orders) yet. */
+  | { kind: 'noRoom'; customer: Customer }
+  | { kind: 'ready'; customer: Customer }
+  | { kind: 'ordering'; customer: Customer; playerId: PlayerId }
+
+/**
+ * The register's status: only the first customer in the queue can be served, and only once they
+ * stand at the front spot.
+ */
+export function registerStatus(state: GameState, config: Config = CONFIG): RegisterStatus {
+  const first = customerQueue(state)[0]
+  if (!first) return { kind: 'none' }
+  if (first.phase === 'ordering' && first.ordering) {
+    return { kind: 'ordering', customer: first, playerId: first.ordering.playerId }
+  }
+  const front = queueSpots(state.layout)[0]
+  const there = front !== undefined && sameTile(first.tile, front) && customerSettled(first, config)
+  if (!there) {
+    const blocked = front !== undefined && playerTiles(state, config).has(`${front.x},${front.y}`)
+    return { kind: blocked ? 'blocked' : 'onTheWay', customer: first }
+  }
+  if (
+    freeWaitSpots(state).length === 0 ||
+    state.orders.length >= customerSettings(config).maxOrders
+  ) {
+    return { kind: 'noRoom', customer: first }
+  }
+  return { kind: 'ready', customer: first }
+}
+
+/** Why the register can't take an order right now, for the HUD, or `null` if it can. */
+export function registerUnavailableReason(
+  state: GameState,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): string | null {
+  const status = registerStatus(state, config)
+  switch (status.kind) {
+    case 'none':
+      return 'Nobody is waiting to order.'
+    case 'onTheWay':
+      return 'The next customer is still on the way.'
+    case 'blocked':
+      return "Someone's standing in the customer's spot."
+    case 'noRoom':
+      return 'No room for another order yet.'
+    case 'ordering':
+      return status.playerId === playerId
+        ? 'Taking the order…'
+        : 'Your partner is taking this order.'
+    case 'ready':
+      return null
+  }
+}
+
+function replaceCustomer(state: GameState, customer: Customer): GameState {
+  return {
+    ...state,
+    customers: state.customers.map((c) => (c.id === customer.id ? customer : c)),
+  }
+}
+
+/**
+ * Starts taking the order of the customer at the front of the queue: they say what they want
+ * `orderSeconds` later (see `advanceCustomers`). Refused unless that customer is there and
+ * nobody is taking their order yet.
+ */
+export function startTakingOrder(
+  state: GameState,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): Outcome<GameState> {
+  if (!state.players.some((p) => p.id === playerId)) return refuse('No such player.')
+  const status = registerStatus(state, config)
+  if (status.kind !== 'ready') {
+    return refuse(registerUnavailableReason(state, playerId, config) ?? 'Nobody to serve.')
+  }
+  const doneTick = state.tick + secondsToTicks(customerSettings(config).orderSeconds, config)
+  log.info('Taking order', { playerId, customerId: status.customer.id })
+  return ok(
+    replaceCustomer(state, {
+      ...status.customer,
+      phase: 'ordering',
+      moving: false,
+      ordering: { playerId, doneTick },
+    })
+  )
+}
+
+/** A customer's mood from the share of patience left; at 0 they stay angry (leaving is 2.9). */
+export function customerMood(
+  customer: Readonly<Pick<Customer, 'patience' | 'patienceTotal'>>,
+  config: Config = CONFIG
+): CustomerMood {
+  const share = customer.patience / Math.max(1, customer.patienceTotal)
+  const { happy, neutral, impatient } = customerSettings(config).moods
+  if (share >= happy) return 'happy'
+  if (share >= neutral) return 'neutral'
+  if (share >= impatient) return 'impatient'
+  return 'angry'
+}
+
+/** Share of patience left, 0..1 (for meters). */
+export function patienceShare(customer: Readonly<Pick<Customer, 'patience' | 'patienceTotal'>>) {
+  return Math.min(1, Math.max(0, customer.patience / Math.max(1, customer.patienceTotal)))
+}
+
+/** The order with this number, if any. */
+export function orderByNumber(state: Pick<GameState, 'orders'>, orderNumber: number) {
+  return state.orders.find((o) => o.number === orderNumber)
+}
+
+/** Picks one of `items` with the RNG. Needs a non-empty list. */
+function pick<T>(rng: RngState, items: readonly T[]): { value: T; rng: RngState } {
+  const next = nextInt(rng, 0, items.length)
+  return { value: items[next.value], rng: next.rng }
+}
+
+/** Ticks of production patience for an order's items (see `CONFIG.customers`), before variation. */
+export function productionPatienceSeconds(
+  items: readonly Pick<OrderItem, 'color'>[],
+  config: Config = CONFIG
+): number {
+  const settings = customerSettings(config)
+  const table = settings.productionPatienceSeconds
+  let hardest = 1
+  for (const item of items) {
+    const color = colorByCode(item.color, config)
+    if (color) hardest = Math.max(hardest, complexity(recipeOunces(color)))
+  }
+  const base = table[Math.min(hardest, table.length) - 1] ?? 0
+  return base + settings.extraCanPatienceSeconds * Math.max(0, items.length - 1)
+}
+
+/**
+ * The customer reveals their order: `orderSize` cans of unlocked colors and sheens, picked by
+ * the RNG. Their production patience starts, and they head for a free spot by an aisle (or to
+ * the side).
+ */
+function placeOrder(state: GameState, customer: Customer, config: Config): GameState {
+  if (freeWaitSpots(state).length === 0) return state
+  const settings = customerSettings(config)
+  let rng = state.rng
+  const draw = (min: number, maxExclusive: number) => {
+    const next = nextInt(rng, min, maxExclusive)
+    rng = next.rng
+    return next.value
+  }
+  const colors = state.unlocks.colors.length > 0 ? state.unlocks.colors : [config.colors[0].code]
+  const sheens = state.unlocks.sheens.length > 0 ? state.unlocks.sheens : [config.sheens[0].id]
+  const size = draw(settings.orderSize.min, settings.orderSize.max + 1)
+  const items: OrderItem[] = []
+  for (let i = 0; i < size; i++) {
+    const color = colors[draw(0, colors.length)]
+    const sheen = sheens[draw(0, sheens.length)]
+    items.push({ color, sheen, status: 'toDo' })
+  }
+  const variation = settings.patienceVariationSeconds
+  const seconds = productionPatienceSeconds(items, config) + draw(-variation, variation + 1)
+  const patience = secondsToTicks(Math.max(1, seconds), config)
+
+  // Somewhere to wait that no other customer has picked. Taking the order made sure there is
+  // one; if not (the layout changed), the customer keeps ordering until a spot frees up rather
+  // than wait in the queue or the doorway.
+  const chosen = pick(rng, freeWaitSpots(state))
+  rng = chosen.rng
+  const waitSpot = chosen.value
+
+  const order: Order = {
+    number: state.nextOrderNumber,
+    customerId: customer.id,
+    items,
+    placedTick: state.tick,
+  }
+  log.info('Order placed', { customerId: customer.id, order: order.number, cans: items.length })
+  const next = replaceCustomer(state, {
+    ...customer,
+    phase: 'waiting',
+    ordering: null,
+    orderNumber: order.number,
+    patience,
+    patienceTotal: patience,
+    waitSpot: { ...waitSpot },
+  })
+  return { ...next, rng, orders: [...state.orders, order], nextOrderNumber: order.number + 1 }
+}
+
+/** Every tile a box of half size `half` centred at (x, y) overlaps, as `"x,y"` keys. */
+function overlappedTiles(x: number, y: number, half: number, config: Config): string[] {
+  const scale = config.positionScale
+  const keys: string[] = []
+  for (let ty = Math.floor((y - half) / scale); ty <= Math.floor((y + half - 1) / scale); ty++) {
+    for (let tx = Math.floor((x - half) / scale); tx <= Math.floor((x + half - 1) / scale); tx++) {
+      keys.push(`${tx},${ty}`)
+    }
+  }
+  return keys
+}
+
+/** Tiles any player overlaps. */
+function playerTiles(state: GameState, config: Config): Set<string> {
+  const tiles = new Set<string>()
+  for (const p of state.players) {
+    for (const key of overlappedTiles(p.x, p.y, config.playerHalfSize, config)) tiles.add(key)
+  }
+  return tiles
+}
+
+/** Tiles a customer holds: the one it's on or stepping onto, and any its body still overlaps. */
+function customerHeldTiles(customer: Readonly<Customer>, config: Config): string[] {
+  return [
+    `${customer.tile.x},${customer.tile.y}`,
+    ...overlappedTiles(customer.x, customer.y, config.playerHalfSize, config),
+  ]
+}
+
+/**
+ * The next tile on a shortest path from `from` to `goal` over customer tiles, avoiding `blocked`
+ * (the goal itself may be blocked: then the customer gets as close as it can and waits). `null`
+ * if there's no way (or `from` is the goal). Deterministic: neighbours are tried north, east,
+ * south, west. Bounded by the layout's size.
+ */
+export function nextStep(
+  layout: StoreLayout,
+  from: Readonly<TilePoint>,
+  goal: Readonly<TilePoint>,
+  blocked: ReadonlySet<string> = new Set()
+): TilePoint | null {
+  if (sameTile(from, goal) || !isCustomerTile(layout, goal.x, goal.y)) return null
+  const { width, height } = layout
+  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height
+  const distance = new Int32Array(width * height).fill(-1)
+  distance[goal.y * width + goal.x] = 0
+  const queue: number[] = [goal.y * width + goal.x]
+  for (let head = 0; head < queue.length; head++) {
+    const index = queue[head]
+    const x = index % width
+    const y = Math.floor(index / width)
+    if (blocked.has(`${x},${y}`) && !(x === goal.x && y === goal.y)) continue
+    for (const { dx, dy } of NEIGHBOURS) {
+      const nx = x + dx
+      const ny = y + dy
+      if (!inside(nx, ny) || distance[ny * width + nx] !== -1) continue
+      if (!isCustomerTile(layout, nx, ny)) continue
+      distance[ny * width + nx] = distance[index] + 1
+      queue.push(ny * width + nx)
+    }
+  }
+  // Only steps that get closer: a customer next to a blocked goal waits rather than wander off.
+  let best: TilePoint | null = null
+  const here = distance[from.y * width + from.x]
+  let bestDistance = here >= 0 ? here : Infinity
+  for (const { dx, dy } of NEIGHBOURS) {
+    const nx = from.x + dx
+    const ny = from.y + dy
+    if (!inside(nx, ny) || blocked.has(`${nx},${ny}`)) continue
+    const d = distance[ny * width + nx]
+    if (d >= 0 && d < bestDistance) {
+      best = { x: nx, y: ny }
+      bestDistance = d
+    }
+  }
+  return best
+}
+
+/** Where a customer is heading: their queue place, their wait spot, or where they stand. */
+function goalOf(customer: Readonly<Customer>, queueIndex: number, spots: readonly TilePoint[]) {
+  if (customer.phase === 'queueing' && spots.length > 0) {
+    return spots[Math.min(queueIndex, spots.length - 1)]
+  }
+  if (customer.phase === 'waiting' && customer.waitSpot) return customer.waitSpot
+  return customer.tile
+}
+
+function sign(value: number): Axis {
+  return value > 0 ? 1 : value < 0 ? -1 : 0
+}
+
+/** One tick of walking for one customer (see the comment at the top). */
+function walk(
+  state: GameState,
+  customer: Customer,
+  goal: Readonly<TilePoint>,
+  players: ReadonlySet<string>,
+  config: Config
+): Customer {
+  const blocked = new Set(players)
+  for (const other of state.customers) {
+    if (other.id === customer.id) continue
+    for (const key of customerHeldTiles(other, config)) blocked.add(key)
+  }
+  let tile = customer.tile
+  if (customerSettled(customer, config)) {
+    const step = sameTile(tile, goal) ? null : nextStep(state.layout, tile, goal, blocked)
+    if (!step) return customer.moving ? { ...customer, moving: false } : customer
+    tile = step
+  } else if (players.has(`${tile.x},${tile.y}`)) {
+    // A player walked into the tile it's stepping onto: wait for them to move.
+    return customer.moving ? { ...customer, moving: false } : customer
+  }
+  const tx = center(tile.x, config)
+  const ty = center(tile.y, config)
+  const speed = customerStepPerTick(config)
+  const dx = Math.max(-speed, Math.min(speed, tx - customer.x))
+  const dy = Math.max(-speed, Math.min(speed, ty - customer.y))
+  return {
+    ...customer,
+    tile: { ...tile },
+    x: customer.x + dx,
+    y: customer.y + dy,
+    facingX: dx !== 0 || dy !== 0 ? sign(dx) : customer.facingX,
+    facingY: dx !== 0 || dy !== 0 ? sign(dy) : customer.facingY,
+    moving: dx !== 0 || dy !== 0,
+  }
+}
+
+/** Wait spots no customer has picked: by an aisle if any are free, else to the side. */
+export function freeWaitSpots(state: Pick<GameState, 'customers' | 'layout'>): TilePoint[] {
+  const taken = state.customers.flatMap((c) => (c.waitSpot ? [c.waitSpot] : []))
+  const free = (list: readonly TilePoint[]) =>
+    list.filter((t) => !taken.some((o) => sameTile(o, t)))
+  const spots = waitSpots(state.layout)
+  const browse = free(spots.browse)
+  return browse.length > 0 ? browse : free(spots.side)
+}
+
+/** Why a customer can't come in right now, or `null` if one can. */
+export function arrivalProblem(state: GameState, config: Config = CONFIG): string | null {
+  const settings = customerSettings(config)
+  if (state.customers.length >= settings.maxInStore) return 'The store is full.'
+  // Everyone in the store, and the newcomer, must have somewhere to wait after ordering.
+  const spots = waitSpots(state.layout)
+  if (spots.browse.length + spots.side.length <= state.customers.length) {
+    return 'There is nowhere for another customer to wait.'
+  }
+  // Orders in state (and those still to come from customers inside) stay within the cap.
+  const unordered = state.customers.filter((c) => c.orderNumber === null).length
+  if (state.orders.length + unordered >= settings.maxOrders) return 'Too many open orders.'
+  const queue = queueSpots(state.layout)
+  if (queue.length === 0) return 'There is no queue.'
+  if (customerQueue(state).length >= queue.length) return 'The queue is full.'
+  if (freeEntrances(state, config).length === 0) return 'The entrance is blocked.'
+  return null
+}
+
+function freeEntrances(state: GameState, config: Config) {
+  const blocked = playerTiles(state, config)
+  for (const c of state.customers) for (const key of customerHeldTiles(c, config)) blocked.add(key)
+  return entrances(state.layout, config).filter((e) => !blocked.has(`${e.tile.x},${e.tile.y}`))
+}
+
+/**
+ * A new customer comes in at a free entrance (picked by the RNG, as is their look), just outside
+ * the store, and heads for the queue. Refused when the store or queue is full or every entrance
+ * is blocked. Used by the arrival schedule and the debug spawn.
+ */
+export function spawnCustomer(state: GameState, config: Config = CONFIG): Outcome<GameState> {
+  const problem = arrivalProblem(state, config)
+  if (problem) return refuse(problem)
+  const entrance = pick(state.rng, freeEntrances(state, config))
+  const look = nextInt(entrance.rng, 0, customerSettings(config).looks)
+  const patience = secondsToTicks(customerSettings(config).queuePatienceSeconds, config)
+  const customer: Customer = {
+    id: `customer-${state.nextCustomerId}`,
+    look: look.value,
+    x: entrance.value.start.x,
+    y: entrance.value.start.y,
+    tile: { ...entrance.value.tile },
+    facingX: 0,
+    facingY: -1,
+    moving: false,
+    phase: 'queueing',
+    patience,
+    patienceTotal: patience,
+    ordering: null,
+    orderNumber: null,
+    waitSpot: null,
+  }
+  log.info('Customer arrived', { customerId: customer.id })
+  return ok({
+    ...state,
+    rng: look.rng,
+    customers: [...state.customers, customer],
+    nextCustomerId: state.nextCustomerId + 1,
+  })
+}
+
+/**
+ * One tick of customers, run by `tick` after the players have moved (`state.tick` is the new
+ * tick): patience runs down (queueing and waiting; paused while ordering, and never below 0),
+ * orders whose taking is done are revealed, a customer arrives if one is due and can come in,
+ * and every customer walks one step towards their goal, in arrival order.
+ */
+export function advanceCustomers(state: GameState, config: Config = CONFIG): GameState {
+  let next = state
+  if (next.customers.length > 0) {
+    next = {
+      ...next,
+      customers: next.customers.map((c) =>
+        c.phase !== 'ordering' && c.patience > 0 ? { ...c, patience: c.patience - 1 } : c
+      ),
+    }
+    for (const customer of next.customers) {
+      if (
+        customer.phase === 'ordering' &&
+        customer.ordering &&
+        next.tick >= customer.ordering.doneTick
+      ) {
+        next = placeOrder(next, customer, config)
+      }
+    }
+  }
+
+  const settings = customerSettings(config)
+  if (settings.arrivals && next.tick >= next.nextArrivalTick) {
+    const arrived = spawnCustomer(next, config)
+    if (arrived.ok) {
+      const { min, max } = settings.arrivalIntervalSeconds
+      const gap = nextInt(arrived.value.rng, min, max + 1)
+      next = {
+        ...arrived.value,
+        rng: gap.rng,
+        nextArrivalTick: next.tick + secondsToTicks(gap.value, config),
+      }
+    }
+  }
+
+  if (next.customers.length === 0) return next
+  const spots = queueSpots(next.layout)
+  const players = playerTiles(next, config)
+  let queueIndex = 0
+  for (const customer of next.customers) {
+    const index = customer.phase === 'queueing' || customer.phase === 'ordering' ? queueIndex++ : 0
+    if (customer.phase === 'ordering') continue
+    const moved = walk(next, customer, goalOf(customer, index, spots), players, config)
+    if (moved !== customer) next = replaceCustomer(next, moved)
+  }
+  return next
+}

@@ -360,6 +360,44 @@ const values = {
     groups: ['start'] as UnlockGroup[],
     sheens: ['matte', 'semiGloss'] as SheenId[],
   },
+  /** Customers (the Customers spec). Times in seconds, speeds in tiles per second. */
+  customers: {
+    /** Whether customers arrive on their own schedule (the open store). Debug spawns work anyway. */
+    arrivals: true,
+    /** Seconds after the game starts before the first customer arrives. */
+    firstArrivalSeconds: 4,
+    /** Seconds between arrivals, picked evenly from this range (whole seconds) by the seeded RNG. */
+    arrivalIntervalSeconds: { min: 20, max: 35 },
+    /** Most customers in the store at once; arrivals wait while it's full. */
+    maxInStore: 6,
+    /**
+     * Most orders kept in state, counting customers who haven't ordered yet; arrivals wait at the
+     * cap. Closed orders are dropped once delivery exists (2.9). Must not exceed the snapshot
+     * limit (`NET_CONFIG.maxOrders`).
+     */
+    maxOrders: 200,
+    /** Walking speed. */
+    walkSpeed: 2.5,
+    /** Seconds from pressing Interact at the register until the order is revealed. */
+    orderSeconds: 1,
+    /** Cans per order, picked evenly from this range (multi-can orders unlock with days). */
+    orderSize: { min: 1, max: 1 },
+    /** Queue patience: from arriving until their order is taken. */
+    queuePatienceSeconds: 45,
+    /**
+     * Production patience by the order's hardest color's complexity 1, 2, 3, 4 (the Customers
+     * spec's 80/95/110/125; its fifth step, 140, would be complexity 5, which no color has).
+     */
+    productionPatienceSeconds: [80, 95, 110, 125],
+    /** Added to production patience for each can after the first. */
+    extraCanPatienceSeconds: 30,
+    /** Production patience varies by up to this many whole seconds either way. */
+    patienceVariationSeconds: 5,
+    /** Share of patience left at or above which a customer is happy, neutral or impatient. */
+    moods: { happy: 0.75, neutral: 0.5, impatient: 0.25 },
+    /** How many placeholder looks customers are drawn with. */
+    looks: 6,
+  },
   /** Developer switches. Never on in a release. */
   debug: {
     /** New games start with every ingredient, sheen and color unlocked. */
@@ -369,6 +407,11 @@ const values = {
      * in the solo screen and for the host (v0.2 has no buying yet). Always shown in `vite dev`.
      */
     restock: false,
+    /**
+     * Shows a "Spawn customer" button (solo screen and host) that brings a customer in at once,
+     * if there's room. Always shown in `vite dev`.
+     */
+    spawnCustomer: false,
   },
 }
 
@@ -420,4 +463,17 @@ export function hammerTicks(config: Config = CONFIG): number {
 /** Ticks a can spends in the shaker (at least 1). */
 export function shakeTicks(config: Config = CONFIG): number {
   return Math.max(1, Math.round(config.shakeSeconds * config.tickRate))
+}
+
+/** Ticks for a duration in seconds (at least 1). */
+export function secondsToTicks(seconds: number, config: Config = CONFIG): number {
+  return Math.max(1, Math.round(seconds * config.tickRate))
+}
+
+/** Distance a customer walks per tick, in position units (a whole number, at least 1). */
+export function customerStepPerTick(config: Config = CONFIG): number {
+  return Math.max(
+    1,
+    Math.round((config.customers.walkSpeed * config.positionScale) / config.tickRate)
+  )
 }

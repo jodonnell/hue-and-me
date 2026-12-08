@@ -9,6 +9,8 @@ export const ART_HEIGHTS = {
   counter: 46,
   /** Top of a character's name label above its feet. */
   nameLabel: 132,
+  /** Bottom of the mood badge above a customer's feet (clear of their head). */
+  customerBadge: 116,
   /** Tops of the station bodies cans stand on. */
   mixer: 66,
   shaker: 60,

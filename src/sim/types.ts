@@ -187,6 +187,11 @@ export type FocusAction =
   /** Put a loose lid on the full can at the lid station (interact). */
   | 'putLid'
   /**
+   * Take the order of the first customer in the queue at the register (interact). The order is
+   * revealed `CONFIG.customers.orderSeconds` later; the player is free to walk meanwhile.
+   */
+  | 'takeOrder'
+  /**
    * Hammer the loose lid of the can at the lid station: progress is made each tick the player
    * holds interact (`PlayerInput.hold`) or presses it, and kept when they let go.
    */
@@ -334,6 +339,81 @@ export interface MixerPour {
   nextPourTick: number
 }
 
+/**
+ * Where a customer is in their visit (the Customers spec):
+ * - `queueing`: walking in and lining up for the register (queue patience runs);
+ * - `ordering`: at the head of the queue while a player takes the order (patience paused);
+ * - `waiting`: ordered, browsing an aisle or waiting to the side for their paint (production
+ *   patience runs).
+ * Delivery, payment and leaving come with 2.9.
+ */
+export type CustomerPhase = 'queueing' | 'ordering' | 'waiting'
+
+/** How a customer feels, from the share of patience left (the Customers spec). */
+export type CustomerMood = 'happy' | 'neutral' | 'impatient' | 'angry'
+
+/** A player taking a customer's order: it's revealed at `doneTick`. */
+export interface OrderTaking {
+  playerId: PlayerId
+  doneTick: number
+}
+
+/**
+ * A customer: a sim entity that walks the customer tiles from tile centre to tile centre (one
+ * orthogonal step at a time, see `customers.ts`), never onto employee tiles.
+ */
+export interface Customer {
+  /** Unique and deterministic (`customer-<n>` from `GameState.nextCustomerId`); never reused. */
+  id: string
+  /** Which placeholder look (0-based, below `CONFIG.customers.looks`), picked by the seeded RNG. */
+  look: number
+  /** Centre position in position units (integers). Starts just outside the entrance. */
+  x: number
+  y: number
+  /**
+   * The tile the customer stands on or is stepping onto; held for them, so no other customer
+   * steps there.
+   */
+  tile: TilePoint
+  /** Last step direction, for drawing. */
+  facingX: Axis
+  facingY: Axis
+  /** Whether the customer moved this tick. */
+  moving: boolean
+  phase: CustomerPhase
+  /** Ticks of patience left (never below 0; what happens at 0 comes with 2.9). */
+  patience: number
+  /** Ticks of patience this stage (queue, then production) started with; at least 1. */
+  patienceTotal: number
+  /** While `ordering`: who is taking the order and when it's revealed; otherwise `null`. */
+  ordering: OrderTaking | null
+  /** The order's number once it has been taken, else `null`. */
+  orderNumber: number | null
+  /** While `waiting`: the tile they browse or wait at; otherwise `null`. */
+  waitSpot: TilePoint | null
+}
+
+/** Where an order item is in production (the Customers spec's ticket statuses). */
+export type OrderItemStatus = 'toDo' | 'inProgress' | 'ready' | 'delivered'
+
+/** One can a customer wants: a catalog color and a sheen. */
+export interface OrderItem {
+  /** Catalog color code. */
+  color: string
+  sheen: SheenId
+  status: OrderItemStatus
+}
+
+/** A customer's order, taken at the register. Tickets (2.8) and delivery (2.9) build on it. */
+export interface Order {
+  /** Shown above the customer and on the ticket; from `GameState.nextOrderNumber`, from 1. */
+  number: number
+  customerId: string
+  items: OrderItem[]
+  /** The tick the order was revealed. */
+  placedTick: number
+}
+
 export interface GameState {
   /** Number of fixed steps run so far. */
   tick: number
@@ -350,4 +430,17 @@ export interface GameState {
   unlocks: Unlocks
   /** Mixers pouring right now, at most one per mixer. */
   pours: MixerPour[]
+  /** Customers in the store, in arrival order (which is also queue order). */
+  customers: Customer[]
+  /** Orders taken, in order-number order. */
+  orders: Order[]
+  /** Number used for the next customer's id. */
+  nextCustomerId: number
+  /** Number given to the next order taken. */
+  nextOrderNumber: number
+  /**
+   * The tick at (or after) which the next customer arrives on schedule. An arrival that can't
+   * happen then (store full, queue full, entrance blocked) is tried again every tick.
+   */
+  nextArrivalTick: number
 }
