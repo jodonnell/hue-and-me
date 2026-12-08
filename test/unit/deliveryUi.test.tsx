@@ -43,6 +43,7 @@ function waiting(number: number, x: number): Customer {
     ordering: null,
     orderNumber: number,
     waitSpot: { x, y: 8 },
+    collectSpot: null,
     exit: null,
   }
 }
@@ -165,12 +166,14 @@ describe('drawing delivery', () => {
       moneyEvents: [
         { id: 1, tick: 10, amount: 26, kind: 'sale' as const, x: 4500, y: 8500 },
         { id: 2, tick: 10, amount: 3, kind: 'tip' as const, x: 4500, y: 8500 },
+        { id: 3, tick: 10, amount: 1, kind: 'walkOut' as const, x: 4500, y: 8500 },
       ],
     }
     const floats = moneyFloats(state, 0.5)
     expect(floats.map((f) => [f.text, f.stack, f.x, f.y])).toEqual([
       ['+$26', 0, 4.5, 8.5],
       ['+$3 tip', 1, 4.5, 8.5],
+      ['+$1 extra', 2, 4.5, 8.5],
     ])
     expect(floats[0].progress).toBeCloseTo(0.5 / life)
     expect(moneyFloats({ ...state, tick: 10 + life + 1 }, 0)[0].progress).toBe(1)
@@ -182,6 +185,7 @@ describe('drawing delivery', () => {
       ...waiting(1, 4),
       phase: 'leaving',
       waitSpot: null,
+      collectSpot: null,
       exit,
       patience: exit === 'happy' ? 100 : 0,
     })

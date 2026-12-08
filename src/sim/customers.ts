@@ -20,8 +20,10 @@ import type {
 /*
  * Customers (the Customers spec): they come in from outside the entrance, line up on the queue
  * tiles for the register, give their order when a player takes it there, then browse an aisle
- * or wait to the side for their paint. Once served (or out of patience, see `delivery.ts`) they
- * walk back out of the nearest entrance and are gone a tile beyond it.
+ * or wait to the side for their paint, walking up to a collection spot at the desk when it's
+ * ready to hand over (`serving.ts`) and back again if it stops being so. Once served (or out
+ * of patience, see `delivery.ts`) they walk back out of the nearest entrance and are gone a
+ * tile beyond it.
  *
  * Movement is on the tile grid: a customer stands on a tile centre, picks the next tile towards
  * its goal and walks there in a straight line at `walkSpeed`, then picks again. The step is a
@@ -219,6 +221,53 @@ export function waitSpots(layout: StoreLayout): { browse: TilePoint[]; side: Til
     }
   }
   return { browse, side }
+}
+
+/** A collection spot: a customer tile in front of a desk station players hand paint across. */
+export interface CollectionSpot {
+  tile: TilePoint
+  /** The pickup area or front counter it's in front of. */
+  stationId: string
+}
+
+/**
+ * Where customers walk up to collect their paint, in layout order: the customer tiles (see
+ * `customerTiles`) of every pickup area and front counter, except tiles beside the queue. They're
+ * never wait spots or queue places (wait spots leave out every station's customer tiles), and
+ * leaving out the tiles beside the queue keeps a way out for the customer who has just ordered
+ * at its front, so a customer collecting there never blocks the queue or the entrance.
+ */
+export function collectionSpots(layout: StoreLayout): CollectionSpot[] {
+  const spots: CollectionSpot[] = []
+  for (const station of layout.stations) {
+    if (station.type !== 'pickupArea' && station.type !== 'frontCounter') continue
+    for (const tile of customerTiles(station)) {
+      if (!isCustomerTile(layout, tile.x, tile.y)) continue
+      if (tileAt(layout, tile.x, tile.y)?.area === 'queue') continue
+      const byQueue = NEIGHBOURS.some(
+        ({ dx, dy }) => tileAt(layout, tile.x + dx, tile.y + dy)?.area === 'queue'
+      )
+      if (byQueue) continue
+      if (spots.some((s) => sameTile(s.tile, tile))) continue
+      spots.push({ tile, stationId: station.id })
+    }
+  }
+  return spots
+}
+
+/**
+ * The collection spot a customer stands on, settled (not walking up or away), if they were sent
+ * there (`collectSpot`), or `undefined`.
+ */
+export function collectionSpotOf(
+  layout: StoreLayout,
+  customer: Readonly<Customer>,
+  config: Config = CONFIG
+): CollectionSpot | undefined {
+  const spot = customer.collectSpot
+  if (customer.phase !== 'waiting' || !spot || !sameTile(customer.tile, spot)) return undefined
+  if (!customerSettled(customer, config)) return undefined
+  return collectionSpots(layout).find((s) => sameTile(s.tile, spot))
 }
 
 /** The customers in the queue (lining up or ordering), front first. */
@@ -422,6 +471,7 @@ function placeOrder(state: GameState, customer: Customer, config: Config): GameS
     patience,
     patienceTotal: patience,
     waitSpot: { ...waitSpot },
+    collectSpot: null,
     exit: null,
   })
   return { ...next, rng, orders: [...state.orders, order], nextOrderNumber: order.number + 1 }
@@ -506,8 +556,8 @@ export function nextStep(
 }
 
 /**
- * Where a customer is heading: their queue place, their wait spot, the nearest entrance when
- * leaving (ties to the first), or where they stand.
+ * Where a customer is heading: their queue place, their collection spot or else wait spot, the
+ * nearest entrance when leaving (ties to the first), or where they stand.
  */
 function goalOf(
   customer: Readonly<Customer>,
@@ -518,6 +568,7 @@ function goalOf(
   if (customer.phase === 'queueing' && spots.length > 0) {
     return spots[Math.min(queueIndex, spots.length - 1)]
   }
+  if (customer.phase === 'waiting' && customer.collectSpot) return customer.collectSpot
   if (customer.phase === 'waiting' && customer.waitSpot) return customer.waitSpot
   if (customer.phase === 'leaving' && exits.length > 0) {
     const distance = (t: TilePoint) =>
@@ -667,6 +718,7 @@ export function spawnCustomer(state: GameState, config: Config = CONFIG): Outcom
     ordering: null,
     orderNumber: null,
     waitSpot: null,
+    collectSpot: null,
     exit: null,
   }
   log.info('Customer arrived', { customerId: customer.id })

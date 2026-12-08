@@ -1,8 +1,10 @@
 import { carriedCan, type Outcome } from './cans'
 import { CONFIG, secondsToTicks, type Config } from './config'
+import { collectionSpotOf } from './customers'
 import { log } from './log'
 import { assignedItemKeys, orderItemPrice, orderTotal } from './orders'
 import { colorByCode, matchMix, recipeOunces, roundDollars, sameOunces } from './paint'
+import { tileAt } from './store'
 import type {
   Can,
   CanAssignment,
@@ -41,7 +43,10 @@ import type {
  * the shared cash) and its item marked delivered, exactly once, since the can leaves the game in
  * the same step. When the last item is delivered the order is complete: the tip is paid and the
  * customer leaves happy. Paint that matches nothing is refused with the reason
- * (`deliveryRefusal`).
+ * (`deliveryRefusal`). Paint is handed over either next to the customer on the customer floor
+ * (walking out) or across the desk to a customer at a collection spot (`serving.ts`); when the
+ * delivery that completes an order is made by walking out, the walk-out tip is paid as well,
+ * once (`walkOutTipFor`).
  *
  * Giving up. A customer whose patience reaches 0 (queueing or waiting) leaves angry; their order,
  * if any, is lost, and any cans set aside for it become plain finished paint where they are.
@@ -350,7 +355,19 @@ export function planDelivery(
   customer: Readonly<Customer>,
   config: Config = CONFIG
 ): Outcome<Delivery[]> {
-  const carried = carriedCans(state, playerId)
+  return planHandOver(state, carriedCans(state, playerId), customer, config)
+}
+
+/**
+ * What handing `carried` (what a player holds, or the bundle in a pickup area slot) to a
+ * customer would do: which cans go to which items, or why not. Pure.
+ */
+export function planHandOver(
+  state: GameState,
+  carried: readonly Can[],
+  customer: Readonly<Customer>,
+  config: Config = CONFIG
+): Outcome<Delivery[]> {
   if (carried.length === 0) return refuse('Bring them the paint they ordered.')
   const order = deliverableOrder(state, customer)
   if (!order) return refuse('This customer is not waiting for paint.')
@@ -436,12 +453,41 @@ function addMoneyEvent(
   }
 }
 
+/**
+ * The extra tip for walking out to the customer (the Pricing spec): `walkOutTipPercent` of the
+ * order total, rounded once to whole dollars, half up.
+ */
+export function walkOutTipFor(total: number, config: Config = CONFIG): number {
+  const percent = Number.isFinite(config.pricing.walkOutTipPercent)
+    ? Math.max(0, config.pricing.walkOutTipPercent)
+    : 0
+  return roundDollars((total * percent) / 100)
+}
+
+/**
+ * True if the player stands on the customer floor (their centre is on a customer tile), so
+ * paint they hand over counts as walking out to the customer rather than across the desk.
+ */
+export function onCustomerFloor(
+  state: Pick<GameState, 'players' | 'layout'>,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): boolean {
+  const player = state.players.find((p) => p.id === playerId)
+  if (!player) return false
+  const scale = config.positionScale
+  const tile = tileAt(state.layout, Math.floor(player.x / scale), Math.floor(player.y / scale))
+  return tile?.zone === 'customer'
+}
+
 /** The customer stops waiting and walks out, happy or angry. */
 function startLeaving(state: GameState, customerId: string, exit: CustomerExit): GameState {
   return {
     ...state,
     customers: state.customers.map((c) =>
-      c.id === customerId ? { ...c, phase: 'leaving', exit, waitSpot: null, ordering: null } : c
+      c.id === customerId
+        ? { ...c, phase: 'leaving', exit, waitSpot: null, collectSpot: null, ordering: null }
+        : c
     ),
   }
 }
@@ -450,7 +496,8 @@ function startLeaving(state: GameState, customerId: string, exit: CustomerExit):
  * Hands the player's paint to a customer (see `planDelivery`): each can leaves the game, its
  * item is marked delivered and its price paid into the shared cash with a floating amount. If
  * that was the last item, the tip is paid, the order closes as complete and the customer leaves
- * happy.
+ * happy. A player on the customer floor (`onCustomerFloor`) has walked out to the customer:
+ * if their delivery completes the order, the extra walk-out tip is paid too, once.
  */
 export function deliver(
   state: GameState,
@@ -460,7 +507,25 @@ export function deliver(
 ): Outcome<GameState> {
   const customer = state.customers.find((c) => c.id === customerId)
   if (!customer) return refuse('No such customer.')
-  const plan = planDelivery(state, playerId, customer, config)
+  const carried = carriedCans(state, playerId)
+  const walkedOut = onCustomerFloor(state, playerId, config)
+  const result = handOver(state, carried, customer, walkedOut, config)
+  if (result.ok) log.info('Delivered', { playerId, customerId, walkedOut })
+  return result
+}
+
+/**
+ * Hands `cans` (a player's paint, or a bundle from a pickup area slot) to a waiting customer:
+ * see `deliver`. `walkedOut` pays the walk-out tip if this completes the order.
+ */
+export function handOver(
+  state: GameState,
+  cans: readonly Can[],
+  customer: Readonly<Customer>,
+  walkedOut: boolean,
+  config: Config = CONFIG
+): Outcome<GameState> {
+  const plan = planHandOver(state, cans, customer, config)
   if (!plan.ok) return plan
   const order = deliverableOrder(state, customer)
   if (!order) return refuse('This customer is not waiting for paint.')
@@ -474,7 +539,7 @@ export function deliver(
     sold.add(canId)
     paid += price
     next = addMoneyEvent(next, price, 'sale', customer, config)
-    log.info('Can delivered', { playerId, canId, order: order.number, price })
+    log.info('Can delivered', { canId, order: order.number, price })
   }
   next = {
     ...next,
@@ -492,20 +557,67 @@ export function deliver(
       orders: next.orders.map((o) => (o.number === order.number ? { ...o, items } : o)),
     })
   }
-  const tip = tipFor(orderTotal(order, config), customer, config)
-  log.info('Order complete', { order: order.number, tip })
+  const total = orderTotal(order, config)
+  const tip = tipFor(total, customer, config)
+  // Paid once: the order closes in this same step, so it can't complete again.
+  const extra = walkedOut ? walkOutTipFor(total, config) : 0
+  log.info('Order complete', { order: order.number, tip, extra })
   next = addMoneyEvent(next, tip, 'tip', customer, config)
+  next = addMoneyEvent(next, extra, 'walkOut', customer, config)
   next = {
     ...next,
-    cash: next.cash + tip,
+    cash: next.cash + tip + extra,
     stats: {
       ...next.stats,
-      tips: next.stats.tips + tip,
+      tips: next.stats.tips + tip + extra,
       customersServed: next.stats.customersServed + 1,
     },
     orders: next.orders.filter((o) => o.number !== order.number),
   }
   return ok(startLeaving(next, customer.id, 'happy'))
+}
+
+/**
+ * The customer a pickup area slot's bundle could be handed to across the desk: the bundle's
+ * order's customer, waiting at one of this pickup area's collection spots. `undefined` if the
+ * slot holds no bundle or its customer isn't there.
+ */
+export function bundleCustomerAt(
+  state: GameState,
+  station: Readonly<Station>,
+  slot: number,
+  config: Config = CONFIG
+): Customer | undefined {
+  if (station.type !== 'pickupArea') return undefined
+  const orderNumber = cansInSlot(state, station.id, slot).find((c) => c.assignment)?.assignment
+    ?.order
+  if (orderNumber === undefined) return undefined
+  return state.customers.find(
+    (c) =>
+      c.orderNumber === orderNumber &&
+      deliverableOrder(state, c) !== undefined &&
+      collectionSpotOf(state.layout, c, config)?.stationId === station.id
+  )
+}
+
+/**
+ * Hands the bundle in a pickup area slot across the desk to its customer at a collection spot
+ * (interact's hand-over there, empty-handed): paid like `deliver`, with no walk-out tip.
+ */
+export function handOverFromSlot(
+  state: GameState,
+  playerId: PlayerId,
+  station: Readonly<Station>,
+  slot: number,
+  config: Config = CONFIG
+): Outcome<GameState> {
+  if (station.type !== 'pickupArea') return refuse('Not the pickup area.')
+  if (carriedCan(state, playerId)) return refuse('Hands full.')
+  const customer = bundleCustomerAt(state, station, slot, config)
+  if (!customer) return refuse('Their customer is not at the desk.')
+  const result = handOver(state, cansInSlot(state, station.id, slot), customer, false, config)
+  if (result.ok) log.info('Handed over', { playerId, customerId: customer.id })
+  return result
 }
 
 /**

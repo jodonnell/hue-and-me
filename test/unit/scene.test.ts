@@ -25,7 +25,7 @@ describe('planFloor', () => {
   it('marks special floor areas', () => {
     const keyAt = (x: number, y: number) =>
       planFloor(layout).find((p) => p.x === x && p.y === y)?.key
-    expect(keyAt(3, 7)).toBe('floor/queue')
+    expect(keyAt(1, 7)).toBe('floor/queue')
     expect(keyAt(8, 3)).toBe('floor/equipment')
     expect(keyAt(12, 6)).toBe('floor/opening')
     expect(keyAt(6, 12)).toBe('floor/entrance')

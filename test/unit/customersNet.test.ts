@@ -36,6 +36,7 @@ function stateWithCustomers(): GameState {
     ordering: null,
     orderNumber: null,
     waitSpot: null,
+    collectSpot: null,
     exit: null,
   }
   const second: Customer = {
@@ -50,6 +51,7 @@ function stateWithCustomers(): GameState {
     patienceTotal: 1900,
     orderNumber: 1,
     waitSpot: { x: 5, y: 8 },
+    collectSpot: null,
     exit: null,
   }
   return {
@@ -180,7 +182,7 @@ describe('customers in networked play', () => {
     const [guestSide] = pair.guest.getFrame().current.customers
     const [hostSide] = pair.host.state.customers
     expect({ ...guestSide, patience: 0 }).toEqual({ ...hostSide, patience: 0 })
-    expect(hostSide.tile).toEqual({ x: 3, y: 7 })
+    expect(hostSide.tile).toEqual({ x: 1, y: 7 })
     expect(hostSide.patience - guestSide.patience).toBeLessThanOrEqual(
       2 + NET_CONFIG.interpolationDelayTicks
     )
@@ -193,13 +195,13 @@ describe('customers in networked play', () => {
     const initialState: GameState = {
       ...spawned.value,
       players: spawned.value.players.map((p) =>
-        p.id === 'p2' ? { ...p, x: center(3), y: center(5) } : p
+        p.id === 'p2' ? { ...p, x: center(1), y: center(5) } : p
       ),
       customers: spawned.value.customers.map((c) => ({
         ...c,
-        x: center(3),
+        x: center(1),
         y: center(7),
-        tile: { x: 3, y: 7 },
+        tile: { x: 1, y: 7 },
       })),
     }
     const pair = await netGamePair({ initialState })

@@ -59,6 +59,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Space as a second Interact key (from 2.11).** Default: yes, for muscle memory. Alternative: Space unbound.
 - **Loose-lidded cans at the lid station (from 2.11).** Default: they can't be picked up; E hammers them (2.5 s). Alternative: a way to take them off unsealed.
 - **Key for "Take the can" (from 2.11).** Default: a mixer panel button only (a quick double E would otherwise take the can straight back). Alternative: a key such as T.
+- **Walk-out tip granularity (from 2.12).** Default: per order, only on the delivery that completes it. Alternative: per can walked out.
+- **Carried cans calling customers (from 2.12).** Default: a player behind the desk carrying a can a customer would accept calls them to the desk (they turn back if you then walk out). Alternative: only a bundle in the pickup area calls them.
+- **Picking up a bundle while its customer is at the desk (from 2.12).** Default: no, E hands it over. Alternative: allow picking it up to walk it out for the extra tip.
 
 ## Defaults to tune in playtesting
 

@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 11/13       |
+| 2    | Paint production and customers             | 12/13       |
 | 3    | Days, finances, inventory and storage      | 0/7 (draft) |
 | 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
@@ -188,7 +188,7 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - Bump PROTOCOL_VERSION if commands change.
   - **Done when:** tests cover every station's E behaviour (place, pick up, mixer open/pick-up rules, one-hold lid and hammer, shaker load-and-start, bin confirm), old settings loading without the Space binding, the panel minimizing and staying minimized, and the full loop played with E only in networked play.
 
-- [ ] **2.12 Serving across the desk**
+- [x] **2.12 Serving across the desk**
   - Requested by the user: paint can be handed over both across the desk and by walking out to the customer; walking out earns a small extra tip.
   - When an order is ready (its bundle is in the pickup area, or a player holds a finished can for it), the customer walks up to the customer side of the pickup area/front counter; a player behind the desk hands over with Interact. Walking out to the customer still works.
   - Walking out adds an extra tip (config, e.g. +5% of the can's price, whole dollars, paid once per order or per can — decide) shown as its own floating amount; record it in the Pricing spec.
@@ -431,6 +431,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.11: Interact is the only action key (Space is its second key by default). Each spot offers one action: counters, shelf and pickup area put down or pick up; the mixer takes a can with a sheen and no lid and opens the panel at once if it isn't full, reopens the panel for a can with room, picks up a full can, refuses while pouring; the lid station puts a full can down and lids it in one press, held ticks hammer from the next tick, and a sealed can is picked up (a loose-lidded can can't be picked up: E hammers it); the shaker loads and starts, then gives the can back when done; the bin keeps its two-press confirm.
 - 2.11: Holding Interact only ever hammers; putting down, picking up, loading and throwing away each need a fresh press. "Take the can" is a mixer panel button (`mixerTake`, no key) that drops undispensed entries. Protocol 11. Settings version 2: old stored settings drop the pick up / place binding, and its first free key becomes Interact's second key if there's room.
 - 2.11: The top-left info panel minimizes to a small button showing its title (e.g. the room code) and any online notice; stored as the `infoPanelMinimized` setting, kept by Reset all. The one-key flow is a little quicker (a human-speed solo bot lost 1 customer in three 6-minute runs, down from 5).
+- 2.12: The starting desk changed so the queue can't wall in the pickup area: the queue runs down the west wall (x=1) with the register at x=1, and the pickup area moved to x=2–3 (rows 7–10 are `#q...........#`). Collection spots are customer tiles of the pickup area and front counter (the front counter now has `customerFacing: 'south'`) that don't touch a queue tile: (3,7) for the pickup area and (4..7,7) for the counter; they're never wait spots or queue places. A soak test (full queue, slow serving, 6 seeds × 8 min) checks nobody gets stuck. A waiting customer walks up when a can is set aside for their order in the pickup area (to that area's spot nearest the slot), or when a player behind the desk carries paint they'd accept (to the free spot nearest that player; each player calls only the oldest such order). Spots go to the oldest orders first; when the paint stops being ready the customer walks back to their wait spot. Patience keeps running.
+- 2.12: Across the desk, E at a bundle's pickup slot hands it over (`handOver`) once its customer stands at that area's spot; without the customer, E picks the bundle up. A carried can is handed across to a customer at any spot. Serving a customer wins over any other action in reach.
+- 2.12: Walk-out tip: 5% of the order total (rounded once, half up), paid once when the order completes, only if the completing delivery is made from the customer floor (the employee opening counts as behind the desk); floats as "+$N extra" and counts in `stats.tips`. Protocol 12. Measured with bots: pairs finish orders about 5 s faster with many more happy customers.
 
 ## Development spec: development instructions
 
@@ -641,7 +644,7 @@ Material cost = $3 per can (lid included) + sheen cost + ingredients ($1/oz Whit
 
 These prices are lower than the old pigment model's, so equipment and expansion prices (the Leftover paint and Warehouse specs) must be retuned with the Task 3 economy simulation.
 
-Optional tips, paid when an order completes: 10% of the order total above 75% remaining patience, 5% at 50–75%, none below 50%. Inventory purchases reduce cash once; consumption does not charge cash again. Recognize cost of goods sold and waste separately. Stored paint retains material value. Equipment purchases separate from operating profit. Emergency supplier credit prevents campaign softlocks. Starting default (tune in playtesting): offered between rounds when the players cannot make any unlocked color from stock and cannot afford the basics to do so; up to $60 of empty cans, Matte and starter ingredients; repaid automatically from the next sales with a 20% surcharge; one credit outstanding at a time.
+Optional tips, paid when an order completes: 10% of the order total above 75% remaining patience, 5% at 50–75%, none below 50%. Walking out to the customer (handing paint over from the customer floor rather than across the desk) earns an extra tip of 5% of the order total, paid once per order when it completes, if the delivery that completes it was made by walking out; shown as its own floating amount. Inventory purchases reduce cash once; consumption does not charge cash again. Recognize cost of goods sold and waste separately. Stored paint retains material value. Equipment purchases separate from operating profit. Emergency supplier credit prevents campaign softlocks. Starting default (tune in playtesting): offered between rounds when the players cannot make any unlocked color from stock and cannot afford the basics to do so; up to $60 of empty cans, Matte and starter ingredients; repaid automatically from the next sales with a 20% surcharge; one credit outstanding at a time.
 
 Starting defaults for metrics (tune in playtesting):
 

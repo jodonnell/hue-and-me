@@ -10,11 +10,18 @@ import {
   slotUnavailableReason,
   takeCanFrom,
 } from './finishing'
-import { registerStatus, registerUnavailableReason, startTakingOrder } from './customers'
+import {
+  collectionSpotOf,
+  registerStatus,
+  registerUnavailableReason,
+  startTakingOrder,
+} from './customers'
 import {
   BUNDLE_PLACE_REASON,
+  bundleCustomerAt,
   carriedCans,
   deliver,
+  handOverFromSlot,
   deliverableOrder,
   isBundle,
   pickupPlacement,
@@ -25,6 +32,7 @@ import {
 import { canTakeMorePaint, openMixer } from './mixer'
 import type {
   Can,
+  Customer,
   Focus,
   FocusAction,
   GameState,
@@ -69,6 +77,7 @@ export const FOCUS_ACTIONS: readonly FocusAction[] = [
   'dispose',
   'confirmDispose',
   'deliver',
+  'handOver',
 ]
 
 /** True if two focuses name the same station, slot and action (`null` matches only `null`). */
@@ -241,7 +250,9 @@ function actionsAt(
 
 /**
  * What a player could do at each pickup area slot: put a bundle down in an empty slot, set a
- * finished can aside for an order (`pickupPlacement`), or, empty-handed, pick up what's there.
+ * finished can aside for an order (`pickupPlacement`), or, empty-handed, hand a bundle across
+ * the desk to its customer if they're at this pickup area's collection spot (`handOver`), else
+ * pick up what's there.
  */
 function pickupActions(
   state: GameState,
@@ -253,7 +264,9 @@ function pickupActions(
   for (let slot = 0; slot < station.slots; slot++) {
     const occupied = canInSlot(state, station.id, slot) !== undefined
     if (held.length === 0) {
-      if (occupied) result.push({ slot, action: 'pickUp' })
+      if (!occupied) continue
+      const customer = bundleCustomerAt(state, station, slot, config)
+      result.push({ slot, action: customer ? 'handOver' : 'pickUp' })
       continue
     }
     const placement = pickupPlacement(state, held, station, slot, config)
@@ -264,23 +277,80 @@ function pickupActions(
 }
 
 /**
- * What a player carrying paint could do for each waiting customer within reach: deliver, or
- * hear why not. Customers are targets like stations, by distance from the player to them.
+ * The point on a desk station's working-side edge straight across from one of its customer
+ * tiles: where a player behind the desk reaches to hand paint over to a customer standing there.
+ */
+export function acrossDeskPoint(
+  station: Readonly<Station>,
+  tile: Readonly<{ x: number; y: number }>,
+  config: Config = CONFIG
+): { x: number; y: number } {
+  const scale = config.positionScale
+  const half = Math.floor(scale / 2)
+  const clamp = (value: number, start: number, length: number) =>
+    Math.min((start + length) * scale, Math.max(start * scale, value))
+  const alongX = clamp(tile.x * scale + half, station.x, station.width)
+  const alongY = clamp(tile.y * scale + half, station.y, station.height)
+  switch (station.facing) {
+    case 'north':
+      return { x: alongX, y: station.y * scale }
+    case 'south':
+      return { x: alongX, y: (station.y + station.height) * scale }
+    case 'west':
+      return { x: station.x * scale, y: alongY }
+    case 'east':
+      return { x: (station.x + station.width) * scale, y: alongY }
+  }
+}
+
+/**
+ * How far (squared) a player is from handing paint to a customer: next to them, or across the
+ * desk if the customer stands at a collection spot and the player is on that station's working
+ * side (measured to `acrossDeskPoint`). The nearer of the two, and the desk station when it's
+ * across the desk (else `null`).
+ */
+function serveDistance(
+  state: GameState,
+  player: Readonly<Player>,
+  customer: Readonly<Customer>,
+  config: Config
+): { distance: number; stationId: string | null } {
+  const dx = customer.x - player.x
+  const dy = customer.y - player.y
+  const direct = dx * dx + dy * dy
+  const spot = collectionSpotOf(state.layout, customer, config)
+  const station = spot && state.layout.stations.find((s) => s.id === spot.stationId)
+  if (spot && station?.interactive && onWorkingSide(station, player, config)) {
+    const point = acrossDeskPoint(station, spot.tile, config)
+    const ax = point.x - player.x
+    const ay = point.y - player.y
+    const across = ax * ax + ay * ay
+    if (across < direct) return { distance: across, stationId: station.id }
+  }
+  return { distance: direct, stationId: null }
+}
+
+/**
+ * What a player carrying paint could do for each waiting customer within reach (next to them,
+ * or across the desk at a collection spot): deliver, or hear why not. Customers are targets like
+ * stations, by distance from the player to them.
  */
 function customerOptions(
   state: GameState,
   player: Readonly<Player>,
   config: Config
-): { focus: Focus; distance: number }[] {
-  const result: { focus: Focus; distance: number }[] = []
+): { focus: Focus; distance: number; deskId: string | null }[] {
+  const result: { focus: Focus; distance: number; deskId: string | null }[] = []
   for (const customer of state.customers) {
     if (!deliverableOrder(state, customer)) continue
-    const dx = customer.x - player.x
-    const dy = customer.y - player.y
-    const distance = dx * dx + dy * dy
+    const { distance, stationId } = serveDistance(state, player, customer, config)
     if (distance > config.interactionReach * config.interactionReach) continue
     const action = planDelivery(state, player.id, customer, config).ok ? 'deliver' : 'unavailable'
-    result.push({ focus: { stationId: customer.id, slot: null, action }, distance })
+    result.push({
+      focus: { stationId: customer.id, slot: null, action },
+      distance,
+      deskId: stationId,
+    })
   }
   return result
 }
@@ -291,10 +361,13 @@ function customerOptions(
  * carrying, an occupied one when not, the can supply when empty-handed, the sheen supply, the
  * mixer, the disposal bin when carrying, a waiting customer when carrying paint). The player
  * must stand on a station's working side. Each spot offers one action (see `actionsAt`).
- * A spot where something can actually be done wins over a nearer one that only says why not
- * (`unavailable`). Ties go to the earlier station in the layout, then the lower slot, then
- * stations before customers. `null` if there's nothing here, and while the player is at the
- * mixer panel. The renderer highlights it and the HUD describes it.
+ * Serving a customer (`deliver`, `handOver`) wins over another action at the same station
+ * (e.g. setting the can aside or picking the bundle up at the pickup area), since they came to
+ * the desk to be served, and over anything farther away; otherwise the nearer action does. Any
+ * real action wins over a nearer spot that only says why not (`unavailable`). Ties go to the
+ * earlier station in the layout, then the lower slot, then stations before customers. `null` if
+ * there's nothing here, and while the player is at the mixer panel. The renderer highlights it
+ * and the HUD describes it.
  */
 export function findFocus(
   state: GameState,
@@ -305,14 +378,26 @@ export function findFocus(
   if (!player || player.mixerLock) return null
   const carried = carriedCan(state, playerId)
   const reachSquared = config.interactionReach * config.interactionReach
-  const best = { real: null as Focus | null, unavailable: null as Focus | null }
-  const bestDistance = { real: Infinity, unavailable: Infinity }
-  const consider = (focus: Focus, distance: number) => {
+  const best = {
+    serve: null as Focus | null,
+    real: null as Focus | null,
+    unavailable: null as Focus | null,
+  }
+  const bestDistance = { serve: Infinity, real: Infinity, unavailable: Infinity }
+  // The station each best option is at (a desk station for serving across it), if any.
+  const bestStation = { serve: null as string | null, real: null as string | null }
+  const consider = (focus: Focus, distance: number, stationId: string | null) => {
     if (distance > reachSquared) return
-    const kind = focus.action === 'unavailable' ? 'unavailable' : 'real'
+    const kind =
+      focus.action === 'unavailable'
+        ? 'unavailable'
+        : focus.action === 'deliver' || focus.action === 'handOver'
+          ? 'serve'
+          : 'real'
     if (distance < bestDistance[kind]) {
       best[kind] = focus
       bestDistance[kind] = distance
+      if (kind !== 'unavailable') bestStation[kind] = stationId
     }
   }
   for (const station of state.layout.stations) {
@@ -321,15 +406,25 @@ export function findFocus(
       const point = interactionPoint(station, slot, config)
       const dx = point.x - player.x
       const dy = point.y - player.y
-      consider({ stationId: station.id, slot, action }, dx * dx + dy * dy)
+      consider({ stationId: station.id, slot, action }, dx * dx + dy * dy, station.id)
     }
   }
   if (carried) {
-    for (const { focus, distance } of customerOptions(state, player, config)) {
-      consider(focus, distance)
+    for (const { focus, distance, deskId } of customerOptions(state, player, config)) {
+      consider(focus, distance, deskId)
     }
   }
-  return best.real ?? best.unavailable
+  // Serving wins at its own station, or when it's no farther than the alternative; otherwise
+  // the nearer action does (the register still takes orders beside a collecting customer).
+  if (
+    best.serve &&
+    (!best.real ||
+      bestDistance.serve <= bestDistance.real ||
+      (bestStation.serve !== null && bestStation.serve === bestStation.real))
+  ) {
+    return best.serve
+  }
+  return best.real ?? best.serve ?? best.unavailable
 }
 
 /**
@@ -506,6 +601,19 @@ export function applyAction(
     case 'deliver':
       // Handled above: a customer isn't a station.
       return state
+    case 'handOver': {
+      const slot = focus.slot
+      if (slot === null) {
+        reject(playerId, action, 'no such slot')
+        return state
+      }
+      const result = handOverFromSlot(state, playerId, station, slot, config)
+      if (!result.ok) {
+        reject(playerId, action, result.reason)
+        return state
+      }
+      return result.value
+    }
     case 'pickUp':
     case 'place': {
       const slot = focus.slot

@@ -1,6 +1,9 @@
 /*
  * Scripted two-tab playtest (subtask 2.10, one interact key since 2.11): seat 1 (host) runs
- * production, seat 2 (guest) takes orders and delivers bundles from the pickup area. Both tabs
+ * production, seat 2 (guest) takes orders and delivers bundles from the pickup area. Since 2.12
+ * the guest hands bundles over across the desk once their customer has walked up to collect
+ * them (walking a bundle out only if they don't come), and the host walks the first finished can
+ * of a one-can order straight out to its customer instead (for the walk-out tip). Both tabs
  * are driven with real key presses, Interact (E) only besides walking and the panels' keys;
  * positions are read from the dev-only `window.__hueFrame` hook so walking is closed-loop (BFS
  * over the store's tiles, one grid axis at a time), and every press is checked against the HUD
@@ -317,6 +320,45 @@ function pourKeys(code) {
 let stop = false
 const startedItems = new Set()
 let hostCans = 0
+let hostWalkedOut = false
+
+/** The open one-can order a finished can is exactly right for, if any. */
+function oneCanOrderFor(f, can) {
+  return f.orders.find(
+    (o) =>
+      o.status === 'open' &&
+      o.items.length === 1 &&
+      o.items[0].status !== 'delivered' &&
+      o.items[0].sheen === can.sheen &&
+      ['white', 'yellow', 'blue', 'red', 'black'].every(
+        (i) => (COLORS[o.items[0].color]?.[i] ?? 0) === can.ounces[i]
+      )
+  )
+}
+
+/**
+ * Walks the carried can out through the employee opening to its customer (who heads back to
+ * their wait spot once the host is on the customer floor) and hands it over there.
+ */
+async function walkOutTo(page, me, n) {
+  say(`host: walking the can out to customer #${n}`)
+  const index = LAYOUT.tiles.findIndex((t) => t.area === 'employeeOpening')
+  await goTo(page, me, { x: index % LAYOUT.width, y: Math.floor(index / LAYOUT.width) })
+  const customerTile = (g) =>
+    g.customers.find((c) => c.orderNumber === n && c.phase === 'waiting')?.tile
+  if (!(await goTo(page, me, customerTile, 30000))) return false
+  await shotOnce(page, 'host-walk-out-prompt')
+  const before = (await frame(page)).cash
+  await act(page, `to customer #${n}`, 'KeyE')
+  await sleep(250)
+  await shotOnce(page, 'host-walk-out-paid')
+  const after = await frame(page)
+  say(
+    `host: walked #${n}'s can out: cash ${before} -> ${after.cash} (tips ${after.stats.tips}); served ${after.stats.customersServed}`
+  )
+  completed.push({ order: n, cans: 1, way: 'walked out (host)' })
+  return true
+}
 
 async function hostLoop(page) {
   const me = 'p1'
@@ -343,21 +385,39 @@ async function hostLoop(page) {
       await sleep(200)
       continue
     }
-    // 1. A shaken can: take it out and set it aside in the pickup area.
+    // 1. A shaken can: take it out and set it aside in the pickup area (or, if its customer is
+    // already at the desk collecting the rest of their order, hand it straight over).
     if (inShaker && inShaker.state === 'shaking' && inShaker.shakeTicks >= 300) {
       await goTo(page, me, workTile(shaker))
       await shotOnce(page, 'host-shaker-done')
       await act(page, 'Take the can out', 'KeyE')
+      // Once per run: walk a one-can order's paint straight out to its customer.
+      const held = (await frame(page)).cans.find(
+        (c) => c.location.kind === 'player' && c.location.playerId === me
+      )
+      const walkFor = !hostWalkedOut && held ? oneCanOrderFor(await frame(page), held) : undefined
+      if (walkFor) {
+        hostWalkedOut = true
+        if (await walkOutTo(page, me, walkFor.number)) {
+          hostCans += 1
+          continue
+        }
+      }
       let ok = false
       for (const tile of [
         { x: pickup.x, y: pickup.y - 1 },
         { x: pickup.x + 1, y: pickup.y - 1 },
       ]) {
-        await goTo(page, me, tile)
+        const reached = await goTo(page, me, tile, 5000).catch(() => false)
+        if (!reached) continue
         const hh = await hud(page)
-        if (/aside for customer|bundle in the pickup area/.test(hh)) {
-          await shotOnce(page, 'host-set-aside-prompt')
-          await act(page, /aside for customer|bundle in the pickup area/, 'KeyE')
+        const want = /aside for customer|bundle in the pickup area|to customer #/
+        if (want.test(hh)) {
+          await shotOnce(
+            page,
+            hh.includes('to customer #') ? 'host-give-across' : 'host-set-aside-prompt'
+          )
+          await act(page, want, 'KeyE')
           ok = true
           break
         }
@@ -438,6 +498,45 @@ async function hostLoop(page) {
 const completed = []
 let multiCanDone = false
 
+/**
+ * Hands an order's bundle over across the desk: waits behind its pickup slot for the customer to
+ * walk up (up to 15 s), then presses Interact. Returns false if they never came.
+ */
+async function handOverAcrossDesk(page, me, pickup, readyOrder) {
+  const n = readyOrder.number
+  const want = `Hand customer #${n} their paint`
+  say(`guest: waiting behind the desk to hand #${n} their paint`)
+  const started = Date.now()
+  while (Date.now() - started < 15000) {
+    for (const tile of [
+      { x: pickup.x, y: pickup.y - 1 },
+      { x: pickup.x + 1, y: pickup.y - 1 },
+    ]) {
+      // The partner may be standing there: try the other tile.
+      const reached = await goTo(page, me, tile, 4000).catch(() => false)
+      if (!reached) continue
+      const h = await hud(page)
+      if (!h.includes(want)) continue
+      await shotOnce(page, 'guest-hand-over-prompt')
+      const before = (await frame(page)).cash
+      await act(page, want, 'KeyE')
+      await sleep(250)
+      await shotOnce(page, 'guest-hand-over-paid')
+      const after = await frame(page)
+      say(
+        `guest: handed #${n} over across the desk: cash ${before} -> ${after.cash}; served ${after.stats.customersServed}, lost ${after.stats.customersLost}`
+      )
+      completed.push({ order: n, cans: readyOrder.items.length, way: 'desk' })
+      if (readyOrder.items.length > 1) multiCanDone = true
+      if (completed.length >= target && multiCanDone) stop = true
+      return true
+    }
+    await sleep(200)
+  }
+  say(`guest: customer #${n} didn't come to the desk; walking it out`)
+  return false
+}
+
 async function guestLoop(page) {
   const me = 'p2'
   const register = station('register')
@@ -453,6 +552,9 @@ async function guestLoop(page) {
     )
     if (readyOrder) {
       const n = readyOrder.number
+      // Across the desk once the customer has walked up to the pickup area.
+      const handed = await handOverAcrossDesk(page, me, pickup, readyOrder)
+      if (handed) continue
       say(
         `guest: picking up #${n}'s bundle (${readyOrder.items.length} can${readyOrder.items.length > 1 ? 's' : ''})`
       )
@@ -493,7 +595,7 @@ async function guestLoop(page) {
       say(
         `guest: delivered #${n} (${readyOrder.items.map((i) => `${i.color} ${i.sheen}`).join(', ')}): cash ${before} -> ${after.cash}; served ${after.stats.customersServed}, lost ${after.stats.customersLost}`
       )
-      completed.push({ order: n, cans: readyOrder.items.length })
+      completed.push({ order: n, cans: readyOrder.items.length, way: 'walked out' })
       if (readyOrder.items.length > 1) multiCanDone = true
       if (completed.length >= target && multiCanDone) stop = true
       continue

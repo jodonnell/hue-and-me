@@ -49,6 +49,7 @@ describe('prompt text', () => {
     ['place', 'pickupArea', 'Put the can in the pickup area'],
     ['dispose', 'disposalBin', 'Throw the can away'],
     ['confirmDispose', 'disposalBin', 'Press again to confirm: throw the can away'],
+    ['handOver', 'pickupArea', 'Hand the customer their paint'],
   ] as const)('%s at %s reads "%s"', (action, type, text) => {
     expect(promptText(action, type)).toBe(text)
   })

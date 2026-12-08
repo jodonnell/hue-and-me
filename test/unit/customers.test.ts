@@ -28,7 +28,7 @@ const NO_ARRIVALS: Config = { ...CONFIG, customers: { ...CONFIG.customers, arriv
 const SCALE = CONFIG.positionScale
 const center = (t: number) => t * SCALE + SCALE / 2
 /** Where a player stands to use the register (north of it, in the starting store). */
-const AT_REGISTER = { x: center(3), y: center(5) }
+const AT_REGISTER = { x: center(1), y: center(5) }
 const ASIDE = { x: center(11), y: center(3) }
 const ORDER_TICKS = secondsToTicks(CONFIG.customers.orderSeconds)
 
@@ -177,7 +177,7 @@ describe('the queue', () => {
   it('lines customers up on the queue spots in arrival order, front at the register', () => {
     const s = settle(spawnSeveral(quietGame(), 3))
     const spots = queueSpots(s.layout)
-    expect(spots[0]).toEqual({ x: 3, y: 7 })
+    expect(spots[0]).toEqual({ x: 1, y: 7 })
     expect(s.customers.map((c) => c.tile)).toEqual(spots.slice(0, 3))
     expect(customerQueue(s).map((c) => c.id)).toEqual(['customer-1', 'customer-2', 'customer-3'])
     for (const c of s.customers) {
@@ -415,15 +415,15 @@ describe('customer pathfinding', () => {
   })
 
   it('waits for a player standing on its spot, then steps in once they leave', () => {
-    const onSpot = { x: center(3), y: center(7) }
+    const onSpot = { x: center(1), y: center(7) }
     let s = settle(spawn(quietGame(onSpot)))
     const c = s.customers[0]
-    expect(c.tile).not.toEqual({ x: 3, y: 7 })
-    expect(Math.abs(c.tile.x - 3) + Math.abs(c.tile.y - 7)).toBe(1)
+    expect(c.tile).not.toEqual({ x: 1, y: 7 })
+    expect(Math.abs(c.tile.x - 1) + Math.abs(c.tile.y - 7)).toBe(1)
     // The player walks off east.
     s = run(s, 15, NO_ARRIVALS, { p1: { moveX: 1, moveY: 0 } })
     s = settle(s)
-    expect(s.customers[0].tile).toEqual({ x: 3, y: 7 })
+    expect(s.customers[0].tile).toEqual({ x: 1, y: 7 })
   })
 
   it('stops mid-step when a player walks into the tile it is stepping onto', () => {
@@ -443,12 +443,12 @@ describe('customer pathfinding', () => {
   })
 
   it("doesn't block players: a player can walk through a customer", () => {
-    let s = settle(spawn(quietGame({ x: center(1), y: center(7) })))
-    // The customer is at (3, 7); p1 walks east along row 7 through them.
-    expect(s.customers[0].tile).toEqual({ x: 3, y: 7 })
-    s = run(s, 20, NO_ARRIVALS, { p1: { moveX: 1, moveY: 0 } })
+    let s = settle(spawn(quietGame({ x: center(1), y: center(8) })))
+    // The customer is at (1, 7); p1 walks north up the queue column through them.
+    expect(s.customers[0].tile).toEqual({ x: 1, y: 7 })
+    s = run(s, 8, NO_ARRIVALS, { p1: { moveX: 0, moveY: -1 } })
     const p1 = s.players.find((p) => p.id === 'p1')!
-    expect(p1.x).toBeGreaterThan(center(4))
+    expect(p1.y).toBeLessThan(center(7))
   })
 })
 
@@ -532,7 +532,7 @@ describe('room for customers', () => {
   })
 
   it('says when a player stands in the customer spot at the register', () => {
-    let s = spawn(quietGame(AT_REGISTER, { x: center(3), y: center(7) }))
+    let s = spawn(quietGame(AT_REGISTER, { x: center(1), y: center(7) }))
     s = run(s, 60, NO_ARRIVALS)
     expect(registerStatus(s).kind).toBe('blocked')
     expect(unavailableReason(s, 'p1', findFocus(s, 'p1', NO_ARRIVALS))).toBe(

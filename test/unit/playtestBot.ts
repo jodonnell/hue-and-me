@@ -3,6 +3,7 @@ import {
   canInSlot,
   canMatchesItem,
   carriedCan,
+  collectionSpots,
   colorByCode,
   deliverableOrder,
   findFocus,
@@ -15,6 +16,7 @@ import {
   tick,
   type Can,
   type Config,
+  type Customer,
   type FocusAction,
   type GameState,
   type IngredientId,
@@ -39,7 +41,10 @@ import {
  * Each idle bot picks the most urgent free job (only one bot per job, since each job uses one
  * machine): take a shaken can out and deliver it, load a sealed can into the shaker, take an
  * order, lid and hammer a poured can, or start a new can for an order item no can is on yet.
- * Cans are always delivered straight to the customer (multi-can orders one can at a time).
+ * Cans are always delivered straight to the customer (multi-can orders one can at a time):
+ * across the desk when the customer is coming up to a collection spot for it (they do as soon as
+ * a player behind the desk holds their paint, if a spot is free), which is quicker than walking
+ * out, else by walking out to them.
  */
 
 export interface BotOptions {
@@ -271,6 +276,39 @@ function pourList(color: string, config: Config): IngredientId[] {
   return list
 }
 
+/**
+ * The tile behind the desk straight across from a customer's collection spot, if they have one
+ * (where a player hands paint over across the desk) and no other player stands there.
+ */
+function acrossDeskTile(
+  state: GameState,
+  customer: Customer,
+  self: PlayerId,
+  config: Config
+): TilePoint | null {
+  const spot = customer.collectSpot
+  if (!spot) return null
+  const found = collectionSpots(state.layout).find(
+    (s) => s.tile.x === spot.x && s.tile.y === spot.y
+  )
+  const desk = found && state.layout.stations.find((s) => s.id === found.stationId)
+  if (!desk) return null
+  const tile =
+    desk.facing === 'north'
+      ? { x: spot.x, y: desk.y - 1 }
+      : desk.facing === 'south'
+        ? { x: spot.x, y: desk.y + desk.height }
+        : desk.facing === 'west'
+          ? { x: desk.x - 1, y: spot.y }
+          : { x: desk.x + desk.width, y: spot.y }
+  const taken = state.players.some((p) => {
+    if (p.id === self) return false
+    const at = tileOf(p, config)
+    return at.x === tile.x && at.y === tile.y
+  })
+  return taken ? null : tile
+}
+
 /** The waiting customer whose order still needs a can like this one. */
 function customerFor(state: GameState, can: Can, config: Config) {
   return state.customers.find((c) => {
@@ -371,9 +409,11 @@ export function runBots(
           job.carried = true
           const customer = customerFor(state, held, config)
           if (customer) {
+            // Across the desk if they're coming up to collect (waiting there until they arrive),
+            // else walk out to them.
             return {
               kind: 'act',
-              tile: customer.tile,
+              tile: acrossDeskTile(state, customer, bot.id, config) ?? customer.tile,
               command: 'interact',
               expect: 'deliver',
               stationId: customer.id,

@@ -35,9 +35,9 @@ const center = (t: number) => t * SCALE + SCALE / 2
 /** Where players stand: at a waiting customer, at pickup slots 0 and 2, and out of the way. */
 const AT_CUSTOMER_1 = { x: center(4), y: center(8) - 400 }
 const AT_CUSTOMER_2 = { x: center(10), y: center(8) - 400 }
-const AT_PICKUP_0 = { x: 1333, y: 5600 }
-const AT_PICKUP_2 = { x: 2667, y: 5600 }
-const AT_COUNTER_0 = { x: 4500, y: 5600 }
+const AT_PICKUP_0 = { x: 2333, y: 5600 }
+const AT_PICKUP_2 = { x: 3500, y: 5600 }
+const AT_COUNTER_0 = { x: 4700, y: 5600 }
 const AT_BIN = { x: 12500, y: 2400 }
 const AT_SHELF_0 = { x: 8500, y: 2400 }
 const AWAY = { x: 11500, y: 4500 }
@@ -70,6 +70,7 @@ function waiting(number: number, x: number, patience = 1500, patienceTotal = 190
     ordering: null,
     orderNumber: number,
     waitSpot: { x, y: 8 },
+    collectSpot: null,
     exit: null,
   }
 }
@@ -144,14 +145,16 @@ describe('delivering a can straight to the customer', () => {
       action: 'deliver',
     })
     const done = act(start, { p1: 'interact' })
-    // Patience 1500 of 1900 is over 75% left: a 10% tip, $2.60 rounded to $3.
+    // Patience 1500 of 1900 is over 75% left: a 10% tip, $2.60 rounded to $3. Walking out to the
+    // customer adds 5%, $1.30 rounded to $1.
     const tip = 3
+    const extra = 1
     expect(done.cans).toEqual([])
-    expect(done.cash).toBe(CONFIG.pricing.startingCash + SKY_BLUE_MATTE + tip)
+    expect(done.cash).toBe(CONFIG.pricing.startingCash + SKY_BLUE_MATTE + tip + extra)
     expect(done.stats).toEqual({
       cansSold: 1,
       sales: SKY_BLUE_MATTE,
-      tips: tip,
+      tips: tip + extra,
       customersServed: 1,
       customersLost: 0,
     })
@@ -160,6 +163,7 @@ describe('delivering a can straight to the customer', () => {
     expect(done.moneyEvents.map((e) => [e.kind, e.amount])).toEqual([
       ['sale', SKY_BLUE_MATTE],
       ['tip', tip],
+      ['walkOut', extra],
     ])
     expect(isPlainJson(done)).toBe(true)
     // Pressing again pays nothing more: the can is gone and so is the order.
@@ -177,7 +181,8 @@ describe('delivering a can straight to the customer', () => {
     expect(findFocus(start, 'p2', NO_ARRIVALS)?.action).toBe('deliver')
     const done = act(start, { p1: 'interact', p2: 'interact' })
     expect(done.stats.cansSold).toBe(1)
-    expect(done.cash).toBe(CONFIG.pricing.startingCash + SKY_BLUE_MATTE + 3)
+    // The sale, the $3 tip and the $1 walk-out tip, once.
+    expect(done.cash).toBe(CONFIG.pricing.startingCash + SKY_BLUE_MATTE + 3 + 1)
     // p1 went first; p2 keeps their can.
     expect(done.cans.map((c) => c.id)).toEqual(['can-2'])
   })
@@ -251,6 +256,7 @@ describe('delivering a can straight to the customer', () => {
       phase: 'queueing',
       orderNumber: null,
       waitSpot: null,
+      collectSpot: null,
     }
     const state = shop({
       p1: AT_CUSTOMER_1,
@@ -283,9 +289,10 @@ describe('tips', () => {
       customers: [waiting(1, 4, 500, 1900)],
     })
     const done = act(state, { p1: 'interact' })
-    expect(done.cash).toBe(state.cash + SKY_BLUE_MATTE)
-    expect(done.stats.tips).toBe(0)
-    expect(done.moneyEvents.map((e) => e.kind)).toEqual(['sale'])
+    // Only the walk-out tip ($1), which doesn't depend on patience.
+    expect(done.cash).toBe(state.cash + SKY_BLUE_MATTE + 1)
+    expect(done.stats.tips).toBe(1)
+    expect(done.moneyEvents.map((e) => e.kind)).toEqual(['sale', 'walkOut'])
   })
 })
 
@@ -422,7 +429,13 @@ describe('the pickup area', () => {
     const beforeLast = state.cash
     state = act(state, { p1: 'interact' })
     const total = items.reduce((sum, i) => sum + orderItemPrice(i), 0)
-    expect(state.cash).toBe(beforeLast + orderItemPrice(items[2]) + Math.floor(total * 0.1 + 0.5))
+    // The tip and the walk-out tip are on the whole order, paid once it completes.
+    expect(state.cash).toBe(
+      beforeLast +
+        orderItemPrice(items[2]) +
+        Math.floor(total * 0.1 + 0.5) +
+        Math.floor(total * 0.05 + 0.5)
+    )
     expect(state.stats).toMatchObject({ cansSold: 3, sales: total, customersServed: 1 })
     expect(state.orders).toEqual([])
     expect(state.cans).toEqual([])
@@ -552,8 +565,8 @@ describe('floating amounts are capped', () => {
       { p1: 'interact' },
       config
     )
-    // Two sales and a tip: the first sale's amount has gone.
-    expect(state.moneyEvents.map((e) => e.kind)).toEqual(['sale', 'tip'])
+    // Two sales, a tip and the walk-out tip: the sales' amounts have gone.
+    expect(state.moneyEvents.map((e) => e.kind)).toEqual(['tip', 'walkOut'])
     expect(state.stats.cansSold).toBe(2)
   })
 })
@@ -651,13 +664,13 @@ describe('floating amounts', () => {
     let state = act(shop({ p1: AT_CUSTOMER_1, cans: [finished('can-1', HELD())] }), {
       p1: 'interact',
     })
-    expect(state.moneyEvents).toHaveLength(2)
+    expect(state.moneyEvents).toHaveLength(3)
     const life = secondsToTicks(CONFIG.delivery.moneyFloatSeconds)
     state = run(state, life - 1)
-    expect(state.moneyEvents).toHaveLength(2)
+    expect(state.moneyEvents).toHaveLength(3)
     state = run(state, 1)
     expect(state.moneyEvents).toEqual([])
-    expect(state.nextMoneyEventId).toBe(3)
+    expect(state.nextMoneyEventId).toBe(4)
   })
 })
 

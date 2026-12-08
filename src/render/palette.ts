@@ -37,7 +37,7 @@ export const PALETTE = {
   /** Station highlight for the player's focus, and for a disposal waiting to be confirmed. */
   focus: 0xffd84a,
   focusWarning: 0xe0473c,
-  /** Floating payment amounts: a sale, and a tip. */
+  /** Floating payment amounts: a sale, and a tip (also the walk-out tip). */
   money: 0x2f8a3e,
   tip: 0xc77a12,
   /** Ring and arrow on the customer of the selected ticket. */

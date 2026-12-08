@@ -38,6 +38,7 @@ function waiting(number: number, x: number): Customer {
     ordering: null,
     orderNumber: number,
     waitSpot: { x, y: 8 },
+    collectSpot: null,
     exit: null,
   }
 }
@@ -82,8 +83,8 @@ function withBundle(): Omit<GameState, 'layout'> & { layout: GameState['layout']
 }
 
 describe('delivery in snapshots', () => {
-  it("uses protocol 11 (one interact key, the mixer panel's Take the can)", () => {
-    expect(PROTOCOL_VERSION).toBe(11)
+  it('uses protocol 12 (serving across the desk, the walk-out tip)', () => {
+    expect(PROTOCOL_VERSION).toBe(12)
   })
 
   it('never holds more floating amounts than a snapshot may carry', () => {
@@ -169,9 +170,9 @@ describe('delivery in snapshots', () => {
 })
 
 describe('a full order in networked play', () => {
-  it('the guest takes the order and delivers the bundle; both see one payment', async () => {
-    // Only White Matte can be ordered, so the order is known. The host holds a finished can of
-    // it by the pickup area; the guest stands at the register, where a customer is waiting.
+  it('the guest takes the order and walks the can out to the customer; both see one payment', async () => {
+    // Only White Matte can be ordered, so the order is known. The guest holds a finished can of
+    // it at the register, where a customer is waiting.
     const config: Config = { ...CONFIG, customers: { ...CONFIG.customers, arrivals: false } }
     let start = createGame(11, config)
     start = {
@@ -185,12 +186,12 @@ describe('a full order in networked play', () => {
     const initialState: GameState = {
       ...spawned.value,
       players: spawned.value.players.map((p) =>
-        p.id === 'p1' ? { ...p, x: 2667, y: 5600 } : { ...p, x: center(front.x), y: 5600 }
+        p.id === 'p1' ? { ...p, x: 5500, y: 3500 } : { ...p, x: center(front.x), y: 5600 }
       ),
       cans: [
         testCan(
           'can-1',
-          { kind: 'player', playerId: 'p1' },
+          { kind: 'player', playerId: 'p2' },
           finishedCanContents('WHT-01', 'matte')
         ),
       ],
@@ -207,29 +208,12 @@ describe('a full order in networked play', () => {
     expect(placed.items).toEqual([{ color: 'WHT-01', sheen: 'matte', status: 'inProgress' }])
     expect(pair.guest.getHud().tickets[0]).toMatchObject({ orderNumber: placed.number })
 
-    // The host sets the can aside in the pickup area; the guest's ticket says ready.
-    expect(pair.host.getHud().focus).toMatchObject({
-      stationId: 'pickup-area',
-      slot: 2,
-      action: 'place',
-    })
-    pair.hostKeys.press('interact')
-    await pair.run(300)
-    expect(pair.host.state.cans[0]).toMatchObject({ state: 'ready', location: PICKUP(2) })
-    expect(pair.guest.getHud().tickets[0].items[0].status).toBe('ready')
-
-    // The guest picks up the bundle and walks it out to the customer.
-    expect(pair.guest.getHud().focus).toMatchObject({ stationId: 'pickup-area', action: 'pickUp' })
-    pair.guestKeys.press('interact')
-    await pair.run(300)
-    expect(pair.host.state.cans[0].location).toEqual({ kind: 'player', playerId: 'p2' })
-    expect(pair.guest.getHud().carrying).toMatchObject({ orderNumber: placed.number, count: 1 })
-
     const customer = pair.host.state.customers[0]
     expect(customer.phase).toBe('waiting')
-    const spot = customer.waitSpot!
-    // Out through the employee opening at the east end of the desk, along the row in front of
-    // it, then up or down the customer's column.
+    // The guest behind the desk holds their paint, so they've come to the desk to collect it.
+    expect(customer.collectSpot).not.toBeNull()
+    // Out through the employee opening at the east end of the desk, then to the customer, who
+    // heads back to their wait spot once the paint has left the desk.
     const walkTo = async (target: { x?: number; y?: number }) => {
       for (let i = 0; i < 400; i++) {
         const at = positionOf(pair.host.state, 'p2')
@@ -247,13 +231,26 @@ describe('a full order in networked play', () => {
     }
     await walkTo({ x: center(12) })
     await walkTo({ y: center(7) })
-    await walkTo({ x: center(spot.x) })
-    for (let i = 0; i < 80 && pair.guest.getHud().focus?.action !== 'deliver'; i++) {
-      pair.guestKeys.walk(0, spot.y > 7 ? 1 : -1)
+    // Wait at their wait spot: they come back to it (and stop next to the player on it).
+    const spot = customer.waitSpot!
+    for (let i = 0; i < 400; i++) {
+      const them = pair.host.state.customers[0]
+      if (pair.guest.getHud().focus?.action === 'deliver' && !them.moving) break
+      const at = positionOf(pair.host.state, 'p2')
+      // Once they've stopped next to the player on their spot, step towards them.
+      const near = Math.abs(center(spot.x) - at.x) < 400 && Math.abs(center(spot.y) - at.y) < 400
+      const dx = (near && !them.moving ? them.x : center(spot.x)) - at.x
+      const dy = (near && !them.moving ? them.y : center(spot.y)) - at.y
+      pair.guestKeys.walk(
+        Math.abs(dx) < 150 ? 0 : dx > 0 ? 1 : -1,
+        // Along the row in front of the desk (clear of it) first.
+        Math.abs(dy) < 150 || Math.abs(dx) >= 150 ? 0 : dy > 0 ? 1 : -1
+      )
       await pair.run(25)
     }
     pair.guestKeys.walk(0, 0)
-    await pair.run(200)
+    await pair.run(100)
+    expect(pair.host.state.customers[0].collectSpot).toBeNull()
     expect(pair.guest.getHud().focus).toMatchObject({ stationId: customer.id, action: 'deliver' })
     expect(pair.guest.getHud().focus?.detail).toEqual({
       orderNumber: placed.number,
@@ -261,7 +258,8 @@ describe('a full order in networked play', () => {
       cans: 1,
     })
 
-    // Handed over: paid once, tipped, ticket gone, customer off home happy, on both screens.
+    // Handed over: paid once, tipped (with the walk-out tip, 5% of $20), ticket gone, customer
+    // off home happy, on both screens.
     const before = pair.host.state.cash
     pair.guestKeys.press('interact')
     await pair.run(400)
@@ -271,7 +269,8 @@ describe('a full order in networked play', () => {
     expect(host.orders).toEqual([])
     expect(host.stats).toMatchObject({ cansSold: 1, sales: price, customersServed: 1 })
     expect(host.cash).toBe(before + price + host.stats.tips)
-    expect(host.cash).toBeGreaterThan(before + price - 1)
+    expect(host.moneyEvents.filter((e) => e.kind === 'walkOut').map((e) => e.amount)).toEqual([1])
+    expect(host.stats.tips).toBeGreaterThanOrEqual(1)
     expect(host.customers[0]).toMatchObject({ phase: 'leaving', exit: 'happy' })
     expect(pair.guest.getHud().cash).toBe(host.cash)
     expect(pair.guest.getHud().tickets).toEqual([])

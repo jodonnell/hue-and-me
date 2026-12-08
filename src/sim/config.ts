@@ -17,10 +17,10 @@ const startingStore: StoreDefinition = {
     '#,,,,,,,ooo,,#',
     '#,,,,,,,,,,,,#',
     '#,,,,,,,,,,,O#',
-    '#..q.........#',
-    '#..q.........#',
-    '#..q.........#',
-    '#..q.........#',
+    '#q...........#',
+    '#q...........#',
+    '#q...........#',
+    '#q...........#',
     '#............#',
     '######EE######',
   ],
@@ -33,11 +33,14 @@ const startingStore: StoreDefinition = {
     station({ id: 'shaker-1', type: 'shaker', x: 7, y: 1, facing: 'south', slots: 1 }),
     station({ id: 'shelf-1', type: 'shelf', x: 8, y: 1, width: 2, facing: 'south', slots: 2 }),
     station({ id: 'disposal-bin', type: 'disposalBin', x: 12, y: 1, facing: 'south' }),
-    // Front desk, worked from the north (employee) side.
+    // Front desk, worked from the north (employee) side. The register is at the west end, so
+    // its queue lines up along the west wall and never cuts off part of the customer floor.
+    // Customers collect their paint from the south side of the pickup area and front counter
+    // (collection spots, except the tile beside the front of the queue).
     station({
       id: 'pickup-area',
       type: 'pickupArea',
-      x: 1,
+      x: 2,
       y: 6,
       width: 2,
       facing: 'north',
@@ -47,7 +50,7 @@ const startingStore: StoreDefinition = {
     station({
       id: 'register',
       type: 'register',
-      x: 3,
+      x: 1,
       y: 6,
       facing: 'north',
       customerFacing: 'south',
@@ -59,6 +62,7 @@ const startingStore: StoreDefinition = {
       y: 6,
       width: 4,
       facing: 'north',
+      customerFacing: 'south',
       slots: 4,
     }),
     station({
@@ -352,6 +356,12 @@ const values = {
       { minShare: 0.75, percent: 10 },
       { minShare: 0.5, percent: 5 },
     ],
+    /**
+     * Extra tip for walking out to the customer (the Pricing spec): whole percent of the order
+     * total, paid once when the order completes, if the delivery that completes it is made from
+     * the customer floor rather than across the desk. Rounded once to whole dollars, half up.
+     */
+    walkOutTipPercent: 5,
   },
   /** Delivering paint to customers (the Mixing spec steps 6 and 7). */
   delivery: {

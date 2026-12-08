@@ -49,6 +49,7 @@ function waitingCustomer(number: number, tileX: number): Customer {
     ordering: null,
     orderNumber: number,
     waitSpot: { x: tileX, y: 8 },
+    collectSpot: null,
     exit: null,
   }
 }

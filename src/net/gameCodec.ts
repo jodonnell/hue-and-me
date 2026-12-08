@@ -4,6 +4,7 @@ import {
   PLAYER_IDS,
   SHEEN_IDS,
   canGroupProblem,
+  collectionSpots,
   isCustomerTile,
   readCanContents,
   readStock,
@@ -357,7 +358,8 @@ const CUSTOMER_ID = /^customer-([1-9][0-9]{0,15})$/
 /**
  * A customer: on (or stepping onto) a customer tile, at most a tile from its centre (they come in
  * from just outside the store), with patience within its stage's total, an order-taking record
- * exactly while ordering, and a wait spot (on a customer tile) only while waiting.
+ * exactly while ordering, a wait spot (on a customer tile) only while waiting, and a collection
+ * spot (one of the layout's) only while waiting.
  */
 function decodeCustomer(
   value: unknown,
@@ -384,6 +386,8 @@ function decodeCustomer(
     rawOrderNumber === null ? null : int(rawOrderNumber, 1, Number.MAX_SAFE_INTEGER)
   const rawWaitSpot = field(value, 'waitSpot')
   const waitSpot = rawWaitSpot === null ? null : decodeTilePoint(rawWaitSpot, layout)
+  const rawCollectSpot = field(value, 'collectSpot')
+  const collectSpot = rawCollectSpot === null ? null : decodeTilePoint(rawCollectSpot, layout)
   const rawExit = field(value, 'exit')
   const exit = rawExit === null ? null : oneOf(['happy', 'angry'] as const, rawExit)
   if (exit === undefined) return null
@@ -417,6 +421,14 @@ function decodeCustomer(
   // A leaving customer keeps the number of the order they had (for their badge), if any.
   if (phase !== 'leaving' && (phase === 'waiting') !== (orderNumber !== null)) return null
   if ((phase === 'waiting') !== (waitSpot !== null)) return null
+  // A collection spot only while waiting, and only one of the layout's.
+  if (rawCollectSpot !== null) {
+    if (collectSpot === null || phase !== 'waiting') return null
+    const spot = collectSpot
+    if (!collectionSpots(layout).some((s) => s.tile.x === spot.x && s.tile.y === spot.y)) {
+      return null
+    }
+  }
   return {
     customer: {
       id: customerId,
@@ -433,6 +445,7 @@ function decodeCustomer(
       ordering,
       orderNumber,
       waitSpot,
+      collectSpot,
       exit,
     },
     number: Number(match[1]),
@@ -504,6 +517,11 @@ function decodeCustomersAndOrders(
     customers.push(decoded.customer)
   }
   if (customers.filter((c) => c.phase === 'ordering').length > 1) return null
+  // Each collection spot is sent to at most one customer.
+  const spots = customers.flatMap((c) =>
+    c.collectSpot ? [`${c.collectSpot.x},${c.collectSpot.y}`] : []
+  )
+  if (new Set(spots).size !== spots.length) return null
   const orders: Order[] = []
   for (const raw of rawOrders as unknown[]) {
     const order = decodeOrder(raw, tick, config)
@@ -559,7 +577,7 @@ function decodeMoneyEvents(
     const eventId = int(field(raw, 'id'), 1, nextId - 1)
     const at = int(field(raw, 'tick'), 0, tick)
     const amount = int(field(raw, 'amount'), 1, Number.MAX_SAFE_INTEGER)
-    const kind = oneOf(['sale', 'tip'] as const, field(raw, 'kind'))
+    const kind = oneOf(['sale', 'tip', 'walkOut'] as const, field(raw, 'kind'))
     const x = int(field(raw, 'x'), -scale, (layout.width + 1) * scale)
     const y = int(field(raw, 'y'), -scale, (layout.height + 1) * scale)
     if (eventId === null || at === null || amount === null || !kind || x === null || y === null) {

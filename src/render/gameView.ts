@@ -458,7 +458,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
             fontFamily: 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
             fontSize: 30,
             fontWeight: '800',
-            fill: view.kind === 'tip' ? PALETTE.tip : PALETTE.money,
+            fill: view.kind === 'sale' ? PALETTE.money : PALETTE.tip,
             stroke: { color: PALETTE.cream, width: 6 },
           },
         })

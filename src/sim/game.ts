@@ -15,6 +15,7 @@ import { advancePours, applyMixerCommand, expireMixerLocks, movementInput } from
 import { IDLE_INPUT, isPlayerPlacementFree, movePlayer, sanitizeInput } from './movement'
 import { claimOrder, refreshOrderStatuses } from './orders'
 import { createRng } from './rng'
+import { advanceCollection } from './serving'
 import { createStoreLayout } from './store'
 import type { GameState, Player, PlayerId, TickInputs } from './types'
 
@@ -92,10 +93,12 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  *    mixer panel (after the commands) stays put.
  * 5. Mixers pour whatever is due at the new tick, and shakers that were already running shake
  *    one more tick.
- * 6. Customers: patience runs down, taken orders are revealed, a due customer arrives, and
- *    every customer walks a step (around the players' new positions); those who have walked out
- *    are gone. Customers whose patience ran out give up and leave (their order is lost), and
- *    floating payment amounts that have had their time are dropped.
+ * 6. Customers: those whose paint is ready to hand over are sent to a collection spot at the
+ *    desk (or back to their wait spot once it isn't, see `serving.ts`), patience runs down, taken
+ *    orders are revealed, a due customer arrives, and every customer walks a step (around the
+ *    players' new positions); those who have walked out are gone. Customers whose patience ran
+ *    out give up and leave (their order is lost), and floating payment amounts that have had
+ *    their time are dropped.
  * 7. Started disposals that can no longer be confirmed are dropped, and players whose mixer
  *    panel's can is gone are let go.
  * 8. Order items' to do / in progress statuses are brought up to date with the cans.
@@ -164,7 +167,10 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
     advancePours({ ...next, tick: state.tick + 1, players }, config),
     config
   )
-  const visited = expireMoneyEvents(advanceDepartures(advanceCustomers(moved, config)), config)
+  const visited = expireMoneyEvents(
+    advanceDepartures(advanceCustomers(advanceCollection(moved, config), config)),
+    config
+  )
   const settled = expireMixerLocks(expireDisposalConfirms(visited, config))
   return refreshOrderStatuses(settled, config)
 }

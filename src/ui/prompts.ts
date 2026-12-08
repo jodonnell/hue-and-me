@@ -145,6 +145,10 @@ export function promptText(
       return order !== null
         ? `Give ${paintWords(detail)} to customer #${order}`
         : `Give ${paintWords(detail)} to the customer`
+    case 'handOver':
+      return order !== null
+        ? `Hand customer #${order} their paint`
+        : 'Hand the customer their paint'
     case 'chooseSheen':
       return 'Choose a sheen'
     case 'openMixer':

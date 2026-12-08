@@ -74,7 +74,11 @@ export interface Station {
    * Also the side the renderer draws as the station's front.
    */
   facing: Direction
-  /** The side customers use (register, pickup area), or 'none'. */
+  /**
+   * The side customers use (register, pickup area, front counter), or 'none'. Customers stand on
+   * the tiles along it: the register's first one is the front of the queue, and those of the
+   * pickup area and front counter are collection spots (`collectionSpots` in `customers.ts`).
+   */
   customerFacing: Direction | 'none'
   /** Whether players interact with it (decorative aisles and plain counters do not). */
   interactive: boolean
@@ -227,10 +231,16 @@ export type FocusAction =
   /** Confirm a started disposal (interact again within the confirm window). */
   | 'confirmDispose'
   /**
-   * Give the carried can (or bundle) to the customer in focus, who pays for it at once (interact).
-   * The focus's `stationId` is the customer's id and `slot` is `null`.
+   * Give the carried can (or bundle) to the customer in focus, who pays for it at once (interact):
+   * next to them on the customer floor ("walking out"), or across the desk to a customer at a
+   * collection spot. The focus's `stationId` is the customer's id and `slot` is `null`.
    */
   | 'deliver'
+  /**
+   * Hand the bundle in a pickup area slot across the desk to its customer, who stands at one of
+   * that pickup area's collection spots and pays at once (interact, empty-handed).
+   */
+  | 'handOver'
 
 /**
  * The nearest thing a player can act on: a station (or, for `deliver`, a customer), the slot (if
@@ -390,8 +400,9 @@ export interface MixerPour {
  * Where a customer is in their visit (the Customers spec):
  * - `queueing`: walking in and lining up for the register (queue patience runs);
  * - `ordering`: at the head of the queue while a player takes the order (patience paused);
- * - `waiting`: ordered, browsing an aisle or waiting to the side for their paint (production
- *   patience runs; players deliver to them here);
+ * - `waiting`: ordered, browsing an aisle or waiting to the side for their paint, or standing at
+ *   a collection spot by the desk once it's ready (`collectSpot`); production patience runs, and
+ *   players deliver to them here;
  * - `leaving`: walking out, happy (every can delivered) or angry (patience ran out); they're
  *   gone once they've stepped out of the entrance.
  */
@@ -442,6 +453,12 @@ export interface Customer {
   orderNumber: number | null
   /** While `waiting`: the tile they browse or wait at; otherwise `null`. */
   waitSpot: TilePoint | null
+  /**
+   * While `waiting` and their paint is ready to hand over (see `advanceCollection` in
+   * `serving.ts`): the collection spot in front of the desk they walk up to and wait at, so a
+   * player behind the desk can serve them. `null` otherwise (they go back to `waitSpot`).
+   */
+  collectSpot: TilePoint | null
   /** While `leaving`: whether they leave happy or angry; otherwise `null`. */
   exit: CustomerExit | null
 }
@@ -493,7 +510,8 @@ export interface MoneyEvent {
   tick: number
   /** Whole dollars, at least 1. */
   amount: number
-  kind: 'sale' | 'tip'
+  /** A can's price, the tip on completion, or the extra tip for walking out to the customer. */
+  kind: 'sale' | 'tip' | 'walkOut'
   /** Where it floats up from (the customer), in position units. */
   x: number
   y: number
@@ -505,6 +523,7 @@ export interface StoreStats {
   cansSold: number
   /** Money taken for cans, tips not included. */
   sales: number
+  /** Tips, including the extra tips for walking out. */
   tips: number
   /** Customers who got their whole order. */
   customersServed: number

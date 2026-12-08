@@ -177,7 +177,7 @@ function focusDetail(
   }
   const station = state.layout.stations.find((s) => s.id === focus.stationId)
   if (station?.type !== 'pickupArea' || focus.slot === null) return null
-  if (focus.action === 'pickUp') {
+  if (focus.action === 'pickUp' || focus.action === 'handOver') {
     const here = cansInSlot(state, station.id, focus.slot)
     const bundle = here.some((c) => c.assignment !== null)
     return {

@@ -37,6 +37,7 @@ function storeWithOrders(): GameState {
     ordering: null,
     orderNumber: n,
     waitSpot: { x, y: 8 },
+    collectSpot: null,
     exit: null,
   })
   const order = (n: number, color: string): Order => ({

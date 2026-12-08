@@ -403,9 +403,9 @@ describe('interactionPoint', () => {
   it('spreads slots evenly along the working edge', () => {
     const pickup = station('pickup-area')
     expect([0, 1, 2].map((slot) => interactionPoint(pickup, slot))).toEqual([
-      { x: 1333, y: 6000 },
-      { x: 2000, y: 6000 },
-      { x: 2666, y: 6000 },
+      { x: 2333, y: 6000 },
+      { x: 3000, y: 6000 },
+      { x: 3666, y: 6000 },
     ])
     expect(interactionPoint(station('disposal-bin'), null)).toEqual({ x: 12500, y: 2000 })
   })
