@@ -1,5 +1,6 @@
 import {
   SPEECH_CONFIG,
+  SPEECH_MAX_CHARS,
   bubbleCovers,
   bubbleDuration,
   bubbleLook,
@@ -7,7 +8,10 @@ import {
   speechBubbles,
   speechDay,
   speechLine,
+  speechPicks,
+  type SpokenItem,
 } from '@/src/render/speechBubbles'
+import { PERSONALITIES, PROJECTS, REASONS } from '@/src/render/speechPhrases'
 import {
   CONFIG,
   createGame,
@@ -134,6 +138,89 @@ describe('speech lines', () => {
       expect(line).not.toMatch(/[{}]|\s\s|undefined/)
       expect(line).toMatch(/^[A-Z]/)
     }
+  })
+})
+
+/** `count` made-up orders of 1 to 4 cans from the whole catalog, the same every run. */
+function sampleOrders(count: number): SpokenItem[][] {
+  let n = 7
+  const next = (size: number) => {
+    n = (Math.imul(n, 1103515245) + 12345) >>> 0
+    return (n >>> 8) % size
+  }
+  return Array.from({ length: count }, () =>
+    Array.from({ length: 1 + next(4) }, () => ({
+      color: CONFIG.colors[next(CONFIG.colors.length)].code,
+      sheen: CONFIG.sheens[next(CONFIG.sheens.length)].id,
+    }))
+  )
+}
+
+describe('speech variety', () => {
+  it('has big tables, with every greeting different', () => {
+    const openers = PERSONALITIES.flatMap((p) => p.openers)
+    expect(PERSONALITIES.length).toBeGreaterThanOrEqual(10)
+    expect(new Set(openers).size).toBe(openers.length)
+    expect(openers.length).toBeGreaterThanOrEqual(60)
+    expect(new Set(PROJECTS).size).toBe(PROJECTS.length)
+    expect(PROJECTS.length).toBeGreaterThanOrEqual(120)
+    expect(REASONS.length).toBeGreaterThanOrEqual(40)
+    for (const reason of REASONS) expect(reason).not.toMatch(/^for /)
+  })
+
+  it("never repeats a project or a greeting within a day's orders until the table runs out", () => {
+    const openers = PERSONALITIES.flatMap((p) => p.openers).length
+    for (const [seed, day, first] of [
+      [1, 1, 1],
+      [99, 4, 37],
+      [123456789, 30, 512],
+    ]) {
+      const picks = Array.from({ length: openers }, (_, i) => speechPicks(first + i, { seed, day }))
+      expect(new Set(picks.map((p) => p.opener)).size).toBe(openers)
+      const projects = Array.from(
+        { length: PROJECTS.length },
+        (_, i) => speechPicks(first + i, { seed, day }).project
+      )
+      expect(new Set(projects).size).toBe(PROJECTS.length)
+      // The line says them.
+      const line = speechLine('customer-1', first, [{ color: 'BLU-02', sheen: 'matte' }], {
+        seed,
+        day,
+      })
+      expect(line.startsWith(picks[0].opener)).toBe(true)
+    }
+    // Another day deals them in another order.
+    const today = [1, 2, 3, 4, 5].map((n) => speechPicks(n, { seed: 1, day: 1 }).project)
+    const tomorrow = [1, 2, 3, 4, 5].map((n) => speechPicks(n, { seed: 1, day: 2 }).project)
+    expect(tomorrow).not.toEqual(today)
+  })
+
+  it('keeps every line short enough to read and grammatical', () => {
+    const orders = sampleOrders(4000)
+    const lines = orders.map((items, i) =>
+      speechLine(`customer-${i}`, i + 1, items, { seed: i % 13, day: 1 + (i % 30) })
+    )
+    expect(new Set(lines).size).toBeGreaterThan(3900)
+    lines.forEach((line, i) => {
+      const cans = orders[i].length
+      expect(line.length).toBeLessThanOrEqual(
+        cans === 1 ? SPEECH_MAX_CHARS.single : SPEECH_MAX_CHARS.multi
+      )
+      expect(line).not.toMatch(/[{}]|\s\s|undefined|^\s|\s$/)
+      expect(line).toMatch(/^[A-Z]/)
+      expect(line).toMatch(/[.!?…]$/)
+      // No doubled punctuation, no sentence left in lower case.
+      expect(line).not.toMatch(/[.!?,:;]\s*[.,!?:;]|\s[.,!?:;]/)
+      expect(line).not.toMatch(/[.!?] [a-z]/)
+      // "a" and "an".
+      expect(line).not.toMatch(/\b[Aa] [aeiouAEIOU]/)
+      expect(line).not.toMatch(/\b[Aa]n [^aeiouAEIOU]/)
+      // Every can is in it.
+      for (const item of orders[i]) expect(line).toContain(`(${item.color})`)
+      if (cans > 1) expect(line).toMatch(/\b(two|three|four) cans(:| of)/i)
+      const kinds = new Set(orders[i].map((item) => `${item.color}/${item.sheen}`)).size
+      if (kinds > 1) expect(line).toMatch(/cans: [^.?!]+ and [^.?!]+\)/i)
+    })
   })
 })
 

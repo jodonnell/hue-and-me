@@ -1,6 +1,16 @@
 import { CONFIG, colorByCode, type Config, type GameState, type SheenId } from '@/src/sim'
 import type { Rect } from './camera'
 import type { ScreenPoint } from './iso'
+import {
+  MULTI_FRAMES,
+  MULTI_REACTIONS,
+  PERSONALITIES,
+  PROJECTS,
+  REACTIONS,
+  REASONS,
+  SINGLE_FRAMES,
+  type Personality,
+} from './speechPhrases'
 
 /*
  * Customer speech bubbles (5.9): when an order is revealed at the register, the customer says
@@ -12,8 +22,10 @@ import type { ScreenPoint } from './iso'
  * - which bubbles show comes from each order's `placedTick` (the reveal tick, the same change the
  *   "order taken" sound plays on) against the state's tick: a bubble lasts a few seconds of game
  *   time, so it stays while the game is paused and a reconnect never replays an old one;
- * - the words are picked from fixed phrase tables by a hash of the customer's id and the order
- *   number, so host and guest show the same line.
+ * - the words come from fixed phrase tables (`speechPhrases.ts`): the greeting and project are
+ *   dealt from a per-day shuffle by order number (so a day never repeats one until the table runs
+ *   out), the rest picked by a hash of the day, customer and order, so host and guest show the
+ *   same line.
  * `speechBubbleViews.ts` draws them in screen space (`placeBubble` keeps them on screen).
  */
 
@@ -58,99 +70,10 @@ export interface SpokenItem {
   sheen: SheenId
 }
 
-/** Small personalities: how a customer starts and (sometimes) ends what they say. */
-const PERSONALITIES: readonly { openers: readonly string[]; closers: readonly string[] }[] = [
-  // Polite.
-  {
-    openers: ['Hello!', 'Good day to you!', 'Pardon me, hello!'],
-    closers: ['Thank you kindly.', "Whenever you're ready.", 'Much obliged!'],
-  },
-  // Cheerful.
-  {
-    openers: ['Hi there!', 'Hiya!', 'Oh, hello!', 'Hey! Love the shop.'],
-    closers: ["It's going to look great!", 'Thanks a bunch!', 'Wish me luck!'],
-  },
-  // In a hurry.
-  {
-    openers: ['Sorry, bit of a rush!', 'Phew, made it!', 'Quick one, please!'],
-    closers: ['As fast as you can, please!', "I'll be right here, tapping my foot.", 'Hurry!'],
-  },
-  // Chatty.
-  {
-    openers: ["Oh good, you're open!", 'Hello, hello!', 'Hi! Lovely day for painting.'],
-    closers: [
-      'My neighbour will be so jealous.',
-      "I've been planning this for weeks!",
-      "I'll go look at the brushes.",
-    ],
-  },
-  // Shy.
-  {
-    openers: ['Um, hi.', 'Hello… sorry.', 'Oh! Hi.'],
-    closers: ["If that's okay.", 'Thank you…', "Only if it's no trouble."],
-  },
-]
-
-/** What they're painting (original, everyday projects). */
-const PROJECTS: readonly string[] = [
-  "my baby's room",
-  'the nursery',
-  'my kitchen',
-  'the garden fence',
-  'the bike shed',
-  "my daughter's dollhouse",
-  'my little rowing boat',
-  'a garden gnome',
-  'the front door',
-  'our hallway',
-  'the bathroom ceiling',
-  'the treehouse',
-  'the porch swing',
-  'my art studio',
-  "the dog's kennel",
-  "Grandpa's rocking chair",
-  'the mailbox',
-  'my bookshelves',
-  'the guest bedroom',
-  'the garage door',
-  'a birdhouse',
-  'the attic stairs',
-  'an old dresser',
-  'the toy chest',
-  'the window boxes',
-  'the playroom',
-  'the chicken coop',
-  'a skateboard ramp',
-  "the school play's backdrop",
-  'my reading nook',
-]
-
-/** One-can lines: `{p}` the project, `{c}` the paint ending a sentence, `{m}` mid-sentence. */
-const SINGLE_FRAMES: readonly string[] = [
-  "I'd like to paint {p} {c}.",
-  "I'm doing {p} in {c}.",
-  '{P} could use a fresh coat of {c}.',
-  'Could I get {m} for {p}?',
-  "I'm turning {p} {c}.",
-  'I need {m} for {p}.',
-]
-
-/** Several-can lines: `{p}` the project, `{l}` the list ("two cans: …"). */
-const MULTI_FRAMES: readonly string[] = [
-  "I'm doing {p}, so I need {l}.",
-  "For {p} I'd like {l}.",
-  'Big job today: {p}. I need {l}.',
-  "I'm redoing {p}. Could I have {l}?",
-]
-
 const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six']
 
 function numberWord(n: number): string {
   return NUMBER_WORDS[n] ?? String(n)
-}
-
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
 /** A 32-bit FNV-1a hash of `text`. */
@@ -220,9 +143,78 @@ export function speechDay(state: GameState): SpeechDay {
 }
 
 /**
+ * Lines must be readable in the bubble's few seconds: past these many characters the optional
+ * parts (a reaction, the closer, the reason, then the greeting) are dropped.
+ */
+export const SPEECH_MAX_CHARS = { single: 160, multi: 230 } as const
+
+/** Every greeting, with whose it is (a day's greetings are dealt from these). */
+const OPENERS: readonly { personality: Personality; text: string }[] = PERSONALITIES.flatMap(
+  (personality) => personality.openers.map((text) => ({ personality, text }))
+)
+
+/** Recently dealt per-day orders of a table (pure: the same key always gives the same order). */
+const shuffles = new Map<string, readonly number[]>()
+
+/** The day's order of a table of `size` entries: a seeded permutation of 0..size-1. */
+function dayShuffle(when: SpeechDay, table: string, size: number): readonly number[] {
+  const key = `${when.seed}#${when.day}#${table}#${size}`
+  const known = shuffles.get(key)
+  if (known) return known
+  const pick = chooser(hash(key))
+  const order = Array.from({ length: size }, (_, i) => i)
+  for (let i = size - 1; i > 0; i--) {
+    const j = pick(i + 1)
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+  if (shuffles.size >= 32) shuffles.clear()
+  shuffles.set(key, order)
+  return order
+}
+
+/**
+ * The entry of `table` for an order: the day's shuffle of the table, read at the order number.
+ * Order numbers within a day are consecutive, so a day's orders never repeat an entry until all
+ * of the table has been used.
+ */
+function dealt<T>(table: readonly T[], name: string, orderNumber: number, when: SpeechDay): T {
+  const order = dayShuffle(when, name, table.length)
+  const slot = ((Math.floor(orderNumber) % table.length) + table.length) % table.length
+  return table[order[slot]]
+}
+
+/** What an order's customer will say, before it's put into words. */
+export interface SpeechPicks {
+  personality: string
+  opener: string
+  project: string
+}
+
+/** The greeting and project of an order (no two orders of a day share either, while they last). */
+export function speechPicks(orderNumber: number, when: SpeechDay): SpeechPicks {
+  const opener = dealt(OPENERS, 'opener', orderNumber, when)
+  return {
+    personality: opener.personality.name,
+    opener: opener.text,
+    project: dealt(PROJECTS, 'project', orderNumber, when),
+  }
+}
+
+/** Capitalises the first letter of each sentence. */
+function sentenceCase(text: string): string {
+  return text.replace(
+    /(^|[.!?]\s+)([a-z])/g,
+    (_, start: string, letter: string) => `${start}${letter.toUpperCase()}`
+  )
+}
+
+/**
  * What the customer says when their order is revealed: a greeting, the project and each can
- * (color name and code, and sheen), sometimes a closing remark for one-can orders. The same
- * customer, order and day always give the same words, on every screen.
+ * (color name and code, and sheen), sometimes why, a word about the colour and a closing remark,
+ * in the manner of one of a few personalities. The greeting and project are dealt from a per-day
+ * shuffle by order number (no repeats within a day); the rest is picked by a hash of the day,
+ * the customer and the order. The same customer, order and day always give the same words, on
+ * every screen.
  */
 export function speechLine(
   customerId: string,
@@ -231,29 +223,57 @@ export function speechLine(
   when: SpeechDay = { seed: 0, day: 0 },
   config: Config = CONFIG
 ): string {
+  const opener = dealt(OPENERS, 'opener', orderNumber, when)
+  const { personality } = opener
+  if (items.length === 0) return opener.text
+  const project = dealt(PROJECTS, 'project', orderNumber, when)
   const pick = chooser(hash(`${when.seed}#${when.day}#${customerId}#${orderNumber}`))
-  const personality = PERSONALITIES[pick(PERSONALITIES.length)]
-  const opener = personality.openers[pick(personality.openers.length)]
-  const project = PROJECTS[pick(PROJECTS.length)]
-  if (items.length === 0) return opener
-  const fill = (frame: string, values: Record<string, string>) =>
-    frame.replace(/\{(\w)\}/g, (_, key: string) => values[key] ?? '')
-  if (items.length === 1) {
+  const chance = (p: number) => pick(1000) < p * 1000
+  const single = items.length === 1
+  const own = single ? personality.single : personality.multi
+  const shared = single ? SINGLE_FRAMES : MULTI_FRAMES
+  const frames = personality.ownFramesOnly ? own : [...own, ...shared]
+  const frame = frames[pick(frames.length)]
+  const reason = chance(personality.talk * 0.2) ? dealt(REASONS, 'reason', orderNumber, when) : ''
+  const closer = chance(0.5) ? personality.closers[pick(personality.closers.length)] : ''
+  let values: Record<string, string>
+  let reactions: readonly string[] = REACTIONS
+  if (single) {
     const [item] = items
     const color = colorText(item.color, config)
     const sheen = sheenText(item.sheen, config)
-    const frame = SINGLE_FRAMES[pick(SINGLE_FRAMES.length)]
-    const said = fill(frame, {
-      p: project,
-      P: capitalize(project),
+    values = {
       c: `${color}, ${sheen}`,
       m: `${color} in ${sheen}`,
-    })
-    const closer = pick(2) === 0 ? ` ${personality.closers[pick(personality.closers.length)]}` : ''
-    return `${opener} ${said}${closer}`
+      s: `${color} with ${/^[aeiou]/i.test(sheen) ? 'an' : 'a'} ${sheen} finish`,
+    }
+  } else {
+    values = { l: listText(items, config) }
+    if (new Set(items.map((i) => `${i.color}/${i.sheen}`)).size > 1) reactions = MULTI_REACTIONS
   }
-  const frame = MULTI_FRAMES[pick(MULTI_FRAMES.length)]
-  return `${opener} ${fill(frame, { p: project, P: capitalize(project), l: listText(items, config) })}`
+  const reaction = chance(personality.talk * 0.12) ? reactions[pick(reactions.length)] : ''
+  const say = (
+    frameText: string,
+    parts: { opener?: string; reason?: string; extras?: string[] }
+  ) => {
+    const said = frameText.replace(/\{(\w)\}/g, (_, key: string) => {
+      if (key === 'p' || key === 'P') return project
+      if (key === 'r') return parts.reason ? ` ${parts.reason}` : ''
+      return values[key] ?? ''
+    })
+    const words = [parts.opener ?? '', said, ...(parts.extras ?? [])].filter((w) => w !== '')
+    return sentenceCase(words.join(' '))
+  }
+  const cap = single ? SPEECH_MAX_CHARS.single : SPEECH_MAX_CHARS.multi
+  const tries = [
+    say(frame, { opener: opener.text, reason, extras: [reaction, closer] }),
+    say(frame, { opener: opener.text, reason, extras: [closer] }),
+    say(frame, { opener: opener.text, reason }),
+    say(frame, { opener: opener.text }),
+    say(frame, {}),
+    say(single ? 'I need {m} for {p}.' : 'I need {l} for {p}.', {}),
+  ]
+  return tries.find((line) => line.length <= cap) ?? say(single ? 'I need {m}.' : 'I need {l}.', {})
 }
 
 /** A bubble to draw this frame. */
