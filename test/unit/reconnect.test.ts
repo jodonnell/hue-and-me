@@ -364,7 +364,7 @@ describe('pause and resume', () => {
   it('drops key presses made while paused', async () => {
     const ctx = await playing()
     const hostGame = ctx.host.getView().game!
-    const presses: string[] = ['pickUpPlace', 'interact']
+    const presses: string[] = ['interact', 'interact']
     hostGame.input.plug({
       direction: () => ({ x: 0, y: 0 }),
       takeCommand: () => (presses.shift() as 'interact' | undefined) ?? 'none',

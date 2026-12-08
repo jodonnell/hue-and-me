@@ -40,8 +40,7 @@ describe('directionFromKeys', () => {
       moveDown: ['KeyK'],
       moveLeft: ['KeyJ'],
       moveRight: ['KeyL'],
-      interact: ['KeyU'],
-      pickUpPlace: ['KeyO'],
+      interact: ['KeyU', 'KeyO'],
       recipeBook: ['KeyT'],
       orders: ['KeyY'],
       ping: ['KeyG'],
@@ -71,8 +70,9 @@ describe('directionFromKeys', () => {
       ].sort()
     )
     expect(DEFAULT_KEY_BINDINGS.cancel).toEqual(['Escape'])
-    expect(DEFAULT_KEY_BINDINGS.interact).toEqual(['KeyE'])
-    expect(DEFAULT_KEY_BINDINGS.pickUpPlace).toEqual(['Space'])
+    // One interact key does everything; Space (the old pick up / place key) is its second key.
+    expect(DEFAULT_KEY_BINDINGS.interact).toEqual(['KeyE', 'Space'])
+    expect(BINDING_ACTIONS).not.toContain('pickUpPlace')
     expect(DEFAULT_KEY_BINDINGS.recipeBook).toEqual(['Tab'])
     expect(DEFAULT_KEY_BINDINGS.orders).toEqual(['KeyQ'])
     expect(DEFAULT_KEY_BINDINGS.ping).toEqual(['KeyF'])
@@ -94,9 +94,9 @@ describe('shortcutForKey', () => {
 })
 
 describe('commandForKey', () => {
-  it('maps E to interact and Space to pick up / place', () => {
+  it('maps E and Space to interact', () => {
     expect(commandForKey('KeyE')).toBe('interact')
-    expect(commandForKey('Space')).toBe('pickUpPlace')
+    expect(commandForKey('Space')).toBe('interact')
     expect(commandForKey('KeyW')).toBeNull()
   })
 
@@ -190,7 +190,7 @@ describe('createKeyboardTracker', () => {
     key('keyup', 'KeyE')
     key('keydown', 'Space')
     expect(tracker.takeCommand()).toBe('interact')
-    expect(tracker.takeCommand()).toBe('pickUpPlace')
+    expect(tracker.takeCommand()).toBe('interact')
     expect(tracker.takeCommand()).toBe('none')
   })
 
@@ -211,7 +211,7 @@ describe('createKeyboardTracker', () => {
     for (let i = 0; i < MAX_QUEUED_COMMANDS; i++) key('keydown', 'KeyE')
     key('keydown', 'Space')
     const taken = Array.from({ length: MAX_QUEUED_COMMANDS + 1 }, () => tracker.takeCommand())
-    expect(taken.at(-2)).toBe('pickUpPlace')
+    expect(taken.at(-2)).toBe('interact')
     expect(taken.at(-1)).toBe('none')
   })
 

@@ -18,8 +18,11 @@ import {
   type GameState,
 } from '@/src/sim'
 import { PlayerHudPanel } from '@/src/ui/PlayerHudPanel'
-import { describeCarrying, hudPrompts, promptText } from '@/src/ui/prompts'
+import { describeCarrying, hudPrompt, promptText } from '@/src/ui/prompts'
 import { testCan } from './simHelpers'
+
+/** The HUD prompt as a list (empty with nothing to do). */
+const allPrompts = (...args: Parameters<typeof hudPrompt>) => [hudPrompt(...args)].filter(Boolean)
 
 const SCALE = CONFIG.positionScale
 const center = (t: number) => t * SCALE + SCALE / 2
@@ -81,7 +84,7 @@ describe('delivery prompts', () => {
       'p1'
     )
     expect(one.focus).toMatchObject({ stationType: 'customer', action: 'deliver' })
-    expect(hudPrompts(one, DEFAULT_KEY_BINDINGS)).toEqual([
+    expect(allPrompts(one, DEFAULT_KEY_BINDINGS)).toEqual([
       { key: 'E', text: 'Give Sky Blue to customer #3' },
     ])
     const bundle = selectPlayerHud(
@@ -96,7 +99,7 @@ describe('delivery prompts', () => {
       ),
       'p1'
     )
-    expect(hudPrompts(bundle, DEFAULT_KEY_BINDINGS)[0].text).toBe('Give 2 cans to customer #3')
+    expect(hudPrompt(bundle, DEFAULT_KEY_BINDINGS)?.text).toBe('Give 2 cans to customer #3')
     expect(describeCarrying(bundle.carrying!)).toBe('Bundle for customer #3: 2 cans')
   })
 
@@ -105,7 +108,7 @@ describe('delivery prompts', () => {
       atCustomer([testCan('can-1', HELD, finishedCanContents('BLU-02', 'semiGloss'))]),
       'p1'
     )
-    expect(hudPrompts(wrong, DEFAULT_KEY_BINDINGS)).toEqual([
+    expect(allPrompts(wrong, DEFAULT_KEY_BINDINGS)).toEqual([
       { key: null, text: 'Wrong sheen: Matte needed.' },
     ])
   })

@@ -79,8 +79,8 @@ function quietGame(): GameState {
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Record<string, unknown>
 
 describe('customers in snapshots', () => {
-  it('uses protocol 10', () => {
-    expect(PROTOCOL_VERSION).toBe(10)
+  it('uses protocol 10 or later', () => {
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(10)
   })
 
   it('keeps the sim within the snapshot limits', () => {

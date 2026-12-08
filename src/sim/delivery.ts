@@ -25,7 +25,7 @@ import type {
  * up left behind (plain `finished` cans with no assignment). Putting a finished can into an empty
  * slot sets it aside for the oldest open order with an item it matches exactly (same ounces and
  * sheen) that isn't delivered or set aside yet; an order that already has a bundle takes the can
- * into that bundle's slot instead. Pick up / place on a bundle takes the whole bundle; on left-
+ * into that bundle's slot instead. Picking up (interact) a bundle takes the whole bundle; on left-
  * over paint it takes one can.
  *
  * Bundles. A player may carry a group of cans only as a bundle from the pickup area (or what's
@@ -222,7 +222,7 @@ export function pickupPlacement(
 }
 
 /**
- * Puts what the player carries into a pickup area slot (the place command at the pickup area):
+ * Puts what the player carries into a pickup area slot (interact's place action at the pickup area):
  * a bundle goes down as it is; a finished can is set aside (`ready`) for an order item. Refused
  * with the reason `pickupPlacement` gives.
  */
@@ -253,7 +253,7 @@ export function placeInPickup(
 }
 
 /**
- * Takes from a pickup area slot (the pick-up command there): a bundle comes up whole, still set
+ * Takes from a pickup area slot (interact's pick-up action there): a bundle comes up whole, still set
  * aside for its order; of left-over paint, one can (the newest).
  */
 export function takeFromPickup(

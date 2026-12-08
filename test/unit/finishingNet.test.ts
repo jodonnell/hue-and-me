@@ -198,9 +198,9 @@ describe('the lid station and shaker in networked play', () => {
     expect(pair.host.state.cans[0].shakeTicks).toBe(SHAKE)
     expect(pair.guest.getHud().focus?.action).toBe('pickUp')
     // Both press at once, and the guest presses again (a quick double press).
-    pair.hostKeys.press('pickUpPlace')
-    pair.guestKeys.press('pickUpPlace')
-    pair.guestKeys.press('pickUpPlace')
+    pair.hostKeys.press('interact')
+    pair.guestKeys.press('interact')
+    pair.guestKeys.press('interact')
     await pair.run(500)
     const cans = pair.host.state.cans
     expect(cans).toHaveLength(1)
@@ -222,7 +222,7 @@ describe('the lid station and shaker in networked play', () => {
       conditions: { latencyMs: 40 },
     })
     await pair.run(200)
-    pair.guestKeys.press('pickUpPlace')
+    pair.guestKeys.press('interact')
     await pair.run(300)
     expect(pair.host.state.cans[0]).toMatchObject({ state: 'shaking', location: SHAKER_SLOT })
     expect(pair.guest.getHud().focus).toMatchObject({
@@ -230,11 +230,11 @@ describe('the lid station and shaker in networked play', () => {
       reason: 'Still shaking.',
     })
     // A press while it's still shaking is dropped.
-    pair.guestKeys.press('pickUpPlace')
+    pair.guestKeys.press('interact')
     await pair.run(TICK_MS * SHAKE)
     expect(pair.host.state.cans[0]).toMatchObject({ state: 'shaking', shakeTicks: SHAKE })
-    pair.guestKeys.press('pickUpPlace')
-    pair.guestKeys.press('pickUpPlace')
+    pair.guestKeys.press('interact')
+    pair.guestKeys.press('interact')
     await pair.run(400)
     expect(pair.host.state.cans).toHaveLength(1)
     expect(pair.host.state.cans[0]).toMatchObject({

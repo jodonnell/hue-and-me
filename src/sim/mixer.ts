@@ -4,6 +4,7 @@ import { log } from './log'
 import { INGREDIENT_IDS, toOunces, totalOunces } from './paint'
 import type {
   Can,
+  CanContents,
   GameState,
   IngredientId,
   MixerLock,
@@ -16,9 +17,12 @@ import type {
 } from './types'
 
 /*
- * The mixer (Mixing spec step 2). Interact at a mixer holding a can with a sheen opens that player's
- * mixer panel and holds them in place (`Player.mixerLock`); nobody else can use or empty that
- * mixer, or take its can, meanwhile. The pours the player enters stay on their own machine (the
+ * The mixer (Mixing spec step 2). Putting a can with a sheen that isn't full into the mixer
+ * (interact) opens that player's mixer panel at once, and interact on such a can in the mixer
+ * opens it again; a full can is picked up instead (see `actionsAt` in `interaction.ts`). The
+ * panel holds the player in place (`Player.mixerLock`); nobody else can use or empty that
+ * mixer, or take its can, meanwhile. The panel's "Take the can" (`mixerTake`) hands a partly
+ * filled can back. The pours the player enters stay on their own machine (the
  * session and UI), never in `GameState`, until Dispense sends them all in one command. The sim
  * checks them (unlocked ingredients, enough stock, no overfill, can still there) and pours one
  * ounce every `pourTicks(config)` ticks (`GameState.pours`); the can can't be taken out until it
@@ -88,8 +92,16 @@ export function slotBusyReason(
 }
 
 /** True if the can can go through the mixer panel (it has a sheen and no lid). */
-export function canBeMixed(can: Readonly<Can>): boolean {
+export function canBeMixed(can: Readonly<Pick<CanContents, 'sheen' | 'state'>>): boolean {
   return can.sheen !== null && (can.state === 'empty' || can.state === 'mixing')
+}
+
+/** True if the can in the mixer could take more paint through the panel (see `canBeMixed`). */
+export function canTakeMorePaint(
+  can: Readonly<Pick<CanContents, 'sheen' | 'state' | 'ounces'>>,
+  config: Config = CONFIG
+): boolean {
+  return canBeMixed(can) && totalOunces(can.ounces) < config.canSizeOunces
 }
 
 /** Opens the mixer panel for the can in a mixer slot and holds the player there. */
@@ -149,6 +161,27 @@ export function emptyMixerCan(
   return ok({
     ...state,
     cans: state.cans.map((c) => (c.id === can.id ? result.value.can : c)),
+  })
+}
+
+/**
+ * "Take the can": closes the player's mixer panel and puts its can in their hands (whatever was
+ * entered and not dispensed is forgotten). Refused while it pours or if the can is gone.
+ */
+export function takeFromMixer(state: GameState, playerId: PlayerId): Outcome<GameState> {
+  const lock = mixerLockOf(state, playerId)
+  if (!lock) return refuse('The mixer panel is not open.')
+  const can = lockedCan(state, lock)
+  if (!can) return refuse('The can is gone.')
+  if (pourAt(state, lock.stationId, lock.slot)) return refuse('The mixer is pouring.')
+  if (state.cans.some((c) => c.location.kind === 'player' && c.location.playerId === playerId)) {
+    return refuse('Your hands are full.')
+  }
+  log.info('Can taken from the mixer', { playerId, canId: can.id })
+  const taken: Can = { ...can, location: { kind: 'player', playerId } }
+  return ok({
+    ...setLock(state, playerId, null),
+    cans: state.cans.map((c) => (c.id === can.id ? taken : c)),
   })
 }
 
@@ -262,9 +295,9 @@ export function dispense(
 }
 
 /**
- * Runs a mixer panel command (`mixerCancel`, `mixerEmpty`, `mixerDispense`) for a player, or
- * returns `state` if it's refused. Cancel and Dispense always let the player go, even when the
- * pours are refused, so the panel never stays stuck.
+ * Runs a mixer panel command (`mixerCancel`, `mixerEmpty`, `mixerDispense`, `mixerTake`) for a
+ * player, or returns `state` if it's refused. Cancel, Dispense and Take always let the player go,
+ * even when refused, so the panel never stays stuck.
  */
 export function applyMixerCommand(
   state: GameState,
@@ -291,6 +324,12 @@ export function applyMixerCommand(
     }
     case 'mixerDispense': {
       const result = dispense(state, playerId, input.pours ?? [], config)
+      if (result.ok) return result.value
+      log.debug('Command rejected', { playerId, action: input.action, reason: result.reason })
+      return releaseMixerLock(state, playerId)
+    }
+    case 'mixerTake': {
+      const result = takeFromMixer(state, playerId)
       if (result.ok) return result.value
       log.debug('Command rejected', { playerId, action: input.action, reason: result.reason })
       return releaseMixerLock(state, playerId)

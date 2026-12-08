@@ -30,8 +30,8 @@ describe('guest input queue', () => {
 
   it('passes a command on with the focus the guest saw', () => {
     const q = queue()
-    q.push(input(1, { action: 'pickUpPlace', seenFocus: FOCUS }))
-    expect(q.next()).toEqual({ moveX: 1, moveY: 0, action: 'pickUpPlace', seenFocus: FOCUS })
+    q.push(input(1, { action: 'interact', seenFocus: FOCUS }))
+    expect(q.next()).toEqual({ moveX: 1, moveY: 0, action: 'interact', seenFocus: FOCUS })
   })
 
   it('ignores late, repeated and already-used inputs, so no command runs twice', () => {
@@ -71,7 +71,7 @@ describe('guest input queue', () => {
   it('drops the oldest movements after a burst but never a command', () => {
     const q = queue()
     const cmd = (seq: number) =>
-      input(seq, { moveX: -1, action: 'pickUpPlace', seenFocus: { ...FOCUS, slot: seq } })
+      input(seq, { moveX: -1, action: 'interact', seenFocus: { ...FOCUS, slot: seq } })
     for (let seq = 1; seq <= 20; seq++) q.push(seq === 2 || seq === 4 ? cmd(seq) : input(seq))
     const out = drain(q)
     const commands = out.filter((i) => i.action !== 'none')

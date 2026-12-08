@@ -152,7 +152,7 @@ describe('local game commands and HUD', () => {
 
   it('passes each command to the sim once and updates the HUD', () => {
     const h = commandHarness(['interact'])
-    expect(h.game.getHud().focus).toMatchObject({ action: 'takeCan', command: 'interact' })
+    expect(h.game.getHud().focus).toMatchObject({ action: 'takeCan' })
     expect(h.game.getHud().carrying).toBeNull()
     const listener = vi.fn()
     h.game.subscribe(listener)

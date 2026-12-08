@@ -1,7 +1,6 @@
 import {
   APRONS,
   CONFIG,
-  FOCUS_ACTION_COMMAND,
   FOCUS_ACTIONS,
   PLAYER_IDS,
   SHEEN_IDS,
@@ -152,8 +151,13 @@ export function encodeMessage(message: GuestMessage | HostMessage): string {
 type Fields = Record<string, unknown>
 
 const LOBBY_ERRORS: readonly LobbyError[] = ['unknownPlayer', 'emptyName', 'apronTaken', 'noApron']
-const COMMANDS: readonly PlayerAction[] = ['interact', 'pickUpPlace']
-const PANEL_COMMANDS: readonly PlayerAction[] = ['mixerCancel', 'mixerEmpty', 'mixerDispense']
+const COMMANDS: readonly PlayerAction[] = ['interact']
+const PANEL_COMMANDS: readonly PlayerAction[] = [
+  'mixerCancel',
+  'mixerEmpty',
+  'mixerDispense',
+  'mixerTake',
+]
 const AXES: readonly Axis[] = [-1, 0, 1]
 
 /** Parses a JSON object from untrusted data, or returns `null`. */
@@ -350,7 +354,7 @@ function decodeInputCommand(value: Fields): GuestInput | null {
   }
   const action = COMMANDS.find((c) => c === rawAction)
   const seenFocus = decodeFocus(field(value, 'seenFocus'))
-  if (!action || !seenFocus || FOCUS_ACTION_COMMAND[seenFocus.action] !== action) return null
+  if (!action || !seenFocus) return null
   if (seenFocus.action === 'unavailable') return null
   if (seenFocus.action === 'chooseSheen') {
     const sheen = SHEEN_IDS.find((s) => s === field(value, 'sheen'))

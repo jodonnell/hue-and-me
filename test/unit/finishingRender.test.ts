@@ -18,8 +18,11 @@ import {
   type CanContents,
   type GameState,
 } from '../../src/sim'
-import { hudPrompts, promptText } from '../../src/ui/prompts'
+import { hudPrompt, promptText } from '../../src/ui/prompts'
 import { DEFAULT_KEY_BINDINGS } from '../../src/session'
+
+/** The HUD prompt as a list (empty with nothing to do). */
+const allPrompts = (...args: Parameters<typeof hudPrompt>) => [hudPrompt(...args)].filter(Boolean)
 
 const HAMMER = hammerTicks(CONFIG)
 const SHAKE = shakeTicks(CONFIG)
@@ -122,15 +125,14 @@ describe('createProgressSmoother', () => {
 
 describe('lid and shaker prompts', () => {
   it('describe putting the lid on and hammering', () => {
-    expect(promptText('putLid', 'lidStation')).toBe('Put the lid on')
+    expect(promptText('putLid', 'lidStation')).toBe('Put the lid on (hold to hammer it shut)')
     expect(promptText('hammer', 'lidStation')).toBe('Hold to hammer the lid shut')
     const hud = selectPlayerHud(
       withCans([can(LID_SLOT, { state: 'looseLid' })], { x: 5500, y: 2400 }),
       'p1'
     )
-    expect(hudPrompts(hud, DEFAULT_KEY_BINDINGS)).toEqual([
+    expect(allPrompts(hud, DEFAULT_KEY_BINDINGS)).toEqual([
       { key: 'E', text: 'Hold to hammer the lid shut' },
-      { key: 'Space', text: 'Pick up the can from the lid station' },
     ])
   })
 
@@ -138,11 +140,11 @@ describe('lid and shaker prompts', () => {
     const running = can(SHAKER_SLOT, { state: 'shaking', hammerTicks: HAMMER, shakeTicks: 5 })
     const at = { x: 7500, y: 2400 }
     expect(
-      hudPrompts(selectPlayerHud(withCans([running], at), 'p1'), DEFAULT_KEY_BINDINGS)
+      allPrompts(selectPlayerHud(withCans([running], at), 'p1'), DEFAULT_KEY_BINDINGS)
     ).toEqual([{ key: null, text: 'Still shaking.' }])
     const carried = { ...can({ kind: 'player', playerId: 'p1' }, {}), id: 'can-2' }
     expect(
-      hudPrompts(selectPlayerHud(withCans([running, carried], at), 'p1'), DEFAULT_KEY_BINDINGS)
+      allPrompts(selectPlayerHud(withCans([running, carried], at), 'p1'), DEFAULT_KEY_BINDINGS)
     ).toEqual([{ key: null, text: 'Shaker is busy.' }])
   })
 })

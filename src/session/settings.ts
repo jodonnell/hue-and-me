@@ -13,7 +13,8 @@ import {
 
 /*
  * This browser's settings: key bindings, keyboard layout, volumes, UI scale, reduced motion, the name and
- * apron to start a lobby with, and the colors pinned in the color book. They are the player's own: kept in this browser's `localStorage`
+ * apron to start a lobby with, the colors pinned in the color book and whether the in-game info
+ * panel is minimized. They are the player's own: kept in this browser's `localStorage`
  * under one key, never sent to the partner. What's stored is untrusted (another version of the
  * game, an extension, a hand edit), so it is read back through `parseSettings`, which never
  * throws: unknown fields are dropped and anything unusable falls back to its default.
@@ -48,13 +49,21 @@ export interface Settings {
    * `SETTINGS_CONFIG.maxPinnedColors`). The book lists them first; the mixer panel shows them.
    */
   pinnedColors: readonly string[]
+  /**
+   * Whether the in-game info panel (top left: room code, controls, debug buttons) is folded down
+   * to a small button.
+   */
+  infoPanelMinimized: boolean
 }
 
 export const SETTINGS_CONFIG = {
   /** The `localStorage` key holding the settings. */
   storageKey: 'hue-and-me-settings',
-  /** Bump when the stored shape changes, and read the older shape in `parseSettings`. */
-  version: 1,
+  /**
+   * Bump when the stored shape changes, and read the older shape in `parseSettings`. 2: the
+   * pick up / place binding is gone (its key becomes Interact's second key, see `parseBindings`).
+   */
+  version: 2,
   /** Longest stored value read back, in characters (far above what is written). */
   maxStoredChars: 16 * 1024,
   /** Most keys one action can have (a main key and a second key). */
@@ -76,6 +85,7 @@ export const DEFAULT_SETTINGS: Settings = {
   playerName: '',
   apron: null,
   pinnedColors: [],
+  infoPanelMinimized: false,
 }
 
 /**
@@ -255,7 +265,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** Reads stored bindings; anything that can't make a usable set gives the defaults. */
+/**
+ * The action older settings had for picking up and putting down (Space by default). Interact
+ * does that now; its stored keys are read only to hand Interact a second key.
+ */
+const OLD_PICK_UP_ACTION = 'pickUpPlace'
+
+/**
+ * Reads stored bindings; anything that can't make a usable set gives the defaults. Bindings
+ * stored before the single interact key may hold `pickUpPlace`: it's dropped, and its first key
+ * that's still free becomes Interact's second key if Interact has room (so Space keeps working).
+ */
 export function parseBindings(value: unknown): KeyBindings {
   if (!isRecord(value)) return DEFAULT_KEY_BINDINGS
   const used = new Set<string>([LOCKED_BINDING.code])
@@ -272,6 +292,16 @@ export function parseBindings(value: unknown): KeyBindings {
       }
     }
     result[action] = keys
+  }
+  const old = Object.hasOwn(value, OLD_PICK_UP_ACTION) ? value[OLD_PICK_UP_ACTION] : undefined
+  if (Array.isArray(old) && result.interact.length < SETTINGS_CONFIG.maxKeysPerAction) {
+    const code = old.find(
+      (c): c is string => typeof c === 'string' && isBindableKey(c) && !used.has(c)
+    )
+    if (code !== undefined) {
+      result.interact.push(code)
+      used.add(code)
+    }
   }
   // An action left without keys (e.g. one added since these were saved) gets its free defaults,
   // or else the first free spare key, so the player's other choices are kept.
@@ -355,6 +385,7 @@ export function parseSettings(value: unknown): Settings {
     playerName: typeof name === 'string' && name.length <= 256 ? cleanName(name) : '',
     apron: APRONS.find((a) => a === apron) ?? null,
     pinnedColors: parsePinnedColors(get('pinnedColors')),
+    infoPanelMinimized: get('infoPanelMinimized') === true,
   }
 }
 
@@ -378,7 +409,10 @@ export interface SettingsStore {
   update(patch: Partial<Settings>): void
   /** Puts the key bindings back to the defaults. */
   resetBindings(): void
-  /** Puts every setting back to its default, except the remembered name, apron and pins. */
+  /**
+   * Puts every setting back to its default, except the remembered name, apron, pins and whether
+   * the info panel is minimized.
+   */
   resetAll(): void
 }
 
@@ -448,6 +482,7 @@ export function createSettingsStore(
         playerName: settings.playerName,
         apron: settings.apron,
         pinnedColors: settings.pinnedColors,
+        infoPanelMinimized: settings.infoPanelMinimized,
       })
     },
   }

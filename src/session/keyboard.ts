@@ -6,13 +6,14 @@ import type { Axis, KeyCommand, PlayerAction, PlayerInput } from '@/src/sim'
  * Bindings are plain data so Settings can remap them (`settings.ts` checks and stores them; the
  * tracker reads the current bindings on every key, so a change applies at once). Movement keys are held and give
  * a direction on screen; `screenDirectionToInput` turns that into world movement for the
- * renderer's view. Command keys (interact, pick up / place) are one-shot: each press is queued and
- * handed to the sim once, one per tick.
+ * renderer's view. The command key (interact, which does everything from picking up to
+ * delivering) is one-shot: each press is queued and handed to the sim once, one per tick; it is
+ * also tracked as held, for hammering.
  */
 
 export type MoveAction = 'moveUp' | 'moveDown' | 'moveLeft' | 'moveRight'
 
-/** Sim commands bound to keys (the mixer panel's commands come from its buttons and keys). */
+/** The sim command bound to keys (the mixer panel's commands come from its buttons and keys). */
 export type CommandAction = KeyCommand
 
 /**
@@ -40,21 +41,22 @@ export const BINDING_ACTIONS: readonly BindingAction[] = [
   'moveLeft',
   'moveRight',
   'interact',
-  'pickUpPlace',
   'recipeBook',
   'orders',
   'ping',
   'cancel',
 ]
 
-/** The default keys for every action (the Controls spec's table). The one place they are set. */
+/**
+ * The default keys for every action (the Controls spec's table). The one place they are set.
+ * Space, the old pick up / place key, is Interact's second key.
+ */
 export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   moveUp: ['KeyW', 'ArrowUp'],
   moveDown: ['KeyS', 'ArrowDown'],
   moveLeft: ['KeyA', 'ArrowLeft'],
   moveRight: ['KeyD', 'ArrowRight'],
-  interact: ['KeyE'],
-  pickUpPlace: ['Space'],
+  interact: ['KeyE', 'Space'],
   recipeBook: ['Tab'],
   orders: ['KeyQ'],
   ping: ['KeyF'],
@@ -63,7 +65,7 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
 
 const SHORTCUT_ACTIONS: readonly ShortcutAction[] = ['recipeBook', 'orders', 'ping']
 
-const COMMAND_ACTIONS: readonly CommandAction[] = ['interact', 'pickUpPlace']
+const COMMAND_ACTIONS: readonly CommandAction[] = ['interact']
 
 /** Presses kept waiting for the sim at most; older ones are dropped first. */
 export const MAX_QUEUED_COMMANDS = 3

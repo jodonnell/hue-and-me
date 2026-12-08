@@ -82,8 +82,8 @@ function withBundle(): Omit<GameState, 'layout'> & { layout: GameState['layout']
 }
 
 describe('delivery in snapshots', () => {
-  it('uses protocol 10', () => {
-    expect(PROTOCOL_VERSION).toBe(10)
+  it("uses protocol 11 (one interact key, the mixer panel's Take the can)", () => {
+    expect(PROTOCOL_VERSION).toBe(11)
   })
 
   it('never holds more floating amounts than a snapshot may carry', () => {
@@ -213,14 +213,14 @@ describe('a full order in networked play', () => {
       slot: 2,
       action: 'place',
     })
-    pair.hostKeys.press('pickUpPlace')
+    pair.hostKeys.press('interact')
     await pair.run(300)
     expect(pair.host.state.cans[0]).toMatchObject({ state: 'ready', location: PICKUP(2) })
     expect(pair.guest.getHud().tickets[0].items[0].status).toBe('ready')
 
     // The guest picks up the bundle and walks it out to the customer.
     expect(pair.guest.getHud().focus).toMatchObject({ stationId: 'pickup-area', action: 'pickUp' })
-    pair.guestKeys.press('pickUpPlace')
+    pair.guestKeys.press('interact')
     await pair.run(300)
     expect(pair.host.state.cans[0].location).toEqual({ kind: 'player', playerId: 'p2' })
     expect(pair.guest.getHud().carrying).toMatchObject({ orderNumber: placed.number, count: 1 })

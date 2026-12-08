@@ -64,10 +64,11 @@ describe('playtest bots', () => {
   })
 
   it('still throws paint away with a reaction longer than the confirm window', () => {
-    // Customers give up quickly, so bots are left holding paint nobody wants and must bin it.
+    // Customers give up quickly (35 s, about one can's best time with slow presses), so bots are
+    // left holding paint nobody wants and must bin it.
     const impatient: Config = {
       ...CONFIG,
-      customers: { ...CONFIG.customers, productionPatienceSeconds: [30, 30, 30, 30] },
+      customers: { ...CONFIG.customers, productionPatienceSeconds: [35, 35, 35, 35] },
     }
     const slow = { reactionTicks: 30 }
     const duo = runBots(

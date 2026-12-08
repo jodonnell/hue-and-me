@@ -152,31 +152,29 @@ export interface Player {
 }
 
 /**
- * A one-shot command for one tick (unlike movement, which is held). The key commands' target is
- * picked by the sim itself from the player's position (see `findFocus`), so they never name what
- * they act on.
- * - `interact` (E): take an empty can from the can supply, choose a sheen at the sheen supply
- *   (with `PlayerInput.sheen`), open the mixer panel, put a loose lid on at the lid station,
- *   throw a can away at the disposal bin. Holding it hammers a lid (`PlayerInput.hold`).
- * - `pickUpPlace` (Space): pick a can up from a slot, or put the carried can into a slot (into
- *   the shaker, a sealed can starts shaking; out of it, a shaken can is finished).
+ * A one-shot command for one tick (unlike movement, which is held). The key command's target is
+ * picked by the sim itself from the player's position (see `findFocus`), so it never names what
+ * it acts on.
+ * - `interact` (E): the one key command; what it does depends on the focus (`findFocus`): take an
+ *   empty can from the can supply, choose a sheen at the sheen supply (with
+ *   `PlayerInput.sheen`), put the carried can down in a slot or pick one up (into the mixer, a
+ *   can that still needs paint opens the mixer panel at once; onto the lid station, it gets its
+ *   loose lid; into the shaker, a sealed can starts shaking; out of it, a shaken can is
+ *   finished), open the mixer panel again, take an order, deliver to a customer, throw a can
+ *   away at the disposal bin. Holding it hammers a lid (`PlayerInput.hold`); holding never does
+ *   anything else.
  *
  * The mixer panel's buttons act on the mixer the player is held at (`Player.mixerLock`):
  * - `mixerCancel`: close the panel; nothing is poured.
  * - `mixerEmpty`: pour the paint already in the can away (wasted); the panel stays open.
  * - `mixerDispense`: start pouring `PlayerInput.pours` and close the panel.
+ * - `mixerTake`: close the panel and take the can out of the mixer into the player's hands.
  *
  * `claimOrder` (a ticket's "mine" button) sets or clears this player's claim on an order
  * (`PlayerInput.claim`); it needs no focus and works from anywhere.
  */
 export type PlayerAction =
-  | 'none'
-  | 'interact'
-  | 'pickUpPlace'
-  | 'mixerCancel'
-  | 'mixerEmpty'
-  | 'mixerDispense'
-  | 'claimOrder'
+  'none' | 'interact' | 'mixerCancel' | 'mixerEmpty' | 'mixerDispense' | 'mixerTake' | 'claimOrder'
 
 /**
  * With `claimOrder`: mark an order as this player's ("mine", `mine: true`) or drop that mark.
@@ -188,20 +186,24 @@ export interface OrderClaim {
   mine: boolean
 }
 
-/** Commands bound to keys, whose target is the player's focus. */
-export type KeyCommand = 'interact' | 'pickUpPlace'
+/** The command bound to a key, whose target is the player's focus. */
+export type KeyCommand = 'interact'
 
-/** What a player would do to their focus. Each action belongs to one command key. */
+/** What a player's interact would do to their focus. */
 export type FocusAction =
   /** Take a new empty can from the can supply (interact). */
   | 'takeCan'
-  /** Pick the can up from a slot (pick up / place). */
+  /** Pick the can (or the pickup area's bundle) up from a slot. */
   | 'pickUp'
-  /** Put the carried can into an empty slot (pick up / place). */
+  /**
+   * Put the carried can (or bundle) into an empty slot. Into the mixer, a can that isn't full
+   * opens the mixer panel at once; onto the lid station, the can gets its loose lid (holding on
+   * then hammers it); into the shaker, it starts shaking.
+   */
   | 'place'
   /** Choose the sheen of the carried empty can at the sheen supply (interact, with a sheen). */
   | 'chooseSheen'
-  /** Open the mixer panel for the can in the mixer (interact). */
+  /** Open the mixer panel for the can in the mixer that isn't full yet (interact). */
   | 'openMixer'
   /** Put a loose lid on the full can at the lid station (interact). */
   | 'putLid'

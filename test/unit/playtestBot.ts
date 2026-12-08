@@ -5,7 +5,7 @@ import {
   carriedCan,
   colorByCode,
   deliverableOrder,
-  focusForCommand,
+  findFocus,
   isSolidTile,
   lidAction,
   recipeOunces,
@@ -32,8 +32,9 @@ import {
  * A playtest bot: drives one or both players through the real sim (`tick`) the way a competent
  * human would, so tuning (arrival rate, patience) can be measured instead of guessed. It walks
  * the store's tiles at the real walking speed (one axis at a time, so a little slower than a
- * human cutting corners), presses the same commands a keyboard player does, waits a "reaction
- * time" after each press, and spends a few ticks per key in the mixer panel.
+ * human cutting corners), presses the same single interact key a keyboard player does, waits a
+ * "reaction time" after each press, and spends a few ticks per key in the mixer panel. At the lid
+ * station it presses and keeps holding (one hold lids and hammers), as a player would.
  *
  * Each idle bot picks the most urgent free job (only one bot per job, since each job uses one
  * machine): take a shaken can out and deliver it, load a sealed can into the shaker, take an
@@ -396,7 +397,7 @@ export function runBots(
         return {
           kind: 'act',
           tile: workTile(shaker),
-          command: 'pickUpPlace',
+          command: 'interact',
           expect: 'pickUp',
           stationId: shaker.id,
         }
@@ -407,7 +408,7 @@ export function runBots(
           return {
             kind: 'act',
             tile: workTile(shaker),
-            command: 'pickUpPlace',
+            command: 'interact',
             expect: 'place',
             stationId: shaker.id,
           }
@@ -416,7 +417,7 @@ export function runBots(
         return {
           kind: 'act',
           tile: workTile(lid),
-          command: 'pickUpPlace',
+          command: 'interact',
           expect: 'pickUp',
           stationId: lid.id,
         }
@@ -440,7 +441,7 @@ export function runBots(
           return {
             kind: 'act',
             tile: workTile(lid),
-            command: 'pickUpPlace',
+            command: 'interact',
             expect: 'place',
             stationId: lid.id,
           }
@@ -449,7 +450,7 @@ export function runBots(
         return {
           kind: 'act',
           tile: workTile(mixer),
-          command: 'pickUpPlace',
+          command: 'interact',
           expect: 'pickUp',
           stationId: mixer.id,
         }
@@ -517,7 +518,7 @@ export function runBots(
         return {
           kind: 'act',
           tile: workTile(mixer),
-          command: 'pickUpPlace',
+          command: 'interact',
           expect: 'place',
           stationId: mixer.id,
         }
@@ -572,6 +573,22 @@ export function runBots(
     return null
   }
 
+  const machineTiles = [mixer, lid, shaker, canSupply, sheenSupply].map(workTile)
+
+  /**
+   * An idle bot standing where a machine is worked steps back a tile (as a person would), so it
+   * doesn't block the partner who needs that machine.
+   */
+  function stepAside(state: GameState, bot: Bot): PlayerInput {
+    const me = state.players.find((p) => p.id === bot.id)
+    if (!me) return IDLE
+    const here = tileOf(me, config)
+    if (!machineTiles.some((t) => t.x === here.x && t.y === here.y)) return IDLE
+    const below = { x: here.x, y: here.y + 1 }
+    if (isSolidTile(state.layout, below.x, below.y)) return IDLE
+    return moveToward(state, bot, below, config) ?? IDLE
+  }
+
   function inputFor(state: GameState, bot: Bot): PlayerInput {
     if (bot.sidestep) {
       const { moveX, moveY } = bot.sidestep
@@ -585,7 +602,7 @@ export function runBots(
     }
     for (let attempt = 0; attempt < 3; attempt++) {
       if (!bot.job) bot.job = chooseJob(state, bot)
-      if (!bot.job) return IDLE
+      if (!bot.job) return stepAside(state, bot)
       const step = plan(state, bot, bot.job)
       if (step.kind === 'done') {
         bot.job = null
@@ -600,13 +617,21 @@ export function runBots(
       if (move) return move
       if (step.kind === 'goto') return IDLE
       if (step.kind === 'hold') return { ...IDLE, hold: true }
-      const focus = focusForCommand(state, bot.id, step.command, config)
+      const focus = findFocus(state, bot.id, config)
       if (focus?.action !== step.expect || focus.stationId !== step.stationId) return IDLE
+      // One hold at the lid station: the press puts the can down and lids it, and the key stays
+      // down to hammer from the next tick.
+      const lidHold = step.expect === 'place' && step.stationId === lid.id
       // The second press of a throw-away must land inside the confirm window, so the first
       // gets no reaction pause (a long one would let the confirm lapse forever).
-      bot.wait = step.expect === 'dispose' ? 0 : reaction
+      bot.wait = step.expect === 'dispose' || lidHold ? 0 : reaction
       const action: PlayerAction = step.command
-      return { ...IDLE, action, ...(step.sheen ? { sheen: step.sheen } : {}) }
+      return {
+        ...IDLE,
+        action,
+        ...(lidHold ? { hold: true } : {}),
+        ...(step.sheen ? { sheen: step.sheen } : {}),
+      }
     }
     return IDLE
   }

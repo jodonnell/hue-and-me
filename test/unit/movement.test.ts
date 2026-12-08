@@ -271,10 +271,10 @@ describe('sanitizeInput', () => {
 describe('sanitizeInput with a seen focus', () => {
   it('copies a valid seen focus and drops the command for a malformed one', () => {
     const seenFocus = { stationId: 'shelf-1', slot: 0, action: 'place' }
-    expect(sanitizeInput({ moveX: 1, moveY: 0, action: 'pickUpPlace', seenFocus })).toEqual({
+    expect(sanitizeInput({ moveX: 1, moveY: 0, action: 'interact', seenFocus })).toEqual({
       moveX: 1,
       moveY: 0,
-      action: 'pickUpPlace',
+      action: 'interact',
       seenFocus,
     })
     expect(sanitizeInput({ moveX: 0, moveY: 0, action: 'interact', seenFocus: null })).toEqual({

@@ -22,7 +22,7 @@ import {
   planDelivery,
   takeFromPickup,
 } from './delivery'
-import { canBeMixed, openMixer } from './mixer'
+import { canTakeMorePaint, openMixer } from './mixer'
 import type {
   Can,
   Focus,
@@ -50,32 +50,26 @@ import type {
  * the first gets it and the second's command is rejected.
  */
 
-/** The key command each focus action responds to. */
-export const FOCUS_ACTION_COMMAND: Readonly<Record<FocusAction, KeyCommand>> = {
-  takeCan: 'interact',
-  pickUp: 'pickUpPlace',
-  place: 'pickUpPlace',
-  chooseSheen: 'interact',
-  openMixer: 'interact',
-  putLid: 'interact',
-  takeOrder: 'interact',
-  hammer: 'interact',
-  unavailable: 'interact',
-  dispose: 'interact',
-  confirmDispose: 'interact',
-  deliver: 'interact',
-}
-
-/** The commands bound to keys (they act on the player's focus). */
-export const KEY_COMMANDS: readonly KeyCommand[] = ['interact', 'pickUpPlace']
-
-/** True for the commands bound to keys (the rest are the mixer panel's). */
+/** True for the one command bound to a key, interact (the rest are the mixer panel's and tickets'). */
 export function isKeyCommand(action: PlayerAction): action is KeyCommand {
-  return action === 'interact' || action === 'pickUpPlace'
+  return action === 'interact'
 }
 
 /** Every focus action. */
-export const FOCUS_ACTIONS = Object.keys(FOCUS_ACTION_COMMAND) as readonly FocusAction[]
+export const FOCUS_ACTIONS: readonly FocusAction[] = [
+  'takeCan',
+  'pickUp',
+  'place',
+  'chooseSheen',
+  'openMixer',
+  'putLid',
+  'takeOrder',
+  'hammer',
+  'unavailable',
+  'dispose',
+  'confirmDispose',
+  'deliver',
+]
 
 /** True if two focuses name the same station, slot and action (`null` matches only `null`). */
 export function sameFocus(a: Readonly<Focus> | null, b: Readonly<Focus> | null): boolean {
@@ -170,8 +164,15 @@ function sheenInStock(state: GameState): boolean {
 }
 
 /**
- * What a player could do at a station right now, per slot (or `null` for the station itself).
- * At most one action per key for each slot; `unavailable` takes the interact key.
+ * What a player's interact would do at a station right now, per slot (or `null` for the station
+ * itself): at most one action for each slot, so one key always means one thing.
+ *
+ * Carrying a can, an empty slot takes it (`place`), unless the station won't (the mixer, lid
+ * station and shaker are choosy) and says why (`unavailable`); a full shaker says it's busy.
+ * Empty-handed, a can in a slot is picked up, except: at the mixer, a can that can still take
+ * paint opens the panel (`openMixer`), and a full one is picked up; at the lid station, a loose
+ * lid is hammered (a sealed can is picked up); a can that's pouring, in the partner's panel or
+ * still shaking can't be touched (`unavailable`).
  */
 function actionsAt(
   state: GameState,
@@ -192,8 +193,6 @@ function actionsAt(
         continue
       }
       if (carried) {
-        // A choosy station (lid station, shaker) says why it won't take this can, and a full
-        // shaker says it's busy.
         if (!inSlot) {
           const refused = placeProblem(station, carried, config) !== null
           result.push({ slot, action: refused ? 'unavailable' : 'place' })
@@ -206,16 +205,13 @@ function actionsAt(
       // Pouring, the partner has the panel open, or still shaking: hands off, and say why.
       if (slotLockedReason(state, station, slot, player.id, config) !== null) {
         result.push({ slot, action: 'unavailable' })
-        continue
-      }
-      if (station.type === 'mixer' && canBeMixed(inSlot)) {
+      } else if (station.type === 'mixer' && canTakeMorePaint(inSlot, config)) {
         result.push({ slot, action: 'openMixer' })
+      } else if (station.type === 'lidStation') {
+        result.push({ slot, action: lidAction(inSlot, config) })
+      } else {
+        result.push({ slot, action: 'pickUp' })
       }
-      if (station.type === 'lidStation') {
-        const lid = lidAction(inSlot, config)
-        if (lid) result.push({ slot, action: lid })
-      }
-      result.push({ slot, action: 'pickUp' })
     }
     return result
   }
@@ -290,87 +286,50 @@ function customerOptions(
 }
 
 /**
- * Everything the player can do at their focus point: the nearest slot, station or customer
+ * The player's focus: what their interact would act on, the nearest slot, station or customer
  * within `interactionReach` that offers an action with what they're holding (an empty slot when
  * carrying, an occupied one when not, the can supply when empty-handed, the sheen supply, the
  * mixer, the disposal bin when carrying, a waiting customer when carrying paint). The player
- * must stand on a station's working side.
- * A point where something can actually be done wins over a nearer one that only says why not
- * (`unavailable`). Ties go to the earlier station in the layout, then the lower slot. Interact's
- * action comes first. Empty if there's nothing here, and while the player is at the mixer panel.
- */
-export function findFocusOptions(
-  state: GameState,
-  playerId: PlayerId,
-  config: Config = CONFIG
-): Focus[] {
-  const player = state.players.find((p) => p.id === playerId)
-  if (!player || player.mixerLock) return []
-  const carried = carriedCan(state, playerId)
-  const reachSquared = config.interactionReach * config.interactionReach
-  const best = { real: null as Focus[] | null, unavailable: null as Focus[] | null }
-  const bestDistance = { real: Infinity, unavailable: Infinity }
-  for (const station of state.layout.stations) {
-    if (!station.interactive || !onWorkingSide(station, player, config)) continue
-    const options = actionsAt(state, player, carried, station, config)
-    const slots = [...new Set(options.map((o) => o.slot))]
-    for (const slot of slots) {
-      const here = options
-        .filter((o) => o.slot === slot)
-        .map((o) => ({ stationId: station.id, slot, action: o.action }))
-        .sort(
-          (a, b) =>
-            Number(FOCUS_ACTION_COMMAND[a.action] !== 'interact') -
-            Number(FOCUS_ACTION_COMMAND[b.action] !== 'interact')
-        )
-      const point = interactionPoint(station, slot, config)
-      const dx = point.x - player.x
-      const dy = point.y - player.y
-      const distance = dx * dx + dy * dy
-      if (distance > reachSquared) continue
-      const kind = here.every((f) => f.action === 'unavailable') ? 'unavailable' : 'real'
-      if (distance < bestDistance[kind]) {
-        best[kind] = here
-        bestDistance[kind] = distance
-      }
-    }
-  }
-  if (carried) {
-    for (const { focus, distance } of customerOptions(state, player, config)) {
-      const kind = focus.action === 'unavailable' ? 'unavailable' : 'real'
-      if (distance < bestDistance[kind]) {
-        best[kind] = [focus]
-        bestDistance[kind] = distance
-      }
-    }
-  }
-  return best.real ?? best.unavailable ?? []
-}
-
-/**
- * The player's focus: the first of `findFocusOptions` (what the highlight and the HUD's main
- * prompt show), or `null` if there's nothing to do.
+ * must stand on a station's working side. Each spot offers one action (see `actionsAt`).
+ * A spot where something can actually be done wins over a nearer one that only says why not
+ * (`unavailable`). Ties go to the earlier station in the layout, then the lower slot, then
+ * stations before customers. `null` if there's nothing here, and while the player is at the
+ * mixer panel. The renderer highlights it and the HUD describes it.
  */
 export function findFocus(
   state: GameState,
   playerId: PlayerId,
   config: Config = CONFIG
 ): Focus | null {
-  return findFocusOptions(state, playerId, config)[0] ?? null
-}
-
-/** What a key command would act on for this player right now, or `null`. */
-export function focusForCommand(
-  state: GameState,
-  playerId: PlayerId,
-  command: KeyCommand,
-  config: Config = CONFIG
-): Focus | null {
-  return (
-    findFocusOptions(state, playerId, config).find(
-      (f) => FOCUS_ACTION_COMMAND[f.action] === command
-    ) ?? null
-  )
+  const player = state.players.find((p) => p.id === playerId)
+  if (!player || player.mixerLock) return null
+  const carried = carriedCan(state, playerId)
+  const reachSquared = config.interactionReach * config.interactionReach
+  const best = { real: null as Focus | null, unavailable: null as Focus | null }
+  const bestDistance = { real: Infinity, unavailable: Infinity }
+  const consider = (focus: Focus, distance: number) => {
+    if (distance > reachSquared) return
+    const kind = focus.action === 'unavailable' ? 'unavailable' : 'real'
+    if (distance < bestDistance[kind]) {
+      best[kind] = focus
+      bestDistance[kind] = distance
+    }
+  }
+  for (const station of state.layout.stations) {
+    if (!station.interactive || !onWorkingSide(station, player, config)) continue
+    for (const { slot, action } of actionsAt(state, player, carried, station, config)) {
+      const point = interactionPoint(station, slot, config)
+      const dx = point.x - player.x
+      const dy = point.y - player.y
+      consider({ stationId: station.id, slot, action }, dx * dx + dy * dy)
+    }
+  }
+  if (carried) {
+    for (const { focus, distance } of customerOptions(state, player, config)) {
+      consider(focus, distance)
+    }
+  }
+  return best.real ?? best.unavailable
 }
 
 /**
@@ -436,8 +395,8 @@ function setDisposalConfirm(
  * Applies one player's command to `focus`, the focus that player had when the tick began, and
  * returns the new state (or `state` itself if the command is rejected). Everything is checked
  * against `state` as it is now, since an earlier command this tick may have changed it: the
- * command must match the focus's key, the player must (not) be holding a can, and a slot must
- * still be occupied (or empty).
+ * command must be interact, the player must (not) be holding a can, and a slot must still be
+ * occupied (or empty).
  */
 export function applyAction(
   state: GameState,
@@ -458,10 +417,6 @@ export function applyAction(
   }
   if (!focus) {
     reject(playerId, action, 'nothing in reach')
-    return state
-  }
-  if (FOCUS_ACTION_COMMAND[focus.action] !== action) {
-    reject(playerId, action, `wrong key for ${focus.action}`)
     return state
   }
   const player = state.players.find((p) => p.id === playerId)
@@ -594,6 +549,13 @@ export function applyAction(
       if (!placed.ok) {
         reject(playerId, action, placed.reason)
         return state
+      }
+      // Into the mixer, a can that can still take paint opens the panel at once.
+      const can = canInSlot(placed.value, station.id, slot)
+      if (station.type === 'mixer' && can && canTakeMorePaint(can, config)) {
+        const opened = openMixer(placed.value, playerId, station.id, slot)
+        if (opened.ok) return opened.value
+        reject(playerId, action, opened.reason)
       }
       return placed.value
     }

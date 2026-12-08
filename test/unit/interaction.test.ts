@@ -102,29 +102,28 @@ describe('creating cans', () => {
     expect(state.cans.map((c) => c.id)).toEqual(['can-2'])
   })
 
-  it('needs the interact key, not pick up / place', () => {
+  it('has one key command: the old pick up / place command does nothing', () => {
     const state = game(AT_BASE)
-    expect(act(state, { p1: 'pickUpPlace' }).cans).toEqual([])
+    expect(act(state, { p1: 'pickUpPlace' as PlayerAction }).cans).toEqual([])
   })
 })
 
 describe('picking up and placing', () => {
   it('places the carried can in the nearest empty slot and picks it up again', () => {
-    const placed = act(game(AT_COUNTER_0, PARKED, [heldBy('p1')]), { p1: 'pickUpPlace' })
+    const placed = act(game(AT_COUNTER_0, PARKED, [heldBy('p1')]), { p1: 'interact' })
     expect(placed.cans).toEqual([inSlot('front-counter', 0)])
     expect(carriedCan(placed, 'p1')).toBeUndefined()
-    const taken = act(placed, { p1: 'pickUpPlace' })
+    const taken = act(placed, { p1: 'interact' })
     expect(taken.cans).toEqual([heldBy('p1')])
   })
 
   it.each([
     ['front counter', 'front-counter', 1, { x: 5500, y: 5600 }],
     ['shelf', 'shelf-1', 1, { x: 9500, y: 2400 }],
-    ['mixer', 'mixer-1', 0, { x: 4500, y: 2400 }],
   ])('works on the %s', (_name, stationId, slot, at) => {
-    const placed = act(game(at, PARKED, [heldBy('p1')]), { p1: 'pickUpPlace' })
+    const placed = act(game(at, PARKED, [heldBy('p1')]), { p1: 'interact' })
     expect(placed.cans).toEqual([inSlot(stationId, slot)])
-    expect(act(placed, { p1: 'pickUpPlace' }).cans).toEqual([heldBy('p1')])
+    expect(act(placed, { p1: 'interact' }).cans).toEqual([heldBy('p1')])
   })
 
   it('takes only finished paint some order needs in the pickup area (see delivery tests)', () => {
@@ -136,20 +135,26 @@ describe('picking up and placing', () => {
     expect(unavailableReason(state, 'p1', findFocus(state, 'p1'))).toBe(
       'Only finished paint goes in the pickup area.'
     )
-    expect(act(state, { p1: 'pickUpPlace' }).cans).toEqual(state.cans)
+    expect(act(state, { p1: 'interact' }).cans).toEqual(state.cans)
   })
 
   it('works on the lid station with a full can with a sheen', () => {
     const full = { sheen: 'matte', ounces: toOunces({ white: 4 }), state: 'mixing' } as const
     const held = testCan('can-1', { kind: 'player', playerId: 'p1' }, full)
-    const placed = act(game({ x: 5500, y: 2400 }, PARKED, [held]), { p1: 'pickUpPlace' })
-    expect(placed.cans).toEqual([{ ...held, location: inSlot('lid-station-1', 0).location }])
-    expect(act(placed, { p1: 'pickUpPlace' }).cans).toEqual([held])
+    const placed = act(game({ x: 5500, y: 2400 }, PARKED, [held]), { p1: 'interact' })
+    // Put down, it gets its loose lid in the same press; the next press hammers it (see the
+    // finishing tests), it doesn't pick it up.
+    const lidded = { ...held, state: 'looseLid', location: inSlot('lid-station-1', 0).location }
+    expect(placed.cans).toEqual([lidded])
+    expect(act(placed, { p1: 'interact' }).cans).toEqual([
+      { ...lidded, state: 'hammering', hammerTicks: 1 },
+    ])
   })
 
-  it('needs the pick up / place key, not interact', () => {
+  it('refuses the old pick up / place command from a guest input too', () => {
     const state = game(AT_COUNTER_0, PARKED, [heldBy('p1')])
-    expect(act(state, { p1: 'interact' }).cans).toEqual(state.cans)
+    const next = tick(state, { p1: { moveX: 0, moveY: 0, action: 'pickUpPlace' as PlayerAction } })
+    expect(next.cans).toEqual(state.cans)
   })
 })
 
@@ -162,7 +167,7 @@ describe('slot occupancy', () => {
       heldBy('p1', 'can-2'),
     ])
     expect(findFocus(state, 'p1')).toBeNull()
-    expect(act(state, { p1: 'pickUpPlace' }).cans).toEqual(state.cans)
+    expect(act(state, { p1: 'interact' }).cans).toEqual(state.cans)
   })
 
   it('uses the next empty slot within reach', () => {
@@ -171,7 +176,7 @@ describe('slot occupancy', () => {
       inSlot('front-counter', 0, 'can-1'),
       heldBy('p1', 'can-2'),
     ])
-    const next = act(state, { p1: 'pickUpPlace' })
+    const next = act(state, { p1: 'interact' })
     expect(canInSlot(next, 'front-counter', 0)?.id).toBe('can-1')
     expect(canInSlot(next, 'front-counter', 1)?.id).toBe('can-2')
   })
@@ -190,7 +195,7 @@ describe('slot occupancy', () => {
     let state = game({ x: 9000, y: 2400 }, PARKED)
     for (const id of ['can-1', 'can-2', 'can-3']) {
       state = { ...state, cans: [...state.cans, heldBy('p1', id)] }
-      state = act(state, { p1: 'pickUpPlace' })
+      state = act(state, { p1: 'interact' })
     }
     expect(canInSlot(state, 'shelf-1', 0)?.id).toBe('can-1')
     expect(canInSlot(state, 'shelf-1', 1)?.id).toBe('can-2')
@@ -205,9 +210,9 @@ describe('handoff via a surface', () => {
     const p2 = { x: 5100, y: 5600 }
     let state = game(p1, p2, [heldBy('p1')])
     // p2 can't reach for a can that isn't there yet.
-    state = act(state, { p1: 'pickUpPlace', p2: 'pickUpPlace' })
+    state = act(state, { p1: 'interact', p2: 'interact' })
     expect(state.cans).toEqual([inSlot('front-counter', 0)])
-    state = act(state, { p2: 'pickUpPlace' })
+    state = act(state, { p2: 'interact' })
     expect(state.cans).toEqual([heldBy('p2')])
   })
 })
@@ -241,6 +246,20 @@ describe('disposal', () => {
     expect(player(restarted, 'p1').disposalConfirm).not.toBeNull()
   })
 
+  it('never throws away on a hold: it takes two presses', () => {
+    const hold = (state: GameState) =>
+      tick(state, { p1: { moveX: 0, moveY: 0, action: 'none', hold: true } })
+    let state = carrying()
+    for (let i = 0; i < 10; i++) state = hold(state)
+    expect(state.cans).toHaveLength(1)
+    expect(player(state, 'p1').disposalConfirm).toBeNull()
+    // One press arms it; holding the key down after it doesn't confirm.
+    state = tick(state, { p1: { moveX: 0, moveY: 0, action: 'interact', hold: true } })
+    for (let i = 0; i < disposalConfirmTicks() + 5; i++) state = hold(state)
+    expect(state.cans).toHaveLength(1)
+    expect(player(state, 'p1').disposalConfirm).toBeNull()
+  })
+
   it('cancels when the player walks away from the bin', () => {
     let state = act(carrying(), { p1: 'interact' })
     for (let i = 0; i < 8; i++) state = tick(state, { p1: { moveX: -1, moveY: 0 } })
@@ -265,7 +284,7 @@ describe('rejecting invalid commands', () => {
   it('ignores commands with nothing in reach', () => {
     const state = game({ x: 5500, y: 4000 }, PARKED, [heldBy('p1')])
     expect(findFocus(state, 'p1')).toBeNull()
-    for (const action of ['interact', 'pickUpPlace'] as const) {
+    for (const action of ['interact', 'interact'] as const) {
       expect(act(state, { p1: action })).toEqual({ ...state, tick: 1 })
     }
   })
@@ -274,7 +293,7 @@ describe('rejecting invalid commands', () => {
     // On the customer side of the front counter, right in front of a can.
     const state = game({ x: 4500, y: 6400 }, PARKED, [inSlot('front-counter', 0)])
     expect(findFocus(state, 'p1')).toBeNull()
-    expect(act(state, { p1: 'pickUpPlace' }).cans).toEqual(state.cans)
+    expect(act(state, { p1: 'interact' }).cans).toEqual(state.cans)
   })
 
   it('ignores stations just out of reach', () => {
@@ -301,11 +320,11 @@ describe('rejecting invalid commands', () => {
   it('rejects a command whose focus is stale or missing without changing state', () => {
     const state = game(AT_COUNTER_0, PARKED, [heldBy('p1')])
     const stale = { stationId: 'front-counter', slot: 0, action: 'pickUp' as const }
-    expect(applyAction(state, 'p1', 'pickUpPlace', stale)).toBe(state)
+    expect(applyAction(state, 'p1', 'interact', stale)).toBe(state)
     const badSlot = { stationId: 'front-counter', slot: 9, action: 'place' as const }
-    expect(applyAction(state, 'p1', 'pickUpPlace', badSlot)).toBe(state)
+    expect(applyAction(state, 'p1', 'interact', badSlot)).toBe(state)
     const noStation = { stationId: 'nowhere', slot: 0, action: 'place' as const }
-    expect(applyAction(state, 'p1', 'pickUpPlace', noStation)).toBe(state)
+    expect(applyAction(state, 'p1', 'interact', noStation)).toBe(state)
     expect(applyAction(state, 'p1', 'interact', null)).toBe(state)
   })
 })
@@ -316,7 +335,7 @@ describe('two players, one can, one tick', () => {
     const p2 = { x: 4800, y: 5600 }
     const state = game(p1, p2, [inSlot('front-counter', 0)])
     expect(findFocus(state, 'p1')).toEqual(findFocus(state, 'p2'))
-    const next = act(state, { p1: 'pickUpPlace', p2: 'pickUpPlace' })
+    const next = act(state, { p1: 'interact', p2: 'interact' })
     expect(next.cans).toEqual([heldBy('p1')])
     expect(carriedCan(next, 'p2')).toBeUndefined()
   })
@@ -325,8 +344,10 @@ describe('two players, one can, one tick', () => {
     // Two cans aimed at the mixer's only slot in the same tick.
     const p1 = { x: 4200, y: 2400 }
     const p2 = { x: 4800, y: 2400 }
-    const state = game(p1, p2, [heldBy('p1', 'can-1'), heldBy('p2', 'can-2')])
-    const next = act(state, { p1: 'pickUpPlace', p2: 'pickUpPlace' })
+    const withSheen = (playerId: PlayerId, id: string) =>
+      testCan(id, { kind: 'player', playerId }, { sheen: 'matte' })
+    const state = game(p1, p2, [withSheen('p1', 'can-1'), withSheen('p2', 'can-2')])
+    const next = act(state, { p1: 'interact', p2: 'interact' })
     expect(canInSlot(next, 'mixer-1', 0)?.id).toBe('can-1')
     expect(carriedCan(next, 'p2')?.id).toBe('can-2')
     expect(next.cans).toHaveLength(2)
@@ -341,7 +362,7 @@ describe('two players, one can, one tick', () => {
       inSlot('front-counter', 1, 'can-2'),
     ])
     expect(findFocus(state, 'p2')?.slot).toBe(0)
-    const next = act(state, { p1: 'pickUpPlace', p2: 'pickUpPlace' })
+    const next = act(state, { p1: 'interact', p2: 'interact' })
     expect(carriedCan(next, 'p1')?.id).toBe('can-1')
     expect(carriedCan(next, 'p2')).toBeUndefined()
   })
@@ -401,7 +422,7 @@ describe('cans in state', () => {
     const script: TickInputs[] = [
       { p1: { moveX: 0, moveY: 0, action: 'interact' } },
       ...Array.from({ length: 30 }, () => ({ p1: { moveX: 1 as const, moveY: 0 as const } })),
-      { p1: { moveX: 0, moveY: 0, action: 'pickUpPlace' } },
+      { p1: { moveX: 0, moveY: 0, action: 'interact' } },
     ]
     const run = (start: GameState) => script.reduce((s, inputs) => tick(s, inputs), start)
     const a = run(game(AT_BASE))
@@ -423,7 +444,7 @@ describe('commands checked against the focus the player saw', () => {
     const state = twoCans()
     const seenFocus = findFocus(state, 'p1')
     expect(seenFocus).toMatchObject({ stationId: 'front-counter', slot: 1, action: 'pickUp' })
-    const next = tick(state, { p1: { moveX: 0, moveY: 0, action: 'pickUpPlace', seenFocus } })
+    const next = tick(state, { p1: { moveX: 0, moveY: 0, action: 'interact', seenFocus } })
     expect(carriedCan(next, 'p1')?.id).toBe('can-1')
   })
 
@@ -432,10 +453,10 @@ describe('commands checked against the focus the player saw', () => {
     const state = { ...twoCans(), cans: [inSlot('front-counter', 2, 'can-2')] }
     expect(findFocus(state, 'p1')).toMatchObject({ slot: 2 })
     const seenFocus = { stationId: 'front-counter', slot: 1, action: 'pickUp' } as const
-    const next = tick(state, { p1: { moveX: 0, moveY: 0, action: 'pickUpPlace', seenFocus } })
+    const next = tick(state, { p1: { moveX: 0, moveY: 0, action: 'interact', seenFocus } })
     expect(next.cans).toEqual(state.cans)
     // Movement still applies.
-    const moved = tick(state, { p1: { moveX: 0, moveY: -1, action: 'pickUpPlace', seenFocus } })
+    const moved = tick(state, { p1: { moveX: 0, moveY: -1, action: 'interact', seenFocus } })
     expect(player(moved, 'p1').y).toBeLessThan(player(state, 'p1').y)
     expect(moved.cans).toEqual(state.cans)
   })
@@ -444,7 +465,7 @@ describe('commands checked against the focus the player saw', () => {
     const state = twoCans()
     const bad: unknown[] = [null, { stationId: 'front-counter', slot: 1 }, 'front-counter', 7]
     for (const seenFocus of bad) {
-      const inputs = { p1: { moveX: 0, moveY: 0, action: 'pickUpPlace', seenFocus } }
+      const inputs = { p1: { moveX: 0, moveY: 0, action: 'interact', seenFocus } }
       expect(tick(state, inputs as unknown as TickInputs).cans).toEqual(state.cans)
     }
   })

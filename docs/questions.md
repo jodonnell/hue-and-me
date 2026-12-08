@@ -56,6 +56,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Running out of stock in Task 2 (from 2.10; user: tune later).** The 12 starting cans last about 4 minutes at this pace, and there's no buying until Task 3; after that every customer is lost. Default: the debug Restock button (dev builds, or `CONFIG.debug.restock`). Alternative: show Restock in every build until Task 3, or start Task 2 games with more stock.
 - **Pickup area far from the employee opening (from 2.10).** The pickup area is at the west end of the desk and the opening at the east end, so carrying a bundle out costs about 11 tiles (3 s) each way; delivering straight from the shaker is usually faster. Default: keep the layout; serving across the desk (subtask 2.11) removes most of the walk. Alternative: also move the opening (or the pickup area) so they're next to each other.
 - **Task 2 saves and the new unlocks (from 2.10 review).** Campaigns saved before 2.10 keep only the 3 start colors when continued (their unlocks are restored), so White runs out sooner. Default: leave it (Task 2 saves are temporary). Alternative: widen saved unlocks on load.
+- **Space as a second Interact key (from 2.11).** Default: yes, for muscle memory. Alternative: Space unbound.
+- **Loose-lidded cans at the lid station (from 2.11).** Default: they can't be picked up; E hammers them (2.5 s). Alternative: a way to take them off unsealed.
+- **Key for "Take the can" (from 2.11).** Default: a mixer panel button only (a quick double E would otherwise take the can straight back). Alternative: a key such as T.
 
 ## Defaults to tune in playtesting
 

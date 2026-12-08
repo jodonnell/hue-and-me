@@ -113,7 +113,7 @@ describe('Settings with keyboard layouts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Interact key: .. Change' }))
     // The key printed E on Dvorak is QWERTY's D position (Move right's).
     press('KeyD')
-    expect(store.get().bindings.interact).toEqual(['KeyD'])
+    expect(store.get().bindings.interact).toEqual(['KeyD', 'Space'])
     expect(store.get().bindings.moveRight).toEqual(['KeyE', 'ArrowRight'])
     expect(screen.getByRole('button', { name: 'Interact key: E. Change' })).toBeInTheDocument()
     expect(
@@ -127,7 +127,7 @@ describe('Settings with keyboard layouts', () => {
     wrap(<SettingsScreen onBack={() => {}} />, store)
     const button = screen.getByRole('button', { name: 'Put actions on their letters (E, Q, F)' })
     fireEvent.click(button)
-    expect(store.get().bindings.interact).toEqual(['KeyD'])
+    expect(store.get().bindings.interact).toEqual(['KeyD', 'Space'])
     expect(store.get().bindings.moveUp).toEqual(['KeyW', 'ArrowUp'])
     expect(screen.getByRole('button', { name: 'Interact key: E. Change' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Active orders key: Q. Change' })).toBeInTheDocument()
@@ -220,7 +220,6 @@ describe('panels and HUD on other layouts', () => {
         stationType: 'canSupply',
         slot: null,
         action: 'takeCan',
-        command: 'interact',
         reason: null,
       },
     }

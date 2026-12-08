@@ -7,7 +7,6 @@ import {
   customerSettings,
   customerQueue,
   findFocus,
-  findFocusOptions,
   nextStep,
   queueSpots,
   recipeOunces,
@@ -220,7 +219,7 @@ describe('taking orders', () => {
 
   it('offers nothing at the register with nobody queueing', () => {
     const s = quietGame(AT_REGISTER)
-    expect(findFocusOptions(s, 'p1', NO_ARRIVALS)).toEqual([])
+    expect(findFocus(s, 'p1', NO_ARRIVALS)).toBeNull()
   })
 
   it('reveals a one-can order of unlocked paint about a second after Interact', () => {

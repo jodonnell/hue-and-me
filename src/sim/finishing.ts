@@ -12,7 +12,7 @@ import {
 import type { Outcome } from './cans'
 import { CONFIG, type Config } from './config'
 import { log } from './log'
-import { slotBusyReason } from './mixer'
+import { canBeMixed, slotBusyReason } from './mixer'
 import { totalOunces } from './paint'
 import type { Can, CanContents, Focus, GameState, PlayerId, Station } from './types'
 
@@ -20,10 +20,13 @@ import type { Can, CanContents, Focus, GameState, PlayerId, Station } from './ty
  * The lid station and the shaker (Mixing spec steps 3 to 6).
  *
  * Lid station: it only takes a full can with a sheen (or one whose lid is already on but not yet
- * hammered shut). Interact puts a loose lid on; holding interact hammers it, one tick of progress
+ * hammered shut). Putting the can down puts its loose lid on; holding interact hammers it, one tick of progress
  * for each tick it's held (`PlayerInput.hold`, sent every tick), so letting go, walking away or
  * the game pausing stops it at once and the progress stays with the can. Either player can carry
  * on. Two players hammering the same can in one tick still make one tick of progress.
+ *
+ * One press of interact puts the can down and lids it, and holding on hammers from the next tick
+ * (see `tick`); a sealed can there is picked up with interact.
  *
  * Shaker: putting a sealed can in starts it; anything else is refused. It shakes on its own for
  * exactly `shakeTicks(config)` ticks, counted from the tick after the one it was put in, then
@@ -41,7 +44,7 @@ const SHAKEN_OR_SHAKING: ReadonlySet<Can['state']> = new Set([
 
 /**
  * Why `can` may not go into a slot of `station`, in words a player can read, or `null` if it may.
- * Only the lid station and the shaker are choosy.
+ * Only the mixer (a can with a sheen and no lid), the lid station and the shaker are choosy.
  */
 export function placeProblem(
   station: Readonly<Station>,
@@ -49,6 +52,9 @@ export function placeProblem(
   config: Config = CONFIG
 ): string | null {
   switch (station.type) {
+    case 'mixer':
+      if (can.sheen === null) return 'Choose a sheen first.'
+      return canBeMixed(can) ? null : 'The lid is already on.'
     case 'lidStation':
       if (canBeHammered(can)) return null
       if (can.state !== 'empty' && can.state !== 'mixing') return 'Already sealed.'
@@ -103,10 +109,17 @@ export function slotUnavailableReason(
   return inSlot ? slotLockedReason(state, station, slot, playerId, config) : null
 }
 
-/** The interact action for the can in a lid station slot (empty-handed), if any. */
-export function lidAction(can: Readonly<Can>, config: Config = CONFIG): 'putLid' | 'hammer' | null {
+/**
+ * The interact action for the can in a lid station slot (empty-handed): hammer a loose lid, put
+ * a lid on a can that has none (only a can restored from an older save sits there without one),
+ * otherwise pick it up (a sealed can).
+ */
+export function lidAction(
+  can: Readonly<Can>,
+  config: Config = CONFIG
+): 'putLid' | 'hammer' | 'pickUp' {
   if (canBeHammered(can)) return 'hammer'
-  return putLid(can, config).ok ? 'putLid' : null
+  return putLid(can, config).ok ? 'putLid' : 'pickUp'
 }
 
 function replaceCan(state: GameState, can: Can): GameState {
@@ -128,8 +141,9 @@ export function lidCanAt(
 }
 
 /**
- * Puts a can into a station slot, as the place command does after its checks: into the shaker,
- * a sealed can starts shaking. Refused if `placeProblem` objects.
+ * Puts a can into a station slot, as interact's place action does after its checks: onto the lid
+ * station, a can without a lid gets its loose lid; into the shaker, a sealed can starts shaking.
+ * Refused if `placeProblem` objects. (Opening the mixer panel is up to the caller.)
  */
 export function placeCanIn(
   state: GameState,
@@ -141,6 +155,11 @@ export function placeCanIn(
   const problem = placeProblem(station, can, config)
   if (problem) return { ok: false, reason: problem }
   let placed: Can = { ...can, location: { kind: 'slot', stationId: station.id, slot } }
+  if (station.type === 'lidStation' && !canBeHammered(placed)) {
+    const lidded = putLid(placed, config)
+    if (!lidded.ok) return lidded
+    placed = lidded.value
+  }
   if (station.type === 'shaker') {
     const started = startShaking(placed)
     if (!started.ok) return started
@@ -151,7 +170,7 @@ export function placeCanIn(
 }
 
 /**
- * Takes the can out of a station slot into a player's hands, as the pick-up command does after
+ * Takes the can out of a station slot into a player's hands, as interact's pick-up action does after
  * its checks: out of the shaker, a shaken can is finished. Refused while `slotLockedReason` says
  * so.
  */

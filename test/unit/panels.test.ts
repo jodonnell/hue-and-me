@@ -113,7 +113,7 @@ describe('production panels: sheen picker', () => {
     const claim = { orderNumber: 3, mine: true }
     panels.send({ kind: 'claimOrder', ...claim })
     // A key press this tick goes first; the claim waits.
-    const press: PlayerInput = { moveX: 1, moveY: 0, action: 'pickUpPlace' }
+    const press: PlayerInput = { moveX: 1, moveY: 0, action: 'interact' }
     expect(panels.next(press, state)).toBe(press)
     // Next tick, with interact held (hammering), the claim goes and the hold stays.
     expect(panels.next({ moveX: 0, moveY: 1, action: 'none', hold: true }, state)).toEqual({

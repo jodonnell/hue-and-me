@@ -42,9 +42,11 @@ describe('the Settings screen', () => {
       screen.getByRole('button', { name: 'Move up second key: ↑. Change' })
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Interact key: E. Change' })).toBeInTheDocument()
+    // Space, the old pick up / place key, is Interact's second key; that action is gone.
     expect(
-      screen.getByRole('button', { name: 'Add a second key for Interact' })
+      screen.getByRole('button', { name: 'Interact second key: Space. Change' })
     ).toBeInTheDocument()
+    expect(screen.queryByText(/Pick up/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Recipe book key: Tab. Change' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Active orders key: Q. Change' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Ping key: F. Change' })).toBeInTheDocument()
@@ -62,11 +64,11 @@ describe('the Settings screen', () => {
     const event = press('KeyR')
     expect(event.defaultPrevented).toBe(true)
     expect(screen.getByRole('button', { name: 'Interact key: R. Change' })).toBeInTheDocument()
-    expect(store.get().bindings.interact).toEqual(['KeyR'])
+    expect(store.get().bindings.interact).toEqual(['KeyR', 'Space'])
     expect(status()).toHaveTextContent('Interact: R.')
     // Capture is over: further keys change nothing.
     press('KeyT')
-    expect(store.get().bindings.interact).toEqual(['KeyR'])
+    expect(store.get().bindings.interact).toEqual(['KeyR', 'Space'])
   })
 
   it('swaps on a conflict and says so', () => {
@@ -74,17 +76,17 @@ describe('the Settings screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move up key: W. Change' }))
     press('KeyE')
     expect(store.get().bindings.moveUp).toEqual(['KeyE', 'ArrowUp'])
-    expect(store.get().bindings.interact).toEqual(['KeyW'])
+    expect(store.get().bindings.interact).toEqual(['KeyW', 'Space'])
     expect(status()).toHaveTextContent('Move up: E. Interact now uses W instead.')
   })
 
   it("refuses to take an action's only key", () => {
     const { store } = renderSettings()
-    fireEvent.click(screen.getByRole('button', { name: 'Add a second key for Interact' }))
-    press('Space')
+    fireEvent.click(screen.getByRole('button', { name: 'Add a second key for Ping' }))
+    press('KeyQ')
     expect(store.get().bindings).toBe(DEFAULT_KEY_BINDINGS)
     expect(status()).toHaveTextContent(
-      "Space is Pick up / place's only key: give Pick up / place another key first."
+      "Q is Active orders's only key: give Active orders another key first."
     )
   })
 
@@ -103,11 +105,11 @@ describe('the Settings screen', () => {
 
   it('adds and removes a second key', () => {
     const { store } = renderSettings()
+    fireEvent.click(screen.getByRole('button', { name: "Remove Interact's second key" }))
+    expect(store.get().bindings.interact).toEqual(['KeyE'])
     fireEvent.click(screen.getByRole('button', { name: 'Add a second key for Interact' }))
     press('KeyR')
     expect(store.get().bindings.interact).toEqual(['KeyE', 'KeyR'])
-    fireEvent.click(screen.getByRole('button', { name: "Remove Interact's second key" }))
-    expect(store.get().bindings.interact).toEqual(['KeyE'])
   })
 
   it('resets the controls to the defaults', () => {

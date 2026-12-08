@@ -96,7 +96,9 @@ describe('remapped keys in a networked game', () => {
     await s.run(NET_CONFIG.seatRetryMs)
     const guestHud = await two.findByRole('region', { name: 'Player status' })
     await one.findByRole('region', { name: 'Player status' })
-    expect(two.getByText(/Walk with/)).toHaveTextContent(/Walk with I J K L;/)
+    expect(two.getByText(/Walk with/)).toHaveTextContent(
+      /Walk with I J K L\. Interact \(R\) does everything/
+    )
     // The controls help starts folded, so the panel doesn't cover the pickup area.
     expect(two.getByText('Controls').closest('details')).not.toHaveAttribute('open')
 

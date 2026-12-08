@@ -1,13 +1,7 @@
 import { emptyCanContents } from '@/src/sim/cans'
 import { CONFIG, pourTicks } from '@/src/sim/config'
 import { tick } from '@/src/sim/game'
-import {
-  carriedCan,
-  findFocus,
-  findFocusOptions,
-  focusForCommand,
-  unavailableReason,
-} from '@/src/sim/interaction'
+import { carriedCan, findFocus, unavailableReason } from '@/src/sim/interaction'
 import {
   dispenseProblem,
   mixerLockOf,
@@ -153,15 +147,25 @@ describe('sheen supply', () => {
 })
 
 describe('mixer panel lock', () => {
-  it('offers the panel (interact) and pick up (space) for a can with a sheen', () => {
+  it('opens the panel for a can with a sheen that is not full, and picks a full one up', () => {
     const state = game(AT_MIXER, PARKED, [mixerCan()])
-    expect(findFocusOptions(state, 'p1').map((f) => f.action)).toEqual(['openMixer', 'pickUp'])
-    expect(focusForCommand(state, 'p1', 'pickUpPlace')?.action).toBe('pickUp')
+    expect(findFocus(state, 'p1')?.action).toBe('openMixer')
+    const part = game(AT_MIXER, PARKED, [
+      mixerCan({ ounces: toOunces({ white: 2 }), state: 'mixing' }),
+    ])
+    expect(findFocus(part, 'p1')?.action).toBe('openMixer')
+    const full = game(AT_MIXER, PARKED, [
+      mixerCan({ ounces: toOunces({ white: 3, blue: 1 }), state: 'mixing' }),
+    ])
+    expect(findFocus(full, 'p1')?.action).toBe('pickUp')
+    const taken = step(full, { p1: { action: 'interact' } })
+    expect(canOf(taken).location).toEqual({ kind: 'player', playerId: 'p1' })
+    expect(mixerLockOf(taken, 'p1')).toBeNull()
   })
 
-  it('offers only pick up for a can without a sheen', () => {
+  it('picks up a can without a sheen (one left there by an older save)', () => {
     const state = game(AT_MIXER, PARKED, [mixerCan({ sheen: null })])
-    expect(findFocusOptions(state, 'p1').map((f) => f.action)).toEqual(['pickUp'])
+    expect(findFocus(state, 'p1')?.action).toBe('pickUp')
   })
 
   it('opening holds the player in place and gives them no focus', () => {
@@ -171,18 +175,16 @@ describe('mixer panel lock', () => {
     const walked = step(open, { p1: { moveX: 1, moveY: 1 } })
     expect(player(walked, 'p1')).toMatchObject({ x: AT_MIXER.x, y: AT_MIXER.y, moving: false })
     // Key commands do nothing while at the panel.
-    const space = step(open, { p1: { action: 'pickUpPlace' } })
+    const space = step(open, { p1: { action: 'interact' } })
     expect(canOf(space).location).toEqual(canOf(open).location)
   })
 
   it('keeps the partner from opening the mixer or taking its can meanwhile', () => {
     const open = openAtMixer(game(AT_MIXER, NEAR_MIXER, [mixerCan()]))
     const focus = findFocus(open, 'p2')
-    expect(findFocusOptions(open, 'p2')).toEqual([
-      { stationId: 'mixer-1', slot: 0, action: 'unavailable' },
-    ])
+    expect(focus).toEqual({ stationId: 'mixer-1', slot: 0, action: 'unavailable' })
     expect(unavailableReason(open, 'p2', focus)).toBe('Your partner is using the mixer.')
-    const grab = step(open, { p2: { action: 'pickUpPlace' } })
+    const grab = step(open, { p2: { action: 'interact' } })
     expect(canOf(grab).location.kind).toBe('slot')
     const again = step(open, { p2: { action: 'interact' } })
     expect(mixerLockOf(again, 'p2')).toBeNull()
@@ -218,6 +220,59 @@ describe('mixer panel lock', () => {
     expect(mixerLockOf(gone, 'p1')).toBeNull()
     expect(mixerLockOf(releaseMixerLock(open, 'p1'), 'p1')).toBeNull()
     expect(releaseAllMixerLocks(open).players.every((p) => p.mixerLock === null)).toBe(true)
+  })
+})
+
+describe('one interact key at the mixer', () => {
+  const held = (contents: Partial<Can> = {}) => {
+    const can = mixerCan(contents)
+    return game(AT_MIXER, PARKED, [{ ...can, location: { kind: 'player', playerId: 'p1' } }])
+  }
+
+  it('puts a can with a sheen in and opens the panel in the same press', () => {
+    const start = held()
+    expect(findFocus(start, 'p1')).toEqual({ stationId: 'mixer-1', slot: 0, action: 'place' })
+    const next = step(start, { p1: { action: 'interact' } })
+    expect(canOf(next).location).toEqual({ kind: 'slot', stationId: 'mixer-1', slot: 0 })
+    expect(mixerLockOf(next, 'p1')).toEqual({ stationId: 'mixer-1', slot: 0, canId: 'can-1' })
+  })
+
+  it('puts a full can in without opening the panel; the next press takes it back', () => {
+    const start = held({ ounces: toOunces({ white: 4 }), state: 'mixing' })
+    const next = step(start, { p1: { action: 'interact' } })
+    expect(canOf(next).location.kind).toBe('slot')
+    expect(mixerLockOf(next, 'p1')).toBeNull()
+    expect(findFocus(next, 'p1')?.action).toBe('pickUp')
+  })
+
+  it('refuses a can without a sheen or with a lid, saying why', () => {
+    const plain = held({ sheen: null })
+    const focus = findFocus(plain, 'p1')
+    expect(focus?.action).toBe('unavailable')
+    expect(unavailableReason(plain, 'p1', focus)).toBe('Choose a sheen first.')
+    expect(step(plain, { p1: { action: 'interact' } }).cans).toEqual(plain.cans)
+    const lidded = held({ ounces: toOunces({ white: 4 }), state: 'looseLid' })
+    expect(unavailableReason(lidded, 'p1', findFocus(lidded, 'p1'))).toBe('The lid is already on.')
+  })
+
+  it("the panel's Take the can closes it and hands over a partly filled can", () => {
+    let state = dispense(openAtMixer(game(AT_MIXER, PARKED, [mixerCan()])), ['white'])
+    state = steps(state, pourTicks())
+    state = openAtMixer(state)
+    expect(mixerLockOf(state, 'p1')).not.toBeNull()
+    const taken = step(state, { p1: { action: 'mixerTake' } })
+    expect(mixerLockOf(taken, 'p1')).toBeNull()
+    expect(canOf(taken).location).toEqual({ kind: 'player', playerId: 'p1' })
+    expect(canOf(taken).ounces).toEqual(toOunces({ white: 1 }))
+    // Without the panel open, Take does nothing.
+    expect(step(taken, { p1: { action: 'mixerTake' } }).cans).toEqual(taken.cans)
+  })
+
+  it('refuses interact while pouring, and Take never pulls a pouring can', () => {
+    const state = dispense(openAtMixer(game(AT_MIXER, PARKED, [mixerCan()])), ['white', 'white'])
+    const focus = findFocus(state, 'p1')
+    expect(unavailableReason(state, 'p1', focus)).toBe('The mixer is pouring.')
+    expect(step(state, { p1: { action: 'mixerTake' } }).cans).toEqual(state.cans)
   })
 })
 
@@ -263,10 +318,11 @@ describe('dispensing and pouring', () => {
     const focus = findFocus(state, 'p1')
     expect(focus?.action).toBe('unavailable')
     expect(unavailableReason(state, 'p1', focus)).toBe('The mixer is pouring.')
-    const grab = step(state, { p1: { action: 'pickUpPlace', seenFocus: null } })
+    const grab = step(state, { p1: { action: 'interact', seenFocus: null } })
     expect(canOf(grab).location.kind).toBe('slot')
     const done = steps(state, pourTicks() * 2)
-    expect(findFocusOptions(done, 'p1').map((f) => f.action)).toEqual(['openMixer', 'pickUp'])
+    // Two of four ounces: interact opens the panel again for a top-up.
+    expect(findFocus(done, 'p1')?.action).toBe('openMixer')
   })
 
   it('tops up a partly filled can later', () => {

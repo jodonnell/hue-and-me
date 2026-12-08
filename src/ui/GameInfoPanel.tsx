@@ -1,0 +1,112 @@
+import type { ReactNode } from 'react'
+import type { KeyBindings, KeyLayoutMap } from '@/src/session'
+import { MovementKeys } from './MovementKeys'
+import { keyLabel, movementKeyGroups } from './prompts'
+import { useSettings, useSettingsStore } from './settingsContext'
+
+interface GameInfoPanelProps {
+  /** The panel's heading ("Room ABC234", "Solo"); the minimized button shows it too. */
+  title: string
+  /** The heading's id (the panel is labelled by it). */
+  titleId: string
+  /** Something worth knowing while playing, shown even while minimized (or `null`). */
+  notice?: string | null
+  children: ReactNode
+}
+
+/**
+ * The in-game info panel, top left: room code, controls and buttons. It can be minimized to a
+ * small button showing just its title, and restored; the choice is kept in this browser's
+ * settings (`infoPanelMinimized`). Its buttons let go of focus when clicked, since Space (a
+ * second Interact key) would otherwise press them again.
+ */
+export function GameInfoPanel({ title, titleId, notice = null, children }: GameInfoPanelProps) {
+  const store = useSettingsStore()
+  const { infoPanelMinimized } = useSettings()
+  const setMinimized = (minimized: boolean) => store.update({ infoPanelMinimized: minimized })
+  const status = notice && (
+    <p className="online-notice" role="status">
+      {notice}
+    </p>
+  )
+
+  if (infoPanelMinimized) {
+    return (
+      <section className="local-test-hud info-panel-minimized" aria-label="Game info">
+        <button
+          type="button"
+          className="info-panel-toggle"
+          aria-expanded={false}
+          title="Show the info panel"
+          onClick={(event) => {
+            event.currentTarget.blur()
+            setMinimized(false)
+          }}
+        >
+          <span className="info-panel-title">{title}</span>
+          <span aria-hidden="true"> ▸</span>
+          <span className="visually-hidden"> (show info)</span>
+        </button>
+        {status}
+      </section>
+    )
+  }
+  return (
+    <section className="local-test-hud" aria-labelledby={titleId}>
+      <div className="info-panel-head">
+        <h1 id={titleId}>{title}</h1>
+        <button
+          type="button"
+          className="info-panel-toggle info-panel-minimize"
+          aria-expanded={true}
+          aria-label="Minimize the info panel"
+          title="Minimize"
+          onClick={(event) => {
+            event.currentTarget.blur()
+            setMinimized(true)
+          }}
+        >
+          <span aria-hidden="true">–</span>
+        </button>
+      </div>
+      {status}
+      {children}
+    </section>
+  )
+}
+
+/**
+ * The controls help: how to walk, and that Interact (with its second key, if any) does
+ * everything. Folded by default: open, it covers the pickup area at the desk's west end.
+ */
+export function ControlsHelp({
+  bindings,
+  layout,
+  extra,
+}: {
+  bindings: KeyBindings
+  layout: KeyLayoutMap
+  /** Said after the rest (e.g. "Your partner stands still."). */
+  extra?: string
+}) {
+  const interactKeys = bindings.interact.map((code) => keyLabel(code, layout))
+  return (
+    <details className="hud-help">
+      {/* Let go of focus, or Space (a second Interact key) would fold it again. */}
+      <summary onClick={(event) => event.currentTarget.blur()}>Controls</summary>
+      <p>
+        Walk with <MovementKeys groups={movementKeyGroups(bindings, layout)} />. Interact (
+        {interactKeys.map((label, index) => (
+          <span key={index}>
+            {index > 0 && ' or '}
+            <kbd>{label}</kbd>
+          </span>
+        ))}
+        ) does everything: take a can, choose its sheen, put cans down and pick them up, use the
+        mixer, lid station and shaker, take orders, hand paint to customers, and throw a can away
+        (press twice). Hold it at the lid station to lid and hammer in one go.
+        {extra ? ` ${extra}` : ''}
+      </p>
+    </details>
+  )
+}

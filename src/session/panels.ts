@@ -1,7 +1,7 @@
 import {
   CONFIG,
   dispenseProblem,
-  focusForCommand,
+  findFocus,
   poursProblem,
   totalOunces,
   type Config,
@@ -32,6 +32,8 @@ export type PanelCommand =
   | { kind: 'mixerCancel' }
   | { kind: 'mixerEmpty' }
   | { kind: 'mixerDispense'; pours: IngredientId[] }
+  /** "Take the can": close the panel and take its can out of the mixer. */
+  | { kind: 'mixerTake' }
   /** A ticket's "mine" button: claim the order, or drop the claim. */
   | { kind: 'claimOrder'; orderNumber: number; mine: boolean }
 
@@ -108,7 +110,7 @@ export function createProductionPanels({
         notice = null
         onChange()
       }
-      const interactFocus = focusForCommand(state, selfId, 'interact', config)
+      const interactFocus = findFocus(state, selfId, config)
       const canChoose = interactFocus?.action === 'chooseSheen'
       // Nothing left to choose for (stock ran out, the can changed): the picker closes.
       if (pickerOpen && !canChoose) setPicker(false)

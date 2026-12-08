@@ -222,6 +222,8 @@ function MixerPanel({
     if (dispenseProblem === null) game.sendPanel({ kind: 'mixerDispense', pours })
   }
   const cancel = () => game.sendPanel({ kind: 'mixerCancel' })
+  // Hands the can back as it is (what's entered and not dispensed is forgotten).
+  const take = () => game.sendPanel({ kind: 'mixerTake' })
 
   useEffect(() => {
     if (disabled) return
@@ -315,6 +317,15 @@ function MixerPanel({
           onClick={empty}
         >
           Empty ({keyLabel(EMPTY_KEY, layout)})
+        </button>
+        <button
+          type="button"
+          className="small-button"
+          disabled={disabled}
+          title="Closes the panel and hands you the can as it is"
+          onClick={take}
+        >
+          Take the can
         </button>
         <button type="button" className="small-button" disabled={disabled} onClick={cancel}>
           Cancel ({mainKeyLabel(bindings, 'cancel', layout)})

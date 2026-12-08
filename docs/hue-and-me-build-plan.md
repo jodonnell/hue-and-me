@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 10/13       |
+| 2    | Paint production and customers             | 11/13       |
 | 3    | Days, finances, inventory and storage      | 0/7 (draft) |
 | 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
@@ -176,7 +176,7 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - Record tuning choices in "Decisions made" and open questions in `questions.md`.
   - **Done when:** a scripted two-tab browser run completes several orders including a multi-can one, and lint, tests, build and format pass.
 
-- [ ] **2.11 One interact key, and a minimizable info panel**
+- [x] **2.11 One interact key, and a minimizable info panel**
   - Requested by the user ("the two button system is just too klunky"): remove the separate pick up / place key (Space); Interact (E) does everything, based on what you hold and where you are:
     - Counters, shelf, pickup area: E puts down what you hold, or picks up when empty-handed.
     - Mixer: E with a can puts it in and opens the mixer panel at once. With a can in the mixer, E opens the panel again while it isn't full, and picks the can up once it's full (the panel also gets a "Take the can" button for a partly filled can).
@@ -326,7 +326,7 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 1.3: The local loop runs on `requestAnimationFrame` with a fixed-step clock (catch-up capped at 5 ticks); moves over 1 tile snap instead of interpolating.
 - 1.3: "Local Test" is a dev-only, lazy-loaded screen under a separate "Developer tools" menu; Pixi isn't in the production bundle yet.
 - 1.3: Held keys are cleared on window blur, on Meta release (macOS drops keyups) and when the page is hidden.
-- 1.4: E (interact) takes a can from the base supply and throws a can away at the bin; Space (pick up / place) takes from or puts into any slot (front counter, pickup area, shelf, mixer, lid station, shaker).
+- 1.4: E (interact) takes a can from the base supply and throws a can away at the bin; Space (pick up / place) takes from or puts into any slot (front counter, pickup area, shelf, mixer, lid station, shaker). Superseded by 2.11: E does both.
 - 1.4: Commands carry no target: the sim resolves each player's focus (nearest actionable slot or station within `interactionReach` of 1 tile, player on the station's working side; ties go to the earlier station, then the lower slot) from the state at the start of the tick. Renderer and HUD show that same focus.
 - 1.4: One command per player per tick; commands run in player order (p1, then p2) and are re-checked, so a contested can or slot goes to exactly one player.
 - 1.4: Throwing a can away takes a second E within 1.5 s (`disposalConfirmSeconds`); the pending confirm is player state and is cancelled by walking away, putting the can down, or timing out.
@@ -387,7 +387,7 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.1: A shaken can stays "shaking" at full progress until taken out, which marks it finished. Colors are matched against the whole catalog regardless of unlocks; a partly filled can lists the colors it can still become.
 - 2.1: Unlocks are stored as lists (ingredients, sheens, color codes); sheens unlock separately, Matte and Semi-Gloss at the start. Debug: `CONFIG.debug.unlockEverything` and `unlockEverything(state)`.
 - 2.1: Save format 2 holds stock and unlocks (Task 1 saves get the starting ones); a stored can that can't be read is left out (and logged) rather than refusing the save. Protocol 5; snapshots validate can fields, stock and unlocks strictly via shared sim readers.
-- 2.2: Out of empty cans shows "Out of empty cans." A new `unavailable` focus shows a reason with no key; a spot where something can be done wins over a nearer one that only explains why not. A spot can offer one action per key (mixer: E opens the panel, Space picks up), and the HUD shows both.
+- 2.2: Out of empty cans shows "Out of empty cans." A new `unavailable` focus shows a reason with no key; a spot where something can be done wins over a nearer one that only explains why not. A spot can offer one action per key (mixer: E opens the panel, Space picks up), and the HUD shows both. (The two-actions-per-spot part is superseded by 2.11: one action per spot.)
 - 2.2: The sheen picker is local session state; choosing sends `interact` with a `sheen`, checked against the `chooseSheen` focus, and a queued choice is dropped if the focus has moved.
 - 2.2: The mixer lock is `Player.mixerLock` in sim state; the panel entries live only in that player's UI. Panel commands `mixerCancel` / `mixerEmpty` / `mixerDispense` (with `pours`). Dispense and Cancel always release the player; a refused Dispense pours nothing and shows the reason for 3 s. The guest predicts its own release (an exception to "commands aren't predicted"). Protocol 6.
 - 2.2: Pouring: one ounce every 0.25 s (5 ticks); stock is used per ounce as it pours, and Dispense counts ounces other pours still owe. The can can't be taken, emptied or reopened while pouring.
@@ -402,7 +402,7 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.4: Cause of the playtest join failure (checked with `dig`): PeerJS's default TURN hosts `eu-0`/`us-0.turn.peerjs.com` no longer resolve, so PeerJS's default ICE list is Google STUN only, with no relay. Networks that need a relay can't connect (in any PeerJS game). Fix: a working TURN service in `VITE_ICE_SERVERS`.
 - 2.4: Compared with plain PeerJS (same 1.5.5): we use 'raw' serialization (default is binary) and `reliable: true`, which change framing, not ICE; the host refuses non-raw or unreliable channels (only our guests connect); the guest gives up after 20 s including broker registration and destroys the peer (shown as "couldn't reach room in time", not `negotiation-failed`); `config` is set only when `VITE_ICE_SERVERS` is. None of these explain `negotiation-failed`.
 - 2.4: Each transport keeps up to 5 attempts of connection diagnostics (60 timeline lines each; stats sampled every 1 s until open, failure or `connectTimeoutMs`). Reports hold candidate types and counts, state changes, ICE errors and the selected pair's types; addresses, ports, ufrag/pwd, SDP, credentials, player names, error texts and the full user agent are scrubbed or left out. "Copy connection details" is in every lobby phase and on the in-game "room ended" notice.
-- 2.5: Lid flow: Space puts a full can with a sheen on the lid station (other cans are refused with a reason when you try to put them down), Interact puts the loose lid on, and holding Interact hammers; one hold carries on from lidding into hammering from the next tick.
+- 2.5 (lid flow superseded by 2.11): Lid flow: Space puts a full can with a sheen on the lid station (other cans are refused with a reason when you try to put them down), Interact puts the loose lid on, and holding Interact hammers; one hold carries on from lidding into hammering from the next tick.
 - 2.5: Holding is `PlayerInput.hold`, sent every tick while Interact is down; a tap counts as one tick. Hammering counts only with empty hands, on the lid the player was focused on, and only with a matching `seenFocus` for presses. Two players hammering make single-speed progress. Progress stays with the can if it's picked up. Holding never repeats any other action. Protocol 7.
 - 2.5: The host's input queue never repeats a held Interact for a stalled guest, and never drops or merges held inputs when catching up (so a backlog only shrinks once the guest lets go). The shaker counts from the tick after the can goes in and is done exactly 300 ticks (15 s) later; taking it out early is refused, and taking it out marks it finished.
 - 2.5: Render: progress pill and mallet blows over the lid station, clockwise clock with seconds left over the shaker, vibration while running, a "Done" badge; reduced motion keeps only the static bar, clock and badge. No audio yet.
@@ -428,6 +428,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.10: Production patience is the Customers spec's steps plus 30 s (110/125/140/155 s by complexity), since with 80–125 s even a perfect delivery found the customer "neutral". Fast bots now earn the 10% tip on harder colors, but complexity-1 orders (110 s) still essentially never do, and human-speed bots rarely; to tune later.
 - 2.10: Until days exist the open store unlocks the start and early colors (nine White/Yellow/Blue colors, complexity 1–3); their average ingredient use fits the starting stock, which the start colors alone (3.3 oz White per can) ran out of after about 10 cans. Sheens stay Matte and Semi-Gloss; orders stay 1 can.
 - 2.10: In `vite dev`, `&orders=N` or `&orders=A-B` (1–3 cans) sets the order size of a `?solo` or `?seat` game, and `window.__hueFrame()` exposes the drawn frame (read-only) for browser scripts; both are left out of release builds. The scripted two-tab run is `scripts/playtest-seats.mjs` (needs a dev server and puppeteer-core installed separately; not part of `pnpm test`). The scripted two-tab run drives both seats with real key presses, using the frame only to steer.
+- 2.11: Interact is the only action key (Space is its second key by default). Each spot offers one action: counters, shelf and pickup area put down or pick up; the mixer takes a can with a sheen and no lid and opens the panel at once if it isn't full, reopens the panel for a can with room, picks up a full can, refuses while pouring; the lid station puts a full can down and lids it in one press, held ticks hammer from the next tick, and a sealed can is picked up (a loose-lidded can can't be picked up: E hammers it); the shaker loads and starts, then gives the can back when done; the bin keeps its two-press confirm.
+- 2.11: Holding Interact only ever hammers; putting down, picking up, loading and throwing away each need a fresh press. "Take the can" is a mixer panel button (`mixerTake`, no key) that drops undispensed entries. Protocol 11. Settings version 2: old stored settings drop the pick up / place binding, and its first free key becomes Interact's second key if there's room.
+- 2.11: The top-left info panel minimizes to a small button showing its title (e.g. the room code) and any online notice; stored as the `infoPanelMinimized` setting, kept by Reset all. The one-key flow is a little quicker (a human-speed solo bot lost 1 customer in three 6-minute runs, down from 5).
 
 ## Development spec: development instructions
 
@@ -511,15 +514,14 @@ Camera: initially fit the entire store on screen; later follow each player indep
 | Action             | Key           |
 | ------------------ | ------------- |
 | Movement           | WASD / arrows |
-| Interact / confirm | E             |
-| Pick up / place    | Space         |
+| Interact / confirm | E (or Space)  |
 | Hammer             | Hold E        |
 | Recipe book        | Tab           |
 | Active orders      | Q             |
 | Ping               | F             |
 | Cancel             | Esc           |
 
-Distinct employee aprons (teal and orange), player names and configurable controls. Highlight nearby interactable objects and display contextual prompts. Each player carries one can; worktables and machines hold cans independently. Physical transportation and handoffs are required. Either player can perform every job. No permanently assigned roles.
+Distinct employee aprons (teal and orange), player names and configurable controls. Highlight nearby interactable objects and display contextual prompts. Since 2.11 one key does everything: Interact picks up, puts down, puts cans into machines (the mixer panel opens at once; the shaker starts at once), and holding it hammers. Each player carries one can; worktables and machines hold cans independently. Physical transportation and handoffs are required. Either player can perform every job. No permanently assigned roles.
 
 ## Mixing spec: paint recipes and production
 

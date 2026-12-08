@@ -1,6 +1,5 @@
 import {
   CONFIG,
-  FOCUS_ACTION_COMMAND,
   carriedCans,
   cansInSlot,
   matchColor,
@@ -10,7 +9,7 @@ import {
   orderItemPrice,
   orderTotal,
   ticketStatus,
-  findFocusOptions,
+  findFocus,
   pourLimits,
   sameOunces,
   unavailableReason,
@@ -21,7 +20,6 @@ import {
   type FocusAction,
   type GameState,
   type IngredientId,
-  type KeyCommand,
   type Ounces,
   type OrderItemStatus,
   type PlayerId,
@@ -61,14 +59,13 @@ export interface FocusDetail {
   cans: number
 }
 
-/** One thing a command key would do right now (from the sim's focus). */
+/** What the interact key would do right now (from the sim's focus). */
 export interface FocusHud {
   /** The station's id, or the customer's for a delivery. */
   stationId: string
   stationType: FocusTargetType
   slot: number | null
   action: FocusAction
-  command: KeyCommand
   /** For `unavailable`: why nothing can be done here (e.g. "Out of empty cans."). */
   reason: string | null
   /** For delivering and the pickup area: what's handed over, set aside or picked up. */
@@ -96,10 +93,8 @@ export interface PlayerHud {
   playerId: PlayerId
   /** The can in the player's hands, or `null`. */
   carrying: CarriedCanHud | null
-  /** What the player's command keys would do right now (the sim's main focus), or `null`. */
+  /** What the player's interact key would do right now (the sim's focus), or `null`. */
   focus: FocusHud | null
-  /** What the other command key would do at the same place, if anything (e.g. pick up). */
-  otherFocus: FocusHud | null
   /** The open mixer panel, or `null`. */
   mixer: MixerPanelHud | null
   /** The open sheen picker, or `null`. */
@@ -203,7 +198,7 @@ function focusDetail(
 function focusHud(
   state: GameState,
   playerId: PlayerId,
-  focus: Focus | undefined,
+  focus: Focus | null,
   config: Config
 ): FocusHud | null {
   if (!focus) return null
@@ -215,7 +210,6 @@ function focusHud(
     stationType: station ? station.type : 'customer',
     slot: focus.slot,
     action: focus.action,
-    command: FOCUS_ACTION_COMMAND[focus.action],
     reason: unavailableReason(state, playerId, focus, config),
     detail: focusDetail(state, playerId, focus, config),
   }
@@ -297,8 +291,8 @@ export function selectPlayerHud(
 ): PlayerHud {
   const held = carriedCans(state, playerId)
   const can = held[0]
-  const options = findFocusOptions(state, playerId, config)
-  const picking = sheenPickerOpen && options.some((f) => f.action === 'chooseSheen')
+  const focus = findFocus(state, playerId, config)
+  const picking = sheenPickerOpen && focus?.action === 'chooseSheen'
   return {
     playerId,
     carrying: can
@@ -311,8 +305,7 @@ export function selectPlayerHud(
           orderNumber: can.assignment?.order ?? null,
         }
       : null,
-    focus: focusHud(state, playerId, options[0], config),
-    otherFocus: focusHud(state, playerId, options[1], config),
+    focus: focusHud(state, playerId, focus, config),
     mixer: mixerHud(state, playerId),
     sheenPicker: picking
       ? { options: state.unlocks.sheens.map((id) => ({ id, stock: state.stock.sheens[id] })) }
@@ -394,7 +387,6 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
     a.playerId === b.playerId &&
     sameCan &&
     sameFocusHud(a.focus, b.focus) &&
-    sameFocusHud(a.otherFocus, b.otherFocus) &&
     sameMixer(a.mixer, b.mixer) &&
     samePicker(a.sheenPicker, b.sheenPicker) &&
     a.notice === b.notice &&

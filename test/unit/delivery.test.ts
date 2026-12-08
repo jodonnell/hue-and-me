@@ -302,7 +302,7 @@ describe('the pickup area', () => {
       slot: 0,
       action: 'place',
     })
-    const placed = act(state, { p1: 'pickUpPlace' })
+    const placed = act(state, { p1: 'interact' })
     expect(placed.cans[0]).toMatchObject({
       state: 'ready',
       assignment: { order: 2, item: 0 },
@@ -316,7 +316,7 @@ describe('the pickup area', () => {
     expect(unavailableReason(none, 'p1', findFocus(none, 'p1', NO_ARRIVALS), NO_ARRIVALS)).toBe(
       'No open order needs this paint.'
     )
-    expect(act(none, { p1: 'pickUpPlace' }).cans).toEqual(none.cans)
+    expect(act(none, { p1: 'interact' }).cans).toEqual(none.cans)
     const wet = shop({
       p1: AT_PICKUP_0,
       cans: [
@@ -343,7 +343,7 @@ describe('the pickup area', () => {
       ],
       orders: [order(1, items)],
     })
-    state = act(state, { p1: 'pickUpPlace' })
+    state = act(state, { p1: 'interact' })
     expect(state.cans[0]).toMatchObject({ location: PICKUP(0), assignment: { order: 1, item: 1 } })
 
     // Fetch the next can; at an empty slot it's sent to the bundle's slot instead.
@@ -351,7 +351,7 @@ describe('the pickup area', () => {
       ...state,
       players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_COUNTER_0 } : p)),
     }
-    state = act(state, { p1: 'pickUpPlace' })
+    state = act(state, { p1: 'interact' })
     state = {
       ...state,
       players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_PICKUP_2 } : p)),
@@ -364,7 +364,7 @@ describe('the pickup area', () => {
       ...state,
       players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_PICKUP_0 } : p)),
     }
-    state = act(state, { p1: 'pickUpPlace' })
+    state = act(state, { p1: 'interact' })
     expect(state.cans.filter((c) => c.state === 'ready').map((c) => c.assignment)).toEqual([
       { order: 1, item: 1 },
       { order: 1, item: 0 },
@@ -372,7 +372,7 @@ describe('the pickup area', () => {
     expect(state.orders[0].items.map((i) => i.status)).toEqual(['ready', 'ready', 'inProgress'])
 
     // Empty-handed, Space takes the whole bundle (still set aside for the order).
-    state = act(state, { p1: 'pickUpPlace' })
+    state = act(state, { p1: 'interact' })
     const carried = state.cans.filter((c) => c.location.kind === 'player')
     expect(carried.map((c) => c.id)).toEqual(['can-1', 'can-2'])
     expect(carried.every((c) => c.state === 'ready')).toBe(true)
@@ -414,7 +414,7 @@ describe('the pickup area', () => {
       ...state,
       players: state.players.map((p) => (p.id === 'p1' ? { ...p, x: 5500, y: 5600 } : p)),
     }
-    state = act(state, { p1: 'pickUpPlace' })
+    state = act(state, { p1: 'interact' })
     state = {
       ...state,
       players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_CUSTOMER_1 } : p)),
@@ -478,14 +478,14 @@ describe('one bundle per order', () => {
       cans: [ready('can-1', PICKUP(0), 0), finished('can-2', HELD('p2'))],
       orders: twoBlue,
     })
-    state = act(state, { p1: 'pickUpPlace' })
+    state = act(state, { p1: 'interact' })
     expect(state.cans[0].location).toEqual(HELD('p1'))
     const focus = findFocus(state, 'p2', NO_ARRIVALS)
     expect(focus).toMatchObject({ action: 'unavailable', slot: 2 })
     expect(unavailableReason(state, 'p2', focus, NO_ARRIVALS)).toBe(
       "Customer #1's bundle is being carried."
     )
-    const after = act(state, { p2: 'pickUpPlace' })
+    const after = act(state, { p2: 'interact' })
     expect(after.cans).toEqual(state.cans)
   })
 
@@ -502,7 +502,7 @@ describe('one bundle per order', () => {
         cans: [ready('can-1', PICKUP(0), 0), finished('can-2', HELD(adder))],
         orders: twoBlue,
       })
-      const state = act(start, { [taker]: 'pickUpPlace', [adder]: 'pickUpPlace' })
+      const state = act(start, { [taker]: 'interact', [adder]: 'interact' })
       expect(slotsOf(state).size).toBe(0)
       expect(state.cans.find((c) => c.id === 'can-1')?.location).toEqual(HELD(taker))
       expect(state.cans.find((c) => c.id === 'can-2')).toMatchObject({
@@ -529,11 +529,11 @@ describe('one bundle per order', () => {
       players: start.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_PICKUP_0 } : p)),
     }
     expect(findFocus(home, 'p1', NO_ARRIVALS)).toMatchObject({ action: 'place', slot: 0 })
-    const merged = act(home, { p1: 'pickUpPlace' })
+    const merged = act(home, { p1: 'interact' })
     expect(merged.cans.map((c) => c.location)).toEqual([PICKUP(0), PICKUP(0)])
     expect(slotsOf(merged)).toEqual(new Set([0]))
     // Picked up again, it comes up whole.
-    expect(act(merged, { p1: 'pickUpPlace' }).cans.map((c) => c.location)).toEqual([HELD(), HELD()])
+    expect(act(merged, { p1: 'interact' }).cans.map((c) => c.location)).toEqual([HELD(), HELD()])
   })
 })
 
@@ -607,14 +607,14 @@ describe('customers who give up', () => {
     let state = shop({ p1: AT_PICKUP_0, cans: leftovers, orders: [], customers: [] })
     expect(canGroupProblem(state.cans, 'pickup')).toBeNull()
     // Space takes one at a time.
-    state = act(state, { p1: 'pickUpPlace' })
+    state = act(state, { p1: 'interact' })
     expect(state.cans.map((c) => c.location)).toEqual([PICKUP(0), HELD()])
     // Onto the shelf.
     state = {
       ...state,
       players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_SHELF_0 } : p)),
     }
-    state = act(state, { p1: 'pickUpPlace' })
+    state = act(state, { p1: 'interact' })
     expect(state.cans[1].location).toEqual({ kind: 'slot', stationId: 'shelf-1', slot: 0 })
     // The other one, to a new customer wanting the same.
     state = {
@@ -623,7 +623,7 @@ describe('customers who give up', () => {
       customers: [waiting(2, 4)],
       players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_PICKUP_0 } : p)),
     }
-    state = act(state, { p1: 'pickUpPlace' })
+    state = act(state, { p1: 'interact' })
     state = {
       ...state,
       players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_CUSTOMER_1 } : p)),
@@ -635,7 +635,7 @@ describe('customers who give up', () => {
       ...state,
       players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_SHELF_0 } : p)),
     }
-    state = act(state, { p1: 'pickUpPlace' })
+    state = act(state, { p1: 'interact' })
     state = {
       ...state,
       players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_BIN } : p)),

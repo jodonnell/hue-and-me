@@ -118,7 +118,6 @@ describe('the HUD', () => {
         stationType: 'canSupply' as const,
         slot: null,
         action: 'takeCan' as const,
-        command: 'interact' as const,
         reason: null,
       },
     }

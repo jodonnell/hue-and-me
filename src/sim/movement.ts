@@ -34,10 +34,10 @@ export const IDLE_INPUT: PlayerInput = { moveX: 0, moveY: 0, action: 'none' }
 const ACTIONS: readonly PlayerAction[] = [
   'none',
   'interact',
-  'pickUpPlace',
   'mixerCancel',
   'mixerEmpty',
   'mixerDispense',
+  'mixerTake',
   'claimOrder',
 ]
 

@@ -5,8 +5,10 @@ import {
   type LobbyView,
   type NetGame,
 } from '../../src/session'
+import { createSettingsStore, type SettingsStorage } from '../../src/session'
 import { createGame } from '../../src/sim'
 import OnlineGameScreen from '../../src/ui/OnlineGameScreen'
+import { SettingsContext } from '../../src/ui/settingsContext'
 
 // The real canvas needs PixiJS and WebGL; jsdom has neither.
 vi.mock('../../src/ui/useGameCanvas', () => ({
@@ -127,5 +129,59 @@ describe('the online game screen', () => {
     })
     expect(writeText).toHaveBeenCalledWith('Hue And Me connection details\nRole: host')
     Reflect.deleteProperty(navigator, 'clipboard')
+  })
+})
+
+describe('the info panel (top left)', () => {
+  function memoryStorage(): SettingsStorage & { data: Map<string, string> } {
+    const data = new Map<string, string>()
+    return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) }
+  }
+
+  function renderWith(storage: SettingsStorage, notice: string | null = null) {
+    const store = createSettingsStore(storage)
+    const result = render(
+      <SettingsContext value={store}>
+        <OnlineGameScreen game={GAME} view={{ ...VIEW, notice }} onLeave={() => {}} />
+      </SettingsContext>
+    )
+    return { store, ...result }
+  }
+
+  it('minimizes to a small button showing the room, and stays minimized after a reload', () => {
+    const storage = memoryStorage()
+    const first = renderWith(storage)
+    expect(screen.getByRole('heading', { name: 'Room ABC234' })).toBeInTheDocument()
+    expect(screen.getByText('Controls')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Leave game' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Minimize the info panel' }))
+    expect(first.store.get().infoPanelMinimized).toBe(true)
+    expect(screen.queryByText('Controls')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Leave game' })).toBeNull()
+    const restore = screen.getByRole('button', { name: /Room ABC234/ })
+    expect(restore).toHaveAttribute('aria-expanded', 'false')
+    first.unmount()
+
+    // A new page (a new settings store on the same storage): still minimized.
+    const second = renderWith(storage)
+    expect(screen.queryByText('Controls')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Room ABC234/ }))
+    expect(second.store.get().infoPanelMinimized).toBe(false)
+    expect(screen.getByText('Controls')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Leave game' })).toBeInTheDocument()
+  })
+
+  it('still shows a notice while minimized', () => {
+    const storage = memoryStorage()
+    createSettingsStore(storage).update({ infoPanelMinimized: true })
+    renderWith(storage, 'Lost the matchmaking server.')
+    expect(screen.getByRole('status')).toHaveTextContent('Lost the matchmaking server.')
+  })
+
+  it('says Interact does everything, with each of its keys and no pick up / place key', () => {
+    renderWith(memoryStorage())
+    const help = screen.getByText(/does everything/)
+    expect(help).toHaveTextContent(/Interact \(E or Space\) does everything/)
+    expect(help).not.toHaveTextContent(/pick up and put down|picks up and puts down/)
   })
 })

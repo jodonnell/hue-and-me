@@ -3,11 +3,10 @@ import type { GameViewOptions } from '@/src/render'
 import { createKeyboardInput, createLocalGame } from '@/src/session'
 import { CONFIG, type Config } from '@/src/sim'
 import { ColorBook } from './ColorBook'
+import { ControlsHelp, GameInfoPanel } from './GameInfoPanel'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
-import { MovementKeys } from './MovementKeys'
 import { OrdersPanel, TicketStrip } from './OrderTickets'
-import { mainKeyLabel, movementKeyGroups } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
 import { SpawnCustomerButton } from './SpawnCustomerButton'
@@ -66,25 +65,11 @@ export default function LocalTestScreen({
     return () => game.stop()
   }, [game])
 
-  const interactKey = mainKeyLabel(bindings, 'interact', layout)
-  const placeKey = mainKeyLabel(bindings, 'pickUpPlace', layout)
-
   return (
     <main className="local-test">
       <div ref={hostRef} className="game-host" data-testid="game-host" />
-      <section className="local-test-hud" aria-labelledby="local-test-title">
-        <h1 id="local-test-title">{title}</h1>
-        {/* Folded by default: open, this panel covers the pickup area at the desk's west end. */}
-        <details className="hud-help">
-          {/* Let go of focus, or Space (pick up / place) would fold it again. */}
-          <summary onClick={(event) => event.currentTarget.blur()}>Controls</summary>
-          <p>
-            Walk with <MovementKeys groups={movementKeyGroups(bindings, layout)} />.{' '}
-            <kbd>{interactKey}</kbd> takes an empty can, chooses its sheen, opens the mixer, puts a
-            lid on (hold it to hammer) or throws a can away; <kbd>{placeKey}</kbd> picks up and puts
-            down. Your partner stands still.
-          </p>
-        </details>
+      <GameInfoPanel title={title} titleId="local-test-title">
+        <ControlsHelp bindings={bindings} layout={layout} extra="Your partner stands still." />
         <div className="hud-buttons">
           {SHOW_RESTOCK && (
             <button type="button" className="small-button" onClick={game.restock}>
@@ -96,7 +81,7 @@ export default function LocalTestScreen({
             Back to menu
           </button>
         </div>
-      </section>
+      </GameInfoPanel>
       <TicketStrip
         tickets={hud.tickets}
         selected={overlays.selected}

@@ -6,7 +6,7 @@ import { advanceHammering, advanceShakers } from './finishing'
 import {
   applyAction,
   expireDisposalConfirms,
-  focusForCommand,
+  findFocus,
   isKeyCommand,
   seenFocusMatches,
 } from './interaction'
@@ -77,15 +77,17 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  * straight in; a player without input stands still and does nothing.
  *
  * Order within a tick:
- * 1. Each player's focus for the key they pressed is found from the state as it was before the
- *    tick (what they saw). A command that carries the focus its player saw (`seenFocus`, sent by
+ * 1. Each player's focus for the interact they pressed is found from the state as it was before
+ *    the tick (what they saw). A command that carries the focus its player saw (`seenFocus`, sent by
  *    a networked guest) is dropped unless that still matches (see `seenFocusMatches`). Mixer
  *    panel commands have no focus: they act on the mixer the player is held at.
  * 2. Commands run one at a time in player order (p1, then p2), each re-checked against the state
  *    left by the one before, so two players can never take the same can.
  * 3. Players holding interact (`hold`) or pressing it with a lid to hammer in focus (as they
  *    saw it before the tick) hammer it, re-checked against the state the commands left; a can
- *    gets one tick of hammering per tick however many players hammer it.
+ *    gets one tick of hammering per tick however many players hammer it. Holding does nothing
+ *    else: putting a can down on the lid station (which lids it) takes a press, and hammering
+ *    starts on the next tick the key is still held. Every other action needs a fresh press.
  * 4. Players move in array order, each seeing the others' latest positions. A player at the
  *    mixer panel (after the commands) stays put.
  * 5. Mixers pour whatever is due at the new tick, and shakers that were already running shake
@@ -109,7 +111,7 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
   )
   const focuses = state.players.map(({ id }, index) => {
     const action = playerInputs[index].action ?? 'none'
-    return isKeyCommand(action) ? focusForCommand(state, id, action, config) : null
+    return isKeyCommand(action) ? findFocus(state, id, config) : null
   })
 
   // What a held (or pressed) interact would hammer, as each player saw it before the tick. A
@@ -120,7 +122,7 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
       input.action === 'interact' &&
       (input.seenFocus === undefined || seenFocusMatches(input.seenFocus, focuses[index]))
     const pressing = input.hold === true || pressed
-    const focus = pressing ? focusForCommand(state, id, 'interact', config) : null
+    const focus = pressing ? findFocus(state, id, config) : null
     return { playerId: id, focus: focus?.action === 'hammer' ? focus : null }
   })
 

@@ -18,7 +18,7 @@ import {
   type SettingsStorage,
   selectPlayerHud,
 } from '@/src/session'
-import { hudPrompts, keyLabel, mainKeyLabel, movementKeysText } from '@/src/ui/prompts'
+import { hudPrompt, keyLabel, mainKeyLabel, movementKeysText } from '@/src/ui/prompts'
 import { createGame } from '@/src/sim'
 
 const { dvorak, azerty, colemak } = KEYBOARD_LAYOUTS
@@ -120,12 +120,11 @@ describe('key labels on each layout', () => {
         stationType: 'canSupply' as const,
         slot: null,
         action: 'takeCan' as const,
-        command: 'interact' as const,
         reason: null,
       },
     }
-    expect(hudPrompts(hud, DEFAULT_KEY_BINDINGS, dvorak)[0].key).toBe('.')
-    expect(hudPrompts(hud, DEFAULT_KEY_BINDINGS, colemak)[0].key).toBe('F')
+    expect(hudPrompt(hud, DEFAULT_KEY_BINDINGS, dvorak)?.key).toBe('.')
+    expect(hudPrompt(hud, DEFAULT_KEY_BINDINGS, colemak)?.key).toBe('F')
   })
 
   it('labels a key remapped on a non-QWERTY layout by what that layout prints', () => {
@@ -259,7 +258,8 @@ describe('putting actions on their letters (the optional preset)', () => {
 
   it('Dvorak: Interact on the key printed E, swapping Move right onto Interact’s old key', () => {
     const keys = letterKeyBindings(DEFAULT_KEY_BINDINGS, dvorak)!
-    expect(keys.interact).toEqual(['KeyD'])
+    // Interact keeps Space as its second key.
+    expect(keys.interact).toEqual(['KeyD', 'Space'])
     expect(keys.orders).toEqual(['KeyX'])
     expect(keys.ping).toEqual(['KeyY'])
     expect(mainKeyLabel(keys, 'interact', dvorak)).toBe('E')
@@ -270,7 +270,6 @@ describe('putting actions on their letters (the optional preset)', () => {
     expect(keys.moveLeft).toEqual(['KeyA', 'ArrowLeft'])
     expect(keys.moveDown).toEqual(['KeyS', 'ArrowDown'])
     expect(keys.moveRight).toEqual(['KeyE', 'ArrowRight'])
-    expect(keys.pickUpPlace).toEqual(['Space'])
     expect(keys.cancel).toEqual(['Escape'])
   })
 
@@ -283,7 +282,7 @@ describe('putting actions on their letters (the optional preset)', () => {
     expect(fr.moveLeft).toEqual(['KeyQ', 'ArrowLeft'])
     expect(fr.moveUp).toEqual(['KeyW', 'ArrowUp'])
     const cm = letterKeyBindings(DEFAULT_KEY_BINDINGS, colemak)!
-    expect(cm.interact).toEqual(['KeyK'])
+    expect(cm.interact).toEqual(['KeyK', 'Space'])
     expect(cm.ping).toEqual(['KeyE'])
     expect(movementKeysText(cm, colemak)).toBe('W A R S or ↑ ← ↓ →')
   })
@@ -299,8 +298,8 @@ describe('putting actions on their letters (the optional preset)', () => {
   })
 
   it('starts from the current bindings', () => {
-    const custom = { ...DEFAULT_KEY_BINDINGS, pickUpPlace: ['KeyM'] }
-    expect(letterKeyBindings(custom, dvorak)!.pickUpPlace).toEqual(['KeyM'])
+    const custom = { ...DEFAULT_KEY_BINDINGS, interact: ['KeyE', 'KeyM'] }
+    expect(letterKeyBindings(custom, dvorak)!.interact).toEqual(['KeyD', 'KeyM'])
   })
 
   it('gives nothing for a layout missing a letter, or printing one on a key that can’t be bound', () => {

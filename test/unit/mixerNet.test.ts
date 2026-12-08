@@ -59,6 +59,7 @@ describe('mixer messages', () => {
     const inputs: GuestInput[] = [
       { seq: 1, moveX: 0, moveY: 0, action: 'mixerCancel', seenFocus: null },
       { seq: 2, moveX: 0, moveY: 0, action: 'mixerEmpty', seenFocus: null },
+      { seq: 5, moveX: 0, moveY: 0, action: 'mixerTake', seenFocus: null },
       {
         seq: 3,
         moveX: 0,
@@ -99,6 +100,10 @@ describe('mixer messages', () => {
     [
       'a panel command with a focus',
       { action: 'mixerCancel', seenFocus: { stationId: 'mixer-1', slot: 0, action: 'openMixer' } },
+    ],
+    [
+      'Take the can with a focus',
+      { action: 'mixerTake', seenFocus: { stationId: 'mixer-1', slot: 0, action: 'pickUp' } },
     ],
     [
       'choosing without a sheen',

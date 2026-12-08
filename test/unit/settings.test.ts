@@ -53,7 +53,7 @@ describe('assignKey (remapping)', () => {
     const result = assignKey(DEFAULT_KEY_BINDINGS, 'interact', 0, 'KeyR')
     expect(result).toEqual({
       ok: true,
-      bindings: { ...DEFAULT_KEY_BINDINGS, interact: ['KeyR'] },
+      bindings: { ...DEFAULT_KEY_BINDINGS, interact: ['KeyR', 'Space'] },
       swapped: null,
     })
   })
@@ -70,24 +70,24 @@ describe('assignKey (remapping)', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.bindings.moveUp).toEqual(['KeyE', 'ArrowUp'])
-    expect(result.bindings.interact).toEqual(['KeyW'])
+    expect(result.bindings.interact).toEqual(['KeyW', 'Space'])
     expect(result.swapped).toEqual({ action: 'interact', key: 'KeyW' })
     expectNoConflicts(result.bindings)
   })
 
   it('takes a spare key from another action when adding a second key', () => {
     // ArrowUp is moveUp's second key; moveUp keeps W.
-    const result = assignKey(DEFAULT_KEY_BINDINGS, 'interact', 1, 'ArrowUp')
-    expect(result.ok && result.bindings.interact).toEqual(['KeyE', 'ArrowUp'])
+    const result = assignKey(DEFAULT_KEY_BINDINGS, 'ping', 1, 'ArrowUp')
+    expect(result.ok && result.bindings.ping).toEqual(['KeyF', 'ArrowUp'])
     expect(result.ok && result.bindings.moveUp).toEqual(['KeyW'])
     expect(result.ok && result.swapped).toEqual({ action: 'moveUp', key: null })
   })
 
   it("refuses to take an action's only key when it has nothing to give back", () => {
-    expect(assignKey(DEFAULT_KEY_BINDINGS, 'interact', 1, 'Space')).toEqual({
+    expect(assignKey(DEFAULT_KEY_BINDINGS, 'ping', 1, 'KeyQ')).toEqual({
       ok: false,
       reason: 'lastKey',
-      action: 'pickUpPlace',
+      action: 'orders',
     })
   })
 
@@ -141,10 +141,13 @@ describe('clearKey', () => {
   it('removes a second key', () => {
     const result = clearKey(DEFAULT_KEY_BINDINGS, 'moveUp', 1)
     expect(result.ok && result.bindings.moveUp).toEqual(['KeyW'])
+    // Interact can lose Space, its second key.
+    const noSpace = clearKey(DEFAULT_KEY_BINDINGS, 'interact', 1)
+    expect(noSpace.ok && noSpace.bindings.interact).toEqual(['KeyE'])
   })
 
   it("refuses to remove an action's only key, or Esc", () => {
-    expect(clearKey(DEFAULT_KEY_BINDINGS, 'interact', 0)).toMatchObject({
+    expect(clearKey(DEFAULT_KEY_BINDINGS, 'ping', 0)).toMatchObject({
       ok: false,
       reason: 'lastKey',
     })
@@ -172,7 +175,68 @@ describe('parseSettings (untrusted stored values)', () => {
       playerName: 'Rosa',
       apron: 'orange' as const,
     }
-    expect(parseSettings(JSON.parse(JSON.stringify({ version: 1, ...settings })))).toEqual(settings)
+    expect(parseSettings(JSON.parse(JSON.stringify({ version: 2, ...settings })))).toEqual(settings)
+  })
+
+  it('loads settings stored with the old pick up / place key, dropping that binding', () => {
+    // Version 1, from before the single interact key: Space picked up and put down.
+    const old = {
+      version: 1,
+      bindings: {
+        ...DEFAULT_KEY_BINDINGS,
+        moveUp: ['KeyI', 'ArrowUp'],
+        interact: ['KeyR'],
+        pickUpPlace: ['Space'],
+        ping: ['KeyG'],
+      },
+      uiScale: 125,
+    }
+    const parsed = parseSettings(JSON.parse(JSON.stringify(old)))
+    expect(parsed.bindings).not.toHaveProperty('pickUpPlace')
+    // The other choices are kept, and Space moves to Interact as its second key.
+    expect(parsed.bindings.moveUp).toEqual(['KeyI', 'ArrowUp'])
+    expect(parsed.bindings.ping).toEqual(['KeyG'])
+    expect(parsed.bindings.interact).toEqual(['KeyR', 'Space'])
+    expect(parsed.uiScale).toBe(125)
+    expectNoConflicts(parsed.bindings)
+    // Interact already has two keys, or the old key went elsewhere: it's simply dropped.
+    const full = parseBindings({
+      ...DEFAULT_KEY_BINDINGS,
+      interact: ['KeyE', 'KeyR'],
+      pickUpPlace: ['KeyM'],
+    })
+    expect(full.interact).toEqual(['KeyE', 'KeyR'])
+    expect(BINDING_ACTIONS.flatMap((a) => full[a])).not.toContain('KeyM')
+    const taken = parseBindings({
+      ...DEFAULT_KEY_BINDINGS,
+      interact: ['KeyE'],
+      ping: ['Space'],
+      pickUpPlace: ['Space', 'Bogus'],
+    })
+    expect(taken.interact).toEqual(['KeyE'])
+    expect(taken.ping).toEqual(['Space'])
+    expectNoConflicts(taken)
+  })
+
+  it('loads old settings through the store, with the stored bindings', () => {
+    const storage = memoryStorage({
+      [SETTINGS_CONFIG.storageKey]: JSON.stringify({
+        version: 1,
+        bindings: { ...DEFAULT_KEY_BINDINGS, interact: ['KeyE'], pickUpPlace: ['Space'] },
+        masterVolume: 20,
+      }),
+    })
+    const loaded = createSettingsStore(storage).get()
+    expect(loaded.bindings).toEqual(DEFAULT_KEY_BINDINGS)
+    expect(loaded.masterVolume).toBe(20)
+  })
+
+  it('reads whether the info panel is minimized: only `true` minimizes it', () => {
+    expect(parseSettings({ infoPanelMinimized: true }).infoPanelMinimized).toBe(true)
+    for (const value of [false, 'true', 1, null, {}]) {
+      expect(parseSettings({ infoPanelMinimized: value }).infoPanelMinimized).toBe(false)
+    }
+    expect(DEFAULT_SETTINGS.infoPanelMinimized).toBe(false)
   })
 
   it('drops unknown fields and fixes bad ones one by one', () => {
@@ -245,7 +309,7 @@ describe('the settings store (persistence and reset)', () => {
     })
 
     const again = createSettingsStore(storage).get()
-    expect(again.bindings.interact).toEqual(['KeyR'])
+    expect(again.bindings.interact).toEqual(['KeyR', 'Space'])
     expect(again.uiScale).toBe(125)
     expect(again.reducedMotion).toBe('off')
     expect(again.masterVolume).toBe(40)
@@ -258,7 +322,7 @@ describe('the settings store (persistence and reset)', () => {
     expect(store.get().masterVolume).toBe(100)
   })
 
-  it('resets the controls only, or everything but the remembered name and apron', () => {
+  it('resets the controls only, or everything but the remembered name, apron and panel', () => {
     const storage = memoryStorage()
     const store = createSettingsStore(storage)
     store.update({
@@ -266,6 +330,7 @@ describe('the settings store (persistence and reset)', () => {
       uiScale: 150,
       playerName: 'Rosa',
       apron: 'orange',
+      infoPanelMinimized: true,
     })
     store.resetBindings()
     expect(store.get().bindings).toEqual(DEFAULT_KEY_BINDINGS)
@@ -273,7 +338,12 @@ describe('the settings store (persistence and reset)', () => {
 
     store.update({ bindings: { ...DEFAULT_KEY_BINDINGS, interact: ['KeyR'] } })
     store.resetAll()
-    expect(store.get()).toEqual({ ...DEFAULT_SETTINGS, playerName: 'Rosa', apron: 'orange' })
+    expect(store.get()).toEqual({
+      ...DEFAULT_SETTINGS,
+      playerName: 'Rosa',
+      apron: 'orange',
+      infoPanelMinimized: true,
+    })
     expect(createSettingsStore(storage).get().bindings).toEqual(DEFAULT_KEY_BINDINGS)
   })
 

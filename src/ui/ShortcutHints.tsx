@@ -98,7 +98,7 @@ export function ShortcutHints({
                     : undefined
               }
               onClick={(event) => {
-                // Don't keep focus: Space (pick up / place) would press the button again.
+                // Don't keep focus: Space (a second Interact key) would press the button again.
                 event.currentTarget.blur()
                 // Like the keys: nothing while paused or with a panel open.
                 if (active) show(action)

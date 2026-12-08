@@ -35,7 +35,7 @@ interface SettingsScreenProps {
 
 /** Notes shown under an action's name. */
 const ACTION_NOTES: Partial<Record<BindingAction, string>> = {
-  interact: 'Hold to hammer',
+  interact: 'Does everything; hold to hammer',
   recipeBook: 'Coming soon',
   orders: 'Coming soon',
   ping: 'Coming soon',

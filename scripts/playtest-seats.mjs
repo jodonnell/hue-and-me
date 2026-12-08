@@ -1,6 +1,7 @@
 /*
- * Scripted two-tab playtest (subtask 2.10): seat 1 (host) runs production, seat 2 (guest) takes
- * orders and delivers bundles from the pickup area. Both tabs are driven with real key presses;
+ * Scripted two-tab playtest (subtask 2.10, one interact key since 2.11): seat 1 (host) runs
+ * production, seat 2 (guest) takes orders and delivers bundles from the pickup area. Both tabs
+ * are driven with real key presses, Interact (E) only besides walking and the panels' keys;
  * positions are read from the dev-only `window.__hueFrame` hook so walking is closed-loop (BFS
  * over the store's tiles, one grid axis at a time), and every press is checked against the HUD
  * prompt. It exits 0 once it has completed `targetOrders` orders including a multi-can one.
@@ -14,13 +15,15 @@
  *
  * Usage: node scripts/playtest-seats.mjs [baseUrl] [ordersParam] [targetOrders]
  *   e.g. node scripts/playtest-seats.mjs http://localhost:5173/ 1-2 5
- * Screenshots go to `PLAYTEST_SHOTS` (default ./playtest-shots) as 210-*.png.
+ * Screenshots go to `PLAYTEST_SHOTS` (default ./playtest-shots) as `<PLAYTEST_PREFIX>-*.png`
+ * (default 211).
  */
 import { mkdirSync } from 'node:fs'
 import process from 'node:process'
 import puppeteer from 'puppeteer-core'
 
 const dir = process.env.PLAYTEST_SHOTS ?? 'playtest-shots'
+const prefix = process.env.PLAYTEST_PREFIX ?? '211'
 mkdirSync(dir, { recursive: true })
 const base = process.argv[2] ?? 'http://localhost:5173/'
 const ordersParam = process.argv[3] ?? '1-2'
@@ -240,8 +243,26 @@ async function act(page, want, key, waitMs = 2500) {
     }
     await sleep(60)
   }
-  await page.screenshot({ path: `${dir}/210-fail-${page.label}.png` })
+  await page.screenshot({ path: `${dir}/${prefix}-fail-${page.label}.png` })
   throw new Error(`${page.label}: HUD never showed ${want}; it shows: ${h}`)
+}
+
+/** Waits for the HUD to show `want`, then holds E until the lid station's can is sealed. */
+async function holdToSeal(page, want, lid) {
+  const started = Date.now()
+  let h = ''
+  while (!(typeof want === 'string' ? h.includes(want) : want.test(h))) {
+    if (Date.now() - started > 2500)
+      throw new Error(`${page.label}: HUD never showed ${want}: ${h}`)
+    await sleep(60)
+    h = await hud(page)
+  }
+  await page.keyboard.down('KeyE')
+  await sleep(900)
+  await shotOnce(page, 'host-hammering')
+  await untilState(page, (g) => inSlot(g, lid.id)?.state === 'sealed', 5000, 'sealed lid')
+  await page.keyboard.up('KeyE')
+  await sleep(100)
 }
 
 async function untilState(page, pred, waitMs, what) {
@@ -262,7 +283,7 @@ const inSlot = (f, stationId) =>
 let shots = 0
 async function shot(page, name) {
   shots += 1
-  await page.screenshot({ path: `${dir}/210-${String(shots).padStart(2, '0')}-${name}.png` })
+  await page.screenshot({ path: `${dir}/${prefix}-${String(shots).padStart(2, '0')}-${name}.png` })
 }
 const seen = new Set()
 async function shotOnce(page, name) {
@@ -326,7 +347,7 @@ async function hostLoop(page) {
     if (inShaker && inShaker.state === 'shaking' && inShaker.shakeTicks >= 300) {
       await goTo(page, me, workTile(shaker))
       await shotOnce(page, 'host-shaker-done')
-      await act(page, 'Pick up the can from the shaker', 'Space')
+      await act(page, 'Take the can out', 'KeyE')
       let ok = false
       for (const tile of [
         { x: pickup.x, y: pickup.y - 1 },
@@ -336,7 +357,7 @@ async function hostLoop(page) {
         const hh = await hud(page)
         if (/aside for customer|bundle in the pickup area/.test(hh)) {
           await shotOnce(page, 'host-set-aside-prompt')
-          await act(page, /aside for customer|bundle in the pickup area/, 'Space')
+          await act(page, /aside for customer|bundle in the pickup area/, 'KeyE')
           ok = true
           break
         }
@@ -355,33 +376,27 @@ async function hostLoop(page) {
     // 2. A sealed can on the lid station and the shaker free: load it.
     if (onLid?.state === 'sealed' && !inShaker) {
       await goTo(page, me, workTile(lid))
-      await act(page, 'Pick up the can from the lid station', 'Space')
+      await act(page, 'Take the sealed can', 'KeyE')
       await goTo(page, me, workTile(shaker))
-      await act(page, 'Put the can in the shaker', 'Space')
+      await act(page, 'Put in the shaker', 'KeyE')
       await sleep(400)
       await shotOnce(page, 'host-shaking')
       continue
     }
-    // 3. A can on the lid station to lid and hammer.
+    // 3. A can left on the lid station part hammered: hold E to finish it.
     if (onLid && onLid.state !== 'sealed') {
       await goTo(page, me, workTile(lid))
-      if ((await hud(page)).includes('Put the lid on')) await act(page, 'Put the lid on', 'KeyE')
-      await act(page, 'Hold to hammer', 'KeyE', 2000).catch(() => {})
-      await page.keyboard.down('KeyE')
-      await sleep(900)
-      await shotOnce(page, 'host-hammering')
-      await untilState(page, (g) => inSlot(g, lid.id)?.state === 'sealed', 5000, 'sealed lid')
-      await page.keyboard.up('KeyE')
-      await sleep(100)
+      await holdToSeal(page, /Hold to hammer|Put the lid on/, lid)
       continue
     }
     // 4. A full can in the mixer and the lid station free: move it over.
     const full = inMixer && Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) === 4
     if (full && !onLid && f.pours === 0) {
       await goTo(page, me, workTile(mixer))
-      await act(page, 'Pick up the can from the mixer', 'Space')
+      await act(page, 'Take the can', 'KeyE')
       await goTo(page, me, workTile(lid))
-      await act(page, 'Put the can on the lid station', 'Space')
+      // One hold: the can goes down, gets its lid and is hammered shut.
+      await holdToSeal(page, 'Lid it', lid)
       continue
     }
     // 5. An order item no can is on yet: start one.
@@ -402,8 +417,8 @@ async function hostLoop(page) {
       await page.keyboard.press(SHEEN_KEYS[item.sheen])
       await sleep(150)
       await goTo(page, me, workTile(mixer))
-      await act(page, 'Put the can in the mixer', 'Space')
-      await act(page, 'Open the mixer panel', 'KeyE')
+      // One press puts the can in and opens the panel.
+      await act(page, 'Put in the mixer', 'KeyE')
       await page.waitForSelector('.mixer-panel', { timeout: 3000 }).catch(() => {})
       for (const k of pourKeys(item.color)) {
         await page.keyboard.press(k)
@@ -450,7 +465,7 @@ async function guestLoop(page) {
         const h = await hud(page)
         if (h.includes(`Pick up customer #${n}'s bundle`)) {
           if (readyOrder.items.length > 1) await shotOnce(page, 'guest-multi-bundle-prompt')
-          await act(page, `Pick up customer #${n}'s bundle`, 'Space')
+          await act(page, `Pick up customer #${n}'s bundle`, 'KeyE')
           picked = true
           break
         }

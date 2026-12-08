@@ -58,7 +58,7 @@ describe('guest input messages', () => {
   it('round-trip, with and without a command', () => {
     const inputs: GuestInput[] = [
       { seq: 1, moveX: 0, moveY: 0, action: 'none', seenFocus: null },
-      { seq: 99, moveX: -1, moveY: 1, action: 'pickUpPlace', seenFocus: FOCUS },
+      { seq: 99, moveX: -1, moveY: 1, action: 'interact', seenFocus: FOCUS },
       {
         seq: 7,
         moveX: 1,
@@ -87,7 +87,7 @@ describe('guest input messages', () => {
   })
 
   it('reject malformed input without throwing', () => {
-    const ok = { seq: 3, moveX: 1, moveY: 0, action: 'pickUpPlace', seenFocus: FOCUS }
+    const ok = { seq: 3, moveX: 1, moveY: 0, action: 'interact', seenFocus: FOCUS }
     const bad: unknown[] = [
       { ...ok, seq: 0 },
       { ...ok, seq: -1 },
@@ -101,7 +101,8 @@ describe('guest input messages', () => {
       { ...ok, action: 'explode' },
       { ...ok, action: 'toString' },
       { ...ok, seenFocus: null }, // a command needs the focus it was meant for
-      { ...ok, seenFocus: { ...FOCUS, action: 'takeCan' } }, // wrong key for that focus
+      { ...ok, action: 'pickUpPlace' }, // the old second key command is gone (protocol 11)
+      { ...ok, seenFocus: { ...FOCUS, action: 'explode' } },
       { ...ok, seenFocus: { ...FOCUS, slot: -1 } },
       { ...ok, seenFocus: { ...FOCUS, slot: NET_CONFIG.maxStationSlots } },
       { ...ok, seenFocus: { ...FOCUS, slot: '1' } },

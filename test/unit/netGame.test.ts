@@ -135,8 +135,8 @@ describe('networked play', () => {
     const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 70 } })
     await pair.run(300)
     expect(pair.guest.getHud().focus).toMatchObject({ stationId: 'front-counter', slot: 1 })
-    pair.guestKeys.press('pickUpPlace')
-    pair.hostKeys.press('pickUpPlace')
+    pair.guestKeys.press('interact')
+    pair.hostKeys.press('interact')
     let guestEverCarried = false
     await pair.run(800, 5, () => {
       if (pair.guest.getHud().carrying) guestEverCarried = true
@@ -153,9 +153,9 @@ describe('networked play', () => {
     const state = atCounter({ x: 5100, y: 5500 }, { x: 5900, y: 5500 }, [1])
     const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 70 } })
     await pair.run(300)
-    pair.guestKeys.press('pickUpPlace')
+    pair.guestKeys.press('interact')
     await pair.run(120) // the guest's press reaches the host and is used
-    pair.hostKeys.press('pickUpPlace')
+    pair.hostKeys.press('interact')
     await pair.run(600)
     const host = pair.host.getFrame().current
     expect(carriedCan(host, 'p2')?.id).toBe('can-1')
@@ -169,12 +169,12 @@ describe('networked play', () => {
     await pair.run(300)
     // Hold the guest's press back until just after a host tick (ticks fall on multiples of the
     // tick length), then press on the host too: both reach the host's next tick together.
-    pair.guestKeys.press('pickUpPlace')
+    pair.guestKeys.press('interact')
     const arrival = 300 + 2.5 * TICK_MS
     pair.network.stall(arrival)
     await pair.run(arrival - 300)
     expect(pair.host.getFrame().current.cans[0].location.kind).toBe('slot')
-    pair.hostKeys.press('pickUpPlace')
+    pair.hostKeys.press('interact')
     await pair.run(500)
     const host = pair.host.getFrame().current
     // The host runs players in order, p1 first: the host gets it, the guest's press is refused.
@@ -190,8 +190,8 @@ describe('networked play', () => {
     const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 80 } })
     await pair.run(300)
     expect(pair.guest.getHud().focus).toMatchObject({ slot: 1, action: 'pickUp' })
-    pair.hostKeys.press('pickUpPlace')
-    pair.guestKeys.press('pickUpPlace')
+    pair.hostKeys.press('interact')
+    pair.guestKeys.press('interact')
     await pair.run(800)
     const host = pair.host.getFrame().current
     expect(carriedCan(host, 'p1')?.id).toBe('can-1')
@@ -199,7 +199,7 @@ describe('networked play', () => {
     expect(canInSlot(host, 'front-counter', 2)?.id).toBe('can-2')
     // The guest's prompt now points at the other can, and a fresh press takes it.
     expect(pair.guest.getHud().focus).toMatchObject({ slot: 2, action: 'pickUp' })
-    pair.guestKeys.press('pickUpPlace')
+    pair.guestKeys.press('interact')
     await pair.run(500)
     expect(carriedCan(pair.host.getFrame().current, 'p2')?.id).toBe('can-2')
   })
@@ -209,12 +209,12 @@ describe('networked play', () => {
     const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 50 } })
     await pair.run(300)
     // The host picks the can up and puts it into slot 0; the guest takes it from there.
-    pair.hostKeys.press('pickUpPlace')
+    pair.hostKeys.press('interact')
     await pair.run(200)
     pair.hostKeys.walk(-1, 0)
     await pair.run(TICK_MS * 4)
     pair.hostKeys.walk(0, 0)
-    pair.hostKeys.press('pickUpPlace')
+    pair.hostKeys.press('interact')
     await pair.run(400)
     expect(canInSlot(pair.guest.getFrame().current, 'front-counter', 0)?.id).toBe('can-1')
     pair.hostKeys.walk(-1, 0)
@@ -225,7 +225,7 @@ describe('networked play', () => {
     pair.guestKeys.walk(0, 0)
     await pair.run(300)
     expect(pair.guest.getHud().focus).toMatchObject({ slot: 0, action: 'pickUp' })
-    pair.guestKeys.press('pickUpPlace')
+    pair.guestKeys.press('interact')
     await pair.run(400)
     expect(carriedCan(pair.host.getFrame().current, 'p2')?.id).toBe('can-1')
     expect(pair.guest.getHud().carrying?.id).toBe('can-1')
@@ -303,7 +303,7 @@ describe('networked play', () => {
     }
     const pair = await netGamePair({ initialState: withCan })
     await pair.run(300)
-    pair.hostKeys.press('pickUpPlace')
+    pair.hostKeys.press('interact')
     const seen: string[] = []
     await pair.run(400, 5, () => {
       const host = pair.host.getFrame().current.cans[0].location.kind
@@ -320,7 +320,7 @@ describe('networked play', () => {
     const state = atCounter({ x: 5100, y: 5500 }, { x: 5900, y: 5500 }, [1])
     const pair = await netGamePair({ initialState: state })
     await pair.run(300)
-    pair.hostKeys.press('pickUpPlace')
+    pair.hostKeys.press('interact')
     let checked = 0
     await pair.run(300, 5, () => {
       const frame = pair.guest.getFrame()

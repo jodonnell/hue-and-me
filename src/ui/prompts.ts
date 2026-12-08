@@ -22,7 +22,7 @@ import {
 } from '@/src/session'
 
 /*
- * Words for the HUD: what the player is carrying and what their command keys would do. The sim
+ * Words for the HUD: what the player is carrying and what their interact key would do. The sim
  * decides the action (its focus); this only describes it.
  */
 
@@ -127,6 +127,9 @@ export function promptText(
       if (stationType === 'pickupArea' && order !== null) {
         return `Pick up customer #${order}'s bundle`
       }
+      if (stationType === 'mixer') return 'Take the can'
+      if (stationType === 'shaker') return 'Take the can out'
+      if (stationType === 'lidStation') return 'Take the sealed can'
       return `Pick up the can from the ${name}`
     case 'place':
       if (stationType === 'pickupArea' && order !== null) {
@@ -134,6 +137,9 @@ export function promptText(
           ? `Put customer #${order}'s bundle in the pickup area`
           : `Set ${paintWords(detail)} aside for customer #${order}`
       }
+      if (stationType === 'mixer') return 'Put in the mixer'
+      if (stationType === 'lidStation') return 'Lid it (hold to hammer it shut)'
+      if (stationType === 'shaker') return 'Put in the shaker'
       return `Put the can ${preposition} the ${name}`
     case 'deliver':
       return order !== null
@@ -144,7 +150,7 @@ export function promptText(
     case 'openMixer':
       return 'Open the mixer panel'
     case 'putLid':
-      return 'Put the lid on'
+      return 'Put the lid on (hold to hammer it shut)'
     case 'hammer':
       return 'Hold to hammer the lid shut'
     case 'takeOrder':
@@ -220,7 +226,6 @@ export const ACTION_LABELS: Record<BindingAction, string> = {
   moveLeft: 'Move left',
   moveRight: 'Move right',
   interact: 'Interact',
-  pickUpPlace: 'Pick up / place',
   recipeBook: 'Recipe book',
   orders: 'Active orders',
   ping: 'Ping',
@@ -278,7 +283,7 @@ function focusPrompt(focus: FocusHud, bindings: KeyBindings, layout: KeyLayoutMa
   if (focus.action === 'unavailable') {
     return { key: null, text: focus.reason ?? promptText(focus.action, focus.stationType) }
   }
-  const code = bindings[focus.command][0]
+  const code = bindings.interact[0]
   return {
     key: code ? keyLabel(code, layout) : '(unbound)',
     text: promptText(focus.action, focus.stationType, focus.detail),
@@ -292,17 +297,6 @@ export function hudPrompt(
   layout: KeyLayoutMap = QWERTY_LAYOUT
 ): HudPrompt | null {
   return hud.focus ? focusPrompt(hud.focus, bindings, layout) : null
-}
-
-/** Every prompt for the player's focus: the main one, then the other key's (e.g. pick up). */
-export function hudPrompts(
-  hud: PlayerHud,
-  bindings: KeyBindings,
-  layout: KeyLayoutMap = QWERTY_LAYOUT
-): HudPrompt[] {
-  return [hud.focus, hud.otherFocus]
-    .filter((f): f is FocusHud => f !== null)
-    .map((f) => focusPrompt(f, bindings, layout))
 }
 
 /** An ingredient's display name. */

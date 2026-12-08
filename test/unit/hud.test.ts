@@ -11,7 +11,7 @@ function game(p1: { x: number; y: number }, cans: GameState['cans'] = []): GameS
 }
 
 describe('selectPlayerHud', () => {
-  it('describes the focus with its station type and command key', () => {
+  it('describes the focus with its station type', () => {
     expect(selectPlayerHud(game({ x: 1500, y: 2400 }), 'p1')).toEqual({
       playerId: 'p1',
       carrying: null,
@@ -20,11 +20,9 @@ describe('selectPlayerHud', () => {
         stationType: 'canSupply',
         slot: null,
         action: 'takeCan',
-        command: 'interact',
         reason: null,
         detail: null,
       },
-      otherFocus: null,
       mixer: null,
       sheenPicker: null,
       notice: null,

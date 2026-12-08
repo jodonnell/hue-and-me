@@ -80,7 +80,7 @@ export function TicketStrip({ tickets, selected, onSelect, partnerName }: Ticket
                 aria-label={description}
                 title={description}
                 onClick={(event) => {
-                  // Don't keep focus: Space (pick up / place) would press it again.
+                  // Don't keep focus: Space (a second Interact key) would press it again.
                   event.currentTarget.blur()
                   onSelect(isSelected ? null : ticket.orderNumber)
                 }}

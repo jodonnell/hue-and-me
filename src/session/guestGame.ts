@@ -9,7 +9,6 @@ import {
   CONFIG,
   dispenseProblem,
   findFocus,
-  focusForCommand,
   isKeyCommand,
   movePlayer,
   movementInput,
@@ -267,7 +266,7 @@ export function createGuestGame({
       if (isKeyCommand(action)) {
         // A key command goes with the focus shown right now; with nothing it applies to, it's
         // dropped (so is one that can only be refused).
-        const focus = focusForCommand(view, selfId, action, config)
+        const focus = findFocus(view, selfId, config)
         const usable =
           focus !== null &&
           focus.action !== 'unavailable' &&
@@ -297,7 +296,10 @@ export function createGuestGame({
         }
       }
       connection.send(encodeMessage({ t: 'input', input: sent }))
-      const unlocks = sent.action === 'mixerCancel' || sent.action === 'mixerDispense'
+      const unlocks =
+        sent.action === 'mixerCancel' ||
+        sent.action === 'mixerDispense' ||
+        sent.action === 'mixerTake'
       pending.push({ seq, move, unlocks })
       if (pending.length > NET_CONFIG.maxUnackedInputs) {
         pending = pending.slice(-NET_CONFIG.maxUnackedInputs)
