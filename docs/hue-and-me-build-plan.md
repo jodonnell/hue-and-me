@@ -15,7 +15,7 @@
 | 2    | Paint production and customers             | 13/13 ✅ |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅   |
 | 4    | Warehouse, equipment and cooperation       | 7/7 ✅   |
-| 5    | Polish, tutorial, balancing and deployment | 0/6      |
+| 5    | Polish, tutorial, balancing and deployment | 7/7 ✅   |
 
 How this plan is organized:
 
