@@ -1,5 +1,11 @@
 import { Graphics } from 'pixi.js'
-import type { Direction, StationType } from '@/src/sim'
+import {
+  SEALED_STATES,
+  canBeHammered,
+  type CanState,
+  type Direction,
+  type StationType,
+} from '@/src/sim'
 import { parseStationKey, type ArtKey, type CharacterLook, type CharacterView } from './artKeys'
 import { worldToScreen } from './iso'
 import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
@@ -23,7 +29,7 @@ export function drawPlaceholder(key: ArtKey): Graphics {
   else if (key === 'wall/back') drawWall(g, ART_HEIGHTS.backWall)
   else if (key === 'wall/front') drawWall(g, ART_HEIGHTS.frontWall)
   else if (key === 'door/warehouse') drawWarehouseDoor(g)
-  else if (key.startsWith('can/')) drawCan(g, key === 'can/empty')
+  else if (key.startsWith('can/')) drawCan(g, key.slice('can/'.length) as CanState)
   else if (key.startsWith('player/')) {
     const [, look, view] = key.split('/') as [string, CharacterLook, CharacterView]
     drawCharacter(g, look, view)
@@ -735,11 +741,11 @@ function drawCharacter(g: Graphics, look: CharacterLook, view: CharacterView): v
 // Cans
 
 /**
- * An open paint can, its bottom centre at (0, 0): white body with a teal label, a metal rim
- * around what's inside (bare metal when empty, pale paint otherwise), and a wire handle. Lids
- * and the paint's own color come with the production stations (2.2, 2.3).
+ * A paint can, its bottom centre at (0, 0): white body with a teal label and a wire handle. Open
+ * (a metal rim around what's inside: bare metal when empty, pale paint otherwise) until a lid
+ * goes on: a loose lid sits askew on top, a hammered one sits flat with a rim of dents.
  */
-function drawCan(g: Graphics, empty: boolean): void {
+function drawCan(g: Graphics, state: CanState): void {
   const r = 0.14
   const h = ART_HEIGHTS.can
   cylinder(g, {
@@ -754,13 +760,34 @@ function drawCan(g: Graphics, empty: boolean): void {
   })
   const top = worldToScreen(0, 0, h)
   const { rx, ry } = isoCircleRadii(r)
-  g.ellipse(top.x, top.y, rx * 0.78, ry * 0.78)
-    .fill(empty ? shade(PALETTE.canLid, 0.15) : PALETTE.whitePaint)
-    .stroke({ width: 1.5, color: shade(PALETTE.canLid, 0.25) })
-  g.ellipse(top.x - rx * 0.25, top.y - ry * 0.2, rx * 0.25, ry * 0.18).fill({
-    color: 0xffffff,
-    alpha: 0.9,
-  })
+  if (canBeHammered({ state })) {
+    // Paint shows round the edge of a lid sitting crooked on top.
+    g.ellipse(top.x, top.y, rx * 0.78, ry * 0.78).fill(PALETTE.whitePaint)
+    g.ellipse(top.x + rx * 0.18, top.y - 4, rx * 0.95, ry * 0.8)
+      .fill(PALETTE.metal)
+      .stroke({ width: 2, color: INK })
+    g.ellipse(top.x + rx * 0.18, top.y - 4, rx * 0.55, ry * 0.45).stroke({
+      width: 1.5,
+      color: PALETTE.metalDark,
+    })
+  } else if (SEALED_STATES.has(state)) {
+    g.ellipse(top.x, top.y, rx * 0.92, ry * 0.92)
+      .fill(PALETTE.metal)
+      .stroke({ width: 1.5, color: PALETTE.metalDark })
+    g.ellipse(top.x, top.y, rx * 0.6, ry * 0.6).stroke({ width: 1.5, color: PALETTE.metalDark })
+    g.ellipse(top.x - rx * 0.25, top.y - ry * 0.2, rx * 0.22, ry * 0.15).fill({
+      color: 0xffffff,
+      alpha: 0.8,
+    })
+  } else {
+    g.ellipse(top.x, top.y, rx * 0.78, ry * 0.78)
+      .fill(state === 'empty' ? shade(PALETTE.canLid, 0.15) : PALETTE.whitePaint)
+      .stroke({ width: 1.5, color: shade(PALETTE.canLid, 0.25) })
+    g.ellipse(top.x - rx * 0.25, top.y - ry * 0.2, rx * 0.25, ry * 0.18).fill({
+      color: 0xffffff,
+      alpha: 0.9,
+    })
+  }
   g.moveTo(top.x - rx, top.y)
     .quadraticCurveTo(top.x, top.y - h * 0.75, top.x + rx, top.y)
     .stroke({ width: 2, color: INK, cap: 'round' })

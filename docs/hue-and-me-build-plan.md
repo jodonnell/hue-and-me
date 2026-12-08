@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 4/10        |
+| 2    | Paint production and customers             | 5/10        |
 | 3    | Days, finances, inventory and storage      | not planned |
 | 4    | Warehouse, equipment and cooperation       | not planned |
 | 5    | Polish, tutorial, balancing and deployment | not planned |
@@ -142,7 +142,7 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - Compare our connection setup with a plain PeerJS connection (serialization, reliable, connection options, timeouts that could close a peer connection before ICE finishes) and note any difference that could matter.
   - **Done when:** tests cover the report contents for a successful and a failed (fake) connection, no addresses leaking into the report, and the button on both error and lobby screens.
 
-- [ ] **2.5 Lid, hammer and shaker**
+- [x] **2.5 Lid, hammer and shaker**
   - Lid station: a full can with a sheen gets a loose lid. Hold Interact for 2.5 s to hammer it sealed; releasing pauses and keeps progress; either player can resume; show a progress bar and impact animation (respecting reduced motion).
   - Shaker: accepts only sealed cans; runs exactly 15 s unattended with a clockwise clock; vibrates and shows done; stays occupied until the can is taken out, which marks it finished.
   - **Done when:** tests cover lidding refusals (not full, no sheen), interrupted and shared hammering, shaker refusing unsealed cans, exact 15 s timing (sim ticks), and nothing being collected twice in networked play.
@@ -282,6 +282,10 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.4: Cause of the playtest join failure (checked with `dig`): PeerJS's default TURN hosts `eu-0`/`us-0.turn.peerjs.com` no longer resolve, so PeerJS's default ICE list is Google STUN only, with no relay. Networks that need a relay can't connect (in any PeerJS game). Fix: a working TURN service in `VITE_ICE_SERVERS`.
 - 2.4: Compared with plain PeerJS (same 1.5.5): we use 'raw' serialization (default is binary) and `reliable: true`, which change framing, not ICE; the host refuses non-raw or unreliable channels (only our guests connect); the guest gives up after 20 s including broker registration and destroys the peer (shown as "couldn't reach room in time", not `negotiation-failed`); `config` is set only when `VITE_ICE_SERVERS` is. None of these explain `negotiation-failed`.
 - 2.4: Each transport keeps up to 5 attempts of connection diagnostics (60 timeline lines each; stats sampled every 1 s until open, failure or `connectTimeoutMs`). Reports hold candidate types and counts, state changes, ICE errors and the selected pair's types; addresses, ports, ufrag/pwd, SDP, credentials, player names, error texts and the full user agent are scrubbed or left out. "Copy connection details" is in every lobby phase and on the in-game "room ended" notice.
+- 2.5: Lid flow: Space puts a full can with a sheen on the lid station (other cans are refused with a reason when you try to put them down), Interact puts the loose lid on, and holding Interact hammers; one hold carries on from lidding into hammering from the next tick.
+- 2.5: Holding is `PlayerInput.hold`, sent every tick while Interact is down; a tap counts as one tick. Hammering counts only with empty hands, on the lid the player was focused on, and only with a matching `seenFocus` for presses. Two players hammering make single-speed progress. Progress stays with the can if it's picked up. Holding never repeats any other action. Protocol 7.
+- 2.5: The host's input queue never repeats a held Interact for a stalled guest, and never drops or merges held inputs when catching up (so a backlog only shrinks once the guest lets go). The shaker counts from the tick after the can goes in and is done exactly 300 ticks (15 s) later; taking it out early is refused, and taking it out marks it finished.
+- 2.5: Render: progress pill and mallet blows over the lid station, clockwise clock with seconds left over the shaker, vibration while running, a "Done" badge; reduced motion keeps only the static bar, clock and badge. No audio yet.
 
 ## Development spec: development instructions
 

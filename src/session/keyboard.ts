@@ -130,6 +130,8 @@ export interface KeyboardTracker {
   direction(): ScreenDirection
   /** The oldest command press not yet handed out (and forgets it), or `none`. */
   takeCommand(): PlayerAction
+  /** Whether an interact key is held down right now (hammering is "hold interact"). */
+  interactHeld?(): boolean
   /** Stops listening and forgets held keys. */
   dispose(): void
   /**
@@ -172,7 +174,8 @@ export type BindingsSource = KeyBindings | (() => KeyBindings)
  * the page. Held keys are dropped whenever their key-up events may never arrive: when the window
  * loses focus, when the page is hidden (`visibility`, normally `document`), and when Meta is
  * released (macOS sends no key-up for keys let go while Cmd is held). Command presses are queued
- * (auto-repeat ignored, at most `MAX_QUEUED_COMMANDS`) and dropped on blur or hide.
+ * (auto-repeat ignored, at most `MAX_QUEUED_COMMANDS`) and dropped on blur or hide. Interact keys
+ * are also tracked as held (`interactHeld`), for hammering.
  */
 export function createKeyboardTracker(
   target: ListenerTarget,
@@ -195,6 +198,8 @@ export function createKeyboardTracker(
     event.preventDefault()
     const command = commandForKey(code, keys)
     if (command) {
+      // Interact is also held (to hammer); its key-up is tracked like a movement key's.
+      if (command === 'interact') pressed.add(code)
       if ((event as KeyboardEvent).repeat) return
       commands.push(command)
       if (commands.length > MAX_QUEUED_COMMANDS) commands.shift()
@@ -224,6 +229,7 @@ export function createKeyboardTracker(
   return {
     direction: () => directionFromKeys(pressed, current()),
     takeCommand: () => commands.shift() ?? 'none',
+    interactHeld: () => held(pressed, current().interact),
     dispose() {
       target.removeEventListener('keydown', onKeyDown)
       target.removeEventListener('keyup', onKeyUp)
@@ -240,7 +246,8 @@ export function createKeyboardTracker(
 
 /**
  * The controlled player's input, read once per tick from whichever keyboard tracker is plugged
- * in: held keys give movement and one queued press gives the command. Idle with none plugged in.
+ * in: held keys give movement (and `hold` while interact is down) and one queued press gives the
+ * command. Idle with none plugged in.
  * Lets a game be created before the screen attaches keyboard listeners (and after it detaches
  * them).
  */
@@ -263,7 +270,9 @@ export function createKeyboardInput(): KeyboardInput {
     read() {
       if (!tracker || blocked) return { moveX: 0, moveY: 0, action: 'none' }
       const { x, y } = tracker.direction()
-      return { ...screenDirectionToInput(x, y), action: tracker.takeCommand() }
+      const input: PlayerInput = { ...screenDirectionToInput(x, y), action: tracker.takeCommand() }
+      if (tracker.interactHeld?.()) input.hold = true
+      return input
     },
     discardCommands() {
       // The queue holds at most `MAX_QUEUED_COMMANDS`; the bound guards against an odd tracker.

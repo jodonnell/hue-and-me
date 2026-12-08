@@ -48,6 +48,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Sheen picker and movement (from 2.2).** Default: movement is blocked while the picker is open. Alternative: walking away closes it.
 - **AZERTY number-row labels (from 2.3).** Default: the mixer and sheen picker show the digit on the keycap ("1"). Alternative: the unshifted character ("&"), or both.
 - **Movement on Dvorak (from 2.3).** Default: movement keys are by position (`, O A E` on Dvorak, keeping WASD's shape); only action keys can be moved to their printed letters. Alternative: an option to move movement to the printed W A S D too.
+- **Taking a can your partner is hammering (from 2.5).** Default: allowed (progress stays with the can). Alternative: blocked with "Your partner is hammering".
+- **What the lid station accepts (from 2.5).** Default: only cans it can lid, refused with a reason when you try to put one down. Alternative: accept any can like a counter and explain on Interact.
 
 ## Defaults to tune in playtesting
 

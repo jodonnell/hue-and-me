@@ -5,6 +5,7 @@
 export * from './campaign'
 export * from './cans'
 export * from './config'
+export * from './finishing'
 export * from './game'
 export * from './interaction'
 export * from './lobby'

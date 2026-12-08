@@ -91,6 +91,10 @@ export function promptText(action: FocusAction, stationType: StationType): strin
       return 'Choose a sheen'
     case 'openMixer':
       return 'Open the mixer panel'
+    case 'putLid':
+      return 'Put the lid on'
+    case 'hammer':
+      return 'Hold to hammer the lid shut'
     case 'unavailable':
       return `Nothing to do at the ${name}`
     case 'dispose':

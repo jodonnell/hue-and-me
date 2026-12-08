@@ -1,8 +1,13 @@
 import {
   CONFIG,
+  canBeHammered,
+  canInSlot,
+  hammerTicks,
   matchMix,
   mixerTargetOunces,
   pourAt,
+  shakeTicks,
+  shakingDone,
   swatchColor,
   totalOunces,
   type Config,
@@ -10,6 +15,9 @@ import {
 } from '@/src/sim'
 
 /*
+ * What the machines show above them, worked out from sim state alone so it can be tested without
+ * PixiJS: the mixer's icon, the lid station's hammering bar and the shaker's clock.
+ *
  * What the icon above each mixer shows (Mixing spec step 2), worked out from sim state alone so it can
  * be tested without PixiJS: once the mixer starts pouring, and while a can with paint sits in it,
  * the color it makes in words (code and name, "Custom mix", or how full it will be) and a swatch
@@ -48,4 +56,116 @@ export function mixerIcons(state: GameState, config: Config = CONFIG): MixerIcon
     })
   }
   return icons
+}
+
+/** The lid station's progress bar: a can with a lid not yet hammered shut, and how far along. */
+export interface LidGauge {
+  stationId: string
+  canId: string
+  /** Ticks of hammering done, out of `total`. */
+  ticks: number
+  total: number
+}
+
+/** The shaker's clock: the can shaking in it, how far along, and whether it's done. */
+export interface ShakerGauge {
+  stationId: string
+  canId: string
+  /** Ticks shaken, out of `total`. */
+  ticks: number
+  total: number
+  done: boolean
+}
+
+/** Seconds of hammering per blow of the mallet (looks only, so it lives here, not in sim config). */
+export const HAMMER_BLOW_SECONDS = 0.25
+
+/** Ticks of hammering per blow of the mallet at the config's tick rate (at least 1). */
+export function hammerBlowTicks(config: Config = CONFIG): number {
+  return Math.max(1, Math.round(HAMMER_BLOW_SECONDS * config.tickRate))
+}
+
+/** How many blows a lid has had so far (one every `hammerBlowTicks` ticks of hammering). */
+export function hammerBlows(ticks: number, config: Config = CONFIG): number {
+  return Math.floor(ticks / hammerBlowTicks(config))
+}
+
+/** A progress bar for each lid station holding a can with a loose or part-hammered lid. */
+export function lidGauges(state: GameState, config: Config = CONFIG): LidGauge[] {
+  const gauges: LidGauge[] = []
+  for (const station of state.layout.stations) {
+    if (station.type !== 'lidStation') continue
+    const can = canInSlot(state, station.id, 0)
+    if (!can || !canBeHammered(can)) continue
+    gauges.push({
+      stationId: station.id,
+      canId: can.id,
+      ticks: can.hammerTicks,
+      total: hammerTicks(config),
+    })
+  }
+  return gauges
+}
+
+/** A clock for each shaker with a can in it (running, or done and waiting to be taken out). */
+export function shakerGauges(state: GameState, config: Config = CONFIG): ShakerGauge[] {
+  const gauges: ShakerGauge[] = []
+  for (const station of state.layout.stations) {
+    if (station.type !== 'shaker') continue
+    const can = canInSlot(state, station.id, 0)
+    if (!can || can.state !== 'shaking') continue
+    gauges.push({
+      stationId: station.id,
+      canId: can.id,
+      ticks: can.shakeTicks,
+      total: shakeTicks(config),
+      done: shakingDone(can, config),
+    })
+  }
+  return gauges
+}
+
+/**
+ * Smooths a machine's progress for drawing. The sim (or the host's snapshots) moves it a whole
+ * tick at a time; a running machine is drawn moving on between ticks, up to one tick ahead of
+ * the newest value, and never backwards, so the shaker's clock sweeps evenly on the guest too.
+ * Progress that isn't running (a paused hammer) is drawn as it is.
+ */
+export interface ProgressSmoother {
+  /**
+   * The progress to draw for the machine `key`, in (fractional) ticks: `ticks` is the newest
+   * value for can `canId`, `total` the most it can be, `nowMs` the frame time.
+   */
+  sample(
+    key: string,
+    canId: string,
+    ticks: number,
+    total: number,
+    nowMs: number,
+    running: boolean
+  ): number
+  /** Forgets every machine not in `keys`. */
+  keep(keys: ReadonlySet<string>): void
+}
+
+export function createProgressSmoother(tickMs: number): ProgressSmoother {
+  const entries = new Map<string, { canId: string; ticks: number; at: number; shown: number }>()
+  return {
+    sample(key, canId, ticks, total, nowMs, running) {
+      let entry = entries.get(key)
+      if (!entry || entry.canId !== canId || ticks < entry.ticks) {
+        entry = { canId, ticks, at: nowMs, shown: ticks }
+        entries.set(key, entry)
+      } else if (ticks !== entry.ticks) {
+        entry.ticks = ticks
+        entry.at = nowMs
+      }
+      const ahead = running ? Math.min(1, Math.max(0, (nowMs - entry.at) / tickMs)) : 0
+      entry.shown = Math.max(entry.shown, Math.min(total, ticks + ahead))
+      return Math.min(total, entry.shown)
+    },
+    keep(keys) {
+      for (const key of [...entries.keys()]) if (!keys.has(key)) entries.delete(key)
+    },
+  }
 }

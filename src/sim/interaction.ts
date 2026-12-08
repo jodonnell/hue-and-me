@@ -1,10 +1,18 @@
-import { applySheen, takeEmptyCan } from './cans'
+import { applySheen, canInSlot, carriedCan, takeEmptyCan } from './cans'
 import { CONFIG, disposalConfirmTicks, type Config } from './config'
 import { log } from './log'
-import { canBeMixed, openMixer, slotBusyReason } from './mixer'
+import {
+  lidAction,
+  lidCanAt,
+  placeCanIn,
+  placeProblem,
+  slotLockedReason,
+  slotUnavailableReason,
+  takeCanFrom,
+} from './finishing'
+import { canBeMixed, openMixer } from './mixer'
 import type {
   Can,
-  CanLocation,
   Focus,
   FocusAction,
   GameState,
@@ -37,6 +45,8 @@ export const FOCUS_ACTION_COMMAND: Readonly<Record<FocusAction, KeyCommand>> = {
   place: 'pickUpPlace',
   chooseSheen: 'interact',
   openMixer: 'interact',
+  putLid: 'interact',
+  hammer: 'interact',
   unavailable: 'interact',
   dispose: 'interact',
   confirmDispose: 'interact',
@@ -77,18 +87,9 @@ export function seenFocusMatches(seen: Readonly<Focus> | null, actual: Readonly<
   )
 }
 
-/** The can a player is holding, if any. */
-export function carriedCan(state: GameState, playerId: PlayerId): Can | undefined {
-  return state.cans.find((c) => c.location.kind === 'player' && c.location.playerId === playerId)
-}
-
-/** The can in a station's slot, if any. */
-export function canInSlot(state: GameState, stationId: string, slot: number): Can | undefined {
-  return state.cans.find(
-    (c) =>
-      c.location.kind === 'slot' && c.location.stationId === stationId && c.location.slot === slot
-  )
-}
+// Re-exported here, where they were first, for existing importers; they live in `cans.ts` so the
+// mixer and the finishing stations can use them without importing this module (a cycle).
+export { canInSlot, carriedCan }
 
 /**
  * Where a player reaches to use a slot (or, with `slot` null, the station itself): a point on the
@@ -162,21 +163,36 @@ function actionsAt(
   state: GameState,
   player: Readonly<Player>,
   carried: Can | undefined,
-  station: Station
+  station: Station,
+  config: Config
 ): FocusOption[] {
   if (station.slots > 0) {
     const result: FocusOption[] = []
     for (let slot = 0; slot < station.slots; slot++) {
       const inSlot = canInSlot(state, station.id, slot)
-      if (carried && !inSlot) result.push({ slot, action: 'place' })
-      if (carried || !inSlot) continue
-      // Pouring, or the partner has the panel open: hands off, and say why.
-      if (slotBusyReason(state, station.id, slot, player.id) !== null) {
+      if (carried) {
+        // A choosy station (lid station, shaker) says why it won't take this can, and a full
+        // shaker says it's busy.
+        if (!inSlot) {
+          const refused = placeProblem(station, carried, config) !== null
+          result.push({ slot, action: refused ? 'unavailable' : 'place' })
+        } else if (station.type === 'shaker') {
+          result.push({ slot, action: 'unavailable' })
+        }
+        continue
+      }
+      if (!inSlot) continue
+      // Pouring, the partner has the panel open, or still shaking: hands off, and say why.
+      if (slotLockedReason(state, station, slot, player.id, config) !== null) {
         result.push({ slot, action: 'unavailable' })
         continue
       }
       if (station.type === 'mixer' && canBeMixed(inSlot)) {
         result.push({ slot, action: 'openMixer' })
+      }
+      if (station.type === 'lidStation') {
+        const lid = lidAction(inSlot, config)
+        if (lid) result.push({ slot, action: lid })
       }
       result.push({ slot, action: 'pickUp' })
     }
@@ -222,7 +238,7 @@ export function findFocusOptions(
   const bestDistance = { real: Infinity, unavailable: Infinity }
   for (const station of state.layout.stations) {
     if (!station.interactive || !onWorkingSide(station, player, config)) continue
-    const options = actionsAt(state, player, carried, station)
+    const options = actionsAt(state, player, carried, station, config)
     const slots = [...new Set(options.map((o) => o.slot))]
     for (const slot of slots) {
       const here = options
@@ -281,12 +297,15 @@ export function focusForCommand(
 export function unavailableReason(
   state: GameState,
   playerId: PlayerId,
-  focus: Readonly<Focus> | null
+  focus: Readonly<Focus> | null,
+  config: Config = CONFIG
 ): string | null {
   if (!focus || focus.action !== 'unavailable') return null
   const station = state.layout.stations.find((s) => s.id === focus.stationId)
   if (!station) return null
-  if (focus.slot !== null) return slotBusyReason(state, station.id, focus.slot, playerId)
+  if (focus.slot !== null) {
+    return slotUnavailableReason(state, station, focus.slot, playerId, config)
+  }
   switch (station.type) {
     case 'canSupply':
       return 'Out of empty cans.'
@@ -304,10 +323,6 @@ export function unavailableReason(
 
 function reject(playerId: PlayerId, action: PlayerAction, reason: string): void {
   log.debug('Command rejected', { playerId, action, reason })
-}
-
-function moveCan(state: GameState, id: string, location: CanLocation): GameState {
-  return { ...state, cans: state.cans.map((c) => (c.id === id ? { ...c, location } : c)) }
 }
 
 function setDisposalConfirm(
@@ -402,6 +417,21 @@ export function applyAction(
       }
       return result.value
     }
+    case 'putLid': {
+      if (carried || focus.slot === null) {
+        reject(playerId, action, carried ? 'hands full' : 'no such slot')
+        return state
+      }
+      const result = lidCanAt(state, station, focus.slot, config)
+      if (!result.ok) {
+        reject(playerId, action, result.reason)
+        return state
+      }
+      return result.value
+    }
+    case 'hammer':
+      // Hammering is done by holding interact (see `advanceHammering`, run by `tick`).
+      return state
     case 'pickUp':
     case 'place': {
       const slot = focus.slot
@@ -415,18 +445,23 @@ export function applyAction(
           reject(playerId, action, carried ? 'hands full' : 'slot is empty')
           return state
         }
-        const busy = slotBusyReason(state, station.id, slot, playerId)
-        if (busy) {
-          reject(playerId, action, busy)
+        const taken = takeCanFrom(state, playerId, station, slot, config)
+        if (!taken.ok) {
+          reject(playerId, action, taken.reason)
           return state
         }
-        return moveCan(state, inSlot.id, { kind: 'player', playerId })
+        return taken.value
       }
       if (!carried || inSlot) {
         reject(playerId, action, carried ? 'slot is taken' : 'nothing to place')
         return state
       }
-      return moveCan(state, carried.id, { kind: 'slot', stationId: station.id, slot })
+      const placed = placeCanIn(state, carried, station, slot, config)
+      if (!placed.ok) {
+        reject(playerId, action, placed.reason)
+        return state
+      }
+      return placed.value
     }
     case 'dispose':
     case 'confirmDispose': {

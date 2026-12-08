@@ -24,6 +24,7 @@ import { createDepthSorter, type DepthSorter, type Footprint } from './depth'
 import { interpolatePlayers, type FrameSource, type PlayerView } from './interpolate'
 import { worldToScreen } from './iso'
 import { isoRoundedRect } from './isoShapes'
+import { createMachineGauges, type StationOffset } from './machineGauges'
 import { mixerIcons, type MixerIcon } from './machineIcons'
 import { PALETTE } from './palette'
 import { ART_HEIGHTS } from './artHeights'
@@ -162,11 +163,16 @@ function startScene(app: Application, options: GameViewOptions): () => void {
 
   let layout: StoreLayout | null = null
   let statics: { sprite: Sprite; footprint: Footprint }[] = []
-  let stationSprites = new Map<string, { station: Station; sprite: Sprite }>()
+  let stationSprites = new Map<
+    string,
+    { station: Station; sprite: Sprite; base: { x: number; y: number } }
+  >()
   let depthSorter: DepthSorter = createDepthSorter([])
   const players = new Map<PlayerId, PlayerSprites>()
   const cans = new Map<string, CanSprite>()
   const icons = new Map<string, { key: string; label: Container }>()
+  // Lid station progress and blows, the shaker's clock and shaking.
+  const gauges = createMachineGauges(labelLayer, config)
 
   // The local player's focus: an outline on the floor around the station, a brighter station and
   // a marker bobbing above the slot. Redrawn only when the focus changes.
@@ -201,7 +207,9 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     stationSprites = new Map()
     for (const station of next.stations) {
       const index = plans.findIndex((plan) => plan.id === `station-${station.id}`)
-      if (index >= 0) stationSprites.set(station.id, { station, sprite: statics[index].sprite })
+      if (index < 0) continue
+      const sprite = statics[index].sprite
+      stationSprites.set(station.id, { station, sprite, base: { x: sprite.x, y: sprite.y } })
     }
     focusKey = '' // redraw the focus highlight against the new layout
     focusSprite = null
@@ -291,7 +299,13 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       sprite.zIndex = rank
     })
 
-    updateCans(frame.current.cans)
+    const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still)
+    for (const { station, sprite, base } of stationSprites.values()) {
+      const offset = offsets.get(station.id)
+      const moved = offset?.moveStation ? offset : undefined
+      sprite.position.set(base.x + (moved?.dx ?? 0), base.y + (moved?.dy ?? 0))
+    }
+    updateCans(frame.current.cans, offsets)
     updateMixerIcons(mixerIcons(frame.current, config))
     const focus =
       frame.focus !== undefined ? frame.focus : findFocus(frame.current, localId, config)
@@ -302,7 +316,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
    * One sprite per can, drawn right after whatever holds it: depth ranks are whole numbers, so
    * +-0.25 (in hands) and +0.5 (in a slot) slot cans in without disturbing anything else.
    */
-  function updateCans(list: readonly Can[]): void {
+  function updateCans(list: readonly Can[], offsets: ReadonlyMap<string, StationOffset>): void {
     const seen = new Set<string>()
     for (const can of list) {
       seen.add(can.id)
@@ -332,7 +346,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         if (!holder) continue
         const spot = slotSpot(holder.station, loc.slot)
         const p = worldToScreen(spot.x, spot.y, spot.z)
-        sprite.position.set(p.x, p.y)
+        const offset = offsets.get(loc.stationId)
+        sprite.position.set(p.x + (offset?.dx ?? 0), p.y + (offset?.dy ?? 0))
         sprite.zIndex = holder.sprite.zIndex + 0.5 + loc.slot * 0.001
       }
     }
@@ -421,6 +436,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   app.ticker.add(update)
   return () => {
     app.ticker.remove(update)
+    gauges.destroy()
     app.destroy(true, { children: true })
     focusFilter.destroy()
     atlas.destroy()

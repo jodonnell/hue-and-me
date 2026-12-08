@@ -55,8 +55,9 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
         <h1 id="local-test-title">{title}</h1>
         <p>
           Walk with <MovementKeys groups={movementKeyGroups(bindings, layout)} />.{' '}
-          <kbd>{interactKey}</kbd> takes an empty can, chooses its sheen, opens the mixer or throws
-          a can away; <kbd>{placeKey}</kbd> picks up and puts down. Your partner stands still.
+          <kbd>{interactKey}</kbd> takes an empty can, chooses its sheen, opens the mixer, puts a
+          lid on (hold it to hammer) or throws a can away; <kbd>{placeKey}</kbd> picks up and puts
+          down. Your partner stands still.
         </p>
         <div className="hud-buttons">
           {SHOW_RESTOCK && (

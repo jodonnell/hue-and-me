@@ -84,7 +84,12 @@ export interface HudOptions {
   notice?: string | null
 }
 
-function focusHud(state: GameState, playerId: PlayerId, focus: Focus | undefined): FocusHud | null {
+function focusHud(
+  state: GameState,
+  playerId: PlayerId,
+  focus: Focus | undefined,
+  config: Config
+): FocusHud | null {
   const station = focus && state.layout.stations.find((s) => s.id === focus.stationId)
   if (!focus || !station) return null
   return {
@@ -93,7 +98,7 @@ function focusHud(state: GameState, playerId: PlayerId, focus: Focus | undefined
     slot: focus.slot,
     action: focus.action,
     command: FOCUS_ACTION_COMMAND[focus.action],
-    reason: unavailableReason(state, playerId, focus),
+    reason: unavailableReason(state, playerId, focus, config),
   }
 }
 
@@ -126,8 +131,8 @@ export function selectPlayerHud(
     carrying: can
       ? { id: can.id, sheen: can.sheen, ounces: { ...can.ounces }, state: can.state }
       : null,
-    focus: focusHud(state, playerId, options[0]),
-    otherFocus: focusHud(state, playerId, options[1]),
+    focus: focusHud(state, playerId, options[0], config),
+    otherFocus: focusHud(state, playerId, options[1], config),
     mixer: mixerHud(state, playerId),
     sheenPicker: picking
       ? { options: state.unlocks.sheens.map((id) => ({ id, stock: state.stock.sheens[id] })) }

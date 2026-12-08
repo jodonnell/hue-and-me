@@ -1,0 +1,237 @@
+import {
+  canBeHammered,
+  canInSlot,
+  carriedCan,
+  finishShaking,
+  hammerLid,
+  putLid,
+  shakeCan,
+  shakingDone,
+  startShaking,
+} from './cans'
+import type { Outcome } from './cans'
+import { CONFIG, type Config } from './config'
+import { log } from './log'
+import { slotBusyReason } from './mixer'
+import { totalOunces } from './paint'
+import type { Can, Focus, GameState, PlayerId, Station } from './types'
+
+/*
+ * The lid station and the shaker (Mixing spec steps 3 to 6).
+ *
+ * Lid station: it only takes a full can with a sheen (or one whose lid is already on but not yet
+ * hammered shut). Interact puts a loose lid on; holding interact hammers it, one tick of progress
+ * for each tick it's held (`PlayerInput.hold`, sent every tick), so letting go, walking away or
+ * the game pausing stops it at once and the progress stays with the can. Either player can carry
+ * on. Two players hammering the same can in one tick still make one tick of progress.
+ *
+ * Shaker: putting a sealed can in starts it; anything else is refused. It shakes on its own for
+ * exactly `shakeTicks(config)` ticks, counted from the tick after the one it was put in, then
+ * stays occupied (the can stays `shaking`, at full progress) until someone takes the can out,
+ * which makes it finished. The can can't be taken out early.
+ */
+
+/** States the shaker refuses as already shaken (`shaking` is only ever in a shaker). */
+const SHAKEN_OR_SHAKING: ReadonlySet<Can['state']> = new Set([
+  'shaking',
+  'finished',
+  'ready',
+  'stored',
+])
+
+/**
+ * Why `can` may not go into a slot of `station`, in words a player can read, or `null` if it may.
+ * Only the lid station and the shaker are choosy.
+ */
+export function placeProblem(
+  station: Readonly<Station>,
+  can: Readonly<Can>,
+  config: Config = CONFIG
+): string | null {
+  switch (station.type) {
+    case 'lidStation':
+      if (canBeHammered(can)) return null
+      if (can.state !== 'empty' && can.state !== 'mixing') return 'Already sealed.'
+      if (can.sheen === null) return 'Needs a sheen.'
+      if (totalOunces(can.ounces) !== config.canSizeOunces) return 'Fill the can before lidding.'
+      return null
+    case 'shaker':
+      if (can.state === 'sealed') return null
+      return SHAKEN_OR_SHAKING.has(can.state) ? 'Already shaken.' : 'Seal the can first.'
+    default:
+      return null
+  }
+}
+
+/**
+ * Why nobody but `playerId` may take the can out of this slot right now, or `null` if they may:
+ * the mixer is pouring or the partner has its panel open, or the shaker hasn't finished.
+ */
+export function slotLockedReason(
+  state: GameState,
+  station: Readonly<Station>,
+  slot: number,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): string | null {
+  const busy = slotBusyReason(state, station.id, slot, playerId)
+  if (busy) return busy
+  if (station.type === 'shaker') {
+    const can = canInSlot(state, station.id, slot)
+    if (can && can.state === 'shaking' && !shakingDone(can, config)) return 'Still shaking.'
+  }
+  return null
+}
+
+/**
+ * Why a player can't do anything at an `unavailable` slot focus (see `placeProblem` and
+ * `slotLockedReason`), or `null`.
+ */
+export function slotUnavailableReason(
+  state: GameState,
+  station: Readonly<Station>,
+  slot: number,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): string | null {
+  const inSlot = canInSlot(state, station.id, slot)
+  const holding = carriedCan(state, playerId)
+  if (holding) {
+    if (inSlot) return station.type === 'shaker' ? 'Shaker is busy.' : null
+    return placeProblem(station, holding, config)
+  }
+  return inSlot ? slotLockedReason(state, station, slot, playerId, config) : null
+}
+
+/** The interact action for the can in a lid station slot (empty-handed), if any. */
+export function lidAction(can: Readonly<Can>, config: Config = CONFIG): 'putLid' | 'hammer' | null {
+  if (canBeHammered(can)) return 'hammer'
+  return putLid(can, config).ok ? 'putLid' : null
+}
+
+function replaceCan(state: GameState, can: Can): GameState {
+  return { ...state, cans: state.cans.map((c) => (c.id === can.id ? can : c)) }
+}
+
+/** Puts a loose lid on the can in a lid station slot. */
+export function lidCanAt(
+  state: GameState,
+  station: Readonly<Station>,
+  slot: number,
+  config: Config = CONFIG
+): Outcome<GameState> {
+  if (station.type !== 'lidStation') return { ok: false, reason: 'No lid station here.' }
+  const can = canInSlot(state, station.id, slot)
+  if (!can) return { ok: false, reason: 'The lid station is empty.' }
+  const result = putLid(can, config)
+  return result.ok ? { ok: true, value: replaceCan(state, result.value) } : result
+}
+
+/**
+ * Puts a can into a station slot, as the place command does after its checks: into the shaker,
+ * a sealed can starts shaking. Refused if `placeProblem` objects.
+ */
+export function placeCanIn(
+  state: GameState,
+  can: Readonly<Can>,
+  station: Readonly<Station>,
+  slot: number,
+  config: Config = CONFIG
+): Outcome<GameState> {
+  const problem = placeProblem(station, can, config)
+  if (problem) return { ok: false, reason: problem }
+  let placed: Can = { ...can, location: { kind: 'slot', stationId: station.id, slot } }
+  if (station.type === 'shaker') {
+    const started = startShaking(placed)
+    if (!started.ok) return started
+    placed = started.value
+    log.info('Shaker started', { canId: can.id, stationId: station.id })
+  }
+  return { ok: true, value: replaceCan(state, placed) }
+}
+
+/**
+ * Takes the can out of a station slot into a player's hands, as the pick-up command does after
+ * its checks: out of the shaker, a shaken can is finished. Refused while `slotLockedReason` says
+ * so.
+ */
+export function takeCanFrom(
+  state: GameState,
+  playerId: PlayerId,
+  station: Readonly<Station>,
+  slot: number,
+  config: Config = CONFIG
+): Outcome<GameState> {
+  const can = canInSlot(state, station.id, slot)
+  if (!can) return { ok: false, reason: 'The slot is empty.' }
+  const locked = slotLockedReason(state, station, slot, playerId, config)
+  if (locked) return { ok: false, reason: locked }
+  let taken: Can = { ...can, location: { kind: 'player', playerId } }
+  if (can.state === 'shaking') {
+    const finished = finishShaking(taken, config)
+    if (!finished.ok) return finished
+    taken = finished.value
+    log.info('Can finished', { canId: can.id, playerId })
+  }
+  return { ok: true, value: replaceCan(state, taken) }
+}
+
+/**
+ * One tick of hammering. `hammering` lists, in player order, each player who held or pressed
+ * interact this tick with the hammer focus they had at the start of the tick (`null` for the
+ * others). Each is re-checked against the state now (an earlier command this tick may have
+ * taken the can): the player's hands are empty and the same can still sits in that lid station
+ * slot with its lid not yet hammered shut. A can gets at most one tick of progress per tick,
+ * however many players hammer it.
+ */
+export function advanceHammering(
+  state: GameState,
+  hammering: readonly { playerId: PlayerId; focus: Readonly<Focus> | null }[],
+  config: Config = CONFIG
+): GameState {
+  let next = state
+  const done = new Set<string>()
+  for (const { playerId, focus } of hammering) {
+    if (!focus || focus.action !== 'hammer' || focus.slot === null) continue
+    const player = next.players.find((p) => p.id === playerId)
+    if (!player || player.mixerLock || carriedCan(next, playerId)) continue
+    const station = next.layout.stations.find((s) => s.id === focus.stationId)
+    if (!station || station.type !== 'lidStation') continue
+    const can = canInSlot(next, station.id, focus.slot)
+    if (!can || !canBeHammered(can) || done.has(can.id)) continue
+    const result = hammerLid(can, 1, config)
+    if (!result.ok) continue
+    done.add(can.id)
+    next = replaceCan(next, result.value)
+    if (result.value.state === 'sealed') log.info('Lid sealed', { canId: can.id, playerId })
+  }
+  return next
+}
+
+/**
+ * Advances every shaker by one tick: each can that was already shaking when the tick began
+ * (`before`) and isn't done yet gains one tick of shaking. A can put in during this tick starts
+ * counting on the next one, so it's done exactly `shakeTicks(config)` ticks after it went in.
+ */
+export function advanceShakers(
+  before: GameState,
+  state: GameState,
+  config: Config = CONFIG
+): GameState {
+  const running = new Set(
+    before.cans
+      .filter((c) => c.state === 'shaking' && c.location.kind === 'slot' && !shakingDone(c, config))
+      .map((c) => c.id)
+  )
+  if (running.size === 0) return state
+  let changed = false
+  const cans = state.cans.map((c) => {
+    if (!running.has(c.id) || c.state !== 'shaking' || c.location.kind !== 'slot') return c
+    const result = shakeCan(c, 1, config)
+    if (!result.ok) return c
+    changed = true
+    if (shakingDone(result.value, config)) log.info('Shaker done', { canId: c.id })
+    return result.value
+  })
+  return changed ? { ...state, cans } : state
+}

@@ -29,7 +29,7 @@ describe('selectPlayerHud', () => {
     })
   })
 
-  it('shows the carried can and a place prompt', () => {
+  it('shows the carried can and why the shaker refuses it', () => {
     const hud = selectPlayerHud(
       game({ x: 7500, y: 2400 }, [
         testCan('can-4', { kind: 'player', playerId: 'p1' }, { sheen: 'matte' }),
@@ -44,8 +44,8 @@ describe('selectPlayerHud', () => {
     })
     expect(hud.focus).toMatchObject({
       stationType: 'shaker',
-      action: 'place',
-      command: 'pickUpPlace',
+      action: 'unavailable',
+      reason: 'Seal the can first.',
     })
   })
 

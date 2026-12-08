@@ -156,8 +156,10 @@ export interface Player {
  * picked by the sim itself from the player's position (see `findFocus`), so they never name what
  * they act on.
  * - `interact` (E): take an empty can from the can supply, choose a sheen at the sheen supply
- *   (with `PlayerInput.sheen`), open the mixer panel, throw a can away at the disposal bin.
- * - `pickUpPlace` (Space): pick a can up from a slot, or put the carried can into a slot.
+ *   (with `PlayerInput.sheen`), open the mixer panel, put a loose lid on at the lid station,
+ *   throw a can away at the disposal bin. Holding it hammers a lid (`PlayerInput.hold`).
+ * - `pickUpPlace` (Space): pick a can up from a slot, or put the carried can into a slot (into
+ *   the shaker, a sealed can starts shaking; out of it, a shaken can is finished).
  *
  * The mixer panel's buttons act on the mixer the player is held at (`Player.mixerLock`):
  * - `mixerCancel`: close the panel; nothing is poured.
@@ -182,6 +184,13 @@ export type FocusAction =
   | 'chooseSheen'
   /** Open the mixer panel for the can in the mixer (interact). */
   | 'openMixer'
+  /** Put a loose lid on the full can at the lid station (interact). */
+  | 'putLid'
+  /**
+   * Hammer the loose lid of the can at the lid station: progress is made each tick the player
+   * holds interact (`PlayerInput.hold`) or presses it, and kept when they let go.
+   */
+  | 'hammer'
   /**
    * Nothing can be done here right now, and the HUD says why (`unavailableReason`), e.g. out of
    * empty cans. The interact key does nothing.
@@ -208,6 +217,12 @@ export interface PlayerInput {
   action?: PlayerAction
   /** With `interact` at the sheen supply: the sheen chosen in the picker. */
   sheen?: SheenId
+  /**
+   * True while the interact key is held down this tick (hammering a lid is "hold interact").
+   * Unlike `action`, which is one press, this is sent every tick the key stays down. Missing
+   * means not held.
+   */
+  hold?: boolean
   /** With `mixerDispense`: the ounces to pour, one ingredient per ounce, in order. */
   pours?: IngredientId[]
   /**

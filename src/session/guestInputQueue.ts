@@ -10,13 +10,16 @@ import type { PlayerInput } from '@/src/sim'
  * - out-of-order inputs are put back in order; a missing number is skipped once a later one is
  *   used;
  * - with nothing waiting, the last movement is repeated for `holdTicks` ticks (a late input most
- *   likely continues it), then the guest stands still;
+ *   likely continues it), then the guest stands still; a held interact (`hold`, hammering) is
+ *   never repeated, so hammering stops the moment inputs stop, and catches up when they arrive;
  * - with more than `maxQueued` waiting (a burst after a stall), the oldest movement-only inputs
- *   are dropped so the guest doesn't stay far behind;
+ *   are dropped so the guest doesn't stay far behind (inputs holding interact are kept, since
+ *   each is a tick of hammering);
  * - when more than one input has waited for `drainAfterTicks` ticks in a row, two are used in one
- *   tick (the later movement, and the command of either) until about one is left, so the queue
- *   doesn't keep a burst's delay for the rest of the game.
- * Commands are never dropped (except beyond `maxHeld`, which only a flooding client reaches), and
+ *   tick (the later movement, the command of either, and a hold if either held) until about one
+ *   is left, so the queue doesn't keep a burst's delay for the rest of the game. Two commands, or
+ *   two held ticks, are never merged, so no command or tick of hammering is lost.
+ * Commands and holds are never dropped (except beyond `maxHeld`, which only a flooding client reaches), and
  * each runs once. `ack` is the highest number used so far, which the host sends back in
  * snapshots.
  */
@@ -43,6 +46,9 @@ const IDLE: PlayerInput = { moveX: 0, moveY: 0, action: 'none' }
 
 const hasCommand = (input: GuestInput) => input.action !== 'none'
 
+/** Inputs never dropped when trimming: a command, or a tick of held interact (hammering). */
+const worthKeeping = (input: GuestInput) => hasCommand(input) || input.hold === true
+
 export function createGuestInputQueue({
   holdTicks,
   maxQueued,
@@ -57,12 +63,12 @@ export function createGuestInputQueue({
   let holdLeft = 0
   let backlogTicks = 0
 
-  /** Drops the oldest movement-only inputs until at most `limit` wait (commands stay). */
+  /** Drops the oldest movement-only inputs until at most `limit` wait (commands and holds stay). */
   const trim = (limit: number) => {
     let excess = waiting.length - limit
     if (excess <= 0) return
     waiting = waiting.filter((input) => {
-      if (excess <= 0 || hasCommand(input)) return true
+      if (excess <= 0 || worthKeeping(input)) return true
       excess--
       floor = Math.max(floor, input.seq)
       return false
@@ -70,12 +76,16 @@ export function createGuestInputQueue({
   }
 
   const toPlayerInput = (input: GuestInput): PlayerInput => {
-    if (!hasCommand(input)) return { moveX: input.moveX, moveY: input.moveY, action: 'none' }
+    const hold: Pick<PlayerInput, 'hold'> = input.hold ? { hold: true } : {}
+    if (!hasCommand(input)) {
+      return { moveX: input.moveX, moveY: input.moveY, action: 'none', ...hold }
+    }
     const result: PlayerInput = {
       moveX: input.moveX,
       moveY: input.moveY,
       action: input.action,
       seenFocus: input.seenFocus,
+      ...hold,
     }
     if (input.sheen !== undefined) result.sheen = input.sheen
     if (input.pours !== undefined) result.pours = [...input.pours]
@@ -110,10 +120,13 @@ export function createGuestInputQueue({
       }
       markUsed(input)
       const after = waiting[0]
-      if (backlogTicks >= drainAfterTicks && after && !(hasCommand(input) && hasCommand(after))) {
+      const bothCommands = after && hasCommand(input) && hasCommand(after)
+      const bothHold = after && input.hold === true && after.hold === true
+      if (backlogTicks >= drainAfterTicks && after && !bothCommands && !bothHold) {
         // Catch up: use the next input too, keeping its movement and whichever command there is.
         waiting.shift()
         markUsed(after)
+        const hold = input.hold === true || after.hold === true
         input = hasCommand(input)
           ? {
               ...after,
@@ -123,6 +136,7 @@ export function createGuestInputQueue({
               pours: input.pours,
             }
           : after
+        if (hold) input = { ...input, hold: true }
       }
       last = { moveX: input.moveX, moveY: input.moveY }
       holdLeft = holdTicks

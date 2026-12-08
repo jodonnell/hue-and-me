@@ -18,6 +18,7 @@ import type {
   GameState,
   IngredientId,
   Ounces,
+  PlayerId,
   SheenId,
   Stock,
   UnlockGroup,
@@ -106,13 +107,21 @@ function isFull(can: Readonly<CanContents>, config: Config): boolean {
 }
 
 /** States in which the lid has been hammered shut. */
-const SEALED_STATES: ReadonlySet<CanState> = new Set([
+export const SEALED_STATES: ReadonlySet<CanState> = new Set([
   'sealed',
   'shaking',
   'finished',
   'ready',
   'stored',
 ])
+
+/** States with a lid on that isn't hammered shut yet. */
+export const LOOSE_LID_STATES: ReadonlySet<CanState> = new Set(['looseLid', 'hammering'])
+
+/** True if the can's lid is on but not yet hammered shut. */
+export function canBeHammered(can: Readonly<Pick<CanContents, 'state'>>): boolean {
+  return LOOSE_LID_STATES.has(can.state)
+}
 
 /** States after shaking. */
 const SHAKEN_STATES: ReadonlySet<CanState> = new Set(['finished', 'ready', 'stored'])
@@ -465,6 +474,19 @@ export function unlockEverything(state: GameState, config: Config = CONFIG): Gam
 /** Id of the n-th can created in a game. */
 export function canId(n: number): string {
   return `can-${n}`
+}
+
+/** The can a player is holding, if any. */
+export function carriedCan(state: GameState, playerId: PlayerId): Can | undefined {
+  return state.cans.find((c) => c.location.kind === 'player' && c.location.playerId === playerId)
+}
+
+/** The can in a station's slot, if any. */
+export function canInSlot(state: GameState, stationId: string, slot: number): Can | undefined {
+  return state.cans.find(
+    (c) =>
+      c.location.kind === 'slot' && c.location.stationId === stationId && c.location.slot === slot
+  )
 }
 
 function findCan(state: GameState, id: string): Can | undefined {

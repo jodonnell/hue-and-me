@@ -1,4 +1,4 @@
-import { pourIngredient, pourOut, type Outcome } from './cans'
+import { canInSlot, pourIngredient, pourOut, type Outcome } from './cans'
 import { CONFIG, pourTicks, type Config } from './config'
 import { log } from './log'
 import { INGREDIENT_IDS, toOunces, totalOunces } from './paint'
@@ -42,13 +42,6 @@ function setLock(state: GameState, playerId: PlayerId, mixerLock: MixerLock | nu
     ...state,
     players: state.players.map((p) => (p.id === playerId ? { ...p, mixerLock } : p)),
   }
-}
-
-function canIn(state: GameState, stationId: string, slot: number): Can | undefined {
-  return state.cans.find(
-    (c) =>
-      c.location.kind === 'slot' && c.location.stationId === stationId && c.location.slot === slot
-  )
 }
 
 /** The mixer panel a player has open, or `null`. */
@@ -113,7 +106,7 @@ export function openMixer(
   if (state.cans.some((c) => c.location.kind === 'player' && c.location.playerId === playerId)) {
     return refuse('Put the can down first.')
   }
-  const can = canIn(state, stationId, slot)
+  const can = canInSlot(state, stationId, slot)
   if (!can) return refuse('The mixer is empty.')
   const busy = slotBusyReason(state, stationId, slot, playerId)
   if (busy) return refuse(busy)
@@ -135,7 +128,7 @@ export function releaseAllMixerLocks(state: GameState): GameState {
 
 /** The locked player's can, if it's still in the mixer slot they're held at. */
 function lockedCan(state: GameState, lock: MixerLock): Can | undefined {
-  const can = canIn(state, lock.stationId, lock.slot)
+  const can = canInSlot(state, lock.stationId, lock.slot)
   return can && can.id === lock.canId ? can : undefined
 }
 
@@ -321,7 +314,7 @@ export function advancePours(state: GameState, config: Config = CONFIG): GameSta
       pours.push(pour)
       continue
     }
-    const can = canIn(next, pour.stationId, pour.slot)
+    const can = canInSlot(next, pour.stationId, pour.slot)
     const [ingredient, ...rest] = pour.queue
     if (!can || can.id !== pour.canId || ingredient === undefined) {
       log.warn('Mixer pour stopped: can missing', { canId: pour.canId })
@@ -358,7 +351,7 @@ export function mixerTargetOunces(
   stationId: string,
   slot: number
 ): Ounces | null {
-  const can = canIn(state, stationId, slot)
+  const can = canInSlot(state, stationId, slot)
   if (!can) return null
   const target = { ...can.ounces }
   const pour = pourAt(state, stationId, slot)

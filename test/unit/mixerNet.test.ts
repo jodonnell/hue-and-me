@@ -50,8 +50,8 @@ function decodeInput(input: unknown) {
 }
 
 describe('mixer messages', () => {
-  it('uses protocol 6', () => {
-    expect(PROTOCOL_VERSION).toBe(6)
+  it('uses protocol 7', () => {
+    expect(PROTOCOL_VERSION).toBe(7)
   })
 
   it('round-trip panel commands and a chosen sheen', () => {

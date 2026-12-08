@@ -1,5 +1,6 @@
 import { startingStock, startingUnlocks } from './cans'
 import { CONFIG, type Config } from './config'
+import { advanceHammering, advanceShakers } from './finishing'
 import {
   applyAction,
   expireDisposalConfirms,
@@ -70,10 +71,14 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  *    panel commands have no focus: they act on the mixer the player is held at.
  * 2. Commands run one at a time in player order (p1, then p2), each re-checked against the state
  *    left by the one before, so two players can never take the same can.
- * 3. Players move in array order, each seeing the others' latest positions. A player at the
+ * 3. Players holding interact (`hold`) or pressing it with a lid to hammer in focus (as they
+ *    saw it before the tick) hammer it, re-checked against the state the commands left; a can
+ *    gets one tick of hammering per tick however many players hammer it.
+ * 4. Players move in array order, each seeing the others' latest positions. A player at the
  *    mixer panel (after the commands) stays put.
- * 4. Mixers pour whatever is due at the new tick.
- * 5. Started disposals that can no longer be confirmed are dropped, and players whose mixer
+ * 5. Mixers pour whatever is due at the new tick, and shakers that were already running shake
+ *    one more tick.
+ * 6. Started disposals that can no longer be confirmed are dropped, and players whose mixer
  *    panel's can is gone are let go.
  */
 export function tick(state: GameState, inputs: TickInputs, config: Config = CONFIG): GameState {
@@ -85,6 +90,18 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
   const focuses = state.players.map(({ id }, index) => {
     const action = playerInputs[index].action ?? 'none'
     return isKeyCommand(action) ? focusForCommand(state, id, action, config) : null
+  })
+
+  // What a held (or pressed) interact would hammer, as each player saw it before the tick. A
+  // press whose seen focus no longer matches is refused below, so it doesn't hammer either.
+  const hammering = state.players.map(({ id }, index) => {
+    const input = playerInputs[index]
+    const pressed =
+      input.action === 'interact' &&
+      (input.seenFocus === undefined || seenFocusMatches(input.seenFocus, focuses[index]))
+    const pressing = input.hold === true || pressed
+    const focus = pressing ? focusForCommand(state, id, 'interact', config) : null
+    return { playerId: id, focus: focus?.action === 'hammer' ? focus : null }
   })
 
   let next = state
@@ -103,6 +120,8 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
     next = applyAction(next, id, action, focuses[index], config, { sheen: input.sheen })
   })
 
+  next = advanceHammering(next, hammering, config)
+
   let players = next.players
   state.players.forEach(({ id }, index) => {
     const self = players.find((p) => p.id === id)
@@ -111,6 +130,10 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
     const moved = movePlayer(next.layout, players, id, move, config)
     players = players.map((p) => (p.id === id ? moved : p))
   })
-  const moved = advancePours({ ...next, tick: state.tick + 1, players }, config)
+  const moved = advanceShakers(
+    state,
+    advancePours({ ...next, tick: state.tick + 1, players }, config),
+    config
+  )
   return expireMixerLocks(expireDisposalConfirms(moved, config))
 }

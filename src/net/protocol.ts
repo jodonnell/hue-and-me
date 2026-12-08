@@ -69,6 +69,8 @@ export interface GuestInput {
   sheen?: SheenId
   /** With `mixerDispense`: the pours entered in the mixer panel, one ingredient per ounce. */
   pours?: IngredientId[]
+  /** True while the interact key is held (hammering); sent every tick it's down. */
+  hold?: boolean
 }
 
 /** Guest → host. */
@@ -304,10 +306,19 @@ function decodeFocus(value: unknown): Focus | null {
  * command, a key command with the focus it was meant for (a command without one is meaningless,
  * since the host checks it, so the whole input is refused; choosing a sheen also names the
  * sheen), or a mixer panel command with no focus (Dispense with its pours: one to a can's worth
- * of known ingredients).
+ * of known ingredients). `hold` (interact held down, for hammering) is missing, `false` or
+ * `true`, with any of these; anything else refuses the input.
  */
 function decodeGuestInput(value: unknown): GuestInput | null {
   if (!isObject(value)) return null
+  const hold = field(value, 'hold')
+  if (hold !== undefined && typeof hold !== 'boolean') return null
+  const input = decodeInputCommand(value)
+  return input && hold === true ? { ...input, hold: true } : input
+}
+
+/** `decodeGuestInput` without `hold`. */
+function decodeInputCommand(value: Fields): GuestInput | null {
   const seq = field(value, 'seq')
   const moveX = AXES.find((a) => a === field(value, 'moveX'))
   const moveY = AXES.find((a) => a === field(value, 'moveY'))

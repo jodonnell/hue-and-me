@@ -81,7 +81,8 @@ function toAction(value: unknown): PlayerAction | null {
 /**
  * Turns untrusted input (e.g. from the guest) into a valid `PlayerInput`: each axis becomes -1, 0
  * or 1 by sign; anything that isn't a finite number becomes 0. A missing or unknown action
- * becomes `none`. `sheen` is kept only with `interact` and `pours` only with `mixerDispense`;
+ * becomes `none`. `hold` is kept only when it is exactly `true`. `sheen` is kept only with
+ * `interact` and `pours` only with `mixerDispense`;
  * an unknown sheen, or pours that aren't a can's worth of known ingredients, drop the command.
  */
 export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInput {
@@ -118,6 +119,7 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
       input.action = 'none'
     }
   }
+  if (Object.hasOwn(record, 'hold') && record.hold === true) input.hold = true
   if (input.action === 'mixerDispense') {
     const pours = toPours(
       Object.hasOwn(record, 'pours') ? record.pours : undefined,

@@ -21,9 +21,11 @@ import { manualTimers } from './netHelpers'
 export function scriptedKeys() {
   let direction: ScreenDirection = { x: 0, y: 0 }
   const commands: PlayerAction[] = []
+  let interactDown = false
   const tracker: KeyboardTracker = {
     direction: () => direction,
     takeCommand: () => commands.shift() ?? 'none',
+    interactHeld: () => interactDown,
     dispose() {},
   }
   return {
@@ -43,6 +45,10 @@ export function scriptedKeys() {
     },
     press(command: Exclude<PlayerAction, 'none'>) {
       commands.push(command)
+    },
+    /** Holds interact down (hammering) or lets it go. */
+    holdInteract(down: boolean) {
+      interactDown = down
     },
   }
 }

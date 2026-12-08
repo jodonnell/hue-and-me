@@ -262,6 +262,8 @@ export function createGuestGame({
         action: 'none',
         seenFocus: null,
       }
+      // Holding interact (hammering) goes every tick, whatever else is pressed.
+      if (read.hold) sent.hold = true
       if (isKeyCommand(action)) {
         // A key command goes with the focus shown right now; with nothing it applies to, it's
         // dropped (so is one that can only be refused).

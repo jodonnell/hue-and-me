@@ -106,8 +106,8 @@ export default function OnlineGameScreen({
         <p>
           With {partner?.name ?? 'your partner'}. Walk with{' '}
           <MovementKeys groups={movementKeyGroups(bindings, layout)} />; <kbd>{interactKey}</kbd>{' '}
-          takes a can, chooses its sheen, opens the mixer or throws a can away;{' '}
-          <kbd>{placeKey}</kbd> picks up and puts down.
+          takes a can, chooses its sheen, opens the mixer, puts a lid on (hold it to hammer) or
+          throws a can away; <kbd>{placeKey}</kbd> picks up and puts down.
         </p>
         {notice && (
           <p className="online-notice" role="status">

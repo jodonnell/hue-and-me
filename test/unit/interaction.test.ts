@@ -10,6 +10,7 @@ import {
   unavailableReason,
 } from '@/src/sim/interaction'
 import { setLogSink } from '@/src/sim/log'
+import { toOunces } from '@/src/sim/paint'
 import type { Can, GameState, PlayerAction, PlayerId, Station, TickInputs } from '@/src/sim/types'
 import { gameWithPlayers, isPlainJson, player, testCan } from './simHelpers'
 
@@ -22,7 +23,6 @@ import { gameWithPlayers, isPlainJson, player, testCan } from './simHelpers'
 
 const PARKED = { x: 11500, y: 4500 }
 const AT_BASE = { x: 1500, y: 2400 }
-const AT_SHAKER = { x: 7500, y: 2400 }
 const AT_BIN = { x: 12500, y: 2400 }
 const AT_COUNTER_0 = { x: 4500, y: 5600 }
 
@@ -122,12 +122,18 @@ describe('picking up and placing', () => {
     ['pickup area', 'pickup-area', 1, { x: 2000, y: 5600 }],
     ['shelf', 'shelf-1', 1, { x: 9500, y: 2400 }],
     ['mixer', 'mixer-1', 0, { x: 4500, y: 2400 }],
-    ['lid station', 'lid-station-1', 0, { x: 5500, y: 2400 }],
-    ['shaker', 'shaker-1', 0, AT_SHAKER],
   ])('works on the %s', (_name, stationId, slot, at) => {
     const placed = act(game(at, PARKED, [heldBy('p1')]), { p1: 'pickUpPlace' })
     expect(placed.cans).toEqual([inSlot(stationId, slot)])
     expect(act(placed, { p1: 'pickUpPlace' }).cans).toEqual([heldBy('p1')])
+  })
+
+  it('works on the lid station with a full can with a sheen', () => {
+    const full = { sheen: 'matte', ounces: toOunces({ white: 4 }), state: 'mixing' } as const
+    const held = testCan('can-1', { kind: 'player', playerId: 'p1' }, full)
+    const placed = act(game({ x: 5500, y: 2400 }, PARKED, [held]), { p1: 'pickUpPlace' })
+    expect(placed.cans).toEqual([{ ...held, location: inSlot('lid-station-1', 0).location }])
+    expect(act(placed, { p1: 'pickUpPlace' }).cans).toEqual([held])
   })
 
   it('needs the pick up / place key, not interact', () => {
@@ -138,8 +144,12 @@ describe('picking up and placing', () => {
 
 describe('slot occupancy', () => {
   it('never puts a can into an occupied slot', () => {
-    // The shaker holds one can; carrying another, the player has nothing to place it in.
-    const state = game(AT_SHAKER, PARKED, [inSlot('shaker-1', 0, 'can-1'), heldBy('p1', 'can-2')])
+    // The shelf's slots are full; carrying another, the player has nothing to place it in.
+    const state = game({ x: 9000, y: 2400 }, PARKED, [
+      inSlot('shelf-1', 0, 'can-1'),
+      inSlot('shelf-1', 1, 'can-3'),
+      heldBy('p1', 'can-2'),
+    ])
     expect(findFocus(state, 'p1')).toBeNull()
     expect(act(state, { p1: 'pickUpPlace' }).cans).toEqual(state.cans)
   })
@@ -301,12 +311,12 @@ describe('two players, one can, one tick', () => {
   })
 
   it('lets exactly one player fill a slot both reach for', () => {
-    // Two cans aimed at the shaker's only slot in the same tick.
-    const p1 = { x: 7200, y: 2400 }
-    const p2 = { x: 7800, y: 2400 }
+    // Two cans aimed at the mixer's only slot in the same tick.
+    const p1 = { x: 4200, y: 2400 }
+    const p2 = { x: 4800, y: 2400 }
     const state = game(p1, p2, [heldBy('p1', 'can-1'), heldBy('p2', 'can-2')])
     const next = act(state, { p1: 'pickUpPlace', p2: 'pickUpPlace' })
-    expect(canInSlot(next, 'shaker-1', 0)?.id).toBe('can-1')
+    expect(canInSlot(next, 'mixer-1', 0)?.id).toBe('can-1')
     expect(carriedCan(next, 'p2')?.id).toBe('can-2')
     expect(next.cans).toHaveLength(2)
   })
