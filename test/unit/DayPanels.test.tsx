@@ -11,7 +11,7 @@ import {
   withShelfCapacity,
   type GameState,
 } from '@/src/sim'
-import { DayClock, DayPanel } from '@/src/ui/DayPanels'
+import { DayClock, DayPanel, EndDayControl } from '@/src/ui/DayPanels'
 import { clockText, dayClockText } from '@/src/ui/dayText'
 import { StockWarnings } from '@/src/ui/StockWarnings'
 
@@ -71,6 +71,7 @@ function day(patch: Partial<DayHud> = {}): DayHud {
     newUnlocks: [],
     comingUnlocks: [],
     arrange: null,
+    endDay: null,
     forecastNotYet: [],
     ...patch,
   }
@@ -113,13 +114,70 @@ describe('the day clock', () => {
   })
 })
 
+describe('ending the day early', () => {
+  const endDay = { day: 3, selfVoted: false, partnerVoted: false, waiting: 0 }
+
+  it('offers "End day" after hours, shows the partner\'s choice, and lets it be taken back', () => {
+    const onVote = vi.fn()
+    const { rerender } = render(
+      <EndDayControl endDay={endDay} partnerName="Theo" onVote={onVote} />
+    )
+    const button = screen.getByRole('button', { name: 'End day' })
+    expect(button).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('Both of you must choose it.')).toBeInTheDocument()
+    fireEvent.click(button)
+    expect(onVote).toHaveBeenLastCalledWith(3, true)
+    rerender(
+      <EndDayControl endDay={{ ...endDay, selfVoted: true }} partnerName="Theo" onVote={onVote} />
+    )
+    expect(screen.getByRole('button', { name: 'End day ✓' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByText(/Waiting for Theo/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'End day ✓' }))
+    expect(onVote).toHaveBeenLastCalledWith(3, false)
+    rerender(
+      <EndDayControl
+        endDay={{ ...endDay, partnerVoted: true }}
+        partnerName="Theo"
+        onVote={onVote}
+      />
+    )
+    expect(screen.getByText('Theo wants to end the day.')).toBeInTheDocument()
+  })
+
+  it('warns when customers are still waiting', () => {
+    const { rerender } = render(
+      <EndDayControl endDay={{ ...endDay, waiting: 2 }} partnerName="Theo" onVote={vi.fn()} />
+    )
+    expect(
+      screen.getByText('2 customers still waiting will leave and count as lost.')
+    ).toBeInTheDocument()
+    rerender(
+      <EndDayControl endDay={{ ...endDay, waiting: 1 }} partnerName="Theo" onVote={vi.fn()} />
+    )
+    expect(
+      screen.getByText('1 customer still waiting will leave and count as lost.')
+    ).toBeInTheDocument()
+  })
+
+  it('needs one press solo, with no partner to wait for', () => {
+    const onVote = vi.fn()
+    render(<EndDayControl endDay={endDay} partnerName="Theo" solo onVote={onVote} />)
+    expect(screen.queryByText(/Both of you/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'End day' }))
+    expect(onVote).toHaveBeenCalledWith(3, true)
+  })
+})
+
 describe('the day panel', () => {
   it('shows the forecast, stock and colors before opening, with the ready flow', () => {
     const { onReady, onConfirm } = panel(day(), true)
     expect(screen.getByRole('heading', { name: 'Day 3' })).toBeInTheDocument()
-    expect(screen.getByText(/about 5–7 cans/)).toBeInTheDocument()
+    expect(screen.getByText(/about 11–13 cans/)).toBeInTheDocument()
     expect(
-      screen.getByText(/12 empty cans; Matte 8, Semi-Gloss 8; White 32 oz/)
+      screen.getByText(/16 empty cans; Matte 12, Semi-Gloss 12; White 48 oz/)
     ).toBeInTheDocument()
     expect(screen.getByText('Colors: White, Sky Blue.')).toBeInTheDocument()
     expect(screen.getByText('Theo: not ready')).toBeInTheDocument()
@@ -454,31 +512,47 @@ describe('the shop between days', () => {
     expect(screen.getByText('Cart: empty.')).toBeInTheDocument()
   })
 
-  it('shows stock now and after delivery, package prices, and sends cart changes', () => {
-    const { onCartChange } = shopPanel(atResults([{ product: 'emptyCans', pack: 1, count: 1 }]))
+  it('shows stock now and after delivery, one package with a − and +, and sends cart changes', () => {
+    const { onCartChange } = shopPanel(atResults([{ product: 'emptyCans', pack: 0, count: 4 }]))
     fireEvent.click(screen.getByRole('tab', { name: 'Cans' }))
     expect(screen.getByText(/The store keeps up to 20 empty cans/)).toBeInTheDocument()
-    expect(screen.getByText('On hand 12 cans → 17 cans')).toBeInTheDocument()
-    // Tomorrow is day 2: still 3–5 cans.
-    expect(screen.getByText('Needed: about 3–5 cans')).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Empty cans, 5 cans' })).toHaveTextContent(
-      '5 cans $14 −5%'
-    )
-    expect(screen.getByRole('status', { name: 'Empty cans, 5 cans in cart' })).toHaveTextContent(
-      '1'
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Add Empty cans, 1 can' }))
-    expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'emptyCans', 0, 1)
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Empty cans, 5 cans' }))
-    expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'emptyCans', 1, -1)
-    expect(screen.getByRole('button', { name: 'Remove Empty cans, 10 cans' })).toBeDisabled()
-    // 17 of 20: no room for 10 more, and it says why.
-    const large = screen.getByRole('button', { name: 'Add Empty cans, 10 cans' })
-    expect(large).toBeDisabled()
-    expect(large).toHaveAttribute('title', 'No room: the store keeps 20 empty cans.')
+    expect(screen.getByText('On hand 16 cans → 20 cans')).toBeInTheDocument()
+    // Tomorrow is day 2: still 10–12 cans.
+    expect(screen.getByText('Needed: about 10–12 cans')).toBeInTheDocument()
+    // One package size, its price and the bulk discounts that apply by themselves.
+    const line = screen.getByRole('group', { name: 'Empty cans' })
+    expect(line).toHaveTextContent('1 can $3 · 5% off from 5, 10% off from 10')
+    expect(
+      within(line)
+        .getAllByRole('button')
+        .map((b) => b.textContent)
+    ).toEqual(['−', '+'])
+    expect(screen.getByRole('status', { name: 'Empty cans in cart' })).toHaveTextContent('4')
+    expect(screen.getByLabelText('Empty cans line total')).toHaveTextContent('$12')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Empty cans' }))
+    expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'emptyCans', 0, -1)
+    // 20 of 20: no room for more, and it says why.
+    const add = screen.getByRole('button', { name: 'Add Empty cans' })
+    expect(add).toBeDisabled()
+    expect(add).toHaveAttribute('title', 'No room: the store keeps 20 empty cans.')
     expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(
-      'Cart: 1 package, $14. Cash after: $136. Delivered before the next day.'
+      'Cart: 4 items, $12. Cash after: $138. Delivered before the next day.'
     )
+  })
+
+  it('shows the bulk discount in the line total once a line passes its threshold', () => {
+    const state = atResults([{ product: 'white', pack: 0, count: 2 }])
+    const { onCartChange } = shopPanel({
+      ...state,
+      stock: { ...state.stock, ounces: { ...state.stock.ounces, white: 0 } },
+    })
+    fireEvent.click(screen.getByRole('tab', { name: 'Ingredients' }))
+    const line = screen.getByRole('group', { name: 'White, 8 oz' })
+    expect(line).toHaveTextContent('8 oz $8 · 5% off from 16 oz, 10% off from 32 oz')
+    // 16 oz: $16 less 5% is $15.20, so $15.
+    expect(screen.getByLabelText('White line total')).toHaveTextContent('$15 (5% off)')
+    fireEvent.click(screen.getByRole('button', { name: 'Add White, 8 oz' }))
+    expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'white', 0, 1)
   })
 
   it('marks locked products and lists the shelf upgrades', () => {
@@ -490,10 +564,10 @@ describe('the shop between days', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Locked: High-Gloss unlocks on day 13.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Add Eggshell/ })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Add Matte, 5 units' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Add Matte' })).toBeEnabled()
     fireEvent.click(screen.getByRole('tab', { name: 'Ingredients' }))
     expect(screen.getByText(/64 oz of each ingredient/)).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'White, 32 oz' })).toHaveTextContent('$29')
+    expect(screen.getByRole('group', { name: 'Yellow, 8 oz' })).toHaveTextContent('$16')
     fireEvent.click(screen.getByRole('tab', { name: 'Storage' }))
     expect(screen.getByText(/The shelf holds 2 cans/)).toBeInTheDocument()
     expect(
@@ -502,11 +576,13 @@ describe('the shop between days', () => {
   })
 
   it('lists the machines in the equipment tab, adds one, and says when locked ones unlock', () => {
-    const { onCartChange } = shopPanel({ ...atResults(), cash: 1000 })
+    const cash = CONFIG.equipment.shaker + 100
+    const { onCartChange } = shopPanel({ ...atResults(), cash })
     fireEvent.click(screen.getByRole('tab', { name: 'Equipment' }))
     expect(screen.getByText(/room for 4 more machines/)).toBeInTheDocument()
     expect(screen.getByText(/Express shaker unlocks on day 13/)).toBeInTheDocument()
-    // $1000 covers a shaker but not a mixer.
+    // The cash covers a shaker but not a mixer.
+    expect(CONFIG.equipment.mixer).toBeGreaterThan(cash)
     expect(screen.getByRole('button', { name: 'Add Mixer' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Add Shaker' }))
     expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'machine', 0, 1)
@@ -553,11 +629,12 @@ describe('the shop between days', () => {
   })
 
   it("says when the cart can't be bought, and the host can't confirm", () => {
-    const state = atResults([{ product: 'white', pack: 2, count: 1 }])
+    const base = atResults([{ product: 'white', pack: 0, count: 2 }])
+    const state = { ...base, stock: { ...base.stock, ounces: { ...base.stock.ounces, white: 0 } } }
     const poor = setDayReady(setDayReady({ ...state, cash: 10 }, 'p1', true), 'p2', true)
     shopPanel(poor)
     expect(screen.getByRole('alert')).toHaveTextContent('Not enough cash.')
-    expect(screen.getByText(/Cash after: −\$19/)).toBeInTheDocument()
+    expect(screen.getByText(/Cash after: −\$5/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next day' })).toBeDisabled()
   })
 
@@ -565,13 +642,13 @@ describe('the shop between days', () => {
     shopPanel(createGame(2))
     expect(screen.getAllByRole('tab').map((t) => t.textContent)[0]).toBe('Today')
     expect(
-      screen.getByText(/Likely sheens \(cans\): Matte 1–3, Semi-Gloss 1–3/)
+      screen.getByText(/Likely sheens \(cans\): Matte 5–6, Semi-Gloss 5–6/)
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/Likely ingredients: White 10–17 oz, Yellow 1–2 oz, Blue 1–2 oz/)
+      screen.getByText(/Likely ingredients: White 33–40 oz, Yellow 3–4 oz, Blue 3–4 oz/)
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: 'Cans' }))
-    expect(screen.getByRole('button', { name: 'Add Empty cans, 5 cans' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Add Empty cans' })).toBeEnabled()
   })
 })
 

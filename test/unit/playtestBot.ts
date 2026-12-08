@@ -6,7 +6,6 @@ import {
   dayForecast,
   earnUnlocks,
   forecastDayNumber,
-  packSizes,
   productUnlocked,
   projectedStock,
   stockAmount,
@@ -431,9 +430,8 @@ function stockLow(state: GameState): boolean {
  * credit first when it's offered), from the forecast the shop shows (at the results, tomorrow's,
  * with what tomorrow unlocks): each unlocked supply is topped up towards twice the forecast's high
  * estimate (empty cans: the forecast's cans; sheens and ingredients: their share), each sheen to
- * at most an even share of the sheen storage. One package per product per pass, the largest that
- * doesn't overshoot (smaller ones if it doesn't fit), until the target, the storage room or the
- * cash stops it. Reasonable, not perfect: it ignores which colors are popular and spends nothing
+ * at most an even share of the sheen storage. One package per product per pass (each product comes
+ * in one package), until the target, the storage room or the cash stops it. Reasonable, not perfect: it ignores which colors are popular and spends nothing
  * on equipment or the shelf.
  */
 export function shopFor(state: GameState, config: Config = CONFIG): GameState {
@@ -468,7 +466,7 @@ export function shopFor(state: GameState, config: Config = CONFIG): GameState {
   // split fairly instead of going to whichever comes first.
   const products = PRODUCT_IDS.filter((product) => productUnlocked(next.unlocks, product))
   const full = new Set<ProductId>()
-  for (let pass = 0; pass < 40 && full.size < products.length; pass++) {
+  for (let pass = 0; pass < 400 && full.size < products.length; pass++) {
     for (const product of products) {
       if (full.has(product)) continue
       const have = stockAmount(projectedStock(next.stock, next.day.cart, config), product)
@@ -477,19 +475,9 @@ export function shopFor(state: GameState, config: Config = CONFIG): GameState {
         full.add(product)
         continue
       }
-      // The largest package that doesn't overshoot, else smaller ones while it doesn't fit.
-      let pack = 0
-      packSizes(product, config).forEach((units, i) => {
-        if (units <= missing) pack = i
-      })
-      let bought = false
-      for (; pack >= 0 && !bought; pack--) {
-        const changed = changeCart(next, 'p1', { step, product, pack, delta: 1 }, config)
-        if (changed.ok) {
-          next = changed.value
-          bought = true
-        }
-      }
+      const changed = changeCart(next, 'p1', { step, product, pack: 0, delta: 1 }, config)
+      const bought = changed.ok
+      if (changed.ok) next = changed.value
       if (!bought) full.add(product)
     }
   }

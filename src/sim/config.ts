@@ -406,8 +406,9 @@ export interface UnlockRule {
 /** A line of the emergency supplier credit's kit (see `CONFIG.credit`): a supply package. */
 export interface CreditKitLine {
   product: Exclude<CartProduct, 'shelf' | 'credit' | 'machine' | 'expansion'>
-  /** Package size index (see `CONFIG.purchasing.packs`). */
+  /** Always 0: each product comes in one package (see `CONFIG.purchasing.packUnits`). */
   pack: number
+  /** Packages of it. */
   count: number
 }
 
@@ -626,11 +627,16 @@ const values = {
     /** Most floating amounts held at once; the oldest go first. At most the network's cap. */
     maxMoneyEvents: 32,
   },
-  /** Shared supplies at the start of a campaign (the Inventory spec). Missing entries are 0. */
+  /**
+   * Shared supplies at the start of a campaign (the Inventory spec). Missing entries are 0.
+   * 4.4: raised from 12 cans, 8 Matte, 8 Semi-Gloss and 32 oz White so day 1's busier demand (up
+   * to 12 cans) can be made from the starting stock alone, whatever the customers pick (all in one
+   * sheen, all White).
+   */
   startingStock: {
-    emptyCans: 12,
-    sheens: { matte: 8, semiGloss: 8 } as Partial<Record<SheenId, number>>,
-    ounces: { white: 32, yellow: 16, blue: 16 } as Partial<Ounces>,
+    emptyCans: 16,
+    sheens: { matte: 12, semiGloss: 12 } as Partial<Record<SheenId, number>>,
+    ounces: { white: 48, yellow: 16, blue: 16 } as Partial<Ounces>,
   },
   /** Starting storage limits (the Inventory spec), checked by purchases (see `purchasing.ts`). */
   stockCapacity: {
@@ -642,19 +648,31 @@ const values = {
   /**
    * Buying supplies between days (the Inventory spec). Unit prices are the material costs (the
    * Pricing spec: `pricing.canCost`, each sheen's `materialCost`, each ingredient's
-   * `costPerOunce`). Each product comes in three package sizes (small, medium, large: empty cans
-   * and sheen units, or ounces of an ingredient) with a discount in whole percent for each; a
-   * package's price is rounded once to whole dollars, half up.
+   * `costPerOunce`). Each product comes in one package (`packUnits`: empty cans and sheen units
+   * one at a time, ingredients 8 oz at a time), and a cart line gets a bulk discount, in whole
+   * percent, once it holds at least a tier's `minUnits` (the largest tier reached); a line's price
+   * is rounded once to whole dollars, half up. 4.4: players found the three package sizes'
+   * buttons cramped, so there's one size and the discounts apply by themselves; the tiers sit at
+   * the old medium and large packages, so those amounts cost what they did.
    */
   purchasing: {
-    packs: {
-      emptyCans: [1, 5, 10],
-      sheen: [1, 5, 10],
-      ingredient: [8, 16, 32],
+    packUnits: { emptyCans: 1, sheen: 1, ingredient: 8 },
+    bulkDiscounts: {
+      emptyCans: [
+        { minUnits: 5, percent: 5 },
+        { minUnits: 10, percent: 10 },
+      ],
+      sheen: [
+        { minUnits: 5, percent: 5 },
+        { minUnits: 10, percent: 10 },
+      ],
+      ingredient: [
+        { minUnits: 16, percent: 5 },
+        { minUnits: 32, percent: 10 },
+      ],
     },
-    packDiscountPercent: [0, 5, 10],
-    /** Most packages of one size of one product in the cart. */
-    maxPacksPerLine: 20,
+    /** Most packages of one product in the cart (more than any storage holds). */
+    maxPacksPerLine: 200,
   },
   /**
    * Low-stock warnings in the HUD (the UI spec): a supply at or below its threshold is low, at 0
@@ -669,20 +687,22 @@ const values = {
   },
   /**
    * Equipment prices in dollars (the Warehouse spec), retuned in 3.7 from the economy
-   * simulation (`test/unit/economySim.ts`): a pair of human-speed bots can afford a second
-   * shaker at the end of day 7 and a third at the end of day 10. Machines (`machines`) are bought
-   * through the shop's equipment tab; the worktable and supply rack come with the warehouse.
+   * simulation (`test/unit/economySim.ts`) and again in 4.4 (about 1.9× the 3.7 prices, as the
+   * busier early days earn about twice as much): a pair of human-speed bots can afford a second
+   * shaker at the end of day 6–7 and a third at the end of day 10–11. Machines (`machines`) are
+   * bought through the shop's equipment tab; the worktable and supply rack come with the
+   * warehouse.
    */
   equipment: {
-    worktable: 200,
-    supplyRack: 300,
-    lidStation: 400,
-    shaker: 800,
-    mixer: 1100,
-    autoLidHammer: 1600,
-    expressShaker: 2200,
-    advancedMixer: 2700,
-    dualShaker: 3500,
+    worktable: 400,
+    supplyRack: 550,
+    lidStation: 750,
+    shaker: 1500,
+    mixer: 2050,
+    autoLidHammer: 3000,
+    expressShaker: 4150,
+    advancedMixer: 5050,
+    dualShaker: 6550,
   },
   /**
    * The machines (the Warehouse spec's table): what each is and how it works (see
@@ -870,10 +890,10 @@ const values = {
     /** Whole percent of each sale (never tips) that repays the credit while it's owed. */
     repayPercent: 50,
     kit: [
-      { product: 'emptyCans', pack: 1, count: 1 },
+      { product: 'emptyCans', pack: 0, count: 5 },
       { product: 'matte', pack: 0, count: 3 },
       { product: 'semiGloss', pack: 0, count: 2 },
-      { product: 'white', pack: 1, count: 1 },
+      { product: 'white', pack: 0, count: 2 },
       { product: 'yellow', pack: 0, count: 1 },
       { product: 'blue', pack: 0, count: 1 },
     ] as CreditKitLine[],
@@ -938,11 +958,15 @@ const values = {
     lightsOutSeconds: 6,
     /**
      * Arrivals are spread over this share of the open period, starting `firstArrivalSeconds`
-     * in (or a quarter of the spread, if shorter): the spread is cut into one equal slot per
-     * customer and each comes at a random whole tick in their slot (seeded per day).
+     * in (or a quarter of the spread, if shorter): the first customer comes exactly then, the
+     * spread is cut into one equal slot per customer and each of the others comes at a random
+     * whole tick in the middle `arrivalJitter` share of their slot (seeded per day). 4.4: the
+     * first customer used to come anywhere in the first slot (40 s in on a quiet day 1, which
+     * players found boring), and a whole-slot spread left gaps of up to two slots.
      */
     arrivalShare: 0.875,
-    firstArrivalSeconds: 4,
+    firstArrivalSeconds: 3,
+    arrivalJitter: 0.6,
     /** Most cans a day's schedule holds, whatever the demand table says. */
     maxDayCans: 200,
     /**
@@ -952,27 +976,36 @@ const values = {
      * Rows in day order; the first has day 1.
      */
     demand: [
-      { fromDay: 1, cans: { min: 3, max: 5 } },
-      { fromDay: 3, cans: { min: 5, max: 7 } },
-      { fromDay: 5, cans: { min: 7, max: 9 } },
-      { fromDay: 7, cans: { min: 8, max: 11 } },
-      { fromDay: 10, cans: { min: 10, max: 13 } },
-      { fromDay: 13, cans: { min: 12, max: 16 } },
-      { fromDay: 16, cans: { min: 15, max: 19 } },
-      { fromDay: 21, cans: { min: 17, max: 24 } },
+      { fromDay: 1, cans: { min: 10, max: 12 } },
+      { fromDay: 3, cans: { min: 11, max: 13 } },
+      { fromDay: 5, cans: { min: 11, max: 13 } },
+      { fromDay: 7, cans: { min: 13, max: 15 } },
+      { fromDay: 10, cans: { min: 14, max: 18 } },
+      { fromDay: 13, cans: { min: 16, max: 20 } },
+      { fromDay: 16, cans: { min: 18, max: 22 } },
+      { fromDay: 21, cans: { min: 20, max: 25 } },
     ],
   },
   /**
-   * The end-of-day results (the Pricing spec's starting defaults, to tune in playtesting).
-   * Satisfaction is the average, over every customer of the day, of the patience left when their
-   * order completed (lost customers count 0). A day earns the first rating whose share of
-   * customers served and satisfaction it reaches (thresholds in whole percent, compared with the
-   * exact, unrounded figures); none below.
+   * The end-of-day results (the Pricing spec's starting defaults, retuned in 4.4). Satisfaction is
+   * the average, over every customer of the day, of how satisfied each was when their order
+   * completed: fully if they were still happy (at least `customers.moods.happy` of their
+   * patience left), else in proportion (lost customers count 0). A day earns the first rating
+   * whose share of customers served and satisfaction it reaches (thresholds in whole percent,
+   * compared with the exact, unrounded figures); none below.
+   *
+   * 4.4: satisfaction used to be the share of patience left itself, with gold at 75%. Paint takes
+   * at least about 30 s a can (15 s shaking) out of 110 s for the simplest colors, so even bots
+   * serving everyone at once averaged about 74% (customers served at best with about 77% left),
+   * and players who served everyone on an easy day got bronze (below 60%). Now a customer served
+   * while still happy counts fully. Tuned with the economy simulation's bots: human-speed play
+   * (0.8 s reactions) earns gold on most of days 1–6 (about 85–99%), slow play (1.5 s
+   * reactions, about 67–88%) mostly silver.
    */
   results: {
     ratings: [
-      { medal: 'gold', minServedPercent: 100, minSatisfactionPercent: 75 },
-      { medal: 'silver', minServedPercent: 80, minSatisfactionPercent: 60 },
+      { medal: 'gold', minServedPercent: 100, minSatisfactionPercent: 85 },
+      { medal: 'silver', minServedPercent: 80, minSatisfactionPercent: 65 },
       { medal: 'bronze', minServedPercent: 60, minSatisfactionPercent: 0 },
     ] as {
       medal: 'gold' | 'silver' | 'bronze'

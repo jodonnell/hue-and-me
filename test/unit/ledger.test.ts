@@ -387,9 +387,9 @@ describe('consumption', () => {
   })
 
   it('values the stock at material cost', () => {
-    // 12 cans at $3, 8 Matte at $2, 8 Semi-Gloss at $3, 32 oz White at $1, 16 oz each of
+    // 16 cans at $3, 12 Matte at $2, 12 Semi-Gloss at $3, 48 oz White at $1, 16 oz each of
     // Yellow and Blue at $2.
-    expect(stockValue(createGame(1).stock)).toBe(36 + 16 + 24 + 32 + 32 + 32)
+    expect(stockValue(createGame(1).stock)).toBe(48 + 24 + 36 + 48 + 32 + 32)
   })
 })
 

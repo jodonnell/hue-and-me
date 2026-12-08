@@ -1,7 +1,7 @@
 import { emptyStock, startingStock } from './cans'
 import { CONFIG, type Config } from './config'
 import { advanceCustomers } from './customers'
-import { advanceDay, newDay, productionOpen, setDayReady } from './days'
+import { advanceDay, newDay, productionOpen, setDayReady, setEndDayVote } from './days'
 import { advanceDepartures, emptyStats, expireMoneyEvents } from './delivery'
 import { advanceAutoLids, advanceHammering, advanceShakers } from './finishing'
 import {
@@ -20,7 +20,7 @@ import { changeCart } from './purchasing'
 import { moveMachine } from './arrange'
 import { reviewCan } from './review'
 import { createRng } from './rng'
-import { advanceCollection } from './serving'
+import { advanceCollection, collectFromDesk } from './serving'
 import { createStoreLayout } from './store'
 import type { GameState, Player, PlayerId, TickInputs } from './types'
 import { earnDayUnlocks, startingUnlocks } from './unlocks'
@@ -110,9 +110,10 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  * 6. Customers: those whose paint is ready to hand over are sent to a collection spot at the
  *    desk (or back to their wait spot once it isn't, see `serving.ts`), patience runs down, taken
  *    orders are revealed, a due customer arrives, and every customer walks a step (around the
- *    players' new positions); those who have walked out are gone. Customers whose patience ran
- *    out give up and leave (their order is lost), and floating payment amounts that have had
- *    their time are dropped.
+ *    players' new positions); those who have walked out are gone. Customers standing at their
+ *    collection spot take the paint set out on the desk for them (`collectFromDesk`). Customers
+ *    whose patience ran out give up and leave (their order is lost), and floating payment
+ *    amounts that have had their time are dropped.
  * 7. Started disposals that can no longer be confirmed are dropped, and players whose mixer
  *    panel's can is gone are let go.
  * 8. Order items' to do / in progress statuses are brought up to date with the cans.
@@ -124,7 +125,8 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  * do deliveries to customers (interact on a customer, paid at once), `dayReady` marks,
  * round-end review marks (`reviewCan`, at the results only; see `review.ts`) and shopping cart
  * changes (`cartChange`, before opening and at the results; see `purchasing.ts`), and so do
- * machine moves (`moveMachine`, at the same times; see `arrange.ts`).
+ * machine moves (`moveMachine`, at the same times; see `arrange.ts`) and end-day votes (`endDay`,
+ * after hours; see `days.ts`).
  *
  * Outside working hours (before opening, lights out, results; see `productionOpen`) nobody can
  * work: key, mixer panel and claim commands are refused (players have no focus then), nobody
@@ -186,6 +188,10 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
       else log.debug('Command rejected', { playerId: id, action, reason: moved.reason })
       return
     }
+    if (action === 'endDay') {
+      if (input.endDay) next = setEndDayVote(next, id, input.endDay.vote, input.endDay.day)
+      return
+    }
     if (!working) {
       log.debug('Command rejected', { playerId: id, action, reason: 'store closed' })
       return
@@ -223,7 +229,9 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
     ? advanceAutoLids(state, advanceShakers(state, advancePours(stepped, config), config), config)
     : holdPours(stepped)
   const visited = expireMoneyEvents(
-    advanceDepartures(advanceCustomers(advanceCollection(moved, config), config)),
+    advanceDepartures(
+      collectFromDesk(advanceCustomers(advanceCollection(moved, config), config), config)
+    ),
     config
   )
   const settled = expireMixerLocks(expireDisposalConfirms(visited, config))

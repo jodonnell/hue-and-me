@@ -99,6 +99,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Later expansion conditions (from 4.3).** Default: extension day 13, bulk supply room day 16, annex day 18, each with 18 cans sold. Alternative: cash or rating thresholds.
 - **Warehouse storage numbers (from 4.3).** Default: warehouse +20 cans / +30 sheen / +64 oz; bulk supply room +40/+60/+128; supply rack +10/+15/+32. Alternative: different amounts.
 - **Zoom key (from 4.3).** Default: Z. Alternative: another key.
+- **Pickup bundles collected automatically (from 4.4).** Default: yes, customers take a ready bundle from the pickup area without Interact. Alternative: keep Interact for bundles.
+- **Starting stock (from 4.4).** Default: covers day 1 only (day 2 bought in the shop); covering both would need more storage. Alternative: raise storage and stock.
+- **Rating thresholds (from 4.4).** Default: gold 100% served and 85% satisfaction, silver 80%/65%, bronze 60% served; a customer still happy (75% patience left) counts as fully satisfied. Alternative: more or less strict.
 
 ## Defaults to tune in playtesting
 

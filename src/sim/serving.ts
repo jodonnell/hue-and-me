@@ -1,14 +1,18 @@
 import { CONFIG, type Config } from './config'
-import { collectionSpots, type CollectionSpot } from './customers'
+import { collectionSpotOf, collectionSpots, type CollectionSpot } from './customers'
 import {
   bundleSlotOf,
+  canMatchesItem,
   carriedCans,
   deliverableOrder,
+  handOver,
   onCustomerFloor,
   planDelivery,
 } from './delivery'
 import { interactionPoint } from './interaction'
-import type { Customer, GameState, TilePoint } from './types'
+import { log } from './log'
+import { assignedItemKeys } from './orders'
+import type { Can, Customer, GameState, Order, TilePoint } from './types'
 
 /*
  * Serving across the desk (2.12). Paint can be handed over two ways: by walking out to the
@@ -19,10 +23,21 @@ import type { Customer, GameState, TilePoint } from './types'
  * A waiting customer walks up to collect when their paint is ready to hand over:
  * - a can is set aside for their order in a pickup area slot (their bundle): they go to one of
  *   that pickup area's collection spots, so the bundle can be handed over from its slot;
+ * - or (4.4) a finished can on a front counter or pickup slot is theirs (`deskClaims`): each
+ *   such can goes to the oldest waiting order with an item it matches exactly that isn't
+ *   delivered, set aside or claimed by another desk can; they go to the free collection spot of
+ *   that station nearest it;
  * - or a player behind the desk (not on the customer floor) carries paint they'd take
  *   (`planDelivery`): they go to the free collection spot nearest that player. Each carrying
  *   player calls at most one customer: the oldest order their paint is for whose customer isn't
  *   already called.
+ *
+ * Collecting by themselves (4.4): a customer who stands at their collection spot takes the paint
+ * set out on the desk for them (`collectFromDesk`) with nobody pressing Interact: their bundle
+ * from the pickup area, then their counter cans. It's paid as a delivery across the desk (no
+ * walk-out tip). A multi-can order takes each can as it's set out (a partial delivery, 2.9), and
+ * the customer walks back to wait for the rest. Paint a player carries is still handed over with
+ * Interact, across the desk or by walking out.
  *
  * Spots go to customers oldest order first; a customer with no free spot keeps waiting where they
  * are until one frees up. A customer whose paint stops being ready (handed over, picked up, taken
@@ -30,10 +45,75 @@ import type { Customer, GameState, TilePoint } from './types'
  * theirs all along; one whose order completes leaves. Patience keeps running throughout.
  */
 
+/** A finished can on a front counter or pickup slot that a waiting customer will collect (4.4). */
+export interface DeskClaim {
+  canId: string
+  customerId: string
+  order: number
+  /** The order item it goes to. */
+  item: number
+}
+
+/** The customers waiting for paint with an open order, oldest order first. */
+function waitingCustomers(state: GameState): { customer: Customer; order: Order }[] {
+  const waiting: { customer: Customer; order: Order }[] = []
+  for (const order of state.orders) {
+    const customer = state.customers.find((c) => c.id === order.customerId)
+    if (customer && deliverableOrder(state, customer)?.number === order.number) {
+      waiting.push({ customer, order })
+    }
+  }
+  return waiting
+}
+
+/** True if the can stands in a front counter or pickup area slot. */
+function onDesk(state: Pick<GameState, 'layout'>, can: Readonly<Can>): boolean {
+  if (can.location.kind !== 'slot') return false
+  const { stationId } = can.location
+  return state.layout.stations.some(
+    (s) => s.id === stationId && (s.type === 'frontCounter' || s.type === 'pickupArea')
+  )
+}
+
+/**
+ * The finished cans on front counter or pickup area slots that waiting customers will collect
+ * (see the top of the file; a bundle set aside in the pickup area is `ready`, not `finished`,
+ * and goes to its own order), in can order (cans don't record when they were set down): each
+ * goes to the oldest waiting order with an item it matches exactly that's neither delivered,
+ * set aside in the pickup area, nor taken by an earlier desk can. Paint no waiting order wants
+ * stays where it is.
+ */
+export function deskClaims(state: GameState, config: Config = CONFIG): DeskClaim[] {
+  if (state.orders.length === 0) return []
+  const counterCans = state.cans.filter((c) => c.state === 'finished' && onDesk(state, c))
+  if (counterCans.length === 0) return []
+  const waiting = waitingCustomers(state)
+  const taken = assignedItemKeys(state)
+  const claims: DeskClaim[] = []
+  for (const can of counterCans) {
+    for (const { customer, order } of waiting) {
+      const item = order.items.findIndex(
+        (it, i) =>
+          it.status !== 'delivered' &&
+          !taken.has(`${order.number}/${i}`) &&
+          canMatchesItem(can, it, config)
+      )
+      if (item < 0) continue
+      taken.add(`${order.number}/${item}`)
+      claims.push({ canId: can.id, customerId: customer.id, order: order.number, item })
+      break
+    }
+  }
+  return claims
+}
+
 /** Where a customer should collect: a spot of one station, or any spot, near `from`. */
 interface Want {
   customerId: string
-  /** The pickup area holding their bundle, or `null` for any collection spot. */
+  /**
+   * The station holding their bundle or the desk can set out for them, or `null` for any
+   * collection spot (paint a player carries).
+   */
   stationId: string | null
   /** Where the paint is (position units), to pick the nearest spot. */
   from: { x: number; y: number }
@@ -45,21 +125,25 @@ function sameTile(a: Readonly<TilePoint>, b: Readonly<TilePoint>): boolean {
 
 /** The customers whose paint is ready to hand over, oldest order first. */
 function collectionWants(state: GameState, config: Config): Want[] {
-  const waiting: { customer: Customer; order: number }[] = []
-  for (const order of state.orders) {
-    const customer = state.customers.find((c) => c.id === order.customerId)
-    if (customer && deliverableOrder(state, customer)?.number === order.number) {
-      waiting.push({ customer, order: order.number })
-    }
-  }
+  const waiting = waitingCustomers(state)
   const wants = new Map<string, Want>()
   for (const { customer, order } of waiting) {
-    const home = bundleSlotOf(state, order)
+    const home = bundleSlotOf(state, order.number)
     const station = home && state.layout.stations.find((s) => s.id === home.stationId)
     if (home && station) {
       const from = interactionPoint(station, home.slot, config)
       wants.set(customer.id, { customerId: customer.id, stationId: station.id, from })
     }
+  }
+  // Desk cans: to the station of the (first) can set out for them, at the spot nearest it.
+  for (const claim of deskClaims(state, config)) {
+    if (wants.has(claim.customerId)) continue
+    const can = state.cans.find((c) => c.id === claim.canId)
+    const where = can?.location.kind === 'slot' ? can.location : null
+    const station = where && state.layout.stations.find((s) => s.id === where.stationId)
+    if (!where || !station) continue
+    const from = interactionPoint(station, where.slot, config)
+    wants.set(claim.customerId, { customerId: claim.customerId, stationId: station.id, from })
   }
   for (const player of state.players) {
     if (player.mixerLock || carriedCans(state, player.id).length === 0) continue
@@ -110,12 +194,22 @@ export function advanceCollection(state: GameState, config: Config = CONFIG): Ga
   for (const want of wants) {
     const customer = customers.find((c) => c.id === want.customerId)
     if (!customer || customer.collectSpot !== null) continue
-    const taken = customers.flatMap((c) => (c.collectSpot ? [c.collectSpot] : []))
+    // Spots another customer is sent to or stands on are taken (so collectors never swap
+    // places); the spot the customer already stands on comes first.
+    const others = customers.filter((c) => c.id !== customer.id)
+    const taken = [
+      ...others.flatMap((c) => (c.collectSpot ? [c.collectSpot] : [])),
+      ...others.map((c) => c.tile),
+    ]
     let best: CollectionSpot | null = null
     let bestDistance = Infinity
     for (const spot of spots) {
       if (want.stationId !== null && spot.stationId !== want.stationId) continue
       if (taken.some((t) => sameTile(t, spot.tile))) continue
+      if (sameTile(spot.tile, customer.tile)) {
+        best = spot
+        break
+      }
       const dx = center(spot.tile.x) - want.from.x
       const dy = center(spot.tile.y) - want.from.y
       const distance = dx * dx + dy * dy
@@ -130,4 +224,54 @@ export function advanceCollection(state: GameState, config: Config = CONFIG): Ga
     changed = true
   }
   return changed ? { ...state, customers } : state
+}
+
+/**
+ * Customers standing at their collection spot take the paint set out on the desk for them (see
+ * the top of the file), oldest order first: their bundle from the pickup area, then the counter
+ * cans claimed for them (`deskClaims`). Each can is paid as a delivery across the desk (no
+ * walk-out tip), exactly once, since it leaves the game in the same step. Run by `tick` after
+ * customers walk.
+ */
+export function collectFromDesk(state: GameState, config: Config = CONFIG): GameState {
+  if (state.orders.length === 0) return state
+  let next = state
+  for (const { customer, order } of waitingCustomers(state)) {
+    const spot = collectionSpotOf(next.layout, customer, config)
+    if (!spot) continue
+    const bundle = next.cans.filter(
+      (c) =>
+        c.assignment?.order === order.number &&
+        c.location.kind === 'slot' &&
+        c.location.stationId === spot.stationId
+    )
+    if (bundle.length > 0) {
+      const handed = handOver(next, bundle, customer, false, config)
+      if (handed.ok) {
+        log.info('Collected from the desk', { customerId: customer.id, cans: bundle.length })
+        next = handed.value
+      }
+    }
+    const current = next.customers.find((c) => c.id === customer.id)
+    if (!current || current.phase !== 'waiting') continue
+    // Only the cans set out at the station they stand in front of.
+    const claimed = new Set(
+      deskClaims(next, config)
+        .filter((c) => c.customerId === customer.id)
+        .map((c) => c.canId)
+    )
+    const cans = next.cans.filter(
+      (c) =>
+        claimed.has(c.id) && c.location.kind === 'slot' && c.location.stationId === spot.stationId
+    )
+    if (cans.length === 0) continue
+    const handed = handOver(next, cans, current, false, config)
+    if (handed.ok) {
+      log.info('Collected from the counter', { customerId: customer.id, cans: cans.length })
+      next = handed.value
+    }
+  }
+  // As after a hand-over by a player: the spot is freed for the next customer, and part of an
+  // order sends the customer back to wait for the rest.
+  return next === state ? state : advanceCollection(next, config)
 }

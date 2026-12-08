@@ -236,6 +236,9 @@ export interface Player {
  *
  * `moveMachine` moves or turns a bought machine in the equipment area (`PlayerInput.machine`, see
  * `arrange.ts`), at the same times as the cart; it needs no focus and is ignored at any other step.
+ *
+ * `endDay` chooses (or unchooses) to end the day early (`PlayerInput.endDay`, see `days.ts`):
+ * only after hours of the day it names; once every player has chosen it, lights out comes at once.
  */
 export type PlayerAction =
   | 'none'
@@ -249,6 +252,7 @@ export type PlayerAction =
   | 'reviewCan'
   | 'cartChange'
   | 'moveMachine'
+  | 'endDay'
 
 /**
  * With `claimOrder`: mark an order as this player's ("mine", `mine: true`) or drop that mark.
@@ -288,9 +292,9 @@ export type ProductId = 'emptyCans' | SheenId | IngredientId
 export type CartProduct = ProductId | 'shelf' | 'credit' | 'machine' | 'expansion'
 
 /**
- * A line in the shared shopping cart: `count` packages of `product` in its package size `pack`
- * (0 small, 1 medium, 2 large; see `CONFIG.purchasing.packs`), or a shelf upgrade (`pack` is the
- * upgrade, `count` 1).
+ * A line in the shared shopping cart: `count` packages of a supply (`pack` 0, its one package
+ * size: see `CONFIG.purchasing.packUnits`), or a shelf upgrade, credit kit, machine or expansion
+ * (`pack` says which; see `purchasing.ts`).
  */
 export interface CartLine {
   product: CartProduct
@@ -323,6 +327,15 @@ export interface MachineMove {
   x: number
   y: number
   facing: Direction
+}
+
+/**
+ * With `endDay`: whether this player now wants to end day `day` early (`vote`), or no longer does.
+ * Only counted after hours of that day.
+ */
+export interface EndDayVote {
+  day: number
+  vote: boolean
 }
 
 /** The command bound to a key, whose target is the player's focus. */
@@ -417,6 +430,8 @@ export interface PlayerInput {
   cart?: CartChange
   /** With `moveMachine`: which machine, and where it goes. */
   machine?: MachineMove
+  /** With `endDay`: the day, and whether this player now wants to end it early. */
+  endDay?: EndDayVote
   /**
    * The focus the player saw when they pressed the command key (a networked guest sends it, since
    * its view lags the host's). If present, the command runs only if it still equals the sim's own
@@ -829,6 +844,11 @@ export interface DayState {
   ticksLeft: number | null
   /** Players ready to open (before opening) or to go on (results), in player order. */
   ready: PlayerId[]
+  /**
+   * After hours: the players who chose to end the day early ("End day"), in player order. Once
+   * every player has, lights out comes at once. Empty in every other phase.
+   */
+  endVotes: PlayerId[]
   /**
    * Customers still to come today, earliest first (only while `open`). One that can't come in
    * when due (store or queue full, entrance blocked) is tried again every tick; any left when

@@ -94,6 +94,7 @@ function hud(
       newUnlocks: [],
       comingUnlocks: [],
       arrange: null,
+      endDay: null,
       forecastNotYet: [],
     },
     stockWarnings: [],

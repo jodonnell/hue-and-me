@@ -12,6 +12,7 @@ import type {
   Focus,
   IngredientId,
   DayStep,
+  EndDayVote,
   MachineMove,
   OrderClaim,
   Player,
@@ -49,6 +50,7 @@ const ACTIONS: readonly PlayerAction[] = [
   'reviewCan',
   'cartChange',
   'moveMachine',
+  'endDay',
 ]
 
 /** An order claim from untrusted input, or `null` if malformed. */
@@ -75,6 +77,17 @@ export function toDayStep(value: unknown): DayStep | null {
   return { day, step }
 }
 
+/** An end-day vote from untrusted input, or `null` if malformed: a day from 1 and a boolean. */
+export function toEndDayVote(value: unknown): EndDayVote | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  const day = Object.hasOwn(record, 'day') ? record.day : undefined
+  const vote = Object.hasOwn(record, 'vote') ? record.vote : undefined
+  if (typeof day !== 'number' || !Number.isSafeInteger(day) || day < 1) return null
+  if (typeof vote !== 'boolean') return null
+  return { day, vote }
+}
+
 /** Can ids as the sim makes them (`can-<n>`, the number captured). */
 export const CAN_ID = /^can-([1-9][0-9]{0,15})$/
 
@@ -92,8 +105,9 @@ export function toCanReview(value: unknown): CanReview | null {
 
 /**
  * A shopping cart change from untrusted input, or `null` if malformed: a day step, a known
- * product, a package size index below the most sizes a product has and a whole, non-zero number of packages (at most
- * `maxDelta` either way). Whether that product comes in that size is checked by the sim.
+ * product, a package size index below the most sizes a product has and a whole, non-zero number
+ * of packages (at most `maxDelta` either way). Whether that product comes in that size is checked
+ * by the sim.
  */
 export function toCartChange(
   value: unknown,
@@ -188,8 +202,8 @@ function toAction(value: unknown): PlayerAction | null {
  * `pours` only with `mixerDispense`, `claim` only with `claimOrder`, and `ready` (a boolean) and
  * `readyFor` (a day step) only with `dayReady`, `review` only with `reviewCan`, and `cart` only
  * with `cartChange`; an unknown sheen, pours that aren't a can's worth of known ingredients, a
- * malformed claim, ready mark, review mark, cart change or machine move (`machine`, only with
- * `moveMachine`) drop the command.
+ * malformed claim, ready mark, review mark, cart change, machine move (`machine`, only with
+ * `moveMachine`) or end-day vote (`endDay`, only with `endDay`) drop the command.
  */
 export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInput {
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
@@ -271,6 +285,15 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     if (machine) input.machine = machine
     else {
       log.warn('Invalid machine move; command ignored', { machine: typeof raw })
+      input.action = 'none'
+    }
+  }
+  if (input.action === 'endDay') {
+    const raw = Object.hasOwn(record, 'endDay') ? record.endDay : undefined
+    const endDay = toEndDayVote(raw)
+    if (endDay) input.endDay = endDay
+    else {
+      log.warn('Invalid end-day vote; command ignored', { endDay: typeof raw })
       input.action = 'none'
     }
   }

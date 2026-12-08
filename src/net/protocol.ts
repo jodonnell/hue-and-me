@@ -7,6 +7,7 @@ import {
   cleanName,
   toCanReview,
   toCartChange,
+  toEndDayVote,
   toClaim,
   toDayStep,
   toMachineMove,
@@ -17,6 +18,7 @@ import {
   type CartChange,
   type Config,
   type DayStep,
+  type EndDayVote,
   type Focus,
   type IngredientId,
   type LobbyError,
@@ -93,6 +95,8 @@ export interface GuestInput {
   cart?: CartChange
   /** With `moveMachine`: the machine, where it goes and the step the move is for. */
   machine?: MachineMove
+  /** With `endDay`: the day, and whether the guest now wants to end it early. */
+  endDay?: EndDayVote
 }
 
 /** Guest → host. */
@@ -393,6 +397,11 @@ function decodeInputCommand(value: Fields): GuestInput | null {
       return null
     }
     return { seq, moveX, moveY, action: 'moveMachine', seenFocus: null, machine }
+  }
+  if (rawAction === 'endDay') {
+    const endDay = toEndDayVote(field(value, 'endDay'))
+    if (field(value, 'seenFocus') !== null || !endDay || endDay.day > NET_CONFIG.maxDay) return null
+    return { seq, moveX, moveY, action: 'endDay', seenFocus: null, endDay }
   }
   if (rawAction === 'claimOrder') {
     if (field(value, 'seenFocus') !== null) return null

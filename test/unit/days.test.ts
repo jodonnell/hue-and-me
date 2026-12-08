@@ -297,8 +297,54 @@ describe("the day's customers", () => {
     }
   })
 
+  it('start within seconds of opening, then come every so often, with no long gaps', () => {
+    const open = openTicks()
+    const span = Math.floor(open * CONFIG.days.arrivalShare)
+    for (const day of [1, 2, 5, 12, 21]) {
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        const schedule = daySchedule(seed, day, unlockedOn(day))
+        // The first customer comes a few seconds after opening, on every day.
+        expect(schedule[0].tick).toBe(secondsToTicks(CONFIG.days.firstArrivalSeconds))
+        expect(schedule[0].tick).toBeLessThanOrEqual(secondsToTicks(5))
+        // The rest come in the middle of their slots: never two slots apart (after the first,
+        // who comes at the start of theirs), and less than that from then on.
+        const slot = (span - schedule[0].tick) / schedule.length
+        for (let i = 1; i < schedule.length; i++) {
+          const gap = schedule[i].tick - schedule[i - 1].tick
+          const most = i === 1 ? 2 * slot : slot * (1 + CONFIG.days.arrivalJitter) + 1
+          expect(gap).toBeLessThanOrEqual(most)
+        }
+      }
+    }
+  })
+
+  it('keep days 1–2 busy: at least double the first demand table, a customer every ~20 s', () => {
+    // 4.4: the first playtest found days 1–2 (3–5 cans) far too quiet.
+    for (const day of [1, 2]) {
+      const { cans } = dayDemand(day)
+      expect(cans.min).toBeGreaterThanOrEqual(6)
+      expect(cans.max).toBeGreaterThanOrEqual(10)
+      for (const seed of [1, 2, 3]) {
+        const schedule = daySchedule(seed, day, unlockedOn(day))
+        const seconds = (schedule.at(-1)!.tick - schedule[0].tick) / CONFIG.tickRate
+        expect(seconds / (schedule.length - 1)).toBeLessThanOrEqual(25)
+      }
+    }
+    // Demand only grows from day to day.
+    const rows = CONFIG.days.demand
+    for (let i = 1; i < rows.length; i++) {
+      expect(rows[i].cans.min).toBeGreaterThanOrEqual(rows[i - 1].cans.min)
+      expect(rows[i].cans.max).toBeGreaterThanOrEqual(rows[i - 1].cans.max)
+    }
+  })
+
   it('arrive only while the store is open; any not in by closing time never come', () => {
-    const arriving: Config = { ...SHORT, customers: { ...SHORT.customers, arrivals: true } }
+    // Few enough customers that all fit in the store during a short day.
+    const arriving: Config = {
+      ...SHORT,
+      days: { ...SHORT.days, demand: [{ fromDay: 1, cans: { min: 3, max: 3 } }] },
+      customers: { ...SHORT.customers, arrivals: true },
+    }
     let s = createGame(8, arriving)
     s = run(s, 400, arriving)
     expect(s.customers).toEqual([])
@@ -323,7 +369,7 @@ describe("the day's customers", () => {
 describe('lights out', () => {
   /**
    * After hours, a second before lights out, with: a customer queueing (no order), one waiting
-   * for order 1 at a collection spot with its can set aside in the pickup area, one waiting for
+   * for order 1 walking up to a collection spot with its can set aside in the pickup area, one waiting for
    * order 2 whose can p2 carries as a bundle, and one leaving happy.
    */
   function lateState(): GameState {
@@ -351,12 +397,8 @@ describe('lights out', () => {
           x: center(1),
           y: center(8),
         },
-        waiting(2, 1, {
-          collectSpot: { x: 3, y: 7 },
-          tile: { x: 3, y: 7 },
-          x: center(3),
-          y: center(7),
-        }),
+        // Walking up to the pickup area's spot (not there yet, so not collecting).
+        waiting(2, 1, { collectSpot: { x: 3, y: 7 } }),
         waiting(3, 2),
         { ...waiting(4, 3), phase: 'leaving', exit: 'happy', waitSpot: null, orderNumber: null },
       ],

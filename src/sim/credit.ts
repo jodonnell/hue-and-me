@@ -1,7 +1,7 @@
 import { CONFIG, type Config } from './config'
 import type { PurchaseCategory } from './ledger'
 import { INGREDIENT_IDS, recipeOunces, roundDollars } from './paint'
-import { isProductId, packPrice, packSizes, packUnits, productKind, stockAmount } from './products'
+import { isProductId, packUnits, productKind, stockAmount, supplyLinePrice } from './products'
 import type { CartLine, GameState, ProductId, Stock } from './types'
 
 /*
@@ -39,7 +39,7 @@ export function creditKit(stock: Readonly<Stock>, config: Config = CONFIG): Cart
   for (const line of config.credit.kit) {
     const units = packUnits(line.product, line.pack, config) * line.count
     if (units <= 0) continue
-    const price = packPrice(line.product, line.pack, config) * line.count
+    const price = supplyLinePrice(line.product, line.count, config)
     if (spent + price > config.credit.maxAmount) continue
     const kind = productKind(line.product)
     if (kind === 'emptyCans') {
@@ -73,8 +73,7 @@ export function creditKitTotals(
   for (const line of kit) {
     if (!isProductId(line.product)) continue
     const category = categories[productKind(line.product)]
-    totals[category] =
-      (totals[category] ?? 0) + packPrice(line.product, line.pack, config) * line.count
+    totals[category] = (totals[category] ?? 0) + supplyLinePrice(line.product, line.count, config)
   }
   return totals
 }
@@ -119,14 +118,11 @@ export function canMakePaint(
   )
 }
 
-/** The cheapest packages of `product` holding at least `units`, in whole dollars. */
+/** What the fewest packages of `product` holding at least `units` cost, in whole dollars. */
 function cheapestFor(product: ProductId, units: number, config: Config): number {
   if (units <= 0) return 0
-  return Math.min(
-    ...packSizes(product, config).map(
-      (size, pack) => Math.ceil(units / Math.max(1, size)) * packPrice(product, pack, config)
-    )
-  )
+  const size = packUnits(product, 0, config)
+  return size > 0 ? supplyLinePrice(product, Math.ceil(units / size), config) : Infinity
 }
 
 /**

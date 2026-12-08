@@ -3,7 +3,6 @@ import type {
   ShopExpansionHud,
   ShopHud,
   ShopMachineHud,
-  ShopPackHud,
   ShopProductHud,
 } from '@/src/session'
 import {
@@ -23,9 +22,11 @@ import { expansionUnlockNote, machineUnlockNote, productUnlockNote } from './unl
 /*
  * The shared shop between days (the Inventory spec): a tab per kind of supply (empty cans,
  * sheens, ingredients), one for storage, one for equipment (machines) and one for expansions (the
- * warehouse and the rooms after it), with what's on hand now and once the cart is delivered, the package sizes with their prices and discounts, the shelf upgrades (bought in
- * order, one at a time), and the cart's total and the cash it leaves. Either player adds
- * packages or takes them out; the sim checks every change (cash, storage room, unlocks) and a
+ * warehouse and the rooms after it), with what's on hand now and once the cart is delivered,
+ * each supply's one package (1 can, 1 sheen unit, 8 oz) with a "−" and "+", its price, the bulk
+ * discounts that apply by themselves past a quantity and the line's total, the shelf upgrades
+ * (bought in order, one at a time), and the cart's total and the cash it leaves. Either player
+ * adds packages or takes them out; the sim checks every change (cash, storage room, unlocks) and a
  * change clears both ready marks, so both agree to the final cart. The host's confirm buys it.
  */
 
@@ -97,65 +98,22 @@ export function ForecastView({
   )
 }
 
-/** One package size: its size and price, and − count + buttons. */
-function PackControl({
-  product,
-  pack,
-  kind,
-  step,
-  onChange,
-  disabled,
-}: {
-  product: ShopProductHud
-  pack: ShopPackHud
-  kind: ProductKind
-  step: DayStep
-  onChange: CartChangeHandler
-  disabled: boolean
-}) {
-  const name = productName(product.id)
-  const size = `${pack.units} ${unitWord(kind, pack.units)}`
-  const label = `${name}, ${size}`
-  return (
-    <div className="shop-pack" role="group" aria-label={label}>
-      <span className="shop-pack-size">
-        {size} <strong>{moneyText(pack.price)}</strong>
-        {pack.discountPercent > 0 && (
-          <span className="shop-discount"> −{pack.discountPercent}%</span>
-        )}
-      </span>
-      <span className="shop-pack-count">
-        <button
-          type="button"
-          className="small-button"
-          aria-label={`Remove ${label}`}
-          disabled={disabled || pack.count === 0}
-          onClick={() => onChange(step, product.id, pack.pack, -1)}
-        >
-          −
-        </button>
-        <output aria-label={`${label} in cart`}>{pack.count}</output>
-        <button
-          type="button"
-          className="small-button"
-          aria-label={`Add ${label}`}
-          title={pack.addProblem ?? undefined}
-          disabled={disabled || pack.addProblem !== null}
-          onClick={() => onChange(step, product.id, pack.pack, 1)}
-        >
-          +
-        </button>
-      </span>
-    </div>
-  )
-}
-
-/** A product's row: name, on hand now and after delivery, forecast, package sizes. */
 /** The day the shop buys for: today before opening, tomorrow at the results. */
 function shopDay(shop: ShopHud): number {
   return shop.step.step === 'next' ? shop.step.day + 1 : shop.step.day
 }
 
+/** A product's bulk discounts in words, e.g. "5% off from 5, 10% off from 10". */
+function discountText(product: ShopProductHud): string {
+  return product.discounts
+    .map((d) => `${d.percent}% off from ${d.minUnits}${product.kind === 'ingredient' ? ' oz' : ''}`)
+    .join(', ')
+}
+
+/**
+ * A product's row: name, on hand now and after delivery, forecast, its one package's price and
+ * bulk discounts, "−" count "+" and the line's total.
+ */
 function ProductRow({
   product,
   shop,
@@ -172,12 +130,11 @@ function ProductRow({
   const name = productName(product.id)
   const words = (n: number) => `${n} ${unitWord(product.kind, n)}`
   const needed = forecastFor(forecast, product.id)
-  // Why nothing more can be added, once every size is refused (else each "+" says why in its
-  // tooltip).
-  const refusal =
-    product.unlocked && product.packs.every((p) => p.addProblem !== null)
-      ? product.packs[0].addProblem
-      : null
+  const pack = words(product.packUnits)
+  const label = product.packUnits === 1 ? name : `${name}, ${pack}`
+  const discounts = discountText(product)
+  // Why no more can be added (also the "+" button's tooltip).
+  const refusal = product.unlocked ? product.addProblem : null
   return (
     <li className={product.unlocked ? 'shop-product' : 'shop-product locked'}>
       <div className="shop-product-head">
@@ -190,18 +147,39 @@ function ProductRow({
       </div>
       {product.unlocked ? (
         <>
-          <div className="shop-packs">
-            {product.packs.map((pack) => (
-              <PackControl
-                key={pack.pack}
-                product={product}
-                pack={pack}
-                kind={product.kind}
-                step={shop.step}
-                onChange={onChange}
-                disabled={disabled}
-              />
-            ))}
+          <div className="shop-line" role="group" aria-label={label}>
+            <span className="shop-price">
+              {pack} {moneyText(product.packPrice)}
+              {discounts && <span className="shop-discounts"> · {discounts}</span>}
+            </span>
+            <span className="shop-pack-count">
+              <button
+                type="button"
+                className="small-button"
+                aria-label={`Remove ${label}`}
+                disabled={disabled || product.count === 0}
+                onClick={() => onChange(shop.step, product.id, 0, -1)}
+              >
+                −
+              </button>
+              <output aria-label={`${label} in cart`}>{product.count}</output>
+              <button
+                type="button"
+                className="small-button"
+                aria-label={`Add ${label}`}
+                title={product.addProblem ?? undefined}
+                disabled={disabled || product.addProblem !== null}
+                onClick={() => onChange(shop.step, product.id, 0, 1)}
+              >
+                +
+              </button>
+            </span>
+            <span className="shop-line-total" aria-label={`${name} line total`}>
+              {product.count > 0 ? moneyText(product.lineTotal) : ''}
+              {product.count > 0 && product.discountPercent > 0 && (
+                <span className="shop-discount"> ({product.discountPercent}% off)</span>
+              )}
+            </span>
           </div>
           {refusal && <p className="shop-refusal">{refusal}</p>}
         </>
@@ -658,7 +636,7 @@ export function CartSummary({ day, shop }: { day: DayHud; shop: ShopHud }) {
         </p>
       ) : (
         <p>
-          Cart: {shop.packages} {shop.packages === 1 ? 'package' : 'packages'},{' '}
+          Cart: {shop.packages} {shop.packages === 1 ? 'item' : 'items'},{' '}
           <strong>{moneyText(shop.total)}</strong>
           {shop.credit.inCart ? ' and the supplier credit' : ''}. Cash after:{' '}
           {moneyText(shop.cashAfter)}. Delivered {when}.

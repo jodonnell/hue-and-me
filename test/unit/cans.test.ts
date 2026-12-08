@@ -293,16 +293,16 @@ describe('stock', () => {
 
   it("starts with the Inventory spec's supplies", () => {
     expect(startingStock()).toEqual({
-      emptyCans: 12,
-      sheens: { matte: 8, semiGloss: 8, eggshell: 0, satin: 0, highGloss: 0 },
-      ounces: { white: 32, yellow: 16, blue: 16, red: 0, black: 0 },
+      emptyCans: 16,
+      sheens: { matte: 12, semiGloss: 12, eggshell: 0, satin: 0, highGloss: 0 },
+      ounces: { white: 48, yellow: 16, blue: 16, red: 0, black: 0 },
     })
     expect(createGame(1).stock).toEqual(startingStock())
   })
 
   it('taking an empty can uses one, and none are left to take when out', () => {
     let state = createGame(1)
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 16; i++) {
       const taken = value(takeEmptyCan(state, { kind: 'slot', stationId: 'shelf-1', slot: 0 }))
       expect(taken.can).toEqual({
         id: `can-${i + 1}`,
@@ -327,8 +327,8 @@ describe('stock', () => {
 
   it('choosing a sheen uses one unit and adds its cost', () => {
     const state = value(applySheen(withCan(), 'can-1', 'semiGloss'))
-    expect(state.stock.sheens.semiGloss).toBe(7)
-    expect(state.stock.sheens.matte).toBe(8)
+    expect(state.stock.sheens.semiGloss).toBe(11)
+    expect(state.stock.sheens.matte).toBe(12)
     expect(contentsOf(state.cans[0])).toEqual({
       ...emptyCanContents(),
       sheen: 'semiGloss',
@@ -352,7 +352,7 @@ describe('stock', () => {
     let state = withCan(sample('empty'))
     state = value(pourIngredient(state, 'can-1', 'white'))
     state = value(pourIngredient(state, 'can-1', 'blue'))
-    expect(state.stock.ounces).toEqual({ white: 31, yellow: 16, blue: 15, red: 0, black: 0 })
+    expect(state.stock.ounces).toEqual({ white: 47, yellow: 16, blue: 15, red: 0, black: 0 })
     expect(state.cans[0]).toMatchObject({ state: 'mixing', cost: 5 + 1 + 2 })
   })
 
@@ -375,9 +375,9 @@ describe('stock', () => {
     }
     state = value(updateCan(state, taken.can.id, putLid))
     expect(state.stock).toEqual({
-      emptyCans: 11,
-      sheens: { ...startingStock().sheens, matte: 7 },
-      ounces: { ...startingStock().ounces, white: 29, blue: 15 },
+      emptyCans: 15,
+      sheens: { ...startingStock().sheens, matte: 11 },
+      ounces: { ...startingStock().ounces, white: 45, blue: 15 },
     })
     expect(state.cans[0]).toMatchObject({ state: 'looseLid', cost: 10 })
     expect(reason(updateCan(state, 'can-9', putLid))).toBe('No such can.')

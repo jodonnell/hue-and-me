@@ -97,6 +97,7 @@ export function createGuestInputQueue({
     if (input.machine !== undefined) {
       result.machine = { ...input.machine, step: { ...input.machine.step } }
     }
+    if (input.endDay !== undefined) result.endDay = { ...input.endDay }
     return result
   }
 
@@ -148,6 +149,7 @@ export function createGuestInputQueue({
               review: input.review,
               cart: input.cart,
               machine: input.machine,
+              endDay: input.endDay,
             }
           : after
         if (hold) input = { ...input, hold: true }

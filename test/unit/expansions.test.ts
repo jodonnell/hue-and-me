@@ -507,19 +507,21 @@ describe('taking an expansion out of the cart', () => {
   it('takes out what needed it: its machines, and supplies beyond the room left', () => {
     const results = { ...atResults(), stock: { ...atResults().stock, emptyCans: 18 } }
     const step = dayStep(results.day)!
-    const fiveCans = { step, product: 'emptyCans' as const, pack: 1, delta: 1 }
+    const fiveCans = { step, product: 'emptyCans' as const, pack: 0, delta: 5 }
     let state = ok(add(results, 'expansion', 0))
     state = ok(changeCart(state, 'p1', fiveCans))
     state = ok(add(state, 'machine', machinePack('worktable')))
     state = ok(add(state, 'machine', machinePack('shaker')))
     expect(state.day.cart).toHaveLength(4)
     const removed = ok(add(state, 'expansion', 0, -1))
-    // The worktable needed the warehouse; 18 + 5 cans don't fit in 20; the shaker stays.
+    // The worktable needed the warehouse; of the 5 cans only 2 fit in 20 with 18 on hand; the
+    // shaker stays.
     expect(removed.day.cart).toEqual([
+      { product: 'emptyCans', pack: 0, count: 2 },
       { product: 'machine', pack: machinePack('shaker'), count: 1 },
     ])
     // What's left can be bought.
-    expect(confirm(removed).stock.emptyCans).toBe(18)
+    expect(confirm(removed).stock.emptyCans).toBe(20)
   })
 
   it('keeps supplies that still fit, and trims a supply rack’s extra room', () => {
@@ -528,7 +530,7 @@ describe('taking an expansion out of the cart', () => {
     let state = ok(add(owned, 'machine', machinePack('supplyRack')))
     // 40 cans of room with the warehouse, 50 with the rack: 45 in all.
     state = { ...state, stock: { ...state.stock, emptyCans: 40 } }
-    state = ok(changeCart(state, 'p1', { step, product: 'emptyCans', pack: 1, delta: 1 }))
+    state = ok(changeCart(state, 'p1', { step, product: 'emptyCans', pack: 0, delta: 5 }))
     const removed = ok(add(state, 'machine', machinePack('supplyRack'), -1))
     expect(removed.day.cart).toEqual([])
   })
@@ -570,7 +572,7 @@ describe('storage in the warehouse', () => {
     const results = { ...atResults(), stock: { ...atResults().stock, emptyCans: 20 } }
     const step = dayStep(results.day)!
     const oneCan = { step, product: 'emptyCans' as const, pack: 0, delta: 1 }
-    const fiveCans = { ...oneCan, pack: 1 }
+    const fiveCans = { ...oneCan, delta: 5 }
     expect(changeCart(results, 'p1', oneCan)).toEqual({
       ok: false,
       reason: 'No room: the store keeps 20 empty cans.',

@@ -3,8 +3,8 @@ import { INGREDIENT_IDS, SHEEN_IDS, ounceCost, roundDollars, sheenCost } from '.
 import type { CartProduct, IngredientId, ProductId, SheenId, Stock, Unlocks } from './types'
 
 /*
- * The supplies the shop sells (the Inventory spec): products, their kinds, package sizes and
- * prices, whether they're unlocked and how much of each is in stock. Used by the shared cart
+ * The supplies the shop sells (the Inventory spec): products, their kinds, their one package
+ * size, prices and bulk discounts, whether they're unlocked and how much of each is in stock. Used by the shared cart
  * (`purchasing.ts`) and the supplier credit (`credit.ts`).
  */
 
@@ -32,9 +32,13 @@ export function productKind(product: ProductId): ProductKind {
   return isSheenProduct(product) ? 'sheen' : 'ingredient'
 }
 
-/** A product's package sizes, small to large: cans or sheen units, or ounces. */
-export function packSizes(product: ProductId, config: Config = CONFIG): readonly number[] {
-  return config.purchasing.packs[productKind(product)]
+/**
+ * Units in a package of `product`: each product comes in one package (`pack` 0), 1 empty can, 1
+ * sheen unit or 8 oz of an ingredient (4.4: the shop used to sell three sizes); 0 for any other
+ * `pack`.
+ */
+export function packUnits(product: ProductId, pack = 0, config: Config = CONFIG): number {
+  return pack === 0 ? Math.max(0, config.purchasing.packUnits[productKind(product)]) : 0
 }
 
 /** Material cost of one unit (an empty can, a sheen unit, an ounce), in whole dollars. */
@@ -43,23 +47,54 @@ export function unitCost(product: ProductId, config: Config = CONFIG): number {
   return isSheenProduct(product) ? sheenCost(product, config) : ounceCost(product, config)
 }
 
-/** The discount on a package size, in whole percent. */
-export function packDiscountPercent(pack: number, config: Config = CONFIG): number {
-  return config.purchasing.packDiscountPercent[pack] ?? 0
+/** A bulk discount: `percent` off a line once it holds at least `minUnits` units. */
+export interface BulkDiscount {
+  minUnits: number
+  percent: number
 }
 
-/** Units in one package of `product` in size `pack` (0 for a size it doesn't come in). */
-export function packUnits(product: ProductId, pack: number, config: Config = CONFIG): number {
-  return packSizes(product, config)[pack] ?? 0
+/** The bulk discounts on `product`, smallest first (`CONFIG.purchasing.bulkDiscounts`). */
+export function bulkDiscounts(
+  product: ProductId,
+  config: Config = CONFIG
+): readonly BulkDiscount[] {
+  return config.purchasing.bulkDiscounts[productKind(product)]
 }
 
 /**
- * Price of one package, in whole dollars: its units at material cost, less the size's discount,
- * rounded once, half up.
+ * The discount on a line holding `units` units of `product`, in whole percent: the largest bulk
+ * discount whose threshold it reaches, 0 below them all.
  */
-export function packPrice(product: ProductId, pack: number, config: Config = CONFIG): number {
-  const full = unitCost(product, config) * packUnits(product, pack, config)
-  return roundDollars((full * (100 - packDiscountPercent(pack, config))) / 100)
+export function bulkDiscountPercent(
+  product: ProductId,
+  units: number,
+  config: Config = CONFIG
+): number {
+  let percent = 0
+  for (const tier of bulkDiscounts(product, config)) {
+    if (units >= tier.minUnits) percent = Math.max(percent, tier.percent)
+  }
+  return Math.min(100, Math.max(0, percent))
+}
+
+/** Price of one package before any discount, in whole dollars. */
+export function packPrice(product: ProductId, config: Config = CONFIG): number {
+  return unitCost(product, config) * packUnits(product, 0, config)
+}
+
+/**
+ * What `count` packages of `product` cost in one cart line, in whole dollars: their units at
+ * material cost, less the bulk discount the line reaches (`bulkDiscountPercent`), rounded once,
+ * half up.
+ */
+export function supplyLinePrice(
+  product: ProductId,
+  count: number,
+  config: Config = CONFIG
+): number {
+  const units = packUnits(product, 0, config) * Math.max(0, count)
+  const full = unitCost(product, config) * units
+  return roundDollars((full * (100 - bulkDiscountPercent(product, units, config))) / 100)
 }
 
 /**

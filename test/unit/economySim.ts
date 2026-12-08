@@ -14,7 +14,7 @@ import {
   type GameState,
   type PlayerId,
 } from '@/src/sim'
-import { shelfCapacity } from '@/src/sim/review'
+import { dayRating, shelfCapacity, type Medal } from '@/src/sim/review'
 import { runBots, shopFor, type BotReport } from './playtestBot'
 
 /*
@@ -49,11 +49,13 @@ export const DAY_TICKS = secondsToTicks(400)
 
 /**
  * Bot speeds (2.10): `fast` is the bots' default (0.3 s reaction, 0.2 s per mixer key), `human`
- * the human-speed settings (0.8 s reaction, 0.5 s per mixer key).
+ * the human-speed settings (0.8 s reaction, 0.5 s per mixer key), and `slow` (4.4) a sloppier
+ * pair still learning the recipes (1.5 s reaction, 1 s per mixer key).
  */
 export const BOT_SPEEDS = {
   fast: { reactionTicks: 6, panelTicksPerKey: 4 },
   human: { reactionTicks: 16, panelTicksPerKey: 10 },
+  slow: { reactionTicks: 30, panelTicksPerKey: 20 },
 } as const
 
 export type BotSpeed = keyof typeof BOT_SPEEDS
@@ -106,6 +108,10 @@ export interface EconomyDay {
   shakerBusy: number
   /** The day's served orders (see `BotReport.served`). */
   orders: BotReport['served']
+  /** The day's satisfaction, in basis points summed over its customers (see `StoreStats`). */
+  satisfaction: number
+  /** The day's rating at the results. */
+  rating: Medal | null
 }
 
 export interface EconomyRun {
@@ -194,6 +200,8 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
       equipmentSpent,
       shakerBusy: report.shakerBusy,
       orders: report.served,
+      satisfaction: stats.satisfaction,
+      rating: dayRating(stats, config),
     })
   }
   return { days, shakerBoughtAfterDay: boughtAfter, state }

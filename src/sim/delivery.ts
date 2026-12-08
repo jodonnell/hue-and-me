@@ -432,15 +432,22 @@ export function tipFor(
 }
 
 /**
- * A served customer's satisfaction (the Pricing spec): the share of patience they had left when
- * their order completed, in basis points (hundredths of a percent, 0 to 10000), so the day's
- * average is rounded only once, when it's shown.
+ * A served customer's satisfaction (the Pricing spec, revised in 4.4), in basis points
+ * (hundredths of a percent, 0 to 10000), so the day's average is rounded only once, when it's
+ * shown: full marks if they were still happy when their order completed (at least
+ * `CONFIG.customers.moods.happy` of their patience left, the share that also earns the full tip),
+ * else in proportion to what they had left.
+ * Making paint takes time (at least about 30 s a can with 15 s of shaking, out of 110 s for the
+ * simplest color), so the share left alone could never come near full marks.
  */
 export function satisfactionPoints(
-  customer: Readonly<Pick<Customer, 'patience' | 'patienceTotal'>>
+  customer: Readonly<Pick<Customer, 'patience' | 'patienceTotal'>>,
+  config: Config = CONFIG
 ): number {
   const share = customer.patience / Math.max(1, customer.patienceTotal)
-  return Math.min(10_000, Math.max(0, Math.round(share * 10_000)))
+  const full = config.customers.moods.happy
+  const scaled = Number.isFinite(full) && full > 0 ? share / full : share > 0 ? 1 : 0
+  return Math.min(10_000, Math.max(0, Math.round(scaled * 10_000)))
 }
 
 function addMoneyEvent(
@@ -576,7 +583,7 @@ export function handOver(
     {
       customersServed: 1,
       fulfilmentTicks: Math.max(0, state.tick - order.placedTick),
-      satisfaction: satisfactionPoints(customer),
+      satisfaction: satisfactionPoints(customer, config),
     }
   )
   return ok(startLeaving(next, customer.id, 'happy'))

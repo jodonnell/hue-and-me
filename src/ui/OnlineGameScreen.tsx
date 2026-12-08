@@ -16,7 +16,7 @@ import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
 import { SettingsScreen } from './SettingsScreen'
 import { ConnectionDetails } from './ConnectionDetails'
-import { DayClock, DayPanel } from './DayPanels'
+import { DayClock, DayPanel, EndDayControl } from './DayPanels'
 import { ControlsHelp, GameInfoPanel } from './GameInfoPanel'
 import { OrdersPanel, TicketStrip } from './OrderTickets'
 import { mainKeyLabel } from './prompts'
@@ -118,6 +118,10 @@ export default function OnlineGameScreen({
     (move: MachineMove) => game.sendPanel({ kind: 'moveMachine', move }),
     [game]
   )
+  const voteEndDay = useCallback(
+    (day: number, vote: boolean) => game.sendPanel({ kind: 'endDay', day, vote }),
+    [game]
+  )
   const confirmDay = useCallback(() => {
     game.confirmDay?.()
   }, [game])
@@ -202,6 +206,14 @@ export default function OnlineGameScreen({
         </div>
       </GameInfoPanel>
       {running && <DayClock day={hud.day} />}
+      {running && hud.day.endDay && (
+        <EndDayControl
+          endDay={hud.day.endDay}
+          partnerName={partnerName}
+          onVote={voteEndDay}
+          disabled={paused}
+        />
+      )}
       {running && (
         <DayPanel
           day={hud.day}

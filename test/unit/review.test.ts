@@ -18,6 +18,7 @@ import {
   handOver,
   reviewCan,
   reviewProblem,
+  satisfactionPoints,
   secondsToTicks,
   shakeTicks,
   storedValue,
@@ -147,8 +148,9 @@ function deliver(state: GameState, canId: string, customerId: string, walkedOut:
  * 300 ticks ago, order 3 just now). Customer 1 gets Sky Blue across the desk with 1500 of 1900
  * patience left; customer 2 gets White by walking out with 1000 of 1900 left; customer 3 is still
  * waiting at lights out. Paint poured out at the mixer wastes 2 oz of White. Left in the store:
- * Sky Blue on the shelf, White in the pickup area, Sky Blue on the counter, a part-mixed can in the
- * mixer and Sky Blue shaken and waiting in the shaker.
+ * Sky Blue on the shelf, White in the pickup area, Butter Up (which nobody ordered, so no customer
+ * comes for it) on the counter, a part-mixed can in the mixer and Sky Blue shaken and waiting in
+ * the shaker.
  */
 function scriptedDay(): GameState {
   let s = runUntil(confirmed(ready(createGame(3, SHORT))), 'open')
@@ -168,7 +170,7 @@ function scriptedDay(): GameState {
       finished('can-2', 'WHT-01', hands('p2')),
       finished('can-3', 'BLU-02', slot('shelf-1', 0)),
       finished('can-4', 'WHT-01', slot('pickup-area', 0)),
-      finished('can-5', 'BLU-02', slot('front-counter', 1)),
+      finished('can-5', 'YLW-02', slot('front-counter', 1)),
       testCan('can-6', slot('mixer-1'), {
         sheen: 'matte',
         state: 'mixing',
@@ -214,7 +216,8 @@ describe('the day records what the results need', () => {
       cansSold: 1,
       materialCost: SKY_BLUE,
       fulfilmentTicks: 200,
-      satisfaction: 7895,
+      // 1500 of 1900 patience left is over three quarters (happy): fully satisfied.
+      satisfaction: 10_000,
     })
     expect(done.stats).toEqual(done.day.stats)
   })
@@ -237,8 +240,9 @@ describe('the end-of-day results', () => {
       materialCost: SKY_BLUE + WHITE,
       waste: 2,
       fulfilmentTicks: 200 + 300,
-      // In basis points: 1500 / 1900 is 78.95%, 1000 / 1900 is 52.63%; customer 3 counts 0.
-      satisfaction: 7895 + 5263,
+      // In basis points: 1500 / 1900 is happy (fully satisfied); 1000 / 1900 counts in proportion
+      // to the happy share, 0.5263 / 0.75; customer 3 counts 0.
+      satisfaction: 10_000 + 7018,
     })
     // The review starts with the shelf's can and the next completed can kept (the shelf holds
     // two); the counter's can and the shaken one are marked to be thrown away.
@@ -258,8 +262,8 @@ describe('the end-of-day results', () => {
       workInProgress: 3 + 2,
       // 500 ticks over 2 customers is 12.5 s, rounded up to 13.
       averageFulfilmentSeconds: Math.round((200 + 300) / 2 / SHORT.tickRate),
-      // 13158 / 3 is 43.86%, rounded once.
-      satisfactionPercent: 44,
+      // 17018 / 3 is 56.73%, rounded once.
+      satisfactionPercent: 57,
       operatingProfit: 46 + 5 - 19 - 22,
       cash: CONFIG.pricing.startingCash + 46 + 5,
       lifetimeSales: 46,
@@ -290,24 +294,65 @@ describe('ratings', () => {
   })
 
   it('follow the Pricing spec defaults', () => {
-    // Satisfaction in basis points (100 per percent). Gold: everyone served, at least 75%.
-    expect(dayRating(day(4, 0, 30_000))).toBe('gold')
-    expect(dayRating(day(4, 0, 29_999))).toBe('silver')
-    // 74.6% (which would show as 75%) is not gold.
-    expect(dayRating(day(1, 0, 7460))).toBe('silver')
-    // Silver: at least 80% served, at least 60% satisfied.
-    expect(dayRating(day(4, 1, 30_000))).toBe('silver')
-    expect(dayRating(day(4, 1, 29_999))).toBe('bronze')
+    // Satisfaction in basis points (100 per percent). Gold: everyone served, at least 85%.
+    expect(dayRating(day(4, 0, 34_000))).toBe('gold')
+    expect(dayRating(day(4, 0, 33_999))).toBe('silver')
+    // 84.6% (which would show as 85%) is not gold.
+    expect(dayRating(day(1, 0, 8460))).toBe('silver')
+    // Silver: at least 80% served, at least 65% satisfied.
+    expect(dayRating(day(4, 1, 32_500))).toBe('silver')
+    expect(dayRating(day(4, 1, 32_499))).toBe('bronze')
+    expect(dayRating(day(4, 0, 25_999))).toBe('bronze')
     // Bronze: at least 60% served.
     expect(dayRating(day(3, 2, 0))).toBe('bronze')
     expect(dayRating(day(3, 3, 30_000))).toBeNull()
     expect(dayRating(day(0, 0, 0))).toBeNull()
   })
 
+  it('count a customer served while still happy as fully satisfied', () => {
+    // 4.4: at least the happy share of their patience left (`customers.moods.happy`, 75%) is full
+    // marks; below that, in proportion.
+    expect(CONFIG.customers.moods.happy).toBe(0.75)
+    const served = (patience: number) => satisfactionPoints({ patience, patienceTotal: 2000 })
+    expect(served(2000)).toBe(10_000)
+    expect(served(1500)).toBe(10_000)
+    expect(served(1499)).toBe(9993)
+    expect(served(750)).toBe(5000)
+    expect(served(0)).toBe(0)
+  })
+
+  it('give gold to a fully served day played well, even with the shaker taking 15 s a can', () => {
+    // A busy day 1 (the days' demand) served in full, every order handed over 20–35 s after it
+    // was placed (110 s patience), as a pair keeping cans moving would. Under the old rules
+    // (patience left itself, gold at 75%) this was at best borderline gold.
+    const patienceTotal = secondsToTicks(110)
+    const dayServedIn = (times: number[]) => {
+      let stats = zeroStats()
+      for (const seconds of times) {
+        const patience = patienceTotal - secondsToTicks(seconds)
+        stats = {
+          ...stats,
+          customersServed: stats.customersServed + 1,
+          satisfaction: stats.satisfaction + satisfactionPoints({ patience, patienceTotal }),
+        }
+      }
+      return stats
+    }
+    const well = dayServedIn([20, 25, 30, 25, 30, 35, 30, 25, 20, 30, 25])
+    expect(dayRating(well)).toBe('gold')
+    // Slower service (40–55 s an order) is silver; lost customers bring it down further.
+    expect(dayRating(dayServedIn([40, 45, 50, 55, 50, 45, 40, 55, 50, 45, 40]))).toBe('silver')
+    expect(dayRating({ ...well, customersLost: 1 })).toBe('silver')
+    expect(dayRating({ ...well, customersLost: 3 })).toBe('bronze')
+  })
+
   it('come from config', () => {
     const lenient: Config = {
       ...CONFIG,
-      results: { ratings: [{ medal: 'gold', minServedPercent: 0, minSatisfactionPercent: 0 }] },
+      results: {
+        ...CONFIG.results,
+        ratings: [{ medal: 'gold', minServedPercent: 0, minSatisfactionPercent: 0 }],
+      },
     }
     expect(dayRating(day(0, 5, 0), lenient)).toBe('gold')
   })

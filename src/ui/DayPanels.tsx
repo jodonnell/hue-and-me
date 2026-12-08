@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { DayHud, UnlocksHud } from '@/src/session'
+import type { DayHud, EndDayHud, UnlocksHud } from '@/src/session'
 import { CONFIG, colorByCode, type DayStep, type IngredientId, type SheenId } from '@/src/sim'
 import { ArrangeTab, type MoveMachineHandler } from './ArrangeView'
 import { dayClockText } from './dayText'
@@ -40,6 +40,55 @@ export function DayClock({ day }: { day: DayHud }) {
         {dayClockText(day)}
       </p>
       {hint && <p className="day-clock-hint">{hint}</p>}
+    </section>
+  )
+}
+
+/**
+ * After hours, at the top right: "End day" (4.4). Lights out comes once both players have chosen
+ * it (solo: one press), so each sees the other's choice and either can take theirs back. Customers
+ * still waiting then leave as lost, so the button warns while anyone is.
+ */
+export function EndDayControl({
+  endDay,
+  partnerName,
+  solo = false,
+  onVote,
+  disabled = false,
+}: {
+  endDay: EndDayHud
+  partnerName: string
+  /** Playing alone: one press ends the day, and there's no partner to show. */
+  solo?: boolean
+  /** Chooses (or unchooses) to end day `day` early. */
+  onVote: (day: number, vote: boolean) => void
+  disabled?: boolean
+}) {
+  const { selfVoted, partnerVoted, waiting } = endDay
+  const people = waiting === 1 ? '1 customer still waiting' : `${waiting} customers still waiting`
+  return (
+    <section className="end-day" aria-label="End the day">
+      <button
+        type="button"
+        className={selfVoted ? 'action-button end-day-chosen' : 'action-button'}
+        aria-pressed={selfVoted}
+        disabled={disabled}
+        onClick={() => onVote(endDay.day, !selfVoted)}
+      >
+        {selfVoted ? 'End day ✓' : 'End day'}
+      </button>
+      {!solo && (
+        <p className="end-day-status" aria-live="polite">
+          {selfVoted
+            ? partnerVoted
+              ? 'Both ready: lights out.'
+              : `Waiting for ${partnerName}. Press again to keep working.`
+            : partnerVoted
+              ? `${partnerName} wants to end the day.`
+              : `Both of you must choose it.`}
+        </p>
+      )}
+      {waiting > 0 && <p className="end-day-warning">{people} will leave and count as lost.</p>}
     </section>
   )
 }

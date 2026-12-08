@@ -140,12 +140,13 @@ describe('each unlock trigger', () => {
     const short = nextDay(atResults(6, totals({ sales: 500, spentOnIngredients: 80 })))
     expect(short.day.newUnlocks).toEqual([])
     expect(short.unlocks.sheens).not.toContain('satin')
-    // $27 of empty cans bought at the results counts towards the $100 before the next day.
+    // $27 of empty cans (10, 10% off) bought at the results counts towards the $100 before the
+    // next day.
     let s: GameState = {
       ...atResults(6, totals({ sales: 500, spentOnIngredients: 80 })),
       stock: emptyStock(),
     }
-    s = ok(changeCart(s, 'p1', { step: dayStep(s.day)!, product: 'emptyCans', pack: 2, delta: 1 }))
+    s = ok(changeCart(s, 'p1', { step: dayStep(s.day)!, product: 'emptyCans', pack: 0, delta: 10 }))
     const bought = nextDay(s)
     expect(bought.stats.spentOnCans).toBe(27)
     expect(bought.day.newUnlocks).toEqual(['satin'])

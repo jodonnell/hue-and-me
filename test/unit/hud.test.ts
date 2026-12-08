@@ -54,6 +54,7 @@ describe('selectPlayerHud', () => {
         // Everything but the starting set is still to come.
         comingUnlocks: CONFIG.unlocks.slice(1).map((rule) => rule.id),
         arrange: null,
+        endDay: null,
       },
       stockWarnings: [],
       storeExpanded: false,

@@ -1,6 +1,7 @@
 import {
   CONFIG,
   INGREDIENT_IDS,
+  deskClaims,
   matchMix,
   storedPaintMatches,
   swatchColor,
@@ -30,8 +31,9 @@ export interface CanTag {
   /** Display color of the paint (looks only). */
   swatch: number | null
   /**
-   * Paint kept on the shelf that an open order wants (`storedPaintMatches`): that order's number,
-   * and the tag is highlighted. Otherwise `null`.
+   * Paint kept on the shelf that an open order wants (`storedPaintMatches`), or paint set out on
+   * the front counter that a waiting customer will come and take (`deskClaims`): that order's
+   * number, and the tag is highlighted. Otherwise `null`.
    */
   forOrder: number | null
   /**
@@ -76,7 +78,10 @@ export function canTags(state: GameState, config: Config = CONFIG): CanTag[] {
   const stored = new Map(
     state.orders.length === 0
       ? []
-      : storedPaintMatches(state, config).map((m) => [m.canId, m.orderNumber])
+      : [
+          ...storedPaintMatches(state, config).map((m) => [m.canId, m.orderNumber] as const),
+          ...deskClaims(state, config).map((c) => [c.canId, c.order] as const),
+        ]
   )
   const tags: CanTag[] = []
   for (const can of state.cans) {

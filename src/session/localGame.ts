@@ -4,6 +4,7 @@ import {
   createGame,
   dayAwaitsReady,
   setDayReady,
+  setEndDayVote,
   restock,
   spawnCustomer,
   tick,
@@ -84,11 +85,16 @@ export function createLocalGame({
   scheduleFrame = animationFrame,
 }: LocalGameOptions): LocalGame {
   const partnerId: PlayerId = playerId === 'p1' ? 'p2' : 'p1'
-  /** The idle partner is always ready, so one player decides when the day moves on. */
+  /**
+   * The idle partner is always ready, and after hours always wants to end the day, so one player
+   * decides when the day moves on (one press of "End day" ends it).
+   */
   const readyPartner = (state: GameState) =>
     dayAwaitsReady(state.day) && !state.day.ready.includes(partnerId)
       ? setDayReady(state, partnerId, true)
-      : state
+      : state.day.phase === 'afterHours' && !state.day.endVotes.includes(partnerId)
+        ? setEndDayVote(state, partnerId, true, state.day.number)
+        : state
   let current = readyPartner(initialState ?? createGame(seed, config))
   let previous = current
   let cancelFrame: (() => void) | null = null

@@ -11,7 +11,7 @@ import { netGamePair } from './netGameHelpers'
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Record<string, unknown>
 
-/** Day 1's results with a cart of 5 empty cans and 16 oz of White. */
+/** Day 1's results with a cart of 4 empty cans and 16 oz of White. */
 function atResults(): GameState {
   const base = createGame(5)
   return {
@@ -21,8 +21,8 @@ function atResults(): GameState {
       phase: 'results',
       ticksLeft: null,
       cart: [
-        { product: 'emptyCans', pack: 1, count: 1 },
-        { product: 'white', pack: 1, count: 1 },
+        { product: 'emptyCans', pack: 0, count: 4 },
+        { product: 'white', pack: 0, count: 2 },
       ],
     },
   }
@@ -36,14 +36,15 @@ describe('the cart in snapshots', () => {
   it('carries the cart, and refuses broken carts without throwing', () => {
     const { layout, ...rest } = atResults()
     expect(decodeSnapshotState(json(rest), layout)).toEqual(rest)
-    const line = { product: 'white', pack: 1, count: 1 }
+    const line = { product: 'white', pack: 0, count: 1 }
     const broken: unknown[] = [
       { ...rest, day: { ...rest.day, cart: undefined } },
       { ...rest, day: { ...rest.day, cart: {} } },
       // Unknown product, package size or count.
       { ...rest, day: { ...rest.day, cart: [{ ...line, product: 'gold' }] } },
-      { ...rest, day: { ...rest.day, cart: [{ ...line, pack: 3 }] } },
-      { ...rest, day: { ...rest.day, cart: [{ ...line, pack: '1' }] } },
+      // Each supply comes in one package, `pack` 0.
+      { ...rest, day: { ...rest.day, cart: [{ ...line, pack: 1 }] } },
+      { ...rest, day: { ...rest.day, cart: [{ ...line, pack: '0' }] } },
       { ...rest, day: { ...rest.day, cart: [{ ...line, count: 0 }] } },
       {
         ...rest,
@@ -72,7 +73,7 @@ describe('cart changes from the guest', () => {
         input: { seq: 1, moveX: 0, moveY: 0, action: 'cartChange', seenFocus: null, ...input },
       })
     )
-  const cart = { step: { day: 2, step: 'next' }, product: 'matte', pack: 1, delta: -1 }
+  const cart = { step: { day: 2, step: 'next' }, product: 'matte', pack: 0, delta: -1 }
 
   it('carry the step, the product, the package size and how many', () => {
     expect(decode({ cart })).toEqual({
@@ -89,6 +90,7 @@ describe('cart changes from the guest', () => {
       { cart: { ...cart, product: 'paint' } },
       { cart: { ...cart, pack: -1 } },
       { cart: { ...cart, pack: 0.5 } },
+      { cart: { ...cart, pack: 1 } },
       { cart: { ...cart, delta: 0 } },
       { cart: { ...cart, delta: CONFIG.purchasing.maxPacksPerLine + 1 } },
       { cart: { ...cart, delta: '1' } },
@@ -106,35 +108,36 @@ describe('the shop in networked play', () => {
     await pair.run(200)
     const guest = pair.guest
     const step = { day: 1, step: 'next' as const }
-    expect(guest.getHud().day.shop).toMatchObject({ step, packages: 2, total: 14 + 15 })
+    expect(guest.getHud().day.shop).toMatchObject({ step, packages: 6, total: 12 + 15 })
 
-    // Both ready; the guest adds a large pack of White: 32 + 16 + 32 = 80 oz is over 64, refused.
+    // Both ready; the guest adds 8 oz more White: 48 + 16 + 8 = 72 oz is over 64, refused.
     for (const game of [pair.host, guest]) {
       game.sendPanel({ kind: 'dayReady', ready: true, readyFor: step })
     }
     await pair.run(200)
-    guest.sendPanel({ kind: 'cartChange', step, product: 'white', pack: 2, delta: 1 })
+    guest.sendPanel({ kind: 'cartChange', step, product: 'white', pack: 0, delta: 1 })
     await pair.run(200)
     expect(pair.host.state.day.ready).toEqual(['p1', 'p2'])
     expect(pair.host.state.day.cart).toEqual(atResults().day.cart)
-    expect(
-      guest.getHud().day.shop?.products.find((p) => p.id === 'white')?.packs[2].addProblem
-    ).toBe('No room: the store keeps 64 oz of White.')
+    expect(guest.getHud().day.shop?.products.find((p) => p.id === 'white')?.addProblem).toBe(
+      'No room: the store keeps 64 oz of White.'
+    )
 
     // The guest adds Matte and the host Blue: both ready marks clear.
-    guest.sendPanel({ kind: 'cartChange', step, product: 'matte', pack: 1, delta: 1 })
+    guest.sendPanel({ kind: 'cartChange', step, product: 'matte', pack: 0, delta: 5 })
     pair.host.sendPanel({ kind: 'cartChange', step, product: 'blue', pack: 0, delta: 2 })
     await pair.run(200)
     expect(pair.host.state.day).toMatchObject({
       ready: [],
       cart: [
-        { product: 'emptyCans', pack: 1, count: 1 },
-        { product: 'matte', pack: 1, count: 1 },
-        { product: 'white', pack: 1, count: 1 },
+        { product: 'emptyCans', pack: 0, count: 4 },
+        { product: 'matte', pack: 0, count: 5 },
+        { product: 'white', pack: 0, count: 2 },
         { product: 'blue', pack: 0, count: 2 },
       ],
     })
-    const total = 14 + 10 + 15 + 32
+    // 5 Matte and 16 oz each of White and Blue get 5% off.
+    const total = 12 + 10 + 15 + 30
     expect(guest.getHud().day.shop).toMatchObject({
       total,
       cashAfter: CONFIG.pricing.startingCash - total,
@@ -154,13 +157,13 @@ describe('the shop in networked play', () => {
     expect(state.day).toMatchObject({ number: 2, phase: 'beforeOpening', cart: [] })
     expect(state.cash).toBe(CONFIG.pricing.startingCash - total)
     expect(state.stats).toMatchObject({
-      spentOnCans: 14,
+      spentOnCans: 12,
       spentOnSheens: 10,
-      spentOnIngredients: 47,
+      spentOnIngredients: 45,
     })
     const start = startingStock()
     expect(state.stock).toEqual({
-      emptyCans: start.emptyCans + 5,
+      emptyCans: start.emptyCans + 4,
       sheens: { ...start.sheens, matte: start.sheens.matte + 5 },
       ounces: { ...start.ounces, white: start.ounces.white + 16, blue: start.ounces.blue + 16 },
     })
@@ -168,6 +171,6 @@ describe('the shop in networked play', () => {
     expect(guest.getHud().cash).toBe(state.cash)
     expect(guest.getHud().day.stock).toEqual(state.stock)
     expect(guest.getHud().day.shop).toMatchObject({ step: { day: 2, step: 'open' }, packages: 0 })
-    expect(packPrice('blue', 0)).toBe(16)
+    expect(packPrice('blue')).toBe(16)
   })
 })

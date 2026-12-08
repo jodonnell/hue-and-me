@@ -14,7 +14,7 @@
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 13/13 ✅    |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅      |
-| 4    | Warehouse, equipment and cooperation       | 3/7         |
+| 4    | Warehouse, equipment and cooperation       | 4/7         |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
 How this plan is organized:
@@ -255,7 +255,7 @@ What Task 2 leaves for this task to build on (read the 2.x "Decisions made" firs
 
 Revised after Task 3. What Task 3 leaves for this task (read the 3.x "Decisions made" first):
 
-- Prices are already retuned: `CONFIG.equipment` and `CONFIG.expansions` (3.7, about 3.2× the draft; shaker $800, warehouse $800). Purchases go through the 3.4 cart and the 3.3 ledger (`recordPurchase`, a new `equipment` category, kept out of operating profit).
+- Prices are already retuned: `CONFIG.equipment` and `CONFIG.expansions` (3.7, about 3.2× the draft; raised ×1.875 for machines in 4.4: shaker $1,500; warehouse $800). Purchases go through the 3.4 cart and the 3.3 ledger (`recordPurchase`, a new `equipment` category, kept out of operating profit).
 - The economy simulation (`test/unit/economySim.ts`) models extra shakers as one faster shaker; 4.1 replaces the model with real purchases and the bots using real machines, and keeps its targets passing (expect somewhat lower numbers: the model is an upper bound).
 - Layout changes already flow to the guest (3.5's shelf units, equal-tick snapshots) and must keep walking paths, the queue, collection spots (2.12), the door, the employee opening and station reach clear; 3.5's tests check this for shelves and should be extended to equipment.
 - Machines already pause overnight and draw as paused (3.1). Shaker, mixer and lid station logic live in `finishing.ts` and `mixer.ts`.
@@ -274,7 +274,7 @@ Revised after Task 3. What Task 3 leaves for this task (read the 3.x "Decisions 
   - Warehouse: after four completed days and 18 cans sold it can be bought for $800 (3.7 prices); buying it opens the locked door: new floor space with bulk storage and ingredient racks. Further expansions (Warehouse spec table) add navigable space. The camera switches from fitting the whole store to following the player (or a zoom key) once the store is bigger (answered).
   - **Done when:** tests cover unlock conditions, the new space being walkable for players and not customers, storage there, and saves.
 
-- [ ] **4.4 Playtest feedback: busier days, ending the day, setting paint on the counter, a simpler shop**
+- [x] **4.4 Playtest feedback: busier days, ending the day, setting paint on the counter, a simpler shop**
   - From the user's first playtest of days (deployed build at 4.1): "day 1 is stupid easy. the first customer doesnt even come in for 40 seconds so thats boring. at least double the customers but maybe even more." "day 2 is ridiculous too." "i scored a bronze for day 1, but i dont really think i could have done better it was so easy."
   - Busier early days: at least double day 1–2 demand (more if the bots show room), and the first customer arrives within a few seconds of opening. Retune the rest of the demand table to match, re-run the economy simulation and keep its targets (retune prices if income moves the shaker milestones).
   - Ratings that reflect play: find out why an easy, fully served day rated bronze (satisfaction vs. the shaker's 15 s and patience, the gold/silver thresholds) and fix the rules or numbers so a well-played day can earn gold.
@@ -499,6 +499,11 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 4.3: Expansions (`src/sim/expansions.ts`, `CONFIG.expansions`: warehouse $800, extension $2,000, bulk supply room $3,800, production annex $6,400) are a cart product in a new Expansion tab, bought in order, once each (removing one removes the later ones), charged once under the ledger's `equipment` category and built at confirm. The map grows east so existing coordinates stay: the warehouse door moved from the back wall (10,0) to the east wall (13,5); the warehouse (x 13–20) has bulk storage ×2, an ingredient rack and 4×2 of placeable floor; the extension (south) 4×3 of floor; the bulk supply room (x 20–25 north) bulk storage ×2, an ingredient rack and 2×2 of floor; the annex (x 20–25 south) 3×3 of floor. New tiles: `D` doorway (employee floor; no machine may stand on it or next to it) and `_` void. Customers never get the new floor. The number owned is derived from the layout's tiles. Removing an expansion or supply rack from the cart also removes machines that need it and trims supplies to the room left. Decorative stations (bulk storage) reserve no working tile.
 - 4.3: Unlocks: the warehouse from day 5 with 18 cans sold (which also unlocks the worktable and supply rack, both needing the warehouse owned or in the same cart); extension day 13, bulk supply room day 16, annex day 18, each also with 18 cans sold. Storage is capacities only (stock doesn't physically live in the warehouse): base 20 cans / 30 sheen units / 64 oz per ingredient; the warehouse adds 20/30/64, the bulk supply room 40/60/128, each supply rack 10/15/32. The worktable holds two cans. Machines bought once the area behind the desk is full go onto warehouse floor. Save format 11; protocol 23.
 - 4.3: Camera (`src/render/camera.ts`): fit the store while the whole map fits at the starting scale (i.e. until an expansion is owned); then each player's camera follows their own player at the starting store's scale, clamped to the map, easing about 140 ms (snapping with reduced motion or on resize). A new Zoom action (Z by default, in Settings, help and the shortcut hints; left alone by "Put actions on their letters") toggles a fit-the-whole-map view once the store is expanded.
+- 4.4 (user playtest feedback): Busier days: the first customer arrives 3 s after opening and the others in the middle 60% of their time slot (`arrivalJitter`). Demand (cans) is now 10–12 / 11–13 / 11–13 / 13–15 / 14–18 / 16–20 / 18–22 / 20–25 from days 1 / 3 / 5 / 7 / 10 / 13 / 16 / 21 (was 3–5 … 17–24), each row just under what the shakers owned by then can make. Starting stock 16 cans, 12 Matte, 12 Semi-Gloss, 48 oz White, 16 oz Yellow and Blue (covers day 1's top; day 2 is bought in the shop). Machine prices ×1.875 rounded to $50 (shaker $1,500) so the second shaker lands at day 6–7 and the third at day 11; expansions and shelf upgrades unchanged. Measured (human-speed bots): no losses on days 1–9, 0.9 a day on 16–20.
+- 4.4: Why an easy day rated bronze: satisfaction was the share of patience left, and with 110 s patience and ~30 s minimum per can even perfect bots peaked near 77% (gold needed 75%), a real player near 55% (under silver's 60%). Now a customer served while still happy (at least 75% patience left) counts as fully satisfied, in proportion below that; gold needs everyone served and 85% satisfaction, silver 80% served and 65%, bronze 60% served. Measured on days 1–6: human-speed bots gold on 22 of 24 days, slow (1.5 s reaction) bots silver on 21 of 24; `economy.test.ts` asserts this.
+- 4.4: End day: during after hours an "End day" control at the top right; each player votes (`endDay` input; shown to the partner; either can take theirs back; solo needs one press), and once everyone has voted the lights go out at once. It warns "N customer(s) still waiting will leave and count as lost" (counting everyone not leaving, queue included). Protocol 24.
+- 4.4: Setting paint on the counter: each finished can on a front counter or pickup slot is claimed by the oldest waiting order it matches (in can creation order; a bundle by its own order first); that customer walks to the nearest free collection spot and takes the cans at that station on arrival, paid as across the desk (no walk-out tip). Bundles in the pickup area are collected automatically too (no Interact). A player carrying a matching can behind the desk calls the customer up, who takes it the moment it's set down. Handing a carried can across with Interact and walking out still work.
+- 4.4: Shop: one unit per product (1 can, 1 sheen unit, 8 oz) with a single − and + per row; bulk discounts apply automatically per line (5% from 5 units / 16 oz, 10% from 10 / 32 oz), shown on the row and in the line total; the cart summary counts "items".
 
 ## Development spec: development instructions
 
@@ -669,14 +674,14 @@ Results: served/lost customers, sales, material cost, waste, stored value, avera
 
 | Days  | Demand | Unlocks                                                            |
 | ----- | ------ | ------------------------------------------------------------------ |
-| 1–2   | 3–5    | White, Yellow, Blue; Matte, Semi-Gloss; White, Sky Blue, Butter Up |
-| 3–4   | 5–7    | Remaining early colors (pure and green mixes), Eggshell            |
-| 5–6   | 7–9    | Warehouse, Red and its colors, 2-can orders                        |
-| 7–9   | 8–11   | Satin                                                              |
-| 10–12 | 10–13  | Black and its colors, 3-can orders                                 |
-| 13–15 | 12–16  | High-Gloss, automation                                             |
-| 16–20 | 15–19  | Complexity-4 colors, expansion                                     |
-| 21+   | 17–24  | Endless advanced demand                                            |
+| 1–2   | 10–12  | White, Yellow, Blue; Matte, Semi-Gloss; White, Sky Blue, Butter Up |
+| 3–4   | 11–13  | Remaining early colors (pure and green mixes), Eggshell            |
+| 5–6   | 11–13  | Warehouse, Red and its colors, 2-can orders                        |
+| 7–9   | 13–15  | Satin                                                              |
+| 10–12 | 14–18  | Black and its colors, 3-can orders                                 |
+| 13–15 | 16–20  | High-Gloss, automation                                             |
+| 16–20 | 18–22  | Complexity-4 colors, expansion                                     |
+| 21+   | 20–25  | Endless advanced demand                                            |
 
 Demand is counted in cans, not customers: each day's customers order a total picked from its range (seeded per day), arriving spread over the opening. Demand ranges are tuning targets. Size them against shaker capacity: one standard shaker makes at most 16 cans in the 4-minute opening (4 more in the minute after hours). Make sure the economy lets players afford a second shaker by about rounds 7–9 and roughly three shakers' worth of capacity (extra shakers, express or dual shakers) by round 16, before demand requires it. Check this with a simple economy simulation once Task 3 exists. Randomize arrivals, avoid overwhelming players before equipment is available. Unlock based on rounds, lifetime sales and purchases. Unlocked products may be ordered even if out of stock. Increase difficulty through volume, complexity, bursts and logistics rather than patience alone.
 
@@ -707,24 +712,24 @@ Material cost = $3 per can (lid included) + sheen cost + ingredients ($1/oz Whit
 | Plum Luck Satin         |  $45 |           $16 |          $29 |
 | Drama Queen High-Gloss  |  $56 |           $17 |          $39 |
 
-These prices are lower than the old pigment model's, so equipment and expansion prices (the Leftover paint and Warehouse specs) were retuned with the Task 3 economy simulation (3.7): a pair earns far more per day than the first draft assumed, so they're about 3× the draft's.
+These prices are lower than the old pigment model's, so equipment and expansion prices (the Leftover paint and Warehouse specs) were retuned with the Task 3 economy simulation (3.7): a pair earns far more per day than the first draft assumed, so they're about 3× the draft's; 4.4's busier days raised machine prices another ×1.875 (shaker $1,500), with expansions and shelf upgrades unchanged.
 
 Optional tips, paid when an order completes: 10% of the order total above 75% remaining patience, 5% at 50–75%, none below 50%. Walking out to the customer (handing paint over from the customer floor rather than across the desk) earns an extra tip of 5% of the order total, paid once per order when it completes, if the delivery that completes it was made by walking out; shown as its own floating amount. Inventory purchases reduce cash once; consumption does not charge cash again. Recognize cost of goods sold and waste separately. Stored paint retains material value. Equipment purchases separate from operating profit. Emergency supplier credit prevents campaign softlocks. Starting default (tune in playtesting; retuned in 3.7): offered between rounds when the players cannot make any unlocked color from stock and cannot afford the basics to do so; up to $75 of empty cans, the starting sheens and the starting ingredients (enough for every starting color in either starting sheen); repaid automatically from half of each of the next sales with a 20% surcharge; one credit outstanding at a time.
 
 Starting defaults for metrics (tune in playtesting):
 
-- **Satisfaction:** the average, over every customer of the day, of their remaining patience fraction when their order completed; lost customers count as 0. Shown as a percentage.
-- **Ratings:** bronze for at least 60% of customers served; silver for at least 80% served and at least 60% satisfaction; gold for 100% served and at least 75% satisfaction.
+- **Satisfaction:** the average, over every customer of the day, of how satisfied they were when their order completed: fully satisfied if still happy (at least three quarters of their patience left), otherwise in proportion to the patience left over three quarters; lost customers count as 0. Shown as a percentage.
+- **Ratings:** bronze for at least 60% of customers served; silver for at least 80% served and at least 65% satisfaction; gold for 100% served and at least 85% satisfaction.
 
 ## Inventory spec: inventory and purchasing
 
-Starting supplies: 12 empty cans, 8 Matte units, 8 Semi-Gloss units, 32 oz White, 16 oz Yellow and 16 oz Blue. Lids unlimited and included in the can cost. Other ingredients and sheens unlock with progression.
+Starting supplies: 16 empty cans, 12 Matte units, 12 Semi-Gloss units, 48 oz White, 16 oz Yellow and 16 oz Blue (enough for the busiest day 1). Lids unlimited and included in the can cost. Other ingredients and sheens unlock with progression.
 
 Starting capacities: 20 empty cans, 30 total sheen units, 64 oz per ingredient, two finished cans. Track raw materials, finished and unfinished cans. HUD displays quantities and low-stock/out-of-stock indicators.
 
 Between days, shared purchasing interface with results, cans, sheen, ingredient, equipment, storage, expansion and demand tabs. Either player edits shared cart; both approve and host confirms. Show current and projected quantities, prices, totals and remaining cash. Validate capacity and funds server-side. Deliver before next round.
 
-Package sizes: cans/sheens 1, 5, 10; ingredients 8, 16, 32 oz. Optional 5% medium and 10% large discounts. Forecast approximate demand and likely sheens and ingredients, but not exact orders.
+Package sizes: one per product: 1 empty can, 1 sheen unit, 8 oz of an ingredient, with a single "−" and "+" per row. Bulk discounts apply by themselves once a line reaches a threshold: 5% from 5 units (16 oz of an ingredient) and 10% from 10 units (32 oz), shown on the row and in the line total. Forecast approximate demand and likely sheens and ingredients, but not exact orders.
 
 ## Leftover paint spec: finished paint and waste
 
@@ -746,15 +751,15 @@ Unlock initial warehouse after four completed rounds, 18 cans sold and $800 purc
 
 | Equipment          |   Cost | Function                               |
 | ------------------ | -----: | -------------------------------------- |
-| Worktable          |   $200 | Two temporary cans                     |
-| Supply rack        |   $300 | Raw capacity                           |
-| Manual lid station |   $400 | Parallel hammering                     |
-| Shaker             |   $800 | 15 seconds per can                     |
-| Mixer              | $1,100 | Parallel mixing                        |
-| Auto-lid hammer    | $1,600 | Apply/seal lid unattended in 3 seconds |
-| Express shaker     | $2,200 | 10 seconds per can                     |
-| Advanced mixer     | $2,700 | Twice as fast dispensing               |
-| Dual shaker        | $3,500 | Two independent 15-second cycles       |
+| Worktable          |   $400 | Two temporary cans                     |
+| Supply rack        |   $550 | Raw capacity                           |
+| Manual lid station |   $750 | Parallel hammering                     |
+| Shaker             | $1,500 | 15 seconds per can                     |
+| Mixer              | $2,050 | Parallel mixing                        |
+| Auto-lid hammer    | $3,000 | Apply/seal lid unattended in 3 seconds |
+| Express shaker     | $4,150 | 10 seconds per can                     |
+| Advanced mixer     | $5,050 | Twice as fast dispensing               |
+| Dual shaker        | $6,550 | Two independent 15-second cycles       |
 
 Standard equipment remains useful. Advanced mixers still require manual formula entry. Auto-lid machine holds one can; either player retrieves it.
 

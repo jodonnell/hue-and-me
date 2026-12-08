@@ -9,9 +9,11 @@ import { orderSizes } from './unlocks'
  * out the same way whatever happened the day before.
  *
  * Spacing: the day's customers come during the first `arrivalShare` of the open period (from
- * `firstArrivalSeconds` in). That span is cut into one equal slot per customer and each comes
- * at a random tick within their slot, so arrivals are spread over the day with some
- * randomness, but never all at once or all at the end.
+ * `firstArrivalSeconds` in). The first customer comes exactly `firstArrivalSeconds` in, so the
+ * store is never quiet at opening (4.4: a first customer 40 s in was boring). The span is cut
+ * into one equal slot per customer and each of the others comes at a random tick in the middle
+ * `arrivalJitter` share of their slot, so arrivals are spread over the day with some randomness,
+ * but never all at once, never with long gaps, and never all at the end.
  */
 
 /**
@@ -87,9 +89,17 @@ export function daySchedule(
     Math.floor(end / 4)
   )
   const span = Math.max(1, end - first)
+  const jitter = Math.min(
+    1,
+    Math.max(0, Number.isFinite(config.days.arrivalJitter) ? config.days.arrivalJitter : 1)
+  )
   return orders.map((cans, index) => {
-    const from = first + Math.floor((span * index) / orders.length)
-    const to = first + Math.floor((span * (index + 1)) / orders.length)
+    if (index === 0) return { tick: first, cans }
+    const start = first + Math.floor((span * index) / orders.length)
+    const stop = first + Math.floor((span * (index + 1)) / orders.length)
+    const margin = Math.floor(((stop - start) * (1 - jitter)) / 2)
+    const from = start + margin
+    const to = stop - margin
     return { tick: to > from ? draw(from, to - 1) : from, cans }
   })
 }

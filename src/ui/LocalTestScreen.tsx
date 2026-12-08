@@ -3,7 +3,7 @@ import type { GameViewOptions } from '@/src/render'
 import { createKeyboardInput, createLocalGame } from '@/src/session'
 import { CONFIG, type Config, type DayStep, type MachineMove } from '@/src/sim'
 import { ColorBook } from './ColorBook'
-import { DayClock, DayPanel } from './DayPanels'
+import { DayClock, DayPanel, EndDayControl } from './DayPanels'
 import { ControlsHelp, GameInfoPanel } from './GameInfoPanel'
 import { mainKeyLabel } from './prompts'
 import { PlayerHudPanel } from './PlayerHudPanel'
@@ -83,6 +83,10 @@ export default function LocalTestScreen({
     (move: MachineMove) => game.sendPanel({ kind: 'moveMachine', move }),
     [game]
   )
+  const voteEndDay = useCallback(
+    (day: number, vote: boolean) => game.sendPanel({ kind: 'endDay', day, vote }),
+    [game]
+  )
   const confirmDay = useCallback(() => {
     game.confirmDay()
   }, [game])
@@ -139,6 +143,15 @@ export default function LocalTestScreen({
         </div>
       </GameInfoPanel>
       <DayClock day={hud.day} />
+      {hud.day.endDay && (
+        <EndDayControl
+          endDay={hud.day.endDay}
+          partnerName={PLAYER_NAMES.p2}
+          solo
+          onVote={voteEndDay}
+          disabled={menuOpen}
+        />
+      )}
       <DayPanel
         day={hud.day}
         unlocks={hud.unlocks}

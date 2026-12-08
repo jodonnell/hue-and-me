@@ -155,7 +155,7 @@ describe('collection in snapshots', () => {
 })
 
 describe('serving across the desk in networked play', () => {
-  it('the guest hands a bundle over from the pickup area; both see one payment', async () => {
+  it('the customer takes a bundle from the pickup area by themselves; both see one payment', async () => {
     // A two-can bundle waits in pickup slot 0; the guest stands behind it.
     const initialState = store(
       {
@@ -171,29 +171,66 @@ describe('serving across the desk in networked play', () => {
     // The customer is on their way: until they're there, interact would pick the bundle up.
     expect(pair.host.state.customers[0].collectSpot).toEqual({ x: 3, y: 7 })
     expect(pair.guest.getHud().focus).toMatchObject({ stationId: 'pickup-area', action: 'pickUp' })
-    await pair.run(6000)
-    expect(pair.host.state.customers[0].tile).toEqual({ x: 3, y: 7 })
-    expect(pair.guest.getFrame().current.customers[0].collectSpot).toEqual({ x: 3, y: 7 })
-    expect(pair.guest.getHud().focus).toMatchObject({
-      stationId: 'pickup-area',
-      slot: 0,
-      action: 'handOver',
-      detail: { orderNumber: 1, cans: 2 },
-    })
     const before = pair.host.state.cash
-    pair.guestKeys.press('interact')
-    pair.guestKeys.press('interact')
-    await pair.run(400)
+    await pair.run(6000)
     const host = pair.host.state
     const price = orderItemPrice(order(1).items[0])
     expect(host.cans).toEqual([])
     expect(host.orders).toEqual([])
     expect(host.stats).toMatchObject({ cansSold: 2, sales: 2 * price, customersServed: 1 })
-    // The tip, but no walk-out tip: the guest stayed behind the desk.
+    // The tip, but no walk-out tip.
     expect(host.cash).toBe(before + 2 * price + host.stats.tips)
     expect(host.moneyEvents.some((e) => e.kind === 'walkOut')).toBe(false)
-    expect(host.customers[0]).toMatchObject({ phase: 'leaving', exit: 'happy' })
+    expect(host.customers.every((c) => c.phase === 'leaving')).toBe(true)
     expect(pair.guest.getHud().cash).toBe(host.cash)
+  })
+
+  it('the guest sets a can out on the front counter and the customer takes it, paid once', async () => {
+    const initialState = store(
+      {
+        cans: [
+          testCan(
+            'can-1',
+            { kind: 'player', playerId: 'p2' },
+            finishedCanContents('BLU-02', 'matte')
+          ),
+        ],
+        customers: [waiting(1, 10, 9)],
+        orders: [
+          { ...order(1), items: [{ color: 'BLU-02', sheen: 'matte', status: 'inProgress' }] },
+        ],
+      },
+      { x: 11500, y: 3500 },
+      { x: center(7), y: 5600 }
+    )
+    const pair = await netGamePair({ initialState })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({
+      stationId: 'front-counter',
+      action: 'place',
+      detail: { orderNumber: 1 },
+    })
+    pair.guestKeys.press('interact')
+    await pair.run(200)
+    expect(pair.host.state.cans[0]?.location).toMatchObject({ stationId: 'front-counter' })
+    // The guest walks off to the west; the customer still comes for the can.
+    pair.guestKeys.walk(-1, 0)
+    await pair.run(300)
+    pair.guestKeys.walk(0, 0)
+    const before = pair.host.state.cash
+    await pair.run(6000)
+    const host = pair.host.state
+    const price = orderItemPrice(order(1).items[0])
+    expect(host.cans).toEqual([])
+    expect(host.stats).toMatchObject({ cansSold: 1, sales: price, customersServed: 1 })
+    expect(host.cash).toBe(before + price + host.stats.tips)
+    expect(host.moneyEvents.some((e) => e.kind === 'walkOut')).toBe(false)
+    // Both sides agree: the same cash and stats, and the can is gone for the guest too.
+    expect(pair.guest.getHud().cash).toBe(host.cash)
+    const seen = pair.guest.getFrame().current
+    expect(seen.cans).toEqual([])
+    expect(seen.stats).toEqual(host.stats)
+    expect(pair.guest.getHud().tickets).toEqual([])
   })
 
   it('the host hands a carried can across the front counter; the guest sees it', async () => {

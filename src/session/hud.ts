@@ -30,15 +30,19 @@ import {
   machineUnlocked,
   projectedLayout,
   withMachine,
-  packDiscountPercent,
+  bulkDiscountPercent,
+  bulkDiscounts,
   packPrice,
-  packSizes,
+  packUnits,
   productKind,
+  supplyLinePrice,
   productUnlocked,
   isProductId,
   projectedShelfCapacity,
   projectedStock,
   storedPaintMatches,
+  deskClaims,
+  customersStillWaiting,
   upgradesOwned,
   sheenUnits,
   stockAmount,
@@ -230,6 +234,23 @@ export interface DayHud {
   comingUnlocks: string[]
   /** When the shop is open: the equipment area for arranging machines; else `null`. */
   arrange: ArrangeHud | null
+  /** After hours: the "End day" choice (see `EndDayHud`); `null` at other times. */
+  endDay: EndDayHud | null
+}
+
+/**
+ * After hours, ending the day early (4.4): lights out comes once every player has chosen to (in
+ * solo the idle partner always has).
+ */
+export interface EndDayHud {
+  /** The day it's for (sent with a choice, so a late one is ignored). */
+  day: number
+  /** This player has chosen to end the day. */
+  selfVoted: boolean
+  /** The partner has. */
+  partnerVoted: boolean
+  /** Customers still waiting (not leaving), who'd be lost at lights out. */
+  waiting: number
 }
 
 /** What a tile of the arrange grid is. */
@@ -278,22 +299,7 @@ export interface ArrangeHud {
   stations: ArrangeStationHud[]
 }
 
-/** One package size of a product in the shop. */
-export interface ShopPackHud {
-  /** The package size index (sent with a cart change). */
-  pack: number
-  /** Units in it (cans, sheen units or ounces). */
-  units: number
-  /** Price of one package, in whole dollars. */
-  price: number
-  discountPercent: number
-  /** Packages of this size in the cart. */
-  count: number
-  /** Why adding one more would be refused now, or `null`. */
-  addProblem: string | null
-}
-
-/** A product in the shop. */
+/** A product in the shop: one package size, bought one package at a time. */
 export interface ShopProductHud {
   id: ProductId
   kind: ProductKind
@@ -303,7 +309,20 @@ export interface ShopProductHud {
   stock: number
   /** On hand once the cart is delivered. */
   projected: number
-  packs: ShopPackHud[]
+  /** Units in its one package (cans, sheen units or ounces). */
+  packUnits: number
+  /** Price of one package before any discount, in whole dollars. */
+  packPrice: number
+  /** Packages in the cart. */
+  count: number
+  /** Its bulk discounts: `percent` off the line from `minUnits` units, smallest first. */
+  discounts: { minUnits: number; percent: number }[]
+  /** The discount the line gets now, in whole percent (0 for none). */
+  discountPercent: number
+  /** What the line costs now, discount included, in whole dollars. */
+  lineTotal: number
+  /** Why adding one more package would be refused now, or `null`. */
+  addProblem: string | null
 }
 
 /** The shared shop between days (see `purchasing.ts` in the sim). */
@@ -529,6 +548,25 @@ function focusDetail(
     const match = can && storedPaintMatches(state, config).find((m) => m.canId === can.id)
     return { orderNumber: match?.orderNumber ?? null, color: colorCode(can, config), cans: 1 }
   }
+  if (
+    station?.type === 'frontCounter' &&
+    focus.action === 'place' &&
+    focus.slot !== null &&
+    held.length === 1
+  ) {
+    // Paint set out on the counter: the waiting customer who would come and take it (4.4).
+    const can = held[0]
+    const slot = focus.slot
+    const placed: GameState = {
+      ...state,
+      cans: state.cans.map((c) =>
+        c.id === can.id ? { ...c, location: { kind: 'slot', stationId: station.id, slot } } : c
+      ),
+    }
+    const claim = deskClaims(placed, config).find((c) => c.canId === can.id)
+    if (!claim) return null
+    return { orderNumber: claim.order, color: colorCode(can, config), cans: 1 }
+  }
   if (station?.type !== 'pickupArea' || focus.slot === null) return null
   if (focus.action === 'pickUp' || focus.action === 'handOver') {
     const here = cansInSlot(state, station.id, focus.slot)
@@ -710,6 +748,15 @@ export function selectDayHud(
     newUnlocks: [...day.newUnlocks],
     comingUnlocks: pendingUnlocks(state.unlocks, config).map((rule) => rule.id),
     arrange: selectArrange(state, config),
+    endDay:
+      day.phase === 'afterHours'
+        ? {
+            day: day.number,
+            selfVoted: day.endVotes.includes(playerId),
+            partnerVoted: day.endVotes.some((id) => id !== playerId),
+            waiting: customersStillWaiting(state),
+          }
+        : null,
   }
 }
 
@@ -873,22 +920,23 @@ function buildShop(state: GameState, step: DayStep, config: Config): ShopHud {
   const owned = upgradesOwned(capacity, config)
   const products = PRODUCT_IDS.map((id): ShopProductHud => {
     const unlocked = productUnlocked(state.unlocks, id)
+    const count = cart.find((l) => l.product === id && l.pack === 0)?.count ?? 0
+    const units = packUnits(id, 0, config)
     return {
       id,
       kind: productKind(id),
       unlocked,
       stock: stockAmount(state.stock, id),
       projected: stockAmount(projected, id),
-      packs: packSizes(id, config).map((units, pack) => ({
-        pack,
-        units,
-        price: packPrice(id, pack, config),
-        discountPercent: packDiscountPercent(pack, config),
-        count: cart.find((l) => l.product === id && l.pack === pack)?.count ?? 0,
-        addProblem: unlocked
-          ? cartChangeProblem(state, { step, product: id, pack, delta: 1 }, config)
-          : 'Locked',
-      })),
+      packUnits: units,
+      packPrice: packPrice(id, config),
+      count,
+      discounts: bulkDiscounts(id, config).map((d) => ({ ...d })),
+      discountPercent: bulkDiscountPercent(id, units * count, config),
+      lineTotal: supplyLinePrice(id, count, config),
+      addProblem: unlocked
+        ? cartChangeProblem(state, { step, product: id, pack: 0, delta: 1 }, config)
+        : 'Locked',
     }
   })
   return {
@@ -989,7 +1037,7 @@ function selectCredit(state: GameState, step: DayStep, config: Config): ShopCred
         : [
             {
               product: line.product,
-              units: packSizes(line.product, config)[line.pack] * line.count,
+              units: packUnits(line.product, line.pack, config) * line.count,
             },
           ]
     ),
@@ -1106,6 +1154,7 @@ function sameDay(a: DayHud, b: DayHud): boolean {
     sameData(a.forecast, b.forecast) &&
     sameData(a.shop, b.shop) &&
     sameData(a.arrange, b.arrange) &&
+    sameData(a.endDay, b.endDay) &&
     sameStats(a.stats, b.stats) &&
     sameStats(a.totals, b.totals) &&
     sameStock(a.stock, b.stock) &&

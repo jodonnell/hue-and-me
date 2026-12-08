@@ -146,6 +146,9 @@ export function promptText(
           ? `Put customer #${order}'s bundle in the pickup area`
           : `Set ${paintWords(detail)} aside for customer #${order}`
       }
+      if (stationType === 'frontCounter' && order !== null) {
+        return `Set ${paintWords(detail)} out for customer #${order}`
+      }
       if (stationType === 'mixer') return `Put in the ${name}`
       if (autoLid) return `Put on the ${name} (it seals it by itself)`
       if (stationType === 'lidStation') return 'Lid it (hold to hammer it shut)'

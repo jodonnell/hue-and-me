@@ -44,6 +44,7 @@ const AWAY_2 = { x: 10500, y: 3500 }
 
 const HELD = (playerId: PlayerId = 'p1'): CanLocation => ({ kind: 'player', playerId })
 const PICKUP = (slot: number): CanLocation => ({ kind: 'slot', stationId: 'pickup-area', slot })
+const COUNTER = (slot: number): CanLocation => ({ kind: 'slot', stationId: 'front-counter', slot })
 
 const SKY_BLUE: OrderItem = { color: 'BLU-02', sheen: 'matte', status: 'toDo' }
 const PRICE = orderItemPrice(SKY_BLUE)
@@ -135,6 +136,21 @@ function customer(state: GameState, number = 1): Customer {
   return found
 }
 
+/** Ticks until `done` holds (at most `limit`). */
+function runUntil(state: GameState, done: (s: GameState) => boolean, limit = 600): GameState {
+  let s = state
+  for (let i = 0; i < limit; i++) {
+    if (done(s)) return s
+    s = tick(s, {}, NO_ARRIVALS)
+  }
+  throw new Error('never happened')
+}
+
+const leaving =
+  (number = 1) =>
+  (s: GameState) =>
+    s.customers.some((c) => c.id === `customer-${number}` && c.phase === 'leaving')
+
 /** Ticks until the customer stands still on `tile` (at most `limit`). */
 function walkUntilAt(state: GameState, tile: TilePoint, number = 1, limit = 400): GameState {
   let s = state
@@ -192,7 +208,10 @@ describe('a customer walks up when their paint is ready', () => {
     // Slot 0 is at the west end of the pickup area: the west collection spot is nearest.
     expect(customer(next, 1).collectSpot).toEqual({ x: 3, y: 7 })
     expect(customer(next, 2).collectSpot).toBeNull()
-    const there = walkUntilAt(next, { x: 3, y: 7 })
+    // There they take it by themselves (4.4).
+    const there = runUntil(next, leaving(1))
+    expect(customer(there, 1).tile).toEqual({ x: 3, y: 7 })
+    expect(there.cans).toEqual([])
     expect(customer(there, 2).tile).toEqual({ x: 8, y: 9 })
     expect(isPlainJson(there)).toBe(true)
   })
@@ -257,32 +276,24 @@ describe('a customer walks up when their paint is ready', () => {
     expect(customer(state, 1).collectSpot).toEqual({ x: 3, y: 7 })
     expect(customer(state, 2).collectSpot).toBeNull()
     expect(customer(state, 3).collectSpot).toBeNull()
-    // Customer 1 is served from slot 0; the spot goes to customer 2, then 3.
-    state = walkUntilAt(state, { x: 3, y: 7 })
-    state = {
-      ...state,
-      players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_PICKUP_0 } : p)),
-    }
-    expect(findFocus(state, 'p1', NO_ARRIVALS)).toEqual({
-      stationId: 'pickup-area',
-      slot: 0,
-      action: 'handOver',
-    })
-    state = press(state)
-    expect(customer(state, 1).phase).toBe('leaving')
+    // Customer 1 takes the bundle from slot 0; once they've stepped off it, the spot goes to
+    // customer 2, then 3.
+    state = runUntil(state, leaving(1))
+    state = runUntil(state, (s) => customer(s, 2).collectSpot !== null, 60)
     expect(customer(state, 2).collectSpot).toEqual({ x: 3, y: 7 })
+    expect(customer(state, 1).tile).not.toEqual({ x: 3, y: 7 })
     expect(customer(state, 3).collectSpot).toBeNull()
   })
 
   it('keeps losing patience while collecting, and gives up from the spot', () => {
     let state = shop({
       cans: [ready('can-1', PICKUP(0), 1, 0)],
-      customers: [waiting(1, { x: 10, y: 9 }, 300)],
+      customers: [waiting(1, { x: 10, y: 9 }, 40)],
     })
     state = run(state, 10)
     expect(customer(state).collectSpot).not.toBeNull()
-    expect(customer(state).patience).toBe(290)
-    state = run(state, 290)
+    expect(customer(state).patience).toBe(30)
+    state = run(state, 30)
     expect(customer(state)).toMatchObject({ phase: 'leaving', exit: 'angry', collectSpot: null })
     // The bundle is plain finished paint again.
     expect(state.cans[0]).toMatchObject({ state: 'finished', assignment: null })
@@ -290,48 +301,41 @@ describe('a customer walks up when their paint is ready', () => {
 })
 
 describe('handing over across the desk', () => {
-  it('hands a single-can bundle over from its pickup slot: paid once, no walk-out tip', () => {
+  it('lets the customer take a single-can bundle from its pickup slot: paid once, no walk-out tip', () => {
     let state = shop({ p1: AT_PICKUP_0, cans: [ready('can-1', PICKUP(0), 1, 0)] })
     // Until the customer is there, interact picks the bundle up.
     expect(findFocus(state, 'p1', NO_ARRIVALS)?.action).toBe('pickUp')
-    state = walkUntilAt(run(state, 1), { x: 3, y: 7 })
-    const focus = findFocus(state, 'p1', NO_ARRIVALS)
-    expect(focus).toEqual({ stationId: 'pickup-area', slot: 0, action: 'handOver' })
-    const hud = selectPlayerHud(state, 'p1', NO_ARRIVALS).focus
-    expect(hud && promptText(hud.action, hud.stationType, hud.detail)).toBe(
-      'Hand customer #1 their paint'
-    )
     const before = state.cash
-    const done = press(state)
+    state = runUntil(run(state, 1), (s) => s.cans.length === 0)
     const tip = Math.floor(PRICE * 0.1 + 0.5)
-    expect(done.cans).toEqual([])
-    expect(done.cash).toBe(before + PRICE + tip)
-    expect(done.moneyEvents.map((e) => e.kind)).toEqual(['sale', 'tip'])
-    expect(done.stats).toMatchObject({ cansSold: 1, sales: PRICE, tips: tip, customersServed: 1 })
-    expect(customer(done)).toMatchObject({ phase: 'leaving', exit: 'happy', collectSpot: null })
-    expect(done.orders).toEqual([])
-    // A second press does nothing.
-    const again = press(done)
-    expect(again.cash).toBe(done.cash)
+    expect(state.cash).toBe(before + PRICE + tip)
+    expect(state.moneyEvents.map((e) => e.kind)).toEqual(['sale', 'tip'])
+    expect(state.stats).toMatchObject({ cansSold: 1, sales: PRICE, tips: tip, customersServed: 1 })
+    expect(customer(state)).toMatchObject({
+      phase: 'leaving',
+      exit: 'happy',
+      collectSpot: null,
+      tile: { x: 3, y: 7 },
+    })
+    expect(state.orders).toEqual([])
+    // Nothing more, however often interact is pressed.
+    const again = run(press(state), 5)
+    expect(again.cash).toBe(state.cash)
   })
 
-  it('hands a whole bundle over at once and the customer leaves', () => {
+  it('lets the customer take a whole bundle at once and leave', () => {
     let state = shop({
       p1: AT_PICKUP_2,
       cans: [ready('can-1', PICKUP(2), 1, 0), ready('can-2', PICKUP(2), 1, 1)],
       orders: [order(1, 2)],
     })
     state = run(state, 1)
-    // Slot 2 is at the east end: the east collection spot.
     expect(customer(state).collectSpot).toEqual({ x: 3, y: 7 })
-    state = walkUntilAt(state, { x: 3, y: 7 })
-    expect(findFocus(state, 'p1', NO_ARRIVALS)?.action).toBe('handOver')
     const before = state.cash
-    const done = press(state)
+    const done = runUntil(state, leaving())
     expect(done.cans).toEqual([])
     expect(done.stats.cansSold).toBe(2)
     expect(done.cash).toBe(before + 2 * PRICE + Math.floor(2 * PRICE * 0.1 + 0.5))
-    expect(customer(done).phase).toBe('leaving')
   })
 
   it('sends the customer back to their wait spot after part of an order', () => {
@@ -340,8 +344,7 @@ describe('handing over across the desk', () => {
       cans: [ready('can-1', PICKUP(0), 1, 0)],
       orders: [order(1, 2)],
     })
-    state = walkUntilAt(run(state, 1), { x: 3, y: 7 })
-    state = press(state)
+    state = runUntil(run(state, 1), (s) => s.cans.length === 0)
     expect(state.stats.cansSold).toBe(1)
     expect(state.orders[0].items.map((i) => i.status)).toEqual(['delivered', 'toDo'])
     expect(customer(state)).toMatchObject({ phase: 'waiting', collectSpot: null })
@@ -420,6 +423,159 @@ describe('handing over across the desk', () => {
   })
 })
 
+describe('setting paint out on the counter (4.4)', () => {
+  it('calls the customer it is for, who takes it by themselves: paid once, no walk-out tip', () => {
+    let state = shop({ p1: BEHIND(7), cans: [finished('can-1', HELD())] })
+    const focus = findFocus(state, 'p1', NO_ARRIVALS)
+    expect(focus).toEqual({ stationId: 'front-counter', slot: 3, action: 'place' })
+    const hud = selectPlayerHud(state, 'p1', NO_ARRIVALS).focus
+    expect(hud && promptText(hud.action, hud.stationType, hud.detail)).toMatch(
+      /^Set .+ out for customer #1$/
+    )
+    state = press(state)
+    expect(state.cans[0].location).toEqual(COUNTER(3))
+    // The player walks off; the customer still comes for it, to the spot in front of it.
+    state = {
+      ...state,
+      players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AWAY } : p)),
+    }
+    state = run(state, 1)
+    expect(customer(state).collectSpot).toEqual({ x: 7, y: 7 })
+    const before = state.cash
+    const done = runUntil(state, leaving())
+    const tip = Math.floor(PRICE * 0.1 + 0.5)
+    expect(customer(done)).toMatchObject({ tile: { x: 7, y: 7 }, exit: 'happy' })
+    expect(done.cans).toEqual([])
+    expect(done.orders).toEqual([])
+    expect(done.cash).toBe(before + PRICE + tip)
+    expect(done.stats).toMatchObject({ cansSold: 1, sales: PRICE, tips: tip, customersServed: 1 })
+    expect(done.moneyEvents.some((e) => e.kind === 'walkOut')).toBe(false)
+    // Paid once.
+    expect(run(done, 30).cash).toBe(done.cash)
+  })
+
+  it('works from a pickup slot too, for a finished can set there without a bundle', () => {
+    const state = run(shop({ cans: [finished('can-1', PICKUP(1))] }), 1)
+    expect(customer(state).collectSpot).toEqual({ x: 3, y: 7 })
+    const done = runUntil(state, leaving())
+    expect(done.cans).toEqual([])
+    expect(done.stats.cansSold).toBe(1)
+  })
+
+  it('lets a multi-can order take each can as it arrives', () => {
+    let state = shop({ cans: [finished('can-1', COUNTER(0))], orders: [order(1, 2)] })
+    state = runUntil(run(state, 1), (s) => s.cans.length === 0)
+    expect(state.orders[0].items.map((i) => i.status)).toEqual(['delivered', 'toDo'])
+    expect(customer(state)).toMatchObject({ phase: 'waiting', collectSpot: null })
+    // The second can, a while later at the other end of the counter.
+    state = run(state, 20)
+    state = { ...state, cans: [finished('can-2', COUNTER(3))] }
+    state = run(state, 1)
+    expect(customer(state).collectSpot).toEqual({ x: 7, y: 7 })
+    const done = runUntil(state, leaving())
+    expect(done.orders).toEqual([])
+    expect(done.stats).toMatchObject({ cansSold: 2, customersServed: 1 })
+    expect(done.moneyEvents.some((e) => e.kind === 'walkOut')).toBe(false)
+  })
+
+  it('goes to the oldest of two customers it matches; a second can goes to the other', () => {
+    let state = shop({
+      cans: [finished('can-1', COUNTER(1))],
+      orders: [order(1), order(2)],
+      customers: [waiting(1, { x: 10, y: 9 }), waiting(2, { x: 8, y: 9 })],
+    })
+    state = run(state, 1)
+    expect(customer(state, 1).collectSpot).toEqual({ x: 5, y: 7 })
+    expect(customer(state, 2).collectSpot).toBeNull()
+    state = { ...state, cans: [...state.cans, finished('can-2', COUNTER(2))] }
+    state = run(state, 1)
+    expect(customer(state, 2).collectSpot).toEqual({ x: 6, y: 7 })
+    state = runUntil(state, (s) => s.stats.customersServed === 2)
+    expect(state.cans).toEqual([])
+    expect(state.stats).toMatchObject({ cansSold: 2, customersServed: 2 })
+  })
+
+  it('sends the customer back when the can is picked back up before they get there', () => {
+    let state = run(shop({ p1: BEHIND(5), cans: [finished('can-1', COUNTER(1))] }), 1)
+    expect(customer(state).collectSpot).toEqual({ x: 5, y: 7 })
+    state = run(state, 5)
+    expect(findFocus(state, 'p1', NO_ARRIVALS)).toEqual({
+      stationId: 'front-counter',
+      slot: 1,
+      action: 'pickUp',
+    })
+    // Picked up, then carried out onto the shop floor (behind the desk it would still call them).
+    state = press(state)
+    expect(state.cans[0].location).toEqual(HELD())
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.id === 'p1' ? { ...p, x: center(12), y: center(10) } : p
+      ),
+    }
+    state = run(state, 1)
+    expect(customer(state).collectSpot).toBeNull()
+    state = walkUntilAt(state, { x: 10, y: 9 })
+    expect(state.stats.cansSold).toBe(0)
+    expect(state.cans).toHaveLength(1)
+  })
+
+  it('takes only the cans at the station they stand in front of, then goes to the other', () => {
+    // A two-can order: one can on the counter's east end, one loose in the pickup area.
+    let state = shop({
+      cans: [finished('can-1', COUNTER(3)), finished('can-2', PICKUP(1))],
+      orders: [order(1, 2)],
+    })
+    state = run(state, 1)
+    expect(customer(state).collectSpot).toEqual({ x: 7, y: 7 })
+    state = runUntil(state, (s) => s.stats.cansSold === 1)
+    expect(customer(state).tile).toEqual({ x: 7, y: 7 })
+    expect(state.cans.map((c) => c.id)).toEqual(['can-2'])
+    // Then over to the pickup area for the other.
+    expect(customer(state).collectSpot).toEqual({ x: 3, y: 7 })
+    const done = runUntil(state, leaving())
+    expect(customer(done).tile).toEqual({ x: 3, y: 7 })
+    expect(done.stats).toMatchObject({ cansSold: 2, customersServed: 1 })
+  })
+
+  it('keeps the spot a collector already stands on, and never sends one to an occupied spot', () => {
+    // Customer 2 stands on the counter's west spot; customer 1's can is in front of it.
+    const there: Customer = {
+      ...waiting(2, { x: 8, y: 9 }),
+      x: center(4),
+      y: center(7),
+      tile: { x: 4, y: 7 },
+    }
+    const state = run(
+      shop({
+        cans: [finished('can-1', COUNTER(0))],
+        orders: [order(1), { ...order(2), items: [{ ...SKY_BLUE, sheen: 'semiGloss' }] }],
+        customers: [waiting(1, { x: 10, y: 9 }), there],
+      }),
+      1
+    )
+    expect(customer(state, 1).collectSpot).toEqual({ x: 5, y: 7 })
+    // A customer already on a counter spot collects from there rather than walking to the nearest.
+    const onSpot: Customer = {
+      ...waiting(1, { x: 10, y: 9 }),
+      x: center(6),
+      y: center(7),
+      tile: { x: 6, y: 7 },
+    }
+    const stays = run(shop({ cans: [finished('can-1', COUNTER(0))], customers: [onSpot] }), 1)
+    // Sent to where they stand, so they take it at once.
+    expect(stays.stats.cansSold).toBe(1)
+    expect(customer(stays)).toMatchObject({ phase: 'leaving', tile: { x: 6, y: 7 } })
+  })
+
+  it('leaves paint nobody ordered on the counter', () => {
+    const other = testCan('can-1', COUNTER(0), finishedCanContents('BLU-02', 'semiGloss'))
+    const state = run(shop({ cans: [other] }), 200)
+    expect(customer(state)).toMatchObject({ phase: 'waiting', collectSpot: null })
+    expect(state.cans).toEqual([other])
+  })
+})
+
 describe('the walk-out tip', () => {
   const OUT = { x: center(10), y: center(9) - 400 }
 
@@ -474,9 +630,8 @@ describe('the walk-out tip', () => {
       cans: [ready('can-2', PICKUP(0), 1, 1)],
       players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_PICKUP_0 } : p)),
     }
-    state = walkUntilAt(run(state, 1), { x: 3, y: 7 })
-    const done = press(state)
-    expect(done.orders).toEqual([])
+    const done = runUntil(run(state, 1), (s) => s.orders.length === 0)
+    expect(done.stats.cansSold).toBe(2)
     expect(done.moneyEvents.some((e) => e.kind === 'walkOut')).toBe(false)
   })
 

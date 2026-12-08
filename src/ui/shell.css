@@ -1718,7 +1718,7 @@
 }
 
 .shop-product {
-  padding: 0.35rem 0;
+  padding: 0.6rem 0;
   border-top: 1px solid rgb(0 0 0 / 12%);
 }
 
@@ -1772,6 +1772,37 @@
 .shop-pack-count .small-button {
   padding: 0 0.45rem;
   line-height: 1.3;
+}
+
+/* A supply's one package: price and discounts, then − count +, then the line's total */
+.shop-line {
+  display: grid;
+  grid-template-columns: 1fr auto 6.5rem;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-top: 0.35rem;
+  font-size: 0.95rem;
+}
+
+.shop-discounts {
+  font-size: 0.85rem;
+  color: var(--teal-dark);
+}
+
+.shop-line .shop-pack-count {
+  gap: 0.45rem;
+}
+
+.shop-line .shop-pack-count .small-button {
+  min-width: 2rem;
+  padding: 0.1rem 0.55rem;
+  font-size: 1.05rem;
+}
+
+.shop-line-total {
+  font-weight: 800;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .shop-discount {
@@ -2192,4 +2223,36 @@
 .arrange .shop-cart-note {
   font-size: 0.8rem;
   color: var(--ink-soft);
+}
+
+/* After hours, top right: "End day" (both players choose it; solo one press) */
+
+.end-day {
+  position: absolute;
+  top: 0.75rem;
+  right: 1rem;
+  display: grid;
+  justify-items: end;
+  gap: 0.3rem;
+  max-width: min(18rem, calc(100vw - 2rem));
+  padding: 0.55rem 0.8rem;
+  text-align: right;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.end-day p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.end-day .end-day-chosen {
+  background: var(--teal-dark);
+}
+
+.end-day-warning {
+  font-weight: 700;
+  color: var(--orange-dark);
 }

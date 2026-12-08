@@ -80,6 +80,23 @@ describe('the economy simulation', () => {
     }
   })
 
+  it('rates well-played early days gold, and slower, sloppier play mostly silver', () => {
+    // 4.4: human-speed bots (0.8 s reactions) serve everyone quickly; slow bots (1.5 s) serve
+    // everyone too on days 1–6 but later in their patience.
+    const early = (runs: EconomyRun[]) => runs.flatMap((run) => run.days.slice(0, 6))
+    const slow = SEEDS.map((seed) => runEconomy({ seed, days: 6, speed: 'slow' }))
+    const humanDays = early(human)
+    const slowDays = early(slow)
+    const gold = (days: { rating: string | null }[]) =>
+      days.filter((d) => d.rating === 'gold').length
+    expect(gold(humanDays)).toBeGreaterThanOrEqual(Math.ceil(humanDays.length * 0.75))
+    expect(gold(slowDays)).toBeLessThanOrEqual(Math.floor(slowDays.length / 4))
+    // Slow play that serves everyone still earns at least silver.
+    for (const d of slowDays) {
+      if (d.lost === 0) expect(d.rating === 'silver' || d.rating === 'gold').toBe(true)
+    }
+  })
+
   it('gets a stuck campaign going again with the supplier credit', () => {
     const broke: Config = { ...CONFIG, debug: { ...CONFIG.debug, startBroke: true } }
     const run = runEconomy({ seed: 3, days: 4, speed: 'human', equipment: false }, broke)

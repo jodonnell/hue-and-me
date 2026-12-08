@@ -604,7 +604,8 @@ function decodeCustomersAndOrders(
 /**
  * The business day: a number from 1, a known phase, ticks left (`null` only before opening, until
  * the countdown starts, and in the results; never in the open or after-hours periods), ready marks
- * (distinct, in player order, only while waiting for them), arrivals due (only while open; whole
+ * (distinct, in player order, only while waiting for them), end-day votes (the same, only after
+ * hours), arrivals due (only while open; whole
  * ticks in order, each 1 to `maxOrderItems` cans), the day's totals and the seed. Customers and
  * orders only exist while the store is open, after hours or at lights out (checked by the caller).
  */
@@ -615,13 +616,16 @@ function decodeDay(value: unknown, config: Config): DayState | null {
   const rawTicks = field(value, 'ticksLeft')
   const ticksLeft = rawTicks === null ? null : int(rawTicks, 0, NET_CONFIG.maxDayTicks)
   const ready = orderedSubset<PlayerId>(field(value, 'ready'), PLAYER_IDS)
+  const endVotes = orderedSubset<PlayerId>(field(value, 'endVotes'), PLAYER_IDS)
   const rawArrivals = field(value, 'arrivals')
   const stats = decodeStats(field(value, 'stats'))
   const seed = int(field(value, 'seed'), 0, 0xffffffff)
   const rawDiscard = field(value, 'discard')
-  if (number === null || !phase || !ready || !stats || seed === null) {
+  if (number === null || !phase || !ready || !endVotes || !stats || seed === null) {
     return null
   }
+  // End-day votes only count after hours.
+  if (phase !== 'afterHours' && endVotes.length > 0) return null
   // The review's throw-aways: distinct can ids, only at the results (checked against the cans
   // by the caller).
   if (!Array.isArray(rawDiscard) || rawDiscard.length > NET_CONFIG.maxCans) return null
@@ -658,7 +662,19 @@ function decodeDay(value: unknown, config: Config): DayState | null {
     if (last && tick < last.tick) return null
     arrivals.push({ tick, cans })
   }
-  return { number, phase, ticksLeft, ready, arrivals, stats, seed, discard, cart, newUnlocks }
+  return {
+    number,
+    phase,
+    ticksLeft,
+    ready,
+    endVotes,
+    arrivals,
+    stats,
+    seed,
+    discard,
+    cart,
+    newUnlocks,
+  }
 }
 
 /**

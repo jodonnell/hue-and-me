@@ -5,6 +5,7 @@ import {
   openStore,
   createRng,
   customerSettled,
+  deskClaims,
   entrances,
   findFocus,
   finishedCanContents,
@@ -25,8 +26,10 @@ import { testCan } from './simHelpers'
 /*
  * Serving across the desk under load (2.12): customers arrive faster than they can be served,
  * so the queue stays full while others walk up to collection spots, collect and leave, and
- * people give up and walk out. Whatever happens, no two customers share a tile, nobody is stuck
- * away from where they're heading, and orders keep being taken.
+ * people give up and walk out. Some paint is set out on the front counter for customers to take
+ * by themselves (4.4). Whatever happens, no two customers share a tile or a collection spot,
+ * nobody is sent to a spot another customer stands on, nobody is stuck away from where they're
+ * heading, orders keep being taken, and every can that leaves the game is a can sold.
  */
 
 const SCALE = CONFIG.positionScale
@@ -81,10 +84,16 @@ function goalOf(state: GameState, customer: Customer, queueIndex: number): TileP
   }
 }
 
-/** Paint for an open order's next undelivered item: in the pickup area, or p2 holds it. */
+/**
+ * Paint for an open order's next undelivered item: in the pickup area, set out on a front counter
+ * slot, or p2 holds it.
+ */
 function supply(state: GameState, rng: RngState): { state: GameState; rng: RngState } {
-  const roll = nextInt(rng, 0, 2)
-  const busy = new Set(state.cans.flatMap((c) => (c.assignment ? [c.assignment.order] : [])))
+  const roll = nextInt(rng, 0, 3)
+  const busy = new Set([
+    ...state.cans.flatMap((c) => (c.assignment ? [c.assignment.order] : [])),
+    ...deskClaims(state, BUSY).map((c) => c.order),
+  ])
   const order = state.orders.find((o) => o.status === 'open' && !busy.has(o.number))
   if (!order) return { state, rng: roll.rng }
   const item = order.items.findIndex((i) => i.status !== 'delivered')
@@ -95,6 +104,21 @@ function supply(state: GameState, rng: RngState): { state: GameState; rng: RngSt
   let can: Can
   if (roll.value === 0 && !p2Holds) {
     can = testCan(id, { kind: 'player', playerId: 'p2' }, finishedCanContents(color, sheen))
+  } else if (roll.value === 2) {
+    const used = new Set(
+      state.cans.flatMap((c) =>
+        c.location.kind === 'slot' && c.location.stationId === 'front-counter'
+          ? [c.location.slot]
+          : []
+      )
+    )
+    const slot = [0, 1, 2, 3].find((s) => !used.has(s))
+    if (slot === undefined) return { state, rng: roll.rng }
+    can = testCan(
+      id,
+      { kind: 'slot', stationId: 'front-counter', slot },
+      finishedCanContents(color, sheen)
+    )
   } else {
     const used = new Set(
       state.cans.flatMap((c) =>
@@ -134,6 +158,9 @@ function soak(seed: number, seconds: number) {
   let worstStuck = 0
   let served = 0
   let lost = 0
+  let counterSales = 0
+  const sharing = new Map<string, number>()
+  let worstSharing = 0
   const ordersPerMinute: number[] = []
   let lastOrders = 0
   const ticks = seconds * BUSY.tickRate
@@ -164,16 +191,51 @@ function soak(seed: number, seconds: number) {
     }
     const before = state
     state = tick(state, inputs, BUSY)
-    // Paint for a customer who gave up: throw it away (as a player would).
-    if (state.cans.some((c) => c.state === 'finished')) {
-      state = { ...state, cans: state.cans.filter((c) => c.state !== 'finished') }
+    // Every can that left the game was sold, once.
+    const ids = new Set(state.cans.map((c) => c.id))
+    const gone = before.cans.filter((c) => !ids.has(c.id))
+    expect(gone.length).toBe(state.stats.cansSold - before.stats.cansSold)
+    counterSales += gone.filter(
+      (c) => c.location.kind === 'slot' && c.location.stationId === 'front-counter'
+    ).length
+    // Paint nobody waits for any more (a customer gave up): throw it away (as a player would).
+    const claimed = new Set(deskClaims(state, BUSY).map((c) => c.canId))
+    if (state.cans.some((c) => c.state === 'finished' && !claimed.has(c.id))) {
+      state = {
+        ...state,
+        cans: state.cans.filter((c) => c.state !== 'finished' || claimed.has(c.id)),
+      }
     }
     served = state.stats.customersServed
     lost = state.stats.customersLost
 
     // No two customers on one tile, nobody off the customer floor.
-    const tiles = state.customers.map((c) => `${c.tile.x},${c.tile.y}`)
-    expect(new Set(tiles).size).toBe(tiles.length)
+    // No two customers on one tile, except two passing each other (each heading for the tile the
+    // other just left, see `walk` in customers.ts), and only for a moment; nobody off the
+    // customer floor.
+    for (const c of state.customers) {
+      for (const o of state.customers) {
+        if (o.id <= c.id || !sameTile(c.tile, o.tile)) continue
+        const key = `${c.id}/${o.id}`
+        // At least one of them is still stepping onto the tile.
+        const passing = !customerSettled(c, BUSY) || !customerSettled(o, BUSY)
+        expect(passing, `${key} share ${c.tile.x},${c.tile.y} at ${t}`).toBe(true)
+        sharing.set(key, (sharing.get(key) ?? 0) + 1)
+        worstSharing = Math.max(worstSharing, sharing.get(key)!)
+      }
+    }
+    // No two collectors share a spot, and nobody is sent to a spot another customer stands on.
+    const spots = state.customers.flatMap((c) => (c.collectSpot ? [c] : []))
+    expect(new Set(spots.map((c) => `${c.collectSpot!.x},${c.collectSpot!.y}`)).size).toBe(
+      spots.length
+    )
+    for (const c of spots) {
+      const sent = before.customers.find((b) => b.id === c.id)?.collectSpot
+      if (sent && sameTile(sent, c.collectSpot!)) continue
+      // Newly sent this tick: the spot was free.
+      const standing = before.customers.filter((o) => o.id !== c.id && o.phase !== 'leaving')
+      expect(standing.some((o) => sameTile(o.tile, c.collectSpot!))).toBe(false)
+    }
     for (const c of state.customers) {
       expect(isCustomerTile(state.layout, c.tile.x, c.tile.y)).toBe(true)
     }
@@ -194,7 +256,7 @@ function soak(seed: number, seconds: number) {
       lastOrders = state.nextOrderNumber - 1
     }
   }
-  return { worstStuck, served, lost, ordersPerMinute, state }
+  return { worstStuck, worstSharing, served, lost, counterSales, ordersPerMinute, state }
 }
 
 describe('serving across the desk under load', () => {
@@ -202,9 +264,13 @@ describe('serving across the desk under load', () => {
     const result = soak(seed, 8 * 60)
     // Nobody waits more than 10 s away from where they're going (a step around someone is quick).
     expect(result.worstStuck).toBeLessThan(10 * BUSY.tickRate)
+    // Two customers passing each other overlap for under a second (a tile's step).
+    expect(result.worstSharing).toBeLessThan(BUSY.tickRate)
     // Orders keep being taken every minute, and customers are both served and lost.
     expect(Math.min(...result.ordersPerMinute)).toBeGreaterThan(0)
     expect(result.served).toBeGreaterThan(0)
     expect(result.lost).toBeGreaterThan(0)
+    // Customers took paint set out on the counter by themselves.
+    expect(result.counterSales).toBeGreaterThan(0)
   })
 })

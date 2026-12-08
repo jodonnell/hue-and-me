@@ -38,6 +38,7 @@ export function newDay(number: number, seed: number): DayState {
     phase: 'beforeOpening',
     ticksLeft: null,
     ready: [],
+    endVotes: [],
     arrivals: [],
     stats: zeroStats(),
     seed: seed >>> 0,
@@ -86,6 +87,44 @@ export function setDayReady(
   const marks = new Set(ready ? [...day.ready, playerId] : day.ready.filter((p) => p !== playerId))
   const ordered = state.players.map((p) => p.id).filter((id) => marks.has(id))
   return { ...state, day: { ...day, ready: ordered } }
+}
+
+/**
+ * After hours of day `day`, marks `playerId` as wanting to end the day early (`vote`), or no
+ * longer (4.4's "End day" button). Ignored at any other time or for another day, so a press that
+ * arrives after lights out never counts. Once every player has chosen it, lights out comes at the
+ * end of the tick (`advanceDay`); in solo the idle partner always has (see the session).
+ */
+export function setEndDayVote(
+  state: GameState,
+  playerId: PlayerId,
+  vote: boolean,
+  day: number
+): GameState {
+  const current = state.day
+  if (current.phase !== 'afterHours' || current.number !== day) return state
+  if (!state.players.some((p) => p.id === playerId)) return state
+  if (current.endVotes.includes(playerId) === vote) return state
+  const marks = new Set(
+    vote ? [...current.endVotes, playerId] : current.endVotes.filter((p) => p !== playerId)
+  )
+  const ordered = state.players.map((p) => p.id).filter((id) => marks.has(id))
+  log.info('End day vote', { playerId, vote, day })
+  return { ...state, day: { ...current, endVotes: ordered } }
+}
+
+/** True after hours once every player has chosen to end the day early. */
+export function everyoneEndsDay(state: Pick<GameState, 'day' | 'players'>): boolean {
+  return (
+    state.day.phase === 'afterHours' &&
+    state.players.length > 0 &&
+    state.players.every((p) => state.day.endVotes.includes(p.id))
+  )
+}
+
+/** The customers still waiting (not leaving) who'd be lost if the lights went out now. */
+export function customersStillWaiting(state: Pick<GameState, 'customers'>): number {
+  return state.customers.filter((c) => c.phase !== 'leaving').length
 }
 
 /**
@@ -163,6 +202,7 @@ export function openStore(state: GameState, config: Config = CONFIG): GameState 
       phase: 'open',
       ticksLeft: openTicks(config),
       ready: [],
+      endVotes: [],
       arrivals,
       cart: [],
     },
@@ -206,6 +246,7 @@ export function turnLightsOut(state: GameState, config: Config = CONFIG): GameSt
       ...state.day,
       phase: 'lightsOut',
       ticksLeft: secondsToTicks(config.days.lightsOutSeconds, config),
+      endVotes: [],
       arrivals: [],
     },
   }
@@ -244,8 +285,9 @@ function showResults(state: GameState, config: Config): GameState {
 
 /**
  * One tick of the day's clock, run at the end of `tick`: the countdown, open and after hours
- * timers run down and move the day on when they reach 0; lights out ends once every customer has
- * walked out (or its time is up).
+ * timers run down and move the day on when they reach 0 (after hours also ends once every player
+ * has chosen to end the day, `everyoneEndsDay`); lights out ends once every customer has walked
+ * out (or its time is up).
  */
 export function advanceDay(state: GameState, config: Config = CONFIG): GameState {
   const { day } = state
@@ -264,11 +306,15 @@ export function advanceDay(state: GameState, config: Config = CONFIG): GameState
           ...counted.day,
           phase: 'afterHours',
           ticksLeft: secondsToTicks(config.days.afterHoursSeconds, config),
+          endVotes: [],
           arrivals: [],
         },
       }
     case 'afterHours':
-      return ticksLeft === 0 ? turnLightsOut(counted, config) : counted
+      if (ticksLeft > 0 && everyoneEndsDay(counted)) {
+        log.info('Day ended early', { day: day.number, waiting: customersStillWaiting(state) })
+      }
+      return ticksLeft === 0 || everyoneEndsDay(counted) ? turnLightsOut(counted, config) : counted
     case 'lightsOut':
       return ticksLeft === 0 || state.customers.length === 0
         ? showResults(counted, config)

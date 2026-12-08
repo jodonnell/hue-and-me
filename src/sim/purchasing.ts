@@ -34,12 +34,11 @@ import {
   PRODUCT_IDS,
   isProductId,
   isSheenProduct,
-  packPrice,
-  packSizes,
   packUnits,
   productKind,
   productUnlocked,
   stockAmount,
+  supplyLinePrice,
   type ProductKind,
 } from './products'
 import type {
@@ -66,10 +65,11 @@ import { orderSizes } from './unlocks'
  * one shopping cart (`DayState.cart`): either adds packages of a product or takes them out
  * (`changeCart`, a player command checked here). Products are empty cans (lids included), units
  * of each sheen and ounces of each ingredient; only unlocked sheens and ingredients can be added.
- * Each comes in three package sizes (`CONFIG.purchasing.packs`) with a discount on the larger
- * ones; a package's price is its units at material cost (the Pricing spec) less the discount,
- * rounded once to whole dollars, half up, so every price shown is whole and a cart's total is the
- * sum of its packages. A change that would take the cart over the cash, or the supplies it brings
+ * Each comes in one package (`CONFIG.purchasing.packUnits`: 1 can, 1 sheen unit, 8 oz), added
+ * or taken out one at a time; a line's price is its units at material cost (the Pricing spec)
+ * less the bulk discount its quantity reaches (`CONFIG.purchasing.bulkDiscounts`), rounded once
+ * to whole dollars, half up, so every price shown is whole and a cart's total is the sum of its
+ * lines. A change that would take the cart over the cash, or the supplies it brings
  * over the store's storage (`CONFIG.stockCapacity`), is refused; taking packages out never is. A
  * change clears both ready marks, so both players agree to the final cart.
  *
@@ -146,31 +146,25 @@ export function productName(product: CartProduct, config: Config = CONFIG): stri
   return config.ingredients.find((i) => i.id === product)?.name ?? product
 }
 
-/** The most package sizes any product comes in (shelf upgrades count as the shelf's sizes). */
+/** The most package sizes any cart product comes in (shelf upgrades, machines, expansions). */
 export function maxPackSizes(config: Config = CONFIG): number {
-  return Math.max(
-    config.storageUpgrades.length,
-    MACHINE_KINDS.length,
-    config.expansions.length,
-    ...Object.values(config.purchasing.packs).map((sizes) => sizes.length)
-  )
+  return Math.max(1, config.storageUpgrades.length, MACHINE_KINDS.length, config.expansions.length)
 }
 
 /**
- * True if `pack` is one of the product's package sizes (an index into `packSizes`), or for the
- * shelf one of its upgrades (an index into `CONFIG.storageUpgrades`).
+ * True if `pack` is one of the product's packages: 0 for supplies (one package each) and the
+ * supplier credit, for the shelf one of its upgrades (an index into `CONFIG.storageUpgrades`), a
+ * machine (`MACHINE_KINDS`) or an expansion (`CONFIG.expansions`).
  */
 export function isPack(product: CartProduct, pack: unknown, config: Config = CONFIG): boolean {
   const sizes =
-    product === 'credit'
-      ? 1
-      : product === 'shelf'
-        ? config.storageUpgrades.length
-        : product === 'machine'
-          ? MACHINE_KINDS.length
-          : product === 'expansion'
-            ? config.expansions.length
-            : packSizes(product, config).length
+    product === 'shelf'
+      ? config.storageUpgrades.length
+      : product === 'machine'
+        ? MACHINE_KINDS.length
+        : product === 'expansion'
+          ? config.expansions.length
+          : 1
   return typeof pack === 'number' && Number.isSafeInteger(pack) && pack >= 0 && pack < sizes
 }
 
@@ -186,8 +180,9 @@ export function maxLineCount(product: CartProduct, config: Config = CONFIG): num
 }
 
 /**
- * What a cart line costs the cash, in whole dollars (a shelf upgrade: its price, 0 for an unknown
- * one; the supplier credit's kit: 0, the supplier pays).
+ * What a cart line costs the cash, in whole dollars: supplies with their bulk discount (see
+ * `supplyLinePrice`), a shelf upgrade its price (0 for an unknown one), the supplier credit's kit
+ * 0 (the supplier pays).
  */
 export function lineTotal(line: Readonly<CartLine>, config: Config = CONFIG): number {
   if (line.product === 'credit') return 0
@@ -199,7 +194,7 @@ export function lineTotal(line: Readonly<CartLine>, config: Config = CONFIG): nu
   if (line.product === 'expansion') {
     return (config.expansions[line.pack]?.cost ?? 0) * line.count
   }
-  return packPrice(line.product, line.pack, config) * line.count
+  return line.pack === 0 ? supplyLinePrice(line.product, line.count, config) : 0
 }
 
 /** What the whole cart costs, in whole dollars. */
@@ -369,7 +364,7 @@ function machinesProblem(
   return null
 }
 
-/** Units of `product` the cart brings, all package sizes together. */
+/** Units of `product` the cart brings. */
 export function cartUnits(
   cart: readonly Readonly<CartLine>[],
   product: ProductId,
@@ -512,13 +507,13 @@ export function cartProblem(
   return null
 }
 
-/** The cart in shop order: products in `PRODUCT_IDS` order, then package size. */
+/** The cart in shop order: products in `CART_PRODUCT_IDS` order, then package. */
 function sortCart(cart: CartLine[]): CartLine[] {
   const rank = (line: CartLine) => CART_PRODUCT_IDS.indexOf(line.product) * 100 + line.pack
   return cart.sort((a, b) => rank(a) - rank(b))
 }
 
-/** True if `cart` is in shop order with one line per product and package size. */
+/** True if `cart` is in shop order with one line per product and package. */
 export function cartInOrder(cart: readonly Readonly<CartLine>[]): boolean {
   const rank = (line: Readonly<CartLine>) =>
     CART_PRODUCT_IDS.indexOf(line.product) * 100 + line.pack
@@ -551,7 +546,7 @@ function changedCart(
             ? 'The supplier credit is in the cart.'
             : product === 'machine'
               ? 'No room for another machine.'
-              : `At most ${most} of one package.`
+              : `At most ${most} in one line.`
     )
   }
   // Taking a shelf upgrade or an expansion out takes the later ones out too (they're bought in

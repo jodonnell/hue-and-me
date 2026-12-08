@@ -293,6 +293,10 @@ export function createGuestGame({
         // A machine move: needs no focus; the host checks the step and the place.
         sent.action = action
         sent.machine = { ...read.machine, step: { ...read.machine.step } }
+      } else if (action === 'endDay' && read.endDay) {
+        // An end-day vote: needs no focus; the host checks it's after hours of that day.
+        sent.action = action
+        sent.endDay = { ...read.endDay }
       } else if (action === 'claimOrder' && read.claim) {
         // A ticket's "mine" button: needs no focus; the host checks the order is still open.
         sent.action = action
