@@ -13,9 +13,9 @@
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 9/10        |
-| 3    | Days, finances, inventory and storage      | not planned |
-| 4    | Warehouse, equipment and cooperation       | not planned |
-| 5    | Polish, tutorial, balancing and deployment | not planned |
+| 3    | Days, finances, inventory and storage      | 0/7 (draft) |
+| 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
+| 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
 How this plan is organized:
 
@@ -23,7 +23,7 @@ How this plan is organized:
 - **Tasks** (Task 1, Task 2, …) are the main pieces of work, each ending in a playable game; each builds a few spec sections (see "Playable milestones").
 - **Subtasks** are the build steps inside a task, numbered task.step: subtask `2.2` is the second step of Task 2. Work through them in order with the `do-plan` skill; each is small enough to build, review and commit on its own, and names the spec parts it covers.
 
-Only the current task is broken into subtasks: break the next task down when this one is done, so it can use what was learned.
+Tasks 3–5 are drafted early (at the user's request) and get revised when the task before them is done, so they can use what was learned.
 
 ### Task 1 — Multiplayer shared store (specs: Development, Architecture, Store, Controls)
 
@@ -175,6 +175,103 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - Run the full loop in two seat tabs (customer in, order, can, sheen, mix, lid, hammer, shake, deliver) with screenshots, fix rough edges, and tune arrival rate, patience and catalog unlocks so a two-player session feels busy but fair.
   - Record tuning choices in "Decisions made" and open questions in `questions.md`.
   - **Done when:** a scripted two-tab browser run completes several orders including a multi-can one, and lint, tests, build and format pass.
+
+### Task 3 — Days, finances, inventory and storage (specs: Days, Pricing, Inventory, Leftover paint)
+
+Drafted early at the user's request; revisit when Task 2 is done (it will have taught us things). First decision: the day structure (questions.md, "Day structure"). The subtasks below assume the Days spec as written (180 s opening, then an after-closing period) with an optional cap; swap in the `ideas.md` version if that's chosen.
+
+- [ ] **3.1 The day loop**
+  - Sim day phases: before opening (unlocks, forecast, stock; both ready, host confirms, 3 s countdown), open (customers arrive only now), closed (no arrivals, existing customers keep waiting, players keep working), end of day (both ready, host confirms; remaining customers leave as lost). Day number and a HUD timer (top centre).
+  - Replace Task 2's endless open store with days; arrivals per day follow the Days spec's demand table (counted in cans), seeded per day.
+  - Unfinished cans carry over: machine timers resume next day; pending decisions happen in 3.2.
+  - **Done when:** tests cover phase transitions and confirmations from both players, arrivals only while open, end-of-day losses, timers resuming, and a day played through in networked play.
+
+- [ ] **3.2 End-of-day results and saving**
+  - Results screen for both players: served/lost customers, sales, tips, material cost, waste, stored value, average fulfilment time, satisfaction, operating profit, cash and lifetime sales; bronze/silver/gold ratings (Pricing spec defaults).
+  - Round-end review: completed cans must fit the persistent shelf or be thrown away; other unfinished cans kept or discarded.
+  - Autosave at the end of every day (replacing the v0.1 manual Save as the main path); save format bump with a migration.
+  - **Done when:** tests cover every results number against a scripted day, ratings, the shelf review, autosave and loading mid-campaign.
+
+- [ ] **3.3 Accounting**
+  - Cost of goods sold vs waste vs stored value, recorded when cans are sold, thrown away or kept (Pricing spec); purchases charge cash once; consumption never charges again.
+  - **Done when:** tests prove sales are credited once, purchases charged once, waste and stored value correct across days and saves.
+
+- [ ] **3.4 Purchasing between days**
+  - Shared purchasing screen between days with tabs (results, cans, sheens, ingredients, storage; equipment and expansion tabs appear in Task 4): either player edits a shared cart, both approve, host confirms. Current and projected quantities, prices, package sizes and discounts (Inventory spec), totals, remaining cash.
+  - Capacity and funds validated in sim; deliveries arrive before the next day. Low/out-of-stock indicators in the HUD.
+  - Demand forecast: approximate cans, likely sheens and ingredients, not exact orders.
+  - **Done when:** tests cover cart edits from both players, approvals, refusals for cash and capacity, exactly-once charging, deliveries, and the forecast.
+
+- [ ] **3.5 Leftover paint and storage**
+  - Shelf cans labelled with code, name and sheen; a new order matching a stored can highlights it; retrieve and deliver without reprocessing. Storage upgrades (Leftover paint spec table) bought in 3.4's storage tab and shown physically.
+  - Throwing away records wasted material with no refund.
+  - **Done when:** tests cover matching stored cans to orders, delivery from storage, upgrades, waste records, and storage persisting across days and saves.
+
+- [ ] **3.6 Progression and unlocks**
+  - Unlocks by day, lifetime sales and purchases per the Days spec table (colors, ingredients, sheens, multi-can orders); unlocked products may be ordered even if out of stock. Show unlocks before each day.
+  - Emergency supplier credit (Pricing spec default) so a campaign can't get stuck.
+  - **Done when:** tests cover each unlock trigger, out-of-stock orders, and the emergency credit being offered, repaid with surcharge, and limited to one at a time.
+
+- [ ] **3.7 Economy simulation and tuning**
+  - A headless bot-driven economy simulation over 20+ days checking the Days spec's targets (second shaker affordable by days 7–9, about three shakers' capacity by day 16, demand never outrunning available equipment). Retune prices, demand, patience and the Leftover paint/Warehouse spec prices from it.
+  - Playtest pass in two seat tabs over several days; record tuning in Decisions made.
+  - **Done when:** the simulation runs in tests with its targets asserted, and a scripted multi-day two-tab run completes.
+
+### Task 4 — Warehouse, equipment and cooperation (specs: Warehouse, UI)
+
+Drafted early; revisit when Task 3 is done.
+
+- [ ] **4.1 Equipment purchases and new machines**
+  - Equipment tab in purchasing: extra shakers, express/dual shakers, advanced mixer, auto-lid hammer (Warehouse spec table, retuned in 3.7). Each machine's behaviour in sim with states and indicators (available, occupied, processing, complete, missing ingredients, invalid).
+  - **Done when:** tests cover buying each machine once, its timings and states, and both players using it in networked play.
+
+- [ ] **4.2 Placing equipment**
+  - Between days, grid-based placement in the open area behind the front desk (and expansions later): move, rotate, rearrange; validated for collisions, doors, paths and machine access. No placement during a day. Layout saved.
+  - **Done when:** tests cover valid and invalid placements, path checks, persistence, and both players seeing the same layout.
+
+- [ ] **4.3 Warehouse and expansions**
+  - Warehouse unlock (after four completed days, 18 cans sold and a $250 purchase) opens the locked door: new floor space with bulk storage and ingredient racks. Further expansions (Warehouse spec table) add navigable space. Camera handles the bigger store (fit or follow; see questions.md "Store size on screen").
+  - **Done when:** tests cover unlock conditions, the new space being walkable for players and not customers, storage there, and saves.
+
+- [ ] **4.4 Pings and quick messages**
+  - Ping customers, machines, orders, storage, shortages and locations; quick messages (UI spec list) shown to the partner with icon and text. Local key bindings and layout-aware labels.
+  - **Done when:** tests cover sending each ping/message, display on the partner's screen, rate limiting, and validation of guest messages.
+
+- [ ] **4.5 Full HUD and accessibility**
+  - UI spec HUD layout: top left day/cash/revenue, top centre timer and tickets, top right served/lost/satisfaction, bottom left player panel, bottom right stock warnings and shortcuts. Machine state indicators with icons and labels. High-contrast mode and screen-shake option.
+  - **Done when:** tests cover each HUD element's data, high contrast, and the play area staying unobstructed at common window sizes.
+
+- [ ] **4.6 Mid-game playtest and tuning**
+  - Play middle-game days (division of labour, warehouse logistics) in two tabs; retune equipment prices and demand with the economy simulation.
+  - **Done when:** a scripted run reaches the warehouse unlock and uses a bought machine, and the simulation targets still pass.
+
+### Task 5 — Polish, tutorial, balancing and deployment (specs: Audio, Tutorial, Testing)
+
+Drafted early; revisit when Task 4 is done.
+
+- [ ] **5.1 Sound effects**
+  - Original or properly licensed sounds for door bell, order, pickup/place, pouring, lid, hammer, shaker start/finish, sale, impatience, abandonment, stock warning, upgrades and day completion, played from sim events; volume settings from 1.9 apply.
+  - **Done when:** tests cover events mapping to sounds, volume and mute, and no sound playing for the partner's purely local actions.
+
+- [ ] **5.2 Music**
+  - An upbeat instrumental loop (original or licensed), optional intensity near closing time, music volume.
+  - **Done when:** music starts and stops with days, respects volume, and doesn't restart on reconnects.
+
+- [ ] **5.3 Visual polish and final art**
+  - Paint drips, can bounce, hammer particles, completion checkmarks, subtle celebrations, store decoration; replace placeholder art where final art exists (questions.md "Final art"). Reduced motion respected throughout.
+  - **Done when:** screenshots of each effect with and without reduced motion, and the frame rate staying at target.
+
+- [ ] **5.4 Tutorial**
+  - Optional scripted cooperative tutorial using only White paint in different sheens (Tutorial spec), then color mixing introduced; warehouse mechanics taught when unlocked. Works in solo and online.
+  - **Done when:** tests cover each tutorial step's trigger and completion, skipping it, and finishing it in networked play.
+
+- [ ] **5.5 Late-game balance**
+  - Long-campaign economy simulation and playtests for early (relaxed), middle (division of labour) and late game (busy logistics); retune for coordination rather than raw difficulty.
+  - **Done when:** simulation targets for days 1–30 pass and the tuning is recorded.
+
+- [ ] **5.6 Performance, browsers and release**
+  - 60 FPS with 30 customers in the store; Chrome, Edge, Firefox and Safari checked; a working TURN relay for online play; README and deploy finalised.
+  - **Done when:** a performance test with 30 customers holds the target, each browser has been checked with screenshots, and two machines on different networks connect through the relay.
 
 ### Decisions made
 
@@ -572,7 +669,7 @@ Standard equipment remains useful. Advanced mixers still require manual formula 
 
 Each expansion adds navigable floor space. Between rounds allow grid-based equipment placement (in the open area behind the front desk from the start, and in each expansion once bought), rotation and free rearrangement. Validate collision, doors, pathways and machine accessibility. No placement during rounds. Bulk inventory and later ingredients live in the warehouse; original front counter handles simpler production. Roles emerge naturally and remain interchangeable.
 
-## UI spec: uI and cooperation
+## UI spec: UI and cooperation
 
 HUD: top left round/cash/revenue, top center timer and order tickets, top right served/lost/satisfaction, bottom left player/carried item/prompt, bottom right stock warnings and recipe/communication shortcuts. Keep play area unobstructed.
 
