@@ -16,7 +16,7 @@ import {
   type Customer,
   type GameState,
 } from '@/src/sim'
-import { PlayerHudPanel } from '@/src/ui/PlayerHudPanel'
+import { DayStats } from '@/src/ui/HudStats'
 import { describeCarrying, hudPrompt, promptText } from '@/src/ui/prompts'
 import { testCan, openGame } from './simHelpers'
 
@@ -131,8 +131,8 @@ describe('delivery prompts', () => {
 
   it('show the shared cash in the HUD', () => {
     const hud: PlayerHud = { ...selectPlayerHud(openGame(1), 'p1'), cash: 187 }
-    render(<PlayerHudPanel name="Rosa" hud={hud} bindings={DEFAULT_KEY_BINDINGS} />)
-    expect(screen.getByLabelText('Shared cash')).toHaveTextContent('$187')
+    render(<DayStats day={hud.day} cash={hud.cash} />)
+    expect(screen.getByText('Cash').nextElementSibling).toHaveTextContent('$187')
   })
 })
 

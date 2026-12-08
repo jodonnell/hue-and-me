@@ -3,16 +3,19 @@ import {
   ColorMatrixFilter,
   Container,
   Graphics,
+  Rectangle,
   Sprite,
   Text,
   type Ticker,
 } from 'pixi.js'
 import {
   CONFIG,
+  createStoreLayout,
   findFocus,
   type Can,
   type Config,
   type Focus,
+  type GameState,
   type PlayerId,
   type Station,
   type StoreLayout,
@@ -20,7 +23,17 @@ import {
 import { createPlaceholderAtlas, type ArtAtlas } from './atlas'
 import { canKey, type ArtKey, type CharacterLook } from './artKeys'
 import { canTags, shelfCard, type CanTag, type ShelfCard } from './canTags'
-import { chooseCamera, easeCamera, storeBounds, type Camera } from './camera'
+import {
+  cameraFromPlan,
+  easeCamera,
+  planCamera,
+  NO_INSETS,
+  type Camera,
+  type CameraPlan,
+  type CameraTargets,
+  type Insets,
+  type Rect,
+} from './camera'
 import { createDepthSorter, type DepthSorter, type Footprint } from './depth'
 import { canGroupPlaces, groupOffset, moneyFloats, type MoneyFloatView } from './deliveryViews'
 import { createCustomerBadge, updateCustomerBadge, type CustomerBadge } from './customerBadges'
@@ -38,6 +51,8 @@ import { mixerIcons, type MixerIcon } from './machineIcons'
 import { PALETTE, shade } from './palette'
 import type { PingMarker } from './pingPlacement'
 import { createPingViews } from './pingViews'
+import { cameraTargets, playArea } from './playArea'
+import { createShaker } from './screenShake'
 import { TICKET_RING_HALF, highlightedCustomer } from './ticketHighlight'
 import { ART_HEIGHTS } from './artHeights'
 import {
@@ -86,7 +101,30 @@ export interface GameViewOptions {
    * in the store, and an arrow at the edge of the view while it's off screen. Default: none.
    */
   pings?: () => readonly PingMarker[]
+  /**
+   * Where the HTML HUD is, read every frame (canvas pixels): the bands along the edges the camera
+   * keeps the play area out of (`insets`), and boxes it keeps the play area clear of while the
+   * whole store is shown (`obstacles`, the corner panels). Return the same object until it
+   * changes: the camera works out its place again for a new one (and eases there). Default: none.
+   */
+  hud?: () => HudSpace
+  /**
+   * Whether to draw the store in high contrast, read every frame: stronger contrast and color in
+   * the store, a black background, and machine state tags black on white. Default: off.
+   */
+  highContrast?: () => boolean
+  /**
+   * Whether the view may shake when something goes wrong (see `screenShake.ts`), read every
+   * frame; pass false with reduced motion. Default: off.
+   */
+  screenShake?: () => boolean
   config?: Config
+}
+
+/** The room the HUD takes up on screen (see `GameViewOptions.hud`). */
+export interface HudSpace {
+  insets: Insets
+  obstacles: readonly Rect[]
 }
 
 export interface GameView {
@@ -97,10 +135,15 @@ export interface GameView {
 }
 
 const DEFAULT_NAMES: Record<PlayerId, string> = { p1: 'Player 1', p2: 'Player 2' }
+const NO_HUD: HudSpace = { insets: NO_INSETS, obstacles: [] }
 const DEFAULT_LOOKS: Record<PlayerId, CharacterLook> = { p1: 'teal', p2: 'orange' }
 
 /** Canvas pixels kept clear around the store when the camera fits it to the window. */
 const CAMERA_MARGIN = 24
+/** World pixels the high-contrast filter reaches past the building (characters at the walls). */
+const FILTER_PADDING = 96
+/** The background, in high contrast. */
+const HIGH_CONTRAST_BACKGROUND = 0x000000
 /** How quickly the following camera catches up with its player, in ms (about two thirds). */
 const CAMERA_SMOOTHING_MS = 140
 /** The followed point is this far above the player's feet, in world pixels (their middle). */
@@ -209,11 +252,14 @@ function startScene(app: Application, options: GameViewOptions): () => void {
 
   // The world container is the camera: it is scaled and moved to fit the store in the canvas.
   const world = new Container()
+  // The store under its labels (one container, so high contrast filters it in one pass).
+  const storeLayer = new Container()
   const floorLayer = new Container()
   const focusFloorLayer = new Container()
   const objectLayer = new Container({ sortableChildren: true })
   const labelLayer = new Container({ sortableChildren: true })
-  world.addChild(floorLayer, focusFloorLayer, objectLayer, labelLayer)
+  storeLayer.addChild(floorLayer, focusFloorLayer, objectLayer)
+  world.addChild(storeLayer, labelLayer)
   const localId = options.localPlayerId ?? 'p1'
   // Over the store, outside the camera: the arrows to pings off screen.
   const screenLayer = new Container()
@@ -286,18 +332,31 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   labelLayer.addChild(shelfArrow)
   const highlightedOrder = options.highlightedOrder ?? (() => null)
   let focusKey = ''
+  let lastState: GameState | null = null
   let focusSprite: Sprite | null = null
   let focusTime = 0
   let viewW = -1
   let viewH = -1
   let camera: Camera | null = null
   const zoomedOut = options.zoomedOut ?? (() => false)
+  const hudSpace = options.hud ?? (() => NO_HUD)
   // The starting store's size: the camera shows the store at the scale that fits it, however
   // big the expansions make it.
-  const home = storeBounds(config.store.rows[0]?.length ?? 1, config.store.rows.length, {
-    above: ART_HEIGHTS.backWall + 16,
-    below: ART_HEIGHTS.frontWall + 16,
-  })
+  const homeLayout = createStoreLayout(config.store)
+  const home = { ...cameraTargets(homeLayout), area: playArea(homeLayout).polygon }
+  // The camera's targets for the current layout (worked out with it).
+  let targets: typeof home | null = null
+  // The camera's plan (`planCamera`) and what it was worked out for: the targets, the view's
+  // size and the HUD; worked out again only when one of them changes.
+  let plan: { for: [typeof home, number, number, HudSpace]; plan: CameraPlan } | null = null
+  // High contrast: a stronger, more colorful store under the labels, on black.
+  const highContrast = options.highContrast ?? (() => false)
+  const contrastFilter = new ColorMatrixFilter()
+  contrastFilter.contrast(0.35, false)
+  contrastFilter.saturate(0.25, true)
+  let contrastOn = false
+  const shakeOn = options.screenShake ?? (() => false)
+  const shaker = createShaker()
 
   function buildLayout(next: StoreLayout): void {
     layout = next
@@ -340,7 +399,25 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     focusSprite = null
     // Walls and stations never move, so their relations are worked out once per layout.
     depthSorter = createDepthSorter(statics.map((st) => st.footprint))
+    targets = { ...cameraTargets(next), area: playArea(next).polygon }
+    // The filter's area (in world pixels): the building with room around it, so it isn't
+    // measured every frame.
+    const { x, y, width, height } = targets.bounds
+    storeLayer.filterArea = new Rectangle(
+      x - FILTER_PADDING,
+      y - FILTER_PADDING,
+      width + 2 * FILTER_PADDING,
+      height + 2 * FILTER_PADDING
+    )
     viewW = -1 // refit the camera to the new size
+  }
+
+  /** Switches high contrast on or off (see `GameViewOptions.highContrast`). */
+  function updateContrast(on: boolean): void {
+    if (on === contrastOn) return
+    contrastOn = on
+    storeLayer.filters = on ? [contrastFilter] : []
+    app.renderer.background.color = on ? HIGH_CONTRAST_BACKGROUND : PALETTE.background
   }
 
   /**
@@ -351,31 +428,43 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   function updateCamera(
     next: StoreLayout,
     focus: { x: number; y: number } | null,
-    deltaMs: number
+    deltaMs: number,
+    nowMs: number
   ): void {
     const { width, height } = app.screen
+    const hud = hudSpace()
+    // A new window size snaps the camera to its new place; a new HUD (the UI scale, the info
+    // panel opening or folding) eases it there.
     const resized = width !== viewW || height !== viewH
     viewW = width
     viewH = height
-    const map = storeBounds(next.width, next.height, {
-      above: ART_HEIGHTS.backWall + 16,
-      below: ART_HEIGHTS.frontWall + 16,
-    })
-    const point = focus ? worldToScreen(focus.x, focus.y, CAMERA_FOCUS_LIFT) : null
-    const target = chooseCamera({
-      map,
-      home,
+    const map = targets ?? { ...cameraTargets(next), area: playArea(next).polygon }
+    const aim: CameraTargets = {
+      map: map.bounds,
+      mapPlay: map.play,
+      mapArea: map.area,
+      home: home.bounds,
+      homePlay: home.play,
+      homeArea: home.area,
       view: { width, height },
-      focus: point,
-      zoomedOut: zoomedOut(),
       margin: CAMERA_MARGIN,
-    }).camera
+      insets: hud.insets,
+      obstacles: hud.obstacles,
+    }
+    const key: [typeof home, number, number, HudSpace] = [map, width, height, hud]
+    if (!plan || plan.for.some((part, i) => part !== key[i])) {
+      plan = { for: key, plan: planCamera(aim) }
+    }
+    const point = focus ? worldToScreen(focus.x, focus.y, CAMERA_FOCUS_LIFT) : null
+    const target = cameraFromPlan(plan.plan, aim, point, zoomedOut()).camera
     camera = easeCamera(camera, target, deltaMs, {
       snap: still || resized,
       smoothingMs: CAMERA_SMOOTHING_MS,
     })
+    // A shake moves the view for a moment, not the camera (pings' edge arrows ignore it).
+    const shake = lastState ? shaker.update(lastState, nowMs, shakeOn() && !still) : { x: 0, y: 0 }
     world.scale.set(camera.scale)
-    world.position.set(camera.offsetX, camera.offsetY)
+    world.position.set(camera.offsetX + shake.x, camera.offsetY + shake.y)
   }
 
   function playerSprites(id: PlayerId): PlayerSprites {
@@ -479,12 +568,19 @@ function startScene(app: Application, options: GameViewOptions): () => void {
 
   function update(ticker: Ticker): void {
     still = reducedMotion()
+    updateContrast(highContrast())
     const frame = options.source.getFrame()
+    lastState = frame.current
     if (frame.current.layout !== layout) buildLayout(frame.current.layout)
 
     const views = interpolatePlayers(frame, config)
     const self = views.find((v) => v.id === localId)
-    updateCamera(frame.current.layout, self ? { x: self.x, y: self.y } : null, ticker.deltaMS)
+    updateCamera(
+      frame.current.layout,
+      self ? { x: self.x, y: self.y } : null,
+      ticker.deltaMS,
+      ticker.lastTime
+    )
     const halfSize = config.playerHalfSize / config.positionScale
     for (const view of views) updatePlayer(view, ticker.deltaMS)
     for (const [id, entry] of players) {
@@ -522,7 +618,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       sprite.zIndex = rank
     })
 
-    const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still)
+    const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still, contrastOn)
     for (const { station, sprite, base } of stationSprites.values()) {
       const offset = offsets.get(station.id)
       const moved = offset?.moveStation ? offset : undefined
@@ -817,6 +913,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     card = null
     app.destroy(true, { children: true })
     focusFilter.destroy()
+    contrastFilter.destroy()
     atlas.destroy()
   }
 }

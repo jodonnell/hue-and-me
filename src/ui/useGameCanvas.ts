@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { mountGameView, type GameViewOptions, type RenderFrame } from '@/src/render'
 import { createKeyboardTracker, type KeyboardInput } from '@/src/session'
-import { useReducedMotion, useSettingsStore } from './settingsContext'
+import { hudSpace } from './hudLayout'
+import { useHudFrame } from './useHudFrame'
+import { useReducedMotion, useScreenShake, useSettings, useSettingsStore } from './settingsContext'
 
 /**
  * Mounts the Pixi game view in the returned element and plugs the keyboard into `input` while
  * the component is mounted. `options` are read once per `options` object, so pass a stable one
  * (e.g. from `useState` or `useMemo`). The keyboard follows this browser's key bindings and the
- * view its reduced-motion setting and `highlightedOrder` (the selected ticket, whose customer is
+ * view its reduced-motion, high-contrast and screen-shake settings, the HUD's room (see
+ * `hudLayout.ts`) and `highlightedOrder` (the selected ticket, whose customer is
  * highlighted), all as they are at each moment (no remount when they change).
  * Returns an error message if the view couldn't start, and this player's zoom (the camera shows
  * the whole store instead of following them, once the store is bigger than the screen) with a
@@ -18,7 +21,7 @@ export function useGameCanvas(
   input: KeyboardInput,
   highlightedOrder: number | null = null
 ) {
-  const hostRef = useRef<HTMLDivElement>(null)
+  const { ref: hostRef, frame } = useHudFrame<HTMLDivElement>()
   const [error, setError] = useState<string | null>(null)
   const settings = useSettingsStore()
   const reduceMotion = useReducedMotion()
@@ -26,6 +29,26 @@ export function useGameCanvas(
   useEffect(() => {
     reduceRef.current = reduceMotion
   }, [reduceMotion])
+  const { highContrast, infoPanelMinimized } = useSettings()
+  const contrastRef = useRef(highContrast)
+  useEffect(() => {
+    contrastRef.current = highContrast
+  }, [highContrast])
+  // The HUD's room, for the camera: worked out again only when the view, the UI scale or the
+  // info panel changes (the view sees a new object, and eases to its new place).
+  const space = useMemo(
+    () => hudSpace(frame, frame.rem, { infoOpen: !infoPanelMinimized }),
+    [frame, infoPanelMinimized]
+  )
+  const spaceRef = useRef(space)
+  useEffect(() => {
+    spaceRef.current = space
+  }, [space])
+  const shake = useScreenShake()
+  const shakeRef = useRef(shake)
+  useEffect(() => {
+    shakeRef.current = shake
+  }, [shake])
   const highlightRef = useRef(highlightedOrder)
   useEffect(() => {
     highlightRef.current = highlightedOrder
@@ -44,6 +67,9 @@ export function useGameCanvas(
     input.plug(keyboard)
     const view = mountGameView(host, {
       ...options,
+      hud: () => spaceRef.current,
+      highContrast: () => contrastRef.current,
+      screenShake: () => shakeRef.current,
       reducedMotion: () => reduceRef.current,
       highlightedOrder: () => highlightRef.current,
       zoomedOut: () => zoomRef.current,
@@ -65,7 +91,7 @@ export function useGameCanvas(
       keyboard.dispose()
       input.plug(null)
     }
-  }, [options, input, settings])
+  }, [options, input, settings, hostRef])
 
   return { hostRef, error, zoomedOut, toggleZoom }
 }

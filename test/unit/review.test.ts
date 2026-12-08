@@ -262,8 +262,8 @@ describe('the end-of-day results', () => {
       workInProgress: 3 + 2,
       // 500 ticks over 2 customers is 12.5 s, rounded up to 13.
       averageFulfilmentSeconds: Math.round((200 + 300) / 2 / SHORT.tickRate),
-      // 17018 / 3 is 56.73%, rounded once.
-      satisfactionPercent: 57,
+      // 17018 / 3 is 56.73%, rounded down once (never shown above what the ratings compare).
+      satisfactionPercent: 56,
       operatingProfit: 46 + 5 - 19 - 22,
       cash: CONFIG.pricing.startingCash + 46 + 5,
       lifetimeSales: 46,

@@ -17,9 +17,12 @@ export function clockText(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-/** What the clock says, e.g. "Day 2 · Open · 3:42". */
+/**
+ * What the clock at the top centre says, e.g. "Open · 3:42" (the day's number is in the top
+ * left, beside the cash).
+ */
 export function dayClockText(day: DayHud): string {
-  const parts = [`Day ${day.number}`]
+  const parts: string[] = []
   if (day.phase === 'beforeOpening' && day.secondsLeft !== null) {
     parts.push(`Opening in ${day.secondsLeft}`)
   } else {

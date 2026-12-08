@@ -20,6 +20,7 @@ import { SettingsScreen } from './SettingsScreen'
 import { ConnectionDetails } from './ConnectionDetails'
 import { DayClock, DayPanel, EndDayControl } from './DayPanels'
 import { ControlsHelp, GameInfoPanel } from './GameInfoPanel'
+import { DayStats, GameHud, ServiceStats } from './HudStats'
 import { OrdersPanel, TicketStrip } from './OrderTickets'
 import { mainKeyLabel } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
@@ -207,44 +208,6 @@ export default function OnlineGameScreen({
   return (
     <main className="local-test online-game">
       <div ref={hostRef} className="game-host" data-testid="game-host" />
-      <GameInfoPanel
-        title={view.roomCode ? `Room ${view.roomCode}` : 'Playing online'}
-        titleId="online-game-title"
-        notice={notice}
-      >
-        <p className="hud-partner">With {partner?.name ?? 'your partner'}.</p>
-        <ControlsHelp bindings={bindings} layout={layout} />
-        <div className="hud-buttons">
-          {hasMenu && running && (
-            <button
-              type="button"
-              className="small-button"
-              disabled={menuOpen || view.link !== 'connected'}
-              onClick={openMenu}
-            >
-              Menu ({mainKeyLabel(bindings, 'cancel', layout)})
-            </button>
-          )}
-          {onRestock && running && (
-            <button type="button" className="small-button" onClick={onRestock}>
-              Restock (debug)
-            </button>
-          )}
-          {onSpawnCustomer && running && <SpawnCustomerButton onSpawn={onSpawnCustomer} />}
-          <button type="button" className="back-button" onClick={onLeave}>
-            Leave game
-          </button>
-        </div>
-      </GameInfoPanel>
-      {running && <DayClock day={hud.day} />}
-      {running && hud.day.endDay && (
-        <EndDayControl
-          endDay={hud.day.endDay}
-          partnerName={partnerName}
-          onVote={voteEndDay}
-          disabled={paused}
-        />
-      )}
       {running && (
         <DayPanel
           day={hud.day}
@@ -261,18 +224,111 @@ export default function OnlineGameScreen({
           disabled={paused}
         />
       )}
-      {running && (
-        <TicketStrip
-          tickets={hud.tickets}
-          selected={overlays.selected}
-          onSelect={overlays.select}
-          partnerName={partnerName}
-        />
-      )}
-      <PlayerHudPanel
-        name={me?.name ?? DEFAULT_PLAYER_NAMES[game.selfId]}
-        hud={hud}
-        bindings={bindings}
+      <GameHud
+        topLeft={
+          <GameInfoPanel
+            title={view.roomCode ? `Room ${view.roomCode}` : 'Playing online'}
+            titleId="online-game-title"
+            notice={notice}
+            header={running && <DayStats day={hud.day} cash={hud.cash} />}
+          >
+            <p className="hud-partner">With {partner?.name ?? 'your partner'}.</p>
+            <ControlsHelp bindings={bindings} layout={layout} />
+            <div className="hud-buttons">
+              {hasMenu && running && (
+                <button
+                  type="button"
+                  className="small-button"
+                  disabled={menuOpen || view.link !== 'connected'}
+                  onClick={openMenu}
+                >
+                  Menu ({mainKeyLabel(bindings, 'cancel', layout)})
+                </button>
+              )}
+              {onRestock && running && (
+                <button type="button" className="small-button" onClick={onRestock}>
+                  Restock (debug)
+                </button>
+              )}
+              {onSpawnCustomer && running && <SpawnCustomerButton onSpawn={onSpawnCustomer} />}
+              <button type="button" className="back-button" onClick={onLeave}>
+                Leave game
+              </button>
+            </div>
+          </GameInfoPanel>
+        }
+        topCentre={
+          running && (
+            <>
+              <DayClock day={hud.day} />
+              <TicketStrip
+                tickets={hud.tickets}
+                selected={overlays.selected}
+                onSelect={overlays.select}
+                partnerName={partnerName}
+              />
+            </>
+          )
+        }
+        topRight={
+          running && (
+            <>
+              <ServiceStats day={hud.day} />
+              {hud.day.endDay && (
+                <EndDayControl
+                  endDay={hud.day.endDay}
+                  partnerName={partnerName}
+                  onVote={voteEndDay}
+                  disabled={paused}
+                />
+              )}
+            </>
+          )
+        }
+        bottomLeft={
+          <PlayerHudPanel
+            name={me?.name ?? DEFAULT_PLAYER_NAMES[game.selfId]}
+            apron={me?.apron ?? DEFAULT_LOOKS[game.selfId]}
+            hud={hud}
+            bindings={bindings}
+          />
+        }
+        bottomRight={
+          <ShortcutHints
+            bindings={bindings}
+            active={keysActive}
+            onRecipeBook={overlays.toggleBook}
+            recipeBookOpen={bookOpen}
+            onOrders={overlays.toggleOrders}
+            ordersOpen={ordersOpen}
+            onPing={ping}
+            onQuickMessage={overlays.toggleQuick}
+            quickMessageOpen={overlays.quickOpen}
+            tabMovesFocus={hud.day.phase === 'beforeOpening' || hud.day.phase === 'results'}
+            onZoom={hud.storeExpanded ? toggleZoom : undefined}
+            zoomedOut={zoomedOut}
+          >
+            {running && overlays.quickOpen && (
+              <QuickMessageMenu
+                bindings={bindings}
+                onSend={sendMessage}
+                onClose={overlays.closeQuick}
+                active={keysActive && !menuOpen}
+                escActive={running && !panelOpen && !menuOpen}
+              />
+            )}
+            {running && (
+              <div className="hud-alerts">
+                <SignalFeed board={game.signals} names={feedNames} looks={feedLooks} />
+                <StockWarnings
+                  warnings={hud.stockWarnings}
+                  onPing={pingShortage}
+                  pingEnabled={keysActive}
+                />
+              </div>
+            )}
+          </ShortcutHints>
+        }
       />
       {running && (
         <ProductionPanels
@@ -306,38 +362,6 @@ export default function OnlineGameScreen({
           onPing={pingOrder}
         />
       )}
-      <ShortcutHints
-        bindings={bindings}
-        active={keysActive}
-        onRecipeBook={overlays.toggleBook}
-        recipeBookOpen={bookOpen}
-        onOrders={overlays.toggleOrders}
-        ordersOpen={ordersOpen}
-        onPing={ping}
-        onQuickMessage={overlays.toggleQuick}
-        quickMessageOpen={overlays.quickOpen}
-        tabMovesFocus={hud.day.phase === 'beforeOpening' || hud.day.phase === 'results'}
-        onZoom={hud.storeExpanded ? toggleZoom : undefined}
-        zoomedOut={zoomedOut}
-      >
-        {running && overlays.quickOpen && (
-          <QuickMessageMenu
-            bindings={bindings}
-            onSend={sendMessage}
-            onClose={overlays.closeQuick}
-            active={keysActive && !menuOpen}
-            escActive={running && !panelOpen && !menuOpen}
-          />
-        )}
-        {running && <SignalFeed board={game.signals} names={feedNames} looks={feedLooks} />}
-        {running && (
-          <StockWarnings
-            warnings={hud.stockWarnings}
-            onPing={pingShortage}
-            pingEnabled={keysActive}
-          />
-        )}
-      </ShortcutHints>
       {!problem && !error && menuView !== 'settings' && (
         <PausePanel
           view={view}

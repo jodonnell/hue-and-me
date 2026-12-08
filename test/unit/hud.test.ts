@@ -45,6 +45,7 @@ describe('selectPlayerHud', () => {
         forecast: dayForecast(1, startingUnlocks(CONFIG)),
         forecastNotYet: [],
         stats: zeroStats(),
+        today: { revenue: 0, served: 0, lost: 0, satisfactionPercent: null },
         totals: zeroStats(),
         stock: startingStock(CONFIG),
         results: null,

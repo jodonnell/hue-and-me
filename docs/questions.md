@@ -105,6 +105,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Quick message picker (from 4.5).** Default: G opens a list, 1–8 sends. Alternative: a hold-to-open wheel.
 - **Your own ping markers (from 4.5).** Default: shown on your screen too, as confirmation ("You" in the feed). Alternative: partner only.
 - **Ping rate limit (from 4.5).** Default: 4 per 4 s per player. Tune after a playtest.
+- **Info panel start state (from 4.6).** Default: expanded, as before. Alternative: start minimized to free the top left.
+- **Screen shake events (from 4.6).** Default: a lost customer, and lights out with customers waiting. Alternative: other events, or off by default.
+- **Large UI scale on small windows (from 4.6).** At 125% on 1024-wide windows and at 150% below 1536×864 the HUD can overlap the store's edge. Default: accept. Alternative: shrink the HUD.
 
 ## Defaults to tune in playtesting
 

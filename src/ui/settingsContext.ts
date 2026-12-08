@@ -4,6 +4,7 @@ import {
   createSettingsStore,
   effectiveKeyLayout,
   reducedMotionOn,
+  screenShakeOn,
   type BrowserKeyboard,
   type KeyLayoutDetector,
   type KeyLayoutMap,
@@ -53,19 +54,27 @@ export function useReducedMotion(): boolean {
   return reducedMotionOn(reducedMotion, useSystemReducedMotion())
 }
 
+/** Whether the view may shake: the screen shake setting, unless motion is reduced. */
+export function useScreenShake(): boolean {
+  const { screenShake } = useSettings()
+  return screenShakeOn(screenShake, useReducedMotion())
+}
+
 /**
  * Applies the display settings to the page: the UI scale as `--ui-scale` on `<html>` (the overlay
- * is sized in rem, so it all scales; the game canvas doesn't) and reduced motion as
- * `data-reduced-motion`, which turns CSS transitions off.
+ * is sized in rem, so it all scales; the game canvas doesn't), reduced motion as
+ * `data-reduced-motion`, which turns CSS transitions off, and high contrast as
+ * `data-high-contrast`, which switches the overlay's colors (see `index.css`).
  */
 export function useApplyDisplaySettings(store: SettingsStore): void {
-  const { uiScale, reducedMotion } = useSyncExternalStore(store.subscribe, store.get)
+  const { uiScale, reducedMotion, highContrast } = useSyncExternalStore(store.subscribe, store.get)
   const reduce = reducedMotionOn(reducedMotion, useSystemReducedMotion())
   useEffect(() => {
     const root = document.documentElement
     root.style.setProperty('--ui-scale', String(uiScale / 100))
     root.dataset.reducedMotion = String(reduce)
-  }, [uiScale, reduce])
+    root.dataset.highContrast = String(highContrast)
+  }, [uiScale, reduce, highContrast])
 }
 
 let pageDetector: KeyLayoutDetector | null = null

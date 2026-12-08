@@ -12,7 +12,8 @@ import {
 } from './keyboardLayouts'
 
 /*
- * This browser's settings: key bindings, keyboard layout, volumes, UI scale, reduced motion, the name and
+ * This browser's settings: key bindings, keyboard layout, volumes, UI scale, reduced motion, high
+ * contrast, screen shake, the name and
  * apron to start a lobby with, the colors pinned in the color book and whether the in-game info
  * panel is minimized. They are the player's own: kept in this browser's `localStorage`
  * under one key, never sent to the partner. What's stored is untrusted (another version of the
@@ -40,6 +41,16 @@ export interface Settings {
   uiScale: number
   /** Drop bobbing, pulsing and transitions: follow the system setting, or always on or off. */
   reducedMotion: ReducedMotionSetting
+  /**
+   * High-contrast colors for the HUD and the store: black and white with strong outlines, solid
+   * backgrounds behind text, no pale pastels.
+   */
+  highContrast: boolean
+  /**
+   * A small shake of the view when something goes wrong (a customer walks out angry, lights out
+   * with customers still waiting). Never with reduced motion.
+   */
+  screenShake: boolean
   /** The name last used in a lobby ('' for none): new lobbies start with it. */
   playerName: string
   /** The apron last picked in a lobby: new lobbies ask for it if it's free. */
@@ -62,8 +73,9 @@ export const SETTINGS_CONFIG = {
   /**
    * Bump when the stored shape changes, and read the older shape in `parseSettings`. 2: the
    * pick up / place binding is gone (its key becomes Interact's second key, see `parseBindings`).
+   * 3: high contrast and screen shake (older settings get their defaults).
    */
-  version: 2,
+  version: 3,
   /** Longest stored value read back, in characters (far above what is written). */
   maxStoredChars: 16 * 1024,
   /** Most keys one action can have (a main key and a second key). */
@@ -82,6 +94,8 @@ export const DEFAULT_SETTINGS: Settings = {
   effectsVolume: 80,
   uiScale: 100,
   reducedMotion: 'system',
+  highContrast: false,
+  screenShake: true,
   playerName: '',
   apron: null,
   pinnedColors: [],
@@ -364,6 +378,11 @@ export function togglePinnedColor(pins: readonly string[], code: string): PinRes
   return { ok: true, pins: [...pins, code] }
 }
 
+/** A stored on/off setting: a boolean, else the default. */
+function flag(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback
+}
+
 /** Reads stored settings (any value at all), field by field; never throws. */
 export function parseSettings(value: unknown): Settings {
   if (!isRecord(value)) return DEFAULT_SETTINGS
@@ -388,6 +407,8 @@ export function parseSettings(value: unknown): Settings {
       reducedMotion === 'on' || reducedMotion === 'off' || reducedMotion === 'system'
         ? reducedMotion
         : d.reducedMotion,
+    highContrast: flag(get('highContrast'), d.highContrast),
+    screenShake: flag(get('screenShake'), d.screenShake),
     playerName: typeof name === 'string' && name.length <= 256 ? cleanName(name) : '',
     apron: APRONS.find((a) => a === apron) ?? null,
     pinnedColors: parsePinnedColors(get('pinnedColors')),
@@ -398,6 +419,11 @@ export function parseSettings(value: unknown): Settings {
 /** Whether to reduce motion, given the setting and the system's preference. */
 export function reducedMotionOn(setting: ReducedMotionSetting, systemPrefers: boolean): boolean {
   return setting === 'on' || (setting === 'system' && systemPrefers)
+}
+
+/** Whether the view may shake: the setting is on and motion isn't reduced. */
+export function screenShakeOn(screenShake: boolean, reducedMotion: boolean): boolean {
+  return screenShake && !reducedMotion
 }
 
 /** The bit of `localStorage` settings need. */

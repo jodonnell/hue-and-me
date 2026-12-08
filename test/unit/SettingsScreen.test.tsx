@@ -127,17 +127,31 @@ describe('the Settings screen', () => {
     fireEvent.change(screen.getByLabelText('Music volume'), { target: { value: '25' } })
     fireEvent.change(screen.getByLabelText('UI scale'), { target: { value: '125' } })
     fireEvent.change(screen.getByLabelText('Reduced motion'), { target: { value: 'on' } })
-    expect(store.get()).toMatchObject({ musicVolume: 25, uiScale: 125, reducedMotion: 'on' })
+    fireEvent.change(screen.getByLabelText('High contrast'), { target: { value: 'on' } })
+    fireEvent.change(screen.getByLabelText('Screen shake'), { target: { value: 'off' } })
+    expect(store.get()).toMatchObject({
+      musicVolume: 25,
+      uiScale: 125,
+      reducedMotion: 'on',
+      highContrast: true,
+      screenShake: false,
+    })
     unmount()
 
     // Read back from storage, as after a reload.
     expect(JSON.parse(storage.data.get(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
+      version: 3,
       musicVolume: 25,
       uiScale: 125,
       reducedMotion: 'on',
+      highContrast: true,
+      screenShake: false,
     })
     const reloaded = createSettingsStore(storage)
     renderSettings(reloaded)
+    expect(screen.getByRole('heading', { name: 'Accessibility' })).toBeInTheDocument()
+    expect(screen.getByLabelText('High contrast')).toHaveValue('on')
+    expect(screen.getByLabelText('Screen shake')).toHaveValue('off')
     expect(screen.getByLabelText('UI scale')).toHaveValue('125')
     expect(screen.getByLabelText('Music volume')).toHaveValue('25')
     fireEvent.click(screen.getByRole('button', { name: 'Reset all settings' }))

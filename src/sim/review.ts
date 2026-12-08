@@ -260,6 +260,16 @@ export function dayRating(stats: Readonly<StoreStats>, config: Config = CONFIG):
   return null
 }
 
+/**
+ * The day's satisfaction so far (the Pricing spec) in whole percent, rounded down so it never
+ * reads as reaching a rating's threshold the day hasn't (84.6% shows 84%, not 85%): the average
+ * over every customer served or lost; `null` before any.
+ */
+export function satisfactionPercent(stats: Readonly<StoreStats>): number | null {
+  const customers = stats.customersServed + stats.customersLost
+  return customers > 0 ? Math.floor(stats.satisfaction / customers / 100) : null
+}
+
 /** The end-of-day results (the Days spec), all money in whole dollars. */
 export interface DayResults {
   day: number
@@ -318,7 +328,6 @@ export function keptValues(
 export function dayResults(state: GameState, config: Config = CONFIG): DayResults {
   const stats: StoreStats = state.day.stats
   const waste = stats.waste + pendingWaste(state)
-  const customers = stats.customersServed + stats.customersLost
   const kept = keptValues(state, config)
   return {
     day: state.day.number,
@@ -335,7 +344,7 @@ export function dayResults(state: GameState, config: Config = CONFIG): DayResult
       stats.customersServed > 0
         ? Math.round(stats.fulfilmentTicks / stats.customersServed / config.tickRate)
         : null,
-    satisfactionPercent: customers > 0 ? Math.round(stats.satisfaction / customers / 100) : null,
+    satisfactionPercent: satisfactionPercent(stats),
     operatingProfit: operatingProfit(stats, waste),
     cash: state.cash,
     creditOwed: state.creditOwed,

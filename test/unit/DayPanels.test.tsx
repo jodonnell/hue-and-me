@@ -73,6 +73,7 @@ function day(patch: Partial<DayHud> = {}): DayHud {
     arrange: null,
     endDay: null,
     forecastNotYet: [],
+    today: { revenue: 113, served: 3, lost: 1, satisfactionPercent: 60 },
     ...patch,
   }
 }
@@ -100,16 +101,14 @@ describe('the day clock', () => {
   it('shows the day, the phase and the time left', () => {
     expect(clockText(239)).toBe('3:59')
     expect(clockText(5)).toBe('0:05')
-    expect(dayClockText(day())).toBe('Day 3 · Before opening')
-    expect(dayClockText(day({ secondsLeft: 2 }))).toBe('Day 3 · Opening in 2')
-    expect(dayClockText(day({ phase: 'open', secondsLeft: 222 }))).toBe('Day 3 · Open · 3:42')
-    expect(dayClockText(day({ phase: 'afterHours', secondsLeft: 45 }))).toBe(
-      'Day 3 · After hours · 0:45'
-    )
-    expect(dayClockText(day({ phase: 'lightsOut', secondsLeft: 3 }))).toBe('Day 3 · Lights out')
-    expect(dayClockText(day({ phase: 'results' }))).toBe('Day 3 · Closed')
+    expect(dayClockText(day())).toBe('Before opening')
+    expect(dayClockText(day({ secondsLeft: 2 }))).toBe('Opening in 2')
+    expect(dayClockText(day({ phase: 'open', secondsLeft: 222 }))).toBe('Open · 3:42')
+    expect(dayClockText(day({ phase: 'afterHours', secondsLeft: 45 }))).toBe('After hours · 0:45')
+    expect(dayClockText(day({ phase: 'lightsOut', secondsLeft: 3 }))).toBe('Lights out')
+    expect(dayClockText(day({ phase: 'results' }))).toBe('Closed')
     render(<DayClock day={day({ phase: 'afterHours', secondsLeft: 45 })} />)
-    expect(screen.getByRole('timer')).toHaveTextContent('Day 3 · After hours · 0:45')
+    expect(screen.getByRole('timer')).toHaveTextContent('After hours · 0:45')
     expect(screen.getByText(/Doors closed/)).toBeInTheDocument()
   })
 })

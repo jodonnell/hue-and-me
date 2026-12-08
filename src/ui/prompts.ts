@@ -19,6 +19,7 @@ import {
   type KeyBindings,
   type KeyLayoutMap,
   type PlayerHud,
+  type ShortcutAction,
 } from '@/src/session'
 
 /*
@@ -329,4 +330,16 @@ export function ingredientName(id: IngredientId): string {
 /** A display color as CSS. */
 export function cssColor(rgb: number | null): string {
   return rgb === null ? 'transparent' : `#${rgb.toString(16).padStart(6, '0')}`
+}
+
+/**
+ * Short names for the hints, so they fit two to a row in the bottom-right corner; each hint's
+ * accessible name and tooltip keep the full one ("Tab Recipe book").
+ */
+export const SHORTCUT_SHORT_LABELS: Record<ShortcutAction, string> = {
+  recipeBook: 'Recipes',
+  orders: 'Orders',
+  ping: 'Ping',
+  quickMessage: 'Messages',
+  zoom: 'Zoom',
 }

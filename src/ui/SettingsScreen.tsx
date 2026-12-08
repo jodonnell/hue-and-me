@@ -130,6 +130,8 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
   const [message, setMessage] = useState<string | null>(null)
   const scaleId = useId()
   const motionId = useId()
+  const contrastId = useId()
+  const shakeId = useId()
   const layoutId = useId()
   const titleId = useId()
   const panelRef = useRef<HTMLElement>(null)
@@ -363,6 +365,21 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
               ))}
             </select>
           </p>
+        </section>
+
+        <section aria-labelledby="access-title" className="settings-section">
+          <h2 id="access-title">Accessibility</h2>
+          <p className="setting-row">
+            <label htmlFor={contrastId}>High contrast</label>
+            <select
+              id={contrastId}
+              value={settings.highContrast ? 'on' : 'off'}
+              onChange={(event) => update({ highContrast: event.target.value === 'on' })}
+            >
+              <option value="off">Off</option>
+              <option value="on">On</option>
+            </select>
+          </p>
           <p className="setting-row">
             <label htmlFor={motionId}>Reduced motion</label>
             <select
@@ -377,8 +394,21 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
               <option value="off">Off</option>
             </select>
           </p>
+          <p className="setting-row">
+            <label htmlFor={shakeId}>Screen shake</label>
+            <select
+              id={shakeId}
+              value={settings.screenShake ? 'on' : 'off'}
+              onChange={(event) => update({ screenShake: event.target.value === 'on' })}
+            >
+              <option value="on">On</option>
+              <option value="off">Off</option>
+            </select>
+          </p>
           <p className="form-note">
-            Reduced motion stops the walking bob, the pulsing highlight and menu animations.
+            High contrast draws the HUD black on white with strong outlines, and the store bolder.
+            Reduced motion stops the walking bob, the pulsing highlight, menu animations and screen
+            shake. Screen shake gives the view a small jolt when a customer walks out unserved.
           </p>
         </section>
 

@@ -30,12 +30,12 @@ import { unlockCondition, unlockIdText, unlockRuleName } from './unlockText'
 export function DayClock({ day }: { day: DayHud }) {
   const hint =
     day.phase === 'afterHours'
-      ? 'Doors closed: finish the orders and get paint ready for tomorrow.'
+      ? 'Doors closed: finish the orders.'
       : day.phase === 'lightsOut'
-        ? 'Lights out: anyone still waiting goes home.'
+        ? 'Anyone still waiting goes home.'
         : null
   return (
-    <section className={`day-clock phase-${day.phase}`} aria-label="Day">
+    <section className={`day-clock phase-${day.phase}`} aria-label={`Day ${day.number}`}>
       <p className="day-clock-time" role="timer" aria-live="off">
         {dayClockText(day)}
       </p>

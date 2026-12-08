@@ -18,6 +18,7 @@ describe('settings in the app', () => {
   afterEach(() => {
     document.documentElement.style.removeProperty('--ui-scale')
     delete document.documentElement.dataset.reducedMotion
+    delete document.documentElement.dataset.highContrast
   })
 
   it('opens Settings from the menu, and applies UI scale and reduced motion to the page', () => {
@@ -34,6 +35,11 @@ describe('settings in the app', () => {
     fireEvent.change(screen.getByLabelText('Reduced motion'), { target: { value: 'on' } })
     expect(root.style.getPropertyValue('--ui-scale')).toBe('1.5')
     expect(root.dataset.reducedMotion).toBe('true')
+    // High contrast switches the overlay's colors at once (index.css keys on the attribute).
+    expect(root.dataset.highContrast).toBe('false')
+    fireEvent.change(screen.getByLabelText('High contrast'), { target: { value: 'on' } })
+    expect(root.dataset.highContrast).toBe('true')
+    expect(settings.get().highContrast).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to menu' }))
     expect(screen.getByRole('navigation', { name: 'Main menu' })).toBeInTheDocument()

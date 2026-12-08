@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { isTyping, shortcutForKey, type KeyBindings, type ShortcutAction } from '@/src/session'
-import { ACTION_LABELS, mainKeyLabel } from './prompts'
+import { ACTION_LABELS, SHORTCUT_SHORT_LABELS, mainKeyLabel } from './prompts'
 import { useKeyLayout } from './settingsContext'
 
 interface ShortcutHintsProps {
@@ -34,7 +34,7 @@ interface ShortcutHintsProps {
    * open, so its tabs, shop and arrange grid can be used from the keyboard. Its hint still works.
    */
   tabMovesFocus?: boolean
-  /** Shown above the shortcuts (the stock warnings). */
+  /** Shown above the shortcuts (the quick message list, pings and stock warnings). */
   children?: ReactNode
 }
 
@@ -151,6 +151,8 @@ export function ShortcutHints({
                         ? zoomedOut
                         : undefined
               }
+              aria-label={`${mainKeyLabel(bindings, action, layout)} ${ACTION_LABELS[action]}`}
+              title={ACTION_LABELS[action]}
               onClick={(event) => {
                 // Don't keep focus: Space (a second Interact key) would press the button again.
                 event.currentTarget.blur()
@@ -158,7 +160,7 @@ export function ShortcutHints({
                 if (active) show(action)
               }}
             >
-              <kbd>{mainKeyLabel(bindings, action, layout)}</kbd> {ACTION_LABELS[action]}
+              <kbd>{mainKeyLabel(bindings, action, layout)}</kbd> {SHORTCUT_SHORT_LABELS[action]}
             </button>
           </li>
         ))}

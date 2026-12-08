@@ -14,7 +14,7 @@
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 13/13 ✅    |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅      |
-| 4    | Warehouse, equipment and cooperation       | 5/7         |
+| 4    | Warehouse, equipment and cooperation       | 6/7         |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
 How this plan is organized:
@@ -287,7 +287,7 @@ Revised after Task 3. What Task 3 leaves for this task (read the 3.x "Decisions 
   - Ping customers, machines, orders, storage, shortages and locations; quick messages (UI spec list) shown to the partner with icon and text. Local key bindings and layout-aware labels.
   - **Done when:** tests cover sending each ping/message, display on the partner's screen, rate limiting, and validation of guest messages.
 
-- [ ] **4.6 Full HUD and accessibility**
+- [x] **4.6 Full HUD and accessibility**
   - UI spec HUD layout: top left day/cash/revenue, top centre timer and tickets, top right served/lost/satisfaction, bottom left player panel, bottom right stock warnings and shortcuts. Machine state indicators with icons and labels. High-contrast mode and screen-shake option.
   - **Done when:** tests cover each HUD element's data, high contrast, and the play area staying unobstructed at common window sizes.
 
@@ -507,6 +507,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 4.5: Pings and quick messages bypass the sim: they're separate `signal` messages (protocol 25), never in snapshots or saves; each side keeps its own board. Shared rules (target kinds, the eight UI spec messages, target checks, positions, descriptions) are in `src/sim/pings.ts`; the channel, board and rate limiter in `src/session/signals.ts`. The host checks each guest signal (shape, target exists, rate limit) and doesn't echo it back; the sender's own copy shows at once (solo shows your own).
 - 4.5: Ping (F) picks the interact focus; otherwise, within 1.6 tiles and not behind the player, the nearest customer, then a working station, then a decorative one; otherwise the player's own tile. Orders and stock warnings have small "Ping" buttons. Quick messages: G opens a list, 1–8 (or click) sends and closes, Esc closes it before the game menu; it doesn't pause or block walking. Messages carry a target when it makes sense ("Need help" your ping target or spot; "Out of stock" the focus or the first supply that's out; "Check warehouse" none; the rest the focus only).
 - 4.5: The partner sees a floor ring and pin in the sender's apron colour with icon and name (and the message words) for 6 s, fading over the last 1.5 s, an edge arrow when it's off their camera, and a feed line ("Jacob pinged the shaker", "Rosa: Paint is ready (the shaker)"; latest 6). Rate limit: 4 pings and messages per 4 s per player (sliding window; the host's window for the guest is 1 s shorter); excess shows "Slow down"; reconnecting doesn't reset it. Rate numbers in `NET_CONFIG`, display timings in `SIGNAL_CONFIG` (session). Digits bound to a game action are left to that action while the quick list is open; each Esc closes one overlay.
+- 4.6: HUD regrouped to the UI spec (`src/ui/HudStats.tsx`, box sizes in `src/ui/hudLayout.ts` shared with CSS): top left day, cash and today's revenue above the minimizable info panel (still starts expanded); top centre the clock ("Open · 3:42", no day number) and tickets; top right today's served, lost and satisfaction (live, same rule as results) plus End day after hours (the box always reserves its after-hours size); bottom left the player panel (name in apron colour, carried item with swatch, prompt; a refusal notice replaces the prompt while it shows; the panel grows to fit, never clipping); bottom right stock warnings, the signal feed and shortcuts (short labels, full names in aria-label and tooltip).
+- 4.6: Play area (`src/render/playArea.ts`: usable floor, stations and what's drawn above them; walls may sit under the HUD) stays clear of the HUD: the fitted store shrinks to no less than 70% to clear the corner boxes (else stays full size), and the follow camera centres the player in the space the HUD leaves. Guaranteed (tested, info panel open or folded) at 80% and 100% UI scale from 1024×640 to 1920×1080, 125% from 1280 wide, 150% from 1536×864; below that the store keeps full size and may sit under the HUD edges. On narrow windows the clock stacks above the tickets (the strip keeps at least 11rem). HUD space is measured with a ResizeObserver (no per-frame DOM reads), the camera plan is cached, toggling the info panel or UI scale eases the camera, and following after an expansion uses the HUD-aware home scale. The day panel comes before the HUD in tab order.
+- 4.6: Machine tags have an icon per state plus words: Free (ring), In use (dot), Working (arc), Paused (bars), Done (check), Low stock (no-drop), Bad mix (cross). High contrast (Settings → Accessibility, live): black/white overlay with thick borders, one contrast filter pass on the world, black background, black-on-white machine tags. Screen shake (`src/render/screenShake.ts`, deterministic, renderer-only): small when a customer leaves unserved, bigger at lights out with customers waiting; on by default, always off with reduced motion. Settings version 3. Satisfaction is shown rounded down (84.6% reads 84%, matching the rating).
 
 ## Development spec: development instructions
 

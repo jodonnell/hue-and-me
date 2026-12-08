@@ -16,6 +16,7 @@ import {
   machineLabels,
   shakerGauges,
   type MachineLabel,
+  type MachineTagIcon,
 } from './machineIcons'
 import { PALETTE } from './palette'
 import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
@@ -27,8 +28,8 @@ import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
  *   for every blow, a mallet striking with a burst of impact lines;
  * - shaker: a clock filling clockwise from twelve with the seconds left, the machine and its can
  *   shaking while it runs, and a green "Done" badge once it has finished.
- * Every machine slot also has a small state tag low on its front (free, in use, working, done,
- * low paint, bad mix), and an auto-lid hammer shows "Sealing n%" instead of the mallet.
+ * Every machine slot also has a small state tag low on its front, an icon and a word (free, in
+ * use, working, paused, done, low stock, bad mix; never color alone), and an auto-lid hammer shows "Sealing n%" instead of the mallet.
  * With reduced motion the mallet, the bursts and the shaking are left out; the bar, the clock
  * and the badge (static) still say everything.
  */
@@ -81,11 +82,21 @@ interface ShakerEntry {
 interface TagEntry {
   root: Container
   pill: Graphics
+  icon: Graphics
   label: Text
   drawnKey: string
 }
 
-/** Tag colours by machine state: fill and text. */
+/** Size of a state tag's icon, in world pixels. */
+const TAG_ICON = 13
+/** Gap between a state tag's icon and its words. */
+const TAG_ICON_GAP = 4
+
+/**
+ * Tag colours by machine state: fill and text (the icon is drawn in the text color). High
+ * contrast draws every tag black on white with a thicker outline: the icon and words tell them
+ * apart.
+ */
 const TAG_COLORS: Readonly<Record<MachineLabel['status'], { fill: number; text: number }>> = {
   available: { fill: PALETTE.cream, text: PALETTE.ink },
   occupied: { fill: PALETTE.doorLock, text: PALETTE.ink },
@@ -93,6 +104,55 @@ const TAG_COLORS: Readonly<Record<MachineLabel['status'], { fill: number; text: 
   complete: { fill: 0x3fa35b, text: PALETTE.cream },
   missingIngredients: { fill: PALETTE.orange, text: PALETTE.ink },
   invalid: { fill: PALETTE.focusWarning, text: PALETTE.cream },
+}
+
+const HIGH_CONTRAST_TAG = { fill: 0xffffff, text: 0x000000 }
+
+/** Draws a state tag's icon, centred on (0, 0), `size` across, in `color`. */
+export function drawTagIcon(g: Graphics, icon: MachineTagIcon, size: number, color: number): void {
+  const r = size / 2
+  const line = {
+    width: Math.max(2, size / 6),
+    color,
+    cap: 'round' as const,
+    join: 'round' as const,
+  }
+  switch (icon) {
+    case 'ring':
+      g.circle(0, 0, r - line.width / 2).stroke(line)
+      break
+    case 'dot':
+      g.circle(0, 0, r).fill(color)
+      break
+    case 'arc':
+      g.arc(0, 0, r - line.width / 2, -Math.PI / 2, Math.PI).stroke(line)
+      g.poly([-r - 1, -1, -r + line.width + 2, -1, -r / 2 + 1, -r / 2 - 2]).fill(color)
+      break
+    case 'pause':
+      g.rect(-r + 1, -r, r * 0.7, size).fill(color)
+      g.rect(r - 1 - r * 0.7, -r, r * 0.7, size).fill(color)
+      break
+    case 'check':
+      g.moveTo(-r, 0)
+        .lineTo(-r / 3, r * 0.7)
+        .lineTo(r, -r * 0.7)
+        .stroke(line)
+      break
+    case 'noDrop':
+      g.moveTo(0, -r)
+        .bezierCurveTo(r, 0, r, r, 0, r)
+        .bezierCurveTo(-r, r, -r, 0, 0, -r)
+        .stroke(line)
+      g.moveTo(-r, r).lineTo(r, -r).stroke(line)
+      break
+    case 'cross':
+      g.moveTo(-r * 0.8, -r * 0.8)
+        .lineTo(r * 0.8, r * 0.8)
+        .moveTo(r * 0.8, -r * 0.8)
+        .lineTo(-r * 0.8, r * 0.8)
+        .stroke(line)
+      break
+  }
 }
 
 /** Height above the floor of a machine's state tag: low on its front, under the gauges. */
@@ -107,7 +167,8 @@ export interface MachineGauges {
     state: GameState,
     nowMs: number,
     deltaMs: number,
-    still: boolean
+    still: boolean,
+    highContrast?: boolean
   ): Map<string, StationOffset>
   destroy(): void
 }
@@ -132,37 +193,44 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
     if (!entry) {
       const root = new Container()
       const pill = new Graphics()
+      const icon = new Graphics()
       const label = new Text({ text: '', resolution: 2, style: textStyle(13) })
-      label.anchor.set(0.5, 0.5)
-      root.addChild(pill, label)
+      label.anchor.set(0, 0.5)
+      root.addChild(pill, icon, label)
       layer.addChild(root)
-      entry = { root, pill, label, drawnKey: '' }
+      entry = { root, pill, icon, label, drawnKey: '' }
       tags.set(key, entry)
     }
     return entry
   }
 
   /** The small state tag at the front of each machine slot. */
-  function drawTags(state: GameState, live: Set<string>) {
+  function drawTags(state: GameState, live: Set<string>, highContrast: boolean) {
     for (const tag of machineLabels(state, config)) {
       const station = stationById(state, tag.stationId)
       if (!station) continue
       const key = `tag/${tag.stationId}/${tag.slot}`
       live.add(key)
       const entry = tagEntry(key)
-      const drawnKey = `${tag.status}/${tag.text}`
+      const drawnKey = `${tag.status}/${tag.text}/${tag.icon}/${highContrast}`
       if (entry.drawnKey !== drawnKey) {
         entry.drawnKey = drawnKey
-        const colors = TAG_COLORS[tag.status]
+        const colors = highContrast ? HIGH_CONTRAST_TAG : TAG_COLORS[tag.status]
         entry.label.text = tag.text
         entry.label.style.fill = colors.text
-        const w = entry.label.width + 12
-        const h = entry.label.height + 4
+        entry.label.style.fontSize = highContrast ? 15 : 13
+        const w = TAG_ICON + TAG_ICON_GAP + entry.label.width + 14
+        const h = Math.max(entry.label.height, TAG_ICON) + 4
         entry.pill
           .clear()
           .roundRect(-w / 2, -h / 2, w, h, h / 2)
           .fill(colors.fill)
-          .stroke({ width: 2, color: PALETTE.ink })
+          .stroke({ width: highContrast ? 3 : 2, color: highContrast ? 0x000000 : PALETTE.ink })
+        const iconX = -w / 2 + 7 + TAG_ICON / 2
+        entry.icon.clear()
+        drawTagIcon(entry.icon, tag.icon, TAG_ICON, colors.text)
+        entry.icon.position.set(iconX, 0)
+        entry.label.position.set(iconX + TAG_ICON / 2 + TAG_ICON_GAP, 0)
       }
       const spot = slotSpot(station, tag.slot)
       const p = worldToScreen(spot.x, spot.y, TAG_Z)
@@ -214,10 +282,10 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
   }
 
   return {
-    update(state, nowMs, deltaMs, still) {
+    update(state, nowMs, deltaMs, still, highContrast = false) {
       const offsets = new Map<string, StationOffset>()
       const live = new Set<string>()
-      drawTags(state, live)
+      drawTags(state, live, highContrast)
 
       for (const gauge of lidGauges(state, config)) {
         const station = stationById(state, gauge.stationId)

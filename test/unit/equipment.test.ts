@@ -596,6 +596,18 @@ describe('machine states', () => {
       'Done',
       'Bad mix',
     ])
+    // Every tag has an icon beside its words (never color alone), one shape per state.
+    expect(machineLabels(states).map((l) => l.icon)).toEqual([
+      'dot',
+      'check',
+      'arc',
+      'check',
+      'cross',
+    ])
+    expect(machineLabels(dry).find((l) => l.stationId === 'mixer-1')).toMatchObject({
+      text: 'Low stock',
+      icon: 'noDrop',
+    })
   })
 
   it('draws each machine as itself, and the net layout carries the machine', () => {

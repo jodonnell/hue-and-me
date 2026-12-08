@@ -96,6 +96,7 @@ function hud(
       arrange: null,
       endDay: null,
       forecastNotYet: [],
+      today: { revenue: 0, served: 0, lost: 0, satisfactionPercent: null },
     },
     stockWarnings: [],
     storeExpanded: false,

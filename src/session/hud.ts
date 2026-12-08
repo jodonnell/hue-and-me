@@ -60,6 +60,7 @@ import {
   daySecondsLeft,
   reviewEntries,
   reviewProblem,
+  satisfactionPercent,
   shelfCapacity,
   totalOunces,
   orderItemPrice,
@@ -215,6 +216,8 @@ export interface DayHud {
   forecastNotYet: ProductId[]
   /** The day's totals so far. */
   stats: StoreStats
+  /** The top-of-screen figures for today (see `TodayHud`). */
+  today: TodayHud
   /** The totals over every day played (the lifetime ones, saved with the campaign). */
   totals: StoreStats
   /** The shared supplies on hand. */
@@ -236,6 +239,28 @@ export interface DayHud {
   arrange: ArrangeHud | null
   /** After hours: the "End day" choice (see `EndDayHud`); `null` at other times. */
   endDay: EndDayHud | null
+}
+
+/** What the HUD's top corners show for today, live (the UI spec). */
+export interface TodayHud {
+  /** Money taken today: sales and tips, in whole dollars. */
+  revenue: number
+  /** Customers who got their whole order today. */
+  served: number
+  /** Customers who left without it today. */
+  lost: number
+  /** Satisfaction so far in whole percent, or `null` before anyone was served or lost. */
+  satisfactionPercent: number | null
+}
+
+/** Today's top-of-screen figures from the day's totals. */
+export function todayHud(stats: Readonly<StoreStats>): TodayHud {
+  return {
+    revenue: stats.sales + stats.tips,
+    served: stats.customersServed,
+    lost: stats.customersLost,
+    satisfactionPercent: satisfactionPercent(stats),
+  }
 }
 
 /**
@@ -740,6 +765,7 @@ export function selectDayHud(
       .map((line) => line.id)
       .filter((id) => !productUnlocked(state.unlocks, id)),
     stats: { ...day.stats },
+    today: todayHud(day.stats),
     totals: { ...state.stats },
     stock: state.stock,
     results: day.phase === 'results' ? dayResults(state, config) : null,
@@ -1156,6 +1182,7 @@ function sameDay(a: DayHud, b: DayHud): boolean {
     sameData(a.arrange, b.arrange) &&
     sameData(a.endDay, b.endDay) &&
     sameStats(a.stats, b.stats) &&
+    sameData(a.today, b.today) &&
     sameStats(a.totals, b.totals) &&
     sameStock(a.stock, b.stock) &&
     sameResults(a.results, b.results) &&

@@ -99,27 +99,38 @@ export interface MachineLabel {
   stationId: string
   slot: number
   status: MachineStatus
-  /** "Free", "In use", "Working", "Paused", "Done", "Low paint" or "Bad mix". */
+  /** "Free", "In use", "Working", "Paused", "Done", "Low stock" or "Bad mix". */
   text: string
+  /** The shape drawn beside the words, so no state is told by color alone. */
+  icon: MachineTagIcon
 }
 
-const STATUS_TEXT: Readonly<Record<MachineStatus, string>> = {
-  available: 'Free',
-  occupied: 'In use',
-  processing: 'Working',
-  complete: 'Done',
-  missingIngredients: 'Low paint',
-  invalid: 'Bad mix',
+/**
+ * The icons on machine state tags, each a different shape: an empty ring (free), a filled dot
+ * (in use), a three-quarter arc (working), two bars (paused), a tick (done), a drop with a slash
+ * (low stock), a cross (bad mix).
+ */
+export type MachineTagIcon = 'ring' | 'dot' | 'arc' | 'pause' | 'check' | 'noDrop' | 'cross'
+
+/** Words and icon for each machine state (the UI spec's list), and for a held "Paused". */
+export const MACHINE_TAGS: Readonly<
+  Record<MachineStatus | 'paused', { text: string; icon: MachineTagIcon }>
+> = {
+  available: { text: 'Free', icon: 'ring' },
+  occupied: { text: 'In use', icon: 'dot' },
+  processing: { text: 'Working', icon: 'arc' },
+  paused: { text: 'Paused', icon: 'pause' },
+  complete: { text: 'Done', icon: 'check' },
+  missingIngredients: { text: 'Low stock', icon: 'noDrop' },
+  invalid: { text: 'Bad mix', icon: 'cross' },
 }
 
 /** A state tag for every machine slot in the store (see `machineStatuses` in the sim). */
 export function machineLabels(state: GameState, config: Config = CONFIG): MachineLabel[] {
-  return machineStatuses(state, config).map(({ stationId, slot, status, paused }) => ({
-    stationId,
-    slot,
-    status,
-    text: paused ? 'Paused' : STATUS_TEXT[status],
-  }))
+  return machineStatuses(state, config).map(({ stationId, slot, status, paused }) => {
+    const tag = MACHINE_TAGS[paused ? 'paused' : status]
+    return { stationId, slot, status, text: tag.text, icon: tag.icon }
+  })
 }
 
 /** Seconds of hammering per blow of the mallet (looks only, so it lives here, not in sim config). */

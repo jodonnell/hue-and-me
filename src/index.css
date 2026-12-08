@@ -50,3 +50,69 @@ body {
 button {
   font-family: inherit;
 }
+
+/* High contrast (Settings → Accessibility): black on white, strong outlines, no pale pastels. The
+   overlay's colors are custom properties, so most of it follows; the rest is listed below. */
+html[data-high-contrast='true'] {
+  --ink: #000;
+  --ink-soft: #1c1c1c;
+  --cream: #fff;
+  --paper: #fff;
+  --teal: #00665e;
+  --teal-dark: #004a44;
+  --orange: #a34200;
+  --orange-dark: #7a3100;
+  --line: #000;
+
+  background: #fff;
+}
+
+html[data-high-contrast='true']
+  :is(
+    .local-test-hud,
+    .player-hud,
+    .service-stats,
+    .end-day,
+    .day-clock-time,
+    .day-clock-hint,
+    .ticket-card,
+    .shortcut-button,
+    .stock-warning,
+    .signal-line,
+    .signal-note,
+    .quick-messages,
+    .coming-soon,
+    .day-panel,
+    .production-panel,
+    .color-book,
+    .orders-panel,
+    .game-notice,
+    .panel
+  ) {
+  border-width: 3px;
+  border-color: #000;
+  box-shadow: none;
+}
+
+html[data-high-contrast='true'] :is(.ticket-card[aria-pressed='true'], .day-clock-hint) {
+  background: #fff;
+}
+
+html[data-high-contrast='true'] .ticket-card[aria-pressed='true'] {
+  outline: 4px solid #000;
+}
+
+html[data-high-contrast='true'] .patience-bar {
+  height: 0.55rem;
+  background: #fff;
+  border: 2px solid #000;
+}
+
+html[data-high-contrast='true'] :is(.hud-figure dt, .ticket-card-status, .ticket-card-sheen) {
+  color: #000;
+}
+
+html[data-high-contrast='true'] .day-clock.phase-lightsOut .day-clock-time {
+  color: #fff;
+  background: #000;
+}

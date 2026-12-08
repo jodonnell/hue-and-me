@@ -12,6 +12,7 @@ import {
   parsePinnedColors,
   parseSettings,
   reducedMotionOn,
+  screenShakeOn,
   togglePinnedColor,
   type KeyBindings,
   type SettingsStorage,
@@ -237,6 +238,55 @@ describe('parseSettings (untrusted stored values)', () => {
       expect(parseSettings({ infoPanelMinimized: value }).infoPanelMinimized).toBe(false)
     }
     expect(DEFAULT_SETTINGS.infoPanelMinimized).toBe(false)
+  })
+
+  it('reads high contrast and screen shake (off and on by default), keeping older settings', () => {
+    expect(DEFAULT_SETTINGS).toMatchObject({ highContrast: false, screenShake: true })
+    expect(parseSettings({ highContrast: true, screenShake: false })).toMatchObject({
+      highContrast: true,
+      screenShake: false,
+    })
+    for (const value of ['true', 1, null, {}]) {
+      expect(parseSettings({ highContrast: value, screenShake: value })).toMatchObject({
+        highContrast: false,
+        screenShake: true,
+      })
+    }
+    // Version 2 settings had neither: they get the defaults and keep everything else.
+    const storage = {
+      data: new Map<string, string>(),
+      getItem(key: string) {
+        return this.data.get(key) ?? null
+      },
+      setItem(key: string, value: string) {
+        this.data.set(key, value)
+      },
+    }
+    storage.setItem(
+      SETTINGS_CONFIG.storageKey,
+      JSON.stringify({ version: 2, uiScale: 125, reducedMotion: 'on' })
+    )
+    const store = createSettingsStore(storage)
+    expect(store.get()).toMatchObject({
+      uiScale: 125,
+      reducedMotion: 'on',
+      highContrast: false,
+      screenShake: true,
+    })
+    store.update({ highContrast: true })
+    expect(JSON.parse(storage.getItem(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
+      version: 3,
+      highContrast: true,
+    })
+    // Reset all turns high contrast off again.
+    store.resetAll()
+    expect(store.get().highContrast).toBe(false)
+  })
+
+  it('never shakes the view with reduced motion', () => {
+    expect(screenShakeOn(true, false)).toBe(true)
+    expect(screenShakeOn(true, true)).toBe(false)
+    expect(screenShakeOn(false, false)).toBe(false)
   })
 
   it('drops unknown fields and fixes bad ones one by one', () => {

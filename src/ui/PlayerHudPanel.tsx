@@ -1,46 +1,60 @@
 import type { KeyBindings, PlayerHud } from '@/src/session'
+import { swatchColor, type Apron } from '@/src/sim'
 import { describeCarrying, hudPrompt } from './prompts'
 import { useKeyLayout } from './settingsContext'
 
 interface PlayerHudPanelProps {
   name: string
+  /** This player's apron (the colour of their name, as in the store). Default teal. */
+  apron?: Apron
   hud: PlayerHud
   bindings: KeyBindings
 }
 
+function hex(color: number): string {
+  return `#${color.toString(16).padStart(6, '0')}`
+}
+
 /**
- * Bottom-left HUD (the UI spec): the player's name, the shared cash, what they carry and their
- * current prompt.
+ * Bottom-left HUD (the UI spec): the player's name in their apron colour, what they carry (its
+ * code, as its tag in the store shows it, with a swatch of its paint) and their current prompt.
+ * The panel grows to fit; `hudLayout.ts` models it at its tallest.
  */
-export function PlayerHudPanel({ name, hud, bindings }: PlayerHudPanelProps) {
+export function PlayerHudPanel({ name, apron = 'teal', hud, bindings }: PlayerHudPanelProps) {
   const prompt = hudPrompt(hud, bindings, useKeyLayout())
+  const { carrying } = hud
+  const swatch = carrying ? swatchColor(carrying.ounces) : null
   return (
-    <section className="player-hud" aria-label="Player status">
+    <section className={`player-hud apron-${apron}`} aria-label="Player status">
       <p className="player-hud-top">
+        <span className="apron-dot" aria-hidden="true" />
         <span className="player-hud-name">{name}</span>
-        <span className="player-hud-cash" aria-label="Shared cash">
-          ${hud.cash}
-        </span>
       </p>
       <p className="player-hud-carrying">
-        {hud.carrying ? `Carrying: ${describeCarrying(hud.carrying)}` : 'Hands free'}
-      </p>
-      <p className="player-hud-prompt" aria-live="polite">
-        {hud.mixer ? (
-          'At the mixer panel'
-        ) : hud.sheenPicker ? (
-          'Choosing a sheen'
-        ) : prompt ? (
-          <span className="player-hud-prompt-line">
-            {prompt.key && <kbd>{prompt.key}</kbd>} {prompt.text}
-          </span>
-        ) : (
-          <span className="player-hud-idle">Nothing to do here</span>
+        {swatch !== null && (
+          <span className="carry-swatch" style={{ background: hex(swatch) }} aria-hidden="true" />
         )}
+        {carrying ? `Carrying: ${describeCarrying(carrying)}` : 'Hands free'}
       </p>
-      {hud.notice && (
+      {hud.notice ? (
+        // A refusal (e.g. nothing poured) takes the prompt's place for its few seconds, so the
+        // panel is never taller than a prompt makes it.
         <p className="player-hud-notice" role="status">
           {hud.notice}
+        </p>
+      ) : (
+        <p className="player-hud-prompt" aria-live="polite">
+          {hud.mixer ? (
+            'At the mixer panel'
+          ) : hud.sheenPicker ? (
+            'Choosing a sheen'
+          ) : prompt ? (
+            <span className="player-hud-prompt-line">
+              {prompt.key && <kbd>{prompt.key}</kbd>} {prompt.text}
+            </span>
+          ) : (
+            <span className="player-hud-idle">Nothing to do here</span>
+          )}
         </p>
       )}
     </section>

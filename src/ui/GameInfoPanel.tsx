@@ -11,16 +11,24 @@ interface GameInfoPanelProps {
   titleId: string
   /** Something worth knowing while playing, shown even while minimized (or `null`). */
   notice?: string | null
+  /** Shown first, minimized or not (the day, cash and revenue). */
+  header?: ReactNode
   children: ReactNode
 }
 
 /**
- * The in-game info panel, top left: room code, controls and buttons. It can be minimized to a
- * small button showing just its title, and restored; the choice is kept in this browser's
- * settings (`infoPanelMinimized`). Its buttons let go of focus when clicked, since Space (a
+ * The in-game info panel, top left under the day, cash and revenue (`header`): room code,
+ * controls and buttons. It can be minimized to a small button showing just its title, and
+ * restored; the choice is kept in this browser's settings (`infoPanelMinimized`). Its buttons let go of focus when clicked, since Space (a
  * second Interact key) would otherwise press them again.
  */
-export function GameInfoPanel({ title, titleId, notice = null, children }: GameInfoPanelProps) {
+export function GameInfoPanel({
+  title,
+  titleId,
+  notice = null,
+  header = null,
+  children,
+}: GameInfoPanelProps) {
   const store = useSettingsStore()
   const { infoPanelMinimized } = useSettings()
   const setMinimized = (minimized: boolean) => store.update({ infoPanelMinimized: minimized })
@@ -33,6 +41,7 @@ export function GameInfoPanel({ title, titleId, notice = null, children }: GameI
   if (infoPanelMinimized) {
     return (
       <section className="local-test-hud info-panel-minimized" aria-label="Game info">
+        {header}
         <button
           type="button"
           className="info-panel-toggle"
@@ -53,6 +62,7 @@ export function GameInfoPanel({ title, titleId, notice = null, children }: GameI
   }
   return (
     <section className="local-test-hud" aria-labelledby={titleId}>
+      {header}
       <div className="info-panel-head">
         <h1 id={titleId}>{title}</h1>
         <button

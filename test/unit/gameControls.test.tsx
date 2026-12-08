@@ -134,9 +134,15 @@ describe('the HUD', () => {
       const onOrders = vi.fn()
       const { rerender } = render(<ShortcutHints bindings={REMAPPED} active onOrders={onOrders} />)
       const hints = screen.getByRole('region', { name: 'Shortcuts' })
-      expect(hints).toHaveTextContent('Tab Recipe book')
-      expect(hints).toHaveTextContent('O Active orders')
+      // Short names on screen; the full ones are the buttons' names.
+      expect(hints).toHaveTextContent('Tab Recipes')
+      expect(hints).toHaveTextContent('O Orders')
       expect(hints).toHaveTextContent('F Ping')
+      expect(screen.getByRole('button', { name: 'Tab Recipe book' })).toHaveAttribute(
+        'title',
+        'Recipe book'
+      )
+      expect(screen.getByRole('button', { name: 'O Active orders' })).toBeInTheDocument()
 
       // Tab doesn't move focus during play.
       expect(press('Tab').defaultPrevented).toBe(true)
