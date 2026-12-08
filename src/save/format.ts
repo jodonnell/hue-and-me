@@ -8,21 +8,28 @@ import {
   SHEEN_IDS,
   campaignUnlocks,
   cleanName,
+  createStoreLayout,
   emptyCanContents,
   emptyStats,
   fitShelfCapacity,
+  isDirection,
+  isMachineId,
   keptValue,
   log,
+  placedMachines,
   readCanContents,
   readStock,
   startingStock,
   startingUnlocks,
+  withMachines,
+  withShelfCapacity,
   type CampaignPlayer,
   type CampaignState,
   type CarriedCan,
   type CanContents,
   type ClosingValue,
   type MachineKind,
+  type PlacedMachine,
   type PlayerId,
   type StoreStats,
   type StoredCan,
@@ -298,6 +305,36 @@ function migrateV8(save: Fields): Fields {
   }
 }
 
+/**
+ * Format 9 → format 10 (4.2: placing equipment). Format 10 lists each machine bought with its id
+ * and where it stands (`{ kind, id, x, y, facing }`). Format 9 machines stood where 4.1 built them:
+ * in the order bought, each in the first free spot of the equipment area, after the shelf was built
+ * for its capacity, so they're built that way here and their places written down. A name that isn't
+ * a known machine is left out (and logged), as format 9 did; a list format 9 would have refused
+ * (too long, not all strings) is passed on for the decoder to refuse.
+ */
+function migrateV9(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 10 }
+  const raw = field(campaign, 'machines')
+  const list = Array.isArray(raw) ? (raw as unknown[]) : null
+  if (!list || list.length > SAVE_CONFIG.maxMachines || list.some((m) => typeof m !== 'string')) {
+    return { ...save, version: 10 }
+  }
+  const kinds: MachineKind[] = []
+  for (const entry of list as string[]) {
+    const kind = MACHINE_KINDS.find((k) => k === entry)
+    if (kind) kinds.push(kind)
+    else log.warn('Unknown machine left out of a save', { machine: entry.slice(0, 32) })
+  }
+  const capacity = int(field(campaign, 'shelfCapacity'), 0, SAVE_CONFIG.maxSlots)
+  const store = createStoreLayout(CONFIG.store)
+  const shelved =
+    capacity === null ? store : withShelfCapacity(store, fitShelfCapacity(capacity), CONFIG)
+  const machines = placedMachines(withMachines(shelved, kinds, CONFIG).layout, CONFIG)
+  return { ...save, version: 10, campaign: { ...campaign, machines } }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -308,6 +345,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   6: migrateV6,
   7: migrateV7,
   8: migrateV8,
+  9: migrateV9,
 }
 
 export interface FormatOptions {
@@ -482,19 +520,36 @@ function decodeUnlocks(value: unknown): Unlocks | null {
 }
 
 /**
- * The machines bought, in the order they were built: a list of at most `SAVE_CONFIG.maxMachines`
- * strings (anything else refuses the save). A name that isn't a known machine (one since
- * retired) is left out and logged. Building them is up to the game: one with no room left in the
- * equipment area is left out then (`withMachines`).
+ * The machines bought, in the order they were built, and where each stands: a list of at most
+ * `SAVE_CONFIG.maxMachines` entries `{ kind, id, x, y, facing }` with a tile inside the largest
+ * store and a different id of the sim's form for its kind (anything else refuses the save). A name
+ * that isn't a known machine (one since retired) is left out and logged. Whether each still fits
+ * there is up to the game: one that doesn't goes to the first free spot, or is left out when
+ * there's no room (`withPlacedMachines`).
  */
-function decodeMachines(value: unknown): MachineKind[] | null {
+function decodeMachines(value: unknown): PlacedMachine[] | null {
   if (!Array.isArray(value) || value.length > SAVE_CONFIG.maxMachines) return null
-  const machines: MachineKind[] = []
+  const machines: PlacedMachine[] = []
+  const ids = new Set<string>()
   for (const entry of value as unknown[]) {
-    if (typeof entry !== 'string') return null
-    const kind = MACHINE_KINDS.find((k) => k === entry)
-    if (kind) machines.push(kind)
-    else log.warn('Unknown machine left out of a save', { machine: entry.slice(0, 32) })
+    if (!isObject(entry)) return null
+    const name = field(entry, 'kind')
+    const id = field(entry, 'id')
+    const x = int(field(entry, 'x'), 0, SAVE_CONFIG.maxTile)
+    const y = int(field(entry, 'y'), 0, SAVE_CONFIG.maxTile)
+    const facing = field(entry, 'facing')
+    if (typeof name !== 'string' || x === null || y === null || !isDirection(facing)) return null
+    if (typeof id !== 'string' || id.length > SAVE_CONFIG.maxStationIdChars || ids.has(id)) {
+      return null
+    }
+    ids.add(id)
+    const kind = MACHINE_KINDS.find((k) => k === name)
+    if (!kind) {
+      log.warn('Unknown machine left out of a save', { machine: name.slice(0, 32) })
+      continue
+    }
+    if (!isMachineId(id, kind)) return null
+    machines.push({ kind, id, x, y, facing })
   }
   return machines
 }

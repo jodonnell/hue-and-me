@@ -58,6 +58,11 @@ import {
   ticketStatus,
   findFocus,
   pourLimits,
+  isMovableMachine,
+  stationTypeName,
+  machineMoveOptions,
+  tileAt,
+  type MachineMoveOption,
   sameOunces,
   unavailableReason,
   type CanState,
@@ -80,6 +85,7 @@ import {
   type StationType,
   type TicketStatus,
   type DayStep,
+  type Direction,
 } from '@/src/sim'
 
 /*
@@ -212,6 +218,46 @@ export interface DayHud {
   newUnlocks: string[]
   /** The rules still to unlock something, in config order (what's coming). */
   comingUnlocks: string[]
+  /** When the shop is open: the equipment area for arranging machines; else `null`. */
+  arrange: ArrangeHud | null
+}
+
+/** What a tile of the arrange grid is. */
+export type ArrangeTile = 'wall' | 'door' | 'floor' | 'equipment' | 'opening' | 'customer'
+
+/** A station in (or partly in) the arrange grid. */
+export interface ArrangeStationHud {
+  id: string
+  /** "Shaker 2", "Shelf", ... */
+  name: string
+  /** Its footprint's top-left tile and size, in store tiles. */
+  x: number
+  y: number
+  width: number
+  height: number
+  /** The side it's worked from. */
+  facing: Direction
+  /** A machine the players bought, which they may move. */
+  movable: boolean
+  /** For a movable machine: every place in the grid and side, and why it can't go there. */
+  options: MachineMoveOption[]
+}
+
+/**
+ * The equipment area as the arrange grid shows it (see `arrange.ts` in the sim): a window of the
+ * store around the area, its tiles and stations, and where each bought machine may go.
+ */
+export interface ArrangeHud {
+  /** The step moves are made at (sent with each). */
+  step: DayStep
+  /** The window's top-left tile and size, in store tiles. */
+  x: number
+  y: number
+  width: number
+  height: number
+  /** The window's tiles, row by row. */
+  tiles: ArrangeTile[]
+  stations: ArrangeStationHud[]
 }
 
 /** One package size of a product in the shop. */
@@ -625,7 +671,101 @@ export function selectDayHud(
     shop: selectShop(state, config),
     newUnlocks: [...day.newUnlocks],
     comingUnlocks: pendingUnlocks(state.unlocks, config).map((rule) => rule.id),
+    arrange: selectArrange(state, config),
   }
+}
+
+/** The last arrange grid worked out, kept while the layout, cart and step stay the same. */
+let arrangeCache: {
+  state: Pick<GameState, 'layout'> & { cart: GameState['day']['cart'] }
+  step: DayStep
+  config: Config
+  hud: ArrangeHud
+} | null = null
+
+function arrangeTile(state: GameState, x: number, y: number): ArrangeTile {
+  const tile = tileAt(state.layout, x, y)
+  if (!tile || tile.kind === 'wall') return 'wall'
+  if (tile.kind === 'warehouseDoor') return 'door'
+  if (tile.zone === 'customer') return 'customer'
+  if (tile.area === 'equipment') return 'equipment'
+  return tile.area === 'employeeOpening' ? 'opening' : 'floor'
+}
+
+/** A station's name for the arrange grid: "Shelf", "Bin", "Front counter". */
+function stationName(type: StationType): string {
+  const name = stationTypeName(type)
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
+/**
+ * The arrange grid (see `ArrangeHud`), or `null` when the shop is closed or the store has no
+ * equipment area. The window is the area and two tiles around it, so the stations and walkways
+ * next to it show.
+ */
+export function selectArrange(state: GameState, config: Config = CONFIG): ArrangeHud | null {
+  const step = dayStep(state.day)
+  if (!step) return null
+  const cached = arrangeCache
+  if (
+    cached &&
+    cached.config === config &&
+    cached.state.layout === state.layout &&
+    sameData(cached.state.cart, state.day.cart) &&
+    sameDayStep(cached.step, step)
+  ) {
+    return cached.hud
+  }
+  const { layout } = state
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (let y = 0; y < layout.height; y++) {
+    for (let x = 0; x < layout.width; x++) {
+      if (tileAt(layout, x, y)?.area !== 'equipment') continue
+      minX = Math.min(minX, x)
+      minY = Math.min(minY, y)
+      maxX = Math.max(maxX, x)
+      maxY = Math.max(maxY, y)
+    }
+  }
+  if (minX === Infinity) return null
+  const margin = 2
+  const x0 = Math.max(0, minX - margin)
+  const y0 = Math.max(0, minY - margin)
+  const window = {
+    x: x0,
+    y: y0,
+    width: Math.min(layout.width - 1, maxX + margin) - x0 + 1,
+    height: Math.min(layout.height - 1, maxY + margin) - y0 + 1,
+  }
+  const tiles: ArrangeTile[] = []
+  for (let y = window.y; y < window.y + window.height; y++) {
+    for (let x = window.x; x < window.x + window.width; x++) tiles.push(arrangeTile(state, x, y))
+  }
+  const inWindow = (s: Station) =>
+    s.x < window.x + window.width &&
+    window.x < s.x + s.width &&
+    s.y < window.y + window.height &&
+    window.y < s.y + s.height
+  const stations = layout.stations.filter(inWindow).map((s): ArrangeStationHud => {
+    const movable = isMovableMachine(s, config)
+    return {
+      id: s.id,
+      name: machineLabel(state, s, config) ?? stationName(s.type),
+      x: s.x,
+      y: s.y,
+      width: s.width,
+      height: s.height,
+      facing: s.facing,
+      movable,
+      options: movable ? machineMoveOptions(state, s.id, window, config) : [],
+    }
+  })
+  const hud: ArrangeHud = { step, ...window, tiles, stations }
+  arrangeCache = { state: { layout, cart: state.day.cart }, step, config, hud }
+  return hud
 }
 
 /**
@@ -859,6 +999,7 @@ function sameDay(a: DayHud, b: DayHud): boolean {
     a.canConfirm === b.canConfirm &&
     sameData(a.forecast, b.forecast) &&
     sameData(a.shop, b.shop) &&
+    sameData(a.arrange, b.arrange) &&
     sameStats(a.stats, b.stats) &&
     sameStats(a.totals, b.totals) &&
     sameStock(a.stock, b.stock) &&

@@ -289,6 +289,10 @@ export function createGuestGame({
         // A shopping cart change: needs no focus; the host checks the step, cash and room.
         sent.action = action
         sent.cart = { ...read.cart, step: { ...read.cart.step } }
+      } else if (action === 'moveMachine' && read.machine) {
+        // A machine move: needs no focus; the host checks the step and the place.
+        sent.action = action
+        sent.machine = { ...read.machine, step: { ...read.machine.step } }
       } else if (action === 'claimOrder' && read.claim) {
         // A ticket's "mine" button: needs no focus; the host checks the order is still open.
         sent.action = action

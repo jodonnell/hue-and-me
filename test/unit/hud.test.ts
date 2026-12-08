@@ -53,6 +53,7 @@ describe('selectPlayerHud', () => {
         newUnlocks: [],
         // Everything but the starting set is still to come.
         comingUnlocks: CONFIG.unlocks.slice(1).map((rule) => rule.id),
+        arrange: null,
       },
       stockWarnings: [],
     })

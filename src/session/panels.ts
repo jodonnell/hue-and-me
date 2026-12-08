@@ -11,6 +11,7 @@ import {
   type PlayerId,
   type PlayerInput,
   type CartProduct,
+  type MachineMove,
   type SheenId,
 } from '@/src/sim'
 import type { MixerPanelHud } from './hud'
@@ -47,6 +48,8 @@ export type PanelCommand =
   | { kind: 'reviewCan'; day: number; canId: string; keep: boolean }
   /** The shop: add packages to the shared cart or take them out (see `changeCart` in the sim). */
   | { kind: 'cartChange'; step: DayStep; product: CartProduct; pack: number; delta: number }
+  /** The arrange grid: move or turn a bought machine (see `moveMachine` in the sim). */
+  | { kind: 'moveMachine'; move: MachineMove }
 
 /** At most this many panel presses wait for the sim. */
 const MAX_QUEUED_PANEL_COMMANDS = 3
@@ -98,6 +101,11 @@ export function panelCommandInput(command: PanelCommand): Omit<PlayerInput, 'mov
           delta: command.delta,
         },
       }
+    case 'moveMachine':
+      return {
+        action: 'moveMachine',
+        machine: { ...command.move, step: { ...command.move.step } },
+      }
     case 'claimOrder':
       return {
         action: 'claimOrder',
@@ -148,7 +156,8 @@ export function createProductionPanels({
         c?.kind === 'claimOrder' ||
         c?.kind === 'dayReady' ||
         c?.kind === 'reviewCan' ||
-        c?.kind === 'cartChange'
+        c?.kind === 'cartChange' ||
+        c?.kind === 'moveMachine'
       let command = noFocus(queue[0]) && keyPressed ? undefined : queue.shift()
       if (noFocus(command) && command) {
         // Holding interact (hammering) goes on while the claim is sent.

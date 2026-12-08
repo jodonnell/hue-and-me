@@ -2,6 +2,7 @@ import { CONFIG, diagonalMovePerTick, movePerTick, type Config } from './config'
 import { FOCUS_ACTIONS } from './interaction'
 import { log } from './log'
 import { INGREDIENT_IDS, SHEEN_IDS } from './paint'
+import { isDirection } from './equipment'
 import { isSolidTile } from './store'
 import { isCartProduct, isPack } from './purchasing'
 import type {
@@ -11,6 +12,7 @@ import type {
   Focus,
   IngredientId,
   DayStep,
+  MachineMove,
   OrderClaim,
   Player,
   PlayerAction,
@@ -46,6 +48,7 @@ const ACTIONS: readonly PlayerAction[] = [
   'dayReady',
   'reviewCan',
   'cartChange',
+  'moveMachine',
 ]
 
 /** An order claim from untrusted input, or `null` if malformed. */
@@ -111,6 +114,34 @@ export function toCartChange(
   return { step, product, pack, delta }
 }
 
+/** Station ids as config and the sim make them: lowercase words joined by dashes. */
+const STATION_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+){0,7}$/
+
+/** Longest station id a machine move may name. */
+const MAX_STATION_ID = 64
+
+/**
+ * A machine move from untrusted input, or `null` if malformed: a day step, a station id, a tile
+ * (whole numbers from 0 to `maxTile`) and a side. Whether the machine can go there is checked by
+ * the sim.
+ */
+export function toMachineMove(value: unknown, maxTile: number): MachineMove | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  const get = (key: string) => (Object.hasOwn(record, key) ? record[key] : undefined)
+  const step = toDayStep(get('step'))
+  const stationId = get('stationId')
+  const x = get('x')
+  const y = get('y')
+  const facing = get('facing')
+  if (!step || typeof stationId !== 'string' || stationId.length > MAX_STATION_ID) return null
+  if (!STATION_ID.test(stationId) || !isDirection(facing)) return null
+  const tile = (n: unknown): n is number =>
+    typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= maxTile
+  if (!tile(x) || !tile(y)) return null
+  return { step, stationId, x, y, facing }
+}
+
 /** Pours from untrusted input: at most `max` known ingredients, or `null`. */
 export function toPours(value: unknown, max: number): IngredientId[] | null {
   if (!Array.isArray(value) || value.length > max) return null
@@ -152,12 +183,13 @@ function toAction(value: unknown): PlayerAction | null {
 
 /**
  * Turns untrusted input (e.g. from the guest) into a valid `PlayerInput`: each axis becomes -1, 0
- * or 1 by sign; anything that isn't a finite number becomes 0. A missing or unknown action
- * becomes `none`. `hold` is kept only when it is exactly `true`. `sheen` is kept only with
- * `interact`, `pours` only with `mixerDispense`, `claim` only with `claimOrder`, and `ready` (a
- * boolean) and `readyFor` (a day step) only with `dayReady`, `review` only with `reviewCan`, and
- * `cart` only with `cartChange`; an unknown sheen, pours that aren't a can's worth of known
- * ingredients, a malformed claim, ready mark, review mark or cart change drop the command.
+ * or 1 by sign; anything that isn't a finite number becomes 0. A missing or unknown action becomes
+ * `none`. `hold` is kept only when it is exactly `true`. `sheen` is kept only with `interact`,
+ * `pours` only with `mixerDispense`, `claim` only with `claimOrder`, and `ready` (a boolean) and
+ * `readyFor` (a day step) only with `dayReady`, `review` only with `reviewCan`, and `cart` only
+ * with `cartChange`; an unknown sheen, pours that aren't a can's worth of known ingredients, a
+ * malformed claim, ready mark, review mark, cart change or machine move (`machine`, only with
+ * `moveMachine`) drop the command.
  */
 export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInput {
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
@@ -230,6 +262,15 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     if (cart) input.cart = cart
     else {
       log.warn('Invalid cart change; command ignored', { cart: typeof raw })
+      input.action = 'none'
+    }
+  }
+  if (input.action === 'moveMachine') {
+    const raw = Object.hasOwn(record, 'machine') ? record.machine : undefined
+    const machine = toMachineMove(raw, Number.MAX_SAFE_INTEGER)
+    if (machine) input.machine = machine
+    else {
+      log.warn('Invalid machine move; command ignored', { machine: typeof raw })
       input.action = 'none'
     }
   }

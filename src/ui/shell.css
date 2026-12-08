@@ -2049,3 +2049,131 @@
   margin: 0.5rem 0 0;
   font-weight: 600;
 }
+
+/* Arranging machines between days (4.2): a top-down grid of the equipment area */
+
+.arrange {
+  --arrange-tile: 3.2rem;
+  text-align: left;
+}
+
+.arrange p {
+  margin: 0 0 0.4rem;
+}
+
+.arrange-grid {
+  display: grid;
+  gap: 2px;
+  justify-content: center;
+  margin: 0.4rem 0;
+}
+
+.arrange-tile {
+  padding: 0;
+  font: inherit;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: #e9dfcb;
+}
+
+.arrange-tile:not(:disabled) {
+  cursor: pointer;
+}
+
+.arrange-tile.tile-wall,
+.arrange-tile.tile-door {
+  background: #8a7a68;
+}
+
+.arrange-tile.tile-customer {
+  background: #cfe3e0;
+}
+
+.arrange-tile.tile-opening {
+  background: #f1d7b5;
+}
+
+.arrange-tile.tile-equipment {
+  background: #f8f1e3;
+  border: 2px dashed var(--line);
+}
+
+.arrange-tile.tile-equipment.fits {
+  border: 2px solid var(--teal-dark);
+  box-shadow: inset 0 0 0 2px #bfe5dd;
+}
+
+.arrange-station {
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 3px;
+  padding: 0.1rem;
+  overflow: hidden;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+  color: var(--ink);
+  pointer-events: none;
+  background: #d8c6a7;
+  border: 2px solid #9c8a6e;
+  border-radius: 6px;
+}
+
+.arrange-station.movable {
+  pointer-events: auto;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 800;
+  background: #ffe2bf;
+  border-color: var(--orange-dark);
+}
+
+.arrange-station.selected {
+  color: var(--paper);
+  background: var(--orange-dark);
+}
+
+/* The side a station is worked from: a thick edge. */
+.arrange-station.facing-north {
+  border-top-width: 6px;
+}
+
+.arrange-station.facing-south {
+  border-bottom-width: 6px;
+}
+
+.arrange-station.facing-east {
+  border-right-width: 6px;
+}
+
+.arrange-station.facing-west {
+  border-left-width: 6px;
+}
+
+.arrange-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  align-items: center;
+  justify-content: center;
+}
+
+.arrange-controls [aria-pressed='true'] {
+  color: var(--paper);
+  background: var(--teal-dark);
+}
+
+.arrange .arrange-message {
+  min-height: 1.2em;
+  font-weight: 800;
+  color: #a3261b;
+}
+
+.arrange .shop-cart-note {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { GameViewOptions } from '@/src/render'
 import { createKeyboardInput, createLocalGame } from '@/src/session'
-import { CONFIG, type Config, type DayStep } from '@/src/sim'
+import { CONFIG, type Config, type DayStep, type MachineMove } from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { DayClock, DayPanel } from './DayPanels'
 import { ControlsHelp, GameInfoPanel } from './GameInfoPanel'
@@ -79,6 +79,10 @@ export default function LocalTestScreen({
       game.sendPanel({ kind: 'cartChange', step, product, pack, delta }),
     [game]
   )
+  const moveMachine = useCallback(
+    (move: MachineMove) => game.sendPanel({ kind: 'moveMachine', move }),
+    [game]
+  )
   const confirmDay = useCallback(() => {
     game.confirmDay()
   }, [game])
@@ -144,6 +148,7 @@ export default function LocalTestScreen({
         onReady={readyForDay}
         onReview={reviewCan}
         onCartChange={changeCart}
+        onMoveMachine={moveMachine}
         onConfirm={confirmDay}
         disabled={menuOpen}
       />
@@ -190,6 +195,7 @@ export default function LocalTestScreen({
         recipeBookOpen={overlays.bookOpen}
         onOrders={overlays.toggleOrders}
         ordersOpen={overlays.ordersOpen}
+        tabMovesFocus={hud.day.phase === 'beforeOpening' || hud.day.phase === 'results'}
       >
         <StockWarnings warnings={hud.stockWarnings} />
       </ShortcutHints>

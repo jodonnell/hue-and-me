@@ -9,6 +9,7 @@ import {
   toCartChange,
   toClaim,
   toDayStep,
+  toMachineMove,
   toPours,
   type Apron,
   type Axis,
@@ -22,6 +23,7 @@ import {
   type LobbyPlayer,
   type LobbyRequest,
   type LobbyState,
+  type MachineMove,
   type MenuScreen,
   type PauseState,
   type OrderClaim,
@@ -89,6 +91,8 @@ export interface GuestInput {
   review?: CanReview
   /** With `cartChange`: packages added to the shared cart (or taken out) and the step it's for. */
   cart?: CartChange
+  /** With `moveMachine`: the machine, where it goes and the step the move is for. */
+  machine?: MachineMove
 }
 
 /** Guest → host. */
@@ -336,13 +340,15 @@ function decodeFocus(value: unknown): Focus | null {
 /**
  * One tick of guest input: a positive sequence number, axes of exactly -1, 0 or 1, and either no
  * command, a key command with the focus it was meant for (a command without one is meaningless,
- * since the host checks it, so the whole input is refused; choosing a sheen also names the
- * sheen), or a mixer panel command with no focus (Dispense with its pours: one to a can's worth
- * of known ingredients), an order claim with no focus (an order number from 1 and whether
- * it's now the guest's), or a day ready mark with no focus (`ready`, a boolean), or a round-end review mark with no
- * focus (`review`: a day, a can id and whether it's kept), or a shopping cart change with no focus
- * (`cart`: a day step, a product, a package size and a number of packages). `hold` (interact held down, for hammering) is missing, `false` or
- * `true`, with any of these; anything else refuses the input.
+ * since the host checks it, so the whole input is refused; choosing a sheen also names the sheen),
+ * or a mixer panel command with no focus (Dispense with its pours: one to a can's worth of known
+ * ingredients), an order claim with no focus (an order number from 1 and whether it's now the
+ * guest's), or a day ready mark with no focus (`ready`, a boolean), or a round-end review mark with
+ * no focus (`review`: a day, a can id and whether it's kept), or a shopping cart change with no
+ * focus (`cart`: a day step, a product, a package size and a number of packages), or a machine move
+ * with no focus (`machine`: a day step, a station id, a tile inside the largest layout and a side).
+ * `hold` (interact held down, for hammering) is missing, `false` or `true`, with any of these;
+ * anything else refuses the input.
  */
 function decodeGuestInput(value: unknown): GuestInput | null {
   if (!isObject(value)) return null
@@ -380,6 +386,13 @@ function decodeInputCommand(value: Fields): GuestInput | null {
     if (field(value, 'seenFocus') !== null || !cart || cart.step.day > NET_CONFIG.maxDay)
       return null
     return { seq, moveX, moveY, action: 'cartChange', seenFocus: null, cart }
+  }
+  if (rawAction === 'moveMachine') {
+    const machine = toMachineMove(field(value, 'machine'), NET_CONFIG.maxLayoutSide - 1)
+    if (field(value, 'seenFocus') !== null || !machine || machine.step.day > NET_CONFIG.maxDay) {
+      return null
+    }
+    return { seq, moveX, moveY, action: 'moveMachine', seenFocus: null, machine }
   }
   if (rawAction === 'claimOrder') {
     if (field(value, 'seenFocus') !== null) return null

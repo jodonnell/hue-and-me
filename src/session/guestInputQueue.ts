@@ -94,6 +94,9 @@ export function createGuestInputQueue({
     if (input.readyFor !== undefined) result.readyFor = { ...input.readyFor }
     if (input.review !== undefined) result.review = { ...input.review }
     if (input.cart !== undefined) result.cart = { ...input.cart, step: { ...input.cart.step } }
+    if (input.machine !== undefined) {
+      result.machine = { ...input.machine, step: { ...input.machine.step } }
+    }
     return result
   }
 
@@ -144,6 +147,7 @@ export function createGuestInputQueue({
               readyFor: input.readyFor,
               review: input.review,
               cart: input.cart,
+              machine: input.machine,
             }
           : after
         if (hold) input = { ...input, hold: true }

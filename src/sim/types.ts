@@ -208,6 +208,9 @@ export interface Player {
  * `cartChange` adds packages to the shared shopping cart or takes them out (`PlayerInput.cart`,
  * see `purchasing.ts`), before opening or at the results; it needs no focus and is ignored at any
  * other step.
+ *
+ * `moveMachine` moves or turns a bought machine in the equipment area (`PlayerInput.machine`, see
+ * `arrange.ts`), at the same times as the cart; it needs no focus and is ignored at any other step.
  */
 export type PlayerAction =
   | 'none'
@@ -220,6 +223,7 @@ export type PlayerAction =
   | 'dayReady'
   | 'reviewCan'
   | 'cartChange'
+  | 'moveMachine'
 
 /**
  * With `claimOrder`: mark an order as this player's ("mine", `mine: true`) or drop that mark.
@@ -278,6 +282,20 @@ export interface CartChange {
   product: CartProduct
   pack: number
   delta: number
+}
+
+/**
+ * With `moveMachine`: put the bought machine `stationId` with its footprint's top-left tile at
+ * (`x`, `y`), worked from `facing` (turning it is a move to the same tile with another facing).
+ * `step` is the step the move was made at (before opening or the results of a day); at any other
+ * it's ignored.
+ */
+export interface MachineMove {
+  step: DayStep
+  stationId: string
+  x: number
+  y: number
+  facing: Direction
 }
 
 /** The command bound to a key, whose target is the player's focus. */
@@ -370,6 +388,8 @@ export interface PlayerInput {
   review?: CanReview
   /** With `cartChange`: what to add to the shared cart or take out of it. */
   cart?: CartChange
+  /** With `moveMachine`: which machine, and where it goes. */
+  machine?: MachineMove
   /**
    * The focus the player saw when they pressed the command key (a networked guest sends it, since
    * its view lags the host's). If present, the command runs only if it still equals the sim's own

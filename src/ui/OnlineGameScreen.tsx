@@ -5,6 +5,7 @@ import {
   CONFIG,
   DEFAULT_PLAYER_NAMES,
   type DayStep,
+  type MachineMove,
   type MenuScreen,
   type PlayerId,
 } from '@/src/sim'
@@ -109,6 +110,10 @@ export default function OnlineGameScreen({
       game.sendPanel({ kind: 'cartChange', step, product, pack, delta }),
     [game]
   )
+  const moveMachine = useCallback(
+    (move: MachineMove) => game.sendPanel({ kind: 'moveMachine', move }),
+    [game]
+  )
   const confirmDay = useCallback(() => {
     game.confirmDay?.()
   }, [game])
@@ -203,6 +208,7 @@ export default function OnlineGameScreen({
           onReady={readyForDay}
           onReview={reviewCan}
           onCartChange={changeCart}
+          onMoveMachine={moveMachine}
           saveNote={saveNote}
           onConfirm={game.role === 'host' ? confirmDay : null}
           disabled={paused}
@@ -259,6 +265,7 @@ export default function OnlineGameScreen({
         recipeBookOpen={bookOpen}
         onOrders={overlays.toggleOrders}
         ordersOpen={ordersOpen}
+        tabMovesFocus={hud.day.phase === 'beforeOpening' || hud.day.phase === 'results'}
       >
         {running && <StockWarnings warnings={hud.stockWarnings} />}
       </ShortcutHints>

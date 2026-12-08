@@ -93,6 +93,7 @@ function hud(
       shop: null,
       newUnlocks: [],
       comingUnlocks: [],
+      arrange: null,
       forecastNotYet: [],
     },
     stockWarnings: [],

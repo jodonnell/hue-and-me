@@ -15,6 +15,11 @@ interface ShortcutHintsProps {
   onOrders?: () => void
   /** Whether the order list is open (its hint shows as pressed). */
   ordersOpen?: boolean
+  /**
+   * Tab (the browser's key) moves focus instead of working as a shortcut: while the day panel is
+   * open, so its tabs, shop and arrange grid can be used from the keyboard. Its hint still works.
+   */
+  tabMovesFocus?: boolean
   /** Shown above the shortcuts (the stock warnings). */
   children?: ReactNode
 }
@@ -28,7 +33,7 @@ export const COMING_SOON_MS = 2000
  * Bottom-right HUD (the UI spec): the recipe book, orders and ping shortcuts with their bound keys.
  * The recipe-book key (or clicking its hint) opens and closes the color book, the orders key the
  * order list; ping doesn't exist yet, so it says "coming soon". While `active`, their keys don't
- * do what the browser would (Tab doesn't move focus).
+ * do what the browser would (Tab doesn't move focus), except Tab while `tabMovesFocus`.
  */
 export function ShortcutHints({
   bindings,
@@ -37,6 +42,7 @@ export function ShortcutHints({
   recipeBookOpen = false,
   onOrders,
   ordersOpen = false,
+  tabMovesFocus = false,
   children,
 }: ShortcutHintsProps) {
   const layout = useKeyLayout()
@@ -70,6 +76,7 @@ export function ShortcutHints({
     if (!active) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTyping(event) || event.ctrlKey || event.metaKey || event.altKey) return
+      if (tabMovesFocus && event.key === 'Tab') return
       const action = shortcutForKey(event.code, bindings)
       if (!action) return
       event.preventDefault()
@@ -77,7 +84,7 @@ export function ShortcutHints({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [active, bindings, show])
+  }, [active, bindings, show, tabMovesFocus])
 
   return (
     <section className="shortcut-hints" aria-label="Shortcuts">

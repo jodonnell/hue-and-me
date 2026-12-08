@@ -260,7 +260,7 @@ describe('parseSave', () => {
         },
       },
     })
-    expect(SAVE_FORMAT_VERSION).toBe(9)
+    expect(SAVE_FORMAT_VERSION).toBe(10)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -739,10 +739,14 @@ describe('format 9: equipment', () => {
   })
 
   it('keeps the machines bought, leaves out unknown ones and refuses junk', () => {
-    const kept = parseSave(rawCampaign({ machines: ['dualShaker', 'shaker', 'jetpack'] }))
-    expect(kept.ok && kept.save.campaign.machines).toEqual(['dualShaker', 'shaker'])
+    const v9 = (machines: unknown) => ({ ...rawCampaign({ machines }), version: 9 })
+    const kept = parseSave(v9(['dualShaker', 'shaker', 'jetpack']))
+    expect(kept.ok && kept.save.campaign.machines.map((m) => m.kind)).toEqual([
+      'dualShaker',
+      'shaker',
+    ])
     for (const bad of [undefined, null, 'shaker', [1], Array(65).fill('shaker')]) {
-      expect(parseSave(rawCampaign({ machines: bad })), JSON.stringify(bad)).toEqual({
+      expect(parseSave(v9(bad)), JSON.stringify(bad)).toEqual({
         ok: false,
         error: 'invalid',
       })
@@ -750,5 +754,54 @@ describe('format 9: equipment', () => {
     const spent = { ...emptyStats(), spentOnEquipment: 800 }
     const parsed = parseSave(rawCampaign({ stats: spent }))
     expect(parsed.ok && parsed.save.campaign.stats).toEqual(spent)
+  })
+})
+
+describe('format 10: machine places', () => {
+  it('places a format 9 save’s machines where 4.1 built them', () => {
+    const v9 = {
+      ...rawCampaign({ machines: ['shaker', 'dualShaker', 'mixer'], shelfCapacity: 24 }),
+      version: 9,
+    }
+    const parsed = parseSave(v9)
+    expect(parsed.ok && parsed.save.version).toBe(10)
+    expect(parsed.ok && parsed.save.campaign.machines).toEqual([
+      { kind: 'shaker', id: 'shaker-2', x: 8, y: 3, facing: 'west' },
+      { kind: 'dualShaker', id: 'dual-shaker-1', x: 10, y: 3, facing: 'west' },
+      { kind: 'mixer', id: 'mixer-2', x: 8, y: 4, facing: 'west' },
+    ])
+  })
+
+  it('keeps each machine’s place and refuses malformed ones', () => {
+    const machines = [
+      { kind: 'expressShaker', id: 'express-shaker-3', x: 10, y: 4, facing: 'south' },
+      { kind: 'jetpack', id: 'jetpack-1', x: 9, y: 3, facing: 'north' },
+    ]
+    const parsed = parseSave(rawCampaign({ machines }))
+    expect(parsed.ok && parsed.save.campaign.machines).toEqual([machines[0]])
+    const good = { kind: 'shaker', id: 'shaker-2', x: 8, y: 3, facing: 'west' }
+    for (const bad of [
+      ['shaker'],
+      [{ ...good, x: -1 }],
+      [{ ...good, y: 1.5 }],
+      [{ ...good, x: SAVE_CONFIG.maxTile + 1 }],
+      [{ ...good, facing: 'up' }],
+      [{ ...good, kind: 3 }],
+      [{ x: 8, y: 3, facing: 'west' }],
+      [{ ...good, id: undefined }],
+      [{ ...good, id: 'mixer-2' }],
+      [{ ...good, id: 'shaker-0' }],
+      [{ ...good, id: 'shaker-2x' }],
+      [good, { ...good, x: 10 }],
+      Array.from({ length: SAVE_CONFIG.maxMachines + 1 }, (_, i) => ({
+        ...good,
+        id: `shaker-${i + 2}`,
+      })),
+    ]) {
+      expect(parseSave(rawCampaign({ machines: bad })), JSON.stringify(bad)).toEqual({
+        ok: false,
+        error: 'invalid',
+      })
+    }
   })
 })

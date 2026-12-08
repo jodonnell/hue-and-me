@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { DayHud, UnlocksHud } from '@/src/session'
 import { CONFIG, colorByCode, type DayStep, type IngredientId, type SheenId } from '@/src/sim'
+import { ArrangeTab, type MoveMachineHandler } from './ArrangeView'
 import { dayClockText } from './dayText'
 import { ResultsTable, ShelfReview } from './DayResultsView'
 import {
@@ -20,8 +21,8 @@ import { unlockCondition, unlockIdText, unlockRuleName } from './unlockText'
  * colors before opening (and whether the last day was saved), the day's results, rating and the
  * round-end review after it, and the ready flow (both ready, the host confirms). Both times the
  * panel also has the shared shop's tabs (cans, sheens, ingredients, storage, equipment) and the
- * cart, which
- * the host's confirm buys.
+ * cart, which the host's confirm buys, and the arrange tab, where either player moves the machines
+ * they bought.
  */
 
 /** The clock at the top centre. */
@@ -66,13 +67,15 @@ interface DayPanelProps {
   onReview?: (canId: string, keep: boolean, day: number) => void
   /** A shop button: packages added to the shared cart, or taken out. */
   onCartChange?: CartChangeHandler
+  /** The arrange tab: a bought machine moved or turned. */
+  onMoveMachine?: MoveMachineHandler
   /** Before opening: what became of the last day's autosave, or `null`. */
   saveNote?: string | null
   /** Buttons are disabled (the game is paused). */
   disabled?: boolean
 }
 
-type DayTab = 'main' | 'emptyCans' | 'sheen' | 'ingredient' | 'storage' | 'equipment'
+type DayTab = 'main' | 'emptyCans' | 'sheen' | 'ingredient' | 'storage' | 'equipment' | 'arrange'
 
 const SHOP_TABS: [DayTab, string][] = [
   ['emptyCans', 'Cans'],
@@ -80,6 +83,7 @@ const SHOP_TABS: [DayTab, string][] = [
   ['ingredient', 'Ingredients'],
   ['storage', 'Storage'],
   ['equipment', 'Equipment'],
+  ['arrange', 'Arrange'],
 ]
 
 /** The panel before opening and with the day's results; nothing at other times. */
@@ -100,6 +104,7 @@ function DayPanelContent({
   onConfirm,
   onReview,
   onCartChange,
+  onMoveMachine,
   saveNote = null,
   disabled = false,
 }: DayPanelProps) {
@@ -157,6 +162,14 @@ function DayPanelContent({
           <StorageTab shop={shop} onChange={onChange} disabled={disabled} />
         ) : tab === 'equipment' && shop ? (
           <EquipmentTab shop={shop} onChange={onChange} disabled={disabled} />
+        ) : tab === 'arrange' ? (
+          day.arrange && (
+            <ArrangeTab
+              arrange={day.arrange}
+              onMove={onMoveMachine ?? (() => {})}
+              disabled={disabled}
+            />
+          )
         ) : shop && tab !== 'storage' && tab !== 'equipment' ? (
           <>
             <ForecastView forecast={day.forecast} today={!results} notYet={day.forecastNotYet} />

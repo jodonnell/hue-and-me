@@ -17,6 +17,7 @@ import { advancePours, applyMixerCommand, expireMixerLocks, movementInput } from
 import { IDLE_INPUT, isPlayerPlacementFree, movePlayer, sanitizeInput } from './movement'
 import { claimOrder, refreshOrderStatuses } from './orders'
 import { changeCart } from './purchasing'
+import { moveMachine } from './arrange'
 import { reviewCan } from './review'
 import { createRng } from './rng'
 import { advanceCollection } from './serving'
@@ -122,7 +123,8 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  * A `claimOrder` command (a ticket's "mine" button) runs with the other commands in step 2, as
  * do deliveries to customers (interact on a customer, paid at once), `dayReady` marks,
  * round-end review marks (`reviewCan`, at the results only; see `review.ts`) and shopping cart
- * changes (`cartChange`, before opening and at the results; see `purchasing.ts`).
+ * changes (`cartChange`, before opening and at the results; see `purchasing.ts`), and so do
+ * machine moves (`moveMachine`, at the same times; see `arrange.ts`).
  *
  * Outside working hours (before opening, lights out, results; see `productionOpen`) nobody can
  * work: key, mixer panel and claim commands are refused (players have no focus then), nobody
@@ -175,6 +177,13 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
       const changed = changeCart(next, id, input.cart, config)
       if (changed.ok) next = changed.value
       else log.debug('Command rejected', { playerId: id, action, reason: changed.reason })
+      return
+    }
+    if (action === 'moveMachine') {
+      if (!input.machine) return
+      const moved = moveMachine(next, id, input.machine, config)
+      if (moved.ok) next = moved.value
+      else log.debug('Command rejected', { playerId: id, action, reason: moved.reason })
       return
     }
     if (!working) {

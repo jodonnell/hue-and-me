@@ -14,7 +14,7 @@
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 13/13 ✅    |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅      |
-| 4    | Warehouse, equipment and cooperation       | 1/6         |
+| 4    | Warehouse, equipment and cooperation       | 2/6         |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
 How this plan is organized:
@@ -266,7 +266,7 @@ Revised after Task 3. What Task 3 leaves for this task (read the 3.x "Decisions 
   - Until 4.2 adds placement, a bought machine goes into the first free spot of the open area behind the front desk (the 3×2 equipment area); buying is refused when there's no room. The bots buy and use real machines, replacing 3.7's model.
   - **Done when:** tests cover buying each machine once, its timings and states, and both players using it in networked play.
 
-- [ ] **4.2 Placing equipment**
+- [x] **4.2 Placing equipment**
   - Between days, grid-based placement in the open area behind the front desk (and expansions later): move, rotate, rearrange; validated for collisions, doors, paths and machine access. No placement during a day. Layout saved.
   - **Done when:** tests cover valid and invalid placements, path checks, persistence, and both players seeing the same layout.
 
@@ -485,6 +485,8 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 4.1: Machines keep the existing station types plus a `machine` field (shaker, expressShaker, dualShaker, mixer, advancedMixer, lidStation, autoLidHammer; `CONFIG.machines`, `src/sim/equipment.ts`), with ids like `shaker-2`, `express-shaker-1`. Express shaker 10 s, standard and dual 15 s (dual has two slots); the advanced mixer pours 2 oz per step; the auto-lid hammer holds one can, lids it on placement and seals it by itself in 3 s (locked until sealed). Each machine slot has a state tag: Free / In use / Working / Paused / Done / Low paint / Bad mix.
 - 4.1: Machines are a cart product (`machine`) in a new Equipment tab, charged once under the ledger's `equipment` category and built at the host's confirm in cart (shop) order into the first free equipment spot: (8,3)W, (8,4)W, (10,4)W, (10,3)W (all worked from the walkway at x=9, so no machine shares a working tile with a shelf at any capacity) — room for 4 one-tile machines; a dual shaker takes two tiles. The cart refuses locked machines, too little cash, or no room (checked against the layout the cart would produce, shelves first). Shaker, mixer and lid station are sold from day 1; the four advanced machines from day 13 (new `automation` unlock rule). The worktable and supply rack wait for the warehouse (4.3). Save format 9 (machines bought, rebuilt on load; cans restore to the same machine slot, including sealed cans on lid stations and the auto-lid hammer); protocol 21. Dev-only `&cash=N`.
 - 4.1: The economy simulation buys real shakers through the cart (replacing 3.7's model); the bots use every shaker slot but only the first mixer and lid station. Measured (human-speed, 6 seeds): second shaker at day 7's results, third at day 10–11; lost per day 0.06 (days 10–15), 0.63 (16–20), 1.10 (21–25); flat out a pair makes about 12 / 22.7 / 23 cans a day with 1 / 2 / 3 shakers (labour-bound after two).
+- 4.2: Either player arranges bought machines in an "Arrange" tab of the day panel (`src/sim/arrange.ts`, `src/ui/ArrangeView.tsx`): a top-down grid of the equipment area plus 2 tiles around it; click a machine, click a tile, turn it with North/East/South/West, or nudge it with arrows. Each move is one absolute command (`moveMachine`: step, station id, top-left tile, facing), allowed only while the shop is open (before opening until the countdown, and at results); it clears both ready marks; refused places show the reason (also in each tile's label) and send nothing; while the day panel is up Tab moves focus instead of opening the color book. Only bought machines move (the starting mixer, lid station and shaker and the shelves stay fixed). Machines move with their contents; anyone standing there steps aside.
+- 4.2: A machine must stand on free equipment-area (`o`) floor; its working tile must be open employee floor and not any other station's working tile, including shelf units not built yet; with every shelf unit built, every station, spawn, the opening and the door stay reachable. A move that leaves the cart's machines no room is refused. New machines try the 4.1 spots first, then any tile and facing. Save format 10 stores `{kind, id, x, y, facing}` per bought machine (ids survive gaps, so cans return to the right machine; a machine with no room is dropped and its cans count as waste once) (4.1 saves migrate to their 4.1 spots; a saved place that no longer fits falls back to the first free spot). Protocol 22.
 
 ## Development spec: development instructions
 

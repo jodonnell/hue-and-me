@@ -138,7 +138,7 @@ export function clearPlayersFromStations(state: GameState, config: Config = CONF
     if (isPlayerPlacementFree(layout, player, others, config)) continue
     const spot = nearestFreeSpot(layout, player, others, config)
     if (!spot) continue
-    log.info('Player moved clear of the shelf', { playerId: player.id })
+    log.info('Player moved clear of a station', { playerId: player.id })
     players = players.map((p) => (p.id === player.id ? { ...p, ...spot, moving: false } : p))
     moved = true
   }

@@ -93,6 +93,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Auto-lid hammer unlock (from 4.1).** Default: day 13 with the other advanced machines. Alternative: earlier, since it saves labour.
 - **Machine build order (from 4.1).** Default: cart (shop) order. Alternative: click order (4.2's placement will let players move them anyway).
 - **Third shaker barely helps a pair (from 4.1).** About 22.7 → 23 cans a day: past two shakers a pair is labour-bound (one mixer, one lid station). Default: leave; a second mixer or the auto-lid is the next step up. Alternative: retune demand or targets.
+- **Moving the starting machines (from 4.2).** Default: no, the starting mixer, lid station and shaker stay by the supplies. Alternative: make them movable too.
+- **Placeable floor before the warehouse (from 4.2).** The 3×2 area holds about 4 one-tile machines. Default: unchanged until the warehouse (4.3). Alternative: open more floor now.
+- **Arranging covers the store (from 4.2).** The Arrange grid sits in the day panel over most of the store. Default: keep. Alternative: an in-world overlay later.
 
 ## Defaults to tune in playtesting
 

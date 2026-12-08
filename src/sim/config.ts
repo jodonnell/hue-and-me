@@ -561,8 +561,9 @@ const values = {
     },
   } as Record<MachineKind, MachineSpec>,
   /**
-   * Where bought machines go until placement comes (Task 4.2): the open equipment area behind the
-   * front desk (the `o` tiles, 3×2). A machine goes to the first of these spots where it fits:
+   * Where a bought machine goes first: the open equipment area behind the front desk (the `o`
+   * tiles, 3×2). A new machine goes to the first of these spots where it fits (then to any tile of
+   * the area that fits; between days players move machines anywhere on it, see `arrange.ts`):
    * its footprint runs from the spot along its working side (south for one worked from the west
    * or east, east for one worked from the north or south) over free equipment-area tiles, and it
    * must leave every station reachable (see `placementProblem` in `equipment.ts`). Each spot's

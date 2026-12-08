@@ -180,7 +180,9 @@ describe('buying machines', () => {
       const later = Array.from({ length: 40 }).reduce<GameState>((s) => tick(s, {}), next)
       expect(later.cash).toBe(next.cash)
       expect(later.stats.spentOnEquipment).toBe(price)
-      expect(captureCampaign(next, lobby())?.machines).toEqual([kind])
+      expect(captureCampaign(next, lobby())?.machines).toEqual([
+        { kind, id: built[0].id, x: spot.x, y: spot.y, facing: spot.facing },
+      ])
       expect(isPlainJson(next)).toBe(true)
     }
   })
@@ -255,7 +257,7 @@ describe('buying machines', () => {
     for (const kind of ['autoLidHammer', 'dualShaker'] as const) state = ok(addMachine(state, kind))
     const next = confirm(state)
     const campaign = captureCampaign(next, lobby())!
-    expect(campaign.machines).toEqual(['dualShaker', 'autoLidHammer'])
+    expect(campaign.machines.map((m) => m.kind)).toEqual(['dualShaker', 'autoLidHammer'])
     const loaded = createGameFromCampaign(1, campaign)
     expect(machinesOf(loaded.layout)).toEqual(machinesOf(next.layout))
   })
@@ -639,7 +641,11 @@ describe('cans in bought machines', () => {
       nextCanId: 5,
     }
     const campaign = captureCampaign(game, lobby())!
-    expect(campaign.machines).toEqual(['dualShaker', 'autoLidHammer', 'lidStation'])
+    expect(campaign.machines.map((m) => m.kind)).toEqual([
+      'dualShaker',
+      'autoLidHammer',
+      'lidStation',
+    ])
     const decoded = await decodeSaveCode(await encodeSaveCode({ ...sampleSave(), campaign }))
     expect(decoded.ok).toBe(true)
     if (!decoded.ok) return

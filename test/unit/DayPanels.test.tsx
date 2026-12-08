@@ -70,6 +70,7 @@ function day(patch: Partial<DayHud> = {}): DayHud {
     shop: null,
     newUnlocks: [],
     comingUnlocks: [],
+    arrange: null,
     forecastNotYet: [],
     ...patch,
   }
@@ -438,7 +439,15 @@ describe('the shop between days', () => {
   it('opens on the results, with tabs for cans, sheens, ingredients, storage and equipment', () => {
     shopPanel(atResults())
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
-    expect(tabs).toEqual(['Results', 'Cans', 'Sheens', 'Ingredients', 'Storage', 'Equipment'])
+    expect(tabs).toEqual([
+      'Results',
+      'Cans',
+      'Sheens',
+      'Ingredients',
+      'Storage',
+      'Equipment',
+      'Arrange',
+    ])
     expect(screen.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText(/Rating:/)).toBeInTheDocument()
     expect(screen.getByText('Cart: empty.')).toBeInTheDocument()
