@@ -165,9 +165,28 @@ export interface Player {
  * - `mixerCancel`: close the panel; nothing is poured.
  * - `mixerEmpty`: pour the paint already in the can away (wasted); the panel stays open.
  * - `mixerDispense`: start pouring `PlayerInput.pours` and close the panel.
+ *
+ * `claimOrder` (a ticket's "mine" button) sets or clears this player's claim on an order
+ * (`PlayerInput.claim`); it needs no focus and works from anywhere.
  */
 export type PlayerAction =
-  'none' | 'interact' | 'pickUpPlace' | 'mixerCancel' | 'mixerEmpty' | 'mixerDispense'
+  | 'none'
+  | 'interact'
+  | 'pickUpPlace'
+  | 'mixerCancel'
+  | 'mixerEmpty'
+  | 'mixerDispense'
+  | 'claimOrder'
+
+/**
+ * With `claimOrder`: mark an order as this player's ("mine", `mine: true`) or drop that mark.
+ * Claims are non-exclusive (both players may claim one order) and only a label: they never
+ * change what either player may do.
+ */
+export interface OrderClaim {
+  orderNumber: number
+  mine: boolean
+}
 
 /** Commands bound to keys, whose target is the player's focus. */
 export type KeyCommand = 'interact' | 'pickUpPlace'
@@ -230,6 +249,8 @@ export interface PlayerInput {
   hold?: boolean
   /** With `mixerDispense`: the ounces to pour, one ingredient per ounce, in order. */
   pours?: IngredientId[]
+  /** With `claimOrder`: which order, and whether it's now this player's. */
+  claim?: OrderClaim
   /**
    * The focus the player saw when they pressed the command key (a networked guest sends it, since
    * its view lags the host's). If present, the command runs only if it still equals the sim's own
@@ -393,8 +414,21 @@ export interface Customer {
   waitSpot: TilePoint | null
 }
 
-/** Where an order item is in production (the Customers spec's ticket statuses). */
+/**
+ * Where an order item is in production (the Customers spec's ticket statuses):
+ * - `toDo`: no can in the store is on its way to it;
+ * - `inProgress`: a can with its sheen whose paint can still become its color (or already is)
+ *   counts for it; worked out by the sim every tick (`refreshOrderStatuses` in `orders.ts`);
+ * - `ready`: its can waits in the pickup area (set by delivery, 2.9);
+ * - `delivered`: the customer has it (2.9).
+ */
 export type OrderItemStatus = 'toDo' | 'inProgress' | 'ready' | 'delivered'
+
+/**
+ * Whether an order is still being worked on: `open` until every item is delivered (`complete`)
+ * or the customer runs out of patience and leaves (`lost`). Orders only close with 2.9.
+ */
+export type OrderStatus = 'open' | 'complete' | 'lost'
 
 /** One can a customer wants: a catalog color and a sheen. */
 export interface OrderItem {
@@ -404,7 +438,7 @@ export interface OrderItem {
   status: OrderItemStatus
 }
 
-/** A customer's order, taken at the register. Tickets (2.8) and delivery (2.9) build on it. */
+/** A customer's order, taken at the register: what its shared ticket shows (2.8). */
 export interface Order {
   /** Shown above the customer and on the ticket; from `GameState.nextOrderNumber`, from 1. */
   number: number
@@ -412,6 +446,9 @@ export interface Order {
   items: OrderItem[]
   /** The tick the order was revealed. */
   placedTick: number
+  status: OrderStatus
+  /** Players who marked the order as theirs ("mine"), in player order; any, both or neither. */
+  claims: PlayerId[]
 }
 
 export interface GameState {

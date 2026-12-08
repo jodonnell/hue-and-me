@@ -11,6 +11,10 @@ interface ShortcutHintsProps {
   onRecipeBook?: () => void
   /** Whether the color book is open (its hint shows as pressed). */
   recipeBookOpen?: boolean
+  /** Opens or closes the order list (the orders key, or clicking its hint). */
+  onOrders?: () => void
+  /** Whether the order list is open (its hint shows as pressed). */
+  ordersOpen?: boolean
 }
 
 const SHORTCUTS: readonly ShortcutAction[] = ['recipeBook', 'orders', 'ping']
@@ -20,15 +24,17 @@ export const COMING_SOON_MS = 2000
 
 /**
  * Bottom-right HUD (the UI spec): the recipe book, orders and ping shortcuts with their bound keys.
- * The recipe-book key (or clicking its hint) opens and closes the color book; orders and ping
- * don't exist yet, so they say "coming soon". While `active`, their keys don't do what the
- * browser would (Tab doesn't move focus).
+ * The recipe-book key (or clicking its hint) opens and closes the color book, the orders key the
+ * order list; ping doesn't exist yet, so it says "coming soon". While `active`, their keys don't
+ * do what the browser would (Tab doesn't move focus).
  */
 export function ShortcutHints({
   bindings,
   active,
   onRecipeBook,
   recipeBookOpen = false,
+  onOrders,
+  ordersOpen = false,
 }: ShortcutHintsProps) {
   const layout = useKeyLayout()
   const [note, setNote] = useState<string | null>(null)
@@ -40,11 +46,15 @@ export function ShortcutHints({
         onRecipeBook()
         return
       }
+      if (action === 'orders' && onOrders) {
+        onOrders()
+        return
+      }
       setNote(`${ACTION_LABELS[action]}: coming soon`)
       if (hideTimer.current) clearTimeout(hideTimer.current)
       hideTimer.current = setTimeout(() => setNote(null), COMING_SOON_MS)
     },
-    [onRecipeBook]
+    [onRecipeBook, onOrders]
   )
   useEffect(
     () => () => {
@@ -80,7 +90,13 @@ export function ShortcutHints({
               type="button"
               className="shortcut-button"
               tabIndex={-1}
-              aria-pressed={action === 'recipeBook' && onRecipeBook ? recipeBookOpen : undefined}
+              aria-pressed={
+                action === 'recipeBook' && onRecipeBook
+                  ? recipeBookOpen
+                  : action === 'orders' && onOrders
+                    ? ordersOpen
+                    : undefined
+              }
               onClick={(event) => {
                 // Don't keep focus: Space (pick up / place) would press the button again.
                 event.currentTarget.blur()

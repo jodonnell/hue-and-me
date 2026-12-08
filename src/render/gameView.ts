@@ -35,6 +35,7 @@ import { isoRoundedRect } from './isoShapes'
 import { createMachineGauges, type StationOffset } from './machineGauges'
 import { mixerIcons, type MixerIcon } from './machineIcons'
 import { PALETTE } from './palette'
+import { TICKET_RING_HALF, highlightedCustomer } from './ticketHighlight'
 import { ART_HEIGHTS } from './artHeights'
 import {
   FOCUS_MARKER_LIFT,
@@ -66,6 +67,11 @@ export interface GameViewOptions {
    * arrow), read every frame so it can change while the game runs. Default: off.
    */
   reducedMotion?: () => boolean
+  /**
+   * The order number of the ticket this player selected, read every frame: its customer gets a
+   * ring and an arrow. Local only. Default: none.
+   */
+  highlightedOrder?: () => number | null
   config?: Config
 }
 
@@ -92,6 +98,8 @@ const ANGRY_ROCK = 0.18
 const ANGRY_ROCK_SPEED = 0.02
 /** Height above a mixer's can spot of the bottom of its icon, clear of the focus arrow. */
 const MIXER_ICON_LIFT = FOCUS_MARKER_LIFT + 44
+/** From the bottom of a customer's badge to the tip of the selected-ticket arrow above it. */
+const TICKET_ARROW_GAP = 46
 /** Gap between the top of a can and the bottom of its code tag, in world pixels. */
 const CAN_TAG_GAP = 3
 
@@ -206,6 +214,28 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   labelLayer.addChild(focusMarker)
   const focusFilter = new ColorMatrixFilter()
   focusFilter.brightness(1.18, false)
+  // The selected ticket's customer: a ring on the floor and an arrow over their badge.
+  const ticketRing = new Graphics()
+    .poly(
+      isoRoundedRect(
+        -TICKET_RING_HALF,
+        -TICKET_RING_HALF,
+        TICKET_RING_HALF,
+        TICKET_RING_HALF,
+        0,
+        TICKET_RING_HALF
+      )
+    )
+    .fill({ color: PALETTE.ticketHighlight, alpha: 0.25 })
+    .stroke({ width: 6, color: PALETTE.ticketHighlight })
+  ticketRing.visible = false
+  focusFloorLayer.addChild(ticketRing)
+  const ticketArrow = new Graphics()
+  drawFocusMarker(ticketArrow, PALETTE.ticketHighlight)
+  ticketArrow.visible = false
+  ticketArrow.zIndex = Number.MAX_SAFE_INTEGER - 1
+  labelLayer.addChild(ticketArrow)
+  const highlightedOrder = options.highlightedOrder ?? (() => null)
   let focusKey = ''
   let focusSprite: Sprite | null = null
   let focusTime = 0
@@ -339,6 +369,21 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     return bodies
   }
 
+  /** Moves the ring and arrow to the selected ticket's customer, or hides them. */
+  function updateTicketHighlight(view: CustomerView | null, ticker: Ticker): void {
+    ticketRing.visible = view !== null
+    ticketArrow.visible = view !== null
+    if (!view) return
+    const floor = worldToScreen(view.x, view.y)
+    ticketRing.position.set(floor.x, floor.y)
+    ticketRing.alpha = view.opacity
+    ticketArrow.alpha = view.opacity
+    // Above the mood badge (which bobs with the walk), bouncing gently unless motion is reduced.
+    const badgeY = customers.get(view.id)?.badge.root.y ?? floor.y - ART_HEIGHTS.customerBadge
+    const pulse = still ? 0 : (Math.sin(ticker.lastTime * FOCUS_PULSE_SPEED) + 1) / 2
+    ticketArrow.position.set(floor.x, badgeY - TICKET_ARROW_GAP - pulse * FOCUS_MARKER_BOB)
+  }
+
   function update(ticker: Ticker): void {
     still = reducedMotion()
     const frame = options.source.getFrame()
@@ -367,6 +412,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       moverSprites.push(customerBodies[index])
       movers.push(playerFootprint(view.x, view.y, halfSize))
     })
+    updateTicketHighlight(highlightedCustomer(customerViews, highlightedOrder()), ticker)
     depthSorter.order(movers).forEach((index, rank) => {
       const sprite =
         index < statics.length ? statics[index].sprite : moverSprites[index - statics.length]

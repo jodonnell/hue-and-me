@@ -59,6 +59,8 @@ function stateWithCustomers(): GameState {
         customerId: 'customer-2',
         items: [{ color: 'BLU-02', sheen: 'matte', status: 'toDo' }],
         placedTick: 0,
+        status: 'open',
+        claims: [],
       },
     ],
     nextCustomerId: 3,
@@ -75,8 +77,8 @@ function quietGame(): GameState {
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Record<string, unknown>
 
 describe('customers in snapshots', () => {
-  it('uses protocol 8', () => {
-    expect(PROTOCOL_VERSION).toBe(8)
+  it('uses protocol 9', () => {
+    expect(PROTOCOL_VERSION).toBe(9)
   })
 
   it('keeps the sim within the snapshot limits', () => {

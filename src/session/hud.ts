@@ -2,21 +2,28 @@ import {
   CONFIG,
   FOCUS_ACTION_COMMAND,
   carriedCan,
+  customerMood,
+  orderItemPrice,
+  orderTotal,
+  ticketStatus,
   findFocusOptions,
   pourLimits,
   sameOunces,
   unavailableReason,
   type CanState,
   type Config,
+  type CustomerMood,
   type Focus,
   type FocusAction,
   type GameState,
   type IngredientId,
   type KeyCommand,
   type Ounces,
+  type OrderItemStatus,
   type PlayerId,
   type SheenId,
   type StationType,
+  type TicketStatus,
 } from '@/src/sim'
 
 /*
@@ -77,6 +84,38 @@ export interface PlayerHud {
   notice: string | null
   /** What's unlocked, for the color book: color codes and sheens, in config order. */
   unlocks: UnlocksHud
+  /** The shared order tickets, oldest first (the same for both players but for `mine`). */
+  tickets: TicketHud[]
+}
+
+/** One item on a ticket. */
+export interface TicketItemHud {
+  /** Catalog color code. */
+  color: string
+  sheen: SheenId
+  /** Selling price in whole dollars. */
+  price: number
+  status: OrderItemStatus
+}
+
+/** An order's shared ticket (the Customers spec), as this player sees it. */
+export interface TicketHud {
+  orderNumber: number
+  customerId: string
+  items: TicketItemHud[]
+  /** What the order sells for, in whole dollars. */
+  total: number
+  status: TicketStatus
+  /** Whole seconds of the customer's patience left (rounded up), or `null` if they're gone. */
+  patienceSeconds: number | null
+  /** Whole seconds of patience this stage started with (at least 1). */
+  patienceTotalSeconds: number
+  /** The customer's mood, or `null` if they're gone. */
+  mood: CustomerMood | null
+  /** Whether this player marked the order as theirs. */
+  mine: boolean
+  /** Whether the partner marked it as theirs. */
+  partners: boolean
 }
 
 /** The unlocked colors and sheens (the color book marks the rest as locked). */
@@ -125,6 +164,59 @@ function mixerHud(state: GameState, playerId: PlayerId): MixerPanelHud | null {
   }
 }
 
+/**
+ * The shared tickets: every order in state, oldest first, with its items' prices and statuses,
+ * the customer's patience in whole seconds (so the HUD changes once a second, not every tick)
+ * and who claimed it.
+ */
+export function selectTickets(
+  state: GameState,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): TicketHud[] {
+  return state.orders.map((order): TicketHud => {
+    const customer = state.customers.find((c) => c.id === order.customerId)
+    const seconds = (ticks: number) => Math.ceil(ticks / config.tickRate)
+    return {
+      orderNumber: order.number,
+      customerId: order.customerId,
+      items: order.items.map((item) => ({
+        color: item.color,
+        sheen: item.sheen,
+        price: orderItemPrice(item, config),
+        status: item.status,
+      })),
+      total: orderTotal(order, config),
+      status: ticketStatus(order),
+      patienceSeconds: customer ? seconds(customer.patience) : null,
+      patienceTotalSeconds: customer ? Math.max(1, seconds(customer.patienceTotal)) : 1,
+      mood: customer ? customerMood(customer, config) : null,
+      mine: order.claims.includes(playerId),
+      partners: order.claims.some((id) => id !== playerId),
+    }
+  })
+}
+
+function sameTicket(a: TicketHud, b: TicketHud): boolean {
+  return (
+    a.orderNumber === b.orderNumber &&
+    a.customerId === b.customerId &&
+    a.total === b.total &&
+    a.status === b.status &&
+    a.patienceSeconds === b.patienceSeconds &&
+    a.patienceTotalSeconds === b.patienceTotalSeconds &&
+    a.mood === b.mood &&
+    a.mine === b.mine &&
+    a.partners === b.partners &&
+    sameList(
+      a.items,
+      b.items,
+      (x, y) =>
+        x.color === y.color && x.sheen === y.sheen && x.price === y.price && x.status === y.status
+    )
+  )
+}
+
 export function selectPlayerHud(
   state: GameState,
   playerId: PlayerId,
@@ -147,6 +239,7 @@ export function selectPlayerHud(
       : null,
     notice,
     unlocks: { colors: [...state.unlocks.colors], sheens: [...state.unlocks.sheens] },
+    tickets: selectTickets(state, playerId, config),
   }
 }
 
@@ -211,6 +304,7 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
     samePicker(a.sheenPicker, b.sheenPicker) &&
     a.notice === b.notice &&
     sameList(a.unlocks.colors, b.unlocks.colors, (x, y) => x === y) &&
-    sameList(a.unlocks.sheens, b.unlocks.sheens, (x, y) => x === y)
+    sameList(a.unlocks.sheens, b.unlocks.sheens, (x, y) => x === y) &&
+    sameList(a.tickets, b.tickets, sameTicket)
   )
 }

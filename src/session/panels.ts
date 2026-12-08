@@ -26,12 +26,14 @@ import type { MixerPanelHud } from './hud'
  * the game loop's input (`next`).
  */
 
-/** A button pressed in a production panel. */
+/** A button pressed in a production panel (or on an order ticket). */
 export type PanelCommand =
   | { kind: 'chooseSheen'; sheen: SheenId }
   | { kind: 'mixerCancel' }
   | { kind: 'mixerEmpty' }
   | { kind: 'mixerDispense'; pours: IngredientId[] }
+  /** A ticket's "mine" button: claim the order, or drop the claim. */
+  | { kind: 'claimOrder'; orderNumber: number; mine: boolean }
 
 /** At most this many panel presses wait for the sim. */
 const MAX_QUEUED_PANEL_COMMANDS = 3
@@ -66,6 +68,11 @@ export function panelCommandInput(command: PanelCommand): Omit<PlayerInput, 'mov
       return { action: 'interact', sheen: command.sheen }
     case 'mixerDispense':
       return { action: 'mixerDispense', pours: [...command.pours] }
+    case 'claimOrder':
+      return {
+        action: 'claimOrder',
+        claim: { orderNumber: command.orderNumber, mine: command.mine },
+      }
     default:
       return { action: command.kind }
   }
@@ -105,7 +112,14 @@ export function createProductionPanels({
       const canChoose = interactFocus?.action === 'chooseSheen'
       // Nothing left to choose for (stock ran out, the can changed): the picker closes.
       if (pickerOpen && !canChoose) setPicker(false)
-      let command = queue.shift()
+      // A claim ("mine") never swallows a key press: it waits for a tick without one.
+      const keyPressed = (read.action ?? 'none') !== 'none'
+      let command = queue[0]?.kind === 'claimOrder' && keyPressed ? undefined : queue.shift()
+      if (command?.kind === 'claimOrder') {
+        // Holding interact (hammering) goes on while the claim is sent.
+        const hold = read.hold ? { hold: true } : {}
+        return { moveX: read.moveX, moveY: read.moveY, ...panelCommandInput(command), ...hold }
+      }
       if (command?.kind === 'chooseSheen') {
         setPicker(false)
         // Only for the sheen supply's can: never an interact at whatever is in focus now.

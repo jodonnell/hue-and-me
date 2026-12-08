@@ -37,6 +37,8 @@ export const PALETTE = {
   /** Station highlight for the player's focus, and for a disposal waiting to be confirmed. */
   focus: 0xffd84a,
   focusWarning: 0xe0473c,
+  /** Ring and arrow on the customer of the selected ticket. */
+  ticketHighlight: 0x8a4fd8,
   plant: 0x5aa469,
 
   teal: 0x1f9e94,

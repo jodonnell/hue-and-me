@@ -7,10 +7,15 @@ import { useReducedMotion, useSettingsStore } from './settingsContext'
  * Mounts the Pixi game view in the returned element and plugs the keyboard into `input` while
  * the component is mounted. `options` are read once per `options` object, so pass a stable one
  * (e.g. from `useState` or `useMemo`). The keyboard follows this browser's key bindings and the
- * view its reduced-motion setting, both as they are at each moment (no remount when they change).
+ * view its reduced-motion setting and `highlightedOrder` (the selected ticket, whose customer is
+ * highlighted), all as they are at each moment (no remount when they change).
  * Returns an error message if the view couldn't start.
  */
-export function useGameCanvas(options: GameViewOptions, input: KeyboardInput) {
+export function useGameCanvas(
+  options: GameViewOptions,
+  input: KeyboardInput,
+  highlightedOrder: number | null = null
+) {
   const hostRef = useRef<HTMLDivElement>(null)
   const [error, setError] = useState<string | null>(null)
   const settings = useSettingsStore()
@@ -19,13 +24,21 @@ export function useGameCanvas(options: GameViewOptions, input: KeyboardInput) {
   useEffect(() => {
     reduceRef.current = reduceMotion
   }, [reduceMotion])
+  const highlightRef = useRef(highlightedOrder)
+  useEffect(() => {
+    highlightRef.current = highlightedOrder
+  }, [highlightedOrder])
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
     const keyboard = createKeyboardTracker(window, () => settings.get().bindings)
     input.plug(keyboard)
-    const view = mountGameView(host, { ...options, reducedMotion: () => reduceRef.current })
+    const view = mountGameView(host, {
+      ...options,
+      reducedMotion: () => reduceRef.current,
+      highlightedOrder: () => highlightRef.current,
+    })
     let active = true
     view.ready.catch((reason: unknown) => {
       if (!active) return

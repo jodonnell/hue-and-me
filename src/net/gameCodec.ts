@@ -21,6 +21,7 @@ import {
   type Order,
   type OrderItem,
   type OrderItemStatus,
+  type OrderStatus,
   type Player,
   type PlayerId,
   type SheenId,
@@ -112,6 +113,7 @@ const ORDER_ITEM_STATUSES = members<OrderItemStatus>({
   ready: true,
   delivered: true,
 })
+const ORDER_STATUSES = members<OrderStatus>({ open: true, complete: true, lost: true })
 
 /** An id (station or can): a short, non-empty string. */
 function id(value: unknown): string | null {
@@ -425,13 +427,21 @@ function decodeOrderItem(value: unknown, config: Config): OrderItem | null {
   return color && sheen && status ? { color, sheen, status } : null
 }
 
+/**
+ * An order: a number, its customer, one to `maxOrderItems` catalog items with a known status,
+ * when it was placed (not after `tick`), whether it's open or closed, and the players claiming it
+ * (distinct, in player order).
+ */
 function decodeOrder(value: unknown, tick: number, config: Config): Order | null {
   if (!isObject(value)) return null
   const number = int(field(value, 'number'), 1, Number.MAX_SAFE_INTEGER)
   const customerId = id(field(value, 'customerId'))
   const placedTick = int(field(value, 'placedTick'), 0, tick)
   const rawItems = field(value, 'items')
+  const status = oneOf(ORDER_STATUSES, field(value, 'status'))
+  const claims = orderedSubset<PlayerId>(field(value, 'claims'), PLAYER_IDS)
   if (number === null || customerId === null || placedTick === null) return null
+  if (!status || !claims) return null
   if (!Array.isArray(rawItems) || rawItems.length < 1) return null
   if (rawItems.length > NET_CONFIG.maxOrderItems) return null
   const items: OrderItem[] = []
@@ -440,7 +450,7 @@ function decodeOrder(value: unknown, tick: number, config: Config): Order | null
     if (!item) return null
     items.push(item)
   }
-  return { number, customerId, items, placedTick }
+  return { number, customerId, items, placedTick, status, claims }
 }
 
 /**

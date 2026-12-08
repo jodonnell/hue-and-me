@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 7/10        |
+| 2    | Paint production and customers             | 8/10        |
 | 3    | Days, finances, inventory and storage      | not planned |
 | 4    | Warehouse, equipment and cooperation       | not planned |
 | 5    | Polish, tutorial, balancing and deployment | not planned |
@@ -159,7 +159,7 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - Placeholder customer art with a face/meter showing mood (happy, neutral, impatient, angry) and the order number above them.
   - **Done when:** tests cover arrivals from a seed, the queue order, taking orders, pathfinding around blocked tiles and players, patience decreasing, and the guest seeing customers in networked play.
 
-- [ ] **2.8 Orders and tickets**
+- [x] **2.8 Orders and tickets**
   - Shared tickets (the Customers spec): order number, customer, each item (swatch, code and name, sheen, price, status: to do, in progress, ready in pickup, delivered), patience and overall status. Optional, non-exclusive "mine" assignment per player. Selecting a ticket highlights the customer.
   - The orders key opens the full ticket list; a compact ticket strip sits at the top of the HUD.
   - **Done when:** tests cover ticket contents and status changes, assignment from both players, highlighting, and tickets staying in sync in networked play.
@@ -296,6 +296,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.7: Queue patience 45 s (no variation). Production patience from the hardest color's complexity 1–4: 80/95/110/125 s, plus 30 s per extra can, ±5 s. Moods: happy ≥75%, neutral ≥50%, impatient ≥25%, angry below. At 0 the customer stays angry until 2.9 adds leaving.
 - 2.7: After ordering, customers wait next to a decorative aisle or on another free customer tile (never queue tiles, the entrance or the tiles in front of the register and pickup area). Customers and orders aren't saved; a continued campaign starts with an empty store. Protocol 8. Debug "Spawn customer" button in dev or with `CONFIG.debug.spawnCustomer`.
 - 2.7: Customers come in only while every customer in the store has a free wait spot; side spots never include tiles next to the entrance. Orders plus customers yet to order are capped at `CONFIG.customers.maxOrders` (200, within the snapshot limit of 256). Customer config is checked and rounded once by `customerSettings`. Customers fade in over the tile before the door.
+- 2.8: Item to do / in progress is derived by the sim every tick from the cans: a can counts once it has at least 1 oz (poured or queued in the mixer), has the item's sheen, and can still become the item's color. Each can counts for at most one item (maximum matching; oldest order and earliest item first, older cans preferred); cans in the pickup area don't count. Ready in pickup and delivered are set by 2.9; `Order.status` is `open | complete | lost`.
+- 2.8: "Mine" is a validated sim command that sets or clears one player's claim (non-exclusive, not predicted on the guest). Protocol 9. The selected ticket and its customer highlight (violet ring and arrow) are local UI state. A queued Mine click waits for a tick with no key command, so it never swallows a key press or hold.
+- 2.8: The order list and the color book share the right-side slot (opening one closes the other); Q toggles the list, Esc closes it before the host menu, and it doesn't pause the game. The strip at the top shows one card per order (number, swatch, code, sheen abbreviation and status per item, a status word, patience bar, claims); the list adds customer, names, prices, total, patience seconds and mood, and the Mine button.
 
 ## Development spec: development instructions
 

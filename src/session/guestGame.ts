@@ -277,6 +277,10 @@ export function createGuestGame({
           sent.seenFocus = focus
           if (focus.action === 'chooseSheen') sent.sheen = read.sheen
         }
+      } else if (action === 'claimOrder' && read.claim) {
+        // A ticket's "mine" button: needs no focus; the host checks the order is still open.
+        sent.action = action
+        sent.claim = { ...read.claim }
       } else if (action !== 'none' && selfCurrent.mixerLock) {
         // A mixer panel button: it acts on the mixer the player is held at.
         sent.action = action

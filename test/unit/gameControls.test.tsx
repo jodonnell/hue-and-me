@@ -130,7 +130,8 @@ describe('the HUD', () => {
   it('shows the shortcuts with their keys and says "coming soon" when pressed', () => {
     vi.useFakeTimers()
     try {
-      const { rerender } = render(<ShortcutHints bindings={REMAPPED} active />)
+      const onOrders = vi.fn()
+      const { rerender } = render(<ShortcutHints bindings={REMAPPED} active onOrders={onOrders} />)
       const hints = screen.getByRole('region', { name: 'Shortcuts' })
       expect(hints).toHaveTextContent('Tab Recipe book')
       expect(hints).toHaveTextContent('O Active orders')
@@ -139,18 +140,20 @@ describe('the HUD', () => {
       // Tab doesn't move focus during play.
       expect(press('Tab').defaultPrevented).toBe(true)
       expect(screen.getByRole('status')).toHaveTextContent('Recipe book: coming soon')
-      press('KeyO')
-      expect(screen.getByRole('status')).toHaveTextContent('Active orders: coming soon')
+      act(() => vi.advanceTimersByTime(COMING_SOON_MS))
+      // The orders key opens the order list.
+      expect(press('KeyO').defaultPrevented).toBe(true)
+      expect(onOrders).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('status')).toBeNull()
       // Q is no longer the orders key.
       expect(press('KeyQ').defaultPrevented).toBe(false)
-      act(() => vi.advanceTimersByTime(COMING_SOON_MS))
-      expect(screen.queryByRole('status')).toBeNull()
+      expect(onOrders).toHaveBeenCalledTimes(1)
 
       fireEvent.click(screen.getByRole('button', { name: 'F Ping' }))
       expect(screen.getByRole('status')).toHaveTextContent('Ping: coming soon')
 
       // Paused: the keys are left alone.
-      rerender(<ShortcutHints bindings={REMAPPED} active={false} />)
+      rerender(<ShortcutHints bindings={REMAPPED} active={false} onOrders={onOrders} />)
       expect(press('Tab').defaultPrevented).toBe(false)
     } finally {
       vi.useRealTimers()

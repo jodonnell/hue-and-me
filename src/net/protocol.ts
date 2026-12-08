@@ -6,6 +6,7 @@ import {
   PLAYER_IDS,
   SHEEN_IDS,
   cleanName,
+  toClaim,
   toPours,
   type Apron,
   type Axis,
@@ -17,6 +18,7 @@ import {
   type LobbyRequest,
   type LobbyState,
   type PauseState,
+  type OrderClaim,
   type PlayerAction,
   type PlayerId,
   type SheenId,
@@ -71,6 +73,8 @@ export interface GuestInput {
   pours?: IngredientId[]
   /** True while the interact key is held (hammering); sent every tick it's down. */
   hold?: boolean
+  /** With `claimOrder`: the order and whether it's now the guest's ("mine"). */
+  claim?: OrderClaim
 }
 
 /** Guest → host. */
@@ -306,7 +310,8 @@ function decodeFocus(value: unknown): Focus | null {
  * command, a key command with the focus it was meant for (a command without one is meaningless,
  * since the host checks it, so the whole input is refused; choosing a sheen also names the
  * sheen), or a mixer panel command with no focus (Dispense with its pours: one to a can's worth
- * of known ingredients). `hold` (interact held down, for hammering) is missing, `false` or
+ * of known ingredients), or an order claim with no focus (an order number from 1 and whether
+ * it's now the guest's). `hold` (interact held down, for hammering) is missing, `false` or
  * `true`, with any of these; anything else refuses the input.
  */
 function decodeGuestInput(value: unknown): GuestInput | null {
@@ -327,6 +332,11 @@ function decodeInputCommand(value: Fields): GuestInput | null {
   const rawAction = field(value, 'action')
   if (rawAction === 'none' || rawAction === undefined) {
     return { seq, moveX, moveY, action: 'none', seenFocus: null }
+  }
+  if (rawAction === 'claimOrder') {
+    if (field(value, 'seenFocus') !== null) return null
+    const claim = toClaim(field(value, 'claim'))
+    return claim ? { seq, moveX, moveY, action: 'claimOrder', seenFocus: null, claim } : null
   }
   const panelAction = PANEL_COMMANDS.find((c) => c === rawAction)
   if (panelAction) {

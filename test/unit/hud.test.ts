@@ -27,6 +27,7 @@ describe('selectPlayerHud', () => {
       sheenPicker: null,
       notice: null,
       unlocks: { colors: ['WHT-01', 'BLU-02', 'YLW-02'], sheens: ['matte', 'semiGloss'] },
+      tickets: [],
     })
   })
 

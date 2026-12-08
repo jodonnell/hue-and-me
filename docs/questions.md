@@ -56,6 +56,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Customers blocking players (from 2.7).** Default: players walk through customers, so nobody gets trapped. Alternative: customers block players too.
 - **Taking an order (from 2.7).** Default: one press, and you can walk away during the 1 s reveal. Alternative: you're held at the register for that second.
 - **Queue patience variation (from 2.7).** Default: only production patience varies (±5 s). Alternative: vary queue patience too.
+- **Color book and order list together (from 2.8).** Default: they share the right side, so opening one closes the other. Alternative: the list on the left so both can be open.
+- **Choosing tickets by keyboard (from 2.8).** Default: mouse only (click a ticket card or list entry); Q and Esc open and close the list. Alternative: keys to step through tickets and toggle Mine.
 
 ## Defaults to tune in playtesting
 

@@ -12,6 +12,7 @@ import {
 import { log } from './log'
 import { advancePours, applyMixerCommand, expireMixerLocks, movementInput } from './mixer'
 import { IDLE_INPUT, isPlayerPlacementFree, movePlayer, sanitizeInput } from './movement'
+import { claimOrder, refreshOrderStatuses } from './orders'
 import { createRng } from './rng'
 import { createStoreLayout } from './store'
 import type { GameState, Player, PlayerId, TickInputs } from './types'
@@ -88,6 +89,9 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  *    every customer walks a step (around the players' new positions).
  * 7. Started disposals that can no longer be confirmed are dropped, and players whose mixer
  *    panel's can is gone are let go.
+ * 8. Order items' to do / in progress statuses are brought up to date with the cans.
+ *
+ * A `claimOrder` command (a ticket's "mine" button) runs with the other commands in step 2.
  */
 export function tick(state: GameState, inputs: TickInputs, config: Config = CONFIG): GameState {
   // Anything other than a plain object (null, an array, a primitive) counts as no input.
@@ -117,6 +121,13 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
     const input = playerInputs[index]
     let action = input.action ?? 'none'
     if (action === 'none') return
+    if (action === 'claimOrder') {
+      if (!input.claim) return
+      const claimed = claimOrder(next, id, input.claim.orderNumber, input.claim.mine)
+      if (claimed.ok) next = claimed.value
+      else log.debug('Command rejected', { playerId: id, action, reason: claimed.reason })
+      return
+    }
     if (!isKeyCommand(action)) {
       next = applyMixerCommand(next, id, input, config)
       return
@@ -143,5 +154,6 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
     advancePours({ ...next, tick: state.tick + 1, players }, config),
     config
   )
-  return expireMixerLocks(expireDisposalConfirms(advanceCustomers(moved, config), config))
+  const settled = expireMixerLocks(expireDisposalConfirms(advanceCustomers(moved, config), config))
+  return refreshOrderStatuses(settled, config)
 }

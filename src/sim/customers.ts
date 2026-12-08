@@ -404,6 +404,8 @@ function placeOrder(state: GameState, customer: Customer, config: Config): GameS
     customerId: customer.id,
     items,
     placedTick: state.tick,
+    status: 'open',
+    claims: [],
   }
   log.info('Order placed', { customerId: customer.id, order: order.number, cans: items.length })
   const next = replaceCustomer(state, {

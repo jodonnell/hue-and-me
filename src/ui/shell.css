@@ -1244,3 +1244,256 @@
   align-items: center;
   gap: 0.3rem;
 }
+
+/* Order tickets: the strip across the top of the HUD and the full list on the orders key. */
+
+.ticket-strip {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: max(16rem, calc(100vw - 44rem));
+  overflow-x: auto;
+}
+
+.ticket-strip ul {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0 0 0.3rem;
+  list-style: none;
+}
+
+.ticket-card {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 6.5rem;
+  cursor: pointer;
+  padding: 0.3rem 0.5rem 0.4rem;
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.ticket-card[aria-pressed='true'] {
+  outline: 3px solid var(--teal);
+  outline-offset: 1px;
+  background: #e6f5f3;
+}
+
+.ticket-card.is-mine {
+  border-color: var(--teal-dark);
+}
+
+.ticket-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.ticket-card-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.4rem;
+}
+
+.ticket-card-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ticket-swatch {
+  display: inline-block;
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+}
+
+.order-item .ticket-swatch {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.claim-badge {
+  padding: 0 0.35rem;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #fff;
+  background: var(--teal-dark);
+  border-radius: 6px;
+}
+
+.patience-bar {
+  display: block;
+  height: 0.4rem;
+  overflow: hidden;
+  background: var(--line);
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+}
+
+.patience-fill {
+  display: block;
+  height: 100%;
+  background: #3fa35b;
+}
+
+.mood-neutral .patience-fill {
+  background: #f4c63d;
+}
+
+.mood-impatient .patience-fill {
+  background: #f08a3c;
+}
+
+.mood-angry .patience-fill {
+  background: #e0473c;
+}
+
+.orders-panel {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  bottom: 8.5rem;
+  display: flex;
+  flex-direction: column;
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 0.75rem 0.9rem 0.6rem;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.orders-panel h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.orders-empty {
+  margin: 0.6rem 0 0;
+  font-size: 0.9rem;
+}
+
+.orders-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.order-ticket {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.5rem 0.2rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.order-ticket.is-selected {
+  background: rgba(31, 158, 148, 0.1);
+}
+
+.order-ticket-select {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  border: 0;
+}
+
+.order-ticket-select[aria-pressed='true'] strong {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+
+.order-ticket-status {
+  margin-left: auto;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.order-items {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.order-item-body {
+  display: grid;
+}
+
+.order-item-status {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.order-ticket-footer {
+  display: grid;
+  grid-template-columns: 5rem 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.order-total {
+  font-weight: 800;
+}
+
+.order-ticket-claims {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.order-unclaimed {
+  color: var(--ink-soft);
+}
+
+.pin-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.ticket-card-status {
+  margin-right: auto;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.ticket-card-sheen {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-decoration: none;
+  color: var(--ink-soft);
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { CharacterLook, GameViewOptions } from '@/src/render'
 import { isCancelKey, type HostGame, type LobbyView, type NetGame } from '@/src/session'
 import { CONFIG, DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
@@ -8,11 +8,13 @@ import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
 import { ConnectionDetails } from './ConnectionDetails'
 import { MovementKeys } from './MovementKeys'
+import { OrdersPanel, TicketStrip } from './OrderTickets'
 import { mainKeyLabel, movementKeyGroups } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
 import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
+import { useGameOverlays } from './useGameOverlays'
 
 interface OnlineGameScreenProps {
   game: NetGame
@@ -68,13 +70,23 @@ export default function OnlineGameScreen({
     }
     return { source: game, playerNames, looks, localPlayerId: game.selfId }
   }, [game, players])
-  const { hostRef, error } = useGameCanvas(options, game.input)
+  // This player's color book (Tab) and order list (Q): local only, and play goes on while
+  // they're open. The selected ticket's customer is highlighted in the store.
+  const overlays = useGameOverlays(hud.tickets)
+  const { bookOpen, ordersOpen } = overlays
+  const { hostRef, error } = useGameCanvas(options, game.input, overlays.selected)
+  const claim = useCallback(
+    (orderNumber: number, mine: boolean) =>
+      game.sendPanel({ kind: 'claimOrder', orderNumber, mine }),
+    [game]
+  )
   const onRestock = SHOW_RESTOCK && game.role === 'host' ? () => (game as HostGame).restock() : null
   const onSpawnCustomer =
     SHOW_SPAWN_CUSTOMER && game.role === 'host' ? () => (game as HostGame).spawnCustomer() : null
 
   const me = players?.find((p) => p.id === game.selfId)
   const partner = players?.find((p) => p.id !== game.selfId)
+  const partnerName = partner?.name ?? DEFAULT_PLAYER_NAMES[game.selfId === 'p1' ? 'p2' : 'p1']
   // The room is over: say why. (While paused or getting back in, the pause panel says what's up.)
   const problem = view.phase === 'ended' ? (view.error ?? 'The game has ended.') : null
   const paused = view.pause !== null || view.link !== 'connected'
@@ -84,17 +96,13 @@ export default function OnlineGameScreen({
   const running = view.phase === 'started' && !problem
   // A production panel is open: Esc closes it instead of opening the menu.
   const panelOpen = hud.mixer !== null || hud.sheenPicker !== null
-  // This player's color book (Tab): local only, and play goes on while it's open.
-  const [bookOpen, setBookOpen] = useState(false)
-  const toggleBook = useCallback(() => setBookOpen((open) => !open), [])
-  const closeBook = useCallback(() => setBookOpen(false), [])
   const keysActive = running && !paused && !panelOpen
 
   // Esc (the cancel key) opens the host's menu, and closes it again.
   useEffect(() => {
     if (!running || !onOpenMenu || !onCloseMenu) return
-    // A panel or the color book is open: Esc closes that instead of opening the menu.
-    if ((panelOpen || bookOpen) && !menuOpen) return
+    // A panel, the color book or the order list is open: Esc closes that instead.
+    if ((panelOpen || bookOpen || ordersOpen) && !menuOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
       // Browser shortcuts (Ctrl/Cmd/Alt + a key) are not the cancel key.
       if (event.ctrlKey || event.metaKey || event.altKey) return
@@ -105,7 +113,7 @@ export default function OnlineGameScreen({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [running, menuOpen, panelOpen, bookOpen, onOpenMenu, onCloseMenu, bindings])
+  }, [running, menuOpen, panelOpen, bookOpen, ordersOpen, onOpenMenu, onCloseMenu, bindings])
 
   const interactKey = mainKeyLabel(bindings, 'interact', layout)
   const placeKey = mainKeyLabel(bindings, 'pickUpPlace', layout)
@@ -143,6 +151,14 @@ export default function OnlineGameScreen({
           </button>
         </div>
       </section>
+      {running && (
+        <TicketStrip
+          tickets={hud.tickets}
+          selected={overlays.selected}
+          onSelect={overlays.select}
+          partnerName={partnerName}
+        />
+      )}
       <PlayerHudPanel
         name={me?.name ?? DEFAULT_PLAYER_NAMES[game.selfId]}
         hud={hud}
@@ -161,16 +177,31 @@ export default function OnlineGameScreen({
         <ColorBook
           unlocks={hud.unlocks}
           bindings={bindings}
-          onClose={closeBook}
+          onClose={overlays.close}
           escActive={running && !panelOpen && !menuOpen}
           searchEnabled={!panelOpen}
+        />
+      )}
+      {running && ordersOpen && (
+        <OrdersPanel
+          tickets={hud.tickets}
+          selected={overlays.selected}
+          onSelect={overlays.select}
+          onClaim={claim}
+          onClose={overlays.close}
+          bindings={bindings}
+          partnerName={partnerName}
+          escActive={running && !panelOpen && !menuOpen}
+          claimsEnabled={!paused}
         />
       )}
       <ShortcutHints
         bindings={bindings}
         active={keysActive}
-        onRecipeBook={toggleBook}
+        onRecipeBook={overlays.toggleBook}
         recipeBookOpen={bookOpen}
+        onOrders={overlays.toggleOrders}
+        ordersOpen={ordersOpen}
       />
       {!problem && !error && (
         <PausePanel

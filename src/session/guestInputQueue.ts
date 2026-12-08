@@ -89,6 +89,7 @@ export function createGuestInputQueue({
     }
     if (input.sheen !== undefined) result.sheen = input.sheen
     if (input.pours !== undefined) result.pours = [...input.pours]
+    if (input.claim !== undefined) result.claim = { ...input.claim }
     return result
   }
 
@@ -134,6 +135,7 @@ export function createGuestInputQueue({
               seenFocus: input.seenFocus,
               sheen: input.sheen,
               pours: input.pours,
+              claim: input.claim,
             }
           : after
         if (hold) input = { ...input, hold: true }

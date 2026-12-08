@@ -1,0 +1,348 @@
+import { selectPlayerHud, selectTickets } from '@/src/session'
+import {
+  CONFIG,
+  canCountsForItem,
+  claimOrder,
+  createGame,
+  orderItemPrice,
+  orderTotal,
+  refreshOrderStatuses,
+  sanitizeInput,
+  tick,
+  ticketStatus,
+  toOunces,
+  type Can,
+  type Config,
+  type Customer,
+  type GameState,
+  type IngredientId,
+  type Order,
+  type OrderItem,
+} from '@/src/sim'
+import { testCan } from './simHelpers'
+
+const NO_ARRIVALS: Config = { ...CONFIG, customers: { ...CONFIG.customers, arrivals: false } }
+const SCALE = CONFIG.positionScale
+const center = (t: number) => t * SCALE + SCALE / 2
+
+function item(color: string, sheen: OrderItem['sheen'] = 'matte'): OrderItem {
+  return { color, sheen, status: 'toDo' }
+}
+
+function order(number: number, items: OrderItem[], customerId = `customer-${number}`): Order {
+  return { number, customerId, items, placedTick: 0, status: 'open', claims: [] }
+}
+
+function waitingCustomer(number: number, tileX: number): Customer {
+  return {
+    id: `customer-${number}`,
+    look: 0,
+    x: center(tileX),
+    y: center(8),
+    tile: { x: tileX, y: 8 },
+    facingX: 0,
+    facingY: 1,
+    moving: false,
+    phase: 'waiting',
+    patience: 1000,
+    patienceTotal: 2000,
+    ordering: null,
+    orderNumber: number,
+    waitSpot: { x: tileX, y: 8 },
+  }
+}
+
+/** A quiet store with the given orders (their customers waiting) and cans. */
+function store(orders: Order[], cans: Can[] = []): GameState {
+  const game = createGame(5, NO_ARRIVALS)
+  return {
+    ...game,
+    nextArrivalTick: Number.MAX_SAFE_INTEGER,
+    orders,
+    customers: orders.map((o, i) => waitingCustomer(o.number, 4 + i)),
+    nextOrderNumber: orders.length + 1,
+    nextCustomerId: orders.length + 1,
+    cans,
+    nextCanId: cans.length + 1,
+  }
+}
+
+/** A Matte can with an ounce of White: on its way to any White-based color. */
+const ONE_WHITE: Partial<Can> = { sheen: 'matte', state: 'mixing', ounces: toOunces({ white: 1 }) }
+const onShelf = (slot: number) => ({ kind: 'slot' as const, stationId: 'shelf-1', slot })
+const statuses = (state: GameState) => state.orders.map((o) => o.items.map((i) => i.status))
+
+describe('ticket contents', () => {
+  it('prices each item with the sim selling price and totals the order', () => {
+    expect(orderItemPrice(item('BLU-02', 'matte'))).toBe(26)
+    expect(orderItemPrice(item('BLU-02', 'semiGloss'))).toBe(31)
+    expect(orderTotal(order(1, [item('BLU-02'), item('BLU-02', 'semiGloss')]))).toBe(57)
+    expect(orderItemPrice(item('XXX-99'))).toBe(0)
+  })
+
+  it('selects every ticket with items, prices, total, patience, status and claims', () => {
+    const state = store([order(1, [item('BLU-02', 'semiGloss')]), order(2, [item('WHT-01')])])
+    const claimed = claimOrder(state, 'p2', 2, true)
+    if (!claimed.ok) throw new Error(claimed.reason)
+    const tickets = selectTickets(claimed.value, 'p1')
+    expect(tickets).toEqual([
+      {
+        orderNumber: 1,
+        customerId: 'customer-1',
+        items: [{ color: 'BLU-02', sheen: 'semiGloss', price: 31, status: 'toDo' }],
+        total: 31,
+        status: 'toDo',
+        patienceSeconds: Math.ceil(1000 / CONFIG.tickRate),
+        patienceTotalSeconds: Math.ceil(2000 / CONFIG.tickRate),
+        mood: 'neutral',
+        mine: false,
+        partners: false,
+      },
+      expect.objectContaining({ orderNumber: 2, mine: false, partners: true }),
+    ])
+    expect(selectTickets(claimed.value, 'p2')[1]).toMatchObject({ mine: true, partners: false })
+    // On the HUD too, only changing once a whole second of patience has gone.
+    expect(selectPlayerHud(claimed.value, 'p1').tickets).toEqual(tickets)
+  })
+
+  it('shows a ticket whose customer is gone without patience', () => {
+    const state = { ...store([order(1, [item('WHT-01')])]), customers: [] }
+    expect(selectTickets(state, 'p1')[0]).toMatchObject({ patienceSeconds: null, mood: null })
+  })
+
+  it('gives the ticket an overall status from its items, or its closed status', () => {
+    const o = order(1, [item('WHT-01'), item('BLU-02')])
+    expect(ticketStatus(o)).toBe('toDo')
+    const withStatus = (...s: OrderItem['status'][]) => ({
+      ...o,
+      items: o.items.map((it, i) => ({ ...it, status: s[i] })),
+    })
+    expect(ticketStatus(withStatus('inProgress', 'toDo'))).toBe('inProgress')
+    expect(ticketStatus(withStatus('ready', 'toDo'))).toBe('inProgress')
+    expect(ticketStatus(withStatus('ready', 'delivered'))).toBe('ready')
+    expect(ticketStatus({ ...o, status: 'lost' })).toBe('lost')
+    expect(ticketStatus({ ...o, status: 'complete' })).toBe('complete')
+  })
+})
+
+describe('item statuses from the cans', () => {
+  it('stays to do with no can, or cans that can never become the item', () => {
+    const wanted = item('BLU-02', 'matte')
+    const state = store(
+      [order(1, [wanted])],
+      [
+        testCan('can-1', onShelf(0), { sheen: 'satin' }),
+        testCan('can-2', onShelf(1), {
+          sheen: 'matte',
+          state: 'mixing',
+          ounces: toOunces({ blue: 2 }),
+        }),
+        testCan('can-3', { kind: 'player', playerId: 'p1' }),
+      ]
+    )
+    expect(statuses(refreshOrderStatuses(state))).toEqual([['toDo']])
+    expect(canCountsForItem(state.cans[0], wanted)).toBe(false) // wrong sheen
+    expect(canCountsForItem(state.cans[1], wanted)).toBe(false) // too much blue
+    expect(canCountsForItem(state.cans[2], wanted)).toBe(false) // no sheen yet
+  })
+
+  it('goes in progress with a can of its sheen on its way to its color, at every step', () => {
+    const wanted = item('BLU-02', 'matte')
+    const steps: Partial<Can>[] = [
+      ONE_WHITE,
+      { sheen: 'matte', state: 'mixing', ounces: toOunces({ white: 2, blue: 1 }) },
+      { sheen: 'matte', state: 'looseLid', ounces: toOunces({ white: 3, blue: 1 }) },
+      { sheen: 'matte', state: 'shaking', ounces: toOunces({ white: 3, blue: 1 }) },
+      { sheen: 'matte', state: 'finished', ounces: toOunces({ white: 3, blue: 1 }) },
+      { sheen: 'matte', state: 'stored', ounces: toOunces({ white: 3, blue: 1 }) },
+    ]
+    for (const contents of steps) {
+      const state = store([order(1, [wanted])], [testCan('can-1', onShelf(0), contents)])
+      expect(statuses(refreshOrderStatuses(state))).toEqual([['inProgress']])
+    }
+    // Back to do when the can goes (thrown away).
+    const going = refreshOrderStatuses(
+      store([order(1, [wanted])], [testCan('can-1', onShelf(0), ONE_WHITE)])
+    )
+    expect(statuses(refreshOrderStatuses({ ...going, cans: [] }))).toEqual([['toDo']])
+  })
+
+  it('waits for the first ounce: a can with only a sheen is still to do', () => {
+    const wanted = item('WHT-01')
+    const empty = testCan(
+      'can-1',
+      { kind: 'slot', stationId: 'mixer-1', slot: 0 },
+      { sheen: 'matte' }
+    )
+    const state = store([order(1, [wanted])], [empty])
+    expect(canCountsForItem(empty, wanted)).toBe(false)
+    expect(statuses(refreshOrderStatuses(state))).toEqual([['toDo']])
+    // Dispensed: the ounces queued in the mixer count before they're poured.
+    const pour = {
+      stationId: 'mixer-1',
+      slot: 0,
+      canId: 'can-1',
+      queue: ['white' as const],
+      nextPourTick: 5,
+    }
+    expect(canCountsForItem(empty, wanted, [pour])).toBe(true)
+    expect(statuses(refreshOrderStatuses({ ...state, pours: [pour] }))).toEqual([['inProgress']])
+  })
+
+  it("counts what the mixer still has to pour, so an overpour isn't in progress", () => {
+    const can = testCan(
+      'can-1',
+      { kind: 'slot', stationId: 'mixer-1', slot: 0 },
+      { sheen: 'matte', state: 'mixing', ounces: toOunces({ white: 1 }) }
+    )
+    const pour = (queue: IngredientId[]) => ({
+      stationId: 'mixer-1',
+      slot: 0,
+      canId: 'can-1',
+      queue,
+      nextPourTick: 1,
+    })
+    const wanted = item('BLU-02')
+    expect(canCountsForItem(can, wanted, [pour(['white', 'white', 'blue'])])).toBe(true)
+    expect(canCountsForItem(can, wanted, [pour(['blue', 'blue'])])).toBe(false)
+    const state = { ...store([order(1, [wanted])], [can]), pours: [pour(['blue', 'blue'])] }
+    expect(statuses(refreshOrderStatuses(state))).toEqual([['toDo']])
+  })
+
+  it('never counts one can for two items, oldest order first', () => {
+    const can = testCan('can-1', onShelf(0), ONE_WHITE)
+    const state = store([order(1, [item('WHT-01')]), order(2, [item('WHT-01')])], [can])
+    expect(statuses(refreshOrderStatuses(state))).toEqual([['inProgress'], ['toDo']])
+    const two = refreshOrderStatuses({
+      ...state,
+      cans: [can, testCan('can-2', onShelf(1), ONE_WHITE)],
+    })
+    expect(statuses(two)).toEqual([['inProgress'], ['inProgress']])
+    // Within one order too.
+    const pair = store([order(1, [item('WHT-01'), item('WHT-01')])], [can])
+    expect(statuses(refreshOrderStatuses(pair))).toEqual([['inProgress', 'toDo']])
+  })
+
+  it('shares cans out so as many items as possible are in progress', () => {
+    // can-1 (1 oz White, matte) suits both; can-2 (pure white so far) only suits the White order.
+    const state = store(
+      [order(1, [item('WHT-01')]), order(2, [item('BLU-03')])],
+      [
+        testCan('can-1', onShelf(0), ONE_WHITE),
+        testCan('can-2', onShelf(1), {
+          sheen: 'matte',
+          state: 'mixing',
+          ounces: toOunces({ white: 3 }),
+        }),
+      ]
+    )
+    // BLU-03 is 2 white + 2 blue, so 3 white can't become it: order 1 takes can-2, order 2 can-1.
+    expect(statuses(refreshOrderStatuses(state))).toEqual([['inProgress'], ['inProgress']])
+  })
+
+  it("leaves ready, delivered and closed orders' items alone, and cans in pickup out", () => {
+    const ready = { ...item('WHT-01'), status: 'ready' as const }
+    const delivered = { ...item('WHT-01'), status: 'delivered' as const }
+    const state = store(
+      [
+        order(1, [ready, delivered]),
+        { ...order(2, [item('WHT-01')]), status: 'lost' },
+        order(3, [item('WHT-01')]),
+      ],
+      [
+        testCan('can-1', onShelf(0), {
+          sheen: 'matte',
+          state: 'ready',
+          ounces: toOunces({ white: 4 }),
+        }),
+      ]
+    )
+    expect(statuses(refreshOrderStatuses(state))).toEqual([
+      ['ready', 'delivered'],
+      ['toDo'],
+      ['toDo'],
+    ])
+  })
+
+  it('returns the same state when nothing changed, and is deterministic', () => {
+    const state = store([order(1, [item('WHT-01')])], [testCan('can-1', onShelf(0), ONE_WHITE)])
+    const once = refreshOrderStatuses(state)
+    expect(refreshOrderStatuses(once)).toBe(once)
+    expect(refreshOrderStatuses(state)).toEqual(once)
+  })
+
+  it('updates as the game ticks', () => {
+    const state = store([order(1, [item('WHT-01')])])
+    expect(statuses(tick(state, {}, NO_ARRIVALS))).toEqual([['toDo']])
+    const withCan = { ...state, cans: [testCan('can-1', onShelf(0), ONE_WHITE)] }
+    expect(statuses(tick(withCan, {}, NO_ARRIVALS))).toEqual([['inProgress']])
+  })
+})
+
+describe('claiming orders ("mine")', () => {
+  const claimInput = (orderNumber: number, mine: boolean) => ({
+    moveX: 0 as const,
+    moveY: 0 as const,
+    action: 'claimOrder' as const,
+    claim: { orderNumber, mine },
+  })
+
+  it('lets both players claim one order, in player order, and drop their claim', () => {
+    let state = store([order(1, [item('WHT-01')])])
+    state = tick(state, { p2: claimInput(1, true) }, NO_ARRIVALS)
+    expect(state.orders[0].claims).toEqual(['p2'])
+    state = tick(state, { p1: claimInput(1, true) }, NO_ARRIVALS)
+    expect(state.orders[0].claims).toEqual(['p1', 'p2'])
+    // Claiming again changes nothing.
+    expect(tick(state, { p1: claimInput(1, true) }, NO_ARRIVALS).orders[0].claims).toEqual([
+      'p1',
+      'p2',
+    ])
+    state = tick(state, { p2: claimInput(1, false) }, NO_ARRIVALS)
+    expect(state.orders[0].claims).toEqual(['p1'])
+    // Both in one tick.
+    const both = tick(
+      store([order(1, [item('WHT-01')])]),
+      { p1: claimInput(1, true), p2: claimInput(1, true) },
+      NO_ARRIVALS
+    )
+    expect(both.orders[0].claims).toEqual(['p1', 'p2'])
+  })
+
+  it('refuses unknown and closed orders', () => {
+    const state = store([{ ...order(1, [item('WHT-01')]), status: 'complete' }])
+    expect(claimOrder(state, 'p1', 1, true)).toEqual({
+      ok: false,
+      reason: 'That order is closed.',
+    })
+    expect(claimOrder(state, 'p1', 9, true)).toEqual({ ok: false, reason: 'No such order.' })
+    expect(tick(state, { p1: claimInput(9, true) }, NO_ARRIVALS).orders).toEqual(state.orders)
+  })
+
+  it('drops malformed claims from untrusted input', () => {
+    expect(sanitizeInput(claimInput(3, true))).toMatchObject({
+      action: 'claimOrder',
+      claim: { orderNumber: 3, mine: true },
+    })
+    for (const claim of [
+      undefined,
+      null,
+      { orderNumber: 0, mine: true },
+      { orderNumber: 1.5, mine: true },
+      { orderNumber: '1', mine: true },
+      { orderNumber: 1, mine: 'yes' },
+      [1, true],
+    ]) {
+      expect(sanitizeInput({ ...claimInput(1, true), claim }).action).toBe('none')
+    }
+    // A claim only goes with claimOrder.
+    expect(
+      sanitizeInput({
+        moveX: 0,
+        moveY: 0,
+        action: 'interact',
+        claim: { orderNumber: 1, mine: true },
+      })
+    ).not.toHaveProperty('claim')
+  })
+})

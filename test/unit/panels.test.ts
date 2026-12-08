@@ -107,6 +107,25 @@ describe('production panels: sheen picker', () => {
     expect(panels.next(input, game(AT_MIXER, [mixerCan()]))).toBe(input)
   })
 
+  it('sends a "mine" claim without swallowing a key press or a held interact', () => {
+    const panels = createProductionPanels({ selfId: 'p1', onChange: () => {} })
+    const state = game(AT_MIXER, [mixerCan()])
+    const claim = { orderNumber: 3, mine: true }
+    panels.send({ kind: 'claimOrder', ...claim })
+    // A key press this tick goes first; the claim waits.
+    const press: PlayerInput = { moveX: 1, moveY: 0, action: 'pickUpPlace' }
+    expect(panels.next(press, state)).toBe(press)
+    // Next tick, with interact held (hammering), the claim goes and the hold stays.
+    expect(panels.next({ moveX: 0, moveY: 1, action: 'none', hold: true }, state)).toEqual({
+      moveX: 0,
+      moveY: 1,
+      action: 'claimOrder',
+      claim,
+      hold: true,
+    })
+    expect(panels.next(IDLE, state)).toEqual(IDLE)
+  })
+
   it('turns panel buttons into sim commands, and forgets them on discard', () => {
     expect(panelCommandInput({ kind: 'mixerCancel' })).toEqual({ action: 'mixerCancel' })
     expect(panelCommandInput({ kind: 'mixerDispense', pours: ['white'] })).toEqual({

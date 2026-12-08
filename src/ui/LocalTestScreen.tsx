@@ -6,11 +6,13 @@ import { ColorBook } from './ColorBook'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
 import { MovementKeys } from './MovementKeys'
+import { OrdersPanel, TicketStrip } from './OrderTickets'
 import { mainKeyLabel, movementKeyGroups } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
 import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
+import { useGameOverlays } from './useGameOverlays'
 
 interface LocalTestScreenProps {
   /** Default "Local Test" (the dev menu entry); `?solo` calls it "Solo". */
@@ -42,11 +44,14 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
   const hud = useSyncExternalStore(game.subscribe, game.getHud)
   const { bindings } = useSettings()
   const layout = useKeyLayout()
-  const { hostRef, error } = useGameCanvas(options, input)
-  // The color book (Tab): play goes on while it's open.
-  const [bookOpen, setBookOpen] = useState(false)
-  const toggleBook = useCallback(() => setBookOpen((open) => !open), [])
-  const closeBook = useCallback(() => setBookOpen(false), [])
+  // The color book (Tab) and the order list (Q): play goes on while they're open.
+  const overlays = useGameOverlays(hud.tickets)
+  const { hostRef, error } = useGameCanvas(options, input, overlays.selected)
+  const claim = useCallback(
+    (orderNumber: number, mine: boolean) =>
+      game.sendPanel({ kind: 'claimOrder', orderNumber, mine }),
+    [game]
+  )
   const panelOpen = hud.mixer !== null || hud.sheenPicker !== null
   const keysActive = !error && !panelOpen
 
@@ -81,22 +86,43 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
           </button>
         </div>
       </section>
+      <TicketStrip
+        tickets={hud.tickets}
+        selected={overlays.selected}
+        onSelect={overlays.select}
+        partnerName={PLAYER_NAMES.p2}
+      />
       <PlayerHudPanel name={PLAYER_NAMES.p1} hud={hud} bindings={bindings} />
       <ProductionPanels hud={hud} game={game} input={input} bindings={bindings} />
-      {bookOpen && (
+      {overlays.bookOpen && (
         <ColorBook
           unlocks={hud.unlocks}
           bindings={bindings}
-          onClose={closeBook}
+          onClose={overlays.close}
           escActive={keysActive}
           searchEnabled={!panelOpen}
+        />
+      )}
+      {overlays.ordersOpen && (
+        <OrdersPanel
+          tickets={hud.tickets}
+          selected={overlays.selected}
+          onSelect={overlays.select}
+          onClaim={claim}
+          onClose={overlays.close}
+          bindings={bindings}
+          partnerName={PLAYER_NAMES.p2}
+          escActive={keysActive}
+          claimsEnabled={!error}
         />
       )}
       <ShortcutHints
         bindings={bindings}
         active={keysActive}
-        onRecipeBook={toggleBook}
-        recipeBookOpen={bookOpen}
+        onRecipeBook={overlays.toggleBook}
+        recipeBookOpen={overlays.bookOpen}
+        onOrders={overlays.toggleOrders}
+        ordersOpen={overlays.ordersOpen}
       />
       {error && (
         <p className="local-test-error" role="alert">

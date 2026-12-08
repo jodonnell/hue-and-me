@@ -30,6 +30,7 @@ function hud(
     sheenPicker: null,
     notice: null,
     unlocks: { colors: [], sheens: [] },
+    tickets: [],
   }
 }
 

@@ -7,6 +7,7 @@ import type {
   Axis,
   Focus,
   IngredientId,
+  OrderClaim,
   Player,
   PlayerAction,
   PlayerId,
@@ -37,7 +38,21 @@ const ACTIONS: readonly PlayerAction[] = [
   'mixerCancel',
   'mixerEmpty',
   'mixerDispense',
+  'claimOrder',
 ]
+
+/** An order claim from untrusted input, or `null` if malformed. */
+export function toClaim(value: unknown): OrderClaim | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  const orderNumber = Object.hasOwn(record, 'orderNumber') ? record.orderNumber : undefined
+  const mine = Object.hasOwn(record, 'mine') ? record.mine : undefined
+  if (typeof orderNumber !== 'number' || !Number.isSafeInteger(orderNumber) || orderNumber < 1) {
+    return null
+  }
+  if (typeof mine !== 'boolean') return null
+  return { orderNumber, mine }
+}
 
 /** Pours from untrusted input: at most `max` known ingredients, or `null`. */
 export function toPours(value: unknown, max: number): IngredientId[] | null {
@@ -82,8 +97,9 @@ function toAction(value: unknown): PlayerAction | null {
  * Turns untrusted input (e.g. from the guest) into a valid `PlayerInput`: each axis becomes -1, 0
  * or 1 by sign; anything that isn't a finite number becomes 0. A missing or unknown action
  * becomes `none`. `hold` is kept only when it is exactly `true`. `sheen` is kept only with
- * `interact` and `pours` only with `mixerDispense`;
- * an unknown sheen, or pours that aren't a can's worth of known ingredients, drop the command.
+ * `interact`, `pours` only with `mixerDispense` and `claim` only with `claimOrder`; an unknown
+ * sheen, pours that aren't a can's worth of known ingredients, or a malformed claim drop the
+ * command.
  */
 export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInput {
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
@@ -128,6 +144,14 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     if (pours) input.pours = pours
     else {
       log.warn('Invalid pours; command ignored', { pours: typeof record.pours })
+      input.action = 'none'
+    }
+  }
+  if (input.action === 'claimOrder') {
+    const claim = toClaim(Object.hasOwn(record, 'claim') ? record.claim : undefined)
+    if (claim) input.claim = claim
+    else {
+      log.warn('Invalid order claim; command ignored', { claim: typeof record.claim })
       input.action = 'none'
     }
   }

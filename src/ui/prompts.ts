@@ -53,6 +53,15 @@ const STATE_NAMES: Record<CanState, string> = {
   stored: 'stored',
 }
 
+/** Short sheen labels for tight spaces (the ticket strip); the full name goes alongside. */
+export const SHEEN_SHORT_NAMES: Record<SheenId, string> = {
+  matte: 'M',
+  semiGloss: 'SG',
+  eggshell: 'E',
+  satin: 'S',
+  highGloss: 'HG',
+}
+
 /** A sheen's display name. */
 export function sheenName(sheen: SheenId): string {
   return CONFIG.sheens.find((s) => s.id === sheen)?.name ?? sheen
