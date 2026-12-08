@@ -15,7 +15,7 @@ import {
   type Order,
 } from '../../src/sim'
 import { netGamePair, positionOf } from './netGameHelpers'
-import { testCan } from './simHelpers'
+import { testCan, openDay } from './simHelpers'
 
 const SCALE = CONFIG.positionScale
 const center = (t: number) => t * SCALE + SCALE / 2
@@ -40,6 +40,7 @@ function waiting(number: number, x: number): Customer {
     waitSpot: { x, y: 8 },
     collectSpot: null,
     exit: null,
+    orderSize: 1,
   }
 }
 
@@ -65,7 +66,7 @@ const ready = (id: string, location: CanLocation, item: number, orderNumber = 1)
 
 /** A snapshot-shaped state with a two-can bundle in the pickup area. */
 function withBundle(): Omit<GameState, 'layout'> & { layout: GameState['layout'] } {
-  const game = createGame(3)
+  const game = { ...createGame(3), day: openDay() }
   return {
     ...game,
     tick: 10,
@@ -178,7 +179,7 @@ describe('a full order in networked play', () => {
     start = {
       ...start,
       unlocks: { ...start.unlocks, colors: ['WHT-01'], sheens: ['matte'] },
-      nextArrivalTick: Number.MAX_SAFE_INTEGER,
+      day: openDay(),
     }
     const spawned = spawnCustomer(start, config)
     if (!spawned.ok) throw new Error(spawned.reason)

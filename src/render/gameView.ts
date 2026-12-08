@@ -569,7 +569,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       const holder = stationSprites.get(icon.stationId)
       if (!holder) continue
       seen.add(icon.stationId)
-      const key = `${icon.text}/${icon.swatch}/${icon.pouring}`
+      const key = `${icon.text}/${icon.swatch}/${icon.pouring}/${icon.paused}`
       let entry = icons.get(icon.stationId)
       if (!entry || entry.key !== key) {
         entry?.label.destroy({ children: true })
@@ -685,7 +685,7 @@ function drawFocusMarker(g: Graphics, color: number): void {
 
 /**
  * A mixer's icon: a swatch and the color's code and name (or "Custom mix", or how full), with
- * "Pouring…" under it while the mixer pours. Centred on its bottom edge. The words carry the
+ * "Pouring…" under it while the mixer pours ("Paused" while its pour waits for working hours). Centred on its bottom edge. The words carry the
  * meaning; the swatch is for looks.
  */
 function createMixerIcon(icon: MixerIcon): Container {
@@ -699,8 +699,9 @@ function createMixerIcon(icon: MixerIcon): Container {
     resolution: 2,
     style: { ...style, fontSize: 22, fontWeight: '700' as const },
   })
-  const sub = icon.pouring
-    ? new Text({ text: 'Pouring…', resolution: 2, style: { ...style, fontSize: 17 } })
+  const subText = icon.pouring ? 'Pouring…' : icon.paused ? 'Paused' : null
+  const sub = subText
+    ? new Text({ text: subText, resolution: 2, style: { ...style, fontSize: 17 } })
     : null
   const swatchSize = 22
   const gap = 8

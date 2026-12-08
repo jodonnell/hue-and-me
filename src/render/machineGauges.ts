@@ -203,7 +203,7 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
           gauge.ticks,
           gauge.total,
           nowMs,
-          !gauge.done
+          !gauge.done && !gauge.paused
         )
         const fraction = gauge.done ? 1 : gauge.total > 0 ? shown / gauge.total : 0
         const drawnKey = gauge.done ? 'done' : `run/${Math.round(fraction * 720)}`
@@ -212,7 +212,11 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
           drawClock(entry.clock, fraction, gauge.done)
         }
         const secondsLeft = Math.ceil(((gauge.total - shown) * tickDurationMs(config)) / 1000)
-        const text = gauge.done ? 'Done' : `${secondsLeft} s`
+        const text = gauge.done
+          ? 'Done'
+          : gauge.paused
+            ? `Paused · ${secondsLeft} s`
+            : `${secondsLeft} s`
         // Clock on the left, words on the right, on a cream pill centred over the shaker.
         const r = CLOCK_RADIUS
         const left = -r - CLOCK_PAD
@@ -230,7 +234,8 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
         const p = anchorAbove(station, GAUGE_LIFT)
         entry.root.position.set(p.x - (left + right) / 2, p.y)
         entry.root.zIndex = p.y
-        if (!gauge.done && !still) {
+        // A held shake (outside working hours) stands still.
+        if (!gauge.done && !gauge.paused && !still) {
           const t = nowMs * SHAKE_SPEED
           offsets.set(station.id, {
             dx: Math.sin(t) * SHAKE_AMPLITUDE,

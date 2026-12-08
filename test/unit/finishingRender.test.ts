@@ -9,7 +9,6 @@ import {
 import { selectPlayerHud } from '../../src/session'
 import {
   CONFIG,
-  createGame,
   hammerTicks,
   materialCost,
   shakeTicks,
@@ -20,6 +19,7 @@ import {
 } from '../../src/sim'
 import { hudPrompt, promptText } from '../../src/ui/prompts'
 import { DEFAULT_KEY_BINDINGS } from '../../src/session'
+import { openGame } from './simHelpers'
 
 /** The HUD prompt as a list (empty with nothing to do). */
 const allPrompts = (...args: Parameters<typeof hudPrompt>) => [hudPrompt(...args)].filter(Boolean)
@@ -44,7 +44,7 @@ function can(location: Can['location'], extra: Partial<CanContents>): Can {
 }
 
 function withCans(cans: Can[], p1 = { x: 11500, y: 4500 }): GameState {
-  const game = createGame(1)
+  const game = openGame(1)
   return {
     ...game,
     players: game.players.map((p) => (p.id === 'p1' ? { ...p, ...p1 } : p)),
@@ -84,11 +84,25 @@ describe('lid and shaker gauges', () => {
   it('show a clock while shaking and done once shaken', () => {
     const running = can(SHAKER_SLOT, { state: 'shaking', hammerTicks: HAMMER, shakeTicks: 100 })
     expect(shakerGauges(withCans([running]))).toEqual([
-      { stationId: 'shaker-1', canId: 'can-1', ticks: 100, total: SHAKE, done: false },
+      {
+        stationId: 'shaker-1',
+        canId: 'can-1',
+        ticks: 100,
+        total: SHAKE,
+        done: false,
+        paused: false,
+      },
     ])
     const done = { ...running, shakeTicks: SHAKE }
     expect(shakerGauges(withCans([done]))[0].done).toBe(true)
     expect(shakerGauges(withCans([]))).toEqual([])
+    // Outside working hours an unfinished shake is held: the clock shows it paused.
+    const closed = (state: GameState): GameState => ({
+      ...state,
+      day: { ...state.day, phase: 'lightsOut', ticksLeft: 10 },
+    })
+    expect(shakerGauges(closed(withCans([running])))[0]).toMatchObject({ paused: true })
+    expect(shakerGauges(closed(withCans([done])))[0]).toMatchObject({ done: true, paused: false })
   })
 })
 

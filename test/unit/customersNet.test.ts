@@ -12,6 +12,7 @@ import {
   type GameState,
 } from '../../src/sim'
 import { netGamePair } from './netGameHelpers'
+import { openDay } from './simHelpers'
 
 const SCALE = CONFIG.positionScale
 const center = (t: number) => t * SCALE + SCALE / 2
@@ -20,7 +21,7 @@ const NO_ARRIVALS: Config = { ...CONFIG, customers: { ...CONFIG.customers, arriv
 
 /** A game with one customer standing at the front of the queue and one waiting with an order. */
 function stateWithCustomers(): GameState {
-  const game = createGame(3, NO_ARRIVALS)
+  const game = { ...createGame(3, NO_ARRIVALS), day: openDay() }
   const first: Customer = {
     id: 'customer-1',
     look: 2,
@@ -38,6 +39,7 @@ function stateWithCustomers(): GameState {
     waitSpot: null,
     collectSpot: null,
     exit: null,
+    orderSize: 1,
   }
   const second: Customer = {
     ...first,
@@ -53,6 +55,7 @@ function stateWithCustomers(): GameState {
     waitSpot: { x: 5, y: 8 },
     collectSpot: null,
     exit: null,
+    orderSize: 1,
   }
   return {
     ...game,
@@ -75,7 +78,7 @@ function stateWithCustomers(): GameState {
 
 /** A new game where nobody arrives on their own (the host ticks with the default config). */
 function quietGame(): GameState {
-  return { ...createGame(7, NO_ARRIVALS), nextArrivalTick: Number.MAX_SAFE_INTEGER }
+  return { ...createGame(7, NO_ARRIVALS), day: openDay() }
 }
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Record<string, unknown>
@@ -117,7 +120,8 @@ describe('customers in snapshots', () => {
       { ...rest, customers: undefined },
       { ...rest, orders: 'none' },
       { ...rest, nextCustomerId: 0 },
-      { ...rest, nextArrivalTick: -1 },
+      { ...rest, day: { ...rest.day, number: 0 } },
+      { ...rest, customers: rest.customers.map((c) => ({ ...c, orderSize: 0 })) },
       withCustomer({ id: 'customer-3' }),
       withCustomer({ id: 'shopper-1' }),
       withCustomer({ tile: { x: 3, y: 5 }, x: center(3), y: center(5) }),

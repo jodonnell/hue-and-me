@@ -1301,7 +1301,7 @@
 
 .ticket-strip {
   position: absolute;
-  top: 0.75rem;
+  top: 3.4rem;
   left: 50%;
   transform: translateX(-50%);
   max-width: max(16rem, calc(100vw - 44rem));
@@ -1587,4 +1587,122 @@
 
 .info-panel-minimized .online-notice {
   margin: 0.4rem 0.25rem 0.1rem;
+}
+
+/* The business day: the clock at the top centre, and the panel before opening and after it */
+
+.day-clock {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+}
+
+.day-clock-time {
+  display: inline-block;
+  margin: 0;
+  padding: 0.3rem 0.9rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 0 3px 0 var(--ink);
+  white-space: nowrap;
+}
+
+.day-clock.phase-afterHours .day-clock-time {
+  border-color: var(--orange-dark);
+}
+
+.day-clock.phase-lightsOut .day-clock-time {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.day-clock-hint {
+  margin: 0.35rem 0 0;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: var(--paper);
+  border-radius: 8px;
+}
+
+.day-panel {
+  position: absolute;
+  top: 3.6rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(26rem, calc(100vw - 2rem));
+  padding: 0.9rem 1.1rem;
+  background: var(--paper);
+  border: 2px solid var(--orange-dark);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink);
+  text-align: center;
+}
+
+.day-panel h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.3rem;
+}
+
+.day-panel p {
+  margin: 0 0 0.5rem;
+}
+
+.day-forecast {
+  text-align: left;
+  font-size: 0.95rem;
+}
+
+.day-results {
+  width: 100%;
+  margin: 0 0 0.75rem;
+  border-collapse: collapse;
+}
+
+.day-results th,
+.day-results td {
+  padding: 0.1rem 0 0.1rem 1rem;
+  text-align: right;
+}
+
+.day-results thead th {
+  font-size: 0.8rem;
+  font-weight: 700;
+  opacity: 0.75;
+}
+
+.day-results tbody th {
+  padding-left: 0;
+  font-weight: 600;
+  text-align: left;
+}
+
+.day-results tbody td {
+  font-weight: 800;
+}
+
+.day-ready {
+  display: flex;
+  justify-content: center;
+  gap: 1.25rem;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  list-style: none;
+  font-weight: 700;
+}
+
+.day-countdown {
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.day-wait {
+  margin: 0.5rem 0 0;
+  font-weight: 600;
 }

@@ -1,13 +1,20 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import type { CharacterLook, GameViewOptions } from '@/src/render'
 import type { HostGame, LobbyView, NetGame } from '@/src/session'
-import { CONFIG, DEFAULT_PLAYER_NAMES, type MenuScreen, type PlayerId } from '@/src/sim'
+import {
+  CONFIG,
+  DEFAULT_PLAYER_NAMES,
+  type DayStep,
+  type MenuScreen,
+  type PlayerId,
+} from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { PausePanel } from './PausePanel'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
 import { SettingsScreen } from './SettingsScreen'
 import { ConnectionDetails } from './ConnectionDetails'
+import { DayClock, DayPanel } from './DayPanels'
 import { ControlsHelp, GameInfoPanel } from './GameInfoPanel'
 import { OrdersPanel, TicketStrip } from './OrderTickets'
 import { mainKeyLabel } from './prompts'
@@ -85,6 +92,13 @@ export default function OnlineGameScreen({
       game.sendPanel({ kind: 'claimOrder', orderNumber, mine }),
     [game]
   )
+  const readyForDay = useCallback(
+    (ready: boolean, readyFor: DayStep) => game.sendPanel({ kind: 'dayReady', ready, readyFor }),
+    [game]
+  )
+  const confirmDay = useCallback(() => {
+    game.confirmDay?.()
+  }, [game])
   const onRestock = SHOW_RESTOCK && game.role === 'host' ? () => (game as HostGame).restock() : null
   const onSpawnCustomer =
     SHOW_SPAWN_CUSTOMER && game.role === 'host' ? () => (game as HostGame).spawnCustomer() : null
@@ -164,6 +178,19 @@ export default function OnlineGameScreen({
           </button>
         </div>
       </GameInfoPanel>
+      {running && <DayClock day={hud.day} />}
+      {running && (
+        <DayPanel
+          day={hud.day}
+          unlocks={hud.unlocks}
+          partnerName={partnerName}
+          confirms={game.role === 'host'}
+          hostName={game.role === 'host' ? (me?.name ?? 'the host') : partnerName}
+          onReady={readyForDay}
+          onConfirm={game.role === 'host' ? confirmDay : null}
+          disabled={paused}
+        />
+      )}
       {running && (
         <TicketStrip
           tickets={hud.tickets}

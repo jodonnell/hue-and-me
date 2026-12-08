@@ -176,9 +176,21 @@ export interface Player {
  *
  * `claimOrder` (a ticket's "mine" button) sets or clears this player's claim on an order
  * (`PlayerInput.claim`); it needs no focus and works from anywhere.
+ *
+ * `dayReady` marks this player ready (or not, `PlayerInput.ready`) to open the store before a day
+ * or to go on to the next day from the results (see `days.ts`); it needs no focus. It carries the
+ * step it was pressed for (`PlayerInput.readyFor`) and is ignored at any other step, so a late
+ * press can't mark the player ready for the next one.
  */
 export type PlayerAction =
-  'none' | 'interact' | 'mixerCancel' | 'mixerEmpty' | 'mixerDispense' | 'mixerTake' | 'claimOrder'
+  | 'none'
+  | 'interact'
+  | 'mixerCancel'
+  | 'mixerEmpty'
+  | 'mixerDispense'
+  | 'mixerTake'
+  | 'claimOrder'
+  | 'dayReady'
 
 /**
  * With `claimOrder`: mark an order as this player's ("mine", `mine: true`) or drop that mark.
@@ -272,6 +284,10 @@ export interface PlayerInput {
   pours?: IngredientId[]
   /** With `claimOrder`: which order, and whether it's now this player's. */
   claim?: OrderClaim
+  /** With `dayReady`: whether the player is now ready. */
+  ready?: boolean
+  /** With `dayReady`: the step the mark is for (it's ignored at any other). */
+  readyFor?: DayStep
   /**
    * The focus the player saw when they pressed the command key (a networked guest sends it, since
    * its view lags the host's). If present, the command runs only if it still equals the sim's own
@@ -461,6 +477,8 @@ export interface Customer {
   collectSpot: TilePoint | null
   /** While `leaving`: whether they leave happy or angry; otherwise `null`. */
   exit: CustomerExit | null
+  /** How many cans they'll order (decided when they arrive, see `days.ts`). */
+  orderSize: number
 }
 
 /**
@@ -555,11 +573,8 @@ export interface GameState {
   nextCustomerId: number
   /** Number given to the next order taken. */
   nextOrderNumber: number
-  /**
-   * The tick at (or after) which the next customer arrives on schedule. An arrival that can't
-   * happen then (store full, queue full, entrance blocked) is tried again every tick.
-   */
-  nextArrivalTick: number
+  /** The business day: its number, phase, timer and the day's arrivals and totals. */
+  day: DayState
   /** Shared cash, in whole dollars. */
   cash: number
   stats: StoreStats
@@ -567,4 +582,61 @@ export interface GameState {
   moneyEvents: MoneyEvent[]
   /** Id for the next money event. */
   nextMoneyEventId: number
+}
+
+/**
+ * Where a business day is (the Days spec, see `days.ts`):
+ * - `beforeOpening`: the store is closed; players see the forecast and stock, both mark ready,
+ *   the host confirms, and a short countdown runs (`DayState.ticksLeft`);
+ * - `open`: customers arrive on the day's schedule; the timer runs;
+ * - `afterHours`: the doors are closed (no arrivals) but customers inside keep waiting and
+ *   players keep working, finishing orders and preparing paint for tomorrow;
+ * - `lightsOut`: production has stopped and everyone still inside walks out (unserved customers
+ *   count as lost);
+ * - `results`: the day's totals; both mark ready and the host confirms to go on to the next day.
+ *
+ * Production (interacting, mixers pouring, shakers and hammering) only happens while `open` or
+ * `afterHours`; in every other phase machines hold their progress and players can only walk.
+ */
+export type DayPhase = 'beforeOpening' | 'open' | 'afterHours' | 'lightsOut' | 'results'
+
+/**
+ * A step players mark themselves ready for: opening day `day` (`open`, before opening) or going
+ * on from day `day`'s results to the next day (`next`).
+ */
+export interface DayStep {
+  day: number
+  step: 'open' | 'next'
+}
+
+/** A customer due to come in during the open period. */
+export interface DayArrival {
+  /** The game tick at (or after) which they come in. */
+  tick: number
+  /** How many cans they'll order. */
+  cans: number
+}
+
+export interface DayState {
+  /** Day number, from 1. */
+  number: number
+  phase: DayPhase
+  /**
+   * Ticks left in this phase: the countdown before opening once the host has confirmed (`null`
+   * before that), the open period, after hours, or the most lights out waits for customers to
+   * walk out. `null` in `results`.
+   */
+  ticksLeft: number | null
+  /** Players ready to open (before opening) or to go on (results), in player order. */
+  ready: PlayerId[]
+  /**
+   * Customers still to come today, earliest first (only while `open`). One that can't come in
+   * when due (store or queue full, entrance blocked) is tried again every tick; any left when
+   * the doors close don't come.
+   */
+  arrivals: DayArrival[]
+  /** This day's totals (the lifetime ones are `GameState.stats`). */
+  stats: StoreStats
+  /** The game's seed: each day's arrivals are drawn from it and the day number alone. */
+  seed: number
 }

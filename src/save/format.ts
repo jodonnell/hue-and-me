@@ -145,8 +145,22 @@ function migrateV2(save: Fields): Fields {
   }
 }
 
+/**
+ * Format 3 → format 4 (3.1: days). Format 4 adds the day a continued game starts on; campaigns
+ * saved before days existed start at day 1.
+ */
+function migrateV3(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 4 }
+  return { ...save, version: 4, campaign: { ...campaign, day: 1 } }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1, 2: migrateV2 }
+export const MIGRATIONS: Readonly<Record<number, Migration>> = {
+  1: migrateV1,
+  2: migrateV2,
+  3: migrateV3,
+}
 
 export interface FormatOptions {
   /** The version saves are brought up to. Default `SAVE_FORMAT_VERSION` (tests override it). */
@@ -313,9 +327,10 @@ function decodeCampaign(value: unknown): CampaignState | null {
   const unlocks = decodeUnlocks(field(value, 'unlocks'))
   const cash = int(field(value, 'cash'), 0, SAVE_CONFIG.maxMoney)
   const stats = decodeStats(field(value, 'stats'))
+  const day = int(field(value, 'day'), 1, SAVE_CONFIG.maxDay)
   if (!players || !storedCans || !carriedCans || !stock || !unlocks) return null
-  if (cash === null || !stats) return null
-  return { players, storedCans, carriedCans, stock, unlocks, cash, stats }
+  if (cash === null || !stats || day === null) return null
+  return { players, storedCans, carriedCans, stock, unlocks, cash, stats, day }
 }
 
 /** Brings a save up to `version` with `migrations`, or says why it can't. */

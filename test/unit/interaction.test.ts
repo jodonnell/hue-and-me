@@ -14,6 +14,12 @@ import { toOunces } from '@/src/sim/paint'
 import type { Can, GameState, PlayerAction, PlayerId, Station, TickInputs } from '@/src/sim/types'
 import { gameWithPlayers, isPlainJson, player, testCan } from './simHelpers'
 
+/** `state` one tick on with nothing done: the tick and the day's timer moved, nothing else. */
+function idle(state: GameState): GameState {
+  const left = state.day.ticksLeft
+  return { ...state, tick: state.tick + 1, day: { ...state.day, ticksLeft: left && left - 1 } }
+}
+
 /*
  * Uses the real starting store. Working points (position units) of the stations used here:
  * can supply (1500, 2000), shaker (7500, 2000), shelf (8500 / 9500, 2000), disposal bin
@@ -78,7 +84,7 @@ describe('creating cans', () => {
     const out = findFocus(empty, 'p1')
     expect(out).toEqual({ stationId: 'can-supply', slot: null, action: 'unavailable' })
     expect(unavailableReason(empty, 'p1', out)).toBe('Out of empty cans.')
-    expect(act(empty, { p1: 'interact' })).toEqual({ ...empty, tick: 1 })
+    expect(act(empty, { p1: 'interact' })).toEqual(idle(empty))
     // Even with a focus seen before the stock ran out, nothing is made.
     const focus = { stationId: 'can-supply', slot: null, action: 'takeCan' } as const
     const next = applyAction(empty, 'p1', 'interact', focus)
@@ -269,7 +275,7 @@ describe('disposal', () => {
   it('does nothing for an empty-handed player', () => {
     const state = game(AT_BIN)
     expect(findFocus(state, 'p1')).toBeNull()
-    expect(act(state, { p1: 'interact' })).toEqual({ ...state, tick: 1 })
+    expect(act(state, { p1: 'interact' })).toEqual(idle(state))
   })
 
   it('takes the confirm window from config', () => {
@@ -285,7 +291,7 @@ describe('rejecting invalid commands', () => {
     const state = game({ x: 5500, y: 4000 }, PARKED, [heldBy('p1')])
     expect(findFocus(state, 'p1')).toBeNull()
     for (const action of ['interact', 'interact'] as const) {
-      expect(act(state, { p1: action })).toEqual({ ...state, tick: 1 })
+      expect(act(state, { p1: action })).toEqual(idle(state))
     }
   })
 

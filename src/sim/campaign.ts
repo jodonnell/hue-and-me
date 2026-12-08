@@ -1,6 +1,7 @@
 import { CONFIG, type Config } from './config'
 import { PLAYER_IDS, createGame } from './game'
 import { canId, contentsOf, pourIngredient } from './cans'
+import { newDay } from './days'
 import { canGroupProblem } from './delivery'
 import { placeProblem } from './finishing'
 import type { Apron, LobbyState } from './lobby'
@@ -22,8 +23,8 @@ import type {
  * Saves hold campaign state, never what happens mid-day: no customers or orders, no player
  * positions or open panels. They do hold every can in the store wherever it is (in a station,
  * a machine or a player's hands) with its progress, the shared cash and stock, the running
- * totals, the two players' names and aprons and what's unlocked. Later releases add the day
- * number and the equipment layout here (and a save-format migration in `src/save/` for older
+ * totals, the two players' names and aprons, what's unlocked and the day to play next. Later
+ * releases add the equipment layout here (and a save-format migration in `src/save/` for older
  * saves).
  *
  * Saving a running game (`captureCampaign`) settles what can't wait for the next session: a mixer
@@ -67,6 +68,17 @@ export interface CampaignState {
   cash: number
   /** Running totals (sales, customers served and lost, ...). */
   stats: StoreStats
+  /**
+   * The day a continued game starts on (before opening): the day after the one saved, if it was
+   * over (lights out or results), otherwise the day saved, played again from the start.
+   */
+  day: number
+}
+
+/** The day a continued campaign starts on (see `CampaignState.day`). */
+export function dayToContinue(game: Pick<GameState, 'day'>): number {
+  const over = game.day.phase === 'lightsOut' || game.day.phase === 'results'
+  return game.day.number + (over ? 1 : 0)
 }
 
 /**
@@ -126,6 +138,7 @@ export function captureCampaign(
     unlocks: settled.unlocks,
     cash: settled.cash,
     stats: { ...settled.stats },
+    day: dayToContinue(settled),
   }
 }
 
@@ -156,7 +169,8 @@ function fallbackRank(station: Readonly<Station>): number {
 }
 
 /**
- * A new game (fresh spawn positions) with the campaign's stock, cash, totals, unlocks and cans.
+ * A new game (fresh spawn positions), before opening on the campaign's day, with the campaign's
+ * stock, cash, totals, unlocks and cans.
  * A stored can goes back into its own slot if that still exists and would take it, otherwise
  * into the first free slot that would (shelves first, then the front counter, then the rest);
  * cans with no room left are dropped. Carried cans go back into the same player's hands. A can
@@ -227,6 +241,7 @@ export function createGameFromCampaign(
     unlocks: campaign.unlocks,
     cash: campaign.cash,
     stats: { ...campaign.stats },
+    day: newDay(campaign.day, seed),
   }
 }
 

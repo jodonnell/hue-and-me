@@ -395,18 +395,11 @@ const values = {
   },
   /** Customers (the Customers spec). Times in seconds, speeds in tiles per second. */
   customers: {
-    /** Whether customers arrive on their own schedule (the open store). Debug spawns work anyway. */
-    arrivals: true,
-    /** Seconds after the game starts before the first customer arrives. */
-    firstArrivalSeconds: 4,
     /**
-     * Seconds between arrivals, picked evenly from this range (whole seconds) by the seeded RNG.
-     * About 3 customers a minute. Measured with the playtest bot (`test/unit/playtestBot.ts`):
-     * that's about 95% of what two default-speed bots can make with one shaker (about 100% at
-     * human speed), so two players stay busy; one default-speed bot still keeps up, and only a
-     * human-speed bot alone loses customers (about 8%). To tune later.
+     * Whether customers arrive on the day's schedule (see `days`). Debug spawns work anyway while
+     * the store is open.
      */
-    arrivalIntervalSeconds: { min: 15, max: 25 },
+    arrivals: true,
     /** Most customers in the store at once; arrivals wait while it's full. */
     maxInStore: 6,
     /**
@@ -419,7 +412,10 @@ const values = {
     walkSpeed: 2.5,
     /** Seconds from pressing Interact at the register until the order is revealed. */
     orderSeconds: 1,
-    /** Cans per order, picked evenly from this range (multi-can orders unlock with days). */
+    /**
+     * Cans per order, picked evenly from this range. Days raise the largest size as multi-can
+     * orders unlock (`days.demand[].maxOrderSize`); a larger `max` here (a dev override) wins.
+     */
     orderSize: { min: 1, max: 1 },
     /** Queue patience: from arriving until their order is taken. */
     queuePatienceSeconds: 45,
@@ -439,8 +435,50 @@ const values = {
     /** How many placeholder looks customers are drawn with. */
     looks: 6,
   },
+  /**
+   * Business days (the Days spec): a short countdown once both players are ready and the host
+   * confirms, the open period (customers arrive only now), after hours (doors closed, customers
+   * inside keep waiting, players finish orders and prepare paint for tomorrow), then lights out
+   * (production stops; anyone still inside walks out, unserved customers lost) and the results.
+   */
+  days: {
+    /** Seconds counted down before the store opens. */
+    countdownSeconds: 3,
+    /** Seconds the store is open for arrivals. */
+    openSeconds: 240,
+    /** Seconds after the doors close until lights out. */
+    afterHoursSeconds: 60,
+    /** Longest wait at lights out for customers to walk out before the results show. */
+    lightsOutSeconds: 6,
+    /**
+     * Arrivals are spread over this share of the open period, starting `firstArrivalSeconds`
+     * in (or a quarter of the spread, if shorter): the spread is cut into one equal slot per
+     * customer and each comes at a random whole tick in their slot (seeded per day).
+     */
+    arrivalShare: 0.875,
+    firstArrivalSeconds: 4,
+    /**
+     * Demand per day (the Days spec's table, counted in cans): from day `fromDay` on, the day's
+     * customers order between `cans.min` and `cans.max` cans in all (picked evenly, seeded per
+     * day), in orders of up to `maxOrderSize` cans. Rows in day order; the first has day 1.
+     */
+    /** Most cans a day's schedule holds, whatever the demand table says. */
+    maxDayCans: 200,
+    demand: [
+      { fromDay: 1, cans: { min: 3, max: 5 }, maxOrderSize: 1 },
+      { fromDay: 3, cans: { min: 5, max: 7 }, maxOrderSize: 1 },
+      { fromDay: 5, cans: { min: 7, max: 9 }, maxOrderSize: 2 },
+      { fromDay: 7, cans: { min: 8, max: 11 }, maxOrderSize: 2 },
+      { fromDay: 10, cans: { min: 10, max: 13 }, maxOrderSize: 3 },
+      { fromDay: 13, cans: { min: 12, max: 16 }, maxOrderSize: 3 },
+      { fromDay: 16, cans: { min: 15, max: 19 }, maxOrderSize: 3 },
+      { fromDay: 21, cans: { min: 17, max: 24 }, maxOrderSize: 3 },
+    ],
+  },
   /** Developer switches. Never on in a release. */
   debug: {
+    /** The day a new game starts on (dev builds set it with `&day=N`). */
+    startDay: 1,
     /** New games start with every ingredient, sheen and color unlocked. */
     unlockEverything: false,
     /**

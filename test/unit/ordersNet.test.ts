@@ -12,7 +12,7 @@ import {
   type Order,
 } from '@/src/sim'
 import { netGamePair } from './netGameHelpers'
-import { testCan } from './simHelpers'
+import { testCan, openDay } from './simHelpers'
 
 const SCALE = CONFIG.positionScale
 const center = (t: number) => t * SCALE + SCALE / 2
@@ -39,6 +39,7 @@ function storeWithOrders(): GameState {
     waitSpot: { x, y: 8 },
     collectSpot: null,
     exit: null,
+    orderSize: 1,
   })
   const order = (n: number, color: string): Order => ({
     number: n,
@@ -50,7 +51,7 @@ function storeWithOrders(): GameState {
   })
   return {
     ...game,
-    nextArrivalTick: Number.MAX_SAFE_INTEGER,
+    day: openDay(),
     customers: [customer(1, 4), customer(2, 5)],
     orders: [order(1, 'BLU-02'), order(2, 'WHT-01')],
     nextCustomerId: 3,

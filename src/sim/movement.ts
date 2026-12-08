@@ -7,6 +7,7 @@ import type {
   Axis,
   Focus,
   IngredientId,
+  DayStep,
   OrderClaim,
   Player,
   PlayerAction,
@@ -39,6 +40,7 @@ const ACTIONS: readonly PlayerAction[] = [
   'mixerDispense',
   'mixerTake',
   'claimOrder',
+  'dayReady',
 ]
 
 /** An order claim from untrusted input, or `null` if malformed. */
@@ -52,6 +54,17 @@ export function toClaim(value: unknown): OrderClaim | null {
   }
   if (typeof mine !== 'boolean') return null
   return { orderNumber, mine }
+}
+
+/** A day step from untrusted input, or `null` if malformed. */
+export function toDayStep(value: unknown): DayStep | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  const day = Object.hasOwn(record, 'day') ? record.day : undefined
+  const step = Object.hasOwn(record, 'step') ? record.step : undefined
+  if (typeof day !== 'number' || !Number.isSafeInteger(day) || day < 1) return null
+  if (step !== 'open' && step !== 'next') return null
+  return { day, step }
 }
 
 /** Pours from untrusted input: at most `max` known ingredients, or `null`. */
@@ -97,9 +110,9 @@ function toAction(value: unknown): PlayerAction | null {
  * Turns untrusted input (e.g. from the guest) into a valid `PlayerInput`: each axis becomes -1, 0
  * or 1 by sign; anything that isn't a finite number becomes 0. A missing or unknown action
  * becomes `none`. `hold` is kept only when it is exactly `true`. `sheen` is kept only with
- * `interact`, `pours` only with `mixerDispense` and `claim` only with `claimOrder`; an unknown
- * sheen, pours that aren't a can's worth of known ingredients, or a malformed claim drop the
- * command.
+ * `interact`, `pours` only with `mixerDispense`, `claim` only with `claimOrder`, and `ready` (a
+ * boolean) and `readyFor` (a day step) only with `dayReady`; an unknown sheen, pours that aren't
+ * a can's worth of known ingredients, a malformed claim or ready mark drop the command.
  */
 export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInput {
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
@@ -144,6 +157,17 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     if (pours) input.pours = pours
     else {
       log.warn('Invalid pours; command ignored', { pours: typeof record.pours })
+      input.action = 'none'
+    }
+  }
+  if (input.action === 'dayReady') {
+    const ready = Object.hasOwn(record, 'ready') ? record.ready : undefined
+    const readyFor = toDayStep(Object.hasOwn(record, 'readyFor') ? record.readyFor : undefined)
+    if (typeof ready === 'boolean' && readyFor) {
+      input.ready = ready
+      input.readyFor = readyFor
+    } else {
+      log.warn('Invalid ready mark; command ignored', { ready: typeof ready })
       input.action = 'none'
     }
   }

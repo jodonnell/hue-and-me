@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   CONFIG,
   canInSlot,
-  createGame,
   emptyCanContents,
   materialCost,
   mixerLockOf,
@@ -14,6 +13,7 @@ import {
   type Config,
   type GameState,
 } from '../../src/sim'
+import { openDay, openGame } from './simHelpers'
 import { netGamePair, positionOf } from './netGameHelpers'
 
 /*
@@ -32,11 +32,11 @@ describe('the full loop with one interact key, networked', () => {
   it('the guest makes and delivers a can with E only; the host takes the order', async () => {
     // Only White Matte can be ordered, so the order is known.
     const config: Config = { ...CONFIG, customers: { ...CONFIG.customers, arrivals: false } }
-    let start = createGame(21, config)
+    let start = openGame(21, config)
     start = {
       ...start,
       unlocks: { ...start.unlocks, colors: ['WHT-01'], sheens: ['matte'] },
-      nextArrivalTick: Number.MAX_SAFE_INTEGER,
+      day: openDay(),
     }
     const spawned = spawnCustomer(start, config)
     if (!spawned.ok) throw new Error(spawned.reason)
@@ -159,7 +159,7 @@ describe('the full loop with one interact key, networked', () => {
 
 describe("the mixer panel's Take the can, networked", () => {
   it('hands the guest its partly filled can and lets it walk at once', async () => {
-    const start = createGame(22)
+    const start = openGame(22)
     const ounces = { white: 2, yellow: 0, blue: 0, red: 0, black: 0 }
     const initialState: GameState = {
       ...start,

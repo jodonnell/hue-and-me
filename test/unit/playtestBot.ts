@@ -5,13 +5,18 @@ import {
   carriedCan,
   collectionSpots,
   colorByCode,
+  confirmDay,
+  dayAwaitsReady,
+  dayStep,
   deliverableOrder,
   findFocus,
   isSolidTile,
   lidAction,
   recipeOunces,
   registerStatus,
+  productionOpen,
   restock,
+  setDayReady,
   shakingDone,
   tick,
   type Can,
@@ -45,6 +50,10 @@ import {
  * across the desk when the customer is coming up to a collection spot for it (they do as soon as
  * a player behind the desk holds their paint, if a spot is free), which is quicker than walking
  * out, else by walking out to them.
+ *
+ * Days: before opening and at the results, each bot marks itself ready (a `dayReady` press),
+ * players without a bot count as ready (like solo play's idle partner), and the runner confirms
+ * as the host would once everyone is. `untilResults` stops the run when a day's results show.
  */
 
 export interface BotOptions {
@@ -58,6 +67,8 @@ export interface BotOptions {
   restock?: boolean
   /** Called with a line about what each bot is doing while the shaker stands idle. */
   trace?: (line: string) => void
+  /** Stop as soon as a day's results show (before `ticks` run out). Default false. */
+  untilResults?: boolean
 }
 
 export interface BotReport {
@@ -78,7 +89,7 @@ export interface BotReport {
   queueSeconds: number[]
   /** Share of patience left when served. */
   patienceLeft: number[]
-  /** Share of ticks the shaker held a can that was still shaking. */
+  /** Share of working ticks (open or after hours) the shaker held a can that was still shaking. */
   shakerBusy: number
   /** The final state, for further checks. */
   state: GameState
@@ -678,10 +689,33 @@ export function runBots(
 
   let state = start
   let thrownAway = 0
+  let ran = 0
+  let workingTicks = 0
   for (let t = 0; t < ticks; t++) {
+    if (options.untilResults && state.day.phase === 'results' && t > 0) break
+    ran += 1
     if (doRestock && stockLow(state)) state = restock(state, config)
     const inputs: TickInputs = {}
+    if (dayAwaitsReady(state.day)) {
+      // Before opening or at the results: everyone ready, then the host confirms.
+      for (const p of state.players) {
+        if (!options.bots.includes(p.id)) state = setDayReady(state, p.id, true)
+      }
+      const confirmed = confirmDay(state, config)
+      if (confirmed.ok) state = confirmed.value
+      for (const bot of bots) {
+        if (!state.day.ready.includes(bot.id) && dayAwaitsReady(state.day)) {
+          inputs[bot.id] = {
+            ...IDLE,
+            action: 'dayReady',
+            ready: true,
+            readyFor: dayStep(state.day) ?? undefined,
+          }
+        }
+      }
+    }
     for (const bot of bots) {
+      if (inputs[bot.id]) continue
       const input = inputFor(state, bot)
       inputs[bot.id] = input
       const me = state.players.find((p) => p.id === bot.id)
@@ -696,6 +730,7 @@ export function runBots(
       if (me) bot.last = { x: me.x, y: me.y }
     }
     const before = state
+    if (productionOpen(state)) workingTicks += 1
     state = tick(state, inputs, config)
     const gone = before.cans.length - state.cans.length
     const sold = state.stats.cansSold - before.stats.cansSold
@@ -748,7 +783,7 @@ export function runBots(
   }
 
   return {
-    ticks,
+    ticks: ran,
     customersArrived: report.customersArrived,
     ordersTaken: report.ordersTaken,
     customersServed: report.customersServed,
@@ -759,7 +794,7 @@ export function runBots(
     orderSeconds: report.orderSeconds,
     queueSeconds: report.queueSeconds,
     patienceLeft: report.patienceLeft,
-    shakerBusy: report.shakerBusyTicks / Math.max(1, ticks),
+    shakerBusy: report.shakerBusyTicks / Math.max(1, workingTicks),
     state,
   }
 }

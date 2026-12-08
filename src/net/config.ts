@@ -14,7 +14,7 @@ declare const __APP_BUILD__: string
  * The handshake checks it as well as the build id, so a protocol change is caught even
  * between two dev servers (whose build id is always `dev`).
  */
-export const PROTOCOL_VERSION = 13
+export const PROTOCOL_VERSION = 15
 
 /**
  * This build. The handshake refuses a guest whose build differs from the host's, since two
@@ -138,6 +138,12 @@ export const NET_CONFIG = {
   maxOrders: 256,
   /** Most items (cans) in one order accepted in a snapshot. */
   maxOrderItems: 16,
+  /** Most customers still due today accepted in a snapshot. */
+  maxDayArrivals: 256,
+  /** Most ticks left on the day's timer accepted in a snapshot (a day at 20 Hz). */
+  maxDayTicks: 1_728_000,
+  /** Highest day number accepted in a snapshot. */
+  maxDay: 100_000,
   /** Most ticks of patience accepted in a snapshot (an hour at 20 Hz). */
   maxPatienceTicks: 72_000,
   /** Most floating payment amounts accepted in a snapshot. */

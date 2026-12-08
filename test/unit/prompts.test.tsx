@@ -1,6 +1,13 @@
 import { render, screen } from '@testing-library/react'
 import { DEFAULT_KEY_BINDINGS, type PlayerHud } from '@/src/session'
-import type { CanState, FocusAction, Ounces, SheenId, StationType } from '@/src/sim'
+import {
+  startingStock,
+  type CanState,
+  type FocusAction,
+  type Ounces,
+  type SheenId,
+  type StationType,
+} from '@/src/sim'
 import { PlayerHudPanel } from '@/src/ui/PlayerHudPanel'
 import { describeCan, hudPrompt, keyLabel, movementKeysText, promptText } from '@/src/ui/prompts'
 
@@ -30,6 +37,20 @@ function hud(
     unlocks: { colors: [], sheens: [] },
     tickets: [],
     cash: 150,
+    day: {
+      number: 1,
+      phase: 'open',
+      secondsLeft: 200,
+      awaitingReady: false,
+      readyFor: null,
+      selfReady: false,
+      partnerReady: false,
+      canConfirm: false,
+      forecast: { min: 3, max: 5 },
+      stats: { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 },
+      totals: { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 },
+      stock: startingStock(),
+    },
   }
 }
 

@@ -6,6 +6,7 @@ import {
   matchMix,
   mixerTargetOunces,
   pourAt,
+  productionOpen,
   shakeTicks,
   shakingDone,
   swatchColor,
@@ -32,11 +33,14 @@ export interface MixerIcon {
   swatch: number | null
   /** True while the mixer is pouring. */
   pouring: boolean
+  /** True while a pour waits for production to start again (outside working hours). */
+  paused: boolean
 }
 
 /** The icons to draw above mixers, one per mixer with something to show. */
 export function mixerIcons(state: GameState, config: Config = CONFIG): MixerIcon[] {
   const icons: MixerIcon[] = []
+  const working = productionOpen(state)
   for (const station of state.layout.stations) {
     if (station.type !== 'mixer') continue
     const target = mixerTargetOunces(state, station.id, 0)
@@ -48,11 +52,13 @@ export function mixerIcons(state: GameState, config: Config = CONFIG): MixerIcon
         : match.kind === 'custom'
           ? 'Custom mix'
           : `${totalOunces(target)}/${config.canSizeOunces} oz`
+    const pouring = pourAt(state, station.id, 0) !== undefined
     icons.push({
       stationId: station.id,
       text,
       swatch: swatchColor(target, config),
-      pouring: pourAt(state, station.id, 0) !== undefined,
+      pouring: pouring && working,
+      paused: pouring && !working,
     })
   }
   return icons
@@ -75,6 +81,8 @@ export interface ShakerGauge {
   ticks: number
   total: number
   done: boolean
+  /** True while an unfinished shake is held because production has stopped (outside hours). */
+  paused: boolean
 }
 
 /** Seconds of hammering per blow of the mallet (looks only, so it lives here, not in sim config). */
@@ -110,6 +118,7 @@ export function lidGauges(state: GameState, config: Config = CONFIG): LidGauge[]
 /** A clock for each shaker with a can in it (running, or done and waiting to be taken out). */
 export function shakerGauges(state: GameState, config: Config = CONFIG): ShakerGauge[] {
   const gauges: ShakerGauge[] = []
+  const working = productionOpen(state)
   for (const station of state.layout.stations) {
     if (station.type !== 'shaker') continue
     const can = canInSlot(state, station.id, 0)
@@ -120,6 +129,7 @@ export function shakerGauges(state: GameState, config: Config = CONFIG): ShakerG
       ticks: can.shakeTicks,
       total: shakeTicks(config),
       done: shakingDone(can, config),
+      paused: !working && !shakingDone(can, config),
     })
   }
   return gauges

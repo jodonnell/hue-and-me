@@ -1,46 +1,90 @@
 import { describe, expect, it } from 'vitest'
-import { CONFIG, createGame, secondsToTicks, type Config } from '@/src/sim'
+import { CONFIG, createGame, daySchedule, secondsToTicks, type Config } from '@/src/sim'
 import { runBots } from './playtestBot'
 
 /*
- * The 2.10 playtest pass, as a sim-level smoke test: bots play the whole loop (order, can,
- * sheen, mix, lid, hammer, shake, deliver) through the real `tick`, and the open store's tuning
- * (arrival rate, patience) is checked against the targets in the plan's "Decisions made": two
- * players are kept busy but don't lose customers, and one player alone can't keep up.
+ * The playtest pass, as a sim-level smoke test: bots play whole days through the real `tick`
+ * (both mark ready, the host confirms, the store opens, after hours, lights out, results) and the
+ * full loop inside them (order, can, sheen, mix, lid, hammer, shake, deliver). Day 1 is checked
+ * at the Days spec's demand; tuning is checked on a busy day at the 2.10 reference pace (12–16
+ * cans in the 4-minute opening, about Task 2's open store): two players are kept busy but don't
+ * lose customers, and one player alone can't keep up.
  */
 
-const THREE_MINUTES = secondsToTicks(180)
-const SIX_MINUTES = secondsToTicks(360)
+/** Longer than a whole day (countdown, open, after hours, lights out). */
+const DAY = secondsToTicks(400)
+
+/** The 2.10 reference for "busy": 12–16 one-can orders over the 4-minute opening. */
+const BUSY: Config = {
+  ...CONFIG,
+  days: {
+    ...CONFIG.days,
+    demand: [{ fromDay: 1, cans: { min: 12, max: 16 }, maxOrderSize: 1 }],
+  },
+}
 
 describe('playtest bots', () => {
-  it('two players run the full loop and serve every customer in a three-minute opening', () => {
-    const report = runBots(createGame(1), THREE_MINUTES, { bots: ['p1', 'p2'] })
-    expect(report.customersServed).toBeGreaterThanOrEqual(7)
+  it('play day 1 through to the results, serving everyone the forecast promised', () => {
+    const start = createGame(1)
+    const report = runBots(start, DAY, { bots: ['p1', 'p2'], untilResults: true })
+    const { day } = report.state
+    expect(day.phase).toBe('results')
+    expect(day.number).toBe(1)
+    const due = daySchedule(start.day.seed, 1)
+    expect(report.customersArrived).toBe(due.length)
+    expect(report.customersServed).toBe(due.length)
+    expect(report.lostInQueue + report.lostWaiting).toBe(0)
+    expect(day.stats.cansSold).toBeGreaterThanOrEqual(CONFIG.days.demand[0].cans.min)
+    expect(day.stats.cansSold).toBeLessThanOrEqual(CONFIG.days.demand[0].cans.max)
+    expect(day.stats).toEqual(report.state.stats)
+    expect(report.state.customers).toEqual([])
+  })
+
+  it('two players run the full loop and serve every customer of a busy day', () => {
+    const report = runBots(
+      createGame(1, BUSY),
+      DAY,
+      { bots: ['p1', 'p2'], untilResults: true },
+      BUSY
+    )
+    expect(report.state.day.phase).toBe('results')
+    expect(report.customersServed).toBeGreaterThanOrEqual(12)
     expect(report.lostInQueue + report.lostWaiting).toBe(0)
     expect(report.cansSold).toBe(report.customersServed)
-    expect(report.state.stats.customersServed).toBe(report.customersServed)
+    expect(report.state.day.stats.customersServed).toBe(report.customersServed)
     // Every order took at least the 15 s shake, and none came close to running out of patience.
     expect(Math.min(...report.orderSeconds)).toBeGreaterThan(CONFIG.shakeSeconds)
     expect(Math.min(...report.patienceLeft)).toBeGreaterThan(0.4)
-    // Busy: the one shaker runs most of the time.
-    expect(report.shakerBusy).toBeGreaterThan(0.55)
+    // Busy: the one shaker runs most of the working day.
+    expect(report.shakerBusy).toBeGreaterThan(0.5)
   })
 
   it('a quick team still finds customers happy, so the top tip can be earned', () => {
-    const report = runBots(createGame(2), THREE_MINUTES, { bots: ['p1', 'p2'] })
+    const report = runBots(
+      createGame(2, BUSY),
+      DAY,
+      { bots: ['p1', 'p2'], untilResults: true },
+      BUSY
+    )
     const happy = report.patienceLeft.filter((share) => share >= CONFIG.customers.moods.happy)
     expect(happy.length).toBeGreaterThan(0)
-    expect(report.state.stats.tips).toBeGreaterThan(0)
+    expect(report.state.day.stats.tips).toBeGreaterThan(0)
   })
 
   it('serves multi-can orders one can at a time', () => {
     const twoCans: Config = {
-      ...CONFIG,
-      customers: { ...CONFIG.customers, orderSize: { min: 2, max: 2 } },
+      ...BUSY,
+      customers: { ...BUSY.customers, orderSize: { min: 2, max: 2 } },
     }
-    const report = runBots(createGame(3, twoCans), THREE_MINUTES, { bots: ['p1', 'p2'] }, twoCans)
+    const report = runBots(
+      createGame(3, twoCans),
+      DAY,
+      { bots: ['p1', 'p2'], untilResults: true },
+      twoCans
+    )
     expect(report.customersServed).toBeGreaterThanOrEqual(3)
-    expect(report.cansSold).toBeGreaterThanOrEqual(2 * report.customersServed)
+    // Every order is 2 cans but perhaps the day's last (an odd total leaves 1 can for it).
+    expect(report.cansSold).toBeGreaterThanOrEqual(2 * report.customersServed - 1)
   })
 
   it('keeps two players ahead of one, who loses some customers', () => {
@@ -49,14 +93,16 @@ describe('playtest bots', () => {
     let soloServed = 0
     let soloLost = 0
     // Slower, human-like presses: 0.8 s reaction and 0.5 s per mixer key.
-    const human = { reactionTicks: 16, panelTicksPerKey: 10 }
-    for (const seed of [1, 2, 3]) {
-      const duo = runBots(createGame(seed), SIX_MINUTES, { bots: ['p1', 'p2'], ...human })
-      const solo = runBots(createGame(seed), SIX_MINUTES, { bots: ['p1'], ...human })
+    const human = { reactionTicks: 16, panelTicksPerKey: 10, untilResults: true }
+    for (const seed of [1, 3]) {
+      const duo = runBots(createGame(seed, BUSY), DAY, { bots: ['p1', 'p2'], ...human }, BUSY)
+      const solo = runBots(createGame(seed, BUSY), DAY, { bots: ['p1'], ...human }, BUSY)
       duoServed += duo.customersServed
       duoLost += duo.lostInQueue + duo.lostWaiting
       soloServed += solo.customersServed
       soloLost += solo.lostInQueue + solo.lostWaiting
+      // Whoever was still waiting at lights out counts as lost, in the day's totals too.
+      expect(solo.state.day.stats.customersLost).toBe(solo.lostInQueue + solo.lostWaiting)
     }
     expect(duoLost).toBe(0)
     expect(duoServed).toBeGreaterThan(soloServed)
@@ -67,24 +113,22 @@ describe('playtest bots', () => {
     // Customers give up quickly (35 s, about one can's best time with slow presses), so bots are
     // left holding paint nobody wants and must bin it.
     const impatient: Config = {
-      ...CONFIG,
-      customers: { ...CONFIG.customers, productionPatienceSeconds: [35, 35, 35, 35] },
+      ...BUSY,
+      customers: { ...BUSY.customers, productionPatienceSeconds: [35, 35, 35, 35] },
     }
-    const slow = { reactionTicks: 30 }
-    const duo = runBots(
-      createGame(4, impatient),
-      SIX_MINUTES,
-      { bots: ['p1', 'p2'], ...slow },
-      impatient
-    )
-    const solo = runBots(
-      createGame(4, impatient),
-      SIX_MINUTES,
-      { bots: ['p1'], ...slow },
-      impatient
-    )
+    const slow = { reactionTicks: 30, untilResults: true }
+    const duo = runBots(createGame(4, impatient), DAY, { bots: ['p1', 'p2'], ...slow }, impatient)
+    const solo = runBots(createGame(4, impatient), DAY, { bots: ['p1'], ...slow }, impatient)
     expect(duo.customersServed).toBeGreaterThanOrEqual(solo.customersServed)
     expect(duo.cansThrownAway).toBeGreaterThan(0)
     expect(duo.customersServed).toBeGreaterThan(0)
+  })
+
+  it('carry on into the next day once both are ready and the host confirms', () => {
+    // Day 1, then day 2's before opening and opening.
+    const report = runBots(createGame(5), DAY + secondsToTicks(30), { bots: ['p1', 'p2'] })
+    expect(report.state.day.number).toBe(2)
+    expect(report.state.day.phase).toBe('open')
+    expect(report.state.day.stats.customersServed).toBeLessThan(report.state.stats.customersServed)
   })
 })

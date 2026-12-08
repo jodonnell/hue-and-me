@@ -8,7 +8,7 @@
  * whenever a save changes shape or meaning, and add a migration from the old version in
  * `format.ts`, so older saves still load.
  */
-export const SAVE_FORMAT_VERSION = 3
+export const SAVE_FORMAT_VERSION = 4
 
 /**
  * The version of the save-code wrapper (`HUE<n>.<checksum>.<data>`): how the JSON is packed, not
@@ -31,6 +31,8 @@ export const SAVE_CONFIG = {
    * out before the next slice goes in, so the `maxJsonBytes` cap also bounds memory.
    */
   unpackSliceBytes: 4 * 1024,
+  /** Highest day number a save may hold. */
+  maxDay: 100_000,
   /** Longest campaign label, in characters (Unicode code points). */
   maxLabelChars: 40,
   /** Most stored cans (in station slots) a save may hold. */

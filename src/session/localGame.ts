@@ -1,6 +1,9 @@
 import {
   CONFIG,
+  confirmDay,
   createGame,
+  dayAwaitsReady,
+  setDayReady,
   restock,
   spawnCustomer,
   tick,
@@ -62,6 +65,8 @@ export interface LocalGame extends PlayableGame {
    * Returns why not, or `null`.
    */
   spawnCustomer(): string | null
+  /** Confirms the day once this player is ready (the idle partner always is). */
+  confirmDay(): string | null
 }
 
 const animationFrame: FrameScheduler = (callback) => {
@@ -78,7 +83,13 @@ export function createLocalGame({
   now = () => performance.now(),
   scheduleFrame = animationFrame,
 }: LocalGameOptions): LocalGame {
-  let current = initialState ?? createGame(seed, config)
+  const partnerId: PlayerId = playerId === 'p1' ? 'p2' : 'p1'
+  /** The idle partner is always ready, so one player decides when the day moves on. */
+  const readyPartner = (state: GameState) =>
+    dayAwaitsReady(state.day) && !state.day.ready.includes(partnerId)
+      ? setDayReady(state, partnerId, true)
+      : state
+  let current = readyPartner(initialState ?? createGame(seed, config))
   let previous = current
   let cancelFrame: (() => void) | null = null
   let paused = false
@@ -104,7 +115,7 @@ export function createLocalGame({
     step: () => {
       previous = current
       const input = panels.next(readInput(), current)
-      current = tick(current, { [playerId]: input }, config)
+      current = readyPartner(tick(current, { [playerId]: input }, config))
       updateHud()
     },
   })
@@ -139,6 +150,14 @@ export function createLocalGame({
       const result = spawnCustomer(current, config)
       if (!result.ok) return result.reason
       current = result.value
+      return null
+    },
+    confirmDay() {
+      if (paused) return 'The game is paused.'
+      const result = confirmDay(current, config)
+      if (!result.ok) return result.reason
+      current = result.value
+      updateHud()
       return null
     },
     start() {

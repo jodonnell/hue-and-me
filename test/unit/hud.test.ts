@@ -1,5 +1,5 @@
 import { playerHudEqual, selectPlayerHud, type PlayerHud } from '@/src/session/hud'
-import { startingUnlocks } from '@/src/sim/cans'
+import { startingStock, startingUnlocks } from '@/src/sim/cans'
 import { CONFIG } from '@/src/sim/config'
 import type { GameState } from '@/src/sim/types'
 import { gameWithPlayers, testCan } from './simHelpers'
@@ -29,6 +29,20 @@ describe('selectPlayerHud', () => {
       unlocks: { colors: startingUnlocks(CONFIG).colors, sheens: ['matte', 'semiGloss'] },
       tickets: [],
       cash: 150,
+      day: {
+        number: 1,
+        phase: 'open',
+        secondsLeft: 50_000,
+        awaitingReady: false,
+        readyFor: null,
+        selfReady: false,
+        partnerReady: false,
+        canConfirm: false,
+        forecast: { min: 3, max: 5 },
+        stats: { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 },
+        totals: { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 },
+        stock: startingStock(CONFIG),
+      },
     })
   })
 

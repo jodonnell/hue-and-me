@@ -10,7 +10,6 @@ import {
 import { DEFAULT_KEY_BINDINGS, selectPlayerHud, type PlayerHud } from '@/src/session'
 import {
   CONFIG,
-  createGame,
   finishedCanContents,
   secondsToTicks,
   type Can,
@@ -19,7 +18,7 @@ import {
 } from '@/src/sim'
 import { PlayerHudPanel } from '@/src/ui/PlayerHudPanel'
 import { describeCarrying, hudPrompt, promptText } from '@/src/ui/prompts'
-import { testCan } from './simHelpers'
+import { testCan, openGame } from './simHelpers'
 
 /** The HUD prompt as a list (empty with nothing to do). */
 const allPrompts = (...args: Parameters<typeof hudPrompt>) => [hudPrompt(...args)].filter(Boolean)
@@ -45,12 +44,13 @@ function waiting(number: number, x: number): Customer {
     waitSpot: { x, y: 8 },
     collectSpot: null,
     exit: null,
+    orderSize: 1,
   }
 }
 
 /** A store where p1 stands at customer #3 (who wants Sky Blue Matte) holding `cans`. */
 function atCustomer(cans: Can[]): GameState {
-  const game = createGame(1)
+  const game = openGame(1)
   return {
     ...game,
     players: game.players.map((p) =>
@@ -130,7 +130,7 @@ describe('delivery prompts', () => {
   })
 
   it('show the shared cash in the HUD', () => {
-    const hud: PlayerHud = { ...selectPlayerHud(createGame(1), 'p1'), cash: 187 }
+    const hud: PlayerHud = { ...selectPlayerHud(openGame(1), 'p1'), cash: 187 }
     render(<PlayerHudPanel name="Rosa" hud={hud} bindings={DEFAULT_KEY_BINDINGS} />)
     expect(screen.getByLabelText('Shared cash')).toHaveTextContent('$187')
   })
@@ -180,7 +180,7 @@ describe('drawing delivery', () => {
   })
 
   it('shows leaving customers happy or angry', () => {
-    const game = createGame(1)
+    const game = openGame(1)
     const leaving = (exit: 'happy' | 'angry'): Customer => ({
       ...waiting(1, 4),
       phase: 'leaving',

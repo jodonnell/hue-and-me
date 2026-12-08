@@ -1,6 +1,7 @@
 import { startingStock, startingUnlocks } from './cans'
-import { CONFIG, secondsToTicks, type Config } from './config'
+import { CONFIG, type Config } from './config'
 import { advanceCustomers } from './customers'
+import { advanceDay, newDay, productionOpen, setDayReady } from './days'
 import { advanceDepartures, emptyStats, expireMoneyEvents } from './delivery'
 import { advanceHammering, advanceShakers } from './finishing'
 import {
@@ -26,7 +27,10 @@ export function tileCenter(tile: number, config: Config = CONFIG): number {
   return tile * config.positionScale + Math.floor(config.positionScale / 2)
 }
 
-/** A new game in the starting store with both players at their spawn tiles, behind the desk. */
+/**
+ * A new game in the starting store with both players at their spawn tiles, behind the desk,
+ * before opening on day `config.debug.startDay` (normally day 1).
+ */
 export function createGame(seed: number, config: Config = CONFIG): GameState {
   const layout = createStoreLayout(config.store)
   const players: Player[] = PLAYER_IDS.map((id, index) => {
@@ -64,7 +68,7 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
     orders: [],
     nextCustomerId: 1,
     nextOrderNumber: 1,
-    nextArrivalTick: secondsToTicks(config.customers.firstArrivalSeconds, config),
+    day: newDay(config.debug.startDay, seed),
     cash: config.pricing.startingCash,
     stats: emptyStats(),
     moneyEvents: [],
@@ -103,8 +107,16 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  *    panel's can is gone are let go.
  * 8. Order items' to do / in progress statuses are brought up to date with the cans.
  *
+ * 9. The day's clock runs (see `days.ts`): the countdown, open and after-hours timers count
+ *    down and move the day on, and lights out ends once everyone has walked out.
+ *
  * A `claimOrder` command (a ticket's "mine" button) runs with the other commands in step 2, as
- * do deliveries to customers (interact on a customer, paid at once).
+ * do deliveries to customers (interact on a customer, paid at once), and `dayReady` marks.
+ *
+ * Outside working hours (before opening, lights out, results; see `productionOpen`) nobody can
+ * work: key, mixer panel and claim commands are refused (players have no focus then), nobody
+ * hammers, mixers don't pour (a pour in progress waits, keeping its pace) and shakers don't run.
+ * Players can still walk and mark themselves ready.
  */
 export function tick(state: GameState, inputs: TickInputs, config: Config = CONFIG): GameState {
   // Anything other than a plain object (null, an array, a primitive) counts as no input.
@@ -129,11 +141,21 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
     return { playerId: id, focus: focus?.action === 'hammer' ? focus : null }
   })
 
+  const working = productionOpen(state)
   let next = state
   state.players.forEach(({ id }, index) => {
     const input = playerInputs[index]
     let action = input.action ?? 'none'
     if (action === 'none') return
+    if (action === 'dayReady') {
+      // Only a mark made for this step counts (see `setDayReady`).
+      if (input.readyFor) next = setDayReady(next, id, input.ready === true, input.readyFor)
+      return
+    }
+    if (!working) {
+      log.debug('Command rejected', { playerId: id, action, reason: 'store closed' })
+      return
+    }
     if (action === 'claimOrder') {
       if (!input.claim) return
       const claimed = claimOrder(next, id, input.claim.orderNumber, input.claim.mine)
@@ -152,7 +174,7 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
     next = applyAction(next, id, action, focuses[index], config, { sheen: input.sheen })
   })
 
-  next = advanceHammering(next, hammering, config)
+  if (working) next = advanceHammering(next, hammering, config)
 
   let players = next.players
   state.players.forEach(({ id }, index) => {
@@ -162,15 +184,20 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
     const moved = movePlayer(next.layout, players, id, move, config)
     players = players.map((p) => (p.id === id ? moved : p))
   })
-  const moved = advanceShakers(
-    state,
-    advancePours({ ...next, tick: state.tick + 1, players }, config),
-    config
-  )
+  const stepped: GameState = { ...next, tick: state.tick + 1, players }
+  const moved = working
+    ? advanceShakers(state, advancePours(stepped, config), config)
+    : holdPours(stepped)
   const visited = expireMoneyEvents(
     advanceDepartures(advanceCustomers(advanceCollection(moved, config), config)),
     config
   )
   const settled = expireMixerLocks(expireDisposalConfirms(visited, config))
-  return refreshOrderStatuses(settled, config)
+  return advanceDay(refreshOrderStatuses(settled, config), config)
+}
+
+/** Outside working hours: a mixer still pouring waits a tick, keeping the pace of its pours. */
+function holdPours(state: GameState): GameState {
+  if (state.pours.length === 0) return state
+  return { ...state, pours: state.pours.map((p) => ({ ...p, nextPourTick: p.nextPourTick + 1 })) }
 }

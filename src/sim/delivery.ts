@@ -1,6 +1,7 @@
 import { carriedCan, type Outcome } from './cans'
 import { CONFIG, secondsToTicks, type Config } from './config'
 import { collectionSpotOf } from './customers'
+import { addStats, zeroStats } from './days'
 import { log } from './log'
 import { assignedItemKeys, orderItemPrice, orderTotal } from './orders'
 import { colorByCode, matchMix, recipeOunces, roundDollars, sameOunces } from './paint'
@@ -65,7 +66,7 @@ function refuse<T>(reason: string): Outcome<T> {
 
 /** Running totals of a new campaign. */
 export function emptyStats(): StoreStats {
-  return { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 }
+  return zeroStats()
 }
 
 /** Every can a player is carrying (one, or a bundle), in can order. */
@@ -541,16 +542,10 @@ export function handOver(
     next = addMoneyEvent(next, price, 'sale', customer, config)
     log.info('Can delivered', { canId, order: order.number, price })
   }
-  next = {
-    ...next,
-    cans: next.cans.filter((c) => !sold.has(c.id)),
-    cash: next.cash + paid,
-    stats: {
-      ...next.stats,
-      cansSold: next.stats.cansSold + sold.size,
-      sales: next.stats.sales + paid,
-    },
-  }
+  next = addStats(
+    { ...next, cans: next.cans.filter((c) => !sold.has(c.id)), cash: next.cash + paid },
+    { cansSold: sold.size, sales: paid }
+  )
   if (!items.every((item) => item.status === 'delivered')) {
     return ok({
       ...next,
@@ -564,16 +559,14 @@ export function handOver(
   log.info('Order complete', { order: order.number, tip, extra })
   next = addMoneyEvent(next, tip, 'tip', customer, config)
   next = addMoneyEvent(next, extra, 'walkOut', customer, config)
-  next = {
-    ...next,
-    cash: next.cash + tip + extra,
-    stats: {
-      ...next.stats,
-      tips: next.stats.tips + tip + extra,
-      customersServed: next.stats.customersServed + 1,
+  next = addStats(
+    {
+      ...next,
+      cash: next.cash + tip + extra,
+      orders: next.orders.filter((o) => o.number !== order.number),
     },
-    orders: next.orders.filter((o) => o.number !== order.number),
-  }
+    { tips: tip + extra, customersServed: 1 }
+  )
   return ok(startLeaving(next, customer.id, 'happy'))
 }
 
@@ -633,7 +626,7 @@ export function advanceDepartures(state: GameState): GameState {
     const lost = customer.orderNumber
     log.info('Customer gave up', { customerId: customer.id, order: lost })
     next = startLeaving(next, customer.id, 'angry')
-    next = { ...next, stats: { ...next.stats, customersLost: next.stats.customersLost + 1 } }
+    next = addStats(next, { customersLost: 1 })
     if (lost === null) continue
     next = {
       ...next,

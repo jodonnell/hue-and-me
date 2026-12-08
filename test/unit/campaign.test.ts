@@ -57,6 +57,7 @@ describe('captureCampaign', () => {
       unlocks,
       cash: 205,
       stats,
+      day: 1,
     })
   })
 
@@ -75,7 +76,7 @@ describe('createGameFromCampaign', () => {
 
   const stock = startingStock()
   const unlocks = startingUnlocks()
-  const money = { carriedCans: [], cash: 150, stats: emptyStats() }
+  const money = { carriedCans: [], cash: 150, stats: emptyStats(), day: 1 }
 
   it('starts a fresh game with the stock, unlocks and stored cans back in their slots', () => {
     const lowStock = { ...stock, emptyCans: 1 }
@@ -278,6 +279,7 @@ describe('saving unfinished business', () => {
       unlocks: startingUnlocks(),
       cash: 234,
       stats,
+      day: 1,
     })
     expect(game.cash).toBe(234)
     expect(game.stats).toEqual(stats)

@@ -19,7 +19,7 @@ import {
   type Order,
   type OrderItem,
 } from '@/src/sim'
-import { testCan } from './simHelpers'
+import { testCan, openDay } from './simHelpers'
 
 const NO_ARRIVALS: Config = { ...CONFIG, customers: { ...CONFIG.customers, arrivals: false } }
 const SCALE = CONFIG.positionScale
@@ -51,6 +51,7 @@ function waitingCustomer(number: number, tileX: number): Customer {
     waitSpot: { x: tileX, y: 8 },
     collectSpot: null,
     exit: null,
+    orderSize: 1,
   }
 }
 
@@ -59,7 +60,7 @@ function store(orders: Order[], cans: Can[] = []): GameState {
   const game = createGame(5, NO_ARRIVALS)
   return {
     ...game,
-    nextArrivalTick: Number.MAX_SAFE_INTEGER,
+    day: openDay(),
     orders,
     customers: orders.map((o, i) => waitingCustomer(o.number, 4 + i)),
     nextOrderNumber: orders.length + 1,

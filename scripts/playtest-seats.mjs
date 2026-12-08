@@ -9,6 +9,10 @@
  * over the store's tiles, one grid axis at a time), and every press is checked against the HUD
  * prompt. It exits 0 once it has completed `targetOrders` orders including a multi-can one.
  *
+ * Days (3.1): both seats click Ready before opening and at the results, the host clicks "Open
+ * the store" / "Next day", and the loops only work while the store is open or after hours.
+ * `dayLength` (seconds open, dev-only `&daylen=`) shortens the day; default the full 4 minutes.
+ *
  * Not part of `pnpm test`. Needs:
  * - a dev server (`pnpm dev`, or `pnpm exec vite --port 5310 --bypass-lock` beside one already running);
  * - `puppeteer-core`, installed separately (not a project dependency), e.g. in a scratch folder
@@ -16,8 +20,8 @@
  *   this script there;
  * - Chrome (`CHROME_PATH`, default the macOS app location).
  *
- * Usage: node scripts/playtest-seats.mjs [baseUrl] [ordersParam] [targetOrders]
- *   e.g. node scripts/playtest-seats.mjs http://localhost:5173/ 1-2 5
+ * Usage: node scripts/playtest-seats.mjs [baseUrl] [ordersParam] [targetOrders] [dayLength]
+ *   e.g. node scripts/playtest-seats.mjs http://localhost:5173/ 1-2 5 120
  * Screenshots go to `PLAYTEST_SHOTS` (default ./playtest-shots) as `<PLAYTEST_PREFIX>-*.png`
  * (default 211).
  */
@@ -31,6 +35,7 @@ mkdirSync(dir, { recursive: true })
 const base = process.argv[2] ?? 'http://localhost:5173/'
 const ordersParam = process.argv[3] ?? '1-2'
 const target = Number(process.argv[4] ?? 5)
+const dayLength = process.argv[5] ? `&daylen=${Number(process.argv[5])}` : ''
 const deadline = Date.now() + 9 * 60 * 1000
 
 const browser = await puppeteer.launch({
@@ -98,6 +103,7 @@ async function frame(page) {
         shakeTicks: c.shakeTicks,
       })),
       pours: s.pours.length,
+      day: { number: s.day.number, phase: s.day.phase, ticksLeft: s.day.ticksLeft },
       stats: s.stats,
       cash: s.cash,
       stock: s.stock,
@@ -315,6 +321,65 @@ function pourKeys(code) {
   return keys
 }
 
+// ---- Days ------------------------------------------------------------------------------
+
+/** Clicks the day panel's button with this exact label, if it's there and enabled. */
+async function clickButton(page, label) {
+  return page.evaluate((want) => {
+    const b = [...document.querySelectorAll('.day-panel button')].find(
+      (e) => e.textContent.trim() === want && !e.disabled
+    )
+    b?.click()
+    return Boolean(b)
+  }, label)
+}
+
+/**
+ * Before opening and at the results: both seats mark ready, then the host confirms. Runs beside
+ * the work loops for the whole playtest, screenshotting each phase once per day.
+ */
+async function dayLoop(host, guest) {
+  while (!stop) {
+    const f = await frame(host)
+    const phase = f?.day.phase
+    if (phase) await shotOnce(host, `day${f.day.number}-${phase}`)
+    if (phase === 'beforeOpening' || phase === 'results') {
+      if (f.day.ticksLeft === null) {
+        await clickButton(host, 'Ready')
+        await clickButton(guest, 'Ready')
+        await sleep(300)
+        const label = phase === 'results' ? 'Next day' : 'Open the store'
+        if (await clickButton(host, label)) say(`host: ${label} (day ${f.day.number})`)
+      }
+    }
+    await sleep(250)
+  }
+}
+
+/** Waits while the store isn't working (true once it is; false after waiting a while). */
+async function waitWorking(page) {
+  const f = await frame(page)
+  if (f && (f.day.phase === 'open' || f.day.phase === 'afterHours')) return true
+  await setKeys(page, [])
+  await sleep(300)
+  return false
+}
+
+/** Runs a work loop, starting it over when it fails because the store closed under it. */
+async function resilient(loop, page) {
+  for (;;) {
+    try {
+      return await loop(page)
+    } catch (e) {
+      const f = await frame(page)
+      if (stop || !f || f.day.phase === 'open') throw e
+      say(`${page.label}: interrupted by ${f.day.phase}: ${e.message}`)
+      await setKeys(page, []).catch(() => {})
+      await page.keyboard.up('KeyE').catch(() => {})
+    }
+  }
+}
+
 // ---- Host: production -------------------------------------------------------------------
 
 let stop = false
@@ -369,6 +434,7 @@ async function hostLoop(page) {
     sheenSupply = station('sheenSupply')
   const pickup = station('pickupArea')
   while (!stop) {
+    if (!(await waitWorking(page))) continue
     const f = await frame(page)
     const inShaker = inSlot(f, shaker.id)
     const onLid = inSlot(f, lid.id)
@@ -542,6 +608,7 @@ async function guestLoop(page) {
   const register = station('register')
   const pickup = station('pickupArea')
   while (!stop) {
+    if (!(await waitWorking(page))) continue
     const f = await frame(page)
     // 1. A complete bundle waiting in the pickup area: deliver it.
     const readyOrder = f.orders.find(
@@ -634,10 +701,10 @@ async function guestLoop(page) {
 
 const ctx = await browser.createBrowserContext()
 const s1 = await newPage(ctx, 'seat1')
-await s1.goto(`${base}?seat=1&orders=${ordersParam}`)
+await s1.goto(`${base}?seat=1&orders=${ordersParam}${dayLength}`)
 await sleep(500)
 const s2 = await newPage(ctx, 'seat2')
-await s2.goto(`${base}?seat=2&orders=${ordersParam}`)
+await s2.goto(`${base}?seat=2&orders=${ordersParam}${dayLength}`)
 await s1.waitForSelector('.game-host canvas', { timeout: 30000 })
 await s2.waitForSelector('.game-host canvas', { timeout: 30000 })
 await s1.waitForFunction(() => window.__hueFrame?.().current.tick > 0, { timeout: 15000 })
@@ -658,11 +725,15 @@ const watchdog = (async () => {
   }
 })()
 await Promise.all([
-  hostLoop(s1).catch((e) => {
+  resilient(hostLoop, s1).catch((e) => {
     failure = e
     stop = true
   }),
-  guestLoop(s2).catch((e) => {
+  resilient(guestLoop, s2).catch((e) => {
+    failure = e
+    stop = true
+  }),
+  dayLoop(s1, s2).catch((e) => {
     failure = e
     stop = true
   }),
@@ -676,7 +747,10 @@ const fg = (await frame(s2)) ?? {}
 await shot(s1, 'end-host')
 await shot(s2, 'end-guest')
 say('host strip:', await text(s1, '.ticket-strip'))
-say('final (host):', JSON.stringify({ cash: fh.cash, stats: fh.stats, stock: fh.stock }))
+say(
+  'final (host):',
+  JSON.stringify({ day: fh.day, cash: fh.cash, stats: fh.stats, stock: fh.stock })
+)
 say('final (guest):', JSON.stringify({ cash: fg.cash, stats: fg.stats }))
 say(
   'completed orders:',

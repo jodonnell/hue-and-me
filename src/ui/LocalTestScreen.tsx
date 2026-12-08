@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { GameViewOptions } from '@/src/render'
 import { createKeyboardInput, createLocalGame } from '@/src/session'
-import { CONFIG, type Config } from '@/src/sim'
+import { CONFIG, type Config, type DayStep } from '@/src/sim'
 import { ColorBook } from './ColorBook'
+import { DayClock, DayPanel } from './DayPanels'
 import { ControlsHelp, GameInfoPanel } from './GameInfoPanel'
 import { mainKeyLabel } from './prompts'
 import { PlayerHudPanel } from './PlayerHudPanel'
@@ -62,6 +63,13 @@ export default function LocalTestScreen({
       game.sendPanel({ kind: 'claimOrder', orderNumber, mine }),
     [game]
   )
+  const readyForDay = useCallback(
+    (ready: boolean, readyFor: DayStep) => game.sendPanel({ kind: 'dayReady', ready, readyFor }),
+    [game]
+  )
+  const confirmDay = useCallback(() => {
+    game.confirmDay()
+  }, [game])
   // The game menu (Esc): local state, pausing the game while it's open.
   const [menuView, setMenuView] = useState<MenuView>('closed')
   const menuOpen = menuView !== 'closed'
@@ -114,6 +122,17 @@ export default function LocalTestScreen({
           </button>
         </div>
       </GameInfoPanel>
+      <DayClock day={hud.day} />
+      <DayPanel
+        day={hud.day}
+        unlocks={hud.unlocks}
+        partnerName={`${PLAYER_NAMES.p2} (stands still)`}
+        confirms
+        hostName={PLAYER_NAMES.p1}
+        onReady={readyForDay}
+        onConfirm={confirmDay}
+        disabled={menuOpen}
+      />
       <TicketStrip
         tickets={hud.tickets}
         selected={overlays.selected}

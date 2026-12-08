@@ -1,5 +1,6 @@
 import { createLocalGame, type FrameScheduler } from '@/src/session/localGame'
-import { CONFIG, createGame, tick, tickDurationMs } from '@/src/sim'
+import { CONFIG, createGame, setDayReady, tick, tickDurationMs } from '@/src/sim'
+import { openGame } from './simHelpers'
 import type { PlayerInput } from '@/src/sim/types'
 
 /** A manual clock and frame scheduler. */
@@ -44,7 +45,8 @@ describe('local game', () => {
   it('starts from a fresh game and does nothing until started', () => {
     const h = harness()
     const frame = h.game.getFrame()
-    expect(frame.current).toEqual(createGame(1))
+    // Before opening, with the idle partner already ready.
+    expect(frame.current).toEqual(setDayReady(createGame(1), 'p2', true))
     expect(frame.previous).toBe(frame.current)
     expect(h.game.running).toBe(false)
     expect(h.hasPendingFrame()).toBe(false)
@@ -96,9 +98,12 @@ describe('local game', () => {
     h.game.start()
     h.frame(step)
     h.frame(step)
-    const expected = tick(tick(createGame(1), { p1: { moveX: 0, moveY: 1 } }), {
-      p1: { moveX: 0, moveY: 1 },
-    })
+    const expected = tick(
+      tick(setDayReady(createGame(1), 'p2', true), { p1: { moveX: 0, moveY: 1 } }),
+      {
+        p1: { moveX: 0, moveY: 1 },
+      }
+    )
     const frame = h.game.getFrame()
     expect(frame.current).toEqual(expected)
     expect(frame.previous.tick).toBe(1)
@@ -166,6 +171,7 @@ describe('local game commands and HUD', () => {
     const game = createLocalGame({
       readInput: () => ({ moveX: 0, moveY: 0, action: actions.shift() ?? 'none' }),
       config,
+      initialState: openGame(1, config),
       now: () => time,
       scheduleFrame: (callback) => {
         pending = callback

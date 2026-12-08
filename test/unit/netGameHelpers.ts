@@ -14,7 +14,7 @@ import {
   type KeyboardTracker,
   type ScreenDirection,
 } from '../../src/session'
-import { CONFIG, type Axis, type GameState, type PlayerAction } from '../../src/sim'
+import { CONFIG, type Axis, type Config, type GameState, type PlayerAction } from '../../src/sim'
 import { manualTimers } from './netHelpers'
 
 /** A keyboard the test drives: a held world direction and queued command presses. */
@@ -60,7 +60,8 @@ export function scriptedKeys() {
 export async function netGamePair({
   initialState,
   conditions = {},
-}: { initialState?: GameState; conditions?: LinkConditions } = {}) {
+  config = CONFIG,
+}: { initialState?: GameState; conditions?: LinkConditions; config?: Config } = {}) {
   const clock = manualTimers()
   const network = createFakeNetwork({ now: clock.now })
   const listener = await network.transport().listen('host')
@@ -105,6 +106,7 @@ export async function netGamePair({
     initialState,
     timers: clock.timers,
     now: clock.now,
+    config,
   })
   host.input.plug(hostKeys.tracker)
   let newestInput = 0
@@ -117,7 +119,7 @@ export async function netGamePair({
 
   let guest: GuestGame | null = null
   guestEnd.onMessage((data) => {
-    const message = decodeHostMessage(data, CONFIG, guest?.layout ?? null)
+    const message = decodeHostMessage(data, config, guest?.layout ?? null)
     if (message?.t !== 'snapshot') return
     if (guest) guest.receive(message)
     else if (message.layout) {
@@ -127,6 +129,7 @@ export async function netGamePair({
         first: { ...message, layout: message.layout },
         timers: clock.timers,
         now: clock.now,
+        config,
       })
       guest.input.plug(guestKeys.tracker)
       guest.start()

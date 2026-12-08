@@ -26,7 +26,7 @@ import {
   type TickInputs,
 } from '@/src/sim'
 import { toOunces } from '@/src/sim/paint'
-import { isPlainJson, testCan } from './simHelpers'
+import { isPlainJson, testCan, openDay } from './simHelpers'
 
 const NO_ARRIVALS: Config = { ...CONFIG, customers: { ...CONFIG.customers, arrivals: false } }
 const SCALE = CONFIG.positionScale
@@ -72,6 +72,7 @@ function waiting(number: number, x: number, patience = 1500, patienceTotal = 190
     waitSpot: { x, y: 8 },
     collectSpot: null,
     exit: null,
+    orderSize: 1,
   }
 }
 
@@ -110,7 +111,7 @@ function shop({
     customers,
     nextCustomerId: 10,
     nextOrderNumber: 10,
-    nextArrivalTick: Number.MAX_SAFE_INTEGER,
+    day: openDay(),
     tick: 100,
   }
 }
@@ -682,7 +683,7 @@ describe('multi-can orders (forced through config)', () => {
     }
     const sizes = new Set<number>()
     for (let seed = 1; seed <= 12; seed++) {
-      let state = createGame(seed, config)
+      let state: GameState = { ...createGame(seed, config), day: openDay(seed) }
       const front = queueSpots(state.layout)[0]
       const spawned = spawnCustomer(state, config)
       if (!spawned.ok) throw new Error(spawned.reason)

@@ -461,8 +461,17 @@ describe('mixer icon', () => {
       'blue',
     ])
     expect(mixerIcons(state)).toEqual([
-      { stationId: 'mixer-1', text: 'BLU-02 Sky Blue', swatch: expect.any(Number), pouring: true },
+      {
+        stationId: 'mixer-1',
+        text: 'BLU-02 Sky Blue',
+        swatch: expect.any(Number),
+        pouring: true,
+        paused: false,
+      },
     ])
+    // Outside working hours the pour is held: the icon says so instead of "Pouring…".
+    const closed = { ...state, day: { ...state.day, phase: 'results' as const, ticksLeft: null } }
+    expect(mixerIcons(closed)[0]).toMatchObject({ pouring: false, paused: true })
     expect(mixerTargetOunces(state, 'mixer-1', 0)).toEqual(toOunces({ white: 3, blue: 1 }))
     state = steps(state, pourTicks() * 4)
     expect(mixerIcons(state)[0]).toMatchObject({ text: 'BLU-02 Sky Blue', pouring: false })

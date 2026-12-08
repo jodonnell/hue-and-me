@@ -12,7 +12,7 @@ import {
   type Order,
 } from '../../src/sim'
 import { netGamePair } from './netGameHelpers'
-import { testCan } from './simHelpers'
+import { testCan, openDay } from './simHelpers'
 
 /* Serving across the desk (2.12) in snapshots and in networked play. */
 
@@ -39,6 +39,7 @@ function waiting(number: number, x: number, y: number): Customer {
     waitSpot: { x: 10, y: 9 },
     collectSpot: null,
     exit: null,
+    orderSize: 1,
   }
 }
 
@@ -75,7 +76,7 @@ function store(
     nextCanId: 10,
     nextCustomerId: 5,
     nextOrderNumber: 5,
-    nextArrivalTick: Number.MAX_SAFE_INTEGER,
+    day: openDay(),
     players: game.players.map((p) => ({ ...p, ...(p.id === 'p1' ? p1 : p2) })),
     ...patch,
   }

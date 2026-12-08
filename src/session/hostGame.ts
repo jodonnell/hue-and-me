@@ -1,6 +1,7 @@
 import { NET_CONFIG, encodeMessage, type Connection, type GuestInput } from '@/src/net'
 import {
   CONFIG,
+  confirmDay,
   createGame,
   releaseAllMixerLocks,
   releaseMixerLock,
@@ -63,6 +64,8 @@ export interface HostGame extends NetGame {
    * Returns why not, or `null`.
    */
   spawnCustomer(): string | null
+  /** The host confirms the day (see `PlayableGame.confirmDay`). Refused while paused. */
+  confirmDay(): string | null
 }
 
 export interface HostGameOptions {
@@ -200,6 +203,16 @@ export function createHostGame({
       if (!result.ok) return result.reason
       current = result.value
       snapshotDue = true
+      return null
+    },
+    confirmDay() {
+      if (stopped) return 'The game has ended.'
+      if (paused) return 'The game is paused.'
+      const result = confirmDay(current, config)
+      if (!result.ok) return result.reason
+      current = result.value
+      snapshotDue = true
+      updateHud()
       return null
     },
     receive(guestInput) {

@@ -1,6 +1,7 @@
 import type { Outcome } from './cans'
 import { CONFIG, customerStepPerTick, secondsToTicks, type Config } from './config'
 import { log } from './log'
+import { dayOrderSize } from './demand'
 import { colorByCode, complexity, recipeOunces } from './paint'
 import { nextInt } from './rng'
 import { customerTiles, isSolidTile, stationAt, tileAt } from './store'
@@ -34,17 +35,15 @@ import type {
  * customer stops until it's clear, so customers never walk into players. Customers don't block
  * players (a player can walk through a customer), so they can never trap a player.
  *
- * Arrivals follow a seeded schedule (`nextArrivalTick`); every random choice (arrival gaps,
- * entrance, look, the order, patience variation, where to wait) comes from the RNG in state, so
- * host and guest never disagree and a seed always plays out the same way.
+ * Customers only come in while the store is open, following the day's schedule
+ * (`DayState.arrivals`, see `demand.ts`), which also says how many cans each orders; every other
+ * random choice (entrance, look, the order, patience variation, where to wait) comes from the
+ * RNG in state, so host and guest never disagree and a seed always plays out the same way.
  */
 
 /** `CONFIG.customers`, checked and rounded once per config so a bad value can't break a tick. */
 export interface CustomerSettings {
   arrivals: boolean
-  firstArrivalSeconds: number
-  /** Whole seconds, 1 <= min <= max. */
-  arrivalIntervalSeconds: { min: number; max: number }
   maxInStore: number
   maxOrders: number
   orderSeconds: number
@@ -91,8 +90,6 @@ export function customerSettings(config: Config = CONFIG): CustomerSettings {
   const table = raw.productionPatienceSeconds.map((s) => Math.max(1, finite(s, 1)))
   const settings: CustomerSettings = {
     arrivals: raw.arrivals === true,
-    firstArrivalSeconds: Math.max(0, finite(raw.firstArrivalSeconds, 0)),
-    arrivalIntervalSeconds: range(raw.arrivalIntervalSeconds, 1),
     maxInStore: whole(raw.maxInStore, 0),
     maxOrders: whole(raw.maxOrders, 0),
     orderSeconds: Math.max(0, finite(raw.orderSeconds, 0)),
@@ -421,8 +418,8 @@ export function productionPatienceSeconds(
 }
 
 /**
- * The customer reveals their order: `orderSize` cans of unlocked colors and sheens, picked by
- * the RNG. Their production patience starts, and they head for a free spot by an aisle (or to
+ * The customer reveals their order: the cans they came for (`Customer.orderSize`), each an
+ * unlocked color and sheen picked by the RNG. Their production patience starts, and they head for a free spot by an aisle (or to
  * the side).
  */
 function placeOrder(state: GameState, customer: Customer, config: Config): GameState {
@@ -436,7 +433,7 @@ function placeOrder(state: GameState, customer: Customer, config: Config): GameS
   }
   const colors = state.unlocks.colors.length > 0 ? state.unlocks.colors : [config.colors[0].code]
   const sheens = state.unlocks.sheens.length > 0 ? state.unlocks.sheens : [config.sheens[0].id]
-  const size = draw(settings.orderSize.min, settings.orderSize.max + 1)
+  const size = Math.max(1, customer.orderSize)
   const items: OrderItem[] = []
   for (let i = 0; i < size; i++) {
     const color = colors[draw(0, colors.length)]
@@ -666,6 +663,7 @@ export function freeWaitSpots(state: Pick<GameState, 'customers' | 'layout'>): T
 
 /** Why a customer can't come in right now, or `null` if one can. */
 export function arrivalProblem(state: GameState, config: Config = CONFIG): string | null {
+  if (state.day.phase !== 'open') return 'The store is closed.'
   const settings = customerSettings(config)
   if (state.customers.length >= settings.maxInStore) return 'The store is full.'
   // Everyone in the store who hasn't been served, and the newcomer, must have somewhere to wait.
@@ -694,14 +692,27 @@ function freeEntrances(state: GameState, config: Config) {
 
 /**
  * A new customer comes in at a free entrance (picked by the RNG, as is their look), just outside
- * the store, and heads for the queue. Refused when the store or queue is full or every entrance
- * is blocked. Used by the arrival schedule and the debug spawn.
+ * the store, and heads for the queue, to order `orderSize` cans (default: picked by the RNG from
+ * the day's order sizes, see `dayOrderSize`). Refused unless the store is open, and when the store
+ * or queue is full or every entrance is blocked. Used by the day's schedule and the debug spawn.
  */
-export function spawnCustomer(state: GameState, config: Config = CONFIG): Outcome<GameState> {
+export function spawnCustomer(
+  state: GameState,
+  config: Config = CONFIG,
+  orderSize?: number
+): Outcome<GameState> {
   const problem = arrivalProblem(state, config)
   if (problem) return refuse(problem)
   const entrance = pick(state.rng, freeEntrances(state, config))
-  const look = nextInt(entrance.rng, 0, customerSettings(config).looks)
+  let rng = entrance.rng
+  let size = orderSize
+  if (size === undefined) {
+    const sizes = dayOrderSize(state.day.number, config)
+    const drawn = nextInt(rng, sizes.min, sizes.max + 1)
+    rng = drawn.rng
+    size = drawn.value
+  }
+  const look = nextInt(rng, 0, customerSettings(config).looks)
   const patience = secondsToTicks(customerSettings(config).queuePatienceSeconds, config)
   const customer: Customer = {
     id: `customer-${state.nextCustomerId}`,
@@ -720,6 +731,7 @@ export function spawnCustomer(state: GameState, config: Config = CONFIG): Outcom
     waitSpot: null,
     collectSpot: null,
     exit: null,
+    orderSize: Math.max(1, Math.round(Number.isFinite(size) ? size : 1)),
   }
   log.info('Customer arrived', { customerId: customer.id })
   return ok({
@@ -733,7 +745,8 @@ export function spawnCustomer(state: GameState, config: Config = CONFIG): Outcom
 /**
  * One tick of customers, run by `tick` after the players have moved (`state.tick` is the new
  * tick): patience runs down (queueing and waiting; paused while ordering, and never below 0),
- * orders whose taking is done are revealed, a customer arrives if one is due and can come in,
+ * orders whose taking is done are revealed, a customer arrives if one is due on the day's
+ * schedule and can come in,
  * and every customer walks one step towards their goal, in arrival order. A leaving customer who
  * reaches the entrance walks on out and is gone.
  */
@@ -759,16 +772,13 @@ export function advanceCustomers(state: GameState, config: Config = CONFIG): Gam
     }
   }
 
-  const settings = customerSettings(config)
-  if (settings.arrivals && next.tick >= next.nextArrivalTick) {
-    const arrived = spawnCustomer(next, config)
+  const due = next.day.arrivals[0]
+  if (customerSettings(config).arrivals && due && next.tick >= due.tick) {
+    const arrived = spawnCustomer(next, config, due.cans)
     if (arrived.ok) {
-      const { min, max } = settings.arrivalIntervalSeconds
-      const gap = nextInt(arrived.value.rng, min, max + 1)
       next = {
         ...arrived.value,
-        rng: gap.rng,
-        nextArrivalTick: next.tick + secondsToTicks(gap.value, config),
+        day: { ...arrived.value.day, arrivals: arrived.value.day.arrivals.slice(1) },
       }
     }
   }

@@ -5,7 +5,6 @@ import { mixerIcons } from '../../src/render/machineIcons'
 import { createGuestInputQueue, poursForGuestFrame } from '../../src/session'
 import {
   CONFIG,
-  createGame,
   emptyCanContents,
   materialCost,
   mixerLockOf,
@@ -15,6 +14,7 @@ import {
   type GameState,
 } from '../../src/sim'
 import { netGamePair, positionOf } from './netGameHelpers'
+import { openGame } from './simHelpers'
 
 const TICK_MS = 1000 / CONFIG.tickRate
 const AT_MIXER = { x: 4500, y: 2400 }
@@ -37,7 +37,7 @@ function withPlayers(
   p2: { x: number; y: number },
   cans: Can[]
 ): GameState {
-  const game = createGame(1)
+  const game = openGame(1)
   return {
     ...game,
     players: game.players.map((p) => ({ ...p, ...(p.id === 'p1' ? p1 : p2) })),
@@ -132,7 +132,7 @@ describe('mixer messages', () => {
   })
 
   it('carries a mixer lock and pours in snapshots, and refuses broken ones', () => {
-    const game = createGame(1)
+    const game = openGame(1)
     const state: GameState = {
       ...game,
       players: game.players.map((p) =>

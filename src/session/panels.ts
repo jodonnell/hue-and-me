@@ -5,6 +5,7 @@ import {
   poursProblem,
   totalOunces,
   type Config,
+  type DayStep,
   type GameState,
   type IngredientId,
   type PlayerId,
@@ -36,6 +37,11 @@ export type PanelCommand =
   | { kind: 'mixerTake' }
   /** A ticket's "mine" button: claim the order, or drop the claim. */
   | { kind: 'claimOrder'; orderNumber: number; mine: boolean }
+  /**
+   * The day panel's Ready button: ready (or not) to open, or to go on to the next day, for the
+   * step the panel showed (`readyFor`, see `dayStep`), so a late press can't count for the next.
+   */
+  | { kind: 'dayReady'; ready: boolean; readyFor: DayStep }
 
 /** At most this many panel presses wait for the sim. */
 const MAX_QUEUED_PANEL_COMMANDS = 3
@@ -70,6 +76,8 @@ export function panelCommandInput(command: PanelCommand): Omit<PlayerInput, 'mov
       return { action: 'interact', sheen: command.sheen }
     case 'mixerDispense':
       return { action: 'mixerDispense', pours: [...command.pours] }
+    case 'dayReady':
+      return { action: 'dayReady', ready: command.ready, readyFor: { ...command.readyFor } }
     case 'claimOrder':
       return {
         action: 'claimOrder',
@@ -116,8 +124,9 @@ export function createProductionPanels({
       if (pickerOpen && !canChoose) setPicker(false)
       // A claim ("mine") never swallows a key press: it waits for a tick without one.
       const keyPressed = (read.action ?? 'none') !== 'none'
-      let command = queue[0]?.kind === 'claimOrder' && keyPressed ? undefined : queue.shift()
-      if (command?.kind === 'claimOrder') {
+      const waits = queue[0]?.kind === 'claimOrder' || queue[0]?.kind === 'dayReady'
+      let command = waits && keyPressed ? undefined : queue.shift()
+      if (command?.kind === 'claimOrder' || command?.kind === 'dayReady') {
         // Holding interact (hammering) goes on while the claim is sent.
         const hold = read.hold ? { hold: true } : {}
         return { moveX: read.moveX, moveY: read.moveY, ...panelCommandInput(command), ...hold }

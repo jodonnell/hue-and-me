@@ -15,6 +15,9 @@ import {
   type Config,
   type Customer,
   type CustomerPhase,
+  type DayArrival,
+  type DayPhase,
+  type DayState,
   type Direction,
   type DisposalConfirm,
   type GameState,
@@ -124,6 +127,13 @@ const ORDER_ITEM_STATUSES = members<OrderItemStatus>({
   delivered: true,
 })
 const ORDER_STATUSES = members<OrderStatus>({ open: true, complete: true, lost: true })
+const DAY_PHASES = members<DayPhase>({
+  beforeOpening: true,
+  open: true,
+  afterHours: true,
+  lightsOut: true,
+  results: true,
+})
 
 /** An id (station or can): a short, non-empty string. */
 function id(value: unknown): string | null {
@@ -390,7 +400,8 @@ function decodeCustomer(
   const collectSpot = rawCollectSpot === null ? null : decodeTilePoint(rawCollectSpot, layout)
   const rawExit = field(value, 'exit')
   const exit = rawExit === null ? null : oneOf(['happy', 'angry'] as const, rawExit)
-  if (exit === undefined) return null
+  const orderSize = int(field(value, 'orderSize'), 1, NET_CONFIG.maxOrderItems)
+  if (exit === undefined || orderSize === null) return null
   if (customerId === null || !match || look === null || x === null || y === null || !tile) {
     return null
   }
@@ -447,6 +458,7 @@ function decodeCustomer(
       waitSpot,
       collectSpot,
       exit,
+      orderSize,
     },
     number: Number(match[1]),
   }
@@ -545,6 +557,47 @@ function decodeCustomersAndOrders(
   return { customers, orders }
 }
 
+/**
+ * The business day: a number from 1, a known phase, ticks left (`null` only before opening, until
+ * the countdown starts, and in the results; never in the open or after-hours periods), ready marks
+ * (distinct, in player order, only while waiting for them), arrivals due (only while open; whole
+ * ticks in order, each 1 to `maxOrderItems` cans), the day's totals and the seed. Customers and
+ * orders only exist while the store is open, after hours or at lights out (checked by the caller).
+ */
+function decodeDay(value: unknown): DayState | null {
+  if (!isObject(value)) return null
+  const number = int(field(value, 'number'), 1, NET_CONFIG.maxDay)
+  const phase = oneOf(DAY_PHASES, field(value, 'phase'))
+  const rawTicks = field(value, 'ticksLeft')
+  const ticksLeft = rawTicks === null ? null : int(rawTicks, 0, NET_CONFIG.maxDayTicks)
+  const ready = orderedSubset<PlayerId>(field(value, 'ready'), PLAYER_IDS)
+  const rawArrivals = field(value, 'arrivals')
+  const stats = decodeStats(field(value, 'stats'))
+  const seed = int(field(value, 'seed'), 0, 0xffffffff)
+  if (number === null || !phase || !ready || !stats || seed === null) {
+    return null
+  }
+  if (rawTicks !== null && ticksLeft === null) return null
+  const timed = phase === 'open' || phase === 'afterHours' || phase === 'lightsOut'
+  if (timed && ticksLeft === null) return null
+  if (phase === 'results' && ticksLeft !== null) return null
+  const waiting = (phase === 'beforeOpening' && ticksLeft === null) || phase === 'results'
+  if (!waiting && ready.length > 0) return null
+  if (!Array.isArray(rawArrivals) || rawArrivals.length > NET_CONFIG.maxDayArrivals) return null
+  if (phase !== 'open' && rawArrivals.length > 0) return null
+  const arrivals: DayArrival[] = []
+  for (const raw of rawArrivals as unknown[]) {
+    if (!isObject(raw)) return null
+    const tick = int(field(raw, 'tick'), 0, Number.MAX_SAFE_INTEGER)
+    const cans = int(field(raw, 'cans'), 1, NET_CONFIG.maxOrderItems)
+    if (tick === null || cans === null) return null
+    const last = arrivals[arrivals.length - 1]
+    if (last && tick < last.tick) return null
+    arrivals.push({ tick, cans })
+  }
+  return { number, phase, ticksLeft, ready, arrivals, stats, seed }
+}
+
 function decodeStats(value: unknown): StoreStats | null {
   if (!isObject(value)) return null
   const count = (key: string) => int(field(value, key), 0, Number.MAX_SAFE_INTEGER)
@@ -635,13 +688,13 @@ export function decodeSnapshotState(
   const rawPours = field(value, 'pours')
   const nextCustomerId = int(field(value, 'nextCustomerId'), 1, Number.MAX_SAFE_INTEGER)
   const nextOrderNumber = int(field(value, 'nextOrderNumber'), 1, Number.MAX_SAFE_INTEGER)
-  const nextArrivalTick = int(field(value, 'nextArrivalTick'), 0, Number.MAX_SAFE_INTEGER)
+  const day = decodeDay(field(value, 'day'))
   const cash = int(field(value, 'cash'), 0, Number.MAX_SAFE_INTEGER)
   const stats = decodeStats(field(value, 'stats'))
   const nextMoneyEventId = int(field(value, 'nextMoneyEventId'), 1, Number.MAX_SAFE_INTEGER)
   if (cash === null || !stats || nextMoneyEventId === null) return null
   if (tick === null || seed === null || nextCanId === null || !stock || !unlocks) return null
-  if (nextCustomerId === null || nextOrderNumber === null || nextArrivalTick === null) return null
+  if (nextCustomerId === null || nextOrderNumber === null || !day) return null
   if (!Array.isArray(rawPours) || rawPours.length > NET_CONFIG.maxStations) return null
   if (!Array.isArray(rawPlayers) || rawPlayers.length !== PLAYER_IDS.length) return null
   if (!Array.isArray(rawCans) || rawCans.length > NET_CONFIG.maxCans) return null
@@ -706,6 +759,11 @@ export function decodeSnapshotState(
     config
   )
   if (!visitors || !assignmentsMatchOrders(cans, visitors.orders)) return null
+  // Nobody visits a closed store, and nobody can be at a mixer panel there.
+  const closed = day.phase === 'beforeOpening' || day.phase === 'results'
+  if (closed && (visitors.customers.length > 0 || visitors.orders.length > 0)) return null
+  const working = day.phase === 'open' || day.phase === 'afterHours'
+  if (!working && players.some((p) => p.mixerLock !== null)) return null
   const moneyEvents = decodeMoneyEvents(
     field(value, 'moneyEvents'),
     nextMoneyEventId,
@@ -727,7 +785,7 @@ export function decodeSnapshotState(
     orders: visitors.orders,
     nextCustomerId,
     nextOrderNumber,
-    nextArrivalTick,
+    day,
     cash,
     stats,
     moneyEvents,

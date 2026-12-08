@@ -276,6 +276,11 @@ export function createGuestGame({
           sent.seenFocus = focus
           if (focus.action === 'chooseSheen') sent.sheen = read.sheen
         }
+      } else if (action === 'dayReady' && read.ready !== undefined && read.readyFor) {
+        // A day ready mark: needs no focus; the host checks it's for the step it's at.
+        sent.action = action
+        sent.ready = read.ready
+        sent.readyFor = { ...read.readyFor }
       } else if (action === 'claimOrder' && read.claim) {
         // A ticket's "mine" button: needs no focus; the host checks the order is still open.
         sent.action = action

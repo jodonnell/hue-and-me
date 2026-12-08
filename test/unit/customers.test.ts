@@ -6,7 +6,9 @@ import {
   customerMood,
   customerSettings,
   customerQueue,
+  daySchedule,
   findFocus,
+  openStore,
   nextStep,
   queueSpots,
   recipeOunces,
@@ -22,7 +24,7 @@ import {
   type GameState,
   type TickInputs,
 } from '@/src/sim'
-import { configWithStore, gameWithPlayers } from './simHelpers'
+import { configWithStore, gameWithPlayers, openDay } from './simHelpers'
 
 const NO_ARRIVALS: Config = { ...CONFIG, customers: { ...CONFIG.customers, arrivals: false } }
 const SCALE = CONFIG.positionScale
@@ -46,6 +48,7 @@ function quietGame(
   const game = createGame(1, NO_ARRIVALS)
   return {
     ...game,
+    day: openDay(),
     players: game.players.map((p) => ({ ...p, ...(p.id === 'p1' ? p1 : p2) })),
   }
 }
@@ -80,29 +83,38 @@ function customer(state: GameState, id: string): Customer {
 }
 
 /** The first `ticks` arrival ticks (tick, customer id) from a seed. */
-function arrivals(seed: number, ticks: number) {
-  let s = createGame(seed)
+function arrivals(seed: number, ticks: number, config: Config = CONFIG) {
+  let s = openStore(createGame(seed, config), config)
   // Players out of the way of the entrance, as at the start.
   const seen: { tick: number; id: string }[] = []
   for (let i = 0; i < ticks; i++) {
     const before = s.customers.length
-    s = tick(s, {})
+    s = tick(s, {}, config)
     if (s.customers.length > before) seen.push({ tick: s.tick, id: s.customers.at(-1)!.id })
   }
   return { seen, state: s }
 }
 
 describe('customer arrivals', () => {
-  it('starts with no customers and the first arrival due after firstArrivalSeconds', () => {
+  /** Customers who never give up, so nobody leaves while arrivals are checked. */
+  const patient: Config = {
+    ...CONFIG,
+    customers: { ...CONFIG.customers, queuePatienceSeconds: 1e4 },
+  }
+
+  it('starts before opening with no customers and nobody scheduled', () => {
     const game = createGame(5)
+    expect(game.day.phase).toBe('beforeOpening')
     expect(game.customers).toEqual([])
     expect(game.orders).toEqual([])
-    expect(game.nextArrivalTick).toBe(secondsToTicks(CONFIG.customers.firstArrivalSeconds))
+    expect(game.day.arrivals).toEqual([])
+    expect(run(game, 20 * 60).customers).toEqual([])
   })
 
-  it('brings the first customer in from outside the entrance on schedule', () => {
-    const first = secondsToTicks(CONFIG.customers.firstArrivalSeconds)
-    const before = run(createGame(5), first - 1)
+  it("brings the first customer in from outside the entrance on the day's schedule", () => {
+    const opened = openStore(createGame(5))
+    const first = opened.day.arrivals[0].tick
+    const before = run(opened, first - opened.tick - 1)
     expect(before.customers).toEqual([])
     const after = tick(before, {})
     expect(after.customers).toHaveLength(1)
@@ -112,48 +124,55 @@ describe('customer arrivals', () => {
     // Starts outside the store (south of the entrance row), walking in.
     expect(c.y).toBeGreaterThan(after.layout.height * SCALE - SCALE / 2)
     expect(c.phase).toBe('queueing')
+    expect(c.orderSize).toBe(opened.day.arrivals[0].cans)
     expect(c.look).toBeGreaterThanOrEqual(0)
     expect(c.look).toBeLessThan(CONFIG.customers.looks)
+    expect(after.day.arrivals).toEqual(opened.day.arrivals.slice(1))
   })
 
-  it('spaces arrivals within the configured interval, the same way for the same seed', () => {
-    const ticks = 20 * 120
-    const a = arrivals(42, ticks)
-    const b = arrivals(42, ticks)
+  it('brings every scheduled customer in on time, the same way for the same seed', () => {
+    const ticks = secondsToTicks(CONFIG.days.openSeconds)
+    const a = arrivals(42, ticks, patient)
+    const b = arrivals(42, ticks, patient)
     expect(a.seen).toEqual(b.seen)
     expect(a.state).toEqual(b.state)
-    expect(a.seen.length).toBeGreaterThanOrEqual(3)
-    const { min, max } = CONFIG.customers.arrivalIntervalSeconds
-    for (let i = 1; i < a.seen.length; i++) {
-      const gap = a.seen[i].tick - a.seen[i - 1].tick
-      // Nobody takes orders here, so the queue fills and later arrivals may wait for room.
-      expect(gap).toBeGreaterThanOrEqual(secondsToTicks(min))
-      if (i < queueSpots(a.state.layout).length)
-        expect(gap).toBeLessThanOrEqual(secondsToTicks(max))
-    }
+    // Nobody takes orders here, so once the queue is full the rest wait for room.
+    const schedule = daySchedule(createGame(42).day.seed, 1).map((s) => s.tick)
+    const queue = queueSpots(a.state.layout).length
+    expect(a.seen.length).toBeGreaterThanOrEqual(Math.min(queue, schedule.length))
+    expect(a.seen.map((s) => s.tick)).toEqual(schedule.slice(0, a.seen.length))
     // Ids in order, never reused.
     expect(a.seen.map((s) => s.id)).toEqual(a.seen.map((_, i) => `customer-${i + 1}`))
   })
 
   it('differs between seeds', () => {
-    const ticks = 20 * 150
+    const ticks = secondsToTicks(CONFIG.days.openSeconds)
     const results = [1, 2, 3, 4].map((seed) => JSON.stringify(arrivals(seed, ticks).seen))
     expect(new Set(results).size).toBeGreaterThan(1)
   })
 
   it('stops arrivals when the queue is full and never exceeds maxInStore', () => {
-    // Customers who never give up, so the queue fills.
-    const patient: Config = {
-      ...CONFIG,
-      customers: { ...CONFIG.customers, queuePatienceSeconds: 1e4 },
+    const busy: Config = {
+      ...patient,
+      days: {
+        ...patient.days,
+        demand: [{ fromDay: 1, cans: { min: 40, max: 40 }, maxOrderSize: 1 }],
+      },
     }
-    let s = createGame(9, patient)
-    for (let i = 0; i < 20 * 400; i++) {
-      s = tick(s, {}, patient)
+    let s = openStore(createGame(9, busy), busy)
+    for (let i = 0; i < secondsToTicks(CONFIG.days.openSeconds); i++) {
+      s = tick(s, {}, busy)
       expect(s.customers.length).toBeLessThanOrEqual(CONFIG.customers.maxInStore)
       expect(customerQueue(s).length).toBeLessThanOrEqual(queueSpots(s.layout).length)
     }
     expect(customerQueue(s)).toHaveLength(queueSpots(s.layout).length)
+  })
+
+  it('refuses a spawn while the store is closed', () => {
+    expect(spawnCustomer(createGame(1), NO_ARRIVALS)).toEqual({
+      ok: false,
+      reason: 'The store is closed.',
+    })
   })
 
   it('refuses a spawn when the queue is full or the entrance is blocked', () => {
@@ -506,7 +525,7 @@ describe('room for customers', () => {
       { x: 3, y: 3 },
       { x: 3, y: 4 },
     ])
-    let s = createGame(1, config)
+    let s = { ...createGame(1, config), day: openDay() }
     s = {
       ...s,
       players: s.players.map((p) => ({ ...p, x: center(p.id === 'p1' ? 1 : 3), y: center(1) })),
@@ -557,7 +576,7 @@ describe('order cap', () => {
     expect(spawnCustomer(s, config)).toEqual({ ok: false, reason: 'Too many open orders.' })
     // Arrivals wait too.
     const open: Config = { ...config, customers: { ...config.customers, arrivals: true } }
-    s = run({ ...s, nextArrivalTick: s.tick }, 200, open)
+    s = run({ ...s, day: { ...s.day, arrivals: [{ tick: s.tick, cans: 1 }] } }, 200, open)
     expect(s.customers).toHaveLength(2)
   })
 
@@ -583,19 +602,16 @@ describe('customer settings', () => {
     ...CONFIG,
     customers: {
       ...CONFIG.customers,
-      arrivalIntervalSeconds: { min: 7.6, max: 2.2 },
       orderSize: { min: 0, max: -3 },
       productionPatienceSeconds: [],
       patienceVariationSeconds: 2.5,
       looks: 0,
       maxInStore: Number.NaN,
-      firstArrivalSeconds: 0.3,
     },
   }
 
   it('rounds and orders ranges, with at least one can per order', () => {
     const settings = customerSettings(broken)
-    expect(settings.arrivalIntervalSeconds).toEqual({ min: 8, max: 8 })
     expect(settings.orderSize).toEqual({ min: 1, max: 1 })
     expect(settings.productionPatienceSeconds.length).toBeGreaterThan(0)
     expect(settings.patienceVariationSeconds).toBe(3)
@@ -606,7 +622,7 @@ describe('customer settings', () => {
 
   it("can't break a tick or make empty orders", () => {
     const config: Config = { ...broken, customers: { ...broken.customers, maxInStore: 3 } }
-    let s = createGame(4, config)
+    let s = openStore(createGame(4, config), config)
     s = { ...s, players: s.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_REGISTER } : p)) }
     expect(() => {
       for (let i = 0; i < 20 * 60; i++) {

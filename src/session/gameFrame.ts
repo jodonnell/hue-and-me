@@ -41,6 +41,12 @@ export interface PlayableGame {
   sendPanel(command: PanelCommand): void
   /** Closes the sheen picker with nothing chosen. */
   closeSheenPicker(): void
+  /**
+   * The host's confirmation (before opening: start the countdown; from the results: go on to the
+   * next day), once both players are ready. Returns why not, or `null`. Only the host's game and
+   * local play have it; the guest's game doesn't.
+   */
+  confirmDay?(): string | null
 }
 
 /** One side of an online game. Created and started by the online lobby when the game starts. */

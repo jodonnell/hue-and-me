@@ -1,5 +1,6 @@
 import { applySheen, canInSlot, carriedCan, takeEmptyCan } from './cans'
 import { CONFIG, disposalConfirmTicks, type Config } from './config'
+import { productionOpen } from './days'
 import { log } from './log'
 import {
   lidAction,
@@ -366,8 +367,8 @@ function customerOptions(
  * the desk to be served, and over anything farther away; otherwise the nearer action does. Any
  * real action wins over a nearer spot that only says why not (`unavailable`). Ties go to the
  * earlier station in the layout, then the lower slot, then stations before customers. `null` if
- * there's nothing here, and while the player is at the mixer panel. The renderer highlights it
- * and the HUD describes it.
+ * there's nothing here, while the player is at the mixer panel, and outside working hours
+ * (`productionOpen`). The renderer highlights it and the HUD describes it.
  */
 export function findFocus(
   state: GameState,
@@ -375,7 +376,7 @@ export function findFocus(
   config: Config = CONFIG
 ): Focus | null {
   const player = state.players.find((p) => p.id === playerId)
-  if (!player || player.mixerLock) return null
+  if (!player || player.mixerLock || !productionOpen(state)) return null
   const carried = carriedCan(state, playerId)
   const reachSquared = config.interactionReach * config.interactionReach
   const best = {

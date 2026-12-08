@@ -6,6 +6,12 @@ import {
   pickupPlacement,
   planDelivery,
   customerMood,
+  confirmDayProblem,
+  dayAwaitsReady,
+  dayStep,
+  sameDayStep,
+  dayDemand,
+  daySecondsLeft,
   orderItemPrice,
   orderTotal,
   ticketStatus,
@@ -16,6 +22,9 @@ import {
   type CanState,
   type Config,
   type CustomerMood,
+  type DayPhase,
+  type Stock,
+  type StoreStats,
   type Focus,
   type FocusAction,
   type GameState,
@@ -26,6 +35,7 @@ import {
   type SheenId,
   type StationType,
   type TicketStatus,
+  type DayStep,
 } from '@/src/sim'
 
 /*
@@ -107,6 +117,32 @@ export interface PlayerHud {
   tickets: TicketHud[]
   /** Shared cash, in whole dollars. */
   cash: number
+  /** The business day: its number, phase, timer, ready marks, forecast and totals. */
+  day: DayHud
+}
+
+/** What the HUD shows of the business day (the same for both players but for the ready marks). */
+export interface DayHud {
+  number: number
+  phase: DayPhase
+  /** Whole seconds left on the day's timer (rounded up, so it changes once a second), or `null`. */
+  secondsLeft: number | null
+  /** Whether players are being asked to mark ready (before opening, or the results). */
+  awaitingReady: boolean
+  /** The step a ready mark is for now (sent with it), or `null` when it's no time for one. */
+  readyFor: DayStep | null
+  selfReady: boolean
+  partnerReady: boolean
+  /** Whether the host could confirm now (everyone is ready). */
+  canConfirm: boolean
+  /** The day's demand range, in cans (a rough forecast). */
+  forecast: { min: number; max: number }
+  /** The day's totals so far. */
+  stats: StoreStats
+  /** The totals over every day played (the lifetime ones, saved with the campaign). */
+  totals: StoreStats
+  /** The shared supplies on hand. */
+  stock: Stock
 }
 
 /** One item on a ticket. */
@@ -314,7 +350,64 @@ export function selectPlayerHud(
     unlocks: { colors: [...state.unlocks.colors], sheens: [...state.unlocks.sheens] },
     tickets: selectTickets(state, playerId, config),
     cash: state.cash,
+    day: selectDayHud(state, playerId, config),
   }
+}
+
+/** The day as `playerId` sees it (see `DayHud`). */
+export function selectDayHud(
+  state: GameState,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): DayHud {
+  const { day } = state
+  return {
+    number: day.number,
+    phase: day.phase,
+    secondsLeft: daySecondsLeft(day, config),
+    awaitingReady: dayAwaitsReady(day),
+    readyFor: dayStep(day),
+    selfReady: day.ready.includes(playerId),
+    partnerReady: day.ready.some((id) => id !== playerId),
+    canConfirm: confirmDayProblem(state) === null,
+    forecast: { ...dayDemand(day.number, config).cans },
+    stats: { ...day.stats },
+    totals: { ...state.stats },
+    stock: state.stock,
+  }
+}
+
+function sameStats(a: StoreStats, b: StoreStats): boolean {
+  return (Object.keys(a) as (keyof StoreStats)[]).every((key) => a[key] === b[key])
+}
+
+function sameStock(a: Stock, b: Stock): boolean {
+  return (
+    a === b ||
+    (a.emptyCans === b.emptyCans &&
+      sameOunces(a.ounces, b.ounces) &&
+      (Object.keys(a.sheens) as (keyof Stock['sheens'])[]).every(
+        (key) => a.sheens[key] === b.sheens[key]
+      ))
+  )
+}
+
+function sameDay(a: DayHud, b: DayHud): boolean {
+  return (
+    a.number === b.number &&
+    a.phase === b.phase &&
+    a.secondsLeft === b.secondsLeft &&
+    a.awaitingReady === b.awaitingReady &&
+    (a.readyFor === b.readyFor || sameDayStep(a.readyFor, b.readyFor)) &&
+    a.selfReady === b.selfReady &&
+    a.partnerReady === b.partnerReady &&
+    a.canConfirm === b.canConfirm &&
+    a.forecast.min === b.forecast.min &&
+    a.forecast.max === b.forecast.max &&
+    sameStats(a.stats, b.stats) &&
+    sameStats(a.totals, b.totals) &&
+    sameStock(a.stock, b.stock)
+  )
 }
 
 function sameFocusHud(a: FocusHud | null, b: FocusHud | null): boolean {
@@ -391,6 +484,7 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
     samePicker(a.sheenPicker, b.sheenPicker) &&
     a.notice === b.notice &&
     a.cash === b.cash &&
+    sameDay(a.day, b.day) &&
     sameList(a.unlocks.colors, b.unlocks.colors, (x, y) => x === y) &&
     sameList(a.unlocks.sheens, b.unlocks.sheens, (x, y) => x === y) &&
     sameList(a.tickets, b.tickets, sameTicket)

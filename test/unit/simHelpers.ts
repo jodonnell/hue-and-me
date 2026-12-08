@@ -1,11 +1,13 @@
 import { emptyCanContents, startingStock, startingUnlocks } from '@/src/sim/cans'
 import { CONFIG, type Config } from '@/src/sim/config'
-import { PLAYER_IDS } from '@/src/sim/game'
+import { PLAYER_IDS, createGame } from '@/src/sim/game'
+import { newDay } from '@/src/sim/days'
 import { createRng } from '@/src/sim/rng'
 import { createStoreLayout } from '@/src/sim/store'
 import type {
   Can,
   CanLocation,
+  DayState,
   CanContents,
   GameState,
   Player,
@@ -63,12 +65,25 @@ export function gameWithPlayers(
     orders: [],
     nextCustomerId: 1,
     nextOrderNumber: 1,
-    nextArrivalTick: Number.MAX_SAFE_INTEGER,
+    day: openDay(),
     cash: config.pricing.startingCash,
     stats: { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 },
     moneyEvents: [],
     nextMoneyEventId: 1,
   }
+}
+
+/**
+ * A day with the store open for a long while and nobody due: what tests that aren't about days
+ * play in (Task 2's open store).
+ */
+export function openDay(seed = 1): DayState {
+  return { ...newDay(1, seed), phase: 'open', ticksLeft: 1_000_000 }
+}
+
+/** A new game (`createGame`) with the store open (see `openDay`), for tests of working play. */
+export function openGame(seed: number, config: Config = CONFIG): GameState {
+  return { ...createGame(seed, config), day: openDay(seed) }
 }
 
 /** A can with the given id and location: a new empty can unless `contents` say otherwise. */

@@ -23,7 +23,7 @@ import {
 } from '@/src/sim'
 import { selectPlayerHud } from '@/src/session/hud'
 import { promptText } from '@/src/ui/prompts'
-import { isPlainJson, testCan } from './simHelpers'
+import { isPlainJson, testCan, openDay } from './simHelpers'
 
 /*
  * Serving across the desk (2.12): customers whose paint is ready walk up to a collection spot in
@@ -75,6 +75,7 @@ function waiting(number: number, spot: TilePoint, patience = 1850): Customer {
     waitSpot: { ...spot },
     collectSpot: null,
     exit: null,
+    orderSize: 1,
   }
 }
 
@@ -112,7 +113,7 @@ function shop({
     customers,
     nextCustomerId: 10,
     nextOrderNumber: 10,
-    nextArrivalTick: Number.MAX_SAFE_INTEGER,
+    day: openDay(),
     tick: 100,
   }
 }

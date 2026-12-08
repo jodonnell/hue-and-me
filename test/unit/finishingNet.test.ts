@@ -2,7 +2,6 @@ import { decodeGuestMessage, encodeMessage, type GuestInput } from '../../src/ne
 import { createGuestInputQueue } from '../../src/session'
 import {
   CONFIG,
-  createGame,
   hammerTicks,
   materialCost,
   shakeTicks,
@@ -12,6 +11,7 @@ import {
   type GameState,
 } from '../../src/sim'
 import { netGamePair } from './netGameHelpers'
+import { openGame } from './simHelpers'
 
 const TICK_MS = 1000 / CONFIG.tickRate
 const AT_LID = { x: 5500, y: 2400 }
@@ -46,7 +46,7 @@ function withPlayers(
   p2: { x: number; y: number },
   cans: Can[]
 ): GameState {
-  const game = createGame(1)
+  const game = openGame(1)
   return {
     ...game,
     players: game.players.map((p) => ({ ...p, ...(p.id === 'p1' ? p1 : p2) })),

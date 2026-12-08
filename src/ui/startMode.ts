@@ -11,7 +11,9 @@ import { CONFIG, type Config } from '@/src/sim'
  * Anything else (unknown values, repeated or conflicting parameters) opens the main menu.
  *
  * In `vite dev` only, `&orders=2` (every order is 2 cans) or `&orders=1-3` (1 to 3 cans) changes
- * the order size of a `?solo` or `?seat` game, to try multi-can orders before days unlock them.
+ * the order size of a `?solo` or `?seat` game, to try multi-can orders before days unlock them;
+ * `&day=N` starts a new game on day N (1 to 999), and `&daylen=S` shortens the open period to S
+ * seconds (10 to 600; after hours becomes a quarter of that, at least 5 s and at most the usual).
  */
 
 export type StartMode =
@@ -53,7 +55,7 @@ export function startModeFromUrl(pageUrl: string): StartMode {
 }
 
 /** Parameters removed with the shortcuts when leaving a shortcut game. */
-const CLEARED_PARAMS = [...START_PARAMS, 'orders']
+const CLEARED_PARAMS = [...START_PARAMS, 'orders', 'day', 'daylen']
 
 /** The page address without the shortcut parameters (so a reload opens the menu). */
 export function withoutStartParams(pageUrl: string): string {
@@ -95,12 +97,49 @@ export function orderSizeFromUrl(pageUrl: string): { min: number; max: number } 
   return { min, max }
 }
 
+/** A whole number from `&name=` within [min, max], or `null` if missing, repeated or invalid. */
+function wholeParam(pageUrl: string, name: string, min: number, max: number): number | null {
+  let values: string[]
+  try {
+    values = new URL(pageUrl).searchParams.getAll(name)
+  } catch {
+    return null
+  }
+  if (values.length !== 1 || !/^[1-9][0-9]{0,5}$/.test(values[0])) return null
+  const value = Number(values[0])
+  return value >= min && value <= max ? value : null
+}
+
+/** The starting day from `&day=N` (1 to 999), or `null`. Only `vite dev` reads it. */
+export function startDayFromUrl(pageUrl: string): number | null {
+  return wholeParam(pageUrl, 'day', 1, 999)
+}
+
+/** The open period from `&daylen=S` (10 to 600 seconds), or `null`. Only `vite dev` reads it. */
+export function dayLengthFromUrl(pageUrl: string): number | null {
+  return wholeParam(pageUrl, 'daylen', 10, 600)
+}
+
 /**
- * The game config for a shortcut game: `config` with the order size from `&orders=` when `dev`
- * (`import.meta.env.DEV`), otherwise `config` unchanged.
+ * The game config for a shortcut game: when `dev` (`import.meta.env.DEV`), `config` with the
+ * order size from `&orders=`, the starting day from `&day=` and the open period from `&daylen=`
+ * (after hours shortened to match); otherwise `config` unchanged.
  */
 export function devConfigFromUrl(pageUrl: string, dev: boolean, config: Config = CONFIG): Config {
-  const orderSize = dev ? orderSizeFromUrl(pageUrl) : null
-  if (!orderSize) return config
-  return { ...config, customers: { ...config.customers, orderSize } }
+  if (!dev) return config
+  const orderSize = orderSizeFromUrl(pageUrl)
+  const startDay = startDayFromUrl(pageUrl)
+  const openSeconds = dayLengthFromUrl(pageUrl)
+  if (!orderSize && startDay === null && openSeconds === null) return config
+  let next: Config = config
+  if (orderSize) next = { ...next, customers: { ...next.customers, orderSize } }
+  if (startDay !== null) next = { ...next, debug: { ...next.debug, startDay } }
+  if (openSeconds !== null) {
+    const afterHoursSeconds = Math.min(
+      config.days.afterHoursSeconds,
+      Math.max(5, Math.round(openSeconds / 4))
+    )
+    next = { ...next, days: { ...next.days, openSeconds, afterHoursSeconds } }
+  }
+  return next
 }

@@ -3,12 +3,12 @@ import {
   CONFIG,
   canInSlot,
   carriedCan,
-  createGame,
   emptyCanContents,
   type Can,
   type GameState,
 } from '../../src/sim'
 import { netGamePair, positionOf } from './netGameHelpers'
+import { openGame } from './simHelpers'
 
 const TICK_MS = 1000 / CONFIG.tickRate
 
@@ -18,7 +18,7 @@ function atCounter(
   p2: { x: number; y: number },
   slots: number[]
 ): GameState {
-  const game = createGame(1)
+  const game = openGame(1)
   const cans: Can[] = slots.map((slot, i) => ({
     id: `can-${i + 1}`,
     ...emptyCanContents(),
@@ -35,7 +35,7 @@ function atCounter(
 
 /** A new game with one player holding a can at the disposal bin, the other out of the way. */
 function holding(id: 'p1' | 'p2'): GameState {
-  const game = createGame(1)
+  const game = openGame(1)
   return {
     ...game,
     players: game.players.map((p) =>
@@ -109,7 +109,7 @@ describe('networked play', () => {
 
   it('converges when the guest walks into its partner', async () => {
     // p1 stands still right below the guest's path; the guest walks into it and keeps pushing.
-    const game = createGame(1)
+    const game = openGame(1)
     const p1 = positionOf(game, 'p1')
     const p2 = positionOf(game, 'p2')
     const pair = await netGamePair({ conditions: { latencyMs: 60, jitterMs: 20, seed: 9 } })
@@ -232,7 +232,7 @@ describe('networked play', () => {
   })
 
   it('lets the guest take the last empty can, once, and shows both the stock running out', async () => {
-    const game = createGame(1)
+    const game = openGame(1)
     const state: GameState = {
       ...game,
       players: game.players.map((p) =>

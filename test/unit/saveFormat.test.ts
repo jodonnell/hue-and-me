@@ -176,6 +176,7 @@ describe('parseSave', () => {
           unlocks: unlocks(),
           cash: 150,
           stats: sampleSave().campaign.stats,
+          day: 1,
         },
       })
     )
@@ -246,7 +247,20 @@ describe('parseSave', () => {
         },
       },
     })
-    expect(SAVE_FORMAT_VERSION).toBe(3)
+    expect(SAVE_FORMAT_VERSION).toBe(4)
+  })
+
+  it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
+    const { day: _day, ...beforeDays } = sampleSave().campaign
+    void _day
+    const v3 = { ...sampleSave(), version: 3, campaign: beforeDays }
+    expect(parseSave(JSON.parse(JSON.stringify(v3)))).toEqual({ ok: true, save: sampleSave() })
+    const later = sampleSave({ campaign: { ...sampleSave().campaign, day: 12 } })
+    expect(parseSave(JSON.parse(JSON.stringify(later)))).toEqual({ ok: true, save: later })
+    for (const day of [0, -1, 1.5, '3', null]) {
+      const bad = { ...sampleSave(), campaign: { ...sampleSave().campaign, day } }
+      expect(parseSave(JSON.parse(JSON.stringify(bad)))).toEqual({ ok: false, error: 'invalid' })
+    }
   })
 
   it('refuse a v0.1 save without a campaign or can list, and leave out its bad cans', () => {

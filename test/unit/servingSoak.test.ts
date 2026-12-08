@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CONFIG,
   createGame,
+  openStore,
   createRng,
   customerSettled,
   entrances,
@@ -31,13 +32,20 @@ import { testCan } from './simHelpers'
 const SCALE = CONFIG.positionScale
 const center = (t: number) => t * SCALE + SCALE / 2
 
-/** Arrivals every 2–4 s (the queue is always full); short queue patience so people give up. */
+/**
+ * Arrivals every 4 s or so over a 10-minute open period (the queue is always full); short queue
+ * patience so people give up.
+ */
 const BUSY: Config = {
   ...CONFIG,
+  days: {
+    ...CONFIG.days,
+    openSeconds: 600,
+    firstArrivalSeconds: 1,
+    demand: [{ fromDay: 1, cans: { min: 200, max: 200 }, maxOrderSize: 2 }],
+  },
   customers: {
     ...CONFIG.customers,
-    arrivalIntervalSeconds: { min: 2, max: 4 },
-    firstArrivalSeconds: 1,
     queuePatienceSeconds: 30,
     productionPatienceSeconds: [40, 40, 40, 40],
     orderSize: { min: 1, max: 2 },
@@ -113,7 +121,7 @@ function supply(state: GameState, rng: RngState): { state: GameState; rng: RngSt
 }
 
 function soak(seed: number, seconds: number) {
-  const start = createGame(seed, BUSY)
+  const start = openStore(createGame(seed, BUSY), BUSY)
   let state: GameState = {
     ...start,
     players: start.players.map((p) => ({

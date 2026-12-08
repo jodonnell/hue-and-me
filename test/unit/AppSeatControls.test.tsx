@@ -102,6 +102,17 @@ describe('remapped keys in a networked game', () => {
     // The controls help starts folded, so the panel doesn't cover the pickup area.
     expect(two.getByText('Controls').closest('details')).not.toHaveAttribute('open')
 
+    // Day 1 before opening: both mark ready, the host opens the store, and it counts down.
+    expect(one.getByRole('timer')).toHaveTextContent('Day 1 · Before opening')
+    act(() => two.getByRole('button', { name: 'Ready' }).click())
+    act(() => one.getByRole('button', { name: 'Ready' }).click())
+    await s.run(300)
+    expect(two.queryByRole('button', { name: 'Open the store' })).toBeNull()
+    expect(two.getByText(/Waiting for Seat 1 to open the store/)).toBeInTheDocument()
+    act(() => one.getByRole('button', { name: 'Open the store' }).click())
+    await s.run(3200)
+    expect(two.getByRole('timer')).toHaveTextContent(/Day 1 · Open · (4:00|3:5\d)/)
+
     // The guest (p2, spawning at 7,5) walks north (screen up+right), then west (up+left) to the
     // can supply.
     await hold(s.run, ['KeyI', 'KeyL'], 800)

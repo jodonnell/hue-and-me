@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { interpolateCustomers, type RenderFrame } from '@/src/render/interpolate'
 import { customerPose } from '@/src/render/scene'
 import { createLocalGame } from '@/src/session/localGame'
-import { CONFIG, createGame, type Customer, type GameState } from '@/src/sim'
+import { CONFIG, createGame, openStore, type Customer, type GameState } from '@/src/sim'
 import { SpawnCustomerButton } from '@/src/ui/SpawnCustomerButton'
 
 const SCALE = CONFIG.positionScale
@@ -25,6 +25,7 @@ function customer(patch: Partial<Customer> = {}): Customer {
     waitSpot: null,
     collectSpot: null,
     exit: null,
+    orderSize: 1,
     ...patch,
   }
 }
@@ -92,10 +93,17 @@ describe('drawing customers', () => {
 
 describe('debug customer spawn', () => {
   it('brings a customer into local play', () => {
+    const closed = createLocalGame({
+      readInput: () => ({ moveX: 0, moveY: 0 }),
+      scheduleFrame: () => () => {},
+      now: () => 0,
+    })
+    expect(closed.spawnCustomer()).toBe('The store is closed.')
     const game = createLocalGame({
       readInput: () => ({ moveX: 0, moveY: 0 }),
       scheduleFrame: () => () => {},
       now: () => 0,
+      initialState: openStore(createGame(1)),
     })
     expect(game.spawnCustomer()).toBeNull()
     expect(game.getFrame().current.customers).toHaveLength(1)

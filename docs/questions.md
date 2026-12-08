@@ -65,6 +65,10 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Guest drops with its menu open (from 2.13).** Default: the pause it asked for ends and both press Ready on return. Alternative: reopen its menu when it rejoins.
 - **Solo resume (from 2.13).** Default: immediate. Alternative: the 3 s countdown used online.
 - **Guest menu responsiveness (from 2.13).** Default: waits for the host's reply (one round trip). Alternative: open at once on the guest and sync afterwards.
+- **Lights out mid-work (from 3.1).** Default: production stops at once, even mid-hammer; progress is kept for tomorrow. Alternative: let the current action finish.
+- **Quiet end of the opening (from 3.1).** Default: no arrivals in the last 30 s of the 4 minutes. Alternative: arrivals right up to closing.
+- **Saving mid-day (from 3.1).** Default: Continue replays that day from before opening, keeping the in-progress sales. Alternative: only allow saving between days (3.2 makes autosave between days the main path).
+- **Day 1–2 demand (from 3.1).** Default: the Days spec table (3–5 cans), much quieter than Task 2's open store (12–16). Alternative: start busier; 3.7 retunes from the bots.
 
 ## Defaults to tune in playtesting
 

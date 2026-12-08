@@ -13,7 +13,7 @@
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 13/13 ✅    |
-| 3    | Days, finances, inventory and storage      | 0/7         |
+| 3    | Days, finances, inventory and storage      | 1/7         |
 | 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
@@ -213,7 +213,7 @@ What Task 2 leaves for this task to build on (read the 2.x "Decisions made" firs
 - Pause and menus (1.8, 2.13) must stop the day timer as well as ticks; the guest's predicted HUD timer must not run ahead during a pause.
 - The serving layout changed in 2.12 (queue on the west wall, one pickup collection spot); Task 4's equipment placement must keep collection spots clear of queue tiles.
 
-- [ ] **3.1 The day loop**
+- [x] **3.1 The day loop**
   - Sim day phases: before opening (unlocks, forecast, stock; both ready, host confirms, 3 s countdown), open for 4 minutes (customers arrive only now), after hours for about 1 minute (no arrivals; customers inside keep waiting; players finish orders and prep paint for tomorrow with supplies on hand), lights out (production stops; customers still inside leave as lost), then results. Day number and a HUD timer (top centre).
   - Update the Days spec text and the shaker-capacity design notes for the 4-minute day (at most 16 cans per shaker while open). Replace Task 2's endless open store with days; arrivals per day follow the Days spec's demand table (counted in cans), seeded per day.
   - Unfinished cans carry over: machine timers resume next day; pending decisions happen in 3.2.
@@ -448,6 +448,10 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.13: Both players (and solo) have an Esc game menu: Resume, Settings, Save (host only) and Leave game (solo: Resume, Settings, Back to menu, no Save, pausing at once with no countdown). Pause state lists who has a menu open (`menu`) and who of them is in Settings (`settings`); the game resumes, with the 3 s countdown, only when no menu is open. The guest asks with a `menu` message (protocol 13) and its menu appears once the host's pause includes it (one round trip).
 - 2.13: A player who drops has their own menu closed; on return both press Ready as after any drop. The partner sees "X is in the game menu." or "X is changing settings." Settings stay per browser and are never sent to the partner; changes apply live.
 - 2.13: Esc goes to whatever is on top: a key being chosen in Settings, then Settings (back to the menu), then the menu (resume). With no menu open, an active production panel, the color book or the order list take Esc first; during a pause a disabled panel lets Esc open your menu. While your menu is open the game's keys are blocked (keyboard blocks are counted per source, panel or menu) and focus stays in the dialog.
+- 3.1: A day is before opening → open (240 s) → after hours (60 s) → lights out (until everyone has walked out, at most 6 s) → results (`src/sim/days.ts`, numbers in `CONFIG.days`). Each player marks ready (`dayReady`); only the host confirms (`confirmDay`, refused while paused), then a 3 s countdown that pausing stops and un-readying doesn't cancel. In solo the partner is always ready. Day stats run beside lifetime stats. Ready marks carry the step they are for (`readyFor: { day, step: open | next }`) and are ignored otherwise. Protocol 15; save format 4 (`day`; Task 2 saves start at day 1).
+- 3.1: Arrivals follow the Days spec demand table, counted in cans and seeded per day (`src/sim/demand.ts`), stratified over the first 87.5% of the opening (one customer per equal slot, first about 4 s in, none in the last 30 s); arrivals not in by closing never come. Order size runs from the config min to the larger of the config max and the row's max (2 cans from day 5, 3 from day 10). The day's schedule is sent in snapshots.
+- 3.1: Production (interact, mixer, claims, hammering, pours, shakers) runs only while open or after hours; players can walk in every phase. Shake and hammer progress freeze overnight and resume next day; held machines look paused ("Paused · N s"). Lights out turns every unserved customer (queueing, waiting, collecting, with a bundle set aside) into a loss: orders dropped, set-aside cans back to plain finished paint, collection spots, mixer locks and disposal confirms cleared.
+- 3.1: A save made during a day continues from that day's before-opening (the per-day seed isn't saved); one made at lights out or results continues at the next day. Dev-only `&day=N` and `&daylen=S` (after hours S/4, 5–60 s). A top-centre clock reads e.g. "Day 1 · Open · 3:42"; a non-modal day panel shows the forecast, stock, colors and ready marks before opening, and a Today / All days table with "Next day" at results.
 
 ## Development spec: development instructions
 
@@ -610,9 +614,9 @@ Abandonment: close ticket, record lost customer, leave paint physically present.
 
 ## Days spec: days and progression
 
-Terminology (adopted from `ideas.md`, ideas 10/17): a round is called a **day** in code and UI from Task 2 on. Older text in this plan may still say "round"; it means a day. The day structure (this phase's 180-second opening with unlimited after-closing vs. the ideas' 4-minute opening plus a fixed ~1-minute after-hours ending in "lights out") is decided when Task 3 is planned.
+Terminology (adopted from `ideas.md`, ideas 10/17): a round is called a **day** in code and UI from Task 2 on. Older text in this plan may still say "round"; it means a day. The day structure was decided for Task 3 (answered in `questions.md`): a 4-minute opening plus a fixed ~1-minute after hours ending in "lights out".
 
-Each round (a business day) has a 180-second opening period. Before starting, show unlocks, demand forecast and inventory; both ready, then three-second countdown. Customers arrive only during the opening period. When it ends, the doors close: no new customers arrive, but customers already inside keep waiting (their patience still runs) and players keep working. After closing, players can also make extra paint and store it on the shelf for the next day. Players end the day when both are ready (host confirms); any customer still waiting then leaves and counts as lost. Then show results. No production between rounds outside the after-closing period. Unfinished cans can be retained or discarded; unfinished machine timers resume next round. Completed cans must occupy persistent shelf slots or be discarded during round-end review.
+Each day has five phases. **Before opening:** show the day number, unlocks, demand forecast and stock; both players mark ready, the host confirms, then a three-second countdown. **Open** (4 minutes, with a timer at the top centre): customers arrive only now, on the day's schedule. **After hours** (1 minute): the doors close, so no new customers arrive, but customers already inside keep waiting (their patience still runs) and players keep working: they finish orders and can prepare paint for tomorrow with the supplies on hand and store it on the shelf. **Lights out:** production stops (nobody can interact; machines hold their progress; players can still walk), and every customer still inside leaves and counts as lost, including those collecting at the desk or with a bundle set aside (its cans go back to plain finished paint where they are). **Results:** the day's totals; both ready, host confirms, and the next day's before opening follows. No production outside the open and after-hours periods. Unfinished cans can be retained or discarded; unfinished machine timers resume next day. Completed cans must occupy persistent shelf slots or be discarded during the end-of-day review.
 
 Results: served/lost customers, sales, material cost, waste, stored value, average fulfillment time, satisfaction, operating profit, available cash and lifetime sales. Optional bronze/silver/gold performance ratings.
 
@@ -627,7 +631,7 @@ Results: served/lost customers, sales, material cost, waste, stored value, avera
 | 16–20 | 15–19  | Complexity-4 colors, expansion                                     |
 | 21+   | 17–24  | Endless advanced demand                                            |
 
-Demand is counted in cans, not customers. Demand ranges are tuning targets. Size them against shaker capacity: one standard shaker makes at most 12 cans in the 180-second opening (more with after-closing time). Make sure the economy lets players afford a second shaker by about rounds 7–9 and roughly three shakers' worth of capacity (extra shakers, express or dual shakers) by round 16, before demand requires it. Check this with a simple economy simulation once Task 3 exists. Randomize arrivals, avoid overwhelming players before equipment is available. Unlock based on rounds, lifetime sales and purchases. Unlocked products may be ordered even if out of stock. Increase difficulty through volume, complexity, bursts and logistics rather than patience alone.
+Demand is counted in cans, not customers: each day's customers order a total picked from its range (seeded per day), arriving spread over the opening. Demand ranges are tuning targets. Size them against shaker capacity: one standard shaker makes at most 16 cans in the 4-minute opening (4 more in the minute after hours). Make sure the economy lets players afford a second shaker by about rounds 7–9 and roughly three shakers' worth of capacity (extra shakers, express or dual shakers) by round 16, before demand requires it. Check this with a simple economy simulation once Task 3 exists. Randomize arrivals, avoid overwhelming players before equipment is available. Unlock based on rounds, lifetime sales and purchases. Unlocked products may be ordered even if out of stock. Increase difficulty through volume, complexity, bursts and logistics rather than patience alone.
 
 ## Pricing spec: pricing and economy
 
@@ -759,7 +763,7 @@ Optional scripted cooperative tutorial using only White paint in different sheen
 
 ## Design notes
 
-The 15-second shaker establishes a theoretical ceiling of 12 cans per standard machine during the 180-second opening (24 for two, 36 for three), plus whatever the after-closing period adds. Actual throughput is lower due to loading, travel, preparation and delivery. Express shaker theoretical ceiling is 18, dual shaker 24. Use these bottlenecks to make investment and layout meaningful.
+The 15-second shaker establishes a theoretical ceiling of 16 cans per standard machine during the 4-minute opening (32 for two, 48 for three), plus 4 more per machine in the minute after hours. Actual throughput is lower due to loading, travel, preparation and delivery (2.10 measured about 3.2 cans a minute for two good players, about 13 in an opening). Express shaker theoretical ceiling is 24, dual shaker 32. Use these bottlenecks to make investment and layout meaningful.
 
 Prioritize the complete production loop before warehouse expansion. The strategic tension is spending shared cash on immediate inventory versus longer-term production and storage capacity. Every expansion should create new opportunities for cooperation, specialization and efficiency.
 

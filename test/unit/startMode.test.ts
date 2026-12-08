@@ -1,7 +1,9 @@
 import { CONFIG } from '@/src/sim'
 import {
+  dayLengthFromUrl,
   devConfigFromUrl,
   hasStartParams,
+  startDayFromUrl,
   orderSizeFromUrl,
   startModeFromUrl,
   withoutStartParams,
@@ -105,8 +107,36 @@ describe('dev order size (&orders=)', () => {
     const url = 'https://example.com/?seat=1&orders=1-2'
     const dev = devConfigFromUrl(url, true)
     expect(dev.customers.orderSize).toEqual({ min: 1, max: 2 })
-    expect(dev.customers.arrivalIntervalSeconds).toEqual(CONFIG.customers.arrivalIntervalSeconds)
+    expect(dev.customers.queuePatienceSeconds).toBe(CONFIG.customers.queuePatienceSeconds)
     expect(devConfigFromUrl(url, false)).toBe(CONFIG)
     expect(devConfigFromUrl('https://example.com/?seat=1', true)).toBe(CONFIG)
+  })
+})
+
+describe('dev day shortcuts', () => {
+  it('read &day= and &daylen= in range, once each', () => {
+    const url = (query: string) => `https://example.com/?seat=1${query}`
+    expect(startDayFromUrl(url('&day=4'))).toBe(4)
+    expect(dayLengthFromUrl(url('&daylen=30'))).toBe(30)
+    for (const bad of ['&day=0', '&day=1000', '&day=2&day=3', '&day=x', '&day=-1', '&day=01']) {
+      expect(startDayFromUrl(url(bad)), bad).toBeNull()
+    }
+    for (const bad of ['&daylen=9', '&daylen=601', '&daylen=1.5', '&daylen=']) {
+      expect(dayLengthFromUrl(url(bad)), bad).toBeNull()
+    }
+  })
+
+  it('change the config only in dev builds, and leave with the other shortcuts', () => {
+    const url = 'https://example.com/?solo&day=6&daylen=40'
+    const dev = devConfigFromUrl(url, true)
+    expect(dev.debug.startDay).toBe(6)
+    expect(dev.days.openSeconds).toBe(40)
+    expect(dev.days.afterHoursSeconds).toBe(10)
+    expect(devConfigFromUrl(url, false)).toBe(CONFIG)
+    expect(
+      devConfigFromUrl('https://example.com/?solo&daylen=600', true).days.afterHoursSeconds
+    ).toBe(CONFIG.days.afterHoursSeconds)
+    expect(withoutStartParams(url)).toBe('https://example.com/')
+    expect(hasStartParams('https://example.com/?daylen=40')).toBe(true)
   })
 })

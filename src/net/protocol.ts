@@ -6,10 +6,12 @@ import {
   SHEEN_IDS,
   cleanName,
   toClaim,
+  toDayStep,
   toPours,
   type Apron,
   type Axis,
   type Config,
+  type DayStep,
   type Focus,
   type IngredientId,
   type LobbyError,
@@ -75,6 +77,10 @@ export interface GuestInput {
   hold?: boolean
   /** With `claimOrder`: the order and whether it's now the guest's ("mine"). */
   claim?: OrderClaim
+  /** With `dayReady`: whether the guest is now ready to open, or to go on to the next day. */
+  ready?: boolean
+  /** With `dayReady`: the step the mark was made for (ignored by the host at any other). */
+  readyFor?: DayStep
 }
 
 /** Guest → host. */
@@ -324,8 +330,8 @@ function decodeFocus(value: unknown): Focus | null {
  * command, a key command with the focus it was meant for (a command without one is meaningless,
  * since the host checks it, so the whole input is refused; choosing a sheen also names the
  * sheen), or a mixer panel command with no focus (Dispense with its pours: one to a can's worth
- * of known ingredients), or an order claim with no focus (an order number from 1 and whether
- * it's now the guest's). `hold` (interact held down, for hammering) is missing, `false` or
+ * of known ingredients), an order claim with no focus (an order number from 1 and whether
+ * it's now the guest's), or a day ready mark with no focus (`ready`, a boolean). `hold` (interact held down, for hammering) is missing, `false` or
  * `true`, with any of these; anything else refuses the input.
  */
 function decodeGuestInput(value: unknown): GuestInput | null {
@@ -346,6 +352,13 @@ function decodeInputCommand(value: Fields): GuestInput | null {
   const rawAction = field(value, 'action')
   if (rawAction === 'none' || rawAction === undefined) {
     return { seq, moveX, moveY, action: 'none', seenFocus: null }
+  }
+  if (rawAction === 'dayReady') {
+    const ready = field(value, 'ready')
+    const readyFor = toDayStep(field(value, 'readyFor'))
+    if (field(value, 'seenFocus') !== null || typeof ready !== 'boolean' || !readyFor) return null
+    if (readyFor.day > NET_CONFIG.maxDay) return null
+    return { seq, moveX, moveY, action: 'dayReady', seenFocus: null, ready, readyFor }
   }
   if (rawAction === 'claimOrder') {
     if (field(value, 'seenFocus') !== null) return null
