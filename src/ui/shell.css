@@ -228,6 +228,21 @@
   color: var(--ink-soft);
 }
 
+.local-test-hud .hud-partner {
+  margin-bottom: 0.25rem;
+}
+
+.hud-help summary {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.hud-help p {
+  margin-top: 0;
+}
+
 .local-test-error {
   position: absolute;
   left: 50%;

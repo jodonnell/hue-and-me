@@ -29,6 +29,7 @@ import { SettingsContext, useApplyDisplaySettings } from './ui/settingsContext'
 import { SubScreen } from './ui/SubScreen'
 import type { ScreenId } from './ui/menuItems'
 import {
+  devConfigFromUrl,
   hasStartParams,
   startModeFromUrl,
   withoutStartParams,
@@ -71,6 +72,8 @@ function App({
   const [startMode, setStartMode] = useState<StartMode>(() =>
     startModeFromUrl(window.location.href)
   )
+  // `vite dev` only: `&orders=` tries other order sizes in shortcut games.
+  const [gameConfig] = useState(() => devConfigFromUrl(window.location.href, import.meta.env.DEV))
   // An invite link (`?room=<CODE>`) opens Join Game with the code filled in.
   const [inviteCode, setInviteCode] = useState(() => roomCodeFromUrl(window.location.href))
   const [screen, setScreen] = useState<AppScreen>(() => {
@@ -94,6 +97,7 @@ function App({
       seat: seatMode.seat,
       net: seatMode.net,
       transport: seatMode.net === 'peer' ? createTransport() : createTabTransport(),
+      config: gameConfig,
       ...seatOptions,
     })
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the session is an external system made on mount
@@ -149,6 +153,7 @@ function App({
         <Suspense fallback={<p className="loading">Loading the store…</p>}>
           <LocalTestScreen
             title={startMode.kind === 'solo' ? 'Solo' : 'Local Test'}
+            config={gameConfig}
             onBack={toMenu}
           />
         </Suspense>

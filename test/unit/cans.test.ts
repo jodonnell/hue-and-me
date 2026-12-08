@@ -385,17 +385,28 @@ describe('stock', () => {
 })
 
 describe('unlocks', () => {
-  it('start with the start group and Matte and Semi-Gloss', () => {
+  it('start with the start and early groups (the open store) and Matte and Semi-Gloss', () => {
     expect(startingUnlocks()).toEqual({
       ingredients: ['white', 'yellow', 'blue'],
       sheens: ['matte', 'semiGloss'],
-      colors: ['WHT-01', 'BLU-02', 'YLW-02'],
+      colors: [
+        'WHT-01',
+        'BLU-02',
+        'YLW-02',
+        'YLW-01',
+        'BLU-01',
+        'BLU-03',
+        'GRN-01',
+        'GRN-02',
+        'GRN-03',
+      ],
     })
     expect(createGame(1).unlocks).toEqual(startingUnlocks())
   })
 
   it('open a group at a time, keeping catalog order', () => {
-    const red = unlockGroup(startingUnlocks(), 'red')
+    const start = { ...startingUnlocks(), colors: ['WHT-01', 'BLU-02', 'YLW-02'] }
+    const red = unlockGroup(start, 'red')
     expect(red.ingredients).toEqual(['white', 'yellow', 'blue', 'red'])
     expect(red.colors).toEqual([
       'WHT-01',

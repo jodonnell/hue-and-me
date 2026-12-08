@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { GameViewOptions } from '@/src/render'
 import { createKeyboardInput, createLocalGame } from '@/src/session'
-import { CONFIG } from '@/src/sim'
+import { CONFIG, type Config } from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
@@ -17,6 +17,8 @@ import { useGameOverlays } from './useGameOverlays'
 interface LocalTestScreenProps {
   /** Default "Local Test" (the dev menu entry); `?solo` calls it "Solo". */
   title?: string
+  /** The game's config (`vite dev` can change the order size). Default `CONFIG`. */
+  config?: Config
   onBack: () => void
 }
 
@@ -32,12 +34,16 @@ const SHOW_SPAWN_CUSTOMER = import.meta.env.DEV || CONFIG.debug.spawnCustomer
  * movement and carrying can be tried without networking: the dev menu's Local Test, and `?solo`
  * in every build. Loaded lazily, so PixiJS stays out of the menu (and out of jsdom tests).
  */
-export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalTestScreenProps) {
+export default function LocalTestScreen({
+  title = 'Local Test',
+  config = CONFIG,
+  onBack,
+}: LocalTestScreenProps) {
   // Created once; the effects plug the keyboard in and start and stop the game (twice under
   // StrictMode, which is fine).
   const [{ game, input, options }] = useState(() => {
     const input = createKeyboardInput()
-    const game = createLocalGame({ readInput: input.read })
+    const game = createLocalGame({ readInput: input.read, config })
     const options: GameViewOptions = { source: game, playerNames: PLAYER_NAMES }
     return { game, input, options }
   })
@@ -68,12 +74,17 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
       <div ref={hostRef} className="game-host" data-testid="game-host" />
       <section className="local-test-hud" aria-labelledby="local-test-title">
         <h1 id="local-test-title">{title}</h1>
-        <p>
-          Walk with <MovementKeys groups={movementKeyGroups(bindings, layout)} />.{' '}
-          <kbd>{interactKey}</kbd> takes an empty can, chooses its sheen, opens the mixer, puts a
-          lid on (hold it to hammer) or throws a can away; <kbd>{placeKey}</kbd> picks up and puts
-          down. Your partner stands still.
-        </p>
+        {/* Folded by default: open, this panel covers the pickup area at the desk's west end. */}
+        <details className="hud-help">
+          {/* Let go of focus, or Space (pick up / place) would fold it again. */}
+          <summary onClick={(event) => event.currentTarget.blur()}>Controls</summary>
+          <p>
+            Walk with <MovementKeys groups={movementKeyGroups(bindings, layout)} />.{' '}
+            <kbd>{interactKey}</kbd> takes an empty can, chooses its sheen, opens the mixer, puts a
+            lid on (hold it to hammer) or throws a can away; <kbd>{placeKey}</kbd> picks up and puts
+            down. Your partner stands still.
+          </p>
+        </details>
         <div className="hud-buttons">
           {SHOW_RESTOCK && (
             <button type="button" className="small-button" onClick={game.restock}>

@@ -1,4 +1,5 @@
 import type { Seat, SeatNet } from '@/src/session'
+import { CONFIG, type Config } from '@/src/sim'
 
 /*
  * Test shortcuts in the page address, read once when the app opens:
@@ -8,6 +9,9 @@ import type { Seat, SeatNet } from '@/src/session'
  *   hosts. Add `&net=peer` to go over PeerJS instead.
  *
  * Anything else (unknown values, repeated or conflicting parameters) opens the main menu.
+ *
+ * In `vite dev` only, `&orders=2` (every order is 2 cans) or `&orders=1-3` (1 to 3 cans) changes
+ * the order size of a `?solo` or `?seat` game, to try multi-can orders before days unlock them.
  */
 
 export type StartMode =
@@ -48,10 +52,13 @@ export function startModeFromUrl(pageUrl: string): StartMode {
   return { kind: 'seat', seat: seatNumber, net: seatNet }
 }
 
+/** Parameters removed with the shortcuts when leaving a shortcut game. */
+const CLEARED_PARAMS = [...START_PARAMS, 'orders']
+
 /** The page address without the shortcut parameters (so a reload opens the menu). */
 export function withoutStartParams(pageUrl: string): string {
   const url = new URL(pageUrl)
-  for (const name of START_PARAMS) url.searchParams.delete(name)
+  for (const name of CLEARED_PARAMS) url.searchParams.delete(name)
   return url.toString()
 }
 
@@ -59,8 +66,41 @@ export function withoutStartParams(pageUrl: string): string {
 export function hasStartParams(pageUrl: string): boolean {
   try {
     const params = new URL(pageUrl).searchParams
-    return START_PARAMS.some((name) => params.has(name))
+    return CLEARED_PARAMS.some((name) => params.has(name))
   } catch {
     return false
   }
+}
+
+/** Most cans `&orders=` may ask for (the Mixing spec's largest orders). */
+const MAX_ORDER_SIZE = 3
+
+/**
+ * The order size from `&orders=N` or `&orders=A-B` (1 to 3 cans, A <= B), or `null` if it's
+ * missing, repeated or invalid. Only `vite dev` reads it (see `devConfigFromUrl`).
+ */
+export function orderSizeFromUrl(pageUrl: string): { min: number; max: number } | null {
+  let values: string[]
+  try {
+    values = new URL(pageUrl).searchParams.getAll('orders')
+  } catch {
+    return null
+  }
+  if (values.length !== 1) return null
+  const match = /^([1-9])(?:-([1-9]))?$/.exec(values[0])
+  if (!match) return null
+  const min = Number(match[1])
+  const max = match[2] === undefined ? min : Number(match[2])
+  if (min > max || max > MAX_ORDER_SIZE) return null
+  return { min, max }
+}
+
+/**
+ * The game config for a shortcut game: `config` with the order size from `&orders=` when `dev`
+ * (`import.meta.env.DEV`), otherwise `config` unchanged.
+ */
+export function devConfigFromUrl(pageUrl: string, dev: boolean, config: Config = CONFIG): Config {
+  const orderSize = dev ? orderSizeFromUrl(pageUrl) : null
+  if (!orderSize) return config
+  return { ...config, customers: { ...config.customers, orderSize } }
 }

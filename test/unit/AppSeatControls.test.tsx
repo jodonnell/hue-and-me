@@ -97,6 +97,8 @@ describe('remapped keys in a networked game', () => {
     const guestHud = await two.findByRole('region', { name: 'Player status' })
     await one.findByRole('region', { name: 'Player status' })
     expect(two.getByText(/Walk with/)).toHaveTextContent(/Walk with I J K L;/)
+    // The controls help starts folded, so the panel doesn't cover the pickup area.
+    expect(two.getByText('Controls').closest('details')).not.toHaveAttribute('open')
 
     // The guest (p2, spawning at 7,5) walks north (screen up+right), then west (up+left) to the
     // can supply.

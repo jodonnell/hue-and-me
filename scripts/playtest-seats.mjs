@@ -1,0 +1,574 @@
+/*
+ * Scripted two-tab playtest (subtask 2.10): seat 1 (host) runs production, seat 2 (guest) takes
+ * orders and delivers bundles from the pickup area. Both tabs are driven with real key presses;
+ * positions are read from the dev-only `window.__hueFrame` hook so walking is closed-loop (BFS
+ * over the store's tiles, one grid axis at a time), and every press is checked against the HUD
+ * prompt. It exits 0 once it has completed `targetOrders` orders including a multi-can one.
+ *
+ * Not part of `pnpm test`. Needs:
+ * - a dev server (`pnpm dev`, or `pnpm exec vite --port 5310 --bypass-lock` beside one already running);
+ * - `puppeteer-core`, installed separately (not a project dependency), e.g. in a scratch folder
+ *   with `npm i puppeteer-core` and `NODE_PATH` pointing at its node_modules, or by copying
+ *   this script there;
+ * - Chrome (`CHROME_PATH`, default the macOS app location).
+ *
+ * Usage: node scripts/playtest-seats.mjs [baseUrl] [ordersParam] [targetOrders]
+ *   e.g. node scripts/playtest-seats.mjs http://localhost:5173/ 1-2 5
+ * Screenshots go to `PLAYTEST_SHOTS` (default ./playtest-shots) as 210-*.png.
+ */
+import { mkdirSync } from 'node:fs'
+import process from 'node:process'
+import puppeteer from 'puppeteer-core'
+
+const dir = process.env.PLAYTEST_SHOTS ?? 'playtest-shots'
+mkdirSync(dir, { recursive: true })
+const base = process.argv[2] ?? 'http://localhost:5173/'
+const ordersParam = process.argv[3] ?? '1-2'
+const target = Number(process.argv[4] ?? 5)
+const deadline = Date.now() + 9 * 60 * 1000
+
+const browser = await puppeteer.launch({
+  executablePath:
+    process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  headless: 'new',
+  args: ['--window-size=1300,900'],
+})
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const logT0 = Date.now()
+const say = (...a) => console.log(`[${((Date.now() - logT0) / 1000).toFixed(1).padStart(6)}]`, ...a)
+
+// Screen-relative keys for each grid direction (W walks up the screen).
+const DIR_KEYS = {
+  N: ['KeyW', 'KeyD'],
+  S: ['KeyS', 'KeyA'],
+  W: ['KeyW', 'KeyA'],
+  E: ['KeyS', 'KeyD'],
+}
+const RECIPE_KEYS = { white: 'Digit1', yellow: 'Digit2', blue: 'Digit3' }
+const SHEEN_KEYS = { matte: 'Digit1', semiGloss: 'Digit2' }
+const SCALE = 1000
+
+async function newPage(ctx, name) {
+  const p = await ctx.newPage()
+  await p.setViewport({ width: 1300, height: 860 })
+  p.on('console', (m) => {
+    if (!['debug', 'info', 'log'].includes(m.type())) say(`[${name}] ${m.type()}: ${m.text()}`)
+  })
+  p.on('pageerror', (e) => say(`[${name}] pageerror: ${e.message}`))
+  const cdp = await p.createCDPSession()
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  p.label = name
+  p.held = new Set()
+  return p
+}
+
+const text = async (page, sel) =>
+  page.$eval(sel, (e) => e.innerText.replace(/\n/g, ' | ')).catch(() => '')
+const hud = (page) => text(page, '.player-hud')
+
+/** The state the page draws, trimmed. */
+async function frame(page) {
+  return page.evaluate(() => {
+    const f = window.__hueFrame?.()
+    if (!f) return null
+    const s = f.current
+    return {
+      tick: s.tick,
+      players: s.players.map((p) => ({ id: p.id, x: p.x, y: p.y, lock: p.mixerLock !== null })),
+      customers: s.customers.map((c) => ({
+        id: c.id,
+        tile: c.tile,
+        phase: c.phase,
+        orderNumber: c.orderNumber,
+      })),
+      orders: s.orders,
+      cans: s.cans.map((c) => ({
+        id: c.id,
+        state: c.state,
+        location: c.location,
+        sheen: c.sheen,
+        ounces: c.ounces,
+        assignment: c.assignment,
+        shakeTicks: c.shakeTicks,
+      })),
+      pours: s.pours.length,
+      stats: s.stats,
+      cash: s.cash,
+      stock: s.stock,
+    }
+  })
+}
+
+async function layoutOf(page) {
+  return page.evaluate(() => {
+    const l = window.__hueFrame().current.layout
+    return { width: l.width, height: l.height, tiles: l.tiles, stations: l.stations }
+  })
+}
+
+let LAYOUT = null
+function solid(x, y) {
+  if (x < 0 || y < 0 || x >= LAYOUT.width || y >= LAYOUT.height) return true
+  const t = LAYOUT.tiles[y * LAYOUT.width + x]
+  if (t.kind === 'wall' || t.kind === 'warehouseDoor') return true
+  return LAYOUT.stations.some(
+    (s) => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height
+  )
+}
+function nextTile(from, to, blocked) {
+  const key = (t) => `${t.x},${t.y}`
+  const prev = new Map([[key(to), null]])
+  const queue = [to]
+  while (queue.length) {
+    const t = queue.shift()
+    if (t.x === from.x && t.y === from.y) return prev.get(key(t)) ?? to
+    for (const [dx, dy] of [
+      [0, -1],
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+    ]) {
+      const n = { x: t.x + dx, y: t.y + dy }
+      if (prev.has(key(n)) || solid(n.x, n.y)) continue
+      if (blocked.has(key(n)) && !(n.x === from.x && n.y === from.y)) continue
+      prev.set(key(n), t)
+      queue.push(n)
+    }
+  }
+  return null
+}
+
+async function setKeys(page, keys) {
+  const want = new Set(keys)
+  for (const k of [...page.held])
+    if (!want.has(k)) {
+      await page.keyboard.up(k)
+      page.held.delete(k)
+    }
+  for (const k of want)
+    if (!page.held.has(k)) {
+      await page.keyboard.down(k)
+      page.held.add(k)
+    }
+}
+
+/** Walks to a tile's centre (or a moving target's tile), closed-loop. */
+async function goTo(page, me, getTile, timeoutMs = 20000) {
+  const started = Date.now()
+  let lastPos = null
+  let stuckSince = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    const f = await frame(page)
+    const tile = typeof getTile === 'function' ? getTile(f) : getTile
+    if (!tile) {
+      await setKeys(page, [])
+      return false
+    }
+    const p = f.players.find((pl) => pl.id === me)
+    const cx = tile.x * SCALE + 500
+    const cy = tile.y * SCALE + 500
+    if (Math.abs(p.x - cx) < 180 && Math.abs(p.y - cy) < 180) {
+      await setKeys(page, [])
+      await sleep(60)
+      return true
+    }
+    if (lastPos && (lastPos.x !== p.x || lastPos.y !== p.y)) stuckSince = Date.now()
+    lastPos = { x: p.x, y: p.y }
+    const here = { x: Math.floor(p.x / SCALE), y: Math.floor(p.y / SCALE) }
+    const partner = f.players.find((pl) => pl.id !== me)
+    const blocked = new Set([`${Math.floor(partner.x / SCALE)},${Math.floor(partner.y / SCALE)}`])
+    let next = tile
+    if (here.x !== tile.x || here.y !== tile.y) next = nextTile(here, tile, blocked) ?? tile
+    const offX = p.x - (here.x * SCALE + 500)
+    const offY = p.y - (here.y * SCALE + 500)
+    let dirName
+    const partnerTile = { x: Math.floor(partner.x / SCALE), y: Math.floor(partner.y / SCALE) }
+    if (
+      partnerTile.x === tile.x &&
+      partnerTile.y === tile.y &&
+      Math.abs(here.x - tile.x) + Math.abs(here.y - tile.y) <= 1
+    ) {
+      // The partner is standing where we're going: wait for them to move on.
+      await setKeys(page, [])
+      await sleep(100)
+      stuckSince = Date.now()
+      continue
+    }
+    if (Date.now() - stuckSince > 1000) {
+      // Blocked by the partner: step aside a random way for a random moment.
+      const sides = (next.x !== here.x ? ['N', 'S'] : ['W', 'E']).filter((d) => {
+        const o = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }[d]
+        return !solid(here.x + o[0], here.y + o[1])
+      })
+      const back = next.x !== here.x ? (next.x > here.x ? 'W' : 'E') : next.y > here.y ? 'N' : 'S'
+      dirName = sides.length ? sides[Math.floor(Math.random() * sides.length)] : back
+      await setKeys(page, DIR_KEYS[dirName])
+      await sleep(200 + Math.random() * 400)
+      await setKeys(page, [])
+      await sleep(Math.random() * 300)
+      stuckSince = Date.now()
+      continue
+    }
+    if (next.x !== here.x) {
+      dirName = Math.abs(offY) > 150 ? (offY > 0 ? 'N' : 'S') : next.x > here.x ? 'E' : 'W'
+    } else if (next.y !== here.y) {
+      dirName = Math.abs(offX) > 150 ? (offX > 0 ? 'W' : 'E') : next.y > here.y ? 'S' : 'N'
+    } else if (Math.abs(p.x - cx) >= Math.abs(p.y - cy)) {
+      dirName = p.x < cx ? 'E' : 'W'
+    } else {
+      dirName = p.y < cy ? 'S' : 'N'
+    }
+    await setKeys(page, DIR_KEYS[dirName])
+    await sleep(20)
+  }
+  await setKeys(page, [])
+  throw new Error(
+    `${page.label}: couldn't reach ${JSON.stringify(typeof getTile === 'function' ? 'target' : getTile)}`
+  )
+}
+
+/** Waits for the HUD to show `want` (string or RegExp), then presses `key`. */
+async function act(page, want, key, waitMs = 2500) {
+  const started = Date.now()
+  let h = ''
+  while (Date.now() - started < waitMs) {
+    h = await hud(page)
+    if (typeof want === 'string' ? h.includes(want) : want.test(h)) {
+      await page.keyboard.press(key)
+      await sleep(120)
+      return true
+    }
+    await sleep(60)
+  }
+  await page.screenshot({ path: `${dir}/210-fail-${page.label}.png` })
+  throw new Error(`${page.label}: HUD never showed ${want}; it shows: ${h}`)
+}
+
+async function untilState(page, pred, waitMs, what) {
+  const started = Date.now()
+  while (Date.now() - started < waitMs) {
+    const f = await frame(page)
+    if (pred(f)) return f
+    await sleep(100)
+  }
+  throw new Error(`${page.label}: timed out waiting for ${what}`)
+}
+
+const station = (type) => LAYOUT.stations.find((s) => s.type === type)
+const workTile = (s) => ({ x: s.x, y: s.facing === 'south' ? s.y + 1 : s.y - 1 })
+const inSlot = (f, stationId) =>
+  f.cans.find((c) => c.location.kind === 'slot' && c.location.stationId === stationId)
+
+let shots = 0
+async function shot(page, name) {
+  shots += 1
+  await page.screenshot({ path: `${dir}/210-${String(shots).padStart(2, '0')}-${name}.png` })
+}
+const seen = new Set()
+async function shotOnce(page, name) {
+  if (seen.has(name)) return
+  seen.add(name)
+  await shot(page, name)
+}
+
+const COLORS = {}
+async function loadCatalog(page) {
+  // Recipes from the color book entries' aria labels would be fragile; read the code table instead.
+  Object.assign(
+    COLORS,
+    await page.evaluate(async () => {
+      const mod = await import('/src/sim/config.ts')
+      return Object.fromEntries(mod.CONFIG.colors.map((c) => [c.code, c.recipe]))
+    })
+  )
+}
+
+function pourKeys(code) {
+  const recipe = COLORS[code]
+  const keys = []
+  for (const ing of ['white', 'yellow', 'blue'])
+    for (let i = 0; i < (recipe[ing] ?? 0); i++) keys.push(RECIPE_KEYS[ing])
+  return keys
+}
+
+// ---- Host: production -------------------------------------------------------------------
+
+let stop = false
+const startedItems = new Set()
+let hostCans = 0
+
+async function hostLoop(page) {
+  const me = 'p1'
+  const mixer = station('mixer'),
+    lid = station('lidStation'),
+    shaker = station('shaker')
+  const canSupply = station('canSupply'),
+    sheenSupply = station('sheenSupply')
+  const pickup = station('pickupArea')
+  while (!stop) {
+    const f = await frame(page)
+    const inShaker = inSlot(f, shaker.id)
+    const onLid = inSlot(f, lid.id)
+    const inMixer = inSlot(f, mixer.id)
+    if (
+      f.stock.emptyCans < 2 ||
+      f.stock.ounces.white < 6 ||
+      f.stock.ounces.yellow < 5 ||
+      f.stock.ounces.blue < 5
+    ) {
+      say('host: restocking (debug button)')
+      const [b] = await page.$$('xpath/.//button[contains(., "Restock")]')
+      await b?.click()
+      await sleep(200)
+      continue
+    }
+    // 1. A shaken can: take it out and set it aside in the pickup area.
+    if (inShaker && inShaker.state === 'shaking' && inShaker.shakeTicks >= 300) {
+      await goTo(page, me, workTile(shaker))
+      await shotOnce(page, 'host-shaker-done')
+      await act(page, 'Pick up the can from the shaker', 'Space')
+      let ok = false
+      for (const tile of [
+        { x: pickup.x, y: pickup.y - 1 },
+        { x: pickup.x + 1, y: pickup.y - 1 },
+      ]) {
+        await goTo(page, me, tile)
+        const hh = await hud(page)
+        if (/aside for customer|bundle in the pickup area/.test(hh)) {
+          await shotOnce(page, 'host-set-aside-prompt')
+          await act(page, /aside for customer|bundle in the pickup area/, 'Space')
+          ok = true
+          break
+        }
+      }
+      if (!ok) {
+        // Nobody needs it now (customer left): throw it away.
+        say('host: finished can not needed; throwing it away. HUD:', await hud(page))
+        const bin = station('disposalBin')
+        await goTo(page, me, workTile(bin))
+        await act(page, 'Throw the can away', 'KeyE')
+        await act(page, 'Press again to confirm', 'KeyE')
+      }
+      hostCans += 1
+      continue
+    }
+    // 2. A sealed can on the lid station and the shaker free: load it.
+    if (onLid?.state === 'sealed' && !inShaker) {
+      await goTo(page, me, workTile(lid))
+      await act(page, 'Pick up the can from the lid station', 'Space')
+      await goTo(page, me, workTile(shaker))
+      await act(page, 'Put the can in the shaker', 'Space')
+      await sleep(400)
+      await shotOnce(page, 'host-shaking')
+      continue
+    }
+    // 3. A can on the lid station to lid and hammer.
+    if (onLid && onLid.state !== 'sealed') {
+      await goTo(page, me, workTile(lid))
+      if ((await hud(page)).includes('Put the lid on')) await act(page, 'Put the lid on', 'KeyE')
+      await act(page, 'Hold to hammer', 'KeyE', 2000).catch(() => {})
+      await page.keyboard.down('KeyE')
+      await sleep(900)
+      await shotOnce(page, 'host-hammering')
+      await untilState(page, (g) => inSlot(g, lid.id)?.state === 'sealed', 5000, 'sealed lid')
+      await page.keyboard.up('KeyE')
+      await sleep(100)
+      continue
+    }
+    // 4. A full can in the mixer and the lid station free: move it over.
+    const full = inMixer && Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) === 4
+    if (full && !onLid && f.pours === 0) {
+      await goTo(page, me, workTile(mixer))
+      await act(page, 'Pick up the can from the mixer', 'Space')
+      await goTo(page, me, workTile(lid))
+      await act(page, 'Put the can on the lid station', 'Space')
+      continue
+    }
+    // 5. An order item no can is on yet: start one.
+    const item = f.orders.flatMap((o) =>
+      o.items
+        .map((it, i) => ({ ...it, order: o.number, index: i }))
+        .filter((it) => it.status === 'toDo' && !startedItems.has(`${it.order}/${it.index}`))
+    )[0]
+    if (item && !inMixer) {
+      startedItems.add(`${item.order}/${item.index}`)
+      say(`host: making ${item.color} ${item.sheen} for #${item.order} (item ${item.index + 1})`)
+      await goTo(page, me, workTile(canSupply))
+      await act(page, 'Take an empty can', 'KeyE')
+      await goTo(page, me, workTile(sheenSupply))
+      await act(page, 'Choose a sheen', 'KeyE')
+      await sleep(150)
+      await shotOnce(page, 'host-sheen-picker')
+      await page.keyboard.press(SHEEN_KEYS[item.sheen])
+      await sleep(150)
+      await goTo(page, me, workTile(mixer))
+      await act(page, 'Put the can in the mixer', 'Space')
+      await act(page, 'Open the mixer panel', 'KeyE')
+      await page.waitForSelector('.mixer-panel', { timeout: 3000 }).catch(() => {})
+      for (const k of pourKeys(item.color)) {
+        await page.keyboard.press(k)
+        await sleep(90)
+      }
+      await shotOnce(page, 'host-mixer-panel')
+      await page.keyboard.press('Enter')
+      await sleep(250)
+      continue
+    }
+    await sleep(150)
+  }
+}
+
+// ---- Guest: orders and delivery ----------------------------------------------------------
+
+const completed = []
+let multiCanDone = false
+
+async function guestLoop(page) {
+  const me = 'p2'
+  const register = station('register')
+  const pickup = station('pickupArea')
+  while (!stop) {
+    const f = await frame(page)
+    // 1. A complete bundle waiting in the pickup area: deliver it.
+    const readyOrder = f.orders.find(
+      (o) =>
+        o.status === 'open' &&
+        o.items.every((i) => i.status === 'ready' || i.status === 'delivered') &&
+        o.items.some((i) => i.status === 'ready')
+    )
+    if (readyOrder) {
+      const n = readyOrder.number
+      say(
+        `guest: picking up #${n}'s bundle (${readyOrder.items.length} can${readyOrder.items.length > 1 ? 's' : ''})`
+      )
+      let picked = false
+      for (const tile of [
+        { x: pickup.x, y: pickup.y - 1 },
+        { x: pickup.x + 1, y: pickup.y - 1 },
+      ]) {
+        await goTo(page, me, tile)
+        const h = await hud(page)
+        if (h.includes(`Pick up customer #${n}'s bundle`)) {
+          if (readyOrder.items.length > 1) await shotOnce(page, 'guest-multi-bundle-prompt')
+          await act(page, `Pick up customer #${n}'s bundle`, 'Space')
+          picked = true
+          break
+        }
+      }
+      if (!picked) {
+        say('guest: bundle prompt not found:', await hud(page))
+        await sleep(300)
+        continue
+      }
+      say('guest carrying:', (await hud(page)).split(' | ').slice(0, 3).join(' | '))
+      const customerTile = (g) =>
+        g.customers.find((c) => c.orderNumber === n && c.phase === 'waiting')?.tile
+      const reached = await goTo(page, me, customerTile, 30000)
+      if (!reached) {
+        say(`guest: customer #${n} is gone`)
+        continue
+      }
+      const label = readyOrder.items.length > 1 ? 'guest-give-multi' : 'guest-give'
+      await shotOnce(page, `${label}-prompt`)
+      const before = (await frame(page)).cash
+      await act(page, `to customer #${n}`, 'KeyE')
+      await sleep(250)
+      await shotOnce(page, `${label}-paid`)
+      const after = await frame(page)
+      say(
+        `guest: delivered #${n} (${readyOrder.items.map((i) => `${i.color} ${i.sheen}`).join(', ')}): cash ${before} -> ${after.cash}; served ${after.stats.customersServed}, lost ${after.stats.customersLost}`
+      )
+      completed.push({ order: n, cans: readyOrder.items.length })
+      if (readyOrder.items.length > 1) multiCanDone = true
+      if (completed.length >= target && multiCanDone) stop = true
+      continue
+    }
+    // 2. Take the next order when there's room for it (at most 2 open orders).
+    const open = f.orders.filter((o) => o.status === 'open').length
+    await goTo(page, me, workTile(register))
+    const h = await hud(page)
+    if (open < 2 && h.includes("Take the customer's order")) {
+      await act(page, "Take the customer's order", 'KeyE')
+      const got = await untilState(
+        page,
+        (g) =>
+          g.orders.length > f.orders.length ||
+          g.orders.some((o) => !f.orders.find((p) => p.number === o.number)),
+        3000,
+        'order revealed'
+      ).catch(() => null)
+      const newest = got?.orders.at(-1)
+      if (newest) {
+        say(
+          `guest: took order #${newest.number}: ${newest.items.map((i) => `${i.color} ${i.sheen}`).join(', ')}`
+        )
+        await shotOnce(
+          page,
+          newest.items.length > 1 ? 'guest-took-multi-order' : 'guest-took-order'
+        )
+      }
+      continue
+    }
+    await sleep(200)
+  }
+}
+
+// ---- Run ---------------------------------------------------------------------------------
+
+const ctx = await browser.createBrowserContext()
+const s1 = await newPage(ctx, 'seat1')
+await s1.goto(`${base}?seat=1&orders=${ordersParam}`)
+await sleep(500)
+const s2 = await newPage(ctx, 'seat2')
+await s2.goto(`${base}?seat=2&orders=${ordersParam}`)
+await s1.waitForSelector('.game-host canvas', { timeout: 30000 })
+await s2.waitForSelector('.game-host canvas', { timeout: 30000 })
+await s1.waitForFunction(() => window.__hueFrame?.().current.tick > 0, { timeout: 15000 })
+await s2.waitForFunction(() => window.__hueFrame?.().current.tick > 0, { timeout: 15000 })
+LAYOUT = await layoutOf(s1)
+await loadCatalog(s1)
+await shot(s1, 'start-host')
+await shot(s2, 'start-guest')
+
+let failure = null
+const watchdog = (async () => {
+  while (!stop) {
+    if (Date.now() > deadline) {
+      failure = new Error('run took too long')
+      stop = true
+    }
+    await sleep(1000)
+  }
+})()
+await Promise.all([
+  hostLoop(s1).catch((e) => {
+    failure = e
+    stop = true
+  }),
+  guestLoop(s2).catch((e) => {
+    failure = e
+    stop = true
+  }),
+  watchdog,
+])
+await setKeys(s1, []).catch(() => {})
+await setKeys(s2, []).catch(() => {})
+if (failure) say('FAILED:', failure.message)
+const fh = (await frame(s1)) ?? {}
+const fg = (await frame(s2)) ?? {}
+await shot(s1, 'end-host')
+await shot(s2, 'end-guest')
+say('host strip:', await text(s1, '.ticket-strip'))
+say('final (host):', JSON.stringify({ cash: fh.cash, stats: fh.stats, stock: fh.stock }))
+say('final (guest):', JSON.stringify({ cash: fg.cash, stats: fg.stats }))
+say(
+  'completed orders:',
+  JSON.stringify(completed),
+  'multi-can:',
+  multiCanDone,
+  'host cans made:',
+  hostCans
+)
+if (failure) say('FAILED:', failure.message)
+await browser.close()
+process.exit(failure || !multiCanDone || completed.length < target ? 1 : 0)

@@ -1,4 +1,11 @@
-import { hasStartParams, startModeFromUrl, withoutStartParams } from '../../src/ui/startMode'
+import { CONFIG } from '@/src/sim'
+import {
+  devConfigFromUrl,
+  hasStartParams,
+  orderSizeFromUrl,
+  startModeFromUrl,
+  withoutStartParams,
+} from '../../src/ui/startMode'
 
 const at = (query: string) => startModeFromUrl(`https://example.com/game/${query}`)
 
@@ -58,5 +65,48 @@ describe('start shortcuts in the address', () => {
     expect(cleaned).toBe('https://example.com/game/?room=ABC234#top')
     expect(hasStartParams(cleaned)).toBe(false)
     expect(hasStartParams('nope')).toBe(false)
+  })
+
+  it('also removes the dev order size', () => {
+    const url = 'https://example.com/?seat=2&orders=1-2'
+    expect(withoutStartParams(url)).toBe('https://example.com/')
+    expect(hasStartParams('https://example.com/?orders=2')).toBe(true)
+  })
+})
+
+describe('dev order size (&orders=)', () => {
+  const at = (query: string) => orderSizeFromUrl(`https://example.com/${query}`)
+
+  it('reads one size or a range of 1 to 3 cans', () => {
+    expect(at('?seat=1&orders=2')).toEqual({ min: 2, max: 2 })
+    expect(at('?solo&orders=1-3')).toEqual({ min: 1, max: 3 })
+    expect(at('?orders=1')).toEqual({ min: 1, max: 1 })
+  })
+
+  it('ignores missing, repeated and invalid sizes', () => {
+    for (const query of [
+      '?seat=1',
+      '?orders=',
+      '?orders=0',
+      '?orders=4',
+      '?orders=2-1',
+      '?orders=1-4',
+      '?orders=1.5',
+      '?orders=two',
+      '?orders=1&orders=2',
+      '?orders=12',
+    ]) {
+      expect(at(query), query).toBeNull()
+    }
+    expect(orderSizeFromUrl('not a url')).toBeNull()
+  })
+
+  it('changes the config only in dev builds', () => {
+    const url = 'https://example.com/?seat=1&orders=1-2'
+    const dev = devConfigFromUrl(url, true)
+    expect(dev.customers.orderSize).toEqual({ min: 1, max: 2 })
+    expect(dev.customers.arrivalIntervalSeconds).toEqual(CONFIG.customers.arrivalIntervalSeconds)
+    expect(devConfigFromUrl(url, false)).toBe(CONFIG)
+    expect(devConfigFromUrl('https://example.com/?seat=1', true)).toBe(CONFIG)
   })
 })

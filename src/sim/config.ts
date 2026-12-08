@@ -373,9 +373,14 @@ const values = {
     sheenUnits: 30,
     ouncesPerIngredient: 64,
   },
-  /** What's unlocked when a campaign starts: these color/ingredient groups and sheens. */
+  /**
+   * What's unlocked when a campaign starts: these color/ingredient groups and sheens. Until days
+   * exist (Task 3) the open store also has the early colors: still only White, Yellow and Blue,
+   * but nine colors instead of three, and their average use of each ingredient fits the starting
+   * stock (the start colors alone use up White after about 10 cans).
+   */
   startingUnlocks: {
-    groups: ['start'] as UnlockGroup[],
+    groups: ['start', 'early'] as UnlockGroup[],
     sheens: ['matte', 'semiGloss'] as SheenId[],
   },
   /** Customers (the Customers spec). Times in seconds, speeds in tiles per second. */
@@ -384,8 +389,14 @@ const values = {
     arrivals: true,
     /** Seconds after the game starts before the first customer arrives. */
     firstArrivalSeconds: 4,
-    /** Seconds between arrivals, picked evenly from this range (whole seconds) by the seeded RNG. */
-    arrivalIntervalSeconds: { min: 20, max: 35 },
+    /**
+     * Seconds between arrivals, picked evenly from this range (whole seconds) by the seeded RNG.
+     * About 3 customers a minute. Measured with the playtest bot (`test/unit/playtestBot.ts`):
+     * that's about 95% of what two default-speed bots can make with one shaker (about 100% at
+     * human speed), so two players stay busy; one default-speed bot still keeps up, and only a
+     * human-speed bot alone loses customers (about 8%). To tune later.
+     */
+    arrivalIntervalSeconds: { min: 15, max: 25 },
     /** Most customers in the store at once; arrivals wait while it's full. */
     maxInStore: 6,
     /**
@@ -403,10 +414,12 @@ const values = {
     /** Queue patience: from arriving until their order is taken. */
     queuePatienceSeconds: 45,
     /**
-     * Production patience by the order's hardest color's complexity 1, 2, 3, 4 (the Customers
-     * spec's 80/95/110/125; its fifth step, 140, would be complexity 5, which no color has).
+     * Production patience by the order's hardest color's complexity 1, 2, 3, 4: the Customers
+     * spec's 80/95/110/125 plus 30 s, about the fastest one can can be made and handed over
+     * (order to payment). A quick team can then find complexity 2–4 customers still happy and
+     * earn the top tip; complexity-1 orders (110 s) basically can't reach it. To tune later.
      */
-    productionPatienceSeconds: [80, 95, 110, 125],
+    productionPatienceSeconds: [110, 125, 140, 155],
     /** Added to production patience for each can after the first. */
     extraCanPatienceSeconds: 30,
     /** Production patience varies by up to this many whole seconds either way. */

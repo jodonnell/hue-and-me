@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 9/12        |
+| 2    | Paint production and customers             | 10/13       |
 | 3    | Days, finances, inventory and storage      | 0/7 (draft) |
 | 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
@@ -171,18 +171,30 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - Save the new state (cash, stock, cans in all stations, including carried cans and cans in machines) when the host saves. Until then (from 2.1) saves keep the stock but only shelf cans, so a can in progress at save time is lost along with the stock it used.
   - **Done when:** tests cover delivering single cans and bundles, exact-once payment, tips, wrong paint, abandonment and leftover paint, multi-can orders (forced via config), and a full order played through in networked play.
 
-- [ ] **2.10 Playtest pass**
+- [x] **2.10 Playtest pass**
   - Run the full loop in two seat tabs (customer in, order, can, sheen, mix, lid, hammer, shake, deliver) with screenshots, fix rough edges, and tune arrival rate, patience and catalog unlocks so a two-player session feels busy but fair.
   - Record tuning choices in "Decisions made" and open questions in `questions.md`.
   - **Done when:** a scripted two-tab browser run completes several orders including a multi-can one, and lint, tests, build and format pass.
 
-- [ ] **2.11 Serving across the desk**
+- [ ] **2.11 One interact key, and a minimizable info panel**
+  - Requested by the user ("the two button system is just too klunky"): remove the separate pick up / place key (Space); Interact (E) does everything, based on what you hold and where you are:
+    - Counters, shelf, pickup area: E puts down what you hold, or picks up when empty-handed.
+    - Mixer: E with a can puts it in and opens the mixer panel at once. With a can in the mixer, E opens the panel again while it isn't full, and picks the can up once it's full (the panel also gets a "Take the can" button for a partly filled can).
+    - Lid station: hold E with a full can: it goes down, gets its lid, and is hammered until sealed, in one hold (releasing pauses as before; E again or holding resumes). E on a sealed can there picks it up.
+    - Shaker: E with a sealed can puts it in and starts shaking; E when done takes it out.
+    - Bin: throwing away keeps its confirm (E, then E again), and holding E there never throws away by itself.
+  - Remove the pick up / place action from key bindings, Settings, hints and help text; stored settings with it still load (the binding is dropped). Prompts name the single action ("E Put in the mixer", "E Take the can").
+  - The top-left info panel (room code, controls, debug buttons) can be minimized to a small button and restored; the choice is remembered locally.
+  - Bump PROTOCOL_VERSION if commands change.
+  - **Done when:** tests cover every station's E behaviour (place, pick up, mixer open/pick-up rules, one-hold lid and hammer, shaker load-and-start, bin confirm), old settings loading without the Space binding, the panel minimizing and staying minimized, and the full loop played with E only in networked play.
+
+- [ ] **2.12 Serving across the desk**
   - Requested by the user: paint can be handed over both across the desk and by walking out to the customer; walking out earns a small extra tip.
   - When an order is ready (its bundle is in the pickup area, or a player holds a finished can for it), the customer walks up to the customer side of the pickup area/front counter; a player behind the desk hands over with Interact. Walking out to the customer still works.
   - Walking out adds an extra tip (config, e.g. +5% of the can's price, whole dollars, paid once per order or per can — decide) shown as its own floating amount; record it in the Pricing spec.
   - **Done when:** tests cover serving across the desk (single can and bundle), the customer walking up and returning, the walk-out bonus paid exactly once, and both ways in networked play.
 
-- [ ] **2.12 Settings in game**
+- [ ] **2.13 Settings in game**
   - Requested by the user: Settings (keys, keyboard layout, volume, UI scale, reduced motion) reachable during a game from the host's Esc menu and a new guest menu (the guest gets an Esc menu with Settings, Resume and Leave game). Opening either pauses both players like the host menu (1.8), with the reason shown to the partner.
   - Changes apply live (bindings, labels, scale, motion) without leaving the game.
   - **Done when:** tests cover opening Settings from both menus, both players pausing and resuming, live-applied changes in local and networked play, and Esc/Cancel handling with overlays open.
@@ -412,10 +424,10 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.9: Customers whose patience runs out leave angry; the order closes as lost and its set-aside cans revert to finished paint where they are. Closed orders are removed at once; totals live in `stats` (cans sold, sales, tips, served, lost). Patience runs only while queueing or waiting, not while ordering. Protocol 10.
 - 2.9: Save format 3 (migrates from 2): cash, stats, stock and every can in every station, including carried cans (back to the same player's hands, else shelf, counter, other stations, pickup area, else dropped with a warning) and cans in machines (pending mixer pours are finished at save time, deducting stock; hammer and shake progress kept). Set-aside cans are saved as plain finished paint. Customers and orders still aren't saved.
 - 2.10: Tuning is measured with playtest bots (`test/unit/playtestBot.ts`, smoke-tested in `test/unit/playtest.test.ts`) that play the real sim with key-press commands at walking speed (Manhattan paths, a reaction pause after each press, a few ticks per mixer key). One can takes about 30 s from order to payment at best (15 s shaking); one shaker caps two good players at about 3.2 cans a minute (shaker busy about 85%) and one player at about 2.
-- 2.10: Arrivals every 15–25 s (about 3 customers a minute, roughly three quarters of the two-player ceiling): bots serve everyone as a pair (shaker busy about 70%, orders done in about 36–42 s), while one player loses about 1–9% of customers, more when slow. First arrival (4 s), queue patience (45 s, no queue losses seen with two players), 6 customers at most and 30 s per extra can unchanged.
-- 2.10: Production patience is the Customers spec's steps plus 30 s (110/125/140/155 s by complexity), since with 80–125 s even a perfect delivery found the customer "neutral" and the 10% tip could never be earned; now quick teams earn it on about a quarter of orders.
+- 2.10: Arrivals every 15–25 s (about 3 customers a minute). Measured: that is about 95% of the two-player ceiling for fast bots (0.3 s reaction) and about 100% for human-speed bots, which serve everyone as a pair; one fast bot alone keeps up, one human-speed bot loses about 8%. Real players (looking up recipes, making mistakes) will likely fall behind; to tune later (user: "we'll tune later").
+- 2.10: Production patience is the Customers spec's steps plus 30 s (110/125/140/155 s by complexity), since with 80–125 s even a perfect delivery found the customer "neutral". Fast bots now earn the 10% tip on harder colors, but complexity-1 orders (110 s) still essentially never do, and human-speed bots rarely; to tune later.
 - 2.10: Until days exist the open store unlocks the start and early colors (nine White/Yellow/Blue colors, complexity 1–3); their average ingredient use fits the starting stock, which the start colors alone (3.3 oz White per can) ran out of after about 10 cans. Sheens stay Matte and Semi-Gloss; orders stay 1 can.
-- 2.10: In `vite dev`, `&orders=N` or `&orders=A-B` (1–3 cans) sets the order size of a `?solo` or `?seat` game, and `window.__hueFrame()` exposes the drawn frame (read-only) for browser scripts; both are left out of release builds. The scripted two-tab run drives both seats with real key presses, using the frame only to steer.
+- 2.10: In `vite dev`, `&orders=N` or `&orders=A-B` (1–3 cans) sets the order size of a `?solo` or `?seat` game, and `window.__hueFrame()` exposes the drawn frame (read-only) for browser scripts; both are left out of release builds. The scripted two-tab run is `scripts/playtest-seats.mjs` (needs a dev server and puppeteer-core installed separately; not part of `pnpm test`). The scripted two-tab run drives both seats with real key presses, using the frame only to steer.
 
 ## Development spec: development instructions
 

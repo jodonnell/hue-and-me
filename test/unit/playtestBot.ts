@@ -1,0 +1,700 @@
+import {
+  CONFIG,
+  canInSlot,
+  canMatchesItem,
+  carriedCan,
+  colorByCode,
+  deliverableOrder,
+  focusForCommand,
+  isSolidTile,
+  lidAction,
+  recipeOunces,
+  registerStatus,
+  restock,
+  shakingDone,
+  tick,
+  type Can,
+  type Config,
+  type FocusAction,
+  type GameState,
+  type IngredientId,
+  type KeyCommand,
+  type PlayerAction,
+  type PlayerId,
+  type PlayerInput,
+  type SheenId,
+  type Station,
+  type TickInputs,
+  type TilePoint,
+} from '@/src/sim'
+
+/*
+ * A playtest bot: drives one or both players through the real sim (`tick`) the way a competent
+ * human would, so tuning (arrival rate, patience) can be measured instead of guessed. It walks
+ * the store's tiles at the real walking speed (one axis at a time, so a little slower than a
+ * human cutting corners), presses the same commands a keyboard player does, waits a "reaction
+ * time" after each press, and spends a few ticks per key in the mixer panel.
+ *
+ * Each idle bot picks the most urgent free job (only one bot per job, since each job uses one
+ * machine): take a shaken can out and deliver it, load a sealed can into the shaker, take an
+ * order, lid and hammer a poured can, or start a new can for an order item no can is on yet.
+ * Cans are always delivered straight to the customer (multi-can orders one can at a time).
+ */
+
+export interface BotOptions {
+  /** Players the bots drive; any other player stands still where they spawned. */
+  bots: readonly PlayerId[]
+  /** Ticks a bot waits after each press (human reaction and aiming). Default 6 (0.3 s). */
+  reactionTicks?: number
+  /** Ticks per key in the mixer panel (4 pours and Enter). Default 4 (0.2 s). */
+  panelTicksPerKey?: number
+  /** Refill supplies whenever one runs low (Task 2 has no buying). Default true. */
+  restock?: boolean
+  /** Called with a line about what each bot is doing while the shaker stands idle. */
+  trace?: (line: string) => void
+}
+
+export interface BotReport {
+  ticks: number
+  customersArrived: number
+  ordersTaken: number
+  customersServed: number
+  /** Gave up in the queue before ordering. */
+  lostInQueue: number
+  /** Gave up after ordering. */
+  lostWaiting: number
+  cansSold: number
+  /** Cans thrown away (finished paint nobody wanted any more, or a can for a lost order). */
+  cansThrownAway: number
+  /** Seconds from an order being placed to its last can delivered, for served orders. */
+  orderSeconds: number[]
+  /** Seconds a customer queued before their order was taken. */
+  queueSeconds: number[]
+  /** Share of patience left when served. */
+  patienceLeft: number[]
+  /** Share of ticks the shaker held a can that was still shaking. */
+  shakerBusy: number
+  /** The final state, for further checks. */
+  state: GameState
+}
+
+type JobKind = 'unload' | 'load' | 'takeOrder' | 'lid' | 'start' | 'bin'
+
+interface Job {
+  kind: JobKind
+  /** For `start`: the order item the can is for. */
+  item?: { order: number; index: number }
+  /** For `start`: the can being started, once taken. */
+  canId?: string
+  /** For `unload`: whether the can has been picked up (the job ends when hands are empty). */
+  carried?: boolean
+  /** Ticks spent in the mixer panel so far. */
+  panelTicks?: number
+}
+
+interface Bot {
+  id: PlayerId
+  job: Job | null
+  /** Ticks to wait before the next press. */
+  wait: number
+  stuck: number
+  sidestep: { moveX: -1 | 0 | 1; moveY: -1 | 0 | 1; ticks: number } | null
+  last: { x: number; y: number }
+}
+
+/** What a bot does this tick. */
+type Step =
+  | { kind: 'goto'; tile: TilePoint }
+  | {
+      kind: 'act'
+      tile: TilePoint
+      command: KeyCommand
+      expect: FocusAction
+      stationId: string
+      sheen?: SheenId
+    }
+  | { kind: 'hold'; tile: TilePoint }
+  | { kind: 'input'; input: PlayerInput }
+  | { kind: 'wait' }
+  | { kind: 'done' }
+
+const IDLE: PlayerInput = { moveX: 0, moveY: 0 }
+
+function station(state: GameState, type: Station['type']): Station {
+  const found = state.layout.stations.find((s) => s.type === type)
+  if (!found) throw new Error(`No ${type} in the store`)
+  return found
+}
+
+/** The tile a player stands on to use a station (in front of its middle). */
+function workTile(s: Station): TilePoint {
+  const midX = s.x + Math.floor((s.width - 1) / 2)
+  const midY = s.y + Math.floor((s.height - 1) / 2)
+  switch (s.facing) {
+    case 'north':
+      return { x: midX, y: s.y - 1 }
+    case 'south':
+      return { x: midX, y: s.y + s.height }
+    case 'west':
+      return { x: s.x - 1, y: midY }
+    case 'east':
+      return { x: s.x + s.width, y: midY }
+  }
+}
+
+function tileOf(pos: { x: number; y: number }, config: Config): TilePoint {
+  return {
+    x: Math.floor(pos.x / config.positionScale),
+    y: Math.floor(pos.y / config.positionScale),
+  }
+}
+
+function center(t: number, config: Config) {
+  return t * config.positionScale + Math.floor(config.positionScale / 2)
+}
+
+function sign(n: number): -1 | 0 | 1 {
+  return n > 0 ? 1 : n < 0 ? -1 : 0
+}
+
+/** Next tile on a shortest walkable path from `from` to `to` (BFS), avoiding `blocked`. */
+function nextTile(
+  state: GameState,
+  from: TilePoint,
+  to: TilePoint,
+  blocked: ReadonlySet<string>
+): TilePoint | null {
+  const key = (t: TilePoint) => `${t.x},${t.y}`
+  const prev = new Map<string, TilePoint | null>([[key(to), null]])
+  const queue: TilePoint[] = [to]
+  while (queue.length > 0) {
+    const t = queue.shift() as TilePoint
+    if (t.x === from.x && t.y === from.y) {
+      return prev.get(key(t)) ?? to
+    }
+    for (const [dx, dy] of [
+      [0, -1],
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+    ]) {
+      const n = { x: t.x + dx, y: t.y + dy }
+      if (prev.has(key(n)) || isSolidTile(state.layout, n.x, n.y)) continue
+      if (blocked.has(key(n)) && !(n.x === from.x && n.y === from.y)) continue
+      prev.set(key(n), t)
+      queue.push(n)
+    }
+  }
+  return null
+}
+
+/** Movement towards a tile's centre, or `null` once there. One axis at a time. */
+function moveToward(
+  state: GameState,
+  bot: Bot,
+  tile: TilePoint,
+  config: Config
+): PlayerInput | null {
+  const me = state.players.find((p) => p.id === bot.id)
+  if (!me) return IDLE
+  const step = Math.round((config.movementSpeed * config.positionScale) / config.tickRate)
+  const cx = center(tile.x, config)
+  const cy = center(tile.y, config)
+  if (Math.abs(me.x - cx) < step && Math.abs(me.y - cy) < step) return null
+  const here = tileOf(me, config)
+  const blocked = new Set(
+    state.players
+      .filter((p) => p.id !== bot.id)
+      .map((p) => {
+        const t = tileOf(p, config)
+        return `${t.x},${t.y}`
+      })
+  )
+  let next: TilePoint = tile
+  if (here.x !== tile.x || here.y !== tile.y) {
+    const found = nextTile(state, here, tile, blocked)
+    if (!found) return IDLE
+    next = found
+  }
+  const offX = me.x - center(here.x, config)
+  const offY = me.y - center(here.y, config)
+  if (next.x !== here.x) {
+    if (Math.abs(offY) >= step) return { moveX: 0, moveY: sign(-offY) }
+    return { moveX: sign(next.x - here.x), moveY: 0 }
+  }
+  if (next.y !== here.y) {
+    if (Math.abs(offX) >= step) return { moveX: sign(-offX), moveY: 0 }
+    return { moveX: 0, moveY: sign(next.y - here.y) }
+  }
+  // Same tile: straighten up to its centre, the farther axis first.
+  if (Math.abs(me.x - cx) >= Math.abs(me.y - cy)) return { moveX: sign(cx - me.x), moveY: 0 }
+  return { moveX: 0, moveY: sign(cy - me.y) }
+}
+
+/**
+ * A way round a partner blocking the path: a few steps to a free side tile (preferring `side`),
+ * else back the way it came.
+ */
+function sidestep(
+  state: GameState,
+  me: { x: number; y: number },
+  input: PlayerInput,
+  side: -1 | 1,
+  config: Config
+): Bot['sidestep'] {
+  const here = tileOf(me, config)
+  const options: { moveX: -1 | 0 | 1; moveY: -1 | 0 | 1 }[] =
+    input.moveX !== 0
+      ? [
+          { moveX: 0, moveY: side },
+          { moveX: 0, moveY: -side as -1 | 1 },
+          { moveX: -input.moveX as -1 | 1, moveY: 0 },
+        ]
+      : [
+          { moveX: side, moveY: 0 },
+          { moveX: -side as -1 | 1, moveY: 0 },
+          { moveX: 0, moveY: -input.moveY as -1 | 1 },
+        ]
+  const free = options.find((o) => !isSolidTile(state.layout, here.x + o.moveX, here.y + o.moveY))
+  return free ? { ...free, ticks: 5 } : null
+}
+
+function pourList(color: string, config: Config): IngredientId[] {
+  const catalog = colorByCode(color, config)
+  if (!catalog) return []
+  const ounces = recipeOunces(catalog)
+  const list: IngredientId[] = []
+  for (const ingredient of config.ingredients) {
+    for (let i = 0; i < ounces[ingredient.id]; i++) list.push(ingredient.id)
+  }
+  return list
+}
+
+/** The waiting customer whose order still needs a can like this one. */
+function customerFor(state: GameState, can: Can, config: Config) {
+  return state.customers.find((c) => {
+    const order = deliverableOrder(state, c)
+    return order?.items.some(
+      (item) => item.status !== 'delivered' && canMatchesItem(can, item, config)
+    )
+  })
+}
+
+/** Order items no can is on yet and no bot has claimed, oldest first. */
+function freeItems(state: GameState, claimed: ReadonlySet<string>) {
+  const result: { order: number; index: number; color: string; sheen: SheenId }[] = []
+  for (const order of state.orders) {
+    if (order.status !== 'open') continue
+    order.items.forEach((item, index) => {
+      if (item.status === 'toDo' && !claimed.has(`${order.number}/${index}`)) {
+        result.push({ order: order.number, index, color: item.color, sheen: item.sheen })
+      }
+    })
+  }
+  return result
+}
+
+function stockLow(state: GameState): boolean {
+  const s = state.stock
+  return (
+    s.emptyCans < 2 ||
+    state.unlocks.sheens.some((sheen) => s.sheens[sheen] < 2) ||
+    state.unlocks.ingredients.some((i) => s.ounces[i] < 8)
+  )
+}
+
+/** Runs the bots for `ticks` ticks from `start`. */
+export function runBots(
+  start: GameState,
+  ticks: number,
+  options: BotOptions,
+  config: Config = CONFIG
+): BotReport {
+  const reaction = options.reactionTicks ?? 6
+  const perKey = options.panelTicksPerKey ?? 4
+  const doRestock = options.restock ?? true
+  const bots: Bot[] = options.bots.map((id) => {
+    const p = start.players.find((pl) => pl.id === id)
+    return {
+      id,
+      job: null,
+      wait: 0,
+      stuck: 0,
+      sidestep: null,
+      last: { x: p?.x ?? 0, y: p?.y ?? 0 },
+    }
+  })
+
+  const mixer = station(start, 'mixer')
+  const lid = station(start, 'lidStation')
+  const shaker = station(start, 'shaker')
+  const canSupply = station(start, 'canSupply')
+  const sheenSupply = station(start, 'sheenSupply')
+  const register = station(start, 'register')
+  const bin = station(start, 'disposalBin')
+
+  const report = {
+    customersArrived: 0,
+    ordersTaken: 0,
+    customersServed: 0,
+    lostInQueue: 0,
+    lostWaiting: 0,
+    orderSeconds: [] as number[],
+    queueSeconds: [] as number[],
+    patienceLeft: [] as number[],
+    shakerBusyTicks: 0,
+  }
+  const arrivedAt = new Map<string, number>()
+  const leaving = new Set<string>()
+  const orderPlaced = new Map<number, number>()
+
+  /** The next step of a job, from the current state. */
+  function plan(state: GameState, bot: Bot, job: Job): Step {
+    const held = carriedCan(state, bot.id)
+    const inMixer = canInSlot(state, mixer.id, 0)
+    const onLid = canInSlot(state, lid.id, 0)
+    const inShaker = canInSlot(state, shaker.id, 0)
+    const pouring = state.pours.some((p) => p.stationId === mixer.id)
+    switch (job.kind) {
+      case 'takeOrder':
+        if (held || registerStatus(state, config).kind !== 'ready') return { kind: 'done' }
+        return {
+          kind: 'act',
+          tile: workTile(register),
+          command: 'interact',
+          expect: 'takeOrder',
+          stationId: register.id,
+        }
+      case 'unload': {
+        if (held && held.state === 'finished') {
+          job.carried = true
+          const customer = customerFor(state, held, config)
+          if (customer) {
+            return {
+              kind: 'act',
+              tile: customer.tile,
+              command: 'interact',
+              expect: 'deliver',
+              stationId: customer.id,
+            }
+          }
+          // Nobody wants it any more (they gave up): throw it away.
+          const armed = state.players.find((p) => p.id === bot.id)?.disposalConfirm
+          return {
+            kind: 'act',
+            tile: workTile(bin),
+            command: 'interact',
+            expect: armed ? 'confirmDispose' : 'dispose',
+            stationId: bin.id,
+          }
+        }
+        if (held || job.carried) return { kind: 'done' }
+        if (!inShaker || !shakingDone(inShaker, config)) {
+          // Not done yet: wait in front of it.
+          return inShaker ? { kind: 'goto', tile: workTile(shaker) } : { kind: 'done' }
+        }
+        return {
+          kind: 'act',
+          tile: workTile(shaker),
+          command: 'pickUpPlace',
+          expect: 'pickUp',
+          stationId: shaker.id,
+        }
+      }
+      case 'load':
+        if (held?.state === 'sealed') {
+          if (inShaker) return { kind: 'goto', tile: workTile(shaker) }
+          return {
+            kind: 'act',
+            tile: workTile(shaker),
+            command: 'pickUpPlace',
+            expect: 'place',
+            stationId: shaker.id,
+          }
+        }
+        if (held || onLid?.state !== 'sealed') return { kind: 'done' }
+        return {
+          kind: 'act',
+          tile: workTile(lid),
+          command: 'pickUpPlace',
+          expect: 'pickUp',
+          stationId: lid.id,
+        }
+      case 'lid': {
+        if (onLid && onLid.state === 'sealed') return { kind: 'done' }
+        if (onLid) {
+          const action = lidAction(onLid, config)
+          if (action === 'putLid') {
+            return {
+              kind: 'act',
+              tile: workTile(lid),
+              command: 'interact',
+              expect: 'putLid',
+              stationId: lid.id,
+            }
+          }
+          if (action === 'hammer') return { kind: 'hold', tile: workTile(lid) }
+          return { kind: 'done' }
+        }
+        if (held) {
+          return {
+            kind: 'act',
+            tile: workTile(lid),
+            command: 'pickUpPlace',
+            expect: 'place',
+            stationId: lid.id,
+          }
+        }
+        if (!inMixer || pouring) return { kind: 'done' }
+        return {
+          kind: 'act',
+          tile: workTile(mixer),
+          command: 'pickUpPlace',
+          expect: 'pickUp',
+          stationId: mixer.id,
+        }
+      }
+      case 'bin': {
+        if (!held) return { kind: 'done' }
+        const armed = state.players.find((p) => p.id === bot.id)?.disposalConfirm
+        return {
+          kind: 'act',
+          tile: workTile(bin),
+          command: 'interact',
+          expect: armed ? 'confirmDispose' : 'dispose',
+          stationId: bin.id,
+        }
+      }
+      case 'start': {
+        const order = state.orders.find((o) => o.number === job.item?.order)
+        const item = job.item && order?.items[job.item.index]
+        const me = state.players.find((p) => p.id === bot.id)
+        if (me?.mixerLock) {
+          job.panelTicks = (job.panelTicks ?? 0) + 1
+          if (!item || job.panelTicks < perKey * 5) return { kind: 'wait' }
+          return {
+            kind: 'input',
+            input: { ...IDLE, action: 'mixerDispense', pours: pourList(item.color, config) },
+          }
+        }
+        if (job.panelTicks !== undefined) return { kind: 'done' }
+        if (!item) {
+          // The customer gave up: throw the can away.
+          if (held) job.kind = 'bin'
+          return held ? { kind: 'wait' } : { kind: 'done' }
+        }
+        if (!held) {
+          if (job.canId && inMixer?.id === job.canId) {
+            return {
+              kind: 'act',
+              tile: workTile(mixer),
+              command: 'interact',
+              expect: 'openMixer',
+              stationId: mixer.id,
+            }
+          }
+          if (job.canId) return { kind: 'done' }
+          return {
+            kind: 'act',
+            tile: workTile(canSupply),
+            command: 'interact',
+            expect: 'takeCan',
+            stationId: canSupply.id,
+          }
+        }
+        job.canId = held.id
+        if (held.sheen === null) {
+          return {
+            kind: 'act',
+            tile: workTile(sheenSupply),
+            command: 'interact',
+            expect: 'chooseSheen',
+            stationId: sheenSupply.id,
+            sheen: item.sheen,
+          }
+        }
+        if (inMixer) return { kind: 'goto', tile: workTile(mixer) }
+        return {
+          kind: 'act',
+          tile: workTile(mixer),
+          command: 'pickUpPlace',
+          expect: 'place',
+          stationId: mixer.id,
+        }
+      }
+    }
+  }
+
+  /** The most urgent job nobody has, for an idle bot. */
+  function chooseJob(state: GameState, bot: Bot): Job | null {
+    const held = carriedCan(state, bot.id)
+    if (held) {
+      // Something left in hands (a job ended early): carry on with it, or throw it away.
+      if (held.state === 'finished') return { kind: 'unload', carried: true }
+      if (held.state === 'sealed') return { kind: 'load' }
+      return { kind: 'bin' }
+    }
+    const taken = new Set(bots.flatMap((b) => (b.job ? [b.job.kind] : [])))
+    const free = (kind: JobKind) => !taken.has(kind)
+    const inMixer = canInSlot(state, mixer.id, 0)
+    const onLid = canInSlot(state, lid.id, 0)
+    const inShaker = canInSlot(state, shaker.id, 0)
+    const me = state.players.find((p) => p.id === bot.id)
+    const pouring = state.pours.some((p) => p.stationId === mixer.id)
+    // Head for the shaker a little before it's done (about the walk there).
+    const almostDone =
+      inShaker !== undefined &&
+      inShaker.state === 'shaking' &&
+      inShaker.shakeTicks >= Math.round(config.shakeSeconds * config.tickRate) - 40
+    if (free('unload') && inShaker && (shakingDone(inShaker, config) || almostDone)) {
+      return { kind: 'unload' }
+    }
+    if (free('load') && onLid?.state === 'sealed' && !inShaker) return { kind: 'load' }
+    if (free('takeOrder') && registerStatus(state, config).kind === 'ready') {
+      return { kind: 'takeOrder' }
+    }
+    const lidReady =
+      onLid !== undefined
+        ? onLid.state !== 'sealed'
+        : inMixer !== undefined &&
+          !pouring &&
+          Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) === config.canSizeOunces
+    if (free('lid') && lidReady) return { kind: 'lid' }
+    if (free('start') && !inMixer && !me?.mixerLock) {
+      const claimed = new Set(
+        bots.flatMap((b) => (b.job?.item ? [`${b.job.item.order}/${b.job.item.index}`] : []))
+      )
+      const [item] = freeItems(state, claimed)
+      if (item && state.stock.emptyCans > 0) {
+        return { kind: 'start', item: { order: item.order, index: item.index } }
+      }
+    }
+    return null
+  }
+
+  function inputFor(state: GameState, bot: Bot): PlayerInput {
+    if (bot.sidestep) {
+      const { moveX, moveY } = bot.sidestep
+      bot.sidestep.ticks -= 1
+      if (bot.sidestep.ticks <= 0) bot.sidestep = null
+      return { moveX, moveY }
+    }
+    if (bot.wait > 0) {
+      bot.wait -= 1
+      return IDLE
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (!bot.job) bot.job = chooseJob(state, bot)
+      if (!bot.job) return IDLE
+      const step = plan(state, bot, bot.job)
+      if (step.kind === 'done') {
+        bot.job = null
+        continue
+      }
+      if (step.kind === 'wait') return IDLE
+      if (step.kind === 'input') {
+        bot.wait = reaction
+        return step.input
+      }
+      const move = moveToward(state, bot, step.tile, config)
+      if (move) return move
+      if (step.kind === 'goto') return IDLE
+      if (step.kind === 'hold') return { ...IDLE, hold: true }
+      const focus = focusForCommand(state, bot.id, step.command, config)
+      if (focus?.action !== step.expect || focus.stationId !== step.stationId) return IDLE
+      // The second press of a throw-away must land inside the confirm window, so the first
+      // gets no reaction pause (a long one would let the confirm lapse forever).
+      bot.wait = step.expect === 'dispose' ? 0 : reaction
+      const action: PlayerAction = step.command
+      return { ...IDLE, action, ...(step.sheen ? { sheen: step.sheen } : {}) }
+    }
+    return IDLE
+  }
+
+  let state = start
+  let thrownAway = 0
+  for (let t = 0; t < ticks; t++) {
+    if (doRestock && stockLow(state)) state = restock(state, config)
+    const inputs: TickInputs = {}
+    for (const bot of bots) {
+      const input = inputFor(state, bot)
+      inputs[bot.id] = input
+      const me = state.players.find((p) => p.id === bot.id)
+      if (me && (input.moveX !== 0 || input.moveY !== 0) && !bot.sidestep) {
+        if (me.x === bot.last.x && me.y === bot.last.y) bot.stuck += 1
+        else bot.stuck = 0
+        if (bot.stuck > 6) {
+          bot.stuck = 0
+          bot.sidestep = sidestep(state, me, input, bot.id === 'p1' ? -1 : 1, config)
+        }
+      }
+      if (me) bot.last = { x: me.x, y: me.y }
+    }
+    const before = state
+    state = tick(state, inputs, config)
+    const gone = before.cans.length - state.cans.length
+    const sold = state.stats.cansSold - before.stats.cansSold
+    if (gone > sold) thrownAway += gone - sold
+
+    const inShaker = canInSlot(state, shaker.id, 0)
+    if (inShaker?.state === 'shaking' && !shakingDone(inShaker, config)) {
+      report.shakerBusyTicks += 1
+    } else if (options.trace && state.tick % 10 === 0) {
+      options.trace(
+        `${state.tick} shaker:${inShaker?.state ?? '-'} ` +
+          bots
+            .map((b) => {
+              const p = state.players.find((pl) => pl.id === b.id)
+              return `${b.id}:${b.job?.kind ?? 'idle'}@${p ? tileOf(p, config).x + ',' + tileOf(p, config).y : ''} held:${carriedCan(state, b.id)?.state ?? '-'}`
+            })
+            .join(' ') +
+          ` mixer:${canInSlot(state, mixer.id, 0)?.state ?? '-'} lid:${canInSlot(state, lid.id, 0)?.state ?? '-'} reg:${registerStatus(state, config).kind} todo:${freeItems(state, new Set()).length}`
+      )
+    }
+    for (const c of state.customers) {
+      if (!arrivedAt.has(c.id)) {
+        arrivedAt.set(c.id, state.tick)
+        report.customersArrived += 1
+      }
+      const was = before.customers.find((b) => b.id === c.id)
+      if (c.phase === 'ordering' && was?.phase === 'queueing') {
+        report.queueSeconds.push(
+          (state.tick - (arrivedAt.get(c.id) ?? state.tick)) / config.tickRate
+        )
+      }
+      if (c.phase === 'leaving' && !leaving.has(c.id)) {
+        leaving.add(c.id)
+        if (c.exit === 'happy') {
+          report.customersServed += 1
+          report.patienceLeft.push(c.patience / Math.max(1, c.patienceTotal))
+          const placed = c.orderNumber !== null ? orderPlaced.get(c.orderNumber) : undefined
+          if (placed !== undefined)
+            report.orderSeconds.push((state.tick - placed) / config.tickRate)
+        } else if (c.orderNumber === null) report.lostInQueue += 1
+        else report.lostWaiting += 1
+      }
+    }
+    for (const o of state.orders) {
+      if (!orderPlaced.has(o.number)) {
+        orderPlaced.set(o.number, o.placedTick)
+        report.ordersTaken += 1
+      }
+    }
+  }
+
+  return {
+    ticks,
+    customersArrived: report.customersArrived,
+    ordersTaken: report.ordersTaken,
+    customersServed: report.customersServed,
+    lostInQueue: report.lostInQueue,
+    lostWaiting: report.lostWaiting,
+    cansSold: state.stats.cansSold,
+    cansThrownAway: thrownAway,
+    orderSeconds: report.orderSeconds,
+    queueSeconds: report.queueSeconds,
+    patienceLeft: report.patienceLeft,
+    shakerBusy: report.shakerBusyTicks / Math.max(1, ticks),
+    state,
+  }
+}

@@ -15,7 +15,8 @@ import {
   type CatalogColor,
 } from '@/src/sim'
 
-const START = startingUnlocks(CONFIG).colors
+/** The start group's colors (the open store also unlocks the early ones; see the last test). */
+const START = CONFIG.colors.filter((c) => c.unlockGroup === 'start').map((c) => c.code)
 
 function query(patch: Partial<ColorBookQuery> = {}): ColorBookQuery {
   return { search: '', unlockedColors: START, pins: [], sheen: 'matte', ...patch }
@@ -69,6 +70,14 @@ describe('color book entries', () => {
       unlocked: false,
       unlockGroup: 'red',
     })
+  })
+
+  it("unlocks the open store's nine White, Yellow and Blue colors", () => {
+    const open = codes({ showLocked: false, unlockedColors: startingUnlocks(CONFIG).colors })
+    expect(open).toHaveLength(9)
+    for (const code of open) {
+      expect(['start', 'early']).toContain(colorByCode(code)?.unlockGroup)
+    }
   })
 
   it('can leave locked colors out', () => {

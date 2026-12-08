@@ -123,12 +123,17 @@ export default function OnlineGameScreen({
       <div ref={hostRef} className="game-host" data-testid="game-host" />
       <section className="local-test-hud" aria-labelledby="online-game-title">
         <h1 id="online-game-title">{view.roomCode ? `Room ${view.roomCode}` : 'Playing online'}</h1>
-        <p>
-          With {partner?.name ?? 'your partner'}. Walk with{' '}
-          <MovementKeys groups={movementKeyGroups(bindings, layout)} />; <kbd>{interactKey}</kbd>{' '}
-          takes a can, chooses its sheen, opens the mixer, puts a lid on (hold it to hammer) or
-          throws a can away; <kbd>{placeKey}</kbd> picks up and puts down.
-        </p>
+        <p className="hud-partner">With {partner?.name ?? 'your partner'}.</p>
+        {/* Folded by default: open, this panel covers the pickup area at the desk's west end. */}
+        <details className="hud-help">
+          {/* Let go of focus, or Space (pick up / place) would fold it again. */}
+          <summary onClick={(event) => event.currentTarget.blur()}>Controls</summary>
+          <p>
+            Walk with <MovementKeys groups={movementKeyGroups(bindings, layout)} />;{' '}
+            <kbd>{interactKey}</kbd> takes a can, chooses its sheen, opens the mixer, puts a lid on
+            (hold it to hammer) or throws a can away; <kbd>{placeKey}</kbd> picks up and puts down.
+          </p>
+        </details>
         {notice && (
           <p className="online-notice" role="status">
             {notice}

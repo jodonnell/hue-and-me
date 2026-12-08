@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { mountGameView, type GameViewOptions } from '@/src/render'
+import { mountGameView, type GameViewOptions, type RenderFrame } from '@/src/render'
 import { createKeyboardTracker, type KeyboardInput } from '@/src/session'
 import { useReducedMotion, useSettingsStore } from './settingsContext'
 
@@ -39,6 +39,10 @@ export function useGameCanvas(
       reducedMotion: () => reduceRef.current,
       highlightedOrder: () => highlightRef.current,
     })
+    // `vite dev` only: browser scripts (the scripted playtest run) read the state this view
+    // draws. Read-only; release builds leave it out.
+    const automation = window as Window & { __hueFrame?: () => RenderFrame }
+    if (import.meta.env.DEV) automation.__hueFrame = () => options.source.getFrame()
     let active = true
     view.ready.catch((reason: unknown) => {
       if (!active) return
@@ -47,6 +51,7 @@ export function useGameCanvas(
     })
     return () => {
       active = false
+      if (import.meta.env.DEV) delete automation.__hueFrame
       view.destroy()
       keyboard.dispose()
       input.plug(null)

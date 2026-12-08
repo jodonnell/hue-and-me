@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Screenshots from scripts/playtest-seats.mjs
+playtest-shots

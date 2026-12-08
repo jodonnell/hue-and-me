@@ -1,4 +1,5 @@
 import { playerHudEqual, selectPlayerHud, type PlayerHud } from '@/src/session/hud'
+import { startingUnlocks } from '@/src/sim/cans'
 import { CONFIG } from '@/src/sim/config'
 import type { GameState } from '@/src/sim/types'
 import { gameWithPlayers, testCan } from './simHelpers'
@@ -27,7 +28,7 @@ describe('selectPlayerHud', () => {
       mixer: null,
       sheenPicker: null,
       notice: null,
-      unlocks: { colors: ['WHT-01', 'BLU-02', 'YLW-02'], sheens: ['matte', 'semiGloss'] },
+      unlocks: { colors: startingUnlocks(CONFIG).colors, sheens: ['matte', 'semiGloss'] },
       tickets: [],
       cash: 150,
     })
