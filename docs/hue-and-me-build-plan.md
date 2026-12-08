@@ -9,13 +9,13 @@
 
 **Progress** (updated with every subtask commit):
 
-| Task | Goal                                       | Done        |
-| ---- | ------------------------------------------ | ----------- |
-| 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 13/13 ✅    |
-| 3    | Days, finances, inventory and storage      | 7/7 ✅      |
-| 4    | Warehouse, equipment and cooperation       | 7/7 ✅      |
-| 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
+| Task | Goal                                       | Done     |
+| ---- | ------------------------------------------ | -------- |
+| 1    | Multiplayer shared store                   | 10/10 ✅ |
+| 2    | Paint production and customers             | 13/13 ✅ |
+| 3    | Days, finances, inventory and storage      | 7/7 ✅   |
+| 4    | Warehouse, equipment and cooperation       | 7/7 ✅   |
+| 5    | Polish, tutorial, balancing and deployment | 0/6      |
 
 How this plan is organized:
 
@@ -297,31 +297,31 @@ Revised after Task 3. What Task 3 leaves for this task (read the 3.x "Decisions 
 
 ### Task 5 — Polish, tutorial, balancing and deployment (specs: Audio, Tutorial, Testing)
 
-Drafted early; revisit when Task 4 is done.
+Revised after Task 4. What changed from the draft: sounds and music are generated in code with the Web Audio API (original by construction, no files to license); art stays drawn in code and gets polished (questions.md "Final art"); late-game balance starts from 4.7's finding that a pair is labour-bound past two shakers; a TURN relay is only documented and made configurable (questions.md "Relay": add one only if players hit connection failures), and the two-networks check is left to the user.
 
 - [ ] **5.1 Sound effects**
-  - Original or properly licensed sounds for door bell, order, pickup/place, pouring, lid, hammer, shaker start/finish, sale, impatience, abandonment, stock warning, upgrades and day completion, played from sim events; volume settings from 1.9 apply.
-  - **Done when:** tests cover events mapping to sounds, volume and mute, and no sound playing for the partner's purely local actions.
+  - Sounds synthesized in code (Web Audio) for door bell, order taken, pickup/place, pouring, lid, hammer taps, shaker start/finish, sale, impatience, a customer leaving, stock warning, purchases/unlocks, ping and quick message, and day end/lights out. Driven from sim state changes each frame on each screen (no new protocol messages), so both players hear shared events and each hears their own actions; master/effects volume and mute from 1.9 apply; nothing plays before the first user gesture (browser autoplay rules). Audio code sits in a layer the rules allow (it touches a browser API, not game rules).
+  - **Done when:** tests cover state changes mapping to sounds (with a fake audio output), volume and mute, no duplicate sounds from snapshot catch-up or reconnects, and the guest hearing the same shared events as the host.
 
 - [ ] **5.2 Music**
-  - An upbeat instrumental loop (original or licensed), optional intensity near closing time, music volume.
-  - **Done when:** music starts and stops with days, respects volume, and doesn't restart on reconnects.
+  - A playful, upbeat, slightly jazzy instrumental loop generated in code (a small sequencer: a few chord patterns, bass and melody), one calmer pattern for menus and between days, more intensity in the last minute of opening and in after hours; music volume.
+  - **Done when:** music starts and stops with the day phases, respects volume and mute, follows the shared day clock on both screens, and doesn't restart on reconnects.
 
-- [ ] **5.3 Visual polish and final art**
-  - Paint drips, can bounce, hammer particles, completion checkmarks, subtle celebrations, store decoration; replace placeholder art where final art exists (questions.md "Final art"). Reduced motion respected throughout.
-  - **Done when:** screenshots of each effect with and without reduced motion, and the frame rate staying at target.
+- [ ] **5.3 Visual polish**
+  - Effects from the Audio spec: paint drips while pouring, can bounce on placing, hammer sparks, shaker vibration, floating revenue on sales, completion checkmarks, a small celebration at the results. Decoration: paint-stained aprons and worktables, swatch posters, fictional brand cartons, signage, an animated front door. Polish the code-drawn art; readability first. Reduced motion respected throughout.
+  - **Done when:** screenshots of each effect with and without reduced motion, effects driven from state (tests for when each fires), and the frame rate staying at target with a busy store.
 
 - [ ] **5.4 Tutorial**
-  - Optional scripted cooperative tutorial using only White paint in different sheens (Tutorial spec), then color mixing introduced; warehouse mechanics taught when unlocked. Works in solo and online.
-  - **Done when:** tests cover each tutorial step's trigger and completion, skipping it, and finishing it in networked play.
+  - Optional scripted cooperative tutorial (Tutorial spec) using only White in different sheens: movement, taking an order, the color book, cans and sheen, pouring, lid and hammer, shaker, delivering (counter pickup from 4.4), storage and the shop; then a short color-mixing step. Warehouse tips when the warehouse unlocks. Works solo and online; either player can skip; a step waits until both have done what it needs where it's a shared task.
+  - **Done when:** tests cover each step's trigger and completion, skipping, finishing it in networked play, and that it never changes a saved campaign's economy.
 
 - [ ] **5.5 Late-game balance**
-  - Long-campaign economy simulation and playtests for early (relaxed), middle (division of labour) and late game (busy logistics); retune for coordination rather than raw difficulty.
+  - Days 1–30 with the economy simulation and two-tab runs, for early (relaxed), middle (division of labour) and late game (busy logistics). Starting point: 4.7's finding that machines past two shakers don't add output, so the late game needs coordination pressure rather than volume (e.g. more multi-can orders and complex colors, leftover paint use, storage logistics), and the questions from 4.7 (advanced machines saving labour, slow pairs falling behind).
   - **Done when:** simulation targets for days 1–30 pass and the tuning is recorded.
 
 - [ ] **5.6 Performance, browsers and release**
-  - 60 FPS with 30 customers in the store; Chrome, Edge, Firefox and Safari checked; a working TURN relay for online play; README and deploy finalised.
-  - **Done when:** a performance test with 30 customers holds the target, each browser has been checked with screenshots, and two machines on different networks connect through the relay.
+  - 60 FPS with 30 customers in the store; Chrome, Firefox and Safari checked on this Mac (Edge shares Chrome's engine; checked if available); ICE/TURN servers configurable through env vars and documented (no relay service bundled); README and deploy finalised.
+  - **Done when:** a performance test with 30 customers holds the target, each browser has been checked with screenshots, and the README covers setup, development, deploy and relay configuration. A two-network connection test is left to the user.
 
 ### Decisions made
 
