@@ -15,7 +15,7 @@
 | 2    | Paint production and customers             | 13/13 ✅ |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅   |
 | 4    | Warehouse, equipment and cooperation       | 7/7 ✅   |
-| 5    | Polish, tutorial, balancing and deployment | 8/8 ✅   |
+| 5    | Polish, tutorial, balancing and deployment | 8/9      |
 
 How this plan is organized:
 
@@ -332,6 +332,11 @@ Revised after Task 4. What changed from the draft: sounds and music are generate
 - [x] **5.8 Simpler between-days screen**
   - From the user (after the 5.7 deploy): "the ui in the in between days is overwhelming. i think it should just be like buy more x and get rid of a ton of all the extra bs like projected cans or whatever". Cut the results and shop down to what a player needs: a short results summary (served, lost, money made, rating) with the rest out of the way; a shop that reads as "buy more X": each supply with what you have and a + / − (bulk discounts still automatic), plus one "Restock for tomorrow" button; no forecasts, projected or "needed" numbers, per-ingredient averages or other analysis on screen. Machines, storage, the warehouse and arranging stay reachable but out of the way of the everyday restock.
   - **Done when:** tests cover the slimmer results and shop (what's shown and what isn't), the restock button's purchase, and that buying, the cart and confirming still work for both players; screenshots before and after.
+
+- [ ] **5.9 Customer speech bubbles**
+  - From the user (after the 5.8 deploy): "when a customer comes in and you hit the interact button a big word bubble appears below them, it's somewhat translucent so you can see what's going on behind them. it should say something like hello, i'd like to paint my baby's room baby blue (or whatever the code is). i don't think it should lock the interacted controls or anything they just talk".
+  - When an order is taken, a large, somewhat translucent speech bubble appears below that customer with a friendly line naming what they want (colour name and code, sheen, and each can of a multi-can order), e.g. "Hello! I'd like to paint my baby's room Baby Blue (BLU-02), Matte." It never locks controls or pauses anything; it fades after a few seconds. Both players see it. Original, varied lines (rooms, projects, small personalities), picked deterministically so both screens show the same words.
+  - **Done when:** tests cover when a bubble appears and disappears, the text for one- and multi-can orders, both screens agreeing, no effect on input, and reduced motion / high contrast; screenshots.
 
 ### Decisions made
 

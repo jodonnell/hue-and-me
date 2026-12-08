@@ -140,6 +140,8 @@ These were left to judgment; the starting values are in the plan.
 
 ## Answered
 
+- **Customer speech bubbles (user, after the 5.8 deploy; became 5.9).** Taking an order shows a big, somewhat translucent word bubble below the customer saying what they'd like (e.g. painting the baby's room Baby Blue) with the colour; it doesn't lock controls.
+
 - **Between-days screen too busy (user, after the 5.7 deploy; became 5.8).** "It should just be like buy more x"; remove projected cans and the other analysis from the results and shop.
 
 - **Hold-to-pour mixer (user, after 5.2; became 5.4).** Turn the mixer panel into a dispenser like the user's sketch, with the can drawn like a measuring cup (1 oz lines); hold to pour, so a recipe like 3 oz White + 1 oz Yellow is done by eye. No per-mixer cartridges for now. Accuracy: all ingredients within ±0.25 oz earn a bonus, within ±0.75 oz a normal sale, further off and the customer doesn't pay.
