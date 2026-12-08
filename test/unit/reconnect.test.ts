@@ -125,13 +125,14 @@ describe('a guest whose link drops mid-game', () => {
       away: ['p2'],
       ready: [],
       countdown: null,
-      menu: false,
+      menu: [],
+      settings: [],
     })
     expect(ctx.host.getView().notice).toMatch(/Theo lost the connection.*room HUE234/)
     expect(ctx.guest.getView()).toMatchObject({
       phase: 'started',
       link: 'reconnecting',
-      pause: { away: ['p1'], ready: [], countdown: null, menu: false },
+      pause: { away: ['p1'], ready: [], countdown: null, menu: [], settings: [] },
       notice: expect.stringMatching(/Lost the connection to Rosa/),
     })
     // The last frame stays on screen meanwhile.
@@ -141,8 +142,20 @@ describe('a guest whose link drops mid-game', () => {
     await ctx.network.flush()
     // Back in: same place, same game, still paused (nobody ready yet).
     expect(ctx.guest.getView()).toMatchObject({ phase: 'started', link: 'connected', selfId: 'p2' })
-    expect(ctx.host.getView().pause).toEqual({ away: [], ready: [], countdown: null, menu: false })
-    expect(ctx.guest.getView().pause).toEqual({ away: [], ready: [], countdown: null, menu: false })
+    expect(ctx.host.getView().pause).toEqual({
+      away: [],
+      ready: [],
+      countdown: null,
+      menu: [],
+      settings: [],
+    })
+    expect(ctx.guest.getView().pause).toEqual({
+      away: [],
+      ready: [],
+      countdown: null,
+      menu: [],
+      settings: [],
+    })
     expect(ctx.host.getView().game).toBe(hostGame)
     const newGuestGame = ctx.guest.getView().game!
     expect(newGuestGame).not.toBe(oldGuestGame)
@@ -281,13 +294,20 @@ describe('a guest whose link drops mid-game', () => {
       away: ['p2'],
       ready: [],
       countdown: null,
-      menu: false,
+      menu: [],
+      settings: [],
     })
     expect(ctx.guest.getView().link).toBe('reconnecting')
     ctx.network.setBrokerUp(peerIdForRoom(CODE), true)
     await ctx.run(NET_CONFIG.rejoinRetryMaxMs)
     expect(ctx.guest.getView().link).toBe('connected')
-    expect(ctx.host.getView().pause).toEqual({ away: [], ready: [], countdown: null, menu: false })
+    expect(ctx.host.getView().pause).toEqual({
+      away: [],
+      ready: [],
+      countdown: null,
+      menu: [],
+      settings: [],
+    })
   })
 
   it('pings while nothing else flows, so a paused game keeps its link', async () => {
@@ -314,7 +334,8 @@ describe('pause and resume', () => {
       away: [],
       ready: ['p1'],
       countdown: null,
-      menu: false,
+      menu: [],
+      settings: [],
     })
     ctx.guest.setResumeReady(true)
     await ctx.network.flush()
@@ -327,7 +348,8 @@ describe('pause and resume', () => {
       away: [],
       ready: ['p1'],
       countdown: null,
-      menu: false,
+      menu: [],
+      settings: [],
     })
     await ctx.run(5000)
     expect(hostTick(ctx.host)).toBe(frozen)
@@ -342,7 +364,8 @@ describe('pause and resume', () => {
       away: ['p2'],
       ready: [],
       countdown: null,
-      menu: false,
+      menu: [],
+      settings: [],
     })
     await ctx.run(100)
     ctx.host.setResumeReady(true)
@@ -355,10 +378,17 @@ describe('pause and resume', () => {
       away: ['p2'],
       ready: [],
       countdown: null,
-      menu: false,
+      menu: [],
+      settings: [],
     })
     await ctx.run(CONFIG.resumeCountdownSeconds * 1000)
-    expect(ctx.host.getView().pause).toEqual({ away: [], ready: [], countdown: null, menu: false })
+    expect(ctx.host.getView().pause).toEqual({
+      away: [],
+      ready: [],
+      countdown: null,
+      menu: [],
+      settings: [],
+    })
   })
 
   it('drops key presses made while paused', async () => {
@@ -640,7 +670,10 @@ describe('message validation on the guest', () => {
     const guest = ctx.join(browser().tokens)
     await ctx.network.flush()
     liveLink(ctx)[1].send(
-      encodeMessage({ t: 'pause', pause: { away: [], ready: [], countdown: null, menu: false } })
+      encodeMessage({
+        t: 'pause',
+        pause: { away: [], ready: [], countdown: null, menu: [], settings: [] },
+      })
     )
     await ctx.network.flush()
     expect(guest.getView().pause).toBeNull()

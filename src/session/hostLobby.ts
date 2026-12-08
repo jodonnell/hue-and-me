@@ -83,9 +83,9 @@ import { backgroundTimers, realClock, realTimers, type Timers } from './timers'
  * saved character, and the partner's saved place waits in the lobby: whoever joins takes it, is
  * offered the partner's saved apron, and gets the partner's saved name unless they typed one.
  * (Saves hold no rejoin tokens.) The game starts from the campaign (fresh positions, the shelf's
- * cans back on the shelf). During the game the host's menu pauses it for both, and Save stores the
- * campaign in this browser and sends the guest a copy (or sends it when the guest is back, if
- * their link is down).
+ * cans back on the shelf). During the game either player's menu (the guest asks with `menu`)
+ * pauses it for both, and the host's Save stores the campaign in this browser and sends the guest
+ * a copy (or sends it when the guest is back, if their link is down).
  */
 
 export interface HostLobbyOptions extends LobbyOptions {
@@ -377,6 +377,14 @@ export function createHostLobby({
           setPause(setPauseReady(pause, 'p2', message.ready, config))
         }
         return
+      case 'menu':
+        if (phase !== 'started' || !game) return
+        setPause(
+          message.screen === null
+            ? closePauseMenu(pause, 'p2', config)
+            : pauseForMenu(pause, 'p2', message.screen)
+        )
+        return
       case 'lobby': {
         if (phase !== 'lobby') return
         const result = applyLobbyRequest(lobby, 'p2', message.request, config)
@@ -600,12 +608,12 @@ export function createHostLobby({
       showNotice(null)
       return true
     },
-    openMenu() {
+    openMenu(screen = 'menu') {
       if (closed || store.get().phase !== 'started' || !game) return
-      setPause(pauseForMenu(pause))
+      setPause(pauseForMenu(pause, 'p1', screen))
     },
     closeMenu() {
-      if (closed || store.get().phase !== 'started' || !pause?.menu) return
+      if (closed || store.get().phase !== 'started') return
       setPause(closePauseMenu(pause, 'p1', config))
     },
     save: saveCampaign,

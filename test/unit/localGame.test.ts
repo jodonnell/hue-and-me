@@ -50,6 +50,39 @@ describe('local game', () => {
     expect(h.hasPendingFrame()).toBe(false)
   })
 
+  it('stops ticking while paused (the game menu) and carries on from the present', () => {
+    const h = harness()
+    h.game.start()
+    h.frame(step * 3)
+    const at = h.game.getFrame().current.tick
+    h.game.setPaused(true)
+    expect(h.game.paused).toBe(true)
+    for (let i = 0; i < 10; i++) h.frame(step)
+    expect(h.game.getFrame().current.tick).toBe(at)
+    h.game.setPaused(false)
+    // No catching up on the time spent paused.
+    h.frame(step)
+    expect(h.game.getFrame().current.tick).toBe(at + 1)
+  })
+
+  it('freezes the picture where it was when paused, and carries on from there', () => {
+    const h = harness()
+    h.game.start()
+    h.frame(step * 2 + step / 4)
+    expect(h.game.getFrame().alpha).toBeCloseTo(0.25)
+    h.game.setPaused(true)
+    h.frame(step * 7 + step / 2)
+    // No snap to the newest state while paused.
+    expect(h.game.getFrame().alpha).toBeCloseTo(0.25)
+    h.game.setPaused(false)
+    expect(h.game.getFrame().alpha).toBeCloseTo(0.25)
+    const at = h.game.getFrame().current.tick
+    h.frame(step / 2)
+    expect(h.game.getFrame().alpha).toBeCloseTo(0.75)
+    h.frame(step / 2)
+    expect(h.game.getFrame().current.tick).toBe(at + 1)
+  })
+
   it('ticks at the configured rate, reading input once per tick', () => {
     const h = harness()
     h.game.start()

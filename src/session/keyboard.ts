@@ -259,14 +259,19 @@ export interface KeyboardInput {
   /** Forgets command presses not yet handed out (e.g. made while the game was paused). */
   discardCommands(): void
   /**
-   * Blocks the game's keys while a panel (sheen picker, mixer panel) is open: no movement or key
-   * commands, and the keys are left to the panel (see `KeyboardTracker.suspend`).
+   * Blocks the game's keys while a panel (sheen picker, mixer panel) or the game menu is open: no
+   * movement or key commands, and the keys are left to the panel or menu (see
+   * `KeyboardTracker.suspend`). Each `source` blocks on its own; keys work again once none does.
    */
-  setBlocked(blocked: boolean): void
+  setBlocked(blocked: boolean, source?: InputBlocker): void
 }
+
+/** What is blocking the game's keys: a production panel, or the game menu (and Settings). */
+export type InputBlocker = 'panel' | 'menu'
 
 export function createKeyboardInput(): KeyboardInput {
   let tracker: KeyboardTracker | null = null
+  const blockers = new Set<InputBlocker>()
   let blocked = false
   return {
     read() {
@@ -287,9 +292,12 @@ export function createKeyboardInput(): KeyboardInput {
       tracker = next
       tracker?.suspend?.(blocked)
     },
-    setBlocked(next) {
-      blocked = next
-      tracker?.suspend?.(next)
+    setBlocked(next, source = 'panel') {
+      if (next) blockers.add(source)
+      else blockers.delete(source)
+      if (blocked === blockers.size > 0) return
+      blocked = blockers.size > 0
+      tracker?.suspend?.(blocked)
     },
   }
 }

@@ -9,7 +9,15 @@ import {
   type TransportErrorCode,
 } from '@/src/net'
 import type { CampaignSave, PutResult } from '@/src/save'
-import type { Apron, Config, LobbyError, LobbyState, PauseState, PlayerId } from '@/src/sim'
+import type {
+  Apron,
+  Config,
+  LobbyError,
+  LobbyState,
+  MenuScreen,
+  PauseState,
+  PlayerId,
+} from '@/src/sim'
 import type { NetGame } from './gameFrame'
 import type { Clock, Timers } from './timers'
 
@@ -111,6 +119,17 @@ export interface OnlineLobby {
   setReady(ready: boolean): void
   /** While the game is paused with both players in: this player is ready to carry on (or not). */
   setResumeReady(ready: boolean): void
+  /**
+   * During the game: opens this player's game menu (`menu`, the default) or moves it to Settings
+   * (`settings`), which pauses the game for both players with the reason shown to the partner.
+   * The host owns the pause: the guest asks, and its menu shows once the host's pause has it.
+   */
+  openMenu(screen?: MenuScreen): void
+  /**
+   * Closes this player's game menu. Once neither player has one open, the game carries on after
+   * the countdown (once nobody is away).
+   */
+  closeMenu(): void
   /** After the guest gave up getting back to the game (`link: 'lost'`): tries again. */
   retry(): void
   /** Leaves the room and closes every connection. Safe to call more than once. */
@@ -126,10 +145,6 @@ export interface OnlineLobby {
 export interface HostLobby extends OnlineLobby {
   /** Starts the game if both players are ready. Returns whether it started. */
   start(): boolean
-  /** During the game: opens the game menu, which pauses the game for both players. */
-  openMenu(): void
-  /** Closes the game menu; the game carries on after the countdown (once nobody is away). */
-  closeMenu(): void
   /**
    * During the game: saves the campaign in this browser's Continue list and sends the guest a
    * copy. The result shows in the view's `saved`. Returns false if there was nothing to save.

@@ -62,6 +62,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Walk-out tip granularity (from 2.12).** Default: per order, only on the delivery that completes it. Alternative: per can walked out.
 - **Carried cans calling customers (from 2.12).** Default: a player behind the desk carrying a can a customer would accept calls them to the desk (they turn back if you then walk out). Alternative: only a bundle in the pickup area calls them.
 - **Picking up a bundle while its customer is at the desk (from 2.12).** Default: no, E hands it over. Alternative: allow picking it up to walk it out for the extra tip.
+- **Guest drops with its menu open (from 2.13).** Default: the pause it asked for ends and both press Ready on return. Alternative: reopen its menu when it rejoins.
+- **Solo resume (from 2.13).** Default: immediate. Alternative: the 3 s countdown used online.
+- **Guest menu responsiveness (from 2.13).** Default: waits for the host's reply (one round trip). Alternative: open at once on the guest and sync afterwards.
 
 ## Defaults to tune in playtesting
 

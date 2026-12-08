@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import type { CharacterLook, GameViewOptions } from '@/src/render'
-import { isCancelKey, type HostGame, type LobbyView, type NetGame } from '@/src/session'
-import { CONFIG, DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
+import type { HostGame, LobbyView, NetGame } from '@/src/session'
+import { CONFIG, DEFAULT_PLAYER_NAMES, type MenuScreen, type PlayerId } from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { PausePanel } from './PausePanel'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
+import { SettingsScreen } from './SettingsScreen'
 import { ConnectionDetails } from './ConnectionDetails'
 import { ControlsHelp, GameInfoPanel } from './GameInfoPanel'
 import { OrdersPanel, TicketStrip } from './OrderTickets'
@@ -14,6 +15,7 @@ import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
 import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
+import { useGameMenuKeys, type MenuView } from './useGameMenu'
 import { useGameOverlays } from './useGameOverlays'
 
 interface OnlineGameScreenProps {
@@ -25,8 +27,11 @@ interface OnlineGameScreenProps {
   onResumeReady?: (ready: boolean) => void
   /** After the guest gave up getting back in: try again. */
   onRetry?: () => void
-  /** The host's game menu (Esc): open it. Without these, no menu (the guest). */
-  onOpenMenu?: () => void
+  /**
+   * This player's game menu (Esc): open it, or move it to Settings (`settings`) and back
+   * (`menu`); it pauses the game for both. Without these, no menu.
+   */
+  onOpenMenu?: (screen?: MenuScreen) => void
   onCloseMenu?: () => void
   /** Saves the campaign from the host's game menu. */
   onSave?: () => void
@@ -92,28 +97,40 @@ export default function OnlineGameScreen({
   const paused = view.pause !== null || view.link !== 'connected'
   // Anything else worth knowing while playing (e.g. the host lost the matchmaking server).
   const notice = !problem && !paused ? view.notice : null
-  const menuOpen = view.pause?.menu === true
   const running = view.phase === 'started' && !problem
+  const hasMenu = onOpenMenu !== undefined && onCloseMenu !== undefined
+  // This player's menu, as the host's pause has it (the guest's shows once the host has it).
+  const menuView: MenuView =
+    !running || !hasMenu || view.link !== 'connected' || !view.pause?.menu.includes(game.selfId)
+      ? 'closed'
+      : view.pause.settings.includes(game.selfId)
+        ? 'settings'
+        : 'menu'
+  const menuOpen = menuView !== 'closed'
   // A production panel is open: Esc closes it instead of opening the menu.
   const panelOpen = hud.mixer !== null || hud.sheenPicker !== null
   const keysActive = running && !paused && !panelOpen
+  const openMenu = useCallback(() => onOpenMenu?.('menu'), [onOpenMenu])
+  const openSettings = useCallback(() => onOpenMenu?.('settings'), [onOpenMenu])
+  const closeMenu = useCallback(() => onCloseMenu?.(), [onCloseMenu])
 
-  // Esc (the cancel key) opens the host's menu, and closes it again.
-  useEffect(() => {
-    if (!running || !onOpenMenu || !onCloseMenu) return
-    // A panel, the color book or the order list is open: Esc closes that instead.
-    if ((panelOpen || bookOpen || ordersOpen) && !menuOpen) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      // Browser shortcuts (Ctrl/Cmd/Alt + a key) are not the cancel key.
-      if (event.ctrlKey || event.metaKey || event.altKey) return
-      if (event.repeat || !isCancelKey(event.code, bindings)) return
-      event.preventDefault()
-      if (menuOpen) onCloseMenu()
-      else onOpenMenu()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [running, menuOpen, panelOpen, bookOpen, ordersOpen, onOpenMenu, onCloseMenu, bindings])
+  // Esc (the cancel key) opens this player's menu, goes back from Settings, and resumes. A
+  // panel that's taking keys (not while paused), the color book or the order list takes it first.
+  useGameMenuKeys({
+    view: menuView,
+    canOpen:
+      running &&
+      hasMenu &&
+      view.link === 'connected' &&
+      !(panelOpen && !paused) &&
+      !bookOpen &&
+      !ordersOpen,
+    bindings,
+    input: game.input,
+    onOpen: openMenu,
+    onClose: closeMenu,
+    onBack: openMenu,
+  })
 
   return (
     <main className="local-test online-game">
@@ -126,8 +143,13 @@ export default function OnlineGameScreen({
         <p className="hud-partner">With {partner?.name ?? 'your partner'}.</p>
         <ControlsHelp bindings={bindings} layout={layout} />
         <div className="hud-buttons">
-          {onOpenMenu && running && (
-            <button type="button" className="small-button" disabled={menuOpen} onClick={onOpenMenu}>
+          {hasMenu && running && (
+            <button
+              type="button"
+              className="small-button"
+              disabled={menuOpen || view.link !== 'connected'}
+              onClick={openMenu}
+            >
               Menu ({mainKeyLabel(bindings, 'cancel', layout)})
             </button>
           )}
@@ -170,7 +192,7 @@ export default function OnlineGameScreen({
           bindings={bindings}
           onClose={overlays.close}
           escActive={running && !panelOpen && !menuOpen}
-          searchEnabled={!panelOpen}
+          searchEnabled={!panelOpen && !menuOpen}
         />
       )}
       {running && ordersOpen && (
@@ -194,17 +216,19 @@ export default function OnlineGameScreen({
         onOrders={overlays.toggleOrders}
         ordersOpen={ordersOpen}
       />
-      {!problem && !error && (
+      {!problem && !error && menuView !== 'settings' && (
         <PausePanel
           view={view}
           selfId={game.selfId}
           onResumeReady={onResumeReady}
           onRetry={onRetry}
           onLeave={onLeave}
-          onCloseMenu={onCloseMenu}
+          onCloseMenu={hasMenu ? closeMenu : undefined}
+          onOpenSettings={hasMenu ? openSettings : undefined}
           onSave={onSave}
         />
       )}
+      {menuView === 'settings' && <SettingsScreen inGame onBack={openMenu} />}
       {(problem || error) && (
         <div className="game-notice" role="alert">
           <p>{problem ?? error}</p>

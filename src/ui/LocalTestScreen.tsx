@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { GameViewOptions } from '@/src/render'
 import { createKeyboardInput, createLocalGame } from '@/src/session'
 import { CONFIG, type Config } from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { ControlsHelp, GameInfoPanel } from './GameInfoPanel'
+import { mainKeyLabel } from './prompts'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
+import { SettingsScreen } from './SettingsScreen'
 import { OrdersPanel, TicketStrip } from './OrderTickets'
 import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
 import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
 import { useGameOverlays } from './useGameOverlays'
+import { useFocusTrap } from './useFocusTrap'
+import { useGameMenuKeys, type MenuView } from './useGameMenu'
 
 interface LocalTestScreenProps {
   /** Default "Local Test" (the dev menu entry); `?solo` calls it "Solo". */
@@ -32,6 +36,7 @@ const SHOW_SPAWN_CUSTOMER = import.meta.env.DEV || CONFIG.debug.spawnCustomer
  * Runs the simulation in this browser with one keyboard-controlled player, so rendering,
  * movement and carrying can be tried without networking: the dev menu's Local Test, and `?solo`
  * in every build. Loaded lazily, so PixiJS stays out of the menu (and out of jsdom tests).
+ * Esc opens the same game menu as online play (Resume, Settings, Back to menu), which pauses it.
  */
 export default function LocalTestScreen({
   title = 'Local Test',
@@ -57,13 +62,37 @@ export default function LocalTestScreen({
       game.sendPanel({ kind: 'claimOrder', orderNumber, mine }),
     [game]
   )
+  // The game menu (Esc): local state, pausing the game while it's open.
+  const [menuView, setMenuView] = useState<MenuView>('closed')
+  const menuOpen = menuView !== 'closed'
   const panelOpen = hud.mixer !== null || hud.sheenPicker !== null
-  const keysActive = !error && !panelOpen
+  const keysActive = !error && !panelOpen && !menuOpen
+  const openMenu = useCallback(() => setMenuView('menu'), [])
+  const closeMenu = useCallback(() => setMenuView('closed'), [])
+  // The menu is a modal: Tab stays inside it.
+  const menuRef = useRef<HTMLElement>(null)
+  useFocusTrap(menuRef, menuView === 'menu')
 
   useEffect(() => {
     game.start()
     return () => game.stop()
   }, [game])
+
+  useEffect(() => {
+    game.setPaused(menuOpen)
+  }, [game, menuOpen])
+
+  // Esc opens the menu, goes back from Settings and resumes; a production panel, the color book
+  // or the order list takes it first.
+  useGameMenuKeys({
+    view: menuView,
+    canOpen: !error && !panelOpen && !overlays.bookOpen && !overlays.ordersOpen,
+    bindings,
+    input,
+    onOpen: openMenu,
+    onClose: closeMenu,
+    onBack: openMenu,
+  })
 
   return (
     <main className="local-test">
@@ -71,6 +100,9 @@ export default function LocalTestScreen({
       <GameInfoPanel title={title} titleId="local-test-title">
         <ControlsHelp bindings={bindings} layout={layout} extra="Your partner stands still." />
         <div className="hud-buttons">
+          <button type="button" className="small-button" disabled={menuOpen} onClick={openMenu}>
+            Menu ({mainKeyLabel(bindings, 'cancel', layout)})
+          </button>
           {SHOW_RESTOCK && (
             <button type="button" className="small-button" onClick={game.restock}>
               Restock (debug)
@@ -89,14 +121,20 @@ export default function LocalTestScreen({
         partnerName={PLAYER_NAMES.p2}
       />
       <PlayerHudPanel name={PLAYER_NAMES.p1} hud={hud} bindings={bindings} />
-      <ProductionPanels hud={hud} game={game} input={input} bindings={bindings} />
+      <ProductionPanels
+        hud={hud}
+        game={game}
+        input={input}
+        bindings={bindings}
+        disabled={menuOpen}
+      />
       {overlays.bookOpen && (
         <ColorBook
           unlocks={hud.unlocks}
           bindings={bindings}
           onClose={overlays.close}
           escActive={keysActive}
-          searchEnabled={!panelOpen}
+          searchEnabled={!panelOpen && !menuOpen}
         />
       )}
       {overlays.ordersOpen && (
@@ -109,7 +147,7 @@ export default function LocalTestScreen({
           bindings={bindings}
           partnerName={PLAYER_NAMES.p2}
           escActive={keysActive}
-          claimsEnabled={!error}
+          claimsEnabled={!error && !menuOpen}
         />
       )}
       <ShortcutHints
@@ -120,6 +158,31 @@ export default function LocalTestScreen({
         onOrders={overlays.toggleOrders}
         ordersOpen={overlays.ordersOpen}
       />
+      {menuView === 'menu' && (
+        <section
+          ref={menuRef}
+          className="game-notice pause-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="game-menu-title"
+        >
+          <h2 id="game-menu-title">Game menu</h2>
+          <p role="status">The game is paused.</p>
+          <div className="pause-actions">
+            {/* Resume first, so Enter (or Esc) carries straight on. */}
+            <button type="button" className="action-button" autoFocus onClick={closeMenu}>
+              Resume
+            </button>
+            <button type="button" className="action-button" onClick={() => setMenuView('settings')}>
+              Settings
+            </button>
+            <button type="button" className="small-button" onClick={onBack}>
+              Back to menu
+            </button>
+          </div>
+        </section>
+      )}
+      {menuView === 'settings' && <SettingsScreen inGame onBack={openMenu} />}
       {error && (
         <p className="local-test-error" role="alert">
           {error}

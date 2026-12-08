@@ -1,7 +1,9 @@
+import { useRef } from 'react'
 import type { LobbyView } from '@/src/session'
 import { DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
 import { SaveExport } from './SaveExport'
 import { savedTime } from './savedTime'
+import { useFocusTrap } from './useFocusTrap'
 
 interface PausePanelProps {
   view: LobbyView
@@ -11,8 +13,10 @@ interface PausePanelProps {
   /** Tries again to get back into the game after the guest gave up. */
   onRetry?: () => void
   onLeave: () => void
-  /** The host's game menu: carry on (closes it). Without it, no menu (the guest). */
+  /** This player's game menu: carry on (closes it). Without it, no menu. */
   onCloseMenu?: () => void
+  /** This player's game menu: open Settings. */
+  onOpenSettings?: () => void
   /** The host's game menu: save the campaign. */
   onSave?: () => void
 }
@@ -57,10 +61,10 @@ function SavedStatus({ view, host }: { view: LobbyView; host: boolean }) {
 }
 
 /**
- * Shown over the store while an online game is paused (a player's connection dropped, or the
- * host opened its game menu) or the guest has lost its way back: who is missing, who is ready,
- * the countdown, and what to do. For the host with its menu open: Save, Resume and Leave.
- * Renders nothing while the game runs.
+ * Shown over the store while an online game is paused (a player's connection dropped, or a player
+ * opened their game menu) or the guest has lost its way back: who is missing, who is ready, the
+ * countdown, why it's paused, and what to do. With this player's own menu open: Resume, Settings,
+ * Save (the host) and Leave game. Renders nothing while the game runs.
  */
 export function PausePanel({
   view,
@@ -69,9 +73,18 @@ export function PausePanel({
   onRetry,
   onLeave,
   onCloseMenu,
+  onOpenSettings,
   onSave,
 }: PausePanelProps) {
   const { pause, link } = view
+  // This player's own menu is a modal: Tab stays inside it.
+  const ownMenu =
+    view.phase !== 'ended' &&
+    link === 'connected' &&
+    pause?.menu.includes(selfId) === true &&
+    onCloseMenu !== undefined
+  const panelRef = useRef<HTMLElement>(null)
+  useFocusTrap(panelRef, ownMenu)
   if (view.phase === 'ended' || (!pause && link === 'connected')) return null
   const players = view.lobby?.players ?? []
   const nameOf = (id: PlayerId) =>
@@ -99,18 +112,28 @@ export function PausePanel({
   const away = pause?.away ?? []
   const ready = pause?.ready ?? []
   const meReady = ready.includes(selfId)
-  const menu = pause?.menu === true && link === 'connected'
-  const hostMenu = menu && onCloseMenu !== undefined
-  const hostName = players.find((p) => p.id !== selfId)?.name ?? 'The host'
+  const connected = link === 'connected'
+  const anyMenu = connected && (pause?.menu.length ?? 0) > 0
+  const myMenu = ownMenu
+  const partnerId: PlayerId = selfId === 'p1' ? 'p2' : 'p1'
+  const partnerName =
+    players.find((p) => p.id === partnerId)?.name ?? DEFAULT_PLAYER_NAMES[partnerId]
+  const partnerMenu = anyMenu && pause?.menu.includes(partnerId) === true
+  // Why the partner paused: shown to this player.
+  const partnerDoing = pause?.settings.includes(partnerId)
+    ? 'changing settings'
+    : 'in the game menu'
   let status: string
-  if (hostMenu && away.length > 0) {
+  if (myMenu && away.length > 0) {
     status = view.notice ?? `Waiting for ${away.map(nameOf).join(' and ')} to come back…`
-  } else if (hostMenu) {
+  } else if (myMenu && partnerMenu) {
+    status = `${partnerName} is ${partnerDoing} too. The game carries on once you've both closed the menu.`
+  } else if (myMenu) {
     status = 'The game is paused for both of you.'
   } else if (link === 'reconnecting' || away.length > 0) {
     status = view.notice ?? `Waiting for ${away.map(nameOf).join(' and ')} to come back…`
-  } else if (menu) {
-    status = `${hostName} opened the game menu.`
+  } else if (partnerMenu) {
+    status = `${partnerName} is ${partnerDoing}. The game carries on when they're done.`
   } else if (pause?.countdown != null) {
     status = `Carrying on in ${pause.countdown}…`
   } else if (meReady) {
@@ -123,8 +146,14 @@ export function PausePanel({
   }
 
   return (
-    <section className="game-notice pause-panel" aria-labelledby="pause-title">
-      <h2 id="pause-title">{hostMenu ? 'Game menu' : 'Paused'}</h2>
+    <section
+      ref={panelRef}
+      className="game-notice pause-panel"
+      role={myMenu ? 'dialog' : 'region'}
+      aria-modal={myMenu ? true : undefined}
+      aria-labelledby="pause-title"
+    >
+      <h2 id="pause-title">{myMenu ? 'Game menu' : 'Paused'}</h2>
       <p role="status">{status}</p>
       <ul className="lobby-players pause-players" aria-label="Players">
         {players.map((player) => {
@@ -145,13 +174,18 @@ export function PausePanel({
           )
         })}
       </ul>
-      <SavedStatus view={view} host={onCloseMenu !== undefined} />
-      {hostMenu && (
+      <SavedStatus view={view} host={view.role === 'host'} />
+      {myMenu && (
         <div className="pause-actions">
           {/* Resume first, so Enter (or Esc) carries straight on. */}
           <button type="button" className="action-button" autoFocus onClick={onCloseMenu}>
             Resume
           </button>
+          {onOpenSettings && (
+            <button type="button" className="action-button" onClick={onOpenSettings}>
+              Settings
+            </button>
+          )}
           {onSave && (
             <button type="button" className="action-button" onClick={onSave}>
               Save
@@ -162,7 +196,7 @@ export function PausePanel({
           </button>
         </div>
       )}
-      {onResumeReady && !menu && away.length === 0 && link === 'connected' && (
+      {onResumeReady && !anyMenu && away.length === 0 && connected && (
         <button
           type="button"
           className={meReady ? 'action-button ready-button is-ready' : 'action-button ready-button'}

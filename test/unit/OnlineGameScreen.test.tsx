@@ -55,7 +55,7 @@ const VIEW: LobbyView = {
   saved: null,
 }
 
-const MENU = { away: [], ready: [], countdown: null, menu: true }
+const MENU = { away: [], ready: [], countdown: null, menu: ['p1' as const], settings: [] }
 
 describe('the online game screen', () => {
   it("opens the host's menu with Esc or the Menu button, and closes it with Esc", () => {
@@ -96,7 +96,7 @@ describe('the online game screen', () => {
     expect(onOpenMenu).toHaveBeenCalledTimes(1)
   })
 
-  it('has no menu for the guest', () => {
+  it('has no menu without the menu handlers', () => {
     render(
       <OnlineGameScreen
         game={{ ...GAME, role: 'guest', selfId: 'p2' }}

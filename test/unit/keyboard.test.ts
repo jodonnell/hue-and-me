@@ -343,6 +343,22 @@ describe('createKeyboardInput', () => {
     tracker.dispose()
   })
 
+  it('stays blocked until neither a panel nor the game menu blocks it', () => {
+    const input = createKeyboardInput()
+    const tracker = createKeyboardTracker(window)
+    input.plug(tracker)
+    const walk = () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }))
+    input.setBlocked(true, 'panel')
+    input.setBlocked(true, 'menu')
+    input.setBlocked(false, 'panel')
+    walk()
+    expect(input.read()).toEqual({ moveX: 0, moveY: 0, action: 'none' })
+    input.setBlocked(false, 'menu')
+    walk()
+    expect(input.read()).not.toMatchObject({ moveX: 0, moveY: 0 })
+    tracker.dispose()
+  })
+
   it('follows a remapped interact key for holding', () => {
     const bindings = { ...DEFAULT_KEY_BINDINGS, interact: ['KeyR'] }
     const tracker = createKeyboardTracker(window, bindings)

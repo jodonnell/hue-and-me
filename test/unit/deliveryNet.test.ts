@@ -83,8 +83,8 @@ function withBundle(): Omit<GameState, 'layout'> & { layout: GameState['layout']
 }
 
 describe('delivery in snapshots', () => {
-  it('uses protocol 12 (serving across the desk, the walk-out tip)', () => {
-    expect(PROTOCOL_VERSION).toBe(12)
+  it('uses protocol 12 or later (serving across the desk, the walk-out tip)', () => {
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(12)
   })
 
   it('never holds more floating amounts than a snapshot may carry', () => {

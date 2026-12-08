@@ -291,6 +291,14 @@ export function createGuestLobby({
     game = null
     rejoin = { since: now(), waitMs: NET_CONFIG.rejoinRetryMs }
     pause = pauseForAway(pause, selfId ? partnerOf(selfId) : 'p1')
+    // This player's own menu went with the link (the host closes it too), so it doesn't flash
+    // back up on rejoin before the host's pause arrives.
+    const self = selfId
+    pause = {
+      ...pause,
+      menu: pause.menu.filter((id) => id !== self),
+      settings: pause.settings.filter((id) => id !== self),
+    }
     store.set({
       link: 'reconnecting',
       pause,
@@ -464,6 +472,14 @@ export function createGuestLobby({
     setResumeReady(ready) {
       if (closed || !welcomed || !pause || store.get().phase !== 'started') return
       send({ t: 'resumeReady', ready })
+    },
+    openMenu(screen = 'menu') {
+      if (closed || !welcomed || store.get().phase !== 'started') return
+      send({ t: 'menu', screen })
+    },
+    closeMenu() {
+      if (closed || !welcomed || store.get().phase !== 'started') return
+      send({ t: 'menu', screen: null })
     },
     retry() {
       if (closed || store.get().link !== 'lost') return

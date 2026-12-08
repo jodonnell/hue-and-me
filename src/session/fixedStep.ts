@@ -11,8 +11,11 @@ export interface FixedStepClock {
   advance(now: number): number
   /** Fraction of a step elapsed since the last step, at `now`, clamped to 0..1. */
   alpha(now: number): number
-  /** Starts counting from `now` with no backlog (e.g. on start or resume). */
-  reset(now: number): void
+  /**
+   * Starts counting from `now` with `backlogMs` of a step already elapsed (default none), e.g. on
+   * start, or on resume carrying over the part-step a pause froze.
+   */
+  reset(now: number, backlogMs?: number): void
 }
 
 export interface FixedStepOptions {
@@ -52,9 +55,9 @@ export function createFixedStepClock({
       const pending = backlog + Math.max(0, now - last)
       return Math.min(1, pending / stepMs)
     },
-    reset(now) {
+    reset(now, backlogMs = 0) {
       last = now
-      backlog = 0
+      backlog = Math.min(Math.max(0, backlogMs), stepMs - Number.EPSILON)
     },
   }
 }

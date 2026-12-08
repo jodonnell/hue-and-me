@@ -16,6 +16,7 @@ import {
   type LobbyPlayer,
   type LobbyRequest,
   type LobbyState,
+  type MenuScreen,
   type PauseState,
   type OrderClaim,
   type PlayerAction,
@@ -89,6 +90,11 @@ export type GuestMessage =
   | { t: 'input'; input: GuestInput }
   /** While the game is paused: the guest is (or is no longer) ready to carry on. */
   | { t: 'resumeReady'; ready: boolean }
+  /**
+   * During the game: the guest opened its game menu (`menu`), moved to Settings (`settings`), or
+   * closed it (`null`). The host pauses for both while it's open and says why.
+   */
+  | { t: 'menu'; screen: MenuScreen | null }
   /** A sign of life, sent every second (see `heartbeat.ts`). */
   | { t: 'ping' }
 
@@ -223,15 +229,17 @@ function playerIds(value: unknown): PlayerId[] | null {
 }
 
 /**
- * A pause as the host sends it: nobody both away and ready, a countdown only when all are in and
- * the host's menu is closed.
+ * A pause as the host sends it: nobody both away and ready, nobody away with a menu open, Settings
+ * only for players with a menu open, and a countdown only when all are in and every menu is
+ * closed.
  */
 function decodePause(value: unknown, config: Config): PauseState | null | undefined {
   if (value === null) return null
   if (!isObject(value)) return undefined
   const away = playerIds(field(value, 'away'))
   const ready = playerIds(field(value, 'ready'))
-  const menu = field(value, 'menu')
+  const menu = playerIds(field(value, 'menu'))
+  const settings = playerIds(field(value, 'settings'))
   const rawCountdown = field(value, 'countdown')
   const countdown =
     rawCountdown === null
@@ -242,10 +250,12 @@ function decodePause(value: unknown, config: Config): PauseState | null | undefi
           rawCountdown <= config.resumeCountdownSeconds
         ? rawCountdown
         : undefined
-  if (!away || !ready || countdown === undefined || typeof menu !== 'boolean') return undefined
+  if (!away || !ready || !menu || !settings || countdown === undefined) return undefined
   if (ready.some((id) => away.includes(id))) return undefined
-  if (countdown !== null && (away.length > 0 || menu)) return undefined
-  return { away, ready, countdown, menu }
+  if (menu.some((id) => away.includes(id))) return undefined
+  if (settings.some((id) => !menu.includes(id))) return undefined
+  if (countdown !== null && (away.length > 0 || menu.length > 0)) return undefined
+  return { away, ready, countdown, menu, settings }
 }
 
 function decodeLobbyRequest(value: unknown): LobbyRequest | null {
@@ -392,6 +402,12 @@ export function decodeGuestMessage(data: unknown): GuestMessage | null {
     case 'resumeReady': {
       const ready = field(fields, 'ready')
       return typeof ready === 'boolean' ? { t: 'resumeReady', ready } : null
+    }
+    case 'menu': {
+      const screen = field(fields, 'screen')
+      return screen === null || screen === 'menu' || screen === 'settings'
+        ? { t: 'menu', screen }
+        : null
     }
     case 'ping':
       return { t: 'ping' }

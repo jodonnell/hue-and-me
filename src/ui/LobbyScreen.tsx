@@ -45,9 +45,9 @@ export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
           onResumeReady={lobby.setResumeReady}
           onRetry={lobby.retry}
           connectionReport={lobby.connectionReport}
-          {...(isHost(lobby)
-            ? { onOpenMenu: lobby.openMenu, onCloseMenu: lobby.closeMenu, onSave: lobby.save }
-            : {})}
+          onOpenMenu={lobby.openMenu}
+          onCloseMenu={lobby.closeMenu}
+          onSave={isHost(lobby) ? lobby.save : undefined}
         />
       </Suspense>
     )

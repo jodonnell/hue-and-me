@@ -112,7 +112,13 @@ describe("the host's game menu", () => {
 
     host.openMenu()
     await ctx.network.flush()
-    const menu = { away: [], ready: ['p1', 'p2'], countdown: null, menu: true }
+    const menu = {
+      away: [],
+      ready: ['p1', 'p2'],
+      countdown: null,
+      menu: ['p1' as const],
+      settings: [],
+    }
     expect(host.getView().pause).toEqual(menu)
     expect(guest.getView().pause).toEqual(menu)
     const tick = host.getView().game!.getFrame().current.tick
@@ -145,10 +151,22 @@ describe("the host's game menu", () => {
     await ctx.run(NET_CONFIG.linkTimeoutMs + 100)
     const back = ctx.join(theo)
     await ctx.settle()
-    expect(host.getView().pause).toEqual({ away: [], ready: [], countdown: null, menu: true })
+    expect(host.getView().pause).toEqual({
+      away: [],
+      ready: [],
+      countdown: null,
+      menu: ['p1' as const],
+      settings: [],
+    })
     host.closeMenu()
     await ctx.network.flush()
-    expect(host.getView().pause).toEqual({ away: [], ready: ['p1'], countdown: null, menu: false })
+    expect(host.getView().pause).toEqual({
+      away: [],
+      ready: ['p1'],
+      countdown: null,
+      menu: [],
+      settings: [],
+    })
     back.setResumeReady(true)
     await ctx.network.flush()
     expect(host.getView().pause?.countdown).toBe(CONFIG.resumeCountdownSeconds)

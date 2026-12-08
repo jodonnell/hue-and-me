@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   BINDING_ACTIONS,
   LETTER_ACTIONS,
@@ -22,6 +22,7 @@ import {
   type Settings,
 } from '@/src/session'
 import { ACTION_LABELS, keyLabel } from './prompts'
+import { useFocusTrap } from './useFocusTrap'
 import {
   useDetectedKeyLayout,
   useSettings,
@@ -31,6 +32,11 @@ import {
 
 interface SettingsScreenProps {
   onBack: () => void
+  /**
+   * Opened from the game menu: shown over the paused game (as a dialog, taking focus) with
+   * "Back to game menu", instead of as its own screen. Changes apply at once either way.
+   */
+  inGame?: boolean
 }
 
 /** Notes shown under an action's name. */
@@ -111,9 +117,10 @@ function bindMessage(
 
 /**
  * Settings (the UI spec's accessibility rules): remappable keys, volumes (stored for when sound arrives),
- * UI scale and reduced motion. Everything is saved in this browser as it changes.
+ * UI scale and reduced motion. Everything is saved in this browser as it changes, and applies at
+ * once, also in a game (from the game menu, `inGame`).
  */
-export function SettingsScreen({ onBack }: SettingsScreenProps) {
+export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) {
   const store = useSettingsStore()
   const settings = useSettings()
   const systemReduces = useSystemReducedMotion()
@@ -122,6 +129,11 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
   const scaleId = useId()
   const motionId = useId()
   const layoutId = useId()
+  const titleId = useId()
+  const panelRef = useRef<HTMLElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  // Over a game, Tab stays inside Settings.
+  useFocusTrap(dialogRef, inGame)
   const detected = useDetectedKeyLayout()
   const layout = effectiveKeyLayout(settings.keyboardLayout, detected)
   const letterBindings = letterKeyBindings(settings.bindings, layout)
@@ -178,205 +190,228 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
 
   const update = (patch: Partial<Settings>) => store.update(patch)
 
-  return (
-    <main className="screen panel-screen settings-screen">
-      <section className="panel" aria-labelledby="screen-title">
-        <h1 id="screen-title">Settings</h1>
-        <div className="panel-body">
-          <section aria-labelledby="controls-title" className="settings-section">
-            <h2 id="controls-title">Controls</h2>
-            <p className="form-note">
-              Choose a key, then press the new one. A key does one thing: picking a key another
-              action uses swaps them.
-            </p>
-            <p className="setting-row">
-              <label htmlFor={layoutId}>Keyboard layout</label>
-              <select
-                id={layoutId}
-                value={settings.keyboardLayout}
-                onChange={(event) =>
-                  update({ keyboardLayout: event.target.value as KeyboardLayoutSetting })
-                }
-              >
-                {KEYBOARD_LAYOUT_SETTINGS.map((choice) => (
-                  <option key={choice} value={choice}>
-                    {choice === 'auto' ? automaticLayoutName(detected) : LAYOUT_NAMES[choice]}
-                  </option>
-                ))}
-              </select>
-            </p>
-            <p className="form-note">
-              Keys work by where they sit on the keyboard, so the movement keys keep their shape on
-              any layout; the labels show what your layout prints on them. Pick your layout if
-              they're wrong.
-            </p>
-            <table className="bindings-table">
-              <thead>
-                <tr>
-                  <th scope="col">Action</th>
-                  <th scope="col">Key</th>
-                  <th scope="col">Second key</th>
-                </tr>
-              </thead>
-              <tbody>
-                {BINDING_ACTIONS.map((action) => {
-                  const keys = settings.bindings[action]
-                  return (
-                    <tr key={action}>
-                      <th scope="row">
-                        {ACTION_LABELS[action]}
-                        {ACTION_NOTES[action] && (
-                          <span className="binding-note">{ACTION_NOTES[action]}</span>
-                        )}
-                      </th>
-                      {SLOTS.map((slot) => {
-                        const code = keys[slot]
-                        const name = ACTION_LABELS[action]
-                        const which = slot === 0 ? 'key' : 'second key'
-                        if (action === LOCKED_BINDING.action && slot === LOCKED_BINDING.slot) {
-                          return (
-                            <td key={slot}>
-                              <kbd className="binding-fixed" title="Esc always opens menus">
-                                {keyLabel(LOCKED_BINDING.code, layout)}
-                              </kbd>
-                            </td>
-                          )
-                        }
-                        // The second key can be added once there is a main key.
-                        if (slot > keys.length) return <td key={slot} />
-                        const waiting = capturing?.action === action && capturing.slot === slot
+  // Over a game, keyboard players start inside Settings rather than on the menu behind it.
+  useEffect(() => {
+    if (inGame) panelRef.current?.focus()
+  }, [inGame])
+
+  const panel = (
+    <section
+      ref={panelRef}
+      className="panel"
+      aria-labelledby={inGame ? titleId : 'screen-title'}
+      tabIndex={inGame ? -1 : undefined}
+    >
+      <h1 id={inGame ? titleId : 'screen-title'}>Settings</h1>
+      <div className="panel-body">
+        <section aria-labelledby="controls-title" className="settings-section">
+          <h2 id="controls-title">Controls</h2>
+          <p className="form-note">
+            Choose a key, then press the new one. A key does one thing: picking a key another action
+            uses swaps them.
+          </p>
+          <p className="setting-row">
+            <label htmlFor={layoutId}>Keyboard layout</label>
+            <select
+              id={layoutId}
+              value={settings.keyboardLayout}
+              onChange={(event) =>
+                update({ keyboardLayout: event.target.value as KeyboardLayoutSetting })
+              }
+            >
+              {KEYBOARD_LAYOUT_SETTINGS.map((choice) => (
+                <option key={choice} value={choice}>
+                  {choice === 'auto' ? automaticLayoutName(detected) : LAYOUT_NAMES[choice]}
+                </option>
+              ))}
+            </select>
+          </p>
+          <p className="form-note">
+            Keys work by where they sit on the keyboard, so the movement keys keep their shape on
+            any layout; the labels show what your layout prints on them. Pick your layout if they're
+            wrong.
+          </p>
+          <table className="bindings-table">
+            <thead>
+              <tr>
+                <th scope="col">Action</th>
+                <th scope="col">Key</th>
+                <th scope="col">Second key</th>
+              </tr>
+            </thead>
+            <tbody>
+              {BINDING_ACTIONS.map((action) => {
+                const keys = settings.bindings[action]
+                return (
+                  <tr key={action}>
+                    <th scope="row">
+                      {ACTION_LABELS[action]}
+                      {ACTION_NOTES[action] && (
+                        <span className="binding-note">{ACTION_NOTES[action]}</span>
+                      )}
+                    </th>
+                    {SLOTS.map((slot) => {
+                      const code = keys[slot]
+                      const name = ACTION_LABELS[action]
+                      const which = slot === 0 ? 'key' : 'second key'
+                      if (action === LOCKED_BINDING.action && slot === LOCKED_BINDING.slot) {
                         return (
                           <td key={slot}>
-                            <span className="binding-cell">
-                              <button
-                                type="button"
-                                className={waiting ? 'key-button is-waiting' : 'key-button'}
-                                aria-pressed={waiting}
-                                aria-label={
-                                  code
-                                    ? `${name} ${which}: ${keyLabel(code, layout)}. Change`
-                                    : `Add a ${which} for ${name}`
-                                }
-                                onClick={() => startCapture(action, slot)}
-                              >
-                                {waiting ? 'Press a key…' : code ? keyLabel(code, layout) : 'Add'}
-                              </button>
-                              {code && slot === 1 && (
-                                <button
-                                  type="button"
-                                  className="key-remove"
-                                  aria-label={`Remove ${name}'s second key`}
-                                  onClick={() => remove(action, slot)}
-                                >
-                                  ×
-                                </button>
-                              )}
-                            </span>
+                            <kbd className="binding-fixed" title="Esc always opens menus">
+                              {keyLabel(LOCKED_BINDING.code, layout)}
+                            </kbd>
                           </td>
                         )
-                      })}
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-            <p className="settings-message" role="status" aria-live="polite">
-              {message}
-            </p>
-            <button
-              type="button"
-              className="small-button"
-              onClick={() => {
-                setCapturing(null)
-                store.resetBindings()
-                setMessage('Controls are back to the defaults.')
-              }}
-            >
-              Reset controls
-            </button>
-            {offerLetters && (
-              <button
-                type="button"
-                className="small-button"
-                onClick={() => {
-                  setCapturing(null)
-                  store.update({ bindings: letterBindings })
-                  setMessage(lettersMessage(settings.bindings, letterBindings, layout))
-                }}
-              >
-                Put actions on their letters ({LETTERS_TEXT})
-              </button>
-            )}
-          </section>
-
-          <section aria-labelledby="sound-title" className="settings-section">
-            <h2 id="sound-title">Sound</h2>
-            <p className="form-note">
-              There's no sound yet; these levels are kept for when there is.
-            </p>
-            {VOLUMES.map(({ key, label }) => (
-              <VolumeSlider
-                key={key}
-                label={label}
-                value={settings[key]}
-                onChange={(value) => update({ [key]: value })}
-              />
-            ))}
-          </section>
-
-          <section aria-labelledby="display-title" className="settings-section">
-            <h2 id="display-title">Display</h2>
-            <p className="setting-row">
-              <label htmlFor={scaleId}>UI scale</label>
-              <select
-                id={scaleId}
-                value={settings.uiScale}
-                onChange={(event) => update({ uiScale: Number(event.target.value) })}
-              >
-                {SETTINGS_CONFIG.uiScales.map((scale) => (
-                  <option key={scale} value={scale}>
-                    {scale}%
-                  </option>
-                ))}
-              </select>
-            </p>
-            <p className="setting-row">
-              <label htmlFor={motionId}>Reduced motion</label>
-              <select
-                id={motionId}
-                value={settings.reducedMotion}
-                onChange={(event) =>
-                  update({ reducedMotion: event.target.value as ReducedMotionSetting })
-                }
-              >
-                <option value="system">Follow system (now {systemReduces ? 'on' : 'off'})</option>
-                <option value="on">On</option>
-                <option value="off">Off</option>
-              </select>
-            </p>
-            <p className="form-note">
-              Reduced motion stops the walking bob, the pulsing highlight and menu animations.
-            </p>
-          </section>
-
+                      }
+                      // The second key can be added once there is a main key.
+                      if (slot > keys.length) return <td key={slot} />
+                      const waiting = capturing?.action === action && capturing.slot === slot
+                      return (
+                        <td key={slot}>
+                          <span className="binding-cell">
+                            <button
+                              type="button"
+                              className={waiting ? 'key-button is-waiting' : 'key-button'}
+                              aria-pressed={waiting}
+                              aria-label={
+                                code
+                                  ? `${name} ${which}: ${keyLabel(code, layout)}. Change`
+                                  : `Add a ${which} for ${name}`
+                              }
+                              onClick={() => startCapture(action, slot)}
+                            >
+                              {waiting ? 'Press a key…' : code ? keyLabel(code, layout) : 'Add'}
+                            </button>
+                            {code && slot === 1 && (
+                              <button
+                                type="button"
+                                className="key-remove"
+                                aria-label={`Remove ${name}'s second key`}
+                                onClick={() => remove(action, slot)}
+                              >
+                                ×
+                              </button>
+                            )}
+                          </span>
+                        </td>
+                      )
+                    })}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p className="settings-message" role="status" aria-live="polite">
+            {message}
+          </p>
           <button
             type="button"
             className="small-button"
             onClick={() => {
               setCapturing(null)
-              store.resetAll()
-              setMessage('Every setting is back to its default.')
+              store.resetBindings()
+              setMessage('Controls are back to the defaults.')
             }}
           >
-            Reset all settings
+            Reset controls
           </button>
-        </div>
-        <button type="button" className="back-button" onClick={onBack}>
-          Back to menu
+          {offerLetters && (
+            <button
+              type="button"
+              className="small-button"
+              onClick={() => {
+                setCapturing(null)
+                store.update({ bindings: letterBindings })
+                setMessage(lettersMessage(settings.bindings, letterBindings, layout))
+              }}
+            >
+              Put actions on their letters ({LETTERS_TEXT})
+            </button>
+          )}
+        </section>
+
+        <section aria-labelledby="sound-title" className="settings-section">
+          <h2 id="sound-title">Sound</h2>
+          <p className="form-note">
+            There's no sound yet; these levels are kept for when there is.
+          </p>
+          {VOLUMES.map(({ key, label }) => (
+            <VolumeSlider
+              key={key}
+              label={label}
+              value={settings[key]}
+              onChange={(value) => update({ [key]: value })}
+            />
+          ))}
+        </section>
+
+        <section aria-labelledby="display-title" className="settings-section">
+          <h2 id="display-title">Display</h2>
+          <p className="setting-row">
+            <label htmlFor={scaleId}>UI scale</label>
+            <select
+              id={scaleId}
+              value={settings.uiScale}
+              onChange={(event) => update({ uiScale: Number(event.target.value) })}
+            >
+              {SETTINGS_CONFIG.uiScales.map((scale) => (
+                <option key={scale} value={scale}>
+                  {scale}%
+                </option>
+              ))}
+            </select>
+          </p>
+          <p className="setting-row">
+            <label htmlFor={motionId}>Reduced motion</label>
+            <select
+              id={motionId}
+              value={settings.reducedMotion}
+              onChange={(event) =>
+                update({ reducedMotion: event.target.value as ReducedMotionSetting })
+              }
+            >
+              <option value="system">Follow system (now {systemReduces ? 'on' : 'off'})</option>
+              <option value="on">On</option>
+              <option value="off">Off</option>
+            </select>
+          </p>
+          <p className="form-note">
+            Reduced motion stops the walking bob, the pulsing highlight and menu animations.
+          </p>
+        </section>
+
+        <button
+          type="button"
+          className="small-button"
+          onClick={() => {
+            setCapturing(null)
+            store.resetAll()
+            setMessage('Every setting is back to its default.')
+          }}
+        >
+          Reset all settings
         </button>
-      </section>
-    </main>
+      </div>
+      <button type="button" className="back-button" onClick={onBack}>
+        {inGame ? 'Back to game menu' : 'Back to menu'}
+      </button>
+    </section>
   )
+
+  if (inGame) {
+    return (
+      <div
+        ref={dialogRef}
+        className="game-settings settings-screen"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
+        {panel}
+      </div>
+    )
+  }
+  return <main className="screen panel-screen settings-screen">{panel}</main>
 }
 
 interface VolumeSliderProps {

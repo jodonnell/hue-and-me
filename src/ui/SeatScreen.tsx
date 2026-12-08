@@ -18,14 +18,17 @@ export function SeatScreen({ session, onLeave }: SeatScreenProps) {
   const game = view.room?.game
   if (view.phase === 'playing' && view.room && game) {
     const room = session.room()
-    // Seat 1 hosts: it has the game menu (Esc) and Save.
-    const host =
-      room && 'start' in room
-        ? { onOpenMenu: room.openMenu, onCloseMenu: room.closeMenu, onSave: room.save }
-        : {}
+    // Both seats have the game menu (Esc); seat 1 hosts, so it also has Save.
     return (
       <Suspense fallback={<p className="loading">Loading the store…</p>}>
-        <OnlineGameScreen game={game} view={view.room} onLeave={onLeave} {...host} />
+        <OnlineGameScreen
+          game={game}
+          view={view.room}
+          onLeave={onLeave}
+          onOpenMenu={room?.openMenu}
+          onCloseMenu={room?.closeMenu}
+          onSave={room && 'start' in room ? room.save : undefined}
+        />
       </Suspense>
     )
   }

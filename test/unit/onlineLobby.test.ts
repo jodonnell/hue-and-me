@@ -525,7 +525,8 @@ describe('playing online', () => {
       away: ['p2'],
       ready: [],
       countdown: null,
-      menu: false,
+      menu: [],
+      settings: [],
     })
     expect(ctx.host.getView().notice).toMatch(/Theo lost the connection/)
     // The last frame stays on screen, and nothing moves.

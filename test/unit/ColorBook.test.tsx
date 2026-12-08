@@ -246,7 +246,7 @@ describe('the color book', () => {
   })
 
   it('leaves Tab alone while paused, like the other shortcuts', () => {
-    const MENU = { away: [], ready: [], countdown: null, menu: true }
+    const MENU = { away: [], ready: [], countdown: null, menu: ['p1' as const], settings: [] }
     renderGame(createSettingsStore(null), { ...VIEW, pause: MENU })
     expect(press('Tab').defaultPrevented).toBe(false)
     expect(queryBook()).toBeNull()
@@ -298,7 +298,7 @@ describe('the color book', () => {
   })
 
   it('Esc closes the book while paused for a dropped connection', () => {
-    const DROP = { away: ['p2' as const], ready: [], countdown: null, menu: false }
+    const DROP = { away: ['p2' as const], ready: [], countdown: null, menu: [], settings: [] }
     const { handlers, rerender } = renderGame()
     press('Tab')
     rerender({ ...VIEW, pause: DROP })
@@ -309,7 +309,7 @@ describe('the color book', () => {
   })
 
   it('clicking the recipe-book hint does nothing while paused', () => {
-    const MENU = { away: [], ready: [], countdown: null, menu: true }
+    const MENU = { away: [], ready: [], countdown: null, menu: ['p1' as const], settings: [] }
     renderGame(createSettingsStore(null), { ...VIEW, pause: MENU })
     fireEvent.click(screen.getByRole('button', { name: 'Tab Recipe book' }))
     expect(queryBook()).toBeNull()

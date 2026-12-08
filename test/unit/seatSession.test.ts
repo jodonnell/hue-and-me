@@ -165,7 +165,8 @@ describe('seat tabs', () => {
       away: ['p2'],
       ready: [],
       countdown: null,
-      menu: false,
+      menu: [],
+      settings: [],
     })
     const twoAgain = b.open(2)
     await b.run(NET_CONFIG.seatRetryMs)

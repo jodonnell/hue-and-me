@@ -842,6 +842,28 @@
   max-width: 40rem;
 }
 
+/* Settings opened from the game menu: over the paused game, scrolling on its own. */
+.game-settings {
+  position: absolute;
+  inset: 0;
+  max-width: none;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 1rem;
+  overflow-y: auto;
+  background: rgb(43 36 32 / 35%);
+}
+
+.game-settings .panel {
+  width: 100%;
+  max-width: 40rem;
+}
+
+.game-settings .panel:focus {
+  outline: none;
+}
+
 .settings-section {
   margin-bottom: 1.25rem;
 }

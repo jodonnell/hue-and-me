@@ -49,6 +49,12 @@ export interface LocalGame extends PlayableGame {
   /** Pauses ticking; the frame stays readable. Call before throwing the game away. */
   stop(): void
   readonly running: boolean
+  /**
+   * Pauses (no ticks: nobody moves and no timer runs, the frame stays still) or carries on, for
+   * the game menu. Carrying on starts from the present, so no time passes while paused.
+   */
+  setPaused(paused: boolean): void
+  readonly paused: boolean
   /** The debug restock (`CONFIG.debug.restock`): supplies back up to the starting amounts. */
   restock(): void
   /**
@@ -75,6 +81,9 @@ export function createLocalGame({
   let current = initialState ?? createGame(seed, config)
   let previous = current
   let cancelFrame: (() => void) | null = null
+  let paused = false
+  /** While paused: how far between the last two states the picture froze (0..1). */
+  let frozenAlpha = 1
   const listeners = new Set<() => void>()
   const selectHud = () =>
     selectPlayerHud(current, playerId, config, {
@@ -101,16 +110,18 @@ export function createLocalGame({
   })
 
   const loop = () => {
-    clock.advance(now())
+    if (!paused) clock.advance(now())
     cancelFrame = scheduleFrame(loop)
   }
+  const ticking = () => cancelFrame !== null && !paused
 
   return {
     selfId: playerId,
     getFrame() {
       // Catch up first, so a renderer frame never lands past the latest tick.
-      if (cancelFrame) clock.advance(now())
-      return { previous, current, alpha: cancelFrame ? clock.alpha(now()) : 1 }
+      if (ticking()) clock.advance(now())
+      if (ticking()) return { previous, current, alpha: clock.alpha(now()) }
+      return { previous, current, alpha: paused && cancelFrame ? frozenAlpha : 1 }
     },
     getHud: () => hud,
     subscribe(listener) {
@@ -141,6 +152,22 @@ export function createLocalGame({
     },
     get running() {
       return cancelFrame !== null
+    },
+    setPaused(next) {
+      if (next === paused) return
+      if (next) {
+        // Freeze the picture where it is (between the last two states), rather than snapping.
+        if (cancelFrame) clock.advance(now())
+        frozenAlpha = cancelFrame ? clock.alpha(now()) : 1
+        paused = true
+        return
+      }
+      paused = false
+      // Carry on from the frozen moment: no time passes while paused, and nothing jumps.
+      clock.reset(now(), frozenAlpha * tickDurationMs(config))
+    },
+    get paused() {
+      return paused
     },
   }
 }

@@ -12,8 +12,8 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 12/13       |
-| 3    | Days, finances, inventory and storage      | 0/7 (draft) |
+| 2    | Paint production and customers             | 13/13 ✅    |
+| 3    | Days, finances, inventory and storage      | 0/7         |
 | 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
@@ -194,19 +194,30 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - Walking out adds an extra tip (config, e.g. +5% of the can's price, whole dollars, paid once per order or per can — decide) shown as its own floating amount; record it in the Pricing spec.
   - **Done when:** tests cover serving across the desk (single can and bundle), the customer walking up and returning, the walk-out bonus paid exactly once, and both ways in networked play.
 
-- [ ] **2.13 Settings in game**
+- [x] **2.13 Settings in game**
   - Requested by the user: Settings (keys, keyboard layout, volume, UI scale, reduced motion) reachable during a game from the host's Esc menu and a new guest menu (the guest gets an Esc menu with Settings, Resume and Leave game). Opening either pauses both players like the host menu (1.8), with the reason shown to the partner.
   - Changes apply live (bindings, labels, scale, motion) without leaving the game.
   - **Done when:** tests cover opening Settings from both menus, both players pausing and resuming, live-applied changes in local and networked play, and Esc/Cancel handling with overlays open.
 
 ### Task 3 — Days, finances, inventory and storage (specs: Days, Pricing, Inventory, Leftover paint)
 
-Drafted early at the user's request; revisit when Task 2 is done. Day structure (answered): 4 minutes open, then a fixed ~1 minute after hours ending in "lights out" (`ideas.md`, ideas 10/17).
+Revised after Task 2. Day structure (answered): 4 minutes open, then a fixed ~1 minute after hours ending in "lights out" (`ideas.md`, ideas 10/17).
+
+What Task 2 leaves for this task to build on (read the 2.x "Decisions made" first):
+
+- `stats` already totals served/lost customers, sales and tips; money events float in the world; closed orders are pruned. Extend these rather than adding a parallel tracker.
+- Every can's cost is the material cost of its contents (2.1), so cost of goods sold, waste and stored value can be read off cans as they're sold, thrown away or kept.
+- The 2.10 playtest bots (`test/unit/playtestBot.ts`) play the real sim at walking speed; 3.7's economy simulation should drive them (or a faster variant) rather than a separate model. Measured: one shaker lets a pair make about 3.2 cans a minute at best (15 s per shake), so a 4-minute day tops out near 13–16 cans per shaker.
+- Task 2's open store (arrivals every 15–25 s, about 12–16 customers in 4 minutes, start and early colors unlocked) is far busier than the Days spec's day 1–2 demand (3–5 cans). Days replace it; the demand table and patience are retuned in 3.7 from the bots, with the 2.10 numbers as the reference for "busy".
+- Stock only refills through a dev-only restock button; 3.4 makes purchasing the real path and keeps the button dev-only.
+- Pause and menus (1.8, 2.13) must stop the day timer as well as ticks; the guest's predicted HUD timer must not run ahead during a pause.
+- The serving layout changed in 2.12 (queue on the west wall, one pickup collection spot); Task 4's equipment placement must keep collection spots clear of queue tiles.
 
 - [ ] **3.1 The day loop**
   - Sim day phases: before opening (unlocks, forecast, stock; both ready, host confirms, 3 s countdown), open for 4 minutes (customers arrive only now), after hours for about 1 minute (no arrivals; customers inside keep waiting; players finish orders and prep paint for tomorrow with supplies on hand), lights out (production stops; customers still inside leave as lost), then results. Day number and a HUD timer (top centre).
   - Update the Days spec text and the shaker-capacity design notes for the 4-minute day (at most 16 cans per shaker while open). Replace Task 2's endless open store with days; arrivals per day follow the Days spec's demand table (counted in cans), seeded per day.
   - Unfinished cans carry over: machine timers resume next day; pending decisions happen in 3.2.
+  - Customers mid-collection (2.12) or with a set-aside bundle at lights out leave as lost and their cans revert to finished paint (as for abandoned orders in 2.9).
   - **Done when:** tests cover phase transitions and confirmations from both players, arrivals only while open, end-of-day losses, timers resuming, and a day played through in networked play.
 
 - [ ] **3.2 End-of-day results and saving**
@@ -226,12 +237,12 @@ Drafted early at the user's request; revisit when Task 2 is done. Day structure 
   - **Done when:** tests cover cart edits from both players, approvals, refusals for cash and capacity, exactly-once charging, deliveries, and the forecast.
 
 - [ ] **3.5 Leftover paint and storage**
-  - Shelf cans labelled with code, name and sheen; a new order matching a stored can highlights it; retrieve and deliver without reprocessing. Storage upgrades (Leftover paint spec table) bought in 3.4's storage tab and shown physically.
+  - Shelf cans labelled with code, name and sheen; a new order matching a stored can highlights it (extend 2.8's ticket highlight and 2.9's item matching, which already count any matching finished can); retrieve and deliver without reprocessing. Storage upgrades (Leftover paint spec table) bought in 3.4's storage tab and shown physically.
   - Throwing away records wasted material with no refund.
   - **Done when:** tests cover matching stored cans to orders, delivery from storage, upgrades, waste records, and storage persisting across days and saves.
 
 - [ ] **3.6 Progression and unlocks**
-  - Unlocks by day, lifetime sales and purchases per the Days spec table (colors, ingredients, sheens, multi-can orders); unlocked products may be ordered even if out of stock. Show unlocks before each day.
+  - Unlocks by day, lifetime sales and purchases per the Days spec table (colors, ingredients, sheens, multi-can orders), replacing Task 2's fixed open-store unlocks; unlocked products may be ordered even if out of stock. Show unlocks before each day. Campaigns saved during Task 2 get their unlocks recomputed from their day count on load.
   - Emergency supplier credit (Pricing spec default) so a campaign can't get stuck.
   - **Done when:** tests cover each unlock trigger, out-of-stock orders, and the emergency credit being offered, repaid with surcharge, and limited to one at a time.
 
@@ -371,7 +382,7 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 1.8: Campaign types and capture/restore live in sim (`src/sim/campaign.ts`); the save record, validation, migrations (`MIGRATIONS[n]`, n → n+1), codes and storage in `src/save/`; when to save and sending copies in session. Rejoin tokens stay in `src/session/rejoinTokens.ts` (save can't import net).
 - 1.8: A Task 1 save holds id, label, created/saved times, room code, which player this browser played (`selfId`), `fromPartner`, both players' names and aprons, and the cans on the shelf. Saves hold no rejoin tokens; a continued room's partner place goes to whoever joins (saved apron offered, saved name if they typed none).
 - 1.8: Save codes are `HUE1.<CRC-32 hex>.<base64url(gzip(JSON))>`; codes up to 64K characters, unpacked JSON up to 256 KB (decompressed in 4 KB slices), labels 40 characters, 64 stored cans, 20 campaigns in `localStorage` key `hue-and-me-saves`.
-- 1.8: Esc (`cancel` binding) opens a host-only game menu (Resume, Save, Leave) that pauses both players (protocol 4: `pause.menu`, `campaignSaved`). On close, players who were playing when it opened count as ready; anyone who dropped or returned meanwhile must press Ready. Solo has no Save in Task 1.
+- 1.8: Esc (`cancel` binding) opens a host-only game menu (Resume, Save, Leave) that pauses both players (protocol 4: `pause.menu`, `campaignSaved`). On close, players who were playing when it opened count as ready; anyone who dropped or returned meanwhile must press Ready. Solo has no Save in Task 1. (Since 2.13 both players have a game menu; see 2.13.)
 - 1.8: On save the host sends the guest a copy without the token; a save made while the guest is away is sent when they rejoin. The guest keeps copies of one campaign per room, refuses copies dated over 10 minutes ahead of its clock, and a partner copy only replaces other partner copies in a full list.
 - 1.8: Continue reopens the saved room code (retrying a taken id 5 times at 1, 2, 4, 8 s), then opens under a new code and says so; restored cans go back to their own shelf slot, else the first free one, else they're dropped; spawn positions are fresh.
 - 1.8: Importing an older code of a campaign this browser has a later save of is refused (delete the later save first); store results (`stored`, `alreadySaved`, `newerKept`, `evicted`, `failed`) drive accurate messages.
@@ -381,7 +392,7 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 1.9: Tab is the recipe-book key and is captured only while playing and not paused. Recipe book, orders and ping show "coming soon" hints bottom-right (the recipe book became the color book in 2.6).
 - 1.9: Stored settings are parsed field by field; an action left without a key gets its free default keys, else the first free letter or digit, keeping the rest of the remap.
 - 1.9: Volumes default to master 80, music 70, effects 80 (stored only). UI scale 80–150% scales the HTML overlay via `--ui-scale`, never the canvas. Reduced motion follows the system by default (On/Off override) and stops walk bob, highlight pulse, arrow bounce and CSS transitions.
-- 1.9: The lobby remembers the last name and apron you pick; as a guest it replaces a continued campaign's saved partner name. Settings is reachable only from the main menu in Task 1.
+- 1.9: The lobby remembers the last name and apron you pick; as a guest it replaces a continued campaign's saved partner name. Settings is reachable only from the main menu in Task 1. (Since 2.13 Settings is also reachable from the in-game menu.)
 - 2.1: Cans have no base: a can holds a sheen (or none yet), whole ounces of all 5 ingredients, a state, hammer and shake progress in ticks, and a cost. Ingredient ids W Y B R K; symbols circle, sun, drop, heart, square.
 - 2.1: A can's cost is always the material cost of its contents at current prices: snapshots must match it exactly and saves recompute it on load. Pouring out (the mixer's Empty) keeps the can and its sheen and wastes only the paint.
 - 2.1: A shaken can stays "shaking" at full progress until taken out, which marks it finished. Colors are matched against the whole catalog regardless of unlocks; a partly filled can lists the colors it can still become.
@@ -434,6 +445,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.12: The starting desk changed so the queue can't wall in the pickup area: the queue runs down the west wall (x=1) with the register at x=1, and the pickup area moved to x=2–3 (rows 7–10 are `#q...........#`). Collection spots are customer tiles of the pickup area and front counter (the front counter now has `customerFacing: 'south'`) that don't touch a queue tile: (3,7) for the pickup area and (4..7,7) for the counter; they're never wait spots or queue places. A soak test (full queue, slow serving, 6 seeds × 8 min) checks nobody gets stuck. A waiting customer walks up when a can is set aside for their order in the pickup area (to that area's spot nearest the slot), or when a player behind the desk carries paint they'd accept (to the free spot nearest that player; each player calls only the oldest such order). Spots go to the oldest orders first; when the paint stops being ready the customer walks back to their wait spot. Patience keeps running.
 - 2.12: Across the desk, E at a bundle's pickup slot hands it over (`handOver`) once its customer stands at that area's spot; without the customer, E picks the bundle up. A carried can is handed across to a customer at any spot. Serving a customer wins over any other action in reach.
 - 2.12: Walk-out tip: 5% of the order total (rounded once, half up), paid once when the order completes, only if the completing delivery is made from the customer floor (the employee opening counts as behind the desk); floats as "+$N extra" and counts in `stats.tips`. Protocol 12. Measured with bots: pairs finish orders about 5 s faster with many more happy customers.
+- 2.13: Both players (and solo) have an Esc game menu: Resume, Settings, Save (host only) and Leave game (solo: Resume, Settings, Back to menu, no Save, pausing at once with no countdown). Pause state lists who has a menu open (`menu`) and who of them is in Settings (`settings`); the game resumes, with the 3 s countdown, only when no menu is open. The guest asks with a `menu` message (protocol 13) and its menu appears once the host's pause includes it (one round trip).
+- 2.13: A player who drops has their own menu closed; on return both press Ready as after any drop. The partner sees "X is in the game menu." or "X is changing settings." Settings stay per browser and are never sent to the partner; changes apply live.
+- 2.13: Esc goes to whatever is on top: a key being chosen in Settings, then Settings (back to the menu), then the menu (resume). With no menu open, an active production panel, the color book or the order list take Esc first; during a pause a disabled panel lets Esc open your menu. While your menu is open the game's keys are blocked (keyboard blocks are counted per source, panel or menu) and focus stays in the dialog.
 
 ## Development spec: development instructions
 
