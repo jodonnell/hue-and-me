@@ -179,6 +179,7 @@ describe('parseSave', () => {
           cash: 150,
           stats: sampleSave().campaign.stats,
           closing: { day: 0, storedValue: 0, workInProgress: 0 },
+          shelfCapacity: 2,
           day: 1,
         },
       })
@@ -252,7 +253,7 @@ describe('parseSave', () => {
         },
       },
     })
-    expect(SAVE_FORMAT_VERSION).toBe(6)
+    expect(SAVE_FORMAT_VERSION).toBe(7)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -591,5 +592,40 @@ describe('format 6: accounting', () => {
     const stats = { ...emptyStats(), walkOutTips: 3, spentOnCans: 15, spentOnStorage: 100 }
     const parsed = parseSave(rawCampaign({ stats }))
     expect(parsed.ok && parsed.save.campaign.stats).toEqual(stats)
+  })
+})
+
+describe('format 7: shelf storage', () => {
+  it('loads a format 6 save with the starting shelf', () => {
+    const v6Campaign = { ...(raw().campaign as Record<string, unknown>) }
+    delete v6Campaign.shelfCapacity
+    const result = parseSave({ ...raw(), version: 6, campaign: v6Campaign })
+    expect(result).toEqual({ ok: true, save: sampleSave() })
+    expect(result.ok && result.save.campaign.shelfCapacity).toBe(CONFIG.storage.startingCapacity)
+  })
+
+  it('keeps an upgraded shelf, fits a retuned capacity to the nearest below, refuses junk', () => {
+    for (const capacity of [2, 4, 8, 16, 24]) {
+      const result = parseSave(rawCampaign({ shelfCapacity: capacity }))
+      expect(result.ok && result.save.campaign.shelfCapacity).toBe(capacity)
+    }
+    // A capacity no upgrade gives (the upgrades were retuned since) still loads.
+    for (const [saved, loaded] of [
+      [3, 2],
+      [12, 8],
+      [25, 24],
+      [64, 24],
+      [0, 2],
+      [1, 2],
+    ]) {
+      const result = parseSave(rawCampaign({ shelfCapacity: saved }))
+      expect(result.ok && result.save.campaign.shelfCapacity).toBe(loaded)
+    }
+    for (const bad of [undefined, null, 8.5, '8', -2, 65]) {
+      expect(parseSave(rawCampaign({ shelfCapacity: bad }))).toEqual({
+        ok: false,
+        error: 'invalid',
+      })
+    }
   })
 })

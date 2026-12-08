@@ -1,7 +1,7 @@
 import type { DayHud, ShopHud, ShopPackHud, ShopProductHud } from '@/src/session'
 import {
-  CONFIG,
   productName,
+  type CartProduct,
   type DayForecast,
   type DayStep,
   type ProductId,
@@ -12,16 +12,19 @@ import { moneyText } from './dayText'
 /*
  * The shared shop between days (the Inventory spec): a tab per kind of supply (empty cans,
  * sheens, ingredients) and one for storage, with what's on hand now and once the cart is
- * delivered, the package sizes with their prices and discounts, and the cart's total and the cash
- * it leaves. Either player adds packages or takes them out; the sim checks every change (cash,
- * storage room, unlocks) and a change clears both ready marks, so both agree to the final cart.
- * The host's confirm buys it.
+ * delivered, the package sizes with their prices and discounts, the shelf upgrades (bought in
+ * order, one at a time), and the cart's total and the cash it leaves. Either player adds
+ * packages or takes them out; the sim checks every change (cash, storage room, unlocks) and a
+ * change clears both ready marks, so both agree to the final cart. The host's confirm buys it.
  */
 
-/** A cart change from a shop button: packages of a product's size added (or taken out). */
+/**
+ * A cart change from a shop button: packages of a product's size added (or taken out), or a shelf
+ * upgrade (`product` `shelf`, `pack` the upgrade).
+ */
 export type CartChangeHandler = (
   step: DayStep,
-  product: ProductId,
+  product: CartProduct,
   pack: number,
   delta: number
 ) => void
@@ -227,12 +230,30 @@ export function ShopTab({
   )
 }
 
-/** The storage tab: the shelf now and its upgrades (bought from the next update on). */
-export function StorageTab({ shop }: { shop: ShopHud }) {
+/**
+ * The storage tab: the shelf now (and once the cart is bought) and its upgrades, each with its
+ * price and whether it's owned, in the cart, or can be added. Upgrades are bought in order; taking
+ * one out of the cart takes out the ones after it too.
+ */
+export function StorageTab({
+  shop,
+  onChange,
+  disabled,
+}: {
+  shop: ShopHud
+  onChange: CartChangeHandler
+  disabled: boolean
+}) {
+  // Only the next upgrade to buy says why it can't be added (the later ones wait for it).
+  const next = shop.upgrades.find((u) => !u.owned && !u.inCart)?.pack
+  const after =
+    shop.projectedShelfCapacity !== shop.shelfCapacity ? ` → ${shop.projectedShelfCapacity}` : ''
   return (
     <div className="shop-tab">
       <p className="shop-room">
-        The shelf holds {shop.shelfCapacity} cans of finished paint. Bigger shelves are coming soon.
+        The shelf holds {shop.shelfCapacity}
+        {after} cans of finished paint, kept from day to day for orders that want them. Each upgrade
+        adds shelves in the store; buy them in order.
       </p>
       <table className="shop-storage">
         <thead>
@@ -243,13 +264,49 @@ export function StorageTab({ shop }: { shop: ShopHud }) {
           </tr>
         </thead>
         <tbody>
-          {CONFIG.storageUpgrades.map((upgrade) => (
-            <tr key={upgrade.capacity}>
-              <th scope="row">{upgrade.capacity} cans</th>
-              <td>{moneyText(upgrade.cost)}</td>
-              <td>{upgrade.capacity <= shop.shelfCapacity ? 'Owned' : 'Coming soon'}</td>
-            </tr>
-          ))}
+          {shop.upgrades.map((upgrade) => {
+            const label = `Shelf for ${upgrade.capacity} cans`
+            return (
+              <tr key={upgrade.pack}>
+                <th scope="row">{upgrade.capacity} cans</th>
+                <td>{moneyText(upgrade.cost)}</td>
+                <td>
+                  {upgrade.owned ? (
+                    'Owned'
+                  ) : upgrade.inCart ? (
+                    <>
+                      In cart{' '}
+                      <button
+                        type="button"
+                        className="small-button"
+                        aria-label={`Remove ${label}`}
+                        disabled={disabled}
+                        onClick={() => onChange(shop.step, 'shelf', upgrade.pack, -1)}
+                      >
+                        Remove
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="small-button"
+                        aria-label={`Add ${label}`}
+                        title={upgrade.addProblem ?? undefined}
+                        disabled={disabled || upgrade.addProblem !== null}
+                        onClick={() => onChange(shop.step, 'shelf', upgrade.pack, 1)}
+                      >
+                        Add
+                      </button>
+                      {upgrade.pack === next && upgrade.addProblem && (
+                        <span className="shop-refusal"> {upgrade.addProblem}</span>
+                      )}
+                    </>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
         </tbody>
       </table>
     </div>

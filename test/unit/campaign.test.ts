@@ -73,6 +73,7 @@ describe('captureCampaign', () => {
       cash: 205,
       stats,
       closing: { day: 0, storedValue: 0, workInProgress: 0 },
+      shelfCapacity: 2,
       day: 1,
     })
   })
@@ -97,6 +98,7 @@ describe('createGameFromCampaign', () => {
     cash: 150,
     stats: emptyStats(),
     closing: { day: 0, storedValue: 0, workInProgress: 0 },
+    shelfCapacity: 2,
     day: 1,
   }
 
@@ -322,6 +324,7 @@ describe('saving unfinished business', () => {
       cash: 234,
       stats,
       closing: { day: 0, storedValue: 0, workInProgress: 0 },
+      shelfCapacity: 2,
       day: 1,
     })
     expect(game.cash).toBe(234)

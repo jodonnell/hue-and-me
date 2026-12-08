@@ -7,6 +7,8 @@ import { placeProblem } from './finishing'
 import type { Apron, LobbyState } from './lobby'
 import { cansValue, recordClosing, recordWaste } from './ledger'
 import { log } from './log'
+import { shelfCapacity } from './review'
+import { withShelfCapacity } from './storage'
 import type {
   Can,
   CanContents,
@@ -25,7 +27,8 @@ import type {
  * Saves hold campaign state, never what happens mid-day: no customers or orders, no player
  * positions or open panels. They do hold every can in the store wherever it is (in a station,
  * a machine or a player's hands) with its progress, the shared cash and stock, the running
- * totals, the two players' names and aprons, what's unlocked and the day to play next. Later
+ * totals, the two players' names and aprons, what's unlocked, the day to play next and how big
+ * the completed-paint shelf is (its upgrades, see `storage.ts`). Later
  * releases add the equipment layout here (and a save-format migration in `src/save/` for older
  * saves).
  *
@@ -72,6 +75,8 @@ export interface CampaignState {
   stats: StoreStats
   /** What the last round-end review kept, at material cost (see `ledger.ts`). */
   closing: ClosingValue
+  /** How many cans the completed-paint shelf holds (one of `shelfCapacities`). */
+  shelfCapacity: number
   /**
    * The day a continued game starts on (before opening): the day after the one saved, if it was
    * over (lights out or results), otherwise the day saved, played again from the start.
@@ -150,6 +155,7 @@ export function captureCampaign(
     cash: settled.cash,
     stats: { ...settled.stats },
     closing: { ...settled.closing },
+    shelfCapacity: shelfCapacity(settled.layout),
     day: dayToContinue(settled),
   }
 }
@@ -182,7 +188,7 @@ function fallbackRank(station: Readonly<Station>): number {
 
 /**
  * A new game (fresh spawn positions), before opening on the campaign's day, with the campaign's
- * stock, cash, totals, unlocks and cans.
+ * shelf (built for its capacity), stock, cash, totals, unlocks and cans.
  * A stored can goes back into its own slot if that still exists and would take it, otherwise
  * into the first free slot that would (shelves first, then the front counter, then the rest);
  * cans with no room left are thrown away (their material cost recorded as waste). Carried cans
@@ -194,7 +200,11 @@ export function createGameFromCampaign(
   campaign: CampaignState,
   config: Config = CONFIG
 ): GameState {
-  const game = createGame(seed, config)
+  const fresh = createGame(seed, config)
+  const game =
+    shelfCapacity(fresh.layout) === campaign.shelfCapacity
+      ? fresh
+      : { ...fresh, layout: withShelfCapacity(fresh.layout, campaign.shelfCapacity, config) }
   const cans: Can[] = []
   let nextCanId = game.nextCanId
   const plain = (stored: CanContents): CanContents => {

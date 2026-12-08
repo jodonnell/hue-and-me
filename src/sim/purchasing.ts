@@ -4,6 +4,8 @@ import { dayStep, sameDayStep } from './days'
 import { dayDemand } from './demand'
 import { recordPurchase, type PurchaseCategory } from './ledger'
 import { log } from './log'
+import { clearPlayersFromStations, upgradesOwned, withShelfCapacity } from './storage'
+import { shelfCapacity } from './review'
 import {
   INGREDIENT_IDS,
   SHEEN_IDS,
@@ -15,6 +17,7 @@ import {
 import type {
   CartChange,
   CartLine,
+  CartProduct,
   DayState,
   GameState,
   IngredientId,
@@ -50,6 +53,14 @@ import type {
  * ingredient it takes on average: customers pick unlocked colors and sheens evenly. It's worked
  * out from the day number and the unlocks alone, never the day's seeded schedule, so it can't
  * give away the actual orders.
+ *
+ * Shelf upgrades (the Leftover paint spec, `CONFIG.storageUpgrades`) are in the cart too, as the
+ * product `shelf` whose package is the upgrade: one of each at most, bought in order (the first
+ * upgrade not owned yet, then the next, ...; taking one out takes out the later ones too). Each
+ * costs its price, charged once with the rest of the cart (category `storage`), and the bigger
+ * shelf is built when the cart is bought (`withShelfCapacity`): at the results that is after the
+ * round-end review, so it holds tomorrow's paint, not tonight's. A player standing where a new
+ * shelf unit goes steps aside.
  */
 
 function ok<T>(value: T): Outcome<T> {
@@ -72,9 +83,17 @@ const PURCHASE_CATEGORY: Readonly<Record<ProductKind, PurchaseCategory>> = {
   ingredient: 'ingredients',
 }
 
+/** Everything the cart can hold, in shop order: the supplies, then shelf upgrades. */
+export const CART_PRODUCT_IDS: readonly CartProduct[] = [...PRODUCT_IDS, 'shelf']
+
 /** True if `value` names a product. */
 export function isProductId(value: unknown): value is ProductId {
   return typeof value === 'string' && PRODUCT_IDS.includes(value as ProductId)
+}
+
+/** True if `value` names something the cart can hold. */
+export function isCartProduct(value: unknown): value is CartProduct {
+  return typeof value === 'string' && CART_PRODUCT_IDS.includes(value as CartProduct)
 }
 
 export function isSheenProduct(product: ProductId): product is SheenId {
@@ -90,8 +109,9 @@ export function productKind(product: ProductId): ProductKind {
   return isSheenProduct(product) ? 'sheen' : 'ingredient'
 }
 
-/** A product's name: "Empty cans", a sheen's or an ingredient's. */
-export function productName(product: ProductId, config: Config = CONFIG): string {
+/** A product's name: "Empty cans", a sheen's or an ingredient's, or "Shelf upgrade". */
+export function productName(product: CartProduct, config: Config = CONFIG): string {
+  if (product === 'shelf') return 'Shelf upgrade'
   if (product === 'emptyCans') return 'Empty cans'
   if (isSheenProduct(product)) return config.sheens.find((s) => s.id === product)?.name ?? product
   return config.ingredients.find((i) => i.id === product)?.name ?? product
@@ -102,19 +122,22 @@ export function packSizes(product: ProductId, config: Config = CONFIG): readonly
   return config.purchasing.packs[productKind(product)]
 }
 
-/** The most package sizes any product comes in. */
+/** The most package sizes any product comes in (shelf upgrades count as the shelf's sizes). */
 export function maxPackSizes(config: Config = CONFIG): number {
-  return Math.max(...Object.values(config.purchasing.packs).map((sizes) => sizes.length))
+  return Math.max(
+    config.storageUpgrades.length,
+    ...Object.values(config.purchasing.packs).map((sizes) => sizes.length)
+  )
 }
 
-/** True if `pack` is one of the product's package sizes (an index into `packSizes`). */
-export function isPack(product: ProductId, pack: unknown, config: Config = CONFIG): boolean {
-  return (
-    typeof pack === 'number' &&
-    Number.isSafeInteger(pack) &&
-    pack >= 0 &&
-    pack < packSizes(product, config).length
-  )
+/**
+ * True if `pack` is one of the product's package sizes (an index into `packSizes`), or for the
+ * shelf one of its upgrades (an index into `CONFIG.storageUpgrades`).
+ */
+export function isPack(product: CartProduct, pack: unknown, config: Config = CONFIG): boolean {
+  const sizes =
+    product === 'shelf' ? config.storageUpgrades.length : packSizes(product, config).length
+  return typeof pack === 'number' && Number.isSafeInteger(pack) && pack >= 0 && pack < sizes
 }
 
 /** Material cost of one unit (an empty can, a sheen unit, an ounce), in whole dollars. */
@@ -142,16 +165,20 @@ export function packPrice(product: ProductId, pack: number, config: Config = CON
   return roundDollars((full * (100 - packDiscountPercent(pack, config))) / 100)
 }
 
-/** True if the players may buy `product`: empty cans always, sheens and ingredients unlocked. */
-export function productUnlocked(unlocks: Readonly<Unlocks>, product: ProductId): boolean {
-  if (product === 'emptyCans') return true
+/**
+ * True if the players may buy `product`: empty cans and shelf upgrades always, sheens and
+ * ingredients once unlocked.
+ */
+export function productUnlocked(unlocks: Readonly<Unlocks>, product: CartProduct): boolean {
+  if (product === 'emptyCans' || product === 'shelf') return true
   return isSheenProduct(product)
     ? unlocks.sheens.includes(product)
     : unlocks.ingredients.includes(product as IngredientId)
 }
 
-/** What a cart line costs, in whole dollars. */
+/** What a cart line costs, in whole dollars (a shelf upgrade: its price; 0 for an unknown one). */
 export function lineTotal(line: Readonly<CartLine>, config: Config = CONFIG): number {
+  if (line.product === 'shelf') return (config.storageUpgrades[line.pack]?.cost ?? 0) * line.count
   return packPrice(line.product, line.pack, config) * line.count
 }
 
@@ -167,10 +194,49 @@ export function cartCategoryTotals(
 ): Partial<Record<PurchaseCategory, number>> {
   const totals: Partial<Record<PurchaseCategory, number>> = {}
   for (const line of cart) {
-    const category = PURCHASE_CATEGORY[productKind(line.product)]
+    const category =
+      line.product === 'shelf' ? 'storage' : PURCHASE_CATEGORY[productKind(line.product)]
     totals[category] = (totals[category] ?? 0) + lineTotal(line, config)
   }
   return totals
+}
+
+/** The shelf upgrades in the cart (indexes into `CONFIG.storageUpgrades`), in order. */
+export function cartUpgrades(cart: readonly Readonly<CartLine>[]): number[] {
+  return cart.filter((line) => line.product === 'shelf').map((line) => line.pack)
+}
+
+/**
+ * The shelf's capacity once the cart is bought: the last upgrade in it, or the capacity now
+ * (`capacity`) without one.
+ */
+export function projectedShelfCapacity(
+  capacity: number,
+  cart: readonly Readonly<CartLine>[],
+  config: Config = CONFIG
+): number {
+  const upgrades = cartUpgrades(cart)
+  const last = upgrades[upgrades.length - 1]
+  return last === undefined ? capacity : (config.storageUpgrades[last]?.capacity ?? capacity)
+}
+
+/**
+ * Why the cart's shelf upgrades can't be bought, or `null`: each one at most once, none already
+ * owned, in order from the first not owned yet with none skipped.
+ */
+function upgradesProblem(
+  state: Pick<GameState, 'layout'>,
+  cart: readonly Readonly<CartLine>[],
+  config: Config
+): string | null {
+  const owned = upgradesOwned(shelfCapacity(state.layout), config)
+  const upgrades = cartUpgrades(cart)
+  if (cart.some((line) => line.product === 'shelf' && line.count !== 1)) {
+    return 'Each shelf upgrade is bought once.'
+  }
+  if (upgrades.some((u) => u < owned)) return 'The shelf already has that upgrade.'
+  if (upgrades.some((u, i) => u !== owned + i)) return 'Shelf upgrades are bought in order.'
+  return null
 }
 
 /** Units of `product` the cart brings, all package sizes together. */
@@ -250,7 +316,8 @@ type CartState = Pick<GameState, 'layout' | 'stock' | 'unlocks' | 'cash'>
 /**
  * Why `cart` can't be bought, or `null` if it can: a locked product, more supplies than there's
  * room for (checked only for the kinds the cart brings, so stock already over the limit never
- * blocks buying something else), or more than the cash.
+ * blocks buying something else), shelf upgrades out of order or already owned, or more than the
+ * cash.
  */
 export function cartProblem(
   state: CartState,
@@ -276,19 +343,22 @@ export function cartProblem(
       return `No room: the store keeps ${capacity.ouncesPerIngredient} oz of ${productName(id, config)}.`
     }
   }
+  const upgrades = upgradesProblem(state, cart, config)
+  if (upgrades) return upgrades
   if (cartTotal(cart, config) > state.cash) return 'Not enough cash.'
   return null
 }
 
 /** The cart in shop order: products in `PRODUCT_IDS` order, then package size. */
 function sortCart(cart: CartLine[]): CartLine[] {
-  const rank = (line: CartLine) => PRODUCT_IDS.indexOf(line.product) * 100 + line.pack
+  const rank = (line: CartLine) => CART_PRODUCT_IDS.indexOf(line.product) * 100 + line.pack
   return cart.sort((a, b) => rank(a) - rank(b))
 }
 
 /** True if `cart` is in shop order with one line per product and package size. */
 export function cartInOrder(cart: readonly Readonly<CartLine>[]): boolean {
-  const rank = (line: Readonly<CartLine>) => PRODUCT_IDS.indexOf(line.product) * 100 + line.pack
+  const rank = (line: Readonly<CartLine>) =>
+    CART_PRODUCT_IDS.indexOf(line.product) * 100 + line.pack
   return cart.every((line, i) => i === 0 || rank(cart[i - 1]) < rank(line))
 }
 
@@ -301,15 +371,26 @@ function changedCart(
   const { day } = state
   if (!sameDayStep(change.step, dayStep(day))) return refuse('The shop is closed now.')
   const { product, pack, delta } = change
-  if (!isProductId(product) || !isPack(product, pack, config)) return refuse('Unknown product.')
-  const most = config.purchasing.maxPacksPerLine
+  if (!isCartProduct(product) || !isPack(product, pack, config)) return refuse('Unknown product.')
+  const most = product === 'shelf' ? 1 : config.purchasing.maxPacksPerLine
   if (!Number.isSafeInteger(delta) || delta === 0 || Math.abs(delta) > most) {
     return refuse('Invalid amount.')
   }
   const line = day.cart.find((l) => l.product === product && l.pack === pack)
   const count = Math.max(0, (line?.count ?? 0) + delta)
-  if (count > most) return refuse(`At most ${most} of one package.`)
-  const others = day.cart.filter((l) => l !== line).map((l) => ({ ...l }))
+  if (count > most) {
+    return refuse(
+      product === 'shelf' ? 'That upgrade is in the cart.' : `At most ${most} of one package.`
+    )
+  }
+  // Taking a shelf upgrade out takes the later ones out too (they're bought in order).
+  const others = day.cart
+    .filter(
+      (l) =>
+        l !== line &&
+        !(count === 0 && product === 'shelf' && l.product === 'shelf' && l.pack > pack)
+    )
+    .map((l) => ({ ...l }))
   const cart = sortCart(count > 0 ? [...others, { product, pack, count }] : others)
   if (delta > 0) {
     if (!productUnlocked(state.unlocks, product)) {
@@ -386,11 +467,21 @@ export function buyCart(state: GameState, config: Config = CONFIG): Outcome<Game
     next = charged.value
   }
   log.info('Supplies bought', { total: cartTotal(cart, config), lines: cart.length })
-  return ok({
+  const capacity = shelfCapacity(state.layout)
+  const newCapacity = projectedShelfCapacity(capacity, cart, config)
+  const bought: GameState = {
     ...next,
     stock: projectedStock(state.stock, cart, config),
     day: { ...next.day, cart: [] },
-  })
+  }
+  if (newCapacity === capacity) return ok(bought)
+  log.info('Shelf upgraded', { capacity: newCapacity })
+  return ok(
+    clearPlayersFromStations(
+      { ...bought, layout: withShelfCapacity(bought.layout, newCapacity, config) },
+      config
+    )
+  )
 }
 
 /** Roughly what a day's customers will ask for (see the top of the file). */

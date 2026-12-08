@@ -92,7 +92,7 @@ describe('ticket contents', () => {
       {
         orderNumber: 1,
         customerId: 'customer-1',
-        items: [{ color: 'BLU-02', sheen: 'semiGloss', price: 31, status: 'toDo' }],
+        items: [{ color: 'BLU-02', sheen: 'semiGloss', price: 31, status: 'toDo', onShelf: false }],
         total: 31,
         status: 'toDo',
         patienceSeconds: Math.ceil(1000 / CONFIG.tickRate),

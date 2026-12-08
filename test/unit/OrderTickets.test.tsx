@@ -10,8 +10,16 @@ import {
   type NetGame,
   type PlayerHud,
 } from '@/src/session'
-import { CONFIG, createGame, type Customer, type GameState, type Order } from '@/src/sim'
+import {
+  CONFIG,
+  createGame,
+  finishedCanContents,
+  type Customer,
+  type GameState,
+  type Order,
+} from '@/src/sim'
 import OnlineGameScreen from '@/src/ui/OnlineGameScreen'
+import { TicketStrip } from '@/src/ui/OrderTickets'
 import { KeyLayoutDetectorContext, SettingsContext } from '@/src/ui/settingsContext'
 
 // The canvas needs PixiJS; record the highlighted order it's given instead.
@@ -351,5 +359,29 @@ describe('highlighting the selected ticket’s customer', () => {
     expect(highlightedCustomer(list, 5)?.id).toBe('customer-3')
     expect(highlightedCustomer(list, null)).toBeNull()
     expect(highlightedCustomer(list, 9)).toBeNull()
+  })
+})
+
+describe('paint kept on the shelf on the tickets', () => {
+  it('marks an item whose paint is on the shelf, in words', () => {
+    const state: GameState = {
+      ...stateWith(ORDERS),
+      cans: [
+        {
+          id: 'can-1',
+          ...finishedCanContents('BLU-02', 'semiGloss'),
+          location: { kind: 'slot', stationId: 'shelf-1', slot: 0 },
+          assignment: null,
+        },
+      ],
+      nextCanId: 2,
+    }
+    const tickets = selectPlayerHud(state, 'p1').tickets
+    expect(tickets.map((t) => t.items[0].onShelf)).toEqual([true, false])
+    render(<TicketStrip tickets={tickets} selected={null} onSelect={() => {}} partnerName="Theo" />)
+    const card = screen.getByRole('button', {
+      name: /Order 1: BLU-02 Sky Blue, Semi-Gloss \(on the shelf\)/,
+    })
+    expect(within(card).getByText('Shelf')).toBeInTheDocument()
   })
 })

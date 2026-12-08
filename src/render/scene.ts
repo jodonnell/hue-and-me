@@ -148,12 +148,17 @@ const STATION_TOPS: Partial<Record<StationType, number>> = {
 
 /**
  * Where the can in a station's slot stands (or, with `slot` null, the top middle of the station).
- * Slots are spread along the station's working side, slot 0 at the west (or north) end, matching
- * the sim's `interactionPoint`.
+ * Slots are spread evenly along the station's working side, slot 0 at the west (or north) end,
+ * matching the sim's `interactionPoint`. A shelf upgrade that adds slots to a shelf already built
+ * respreads them, so its cans shift along it (each keeps its slot number and order).
  */
 export function slotSpot(station: Readonly<Station>, slot: number | null): WorldSpot {
   const spot = CAN_SPOTS[station.type]
-  const z = spot?.z ?? STATION_TOPS[station.type] ?? ART_HEIGHTS.counter
+  // A shelf worked from the north is the storage counter at the back of the front desk.
+  const low = station.type === 'shelf' && station.facing === 'north'
+  const z = low
+    ? ART_HEIGHTS.counter
+    : (spot?.z ?? STATION_TOPS[station.type] ?? ART_HEIGHTS.counter)
   let u = spot?.u ?? 0.5
   let v = spot?.v ?? 0.5
   if (slot !== null && station.slots > 1) {
@@ -162,6 +167,21 @@ export function slotSpot(station: Readonly<Station>, slot: number | null): World
     else v = along
   }
   return { x: station.x + u * station.width, y: station.y + v * station.height, z }
+}
+
+/** Where each slot of every completed-paint shelf is, to mark the spots cans go. */
+export function shelfSlotSpots(
+  layout: Pick<StoreLayout, 'stations'>
+): { stationId: string; slot: number; spot: WorldSpot }[] {
+  return layout.stations
+    .filter((s) => s.type === 'shelf')
+    .flatMap((station) =>
+      Array.from({ length: station.slots }, (_, slot) => ({
+        stationId: station.id,
+        slot,
+        spot: slotSpot(station, slot),
+      }))
+    )
 }
 
 /** Pixels above a slot's can spot where the focus marker floats. */

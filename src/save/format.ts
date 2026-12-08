@@ -8,6 +8,7 @@ import {
   cleanName,
   emptyCanContents,
   emptyStats,
+  fitShelfCapacity,
   keptValue,
   log,
   readCanContents,
@@ -214,6 +215,20 @@ function migrateV5(save: Fields): Fields {
   }
 }
 
+/**
+ * Format 6 → format 7 (3.5: leftover paint and storage). Format 7 holds the completed-paint
+ * shelf's capacity; shelves couldn't be upgraded before, so older saves have the starting one.
+ */
+function migrateV6(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 7 }
+  return {
+    ...save,
+    version: 7,
+    campaign: { ...campaign, shelfCapacity: CONFIG.storage.startingCapacity },
+  }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -221,6 +236,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   3: migrateV3,
   4: migrateV4,
   5: migrateV5,
+  6: migrateV6,
 }
 
 export interface FormatOptions {
@@ -402,8 +418,22 @@ function decodeCampaign(value: unknown): CampaignState | null {
   if (!players || !storedCans || !carriedCans || !stock || !unlocks) return null
   if (cash === null || !stats || day === null) return null
   const closing = decodeClosing(field(value, 'closing'), day)
-  if (!closing) return null
-  return { players, storedCans, carriedCans, stock, unlocks, cash, stats, closing, day }
+  // A capacity no upgrade gives any more (the upgrades were retuned) becomes the nearest below.
+  const savedCapacity = int(field(value, 'shelfCapacity'), 0, SAVE_CONFIG.maxSlots)
+  if (!closing || savedCapacity === null) return null
+  const shelfCapacity = fitShelfCapacity(savedCapacity)
+  return {
+    players,
+    storedCans,
+    carriedCans,
+    stock,
+    unlocks,
+    cash,
+    stats,
+    closing,
+    shelfCapacity,
+    day,
+  }
 }
 
 /** Brings a save up to `version` with `migrations`, or says why it can't. */

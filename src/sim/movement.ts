@@ -3,7 +3,7 @@ import { FOCUS_ACTIONS } from './interaction'
 import { log } from './log'
 import { INGREDIENT_IDS, SHEEN_IDS } from './paint'
 import { isSolidTile } from './store'
-import { isProductId, maxPackSizes } from './purchasing'
+import { isCartProduct, maxPackSizes } from './purchasing'
 import type {
   Axis,
   CanReview,
@@ -103,7 +103,7 @@ export function toCartChange(
   const product = Object.hasOwn(record, 'product') ? record.product : undefined
   const pack = Object.hasOwn(record, 'pack') ? record.pack : undefined
   const delta = Object.hasOwn(record, 'delta') ? record.delta : undefined
-  if (!step || !isProductId(product)) return null
+  if (!step || !isCartProduct(product)) return null
   if (typeof pack !== 'number' || !Number.isSafeInteger(pack) || pack < 0) return null
   if (pack >= maxPackSizes(config)) return null
   if (typeof delta !== 'number' || !Number.isSafeInteger(delta) || delta === 0) return null

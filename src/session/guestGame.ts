@@ -389,7 +389,10 @@ export function createGuestGame({
     sendPanel: (command) => panels.send(command),
     closeSheenPicker: () => panels.closeSheenPicker(),
     receive(snapshot) {
-      if (stopped || snapshot.state.tick <= server.tick) return
+      // A snapshot at the newest tick again is taken too: the host changed the state between
+      // ticks (a confirm), maybe with a new layout it sends only once. The timeline keeps its
+      // entry for that tick (it only takes newer ones); everything else uses the new state.
+      if (stopped || snapshot.state.tick < server.tick) return
       if (snapshot.layout) layout = snapshot.layout
       server = { ...snapshot.state, layout }
       timeline.add(server)

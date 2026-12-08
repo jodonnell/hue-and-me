@@ -100,6 +100,9 @@ const startingStore: StoreDefinition = {
   ],
 }
 
+/** Where one unit of the completed-paint shelf stands (see `CONFIG.storage`). */
+export type ShelfUnit = Pick<Station, 'id' | 'x' | 'y' | 'width' | 'height' | 'facing'>
+
 type StationSpec = Pick<Station, 'id' | 'type' | 'x' | 'y' | 'facing'> & Partial<Station>
 
 /** A station with the common defaults: 1×1, interactive, no slots, not used by customers. */
@@ -138,6 +141,8 @@ export interface IngredientDefinition {
 export interface SheenDefinition {
   id: SheenId
   name: string
+  /** A short label for tight spaces (ticket cards, tags on shelved cans), unique. */
+  shortName: string
   /** Added to the selling price, in dollars (the Pricing spec). */
   pricePremium: number
   /** Material cost of one sheen unit, in dollars (the Pricing spec). */
@@ -211,11 +216,11 @@ const ingredients: IngredientDefinition[] = [
 
 /** The Pricing spec's sheens, in display order. */
 const sheens: SheenDefinition[] = [
-  { id: 'matte', name: 'Matte', pricePremium: 0, materialCost: 2 },
-  { id: 'semiGloss', name: 'Semi-Gloss', pricePremium: 5, materialCost: 3 },
-  { id: 'eggshell', name: 'Eggshell', pricePremium: 4, materialCost: 3 },
-  { id: 'satin', name: 'Satin', pricePremium: 7, materialCost: 4 },
-  { id: 'highGloss', name: 'High-Gloss', pricePremium: 12, materialCost: 6 },
+  { id: 'matte', name: 'Matte', shortName: 'M', pricePremium: 0, materialCost: 2 },
+  { id: 'semiGloss', name: 'Semi-Gloss', shortName: 'SG', pricePremium: 5, materialCost: 3 },
+  { id: 'eggshell', name: 'Eggshell', shortName: 'E', pricePremium: 4, materialCost: 3 },
+  { id: 'satin', name: 'Satin', shortName: 'S', pricePremium: 7, materialCost: 4 },
+  { id: 'highGloss', name: 'High-Gloss', shortName: 'HG', pricePremium: 12, materialCost: 6 },
 ]
 
 /** The Mixing spec's color catalog (fictional colors), in book order. */
@@ -413,7 +418,8 @@ const values = {
   },
   /**
    * Completed-paint shelf upgrades (the Leftover paint spec): the shelf's capacity after each and
-   * its price in dollars. Listed in the shop's storage tab; bought and built in 3.5.
+   * its price in dollars, in the order they're bought (each needs the one before). Bought in the
+   * shop's storage tab (see `purchasing.ts`) and built at once (see `storage.ts`).
    */
   storageUpgrades: [
     { capacity: 4, cost: 100 },
@@ -421,6 +427,36 @@ const values = {
     { capacity: 16, cost: 500 },
     { capacity: 24, cost: 800 },
   ],
+  /**
+   * Where the completed-paint shelf's slots are in the starting store (see `storage.ts`). The
+   * shelf starts with `startingCapacity` slots; each upgrade raises it. A capacity's slots fill
+   * these shelf units in order, each taking up to `slotsPerTile` slots per tile along its working
+   * side (so a player can still stand in front of each one), and a unit with no slots isn't
+   * built. A unit replaces any decorative station on its footprint (the desk end becomes a
+   * storage counter). Every unit stands on employee floor where it blocks no walkway, working
+   * spot, queue or collection spot, and keeps clear of the equipment area and the warehouse door:
+   *
+   * - `shelf-1`, the starting shelf on the back wall (2 slots, 4 from the first upgrade);
+   * - `shelf-2`, the east end of the front desk, worked from behind the desk (4, then 8);
+   * - `shelf-3` on the west wall between the can supply and the register (4);
+   * - `shelf-4` on the east wall between the bin and the employee opening (4);
+   * - `shelf-5` and `shelf-6`, single tiles on the back wall beside the bin and the sheen supply
+   *   (2 each).
+   *
+   * Capacities 2, 4, 8, 16, 24 fill them as 2 | 4 | 4+4 | 4+8+4 | 4+8+4+4+2+2.
+   */
+  storage: {
+    startingCapacity: 2,
+    slotsPerTile: 2,
+    shelves: [
+      { id: 'shelf-1', x: 8, y: 1, width: 2, height: 1, facing: 'south' },
+      { id: 'shelf-2', x: 8, y: 6, width: 4, height: 1, facing: 'north' },
+      { id: 'shelf-3', x: 1, y: 3, width: 1, height: 2, facing: 'east' },
+      { id: 'shelf-4', x: 12, y: 3, width: 1, height: 2, facing: 'west' },
+      { id: 'shelf-5', x: 11, y: 1, width: 1, height: 1, facing: 'south' },
+      { id: 'shelf-6', x: 3, y: 1, width: 1, height: 1, facing: 'south' },
+    ] as ShelfUnit[],
+  },
   /**
    * What's unlocked when a campaign starts: these color/ingredient groups and sheens. Until days
    * exist (Task 3) the open store also has the early colors: still only White, Yellow and Blue,

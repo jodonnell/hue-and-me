@@ -54,6 +54,7 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
         storedValue: finishedCanContents('BLU-02', 'matte').cost,
         workInProgress: 0,
       },
+      shelfCapacity: 2,
       day: 1,
     },
     ...change,

@@ -22,7 +22,11 @@ describe('can tags (code text on cans)', () => {
   it('tags carried and placed cans, but not one in the mixer (its icon names the color)', () => {
     const state = withCans([
       testCan('can-1', { kind: 'player', playerId: 'p1' }, { ounces: SKY_BLUE, state: 'finished' }),
-      testCan('can-2', { kind: 'slot', stationId: 'shelf-1', slot: 0 }, { ounces: SKY_BLUE }),
+      testCan(
+        'can-2',
+        { kind: 'slot', stationId: 'shelf-1', slot: 0 },
+        { ounces: SKY_BLUE, sheen: 'matte' }
+      ),
       testCan('can-3', { kind: 'slot', stationId: 'mixer-1', slot: 0 }, { ounces: SKY_BLUE }),
       testCan('can-4', { kind: 'slot', stationId: 'front-counter', slot: 1 }, {}),
       testCan(
@@ -31,13 +35,16 @@ describe('can tags (code text on cans)', () => {
         { ounces: toOunces({ white: 1, blue: 1 }), state: 'mixing' }
       ),
     ])
+    const plain = { forOrder: null, raised: false }
     expect(canTags(state, CONFIG)).toEqual([
-      { canId: 'can-1', text: 'BLU-02', swatch: swatchColor(SKY_BLUE) },
-      { canId: 'can-2', text: 'BLU-02', swatch: swatchColor(SKY_BLUE) },
+      { canId: 'can-1', text: 'BLU-02', swatch: swatchColor(SKY_BLUE), ...plain },
+      // On the shelf, with its sheen.
+      { canId: 'can-2', text: 'BLU-02 M', swatch: swatchColor(SKY_BLUE), ...plain },
       {
         canId: 'can-5',
         text: 'W1 B1 · 2/4 oz',
         swatch: swatchColor(toOunces({ white: 1, blue: 1 })),
+        ...plain,
       },
     ])
   })

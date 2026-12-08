@@ -13,7 +13,7 @@
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 13/13 ✅    |
-| 3    | Days, finances, inventory and storage      | 4/7         |
+| 3    | Days, finances, inventory and storage      | 5/7         |
 | 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
@@ -236,7 +236,7 @@ What Task 2 leaves for this task to build on (read the 2.x "Decisions made" firs
   - Demand forecast: approximate cans, likely sheens and ingredients, not exact orders.
   - **Done when:** tests cover cart edits from both players, approvals, refusals for cash and capacity, exactly-once charging, deliveries, and the forecast.
 
-- [ ] **3.5 Leftover paint and storage**
+- [x] **3.5 Leftover paint and storage**
   - Shelf cans labelled with code, name and sheen; a new order matching a stored can highlights it (extend 2.8's ticket highlight and 2.9's item matching, which already count any matching finished can); retrieve and deliver without reprocessing. Storage upgrades (Leftover paint spec table) bought in 3.4's storage tab and shown physically.
   - Throwing away records wasted material with no refund.
   - **Done when:** tests cover matching stored cans to orders, delivery from storage, upgrades, waste records, and storage persisting across days and saves.
@@ -462,6 +462,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 3.4: The shop (`src/sim/purchasing.ts`) is a shared cart in `DayState.cart`, open before opening (until the countdown) and at the results; the day panel gets tabs Results/Today, Cans, Sheens, Ingredients, Storage with a cart summary under each. Either player sends `cartChange` (+1/−1 package, so simultaneous clicks both count); adding is refused for locked products, beyond cash, or beyond storage (20 empty cans, 30 sheen units, 64 oz per ingredient — checked only for what the cart adds); removing is always allowed; any change clears both ready marks. The host's one confirm applies the review, starts the next day, then buys the cart (so results-time purchases count in the day they're for) (charged once per category via `recordPurchase`, stock delivered at once), re-checking it first. Protocol 18.
 - 3.4: Each package has a whole-dollar price rounded once, half up (5%/10% off medium/large); a line costs price × count. Prices: cans $3/14/27, Matte $2/10/18, White $8/15/29. Locked sheens and ingredients are listed and marked. Shelf upgrades are listed as "Coming soon" until 3.5. The cart is never saved (a save at results drops it unbought).
 - 3.4: Forecast (today before opening, tomorrow at results): the demand table's cans range, an even share per unlocked sheen, and each unlocked ingredient's average ounces per can across unlocked colors × that range, rounded outwards; it never uses the seed. Low-stock warnings bottom-right: 4 empty cans, 2 units of a sheen, 8 oz of an ingredient ("Out" at zero), unlocked items only. The playtest bot buys up to twice the forecast's high end.
+- 3.5: Shelf cans carry a world tag with code and short sheen ("BLU-02 M"); standing at the shelf shows a card with the full name, sheen and the order it's for. A new order for the exact recipe and sheen of a finished shelf can gets that can (`src/sim/storage.ts`; `matchItemsToCans` prefers exact finished paint and cans no other order has): the tag turns violet with "#N", the ticket gets a "Shelf" badge ("On the shelf: pick it up"), and the prompt reads "Pick up Sky Blue from the shelf for customer #1".
+- 3.5: Shelf upgrades are sold in the Storage tab through the cart (product `shelf`, category `storage`), in order, each once: $100/$250/$500/$800 for 4/8/16/24 cans (2 cans per shelf tile), applied after that night's review when the host confirms. Shelf capacity, the review's limit and the save (`shelfCapacity`) read the same number. New shelf tiles (`CONFIG.storage.shelves`): (8,1), the desk end (8,6, turning the decorative desk end into a storage counter at 4 cans), (1,3), (12,3), (11,1), (3,1); tests keep walking paths, the queue, collection spots, the door and the employee opening clear. A player standing where a new shelf goes is moved to the nearest free tile.
+- 3.5: Matching tries finished exact-match shelf cans first, then other finished paint, then the rest, so a shelf can stays with its order (replaces 2.8's "older cans preferred"). A shelf is only used from in front of it (the player's centre within its span on the working side), so shelf end slots never steal focus from a neighbouring station. Save format 7 (older saves at capacity 2; an unknown saved capacity snaps to the largest valid one at or below it); protocol 19 (snapshots reject a shelf size no upgrade gives). Upgrading a shelf respreads its slots, so its cans shift along it. The guest now keeps a new store layout even from a snapshot with the same tick as the last one.
 
 ## Development spec: development instructions
 

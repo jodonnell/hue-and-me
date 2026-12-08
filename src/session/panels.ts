@@ -10,7 +10,7 @@ import {
   type IngredientId,
   type PlayerId,
   type PlayerInput,
-  type ProductId,
+  type CartProduct,
   type SheenId,
 } from '@/src/sim'
 import type { MixerPanelHud } from './hud'
@@ -46,7 +46,7 @@ export type PanelCommand =
   /** The results' review: keep a can or throw it away (see `reviewCan` in the sim). */
   | { kind: 'reviewCan'; day: number; canId: string; keep: boolean }
   /** The shop: add packages to the shared cart or take them out (see `changeCart` in the sim). */
-  | { kind: 'cartChange'; step: DayStep; product: ProductId; pack: number; delta: number }
+  | { kind: 'cartChange'; step: DayStep; product: CartProduct; pack: number; delta: number }
 
 /** At most this many panel presses wait for the sim. */
 const MAX_QUEUED_PANEL_COMMANDS = 3

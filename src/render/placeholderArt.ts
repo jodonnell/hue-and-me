@@ -560,7 +560,13 @@ const STATION_ART: Record<StationType, StationArt> = {
       .stroke({ width: 2, color: INK })
   },
 
-  shelf(g, w, h) {
+  shelf(g, w, h, facing) {
+    if (facing === 'north') {
+      // A storage counter at the back of the front desk, worked from behind it: the desk's body
+      // with a wooden top (cans stand on it at counter height).
+      counterBody(g, w, h, PALETTE.woodLight)
+      return
+    }
     shadow(g, 0, 0, w, h)
     const wood = { top: PALETTE.woodLight, side: PALETTE.wood, outline: 2 }
     const post = (u: number, v: number) =>
@@ -570,12 +576,7 @@ const STATION_ART: Record<StationType, StationArt> = {
     for (const z of [0, 46, 88]) {
       block(g, { u0: 0.04, v0: 0.12, u1: w - 0.04, v1: h - 0.12, z0: z, h: 6, r: 0.03, ...wood })
     }
-    // One empty can spot per tile on the middle shelf.
-    for (let i = 0; i < w; i++) {
-      const p = worldToScreen(i + 0.5, h / 2, ART_HEIGHTS.shelfMiddle)
-      const { rx, ry } = isoCircleRadii(0.18)
-      g.ellipse(p.x, p.y, rx, ry).stroke({ width: 2, color: shade(PALETTE.wood, 0.3), alpha: 0.8 })
-    }
+    // The spots cans stand on are drawn with the slots (`shelfSlotSpots`), as their number grows.
     post(0.04, h - 0.22)
     post(w - 0.14, h - 0.22)
   },

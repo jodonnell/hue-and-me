@@ -76,6 +76,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **When the shop is open (from 3.4).** Default: before opening and at the results. Alternative: results only.
 - **Package price rounding (from 3.4).** Default: per package (e.g. 5 Matte for $10). Alternative: per line.
 - **Locked products in the shop (from 3.4).** Default: shown and marked locked. Alternative: hidden.
+- **Shelf upgrade bought at the results (from 3.5).** Default: it doesn't raise tonight's review limit (it's built after the review). Alternative: let it count for tonight.
+- **The decorative desk end becomes storage (from 3.5).** Default: yes, at the 4-can upgrade. Alternative: put that shelf elsewhere.
 
 ## Defaults to tune in playtesting
 

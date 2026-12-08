@@ -137,6 +137,14 @@ export function interactionPoint(
   }
 }
 
+/** True if the player's centre is within the station's span along its working side. */
+function inFrontOf(station: Readonly<Station>, player: Readonly<Player>, config: Config) {
+  const scale = config.positionScale
+  return station.facing === 'north' || station.facing === 'south'
+    ? player.x >= station.x * scale && player.x < (station.x + station.width) * scale
+    : player.y >= station.y * scale && player.y < (station.y + station.height) * scale
+}
+
 /** True if the player stands on the station's working side (not behind or beside it). */
 function onWorkingSide(station: Readonly<Station>, player: Readonly<Player>, config: Config) {
   const scale = config.positionScale
@@ -404,6 +412,8 @@ export function findFocus(
   }
   for (const station of state.layout.stations) {
     if (!station.interactive || !onWorkingSide(station, player, config)) continue
+    // Shelves (two slots a tile) reach the next station's spot: they're used from in front only.
+    if (station.type === 'shelf' && !inFrontOf(station, player, config)) continue
     for (const { slot, action } of actionsAt(state, player, carried, station, config)) {
       const point = interactionPoint(station, slot, config)
       const dx = point.x - player.x

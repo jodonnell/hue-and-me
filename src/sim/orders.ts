@@ -26,7 +26,8 @@ import type {
  * the color at any later step (lid, hammer, shaker, shelf); an empty can with only a sheen
  * doesn't count yet. Each can counts for at most one item: cans are
  * shared out by a maximum matching that serves older orders (and earlier items) first and
- * prefers older cans, so it's deterministic and two items never claim the same can.
+ * prefers finished paint of exactly the item (kept on the shelf, say), then older cans, so it's
+ * deterministic and two items never claim the same can.
  *
  * An item is `ready` while a `ready` can is set aside for it (its `assignment`, see
  * `delivery.ts`); such cans belong to their bundle and are left out of the matching. `delivered`
@@ -160,19 +161,43 @@ interface ItemRef {
   item: number
 }
 
+/** An open item and the can the matching gave it (see `matchItemsToCans`). */
+export interface ItemCanMatch {
+  orderNumber: number
+  /** The item's index in its order. */
+  item: number
+  canId: string
+}
+
+/** The station a can sits in, or `''` if it isn't in a station slot. */
+function slotStation(can: Readonly<Can>): string {
+  return can.location.kind === 'slot' ? can.location.stationId : ''
+}
+
+/** True if the can holds exactly the recipe, full, in the sheen, finished: ready to hand over. */
+function readyToSell(can: Readonly<Can>, paint: CanPaint, recipe: Ounces, config: Config) {
+  return (
+    can.state === 'finished' &&
+    totalOunces(paint.ounces) === config.canSizeOunces &&
+    INGREDIENT_IDS.every((id) => paint.ounces[id] === recipe[id])
+  )
+}
+
 /**
- * Which items have a can on its way, as `"order/item"` keys: a maximum matching of open items
- * (status `toDo` or `inProgress`) to the cans that count for them (`canCountsForItem`), one can
- * per item. Items are tried oldest order first, then in item order, and each takes the oldest
- * free can it can, moving an earlier item to another can only if that frees one up
- * (augmenting paths), so an earlier item never loses out to a later one.
+ * Which can is on its way to each open item: a maximum matching of open items (status `toDo` or
+ * `inProgress`) to the cans that count for them (`canCountsForItem`), one can per item. Items are
+ * tried oldest order first, then in item order, and each takes the first free can it can, moving
+ * an earlier item to another can only if that frees one up and there is no free one (augmenting
+ * paths), so an earlier item never loses out to a later one. Cans are tried finished paint of
+ * exactly the item on the shelf first, then other such paint (left over), then the rest, oldest
+ * first: paint that's ready to sell is matched before a new can is, and a shelf can matched to an
+ * order stays with it when another can of the same paint finishes.
  */
-export function itemsInProgress(state: GameState, config: Config = CONFIG): Set<string> {
-  const result = new Set<string>()
-  if (state.cans.length === 0) return result
+export function matchItemsToCans(state: GameState, config: Config = CONFIG): ItemCanMatch[] {
+  if (state.cans.length === 0 || state.orders.length === 0) return []
   // Each can's paint and each color's recipe worked out once, not once per pairing.
   const paints = state.cans.map((can) => canPaint(can, state.pours))
-  if (paints.every((p) => p === null)) return result
+  if (paints.every((p) => p === null)) return []
   const recipes = new Map<string, Ounces | null>()
   const recipeOf = (code: string) => {
     if (!recipes.has(code)) {
@@ -182,6 +207,7 @@ export function itemsInProgress(state: GameState, config: Config = CONFIG): Set<
     return recipes.get(code) ?? null
   }
   const setAside = assignedItemKeys(state)
+  const shelves = new Set(state.layout.stations.filter((s) => s.type === 'shelf').map((s) => s.id))
   const refs: ItemRef[] = []
   const options: number[][] = []
   state.orders.forEach((order, o) => {
@@ -190,17 +216,31 @@ export function itemsInProgress(state: GameState, config: Config = CONFIG): Set<
       if (item.status === 'delivered' || setAside.has(`${order.number}/${i}`)) return
       const recipe = recipeOf(item.color)
       if (!recipe) return
-      const cans: number[] = []
+      const shelved: number[] = []
+      const ready: number[] = []
+      const others: number[] = []
       paints.forEach((paint, c) => {
-        if (paint && paintFits(paint, item.sheen, recipe)) cans.push(c)
+        if (!paint || !paintFits(paint, item.sheen, recipe)) return
+        const can = state.cans[c]
+        if (!readyToSell(can, paint, recipe, config)) others.push(c)
+        else if (shelves.has(slotStation(can))) shelved.push(c)
+        else ready.push(c)
       })
-      if (cans.length === 0) return
+      if (shelved.length + ready.length + others.length === 0) return
       refs.push({ order: o, item: i })
-      options.push(cans)
+      options.push([...shelved, ...ready, ...others])
     })
   })
   const owner = new Array<number>(state.cans.length).fill(-1)
   const tryItem = (r: number, seen: boolean[]): boolean => {
+    // A free can first, so an item only gives up its can (say, stored paint) when there's no
+    // other way to serve one more item.
+    for (const c of options[r]) {
+      if (seen[c] || owner[c] !== -1) continue
+      seen[c] = true
+      owner[c] = r
+      return true
+    }
     for (const c of options[r]) {
       if (seen[c]) continue
       seen[c] = true
@@ -214,12 +254,18 @@ export function itemsInProgress(state: GameState, config: Config = CONFIG): Set<
   refs.forEach((_, r) => {
     tryItem(r, new Array<boolean>(state.cans.length).fill(false))
   })
-  for (const r of owner) {
-    if (r === -1) continue
+  const result: ItemCanMatch[] = []
+  owner.forEach((r, c) => {
+    if (r === -1) return
     const { order, item } = refs[r]
-    result.add(`${state.orders[order].number}/${item}`)
-  }
+    result.push({ orderNumber: state.orders[order].number, item, canId: state.cans[c].id })
+  })
   return result
+}
+
+/** Which items have a can on its way (`matchItemsToCans`), as `"order/item"` keys. */
+export function itemsInProgress(state: GameState, config: Config = CONFIG): Set<string> {
+  return new Set(matchItemsToCans(state, config).map((m) => `${m.orderNumber}/${m.item}`))
 }
 
 /**

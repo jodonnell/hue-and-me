@@ -8,6 +8,7 @@ import {
   setDayReady,
   startingStock,
   startingUnlocks,
+  withShelfCapacity,
   type GameState,
 } from '@/src/sim'
 import { DayClock, DayPanel } from '@/src/ui/DayPanels'
@@ -453,7 +454,7 @@ describe('the shop between days', () => {
     )
   })
 
-  it('marks locked products and lists shelf upgrades as coming soon', () => {
+  it('marks locked products and lists the shelf upgrades', () => {
     shopPanel(atResults())
     fireEvent.click(screen.getByRole('tab', { name: 'Sheens' }))
     expect(screen.getAllByText('Locked: unlocks later in the campaign.')).toHaveLength(3)
@@ -464,7 +465,28 @@ describe('the shop between days', () => {
     expect(screen.getByRole('group', { name: 'White, 32 oz' })).toHaveTextContent('$29')
     fireEvent.click(screen.getByRole('tab', { name: 'Storage' }))
     expect(screen.getByText(/The shelf holds 2 cans/)).toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /4 cans \$100 Coming soon/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /4 cans \$100/ })).toBeInTheDocument()
+  })
+
+  it('adds the next shelf upgrade to the cart; later ones wait for it', () => {
+    const { onCartChange } = shopPanel(atResults())
+    fireEvent.click(screen.getByRole('tab', { name: 'Storage' }))
+    expect(screen.getByRole('button', { name: 'Add Shelf for 8 cans' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Shelf for 4 cans' }))
+    expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'shelf', 0, 1)
+  })
+
+  it('shows upgrades owned and in the cart, the shelf to be, and lets one be taken out', () => {
+    const base = atResults([{ product: 'shelf', pack: 1, count: 1 }])
+    const state = { ...base, layout: withShelfCapacity(base.layout, 4) }
+    const { onCartChange } = shopPanel(state)
+    fireEvent.click(screen.getByRole('tab', { name: 'Storage' }))
+    expect(screen.getByText(/The shelf holds 4 → 8 cans/)).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /4 cans \$100 Owned/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /8 cans \$250 In cart/ })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent('$250')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Shelf for 8 cans' }))
+    expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'shelf', 1, -1)
   })
 
   it("says when the cart can't be bought, and the host can't confirm", () => {

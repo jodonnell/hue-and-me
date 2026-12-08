@@ -143,7 +143,7 @@ function DayPanelContent({
             <BeforeOpening day={day} unlocks={unlocks} saveNote={saveNote} />
           )
         ) : tab === 'storage' && shop ? (
-          <StorageTab shop={shop} />
+          <StorageTab shop={shop} onChange={onChange} disabled={disabled} />
         ) : shop && tab !== 'storage' ? (
           <>
             <ForecastView forecast={day.forecast} today={!results} />

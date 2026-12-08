@@ -22,7 +22,10 @@ import {
   packSizes,
   productKind,
   productUnlocked,
+  projectedShelfCapacity,
   projectedStock,
+  storedPaintMatches,
+  upgradesOwned,
   sheenUnits,
   stockAmount,
   stockCapacity,
@@ -229,6 +232,24 @@ export interface ShopHud {
   packages: number
   /** How many completed cans the shelf holds now. */
   shelfCapacity: number
+  /** How many it holds once the cart is bought. */
+  projectedShelfCapacity: number
+  /** The shelf upgrades, in the order they're bought. */
+  upgrades: ShopUpgradeHud[]
+}
+
+/** A shelf upgrade in the shop's storage tab. */
+export interface ShopUpgradeHud {
+  /** Its index in `CONFIG.storageUpgrades` (sent with a cart change as the `pack`). */
+  pack: number
+  /** How many cans the shelf holds with it. */
+  capacity: number
+  /** Price in whole dollars. */
+  cost: number
+  owned: boolean
+  inCart: boolean
+  /** Why adding it to the cart would be refused now, or `null`. */
+  addProblem: string | null
 }
 
 /** Where a can in the review is. */
@@ -275,6 +296,11 @@ export interface TicketItemHud {
   /** Selling price in whole dollars. */
   price: number
   status: OrderItemStatus
+  /**
+   * Whether finished paint for it is kept on the shelf (to pick up and hand over; see
+   * `storedPaintMatches`).
+   */
+  onShelf: boolean
 }
 
 /** An order's shared ticket (the Customers spec), as this player sees it. */
@@ -314,7 +340,7 @@ function colorCode(can: { ounces: Ounces } | undefined, config: Config): string 
   return can ? (matchColor(can.ounces, config)?.code ?? null) : null
 }
 
-/** What a delivery or a pickup area action hands over, for the prompt. */
+/** What a delivery, a pickup area action or taking paint off the shelf concerns, for the prompt. */
 function focusDetail(
   state: GameState,
   playerId: PlayerId,
@@ -334,6 +360,12 @@ function focusDetail(
     }
   }
   const station = state.layout.stations.find((s) => s.id === focus.stationId)
+  if (station?.type === 'shelf' && focus.action === 'pickUp' && focus.slot !== null) {
+    // Paint kept on the shelf: its color, and the order it's kept for.
+    const can = cansInSlot(state, station.id, focus.slot)[0]
+    const match = can && storedPaintMatches(state, config).find((m) => m.canId === can.id)
+    return { orderNumber: match?.orderNumber ?? null, color: colorCode(can, config), cans: 1 }
+  }
   if (station?.type !== 'pickupArea' || focus.slot === null) return null
   if (focus.action === 'pickUp' || focus.action === 'handOver') {
     const here = cansInSlot(state, station.id, focus.slot)
@@ -398,17 +430,19 @@ export function selectTickets(
   playerId: PlayerId,
   config: Config = CONFIG
 ): TicketHud[] {
+  const stored = new Set(storedPaintMatches(state, config).map((m) => `${m.orderNumber}/${m.item}`))
   return state.orders.map((order): TicketHud => {
     const customer = state.customers.find((c) => c.id === order.customerId)
     const seconds = (ticks: number) => Math.ceil(ticks / config.tickRate)
     return {
       orderNumber: order.number,
       customerId: order.customerId,
-      items: order.items.map((item) => ({
+      items: order.items.map((item, index) => ({
         color: item.color,
         sheen: item.sheen,
         price: orderItemPrice(item, config),
         status: item.status,
+        onShelf: stored.has(`${order.number}/${index}`),
       })),
       total: orderTotal(order, config),
       status: ticketStatus(order),
@@ -436,7 +470,11 @@ function sameTicket(a: TicketHud, b: TicketHud): boolean {
       a.items,
       b.items,
       (x, y) =>
-        x.color === y.color && x.sheen === y.sheen && x.price === y.price && x.status === y.status
+        x.color === y.color &&
+        x.sheen === y.sheen &&
+        x.price === y.price &&
+        x.status === y.status &&
+        x.onShelf === y.onShelf
     )
   )
 }
@@ -510,6 +548,8 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
   const { cart } = state.day
   const projected = projectedStock(state.stock, cart, config)
   const total = cartTotal(cart, config)
+  const capacity = shelfCapacity(state.layout)
+  const owned = upgradesOwned(capacity, config)
   const products = PRODUCT_IDS.map((id): ShopProductHud => {
     const unlocked = productUnlocked(state.unlocks, id)
     return {
@@ -539,7 +579,19 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
     capacity: stockCapacity(state, config),
     sheenUnits: { now: sheenUnits(state.stock), projected: sheenUnits(projected) },
     packages: cart.reduce((sum, l) => sum + l.count, 0),
-    shelfCapacity: shelfCapacity(state.layout),
+    shelfCapacity: capacity,
+    projectedShelfCapacity: projectedShelfCapacity(capacity, cart, config),
+    upgrades: config.storageUpgrades.map((upgrade, pack): ShopUpgradeHud => {
+      const inCart = cart.some((l) => l.product === 'shelf' && l.pack === pack)
+      return {
+        pack,
+        capacity: upgrade.capacity,
+        cost: upgrade.cost,
+        owned: pack < owned,
+        inCart,
+        addProblem: cartChangeProblem(state, { step, product: 'shelf', pack, delta: 1 }, config),
+      }
+    }),
   }
 }
 

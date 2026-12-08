@@ -3,13 +3,15 @@ import {
   CONFIG,
   INGREDIENT_IDS,
   PLAYER_IDS,
-  PRODUCT_IDS,
+  CART_PRODUCT_IDS,
   SHEEN_IDS,
   canGroupProblem,
   cartInOrder,
+  isCartProduct,
   isPack,
-  isProductId,
+  isShelfCapacity,
   maxPackSizes,
+  shelfCapacity,
   collectionSpots,
   isCustomerTile,
   readCanContents,
@@ -621,18 +623,23 @@ function decodeDay(value: unknown, config: Config): DayState | null {
 
 /**
  * The shared shopping cart: lines of a known product, one of its package sizes and 1 to
- * `maxPacksPerLine` packages, one line per product and size, in shop order. Whether the cash and
- * storage cover it is the host's business.
+ * `maxPacksPerLine` packages (a shelf upgrade: a known one, once), one line per product and size,
+ * in shop order. Whether the cash and storage cover it is the host's business.
  */
 function decodeCart(value: unknown, config: Config): CartLine[] | null {
-  if (!Array.isArray(value) || value.length > PRODUCT_IDS.length * maxPackSizes(config)) return null
+  const most = CART_PRODUCT_IDS.length * maxPackSizes(config)
+  if (!Array.isArray(value) || value.length > most) return null
   const cart: CartLine[] = []
   for (const raw of value as unknown[]) {
     if (!isObject(raw)) return null
     const product = field(raw, 'product')
     const pack = field(raw, 'pack')
-    const count = int(field(raw, 'count'), 1, config.purchasing.maxPacksPerLine)
-    if (!isProductId(product) || !isPack(product, pack, config) || count === null) return null
+    const count = int(
+      field(raw, 'count'),
+      1,
+      product === 'shelf' ? 1 : config.purchasing.maxPacksPerLine
+    )
+    if (!isCartProduct(product) || !isPack(product, pack, config) || count === null) return null
     cart.push({ product, pack: pack as number, count })
   }
   return cartInOrder(cart) ? cart : null
@@ -716,7 +723,8 @@ function assignmentsMatchOrders(cans: readonly Can[], orders: readonly Order[]):
  * both players in order and inside the store, cans with unique ids below `nextCanId` and contents
  * the sim could have made, every can in a real slot or a player's hands, no slot or pair of hands
  * holding two cans (except a group the sim allows in the pickup area or hands, see
- * `canGroupProblem`), stock and unlocks within bounds, players held only at a mixer, at most one
+ * `canGroupProblem`), stock and unlocks within bounds, a completed-paint shelf of a capacity its
+ * upgrades give, players held only at a mixer, at most one
  * pour per mixer, into the can in it, customers and orders the sim could have made, cans set
  * aside only for items of open orders, and cash, totals and floating amounts within bounds.
  */
@@ -745,6 +753,8 @@ export function decodeSnapshotState(
   if (cash === null || !stats || !closing || nextMoneyEventId === null) return null
   if (tick === null || seed === null || nextCanId === null || !stock || !unlocks) return null
   if (nextCustomerId === null || nextOrderNumber === null || !day) return null
+  // The completed-paint shelf has one of the capacities its upgrades give.
+  if (!isShelfCapacity(shelfCapacity(layout), config)) return null
   // The last review was of an earlier day.
   if (closing.day >= day.number) return null
   if (!Array.isArray(rawPours) || rawPours.length > NET_CONFIG.maxStations) return null

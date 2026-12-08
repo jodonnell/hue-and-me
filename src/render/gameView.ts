@@ -19,7 +19,7 @@ import {
 } from '@/src/sim'
 import { createPlaceholderAtlas, type ArtAtlas } from './atlas'
 import { canKey, type ArtKey, type CharacterLook } from './artKeys'
-import { canTags, type CanTag } from './canTags'
+import { canTags, shelfCard, type CanTag, type ShelfCard } from './canTags'
 import { fitCamera, storeBounds } from './camera'
 import { createDepthSorter, type DepthSorter, type Footprint } from './depth'
 import { canGroupPlaces, groupOffset, moneyFloats, type MoneyFloatView } from './deliveryViews'
@@ -32,10 +32,10 @@ import {
   type PlayerView,
 } from './interpolate'
 import { worldToScreen } from './iso'
-import { isoRoundedRect } from './isoShapes'
+import { isoCircleRadii, isoRoundedRect } from './isoShapes'
 import { createMachineGauges, type StationOffset } from './machineGauges'
 import { mixerIcons, type MixerIcon } from './machineIcons'
-import { PALETTE } from './palette'
+import { PALETTE, shade } from './palette'
 import { TICKET_RING_HALF, highlightedCustomer } from './ticketHighlight'
 import { ART_HEIGHTS } from './artHeights'
 import {
@@ -46,6 +46,7 @@ import {
   planObjects,
   playerFootprint,
   playerPose,
+  shelfSlotSpots,
   slotSpot,
 } from './scene'
 
@@ -103,6 +104,10 @@ const MIXER_ICON_LIFT = FOCUS_MARKER_LIFT + 44
 const TICKET_ARROW_GAP = 46
 /** Gap between the top of a can and the bottom of its code tag, in world pixels. */
 const CAN_TAG_GAP = 3
+/** How much higher a raised tag sits (every other slot on a crowded shelf), in world pixels. */
+const CAN_TAG_ROW = 30
+/** Height above a can's top of the bottom of the card naming a shelved can in focus. */
+const SHELF_CARD_LIFT = 64
 /** Floating payment amounts: how far they rise (world pixels) and the gap between stacked ones. */
 const MONEY_RISE = 60
 const MONEY_STACK_GAP = 30
@@ -208,6 +213,10 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   const cans = new Map<string, CanSprite>()
   const icons = new Map<string, { key: string; label: Container }>()
   const tags = new Map<string, { key: string; label: Container }>()
+  // The spots on the shelves where cans go, one Graphics per shelf (rebuilt with the layout).
+  let shelfMarks: { stationId: string; marks: Graphics }[] = []
+  // The card naming the shelved can in the local player's focus.
+  let card: { key: string; label: Container } | null = null
   const floats = new Map<number, Text>()
   // Lid station progress and blows, the shaker's clock and shaking.
   const gauges = createMachineGauges(labelLayer, config)
@@ -242,6 +251,12 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   ticketArrow.visible = false
   ticketArrow.zIndex = Number.MAX_SAFE_INTEGER - 1
   labelLayer.addChild(ticketArrow)
+  // The selected ticket's paint kept on the shelf: an arrow over its tag.
+  const shelfArrow = new Graphics()
+  drawFocusMarker(shelfArrow, PALETTE.ticketHighlight)
+  shelfArrow.visible = false
+  shelfArrow.zIndex = Number.MAX_SAFE_INTEGER - 1
+  labelLayer.addChild(shelfArrow)
   const highlightedOrder = options.highlightedOrder ?? (() => null)
   let focusKey = ''
   let focusSprite: Sprite | null = null
@@ -270,6 +285,21 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       if (index < 0) continue
       const sprite = statics[index].sprite
       stationSprites.set(station.id, { station, sprite, base: { x: sprite.x, y: sprite.y } })
+    }
+    for (const { marks } of shelfMarks) marks.destroy()
+    shelfMarks = []
+    const { rx, ry } = isoCircleRadii(0.16)
+    for (const { stationId, spot } of shelfSlotSpots(next)) {
+      let entry = shelfMarks.find((m) => m.stationId === stationId)
+      if (!entry) {
+        entry = { stationId, marks: new Graphics() }
+        objectLayer.addChild(entry.marks)
+        shelfMarks.push(entry)
+      }
+      const p = worldToScreen(spot.x, spot.y, spot.z)
+      entry.marks
+        .ellipse(p.x, p.y, rx, ry)
+        .stroke({ width: 2, color: shade(PALETTE.wood, 0.3), alpha: 0.8 })
     }
     focusKey = '' // redraw the focus highlight against the new layout
     focusSprite = null
@@ -432,13 +462,63 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       const moved = offset?.moveStation ? offset : undefined
       sprite.position.set(base.x + (moved?.dx ?? 0), base.y + (moved?.dy ?? 0))
     }
+    // The shelf spots sit on the shelf, under its cans.
+    for (const { stationId, marks } of shelfMarks) {
+      marks.zIndex = (stationSprites.get(stationId)?.sprite.zIndex ?? 0) + 0.4
+    }
     updateCans(frame.current.cans, offsets)
-    updateCanTags(canTags(frame.current, config))
-    updateMixerIcons(mixerIcons(frame.current, config))
-    updateMoneyFloats(moneyFloats(frame.current, frame.alpha, config))
     const focus =
       frame.focus !== undefined ? frame.focus : findFocus(frame.current, localId, config)
+    const shown = shelfCard(frame.current, focus, config)
+    const tagList = canTags(frame.current, config)
+    updateCanTags(tagList, shown?.canId ?? null)
+    updateShelfCard(shown)
+    updateShelfArrow(tagList, highlightedOrder(), ticker)
+    updateMixerIcons(mixerIcons(frame.current, config))
+    updateMoneyFloats(moneyFloats(frame.current, frame.alpha, config))
     updateFocus(focus, ticker.deltaMS)
+  }
+
+  /** Where a can's tag (or card) stands: just above the can, raised a row if asked. */
+  function tagPosition(sprite: Sprite, raised: boolean): { x: number; y: number } {
+    return {
+      x: sprite.x,
+      y: sprite.y - ART_HEIGHTS.can - CAN_TAG_GAP - (raised ? CAN_TAG_ROW : 0),
+    }
+  }
+
+  /**
+   * The card over the shelved can in the local player's focus (code and name, sheen, and the
+   * order it's kept for), standing in for its tag; rebuilt when what it says changes.
+   */
+  function updateShelfCard(view: ShelfCard | null): void {
+    const sprite = view ? cans.get(view.canId)?.sprite : undefined
+    if (!view || !sprite) {
+      card?.label.destroy({ children: true })
+      card = null
+      return
+    }
+    const key = `${view.canId}/${view.title}/${view.detail}/${view.forOrder}/${view.swatch}`
+    if (!card || card.key !== key) {
+      card?.label.destroy({ children: true })
+      card = { key, label: createShelfCard(view) }
+      card.label.zIndex = Number.MAX_SAFE_INTEGER - 3
+      labelLayer.addChild(card.label)
+    }
+    card.label.visible = sprite.visible
+    // Above the focus marker, which points at the can.
+    card.label.position.set(sprite.x, sprite.y - ART_HEIGHTS.can - SHELF_CARD_LIFT)
+  }
+
+  /** An arrow over the tag of the selected ticket's paint kept on the shelf, if any. */
+  function updateShelfArrow(list: readonly CanTag[], order: number | null, ticker: Ticker): void {
+    const tag = order === null ? undefined : list.find((t) => t.forOrder === order)
+    const entry = tag ? tags.get(tag.canId) : undefined
+    shelfArrow.visible = entry !== undefined && entry.label.visible
+    if (!entry || !shelfArrow.visible) return
+    const pulse = still ? 0 : (Math.sin(ticker.lastTime * FOCUS_PULSE_SPEED) + 1) / 2
+    const top = entry.label.getLocalBounds().minY
+    shelfArrow.position.set(entry.label.x, entry.label.y + top - 4 - pulse * FOCUS_MARKER_BOB)
   }
 
   /**
@@ -536,13 +616,13 @@ function startScene(app: Application, options: GameViewOptions): () => void {
    * The code tag just above each can of mixed paint, following its can (and hidden with it):
    * rebuilt when what it says changes.
    */
-  function updateCanTags(list: readonly CanTag[]): void {
+  function updateCanTags(list: readonly CanTag[], hidden: string | null): void {
     const seen = new Set<string>()
     for (const tag of list) {
       const can = cans.get(tag.canId)
       if (!can) continue
       seen.add(tag.canId)
-      const key = `${tag.text}/${tag.swatch}`
+      const key = `${tag.text}/${tag.swatch}/${tag.forOrder}`
       let entry = tags.get(tag.canId)
       if (!entry || entry.key !== key) {
         entry?.label.destroy({ children: true })
@@ -551,9 +631,12 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         tags.set(tag.canId, entry)
       }
       const { sprite } = can
-      entry.label.visible = sprite.visible
-      entry.label.position.set(sprite.x, sprite.y - ART_HEIGHTS.can - CAN_TAG_GAP)
-      entry.label.zIndex = sprite.y
+      // The shelf card stands in for the tag of the can in focus.
+      entry.label.visible = sprite.visible && tag.canId !== hidden
+      const p = tagPosition(sprite, tag.raised)
+      entry.label.position.set(p.x, p.y)
+      // Stored paint an order wants is drawn over its neighbours' tags.
+      entry.label.zIndex = tag.forOrder === null ? sprite.y : sprite.y + 100_000
     }
     for (const [id, entry] of tags) {
       if (seen.has(id)) continue
@@ -663,6 +746,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     app.ticker.remove(update)
     gauges.destroy()
     floats.clear()
+    shelfMarks = []
+    card = null
     app.destroy(true, { children: true })
     focusFilter.destroy()
     atlas.destroy()
@@ -731,19 +816,21 @@ function createMixerIcon(icon: MixerIcon): Container {
 }
 
 /**
- * A can's code tag: a small swatch dot and the code ("BLU-02", or "Custom"), centred on its bottom
- * edge. The words carry the meaning; the dot is for looks.
+ * A can's code tag: a small swatch dot and the code ("BLU-02", or "Custom"; on a shelf with the
+ * sheen, "BLU-02 SG"), centred on its bottom edge. Paint kept for an order says which ("#3
+ * BLU-02 SG") in the selected-ticket violet. The words carry the meaning; the dot is for looks.
  */
 function createCanTag(tag: CanTag): Container {
   const label = new Container()
+  const wanted = tag.forOrder !== null
   const text = new Text({
-    text: tag.text,
+    text: wanted ? `#${tag.forOrder} ${tag.text}` : tag.text,
     resolution: 2,
     style: {
       fontFamily: 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
       fontSize: 18,
       fontWeight: '700',
-      fill: PALETTE.ink,
+      fill: wanted ? PALETTE.cream : PALETTE.ink,
     },
   })
   const dot = 11
@@ -756,14 +843,58 @@ function createCanTag(tag: CanTag): Container {
   const top = -height
   const pill = new Graphics()
     .roundRect(left, top, width, height, 6)
-    .fill(PALETTE.cream)
-    .stroke({ width: 2, color: PALETTE.ink })
+    .fill(wanted ? PALETTE.ticketHighlight : PALETTE.cream)
+    .stroke({ width: wanted ? 3 : 2, color: PALETTE.ink })
   const swatch = new Graphics()
     .circle(left + padX + dot / 2, top + height / 2, dot / 2)
     .fill(tag.swatch ?? PALETTE.cream)
     .stroke({ width: 1.5, color: PALETTE.ink })
   text.position.set(left + padX + dot + gap, top + padY)
   label.addChild(pill, swatch, text)
+  return label
+}
+
+/**
+ * The card over the shelved can in focus: a swatch, the code and name, and under them the sheen
+ * (and "For order #3" when an order wants it), centred on its bottom edge.
+ */
+function createShelfCard(view: ShelfCard): Container {
+  const label = new Container()
+  const style = {
+    fontFamily: 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
+    fill: PALETTE.ink,
+  }
+  const title = new Text({
+    text: view.title,
+    resolution: 2,
+    style: { ...style, fontSize: 22, fontWeight: '700' as const },
+  })
+  const detail = new Text({
+    text: view.forOrder === null ? view.detail : `${view.detail} · For order #${view.forOrder}`,
+    resolution: 2,
+    style: { ...style, fontSize: 18 },
+  })
+  const swatchSize = 22
+  const gap = 8
+  const padX = 12
+  const padY = 6
+  const textWidth = Math.max(title.width, detail.width)
+  const width = padX * 2 + swatchSize + gap + textWidth
+  const height = padY * 2 + title.height + detail.height
+  const left = -width / 2
+  const top = -height
+  const pill = new Graphics()
+    .roundRect(left, top, width, height, 12)
+    .fill(PALETTE.cream)
+    .stroke({ width: 3, color: view.forOrder === null ? PALETTE.ink : PALETTE.ticketHighlight })
+  const swatch = new Graphics()
+    .circle(left + padX + swatchSize / 2, top + height / 2, swatchSize / 2)
+    .fill(view.swatch ?? PALETTE.cream)
+    .stroke({ width: 2, color: PALETTE.ink })
+  const textLeft = left + padX + swatchSize + gap
+  title.position.set(textLeft, top + padY)
+  detail.position.set(textLeft, top + padY + title.height)
+  label.addChild(pill, swatch, title, detail)
   return label
 }
 

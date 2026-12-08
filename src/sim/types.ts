@@ -228,11 +228,19 @@ export interface CanReview {
 export type ProductId = 'emptyCans' | SheenId | IngredientId
 
 /**
+ * Anything the shared cart holds: a supply (`ProductId`), or `shelf`, an upgrade of the
+ * completed-paint shelf (its `pack` is the upgrade's index in `CONFIG.storageUpgrades`, one of
+ * each at most; see `purchasing.ts`).
+ */
+export type CartProduct = ProductId | 'shelf'
+
+/**
  * A line in the shared shopping cart: `count` packages of `product` in its package size `pack`
- * (0 small, 1 medium, 2 large; see `CONFIG.purchasing.packs`).
+ * (0 small, 1 medium, 2 large; see `CONFIG.purchasing.packs`), or a shelf upgrade (`pack` is the
+ * upgrade, `count` 1).
  */
 export interface CartLine {
-  product: ProductId
+  product: CartProduct
   pack: number
   /** Whole packages, from 1. */
   count: number
@@ -245,7 +253,7 @@ export interface CartLine {
  */
 export interface CartChange {
   step: DayStep
-  product: ProductId
+  product: CartProduct
   pack: number
   delta: number
 }

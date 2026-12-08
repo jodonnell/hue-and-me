@@ -57,13 +57,9 @@ const STATE_NAMES: Record<CanState, string> = {
 }
 
 /** Short sheen labels for tight spaces (the ticket strip); the full name goes alongside. */
-export const SHEEN_SHORT_NAMES: Record<SheenId, string> = {
-  matte: 'M',
-  semiGloss: 'SG',
-  eggshell: 'E',
-  satin: 'S',
-  highGloss: 'HG',
-}
+export const SHEEN_SHORT_NAMES = Object.fromEntries(
+  CONFIG.sheens.map((s) => [s.id, s.shortName])
+) as Record<SheenId, string>
 
 /** A sheen's display name. */
 export function sheenName(sheen: SheenId): string {
@@ -130,6 +126,10 @@ export function promptText(
       if (stationType === 'mixer') return 'Take the can'
       if (stationType === 'shaker') return 'Take the can out'
       if (stationType === 'lidStation') return 'Take the sealed can'
+      if (stationType === 'shelf' && detail?.color) {
+        const forWhom = order !== null ? ` for customer #${order}` : ''
+        return `Pick up ${paintWords(detail)} from the shelf${forWhom}`
+      }
       return `Pick up the can from the ${name}`
     case 'place':
       if (stationType === 'pickupArea' && order !== null) {

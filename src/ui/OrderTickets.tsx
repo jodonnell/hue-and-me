@@ -66,7 +66,10 @@ export function TicketStrip({ tickets, selected, onSelect, partnerName }: Ticket
           const isSelected = ticket.orderNumber === selected
           const claim = claimText(ticket, partnerName)
           const description = `Order ${ticket.orderNumber}: ${ticket.items
-            .map((i) => `${itemColorName(i)}, ${sheenName(i.sheen)}`)
+            .map(
+              (i) =>
+                `${itemColorName(i)}, ${sheenName(i.sheen)}${i.onShelf ? ' (on the shelf)' : ''}`
+            )
             .join('; ')}. ${TICKET_STATUS_LABELS[ticket.status]}. ${patienceText(ticket)}${
             claim ? `. ${claim}` : ''
           }`
@@ -101,6 +104,7 @@ export function TicketStrip({ tickets, selected, onSelect, partnerName }: Ticket
                       <span className="item-mark" aria-hidden="true">
                         {ITEM_STATUS_MARKS[item.status]}
                       </span>
+                      {item.onShelf && <span className="ticket-shelf-badge">Shelf</span>}
                     </span>
                   ))}
                 </span>
@@ -219,6 +223,9 @@ export function OrdersPanel({
                         <span className="order-item-status">
                           <span aria-hidden="true">{ITEM_STATUS_MARKS[item.status]} </span>
                           {ITEM_STATUS_LABELS[item.status]}
+                          {item.onShelf && (
+                            <span className="ticket-shelf-badge">On the shelf: pick it up</span>
+                          )}
                         </span>
                       </span>
                       <span className="color-price">${item.price}</span>

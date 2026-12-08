@@ -1386,6 +1386,18 @@
   border-radius: 6px;
 }
 
+/* Paint for this item is kept on the shelf: violet, like its highlight in the store. */
+.ticket-shelf-badge {
+  margin-left: 0.3rem;
+  padding: 0 0.35rem;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #fff;
+  white-space: nowrap;
+  background: #6d35b8;
+  border-radius: 6px;
+}
+
 .patience-bar {
   display: block;
   height: 0.4rem;
