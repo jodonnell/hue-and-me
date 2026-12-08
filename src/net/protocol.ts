@@ -96,6 +96,12 @@ export interface GuestInput {
    * `hold`. The host pours one tick of it if the guest is at the panel.
    */
   pour?: IngredientId
+  /**
+   * True if the guest's pour was still flowing when it sent this input (5.11: it eases to a stop
+   * over the inputs after the key is let go). Like a held key, such an input is never merged
+   * with another or dropped, so the guest's pour lands where it predicted.
+   */
+  flowing?: boolean
   /** With `claimOrder`: the order and whether it's now the guest's ("mine"). */
   claim?: OrderClaim
   /** With `dayReady`: whether the guest is now ready to open, or to go on to the next day. */
@@ -374,23 +380,30 @@ function decodeFocus(value: unknown): Focus | null {
  * focus (`cart`: a day step, a product, a package size and a number of packages), or a restock with
  * no focus (`restock`: a day step), or a machine move
  * with no focus (`machine`: a day step, a station id, a tile inside the largest layout and a side).
- * `hold` (interact held down, for hammering) is missing, `false` or `true`, and `pour` (a canister
- * key held at the mixer panel) is missing or a known ingredient, with any of these; anything else
- * refuses the input.
+ * `hold` (interact held down, for hammering) and `flowing` (the pour easing to a stop) are
+ * missing, `false` or `true`, and `pour` (a canister key held at the mixer panel) is missing or a
+ * known ingredient, with any of these; anything else refuses the input.
  */
 function decodeGuestInput(value: unknown): GuestInput | null {
   if (!isObject(value)) return null
   const hold = field(value, 'hold')
   if (hold !== undefined && typeof hold !== 'boolean') return null
+  const flowing = field(value, 'flowing')
+  if (flowing !== undefined && typeof flowing !== 'boolean') return null
   const rawPour = field(value, 'pour')
   const pour = INGREDIENT_IDS.find((i) => i === rawPour)
   if (rawPour !== undefined && !pour) return null
   const input = decodeInputCommand(value)
   if (!input) return null
-  return { ...input, ...(hold === true ? { hold: true } : {}), ...(pour ? { pour } : {}) }
+  return {
+    ...input,
+    ...(hold === true ? { hold: true } : {}),
+    ...(pour ? { pour } : {}),
+    ...(flowing === true ? { flowing: true } : {}),
+  }
 }
 
-/** `decodeGuestInput` without `hold` and `pour`. */
+/** `decodeGuestInput` without `hold`, `pour` and `flowing`. */
 function decodeInputCommand(value: Fields): GuestInput | null {
   const seq = field(value, 'seq')
   const moveX = AXES.find((a) => a === field(value, 'moveX'))

@@ -439,7 +439,16 @@ describe('the books over several days and saves', () => {
       ...s,
       players: s.players.map((p) =>
         p.id === 'p1'
-          ? { ...p, mixerLock: { stationId: 'mixer-1', slot: 0, canId: 'can-4', pouring: null } }
+          ? {
+              ...p,
+              mixerLock: {
+                stationId: 'mixer-1',
+                slot: 0,
+                canId: 'can-4',
+                pouring: null,
+                flow: null,
+              },
+            }
           : p
       ),
     }

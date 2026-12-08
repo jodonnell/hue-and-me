@@ -135,6 +135,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Demand after physical restocking (from 5.10; user: keep the cut for now).** Days 1–2 are 8–10 cans and the late game 12–14, nearly flat from day 10, so buying machines past the second shaker no longer raises sales. Alternative: upgrades that cut trips (a bigger can supply, bigger canisters) so demand can climb again.
 - **Sheens up front (from 5.10).** Default: 4 of each.
 - **Topping off a partly full canister (from 5.10).** Default: allowed, the leftover is lost as waste.
+- **Pour tail length (from 5.11).** Default: about 0.3 oz over 0.35 s after letting go, so you let go a little before the line. Alternative: shorter.
+- **Switching canisters during a tail (from 5.11).** Default: the new pour waits for the tail to stop. Alternative: cut the tail.
 
 ## Defaults to tune in playtesting
 

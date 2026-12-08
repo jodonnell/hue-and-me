@@ -192,7 +192,10 @@ function scriptedDay(): GameState {
     ...s,
     players: s.players.map((p) =>
       p.id === 'p1'
-        ? { ...p, mixerLock: { stationId: 'mixer-1', slot: 0, canId: 'can-6', pouring: null } }
+        ? {
+            ...p,
+            mixerLock: { stationId: 'mixer-1', slot: 0, canId: 'can-6', pouring: null, flow: null },
+          }
         : p
     ),
   }

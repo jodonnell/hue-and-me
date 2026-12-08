@@ -227,6 +227,8 @@ export interface PourStream {
   to: WorldSpot
   ingredient: IngredientId
   color: number
+  /** How fast it pours (5.11): the share of the mixer's full rate, above 0 and up to 1. */
+  flow: number
 }
 
 /**
@@ -255,6 +257,7 @@ export function pourStreams(state: GameState, config: Config = CONFIG): PourStre
       to: { ...can, z: can.z + ART_HEIGHTS.can },
       ingredient,
       color: config.ingredients[index].swatch,
+      flow: pour.flow,
     })
   }
   return streams

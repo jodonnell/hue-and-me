@@ -2,6 +2,7 @@ import {
   CAN_ID,
   CONFIG,
   INGREDIENT_IDS,
+  POUR_FLOW_FULL,
   MACHINE_KINDS,
   PLAYER_IDS,
   CART_PRODUCT_IDS,
@@ -44,6 +45,7 @@ import {
   type IngredientId,
   type MachineKind,
   type MixerLock,
+  type PourFlow,
   type MoneyEvent,
   type Order,
   type OrderItem,
@@ -296,7 +298,20 @@ function decodeMixerLock(value: unknown, layout: StoreLayout): MixerLock | null 
   const rawPouring = field(value, 'pouring')
   const pouring = rawPouring === null ? null : oneOf(INGREDIENT_IDS, rawPouring)
   if (!where || canId === null || pouring === undefined) return null
-  return { ...where, canId, pouring }
+  const rawFlow = field(value, 'flow')
+  const flow = rawFlow === null ? null : decodePourFlow(rawFlow)
+  if (flow === undefined) return null
+  // What poured on the last tick is what flows (5.11): a pour waiting for input pours nothing.
+  if (pouring !== null && flow?.ingredient !== pouring) return null
+  return { ...where, canId, pouring, flow }
+}
+
+/** A mixer's flow (5.11): an ingredient and a level from 1 to the full rate, or `undefined`. */
+function decodePourFlow(value: unknown): PourFlow | undefined {
+  if (!isObject(value)) return undefined
+  const ingredient = oneOf(INGREDIENT_IDS, field(value, 'ingredient'))
+  const level = int(field(value, 'level'), 1, POUR_FLOW_FULL)
+  return ingredient === undefined || level === null ? undefined : { ingredient, level }
 }
 
 function decodePlayer(
@@ -980,7 +995,7 @@ export function decodeSnapshotState(
     ) {
       return null
     }
-    if (lock.pouring !== null && can.state !== 'mixing') return null
+    if ((lock.pouring !== null || lock.flow !== null) && can.state !== 'mixing') return null
   }
   const visitors = decodeCustomersAndOrders(
     field(value, 'customers'),

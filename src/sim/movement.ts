@@ -243,6 +243,7 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     }
   }
   if (Object.hasOwn(record, 'hold') && record.hold === true) input.hold = true
+  if (Object.hasOwn(record, 'missing') && record.missing === true) input.missing = true
   if (Object.hasOwn(record, 'pour') && record.pour !== undefined) {
     const pour = INGREDIENT_IDS.find((i) => i === record.pour)
     if (pour) input.pour = pour

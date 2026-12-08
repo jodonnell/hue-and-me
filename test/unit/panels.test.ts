@@ -8,7 +8,16 @@ import {
   type FrameScheduler,
   type MixerPanelHud,
 } from '@/src/session'
-import { CONFIG, emptyCanContents, materialCost, tickDurationMs, toOunces } from '@/src/sim'
+import {
+  CONFIG,
+  easedPourUnits,
+  emptyCanContents,
+  holdTicksFor,
+  materialCost,
+  pourUnitsPerTick,
+  tickDurationMs,
+  toOunces,
+} from '@/src/sim'
 import type { Can, GameState, PlayerInput } from '@/src/sim/types'
 import { gameWithPlayers, testCan } from './simHelpers'
 
@@ -138,6 +147,7 @@ describe('mixer panel canisters', () => {
       { id: 'blue', available: 0, capacity: 3200, low: false, inWarehouse: 0 },
     ],
     pouring: null,
+    flow: 0,
     targets: [],
   }
 
@@ -158,7 +168,16 @@ describe('the held canister', () => {
       ...state,
       players: state.players.map((p) =>
         p.id === 'p1'
-          ? { ...p, mixerLock: { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: null } }
+          ? {
+              ...p,
+              mixerLock: {
+                stationId: 'mixer-1',
+                slot: 0,
+                canId: 'can-1',
+                pouring: null,
+                flow: null,
+              },
+            }
           : p
       ),
     }
@@ -297,21 +316,37 @@ describe('local game with the production panels', () => {
       canId: 'can-1',
       sheen: 'matte',
       pouring: null,
+      flow: 0,
     })
-    // 2 oz a second: 1.5 s of White, then half a second of Yellow.
+    // 2 oz a second, easing in and out (5.11): White held for 3 oz, then Yellow for 1 oz.
     h.game.setPour('white')
-    h.ticks(30)
-    expect(h.game.getHud().mixer?.pouring).toBe('white')
-    h.game.setPour('yellow')
-    h.ticks(10)
+    h.ticks(holdTicksFor(300, pourUnitsPerTick()))
+    expect(h.game.getHud().mixer).toMatchObject({ pouring: 'white', flow: 1 })
     h.game.setPour(null)
-    h.ticks(1)
-    expect(h.game.getHud().mixer?.pouring).toBeNull()
-    expect(h.game.getFrame().current.cans[0].ounces).toEqual(toOunces({ white: 3, yellow: 1 }))
+    h.ticks(2)
+    // Still pouring a moment after letting go, slowing down.
+    const tail = h.game.getHud().mixer
+    expect(tail?.pouring).toBe('white')
+    expect(tail?.flow).toBeGreaterThan(0)
+    expect(tail?.flow).toBeLessThan(1)
+    h.ticks(10)
+    h.game.setPour('yellow')
+    h.ticks(holdTicksFor(100, pourUnitsPerTick()))
+    h.game.setPour(null)
+    h.ticks(10)
+    expect(h.game.getHud().mixer).toMatchObject({ pouring: null, flow: 0 })
+    const ounces = h.game.getFrame().current.cans[0].ounces
+    expect(ounces).toEqual({
+      ...toOunces({}),
+      white: easedPourUnits(holdTicksFor(300, pourUnitsPerTick()), pourUnitsPerTick()),
+      yellow: easedPourUnits(holdTicksFor(100, pourUnitsPerTick()), pourUnitsPerTick()),
+    })
+    expect(Math.abs(ounces.white - 300)).toBeLessThanOrEqual(5)
+    expect(Math.abs(ounces.yellow - 100)).toBeLessThanOrEqual(5)
     h.game.sendPanel({ kind: 'mixerTake' })
     h.ticks(1)
     expect(h.game.getHud().mixer).toBeNull()
-    expect(h.game.getHud().carrying?.ounces).toEqual(toOunces({ white: 3, yellow: 1 }))
+    expect(h.game.getHud().carrying?.ounces).toEqual(ounces)
   })
 
   it('restocks on the debug button', () => {

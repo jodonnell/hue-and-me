@@ -489,19 +489,22 @@ describe('how each machine works', () => {
       let s = step(standAt({ ...state, cans: [can], nextCanId: 2 }, 'p1', station(state, id)), {
         p1: { action: 'interact' },
       })
-      // One second of White.
-      for (let i = 0; i < CONFIG.tickRate; i++) s = step(s, { p1: { pour: 'white' } })
+      // White held until it's up to speed (5.11: the pour eases in), then half a second more.
+      const easeIn = Math.round(CONFIG.mixing.pourEaseInSeconds * CONFIG.tickRate)
+      for (let i = 0; i < easeIn; i++) s = step(s, { p1: { pour: 'white' } })
+      const upToSpeed = canOf(s, 'can-1').ounces.white
+      for (let i = 0; i < CONFIG.tickRate / 2; i++) s = step(s, { p1: { pour: 'white' } })
       // From the mixer's own canister; the warehouse is untouched.
       const canister = s.front.canisters.find((c) => c.stationId === id)!
       expect(canister.ounces.white).toBe(800 - canOf(s, 'can-1').ounces.white)
       expect(s.stock).toEqual(state.stock)
-      poured.push(canOf(s, 'can-1').ounces.white)
+      poured.push(canOf(s, 'can-1').ounces.white - upToSpeed)
     }
     expect(poured).toEqual([
-      toUnits(CONFIG.machines.mixer.pourOuncesPerSecond ?? 0),
-      toUnits(CONFIG.machines.advancedMixer.pourOuncesPerSecond ?? 0),
+      toUnits(CONFIG.machines.mixer.pourOuncesPerSecond ?? 0) / 2,
+      toUnits(CONFIG.machines.advancedMixer.pourOuncesPerSecond ?? 0) / 2,
     ])
-    expect(poured).toEqual([200, 300])
+    expect(poured).toEqual([100, 150])
   })
 
   it('lids and seals a can by itself on the auto-lid hammer', () => {

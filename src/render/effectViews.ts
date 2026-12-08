@@ -184,10 +184,12 @@ export function createEffectViews(layer: Container, config: Config = CONFIG): Ef
         project(spot.x, spot.y, spot.z, point)
         drop.tint = pour.color
         drop.position.set(point.x - originX, point.y - originY)
-        drop.scale.set(still ? 0.8 : 0.7 + 0.3 * k)
+        // Smaller drops while the flow eases up or trails off (5.11).
+        const size = 0.4 + 0.6 * pour.flow
+        drop.scale.set(size * (still ? 0.8 : 0.7 + 0.3 * k))
       }
       // The paint's surface ripples while drops land; still, a steady pool.
-      const ripple = still ? 1 : 1 + 0.2 * Math.sin(nowMs * 0.03)
+      const ripple = (0.6 + 0.4 * pour.flow) * (still ? 1 : 1 + 0.2 * Math.sin(nowMs * 0.03))
       view.splash.scale.set(ripple, ripple)
     }
   }

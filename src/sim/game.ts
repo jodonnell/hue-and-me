@@ -13,7 +13,7 @@ import {
 } from './interaction'
 import { noClosingValue } from './ledger'
 import { log } from './log'
-import { applyMixerCommand, expireMixerLocks, movementInput, pourAtPanel } from './mixer'
+import { applyMixerCommand, expireMixerLocks, holdPour, movementInput, pourAtPanel } from './mixer'
 import { IDLE_INPUT, isPlayerPlacementFree, movePlayer, sanitizeInput } from './movement'
 import { claimOrder, refreshOrderStatuses } from './orders'
 import { changeCart, restockCart } from './purchasing'
@@ -135,8 +135,8 @@ export function createTutorialGame(
  *    gets one tick of hammering per tick however many players hammer it. Holding does nothing
  *    else: putting a can down on the lid station (which lids it) takes a press, and hammering
  *    starts on the next tick the key is still held. Every other action needs a fresh press.
- *    Then each player at a mixer panel holding a canister's key (`pour`) pours one tick of it
- *    (see `pourAtPanel`).
+ *    Then each player at a mixer panel pours one tick: easing up while a canister's key
+ *    (`pour`) is held, easing to a stop after it's let go (see `pourAtPanel`).
  * 4. Players move in array order, each seeing the others' latest positions. A player at the
  *    mixer panel (after the commands) stays put.
  * 5. Shakers that were already running shake one more tick.
@@ -264,9 +264,15 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
   })
 
   if (working) next = advanceHammering(next, hammering, config)
-  // Held canister keys pour (5.4), after the commands: a panel just closed pours nothing.
+  // Held canister keys pour (5.4), after the commands: a panel just closed pours nothing. The
+  // flow eases up and down (5.11); it stops dead when production stops, and waits for a player's
+  // next input when none came this tick.
   state.players.forEach(({ id }, index) => {
-    next = pourAtPanel(next, id, working ? (playerInputs[index].pour ?? null) : null, config)
+    const input = playerInputs[index]
+    next =
+      !working || input.missing
+        ? holdPour(next, id, !working)
+        : pourAtPanel(next, id, input.pour ?? null, config)
   })
 
   let players = next.players

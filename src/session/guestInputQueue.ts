@@ -13,7 +13,11 @@ import type { PlayerInput } from '@/src/sim'
  *   likely continues it), then the guest stands still; a held interact (`hold`, hammering) is
  *   never repeated, so hammering stops the moment inputs stop, and catches up when they arrive;
  *   nor is a held canister key at the mixer panel (`pour`, 5.4), so the guest's can gets exactly
- *   as many ticks of pouring as the guest held the key for, however late they arrive;
+ *   as many ticks of pouring as the guest held the key for, however late they arrive. Such a
+ *   filled-in tick is marked `missing`, so the guest's pour waits for its next input rather than
+ *   easing (5.11: the flow speeds up and slows down per input, as the guest predicts);
+ * - an input sent while the guest's pour was still easing to a stop (`flowing`) counts as a
+ *   held key below: each is a tick of the pour's tail;
  * - with more than `maxQueued` waiting (a burst after a stall), the oldest movement-only inputs
  *   are dropped so the guest doesn't stay far behind (inputs holding interact or a canister key
  *   are kept, since each is a tick of hammering or pouring);
@@ -45,12 +49,16 @@ export interface GuestInputQueueOptions {
   maxHeld: number
 }
 
-const IDLE: PlayerInput = { moveX: 0, moveY: 0, action: 'none' }
+const IDLE: PlayerInput = { moveX: 0, moveY: 0, action: 'none', missing: true }
 
 const hasCommand = (input: GuestInput) => input.action !== 'none'
 
-/** A tick of a key held down: interact (hammering) or a canister key (pouring). */
-const holding = (input: GuestInput) => input.hold === true || input.pour !== undefined
+/**
+ * A tick of a key held down: interact (hammering) or a canister key (pouring), or of a pour
+ * easing to a stop after its key was let go (`flowing`, 5.11).
+ */
+const holding = (input: GuestInput) =>
+  input.hold === true || input.pour !== undefined || input.flowing === true
 
 /** Inputs never dropped when trimming: a command, or a tick of a held key. */
 const worthKeeping = (input: GuestInput) => hasCommand(input) || holding(input)
@@ -134,7 +142,7 @@ export function createGuestInputQueue({
       if (!input) {
         if (holdLeft > 0) {
           holdLeft--
-          return { ...last, action: 'none' }
+          return { ...last, action: 'none', missing: true }
         }
         return IDLE
       }

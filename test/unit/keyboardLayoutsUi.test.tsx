@@ -162,6 +162,7 @@ const MIXER: MixerPanelHud = {
     { id: 'blue', available: 1600, capacity: 3200, low: false, inWarehouse: 0 },
   ],
   pouring: null,
+  flow: 0,
   targets: [],
 }
 

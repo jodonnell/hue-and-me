@@ -183,16 +183,28 @@ export interface DisposalConfirm {
 }
 
 /**
+ * What a mixer is pouring and how fast (5.11, eased pouring): `level` is the flow in thousandths
+ * of the mixer's full rate (`POUR_FLOW_FULL`), from 1 up to it. It speeds up while the
+ * ingredient's key is held and slows to a stop after it's let go (see `pourAtPanel`).
+ */
+export interface PourFlow {
+  ingredient: IngredientId
+  level: number
+}
+
+/**
  * A player at the mixer panel: held in place at `stationId` (slot `slot`, holding `canId`) until
  * they take the can or close the panel. While they hold a canister's key (`PlayerInput.pour`) the
- * mixer pours that ingredient each tick; `pouring` is what it poured on the last tick (`null`
- * when nothing went in), so both screens can show the stream.
+ * mixer pours that ingredient each tick, easing up to its full rate, and for a moment after
+ * they let go, easing to a stop (`flow`, `null` when stopped); `pouring` is what it poured on the
+ * last tick (`null` when nothing went in), so both screens can show the stream.
  */
 export interface MixerLock {
   stationId: string
   slot: number
   canId: string
   pouring: IngredientId | null
+  flow: PourFlow | null
 }
 
 export interface Player {
@@ -474,6 +486,12 @@ export interface PlayerInput {
    * as one tick. Missing means not pouring. Ignored unless the player is at the mixer panel.
    */
   pour?: IngredientId
+  /**
+   * True when no input came from this player for the tick (the host fills in for a guest whose
+   * inputs are late): a pour at their mixer panel neither pours nor eases this tick, it waits for
+   * their next input, so the pour comes out the same however the inputs arrive (5.11).
+   */
+  missing?: boolean
   /** With `claimOrder`: which order, and whether it's now this player's. */
   claim?: OrderClaim
   /** With `dayReady`: whether the player is now ready. */

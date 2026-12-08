@@ -21,6 +21,9 @@ import {
   type TutorialStepId,
   TUTORIAL_STEPS,
   createTutorialGame,
+  holdTicksFor,
+  pourUnitsPerTick,
+  toUnits,
   tutorialMoveTicks,
 } from '@/src/sim'
 
@@ -157,9 +160,10 @@ export function createDriver(start: GameState, config: Config = CONFIG): Driver 
       const me = () => driver.state.players.find((p) => p.id === id)
       if (!me()?.mixerLock) throw new Error('The mixer panel did not open')
       for (const [ingredient, oz] of Object.entries(ounces) as [IngredientId, number][]) {
-        // 2 oz a second at 20 ticks a second: 0.1 oz a tick.
-        const ticks = Math.round((oz * config.tickRate) / config.mixing.pourOuncesPerSecond)
+        // Held for as long as the eased pour takes, letting go early by its tail (5.11).
+        const ticks = holdTicksFor(toUnits(oz), pourUnitsPerTick(config), config)
         for (let i = 0; i < ticks; i++) driver.step({ [id]: { ...IDLE, pour: ingredient } })
+        while (me()?.mixerLock?.flow) driver.step({ [id]: IDLE })
       }
       driver.step({ [id]: { ...IDLE, action: 'mixerTake' } })
       if (!held()) throw new Error('The can was not taken out of the mixer')
@@ -239,7 +243,11 @@ export function doTutorialStep(d: Driver, id: TutorialStepId, players: ('p1' | '
     case 'pour':
       d.standAt('p1', 'mixer')
       d.interact('p1', 'place')
-      for (let i = 0; i < 40; i++) d.step({ p1: { moveX: 0, moveY: 0, pour: 'white' } })
+      for (let i = 0; i < holdTicksFor(400, pourUnitsPerTick()); i++) {
+        d.step({ p1: { moveX: 0, moveY: 0, pour: 'white' } })
+      }
+      // The tail after letting go (5.11).
+      for (let i = 0; i < 10; i++) d.step({ p1: { moveX: 0, moveY: 0 } })
       d.step({ p1: { moveX: 0, moveY: 0, action: 'mixerTake' } })
       return
     case 'lid':

@@ -30,6 +30,7 @@ const MIXER: MixerPanelHud = {
     { id: 'blue', available: 0, capacity: 3200, low: false, inWarehouse: 0 },
   ],
   pouring: null,
+  flow: 0,
   targets: [{ orderNumber: 3, item: 0, color: 'YLW-02', matched: false, mine: false }],
 }
 
@@ -92,6 +93,27 @@ describe('the mixer panel (dispenser)', () => {
     const panel = screen.getByRole('dialog', { name: 'Mixer' })
     expect(panel).toHaveTextContent('White 0 oz of 3')
     expect(panel).toHaveTextContent('NOT READY')
+  })
+
+  it('draws the stream thickening and thinning with the flow (5.11), the readout live', () => {
+    const at = (flow: number, white: number) => {
+      const { container, unmount } = setup({
+        ...BASE,
+        mixer: { ...MIXER, pouring: 'white', flow, ounces: toOunces({ white }) },
+      })
+      const stream = container.querySelector<HTMLElement>('.cup-stream')
+      const text = screen.getByRole('dialog', { name: 'Mixer' }).textContent
+      unmount()
+      return { width: stream?.style.width, text }
+    }
+    expect(at(0.25, 0.1).width).toBe('4px')
+    expect(at(1, 2).width).toBe('8px')
+    // Trailing off after the key is let go: thinner, and the amount still counts up.
+    const tail = at(0.43, 2.3)
+    expect(tail.width).toBe('5px')
+    expect(tail.text).toContain('White 2.3 oz of 3')
+    const { container } = setup({ ...BASE, mixer: MIXER })
+    expect(container.querySelector('.cup-stream')).toBeNull()
   })
 
   it('pours while a canister key is held and stops when it is let go', () => {

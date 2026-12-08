@@ -619,10 +619,27 @@ const values = {
     canCapacityOunces: 5,
     /**
      * Ounces a mixer pours per second while a canister's key is held (a machine may differ,
-     * `MachineSpec.pourOuncesPerSecond`). 2 oz/s is 0.1 oz a tick at 20 ticks a second: a 4 oz
-     * can takes 2 s, and a tap (one tick) adds 0.1 oz.
+     * `MachineSpec.pourOuncesPerSecond`). 2 oz/s is 0.1 oz a tick at 20 ticks a second, once
+     * the pour is up to speed: with the ease (5.11) a 4 oz pour is held about 2 s, and a tap (one
+     * tick) adds about 0.06 oz.
      */
     pourOuncesPerSecond: 2,
+    /**
+     * Eased pouring (5.11, from the user): holding a canister starts the pour at this share of the
+     * full rate (percent) and speeds it up evenly to the full rate over `pourEaseInSeconds`. 30
+     * rather than the suggested 25: at 25 a 1 oz pour ends right at the top of the ramp, where
+     * letting go 0.1 s early falls just outside the perfect band, so perfect mixes got rarer.
+     */
+    pourStartPercent: 30,
+    /** Seconds a held pour takes to speed up from `pourStartPercent` to the full rate. */
+    pourEaseInSeconds: 0.6,
+    /**
+     * Seconds the pour keeps running after the key is let go, slowing evenly to a stop (from the
+     * full rate it reaches zero on the 7th tick, so paint goes in on the 6 before it: 0.30 oz at the
+     * standard mixer). Taking the can, closing the panel,
+     * emptying the can or production stopping cut it at once.
+     */
+    pourEaseOutSeconds: 0.35,
     /**
      * Every ingredient within this many ounces of the recipe is a perfect mix: the customer pays
      * the bonus (`pricing.perfectMixBonusPercent`).
@@ -1038,13 +1055,16 @@ const values = {
      * earn the top tip. Checked in 3.7 on the Days spec's quieter days: complexity-1 orders earn
      * it 38% of the time at human speed (77% for quick bots), so it's left as it is. 5.10: +5 s
      * each (from 110/125/140/155): an item now often waits on a trip to the warehouse first.
+     * 5.11: +5 s each again (from 115/130/145/160): the eased pour takes a moment longer at the
+     * panel, and the slow pair fell just short of its targets.
      */
-    productionPatienceSeconds: [115, 130, 145, 160],
+    productionPatienceSeconds: [120, 135, 150, 165],
     /**
      * Added to production patience for each can after the first. 5.10: 30 → 40 s, since a
-     * bigger order more often needs a case or a cartridge fetched part way through.
+     * bigger order more often needs a case or a cartridge fetched part way through. 5.11: 45 s
+     * (eased pouring, as above).
      */
-    extraCanPatienceSeconds: 40,
+    extraCanPatienceSeconds: 45,
     /** Production patience varies by up to this many whole seconds either way. */
     patienceVariationSeconds: 5,
     /** Share of patience left at or above which a customer is happy, neutral or impatient. */
@@ -1235,6 +1255,50 @@ export function pourUnitsPerTick(
   ouncesPerSecond: number = config.mixing.pourOuncesPerSecond
 ): number {
   return Math.max(1, Math.round((ouncesPerSecond * OUNCE_UNITS) / config.tickRate))
+}
+
+/**
+ * A mixer's flow (5.11, `PourFlow.level`) is kept in whole thousandths of its full rate: this is
+ * the full rate.
+ */
+export const POUR_FLOW_FULL = 1000
+
+/** How a mixer's flow eases (5.11), in thousandths of the full rate (`POUR_FLOW_FULL`). */
+export interface PourEase {
+  /** The flow on the first tick a canister's key is held. */
+  start: number
+  /** Added each further tick the key is held, up to the full rate. */
+  up: number
+  /** Taken off each tick after the key is let go, down to a stop. */
+  down: number
+}
+
+/** The mixer's flow steps from `mixing.pourStartPercent`, `pourEaseInSeconds` and `pourEaseOutSeconds`. */
+export function pourEase(config: Config = CONFIG): PourEase {
+  const { pourStartPercent, pourEaseInSeconds, pourEaseOutSeconds } = config.mixing
+  const inTicks = Math.round(pourEaseInSeconds * config.tickRate)
+  const outTicks = Math.round(pourEaseOutSeconds * config.tickRate)
+  // No ease-in: full rate from the first tick (and `up` never matters).
+  const start =
+    inTicks > 0
+      ? Math.min(POUR_FLOW_FULL, Math.max(1, Math.round((pourStartPercent * POUR_FLOW_FULL) / 100)))
+      : POUR_FLOW_FULL
+  return {
+    start,
+    // Full rate on the `inTicks`-th tick after the first.
+    up: Math.max(1, Math.ceil((POUR_FLOW_FULL - start) / Math.max(1, inTicks))),
+    // Down to zero by the `outTicks`-th tick after letting go: paint still goes in on the ticks
+    // before it.
+    down: outTicks > 0 ? Math.ceil(POUR_FLOW_FULL / outTicks) : POUR_FLOW_FULL,
+  }
+}
+
+/**
+ * Hundredths of an ounce a mixer pouring `rate` a tick at full flow pours in a tick at `level`
+ * thousandths of it (at least 1 while it flows at all).
+ */
+export function flowUnits(rate: number, level: number): number {
+  return level > 0 ? Math.max(1, Math.round((rate * level) / POUR_FLOW_FULL)) : 0
 }
 
 /** Ticks of hammering that seal a loose lid (at least 1). */

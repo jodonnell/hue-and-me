@@ -54,9 +54,10 @@ describe('guest input queue', () => {
     const q = queue()
     q.push(input(1, { moveX: -1, moveY: 1 }))
     q.next()
-    expect(q.next()).toEqual({ moveX: -1, moveY: 1, action: 'none' })
-    expect(q.next()).toEqual({ moveX: -1, moveY: 1, action: 'none' })
-    expect(q.next()).toEqual({ moveX: 0, moveY: 0, action: 'none' })
+    // Filled-in ticks are marked `missing` (5.11: a pour waits for the guest's next input).
+    expect(q.next()).toEqual({ moveX: -1, moveY: 1, action: 'none', missing: true })
+    expect(q.next()).toEqual({ moveX: -1, moveY: 1, action: 'none', missing: true })
+    expect(q.next()).toEqual({ moveX: 0, moveY: 0, action: 'none', missing: true })
     expect(q.ack).toBe(1)
     // A late input is still used when it arrives.
     q.push(input(2, { moveX: 0 }))
@@ -65,7 +66,7 @@ describe('guest input queue', () => {
   })
 
   it('stands still from the start until the first input', () => {
-    expect(queue().next()).toEqual({ moveX: 0, moveY: 0, action: 'none' })
+    expect(queue().next()).toEqual({ moveX: 0, moveY: 0, action: 'none', missing: true })
   })
 
   it('drops the oldest movements after a burst but never a command', () => {

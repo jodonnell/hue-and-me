@@ -487,7 +487,13 @@ describe('lights out', () => {
               ...p,
               x: 4500,
               y: 2400,
-              mixerLock: { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: null },
+              mixerLock: {
+                stationId: 'mixer-1',
+                slot: 0,
+                canId: 'can-1',
+                pouring: null,
+                flow: null,
+              },
             }
           : p
       ),

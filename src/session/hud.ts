@@ -1,5 +1,6 @@
 import {
   CONFIG,
+  POUR_FLOW_FULL,
   TUTORIAL_STEPS,
   tutorialPlayersDone,
   tutorialStepForEach,
@@ -174,8 +175,16 @@ export interface MixerPanelHud {
    * (`CONFIG.front.low`).
    */
   ingredients: MixerCanisterHud[]
-  /** The ingredient the mixer poured on the last tick (a canister held), or `null`. */
+  /**
+   * The ingredient the mixer poured on the last tick (a canister held, or its pour easing to a
+   * stop after it was let go), or `null`.
+   */
   pouring: IngredientId | null
+  /**
+   * How fast it pours (5.11, eased pouring): the share of the mixer's full rate flowing, 0 (still)
+   * to 1 (full), so the panel can draw the stream thickening and thinning.
+   */
+  flow: number
   /**
    * Order items this can could be poured for (5.4: the recipe to aim at): open items in the can's
    * sheen not yet ready or delivered, the one the sim already counts this can for first, then the
@@ -791,6 +800,7 @@ function mixerHud(state: GameState, playerId: PlayerId, config: Config): MixerPa
       inWarehouse: state.stock.ounces[i.id],
     })),
     pouring: lock.pouring,
+    flow: lock.flow ? lock.flow.level / POUR_FLOW_FULL : 0,
     targets: mixerTargets(state, playerId, can, config),
   }
 }
@@ -1467,6 +1477,7 @@ function sameMixer(a: MixerPanelHud | null, b: MixerPanelHud | null): boolean {
       a.sheen === b.sheen &&
       sameOunces(a.ounces, b.ounces) &&
       a.pouring === b.pouring &&
+      a.flow === b.flow &&
       sameList(
         a.ingredients,
         b.ingredients,

@@ -44,9 +44,11 @@ import { realClock, type Clock, type Timers } from './timers'
  *   carries the focus the guest saw, worked out from its own latest view (the newest snapshot
  *   with its predicted self), and the host runs it only if that is still the guest's focus there;
  * - predicts its own pouring at the mixer panel (5.4) for the panel and its own mixer only: each
- *   input holding a canister key that the host hasn't used yet is poured again on top of the
- *   newest snapshot with the sim's own `pourAtPanel`. The host pours exactly one tick per input
- *   held, so the can ends up where the host says (unless the partner used the same stock first);
+ *   input the host hasn't used yet is poured again on top of the newest snapshot with the sim's
+ *   own `pourAtPanel` (easing up while a canister key is held, and down after, 5.11). The host
+ *   pours exactly one tick per input (a tick with no input from the guest waits, see
+ *   `PlayerInput.missing`), so the can ends up where the host says (unless the partner used the
+ *   same stock first);
  * - draws its partner a little in the past, between two snapshots (`snapshotTimeline.ts`).
  *
  * Prediction treats the partner as standing where the newest snapshot has them, and every replay
@@ -195,6 +197,13 @@ export function createGuestGame({
   const refresh = () => {
     let next = withSelf(server, selfCurrent)
     if (selfCurrent.mixerLock) {
+      // Replayed from the host's own lock (5.11: its flow is as of the inputs the host has used),
+      // not the predicted one, which already has the pending pours in it.
+      const hostLock = selfOf(server).mixerLock
+      next = withSelf(server, {
+        ...selfCurrent,
+        mixerLock: hostLock ?? { ...selfCurrent.mixerLock, pouring: null, flow: null },
+      })
       for (const sent of pending) next = pourAtPanel(next, selfId, sent.pour, config)
       // The predicted lock (what's pouring) goes with the predicted self.
       selfCurrent = { ...selfCurrent, mixerLock: selfOf(next).mixerLock }
@@ -241,6 +250,9 @@ export function createGuestGame({
       // canister key held at the mixer panel (pouring).
       if (read.hold) sent.hold = true
       if (read.pour !== undefined && selfCurrent.mixerLock) sent.pour = read.pour
+      // A pour still easing to a stop (5.11): each input is a tick of its tail, so the host must
+      // use it on its own, like a held key.
+      else if (selfCurrent.mixerLock?.flow) sent.flowing = true
       if (isKeyCommand(action)) {
         // A key command goes with the focus shown right now; with nothing it applies to, it's
         // dropped (so is one that can only be refused).

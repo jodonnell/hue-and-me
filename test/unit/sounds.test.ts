@@ -14,12 +14,13 @@ import {
   CONFIG,
   secondsToTicks,
   shakeTicks,
+  tick,
   type Can,
   type Customer,
   type GameState,
   type MoneyEvent,
 } from '@/src/sim'
-import { openGame, testCan } from './simHelpers'
+import { gameWithPlayers, openGame, testCan } from './simHelpers'
 
 const SCALE = CONFIG.positionScale
 const NO_PAINT = { white: 0, yellow: 0, blue: 0, red: 0, black: 0 }
@@ -420,6 +421,41 @@ describe('sound director', () => {
     director.update({ state: base, signals: channel.board.getFeed(), gain: 1, now: now + 500 })
     expect(played).toEqual([
       { kind: 'ping', volume: SOUND_CONFIG.cues.ping.volume * SOUND_CONFIG.partnerVolume },
+    ])
+  })
+})
+
+describe('the pour sound and eased pouring (5.11)', () => {
+  it('keeps glugging while the pour trails off after letting go, then stops', () => {
+    const start = gameWithPlayers(CONFIG, { p1: { x: 4500, y: 2400 }, p2: { x: 11500, y: 4500 } })
+    const can = testCan(
+      'can-1',
+      { kind: 'slot', stationId: 'mixer-1', slot: 0 },
+      { sheen: 'matte' }
+    )
+    let state = tick(
+      { ...start, cans: [can], nextCanId: 2 },
+      { p1: { moveX: 0, moveY: 0, action: 'interact' } }
+    )
+    for (let i = 0; i < 20; i++) state = tick(state, { p1: { moveX: 0, moveY: 0, pour: 'white' } })
+    const cues: SoundCueKind[][] = []
+    for (let i = 0; i < 10; i++) {
+      const next = tick(state, { p1: { moveX: 0, moveY: 0 } })
+      cues.push(kinds(soundCues(state, next, 'p1')))
+      state = next
+    }
+    // The tail slows to zero over 0.35 s (7 ticks): paint goes in on the first 6, then nothing.
+    expect(cues.map((c) => c.includes('pour'))).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
     ])
   })
 })

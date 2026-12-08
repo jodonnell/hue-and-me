@@ -116,8 +116,9 @@ describe('sounds online', () => {
     const heard = count(host.played)
     expect(heard).toMatchObject({
       doorBell: 2,
-      // Pouring for 0.8 s: glugs are kept to about three a second.
-      pour: 3,
+      // Pouring for 0.8 s and its tail (5.11: 0.35 s more): glugs are kept to about three
+      // a second.
+      pour: 4,
       shakerDone: 1,
       // Two customers a second apart: their grumbles fall within one rate limit.
       impatience: 1,

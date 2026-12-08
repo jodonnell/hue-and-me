@@ -338,6 +338,7 @@ describe('the color book', () => {
         { id: 'blue', available: 1600, capacity: 3200, low: false },
       ],
       pouring: null,
+      flow: 0,
       targets: [],
     }
     const game = {

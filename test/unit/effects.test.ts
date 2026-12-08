@@ -227,7 +227,13 @@ describe('effect tracker', () => {
 describe('poured paint and bounces', () => {
   it('arcs paint from the pouring ingredient’s canister into the can while a mixer pours', () => {
     // A player at the mixer's panel holding Blue's canister.
-    const lock = { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: 'blue' as const }
+    const lock = {
+      stationId: 'mixer-1',
+      slot: 0,
+      canId: 'can-1',
+      pouring: 'blue' as const,
+      flow: { ingredient: 'blue' as const, level: 1000 },
+    }
     const pouring = {
       ...base,
       players: base.players.map((p, i) => (i === 0 ? { ...p, mixerLock: lock } : p)),
@@ -248,7 +254,18 @@ describe('poured paint and bounces', () => {
       to: { ...can, z: can.z + ART_HEIGHTS.can },
       ingredient: 'blue',
       color: CONFIG.ingredients[blueIndex].swatch,
+      flow: 1,
     })
+    // 5.11: the stream follows the eased flow (thinner while it speeds up or trails off).
+    const slowing = {
+      ...pouring,
+      players: pouring.players.map((p, i) =>
+        i === 0
+          ? { ...p, mixerLock: { ...lock, flow: { ingredient: 'blue' as const, level: 250 } } }
+          : p
+      ),
+    }
+    expect(pourStreams(slowing)[0].flow).toBe(0.25)
     // The arc starts at the canister, ends in the can and rises over both on the way.
     const at = (k: number) => pourPoint(stream, k, { x: 0, y: 0, z: 0 })
     expect(at(0)).toEqual(stream.from)

@@ -4,6 +4,7 @@ import { decodeGuestMessage, encodeMessage, type GuestInput } from '../../src/ne
 import { cansForGuestFrame, createGuestInputQueue } from '../../src/session'
 import {
   CONFIG,
+  easedPourUnits,
   emptyCanContents,
   materialCost,
   mixerLockOf,
@@ -51,8 +52,8 @@ function decodeInput(input: unknown) {
 }
 
 describe('mixer messages', () => {
-  it('uses protocol 7 or later', () => {
-    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(7)
+  it('uses protocol 30 or later (5.11: eased pouring)', () => {
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(30)
   })
 
   it('round-trip panel commands and a chosen sheen', () => {
@@ -63,6 +64,8 @@ describe('mixer messages', () => {
       // A held canister key (5.4), alone or with a panel command.
       { seq: 3, moveX: 0, moveY: 0, action: 'none', seenFocus: null, pour: 'white' },
       { seq: 6, moveX: 0, moveY: 0, action: 'mixerEmpty', seenFocus: null, pour: 'blue' },
+      // 5.11: a tick of a pour easing to a stop after its key was let go.
+      { seq: 11, moveX: 0, moveY: 0, action: 'none', seenFocus: null, flowing: true },
       {
         seq: 4,
         moveX: 0,
@@ -116,6 +119,7 @@ describe('mixer messages', () => {
     ['an unknown canister', { action: 'none', seenFocus: null, pour: 'gold' }],
     ['a canister that is not a name', { action: 'none', seenFocus: null, pour: 3 }],
     ['several canisters at once', { action: 'none', seenFocus: null, pour: ['white', 'blue'] }],
+    ['a flow that is not true or false', { action: 'none', seenFocus: null, flowing: 'yes' }],
     [
       'a panel command with a focus',
       { action: 'mixerCancel', seenFocus: { stationId: 'mixer-1', slot: 0, action: 'openMixer' } },
@@ -168,7 +172,13 @@ describe('mixer messages', () => {
 
   it('carries a mixer lock and what it pours in snapshots, and refuses broken ones', () => {
     const game = openGame(1)
-    const lock = { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: 'white' as const }
+    const lock = {
+      stationId: 'mixer-1',
+      slot: 0,
+      canId: 'can-1',
+      pouring: 'white' as const,
+      flow: { ingredient: 'white' as const, level: 1000 },
+    }
     const can = { ...mixerCan(), state: 'mixing' as const, ounces: toOunces({ white: 0.1 }) }
     const state: GameState = {
       ...game,
@@ -188,12 +198,44 @@ describe('mixer messages', () => {
       withLock({ ...lock, pouring: undefined }),
       withLock({ ...lock, stationId: 'shelf-1' }),
       withLock({ ...lock, canId: 'can-7' }),
+      // 5.11: the flow is an ingredient and a level from 1 to the full rate, and what poured on
+      // the last tick is what flows.
+      withLock({ ...lock, flow: undefined }),
+      withLock({ ...lock, flow: { ingredient: 'white', level: 0 } }),
+      withLock({ ...lock, flow: { ingredient: 'white', level: 1001 } }),
+      withLock({ ...lock, flow: { ingredient: 'white', level: 2.5 } }),
+      withLock({ ...lock, flow: { ingredient: 'gold', level: 500 } }),
+      withLock({ ...lock, flow: { ingredient: 'blue', level: 500 } }),
+      withLock({ ...lock, flow: null }),
+      withLock({ ...lock, flow: 'white' }),
+      { ...withLock({ ...lock, pouring: null }), cans: [mixerCan()] },
       // Pouring into a can with nothing in it yet can't be: a pour always leaves paint.
       { ...withLock(lock), cans: [mixerCan()] },
       // Two players at one panel.
       { ...rest, players: rest.players.map((p) => ({ ...p, mixerLock: lock })) },
     ]
     for (const bad of broken) expect(decodeSnapshotState(json(bad), layout)).toBeNull()
+    // A pour waiting for the player's next input: flowing, but nothing went in on the last tick.
+    const waiting = withLock({ ...lock, pouring: null })
+    expect(decodeSnapshotState(json(waiting), layout)).toEqual(waiting)
+  })
+
+  it('never merges or drops a tick of a pour easing to a stop (5.11)', () => {
+    const queue = createGuestInputQueue({
+      holdTicks: 3,
+      maxQueued: 2,
+      drainAfterTicks: 1,
+      maxHeld: 64,
+    })
+    const tail = { moveX: 0, moveY: 0, action: 'none', seenFocus: null, flowing: true } as const
+    for (let seq = 1; seq <= 6; seq++) queue.push({ ...tail, seq })
+    // Backed up past `maxQueued`, yet every tail tick is used, one a tick.
+    for (let seq = 1; seq <= 6; seq++) {
+      expect(queue.next()).toEqual({ moveX: 0, moveY: 0, action: 'none' })
+      expect(queue.ack).toBe(seq)
+    }
+    // Nothing waiting: a filled-in tick, on which the pour waits.
+    expect(queue.next()).toMatchObject({ missing: true })
   })
 
   it('never repeats, merges or drops held canister ticks when the input queue catches up', () => {
@@ -219,7 +261,7 @@ describe('mixer messages', () => {
   })
 
   it('pours every queued tick before the command after it, through the sim', () => {
-    const lock = { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: null }
+    const lock = { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: null, flow: null }
     const base = withPlayers(AT_MIXER, ASIDE, [mixerCan()])
     const start: GameState = {
       ...base,
@@ -241,14 +283,60 @@ describe('mixer messages', () => {
     // Pour, pour, Empty: the second pour lands before the can is emptied, not after.
     const emptied = run([pour, pour, { moveX: 0, moveY: 0, action: 'mixerEmpty' }])
     expect(emptied.cans[0].ounces.white).toBe(0)
-    // Poured from the mixer's canister (5.10).
+    // Poured from the mixer's canister (5.10), easing in (5.11); Empty cuts the flow.
+    // Two held ticks from still: 0.03 + 0.04 oz.
+    const twoTicks = 7
     expect(emptied.front.canisters[0].ounces.white).toBe(
-      start.front.canisters[0].ounces.white - 2 * pourUnitsPerTick()
+      start.front.canisters[0].ounces.white - twoTicks
     )
-    // Pour, pour, Take: both pours are in the can taken.
+    // Pour, pour, Take: both pours are in the can taken, and the flow stops with it.
     const taken = run([pour, pour, { moveX: 0, moveY: 0, action: 'mixerTake' }])
     expect(taken.cans[0].location).toEqual({ kind: 'player', playerId: 'p1' })
-    expect(taken.cans[0].ounces.white).toBe(2 * pourUnitsPerTick())
+    expect(taken.cans[0].ounces.white).toBe(twoTicks)
+  })
+
+  it('pours the same through the queue whenever the inputs arrive, tail included (5.11)', () => {
+    const lock = { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: null, flow: null }
+    const base = withPlayers(AT_MIXER, ASIDE, [mixerCan()])
+    const start: GameState = {
+      ...base,
+      players: base.players.map((p) => (p.id === 'p1' ? { ...p, mixerLock: lock } : p)),
+    }
+    const pour = { moveX: 0, moveY: 0, action: 'none', pour: 'white' } as const
+    const tail = { moveX: 0, moveY: 0, action: 'none', flowing: true } as const
+    const inputs: Omit<GuestInput, 'seq' | 'seenFocus'>[] = [
+      ...Array.from({ length: 20 }, () => pour),
+      ...Array.from({ length: 8 }, () => tail),
+    ]
+    /** Runs the inputs through the host's queue, `arrive(i)` saying how many have arrived by tick i. */
+    const run = (arrive: (tick: number) => number) => {
+      const queue = createGuestInputQueue({
+        holdTicks: 3,
+        maxQueued: 4,
+        drainAfterTicks: 2,
+        maxHeld: 64,
+      })
+      let state = start
+      let sent = 0
+      for (let i = 0; i < 120; i++) {
+        for (; sent < Math.min(inputs.length, arrive(i)); sent++) {
+          queue.push({ seenFocus: null, ...inputs[sent], seq: sent + 1 })
+        }
+        state = tick(state, { p1: queue.next() })
+      }
+      return state
+    }
+    const steady = run((i) => i + 1)
+    expect(steady.cans[0].ounces.white).toBe(easedPourUnits(20, pourUnitsPerTick()))
+    // In bursts with gaps (the host fills in `missing` ticks), all at once, or late.
+    for (const arrive of [
+      (i: number) => Math.floor(i / 5) * 5,
+      (i: number) => (i < 40 ? 0 : 99),
+      (i: number) => Math.max(0, i - 30),
+      (i: number) => (i % 7 < 3 ? i : i - 4),
+    ]) {
+      expect(run(arrive).cans[0].ounces).toEqual(steady.cans[0].ounces)
+    }
   })
 
   it('keeps sheens with commands when the input queue catches up', () => {
@@ -320,11 +408,13 @@ describe('the mixer in networked play', () => {
     await pair.run(TICK_MS * 10)
     pair.guest.setPour(null)
     await pair.run(400)
-    // Every held tick poured exactly once on the host, and both sides agree.
+    // Every held tick poured exactly once on the host, easing in and out (5.11), and both
+    // sides agree.
     const poured = pair.host.state.cans[0].ounces
-    expect(poured.white % pourUnitsPerTick()).toBe(0)
+    const holds = Array.from({ length: 80 }, (_, n) => easedPourUnits(n + 1, pourUnitsPerTick()))
+    expect(holds).toContain(poured.white)
+    expect(holds).toContain(poured.yellow)
     expect(poured.white).toBeGreaterThanOrEqual(toOunces({ white: 2.5 }).white)
-    expect(poured.yellow).toBeGreaterThan(0)
     expect(pair.guest.getFrame().current.cans[0].ounces).toEqual(poured)
     expect(pair.guest.getHud().mixer?.ounces).toEqual(poured)
     expect(pair.guest.getHud().mixer?.pouring).toBeNull()
@@ -336,6 +426,89 @@ describe('the mixer in networked play', () => {
     await pair.run(300)
     expect(pair.guest.getHud().mixer).toBeNull()
     expect(pair.host.state.cans[0].location).toEqual({ kind: 'player', playerId: 'p2' })
+  })
+
+  it('predicts the guest’s eased pour tick by tick as the host makes it, over a jittery link', async () => {
+    const state = withPlayers(ASIDE, AT_MIXER, [mixerCan()])
+    const pair = await netGamePair({
+      initialState: state,
+      conditions: { latencyMs: 150, jitterMs: 120, seed: 3 },
+    })
+    await pair.run(400)
+    pair.guestKeys.press('interact')
+    await pair.run(800)
+    expect(mixerLockOf(pair.host.state, 'p2')).not.toBeNull()
+    // The guest's newest input number, from what it sends.
+    let seq = 0
+    const send = pair.guestEnd.send.bind(pair.guestEnd)
+    pair.guestEnd.send = (message: string) => {
+      const sent = JSON.parse(message) as { t: string; input?: { seq: number } }
+      if (sent.t === 'input' && sent.input) seq = sent.input.seq
+      send(message)
+    }
+    /** The guest's predicted White after each of its inputs, and every sample in order. */
+    const predicted = new Map<number, number>()
+    const samples: number[] = []
+    const sample = () => {
+      const white = pair.guest.getHud().mixer?.ounces.white
+      if (white === undefined) return
+      predicted.set(seq, white)
+      samples.push(white)
+    }
+    pair.guest.setPour('white')
+    await pair.run(TICK_MS * 10, 5, sample)
+    pair.guest.setPour(null)
+    await pair.run(1500, 5, sample)
+    // Never runs backwards while it pours and trails off.
+    for (let i = 1; i < samples.length; i++) {
+      expect(samples[i], `sample ${i}`).toBeGreaterThanOrEqual(samples[i - 1])
+    }
+    // At every input number the host has used, the host's can holds what the guest predicted.
+    let compared = 0
+    for (const message of pair.hostSent) {
+      if (message?.t !== 'snapshot') continue
+      const guess = predicted.get(message.ack)
+      if (guess === undefined) continue
+      const can = message.state.cans.find((c) => c.id === 'can-1')
+      expect(can?.ounces.white, `input ${message.ack}`).toBe(guess)
+      compared++
+    }
+    expect(compared).toBeGreaterThan(10)
+    const total = pair.host.state.cans[0].ounces.white
+    expect(total).toBe(easedPourUnits(10, pourUnitsPerTick()))
+    expect(samples.at(-1)).toBe(total)
+  })
+
+  it('lands an eased guest pour, tail included, where the guest predicted, over a jittery link', async () => {
+    const state = withPlayers(ASIDE, AT_MIXER, [mixerCan()])
+    const pair = await netGamePair({
+      initialState: state,
+      conditions: { latencyMs: 60, jitterMs: 80, seed: 7 },
+    })
+    await pair.run(300)
+    pair.guestKeys.press('interact')
+    await pair.run(400)
+    expect(mixerLockOf(pair.host.state, 'p2')).not.toBeNull()
+    for (const [ingredient, ms] of [
+      ['white', 1500],
+      ['blue', 300],
+      ['white', 200],
+    ] as const) {
+      pair.guest.setPour(ingredient)
+      await pair.run(ms)
+      pair.guest.setPour(null)
+      // Still pouring on the guest's own panel just after letting go.
+      await pair.run(TICK_MS)
+      expect(pair.guest.getHud().mixer?.pouring).toBe(ingredient)
+      // The tail has run out on the guest's panel before the host has caught up.
+      await pair.run(TICK_MS * 9)
+      expect(pair.guest.getHud().mixer).toMatchObject({ pouring: null, flow: 0 })
+    }
+    const predicted = pair.guest.getHud().mixer?.ounces
+    await pair.run(1500)
+    expect(pair.host.state.cans[0].ounces).toEqual(predicted)
+    expect(pair.guest.getHud().mixer?.ounces).toEqual(predicted)
+    expect(mixerLockOf(pair.host.state, 'p2')).toMatchObject({ pouring: null, flow: null })
   })
 
   it('lets both players use the mixer, one at a time', async () => {
@@ -422,7 +595,9 @@ describe('the mixer in networked play', () => {
       players: state.players.map((p) => ({
         ...p,
         mixerLock:
-          p.id === 'p2' ? { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: null } : null,
+          p.id === 'p2'
+            ? { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: null, flow: null }
+            : null,
       })),
     }
     const pair = await netGamePair({ initialState: locked })

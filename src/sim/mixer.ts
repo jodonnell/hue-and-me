@@ -1,5 +1,5 @@
 import { canInSlot, pourIngredient, pourOut, type Outcome } from './cans'
-import { CONFIG, type Config } from './config'
+import { CONFIG, flowUnits, POUR_FLOW_FULL, pourEase, type Config } from './config'
 import { pourRate } from './equipment'
 import { recordWaste } from './ledger'
 import { log } from './log'
@@ -14,6 +14,7 @@ import type {
   Player,
   PlayerId,
   PlayerInput,
+  PourFlow,
 } from './types'
 
 /*
@@ -27,10 +28,13 @@ import type {
  * Pouring is held input, not a command: each tick a player at the panel holds a canister's key
  * (`PlayerInput.pour`), the mixer pours that ingredient into the can at its rate (`pourRate`,
  * hundredths of an ounce a tick) from that mixer's canister of it (5.10: each mixer has its own,
- * refilled with cartridges from the warehouse, see `restocking.ts`), and stops by itself when the
- * key is let go, the canister runs dry, the can is full (`mixing.canCapacityOunces`), the panel
- * closes, or production stops. One ingredient at a time. `MixerLock.pouring` records what went in
- * on the last tick. "Take the can" (`mixerTake`) hands the can over as it is, Cancel leaves it in
+ * refilled with cartridges from the warehouse, see `restocking.ts`). The flow eases (5.11,
+ * `MixerLock.flow`): it starts slow and speeds up evenly to the full rate while the key is held,
+ * and after the key is let go it keeps pouring a moment, slowing evenly to a stop (see
+ * `pourEase`). Holding another canister's key meanwhile waits for that tail to run out first. It
+ * stops at once when the canister runs dry, the can is full (`mixing.canCapacityOunces`), the
+ * panel closes, the can is taken or emptied, or production stops. One ingredient at a time.
+ * `MixerLock.pouring` records what went in on the last tick. "Take the can" (`mixerTake`) hands the can over as it is, Cancel leaves it in
  * the mixer, Empty pours it away (waste).
  */
 
@@ -75,6 +79,8 @@ export interface ActivePour {
   canId: string
   ingredient: IngredientId
   playerId: PlayerId
+  /** How fast it pours (5.11): the share of the mixer's full rate, above 0 and up to 1. */
+  flow: number
 }
 
 /** The pour running at a mixer slot (a canister's key held on the last tick), if any. */
@@ -93,6 +99,7 @@ export function activePours(state: Pick<GameState, 'players'>): ActivePour[] {
             canId: p.mixerLock.canId,
             ingredient: p.mixerLock.pouring,
             playerId: p.id,
+            flow: (p.mixerLock.flow?.level ?? POUR_FLOW_FULL) / POUR_FLOW_FULL,
           },
         ]
       : []
@@ -157,7 +164,7 @@ export function openMixer(
   if (busy) return refuse(busy)
   if (can.sheen === null) return refuse('Choose a sheen first.')
   if (!canBeMixed(can)) return refuse('The lid is already on.')
-  return ok(setLock(state, playerId, { stationId, slot, canId: can.id, pouring: null }))
+  return ok(setLock(state, playerId, { stationId, slot, canId: can.id, pouring: null, flow: null }))
 }
 
 /** Closes the player's mixer panel (the can stays in the mixer as it is). */
@@ -190,9 +197,11 @@ export function emptyMixerCan(
   const result = pourOut(can, config)
   if (!result.ok) return result
   log.info('Paint poured out', { playerId, canId: can.id, wasted: result.value.wasted })
+  // Emptying cuts the flow: no tail lands in the emptied can.
+  const stopped = setLock(state, playerId, { ...lock, pouring: null, flow: null })
   return ok(
     recordWaste(
-      { ...state, cans: state.cans.map((c) => (c.id === can.id ? result.value.can : c)) },
+      { ...stopped, cans: stopped.cans.map((c) => (c.id === can.id ? result.value.can : c)) },
       result.value.wasted
     )
   )
@@ -266,9 +275,68 @@ export function pourProblem(
 }
 
 /**
- * One tick of a player's canister key at the mixer panel: pours `ingredient` (or nothing, with
- * `null`) into the can at their panel at the mixer's rate, as much as the stock and the can allow,
- * and records what went in (`MixerLock.pouring`). Without an open panel, nothing happens.
+ * The mixer's flow for the next tick (5.11): with `held` (the canister key held this tick, or
+ * `null`), the flow speeds up toward the full rate; a flow of another ingredient, or with no key
+ * held, slows toward a stop first (a key held for another ingredient starts once it has stopped).
+ * `null` when nothing flows.
+ */
+export function nextPourFlow(
+  flow: Readonly<PourFlow> | null,
+  held: IngredientId | null,
+  config: Config = CONFIG
+): PourFlow | null {
+  const ease = pourEase(config)
+  if (flow && flow.ingredient !== held) {
+    const level = flow.level - ease.down
+    if (level > 0) return { ingredient: flow.ingredient, level }
+    return held === null ? null : { ingredient: held, level: ease.start }
+  }
+  if (held === null) return null
+  return {
+    ingredient: held,
+    level: flow ? Math.min(POUR_FLOW_FULL, flow.level + ease.up) : ease.start,
+  }
+}
+
+/**
+ * Hundredths of an ounce a mixer pouring `rate` a tick (at full flow) pours in all from a
+ * standing start with a key held for `heldTicks` ticks and then let go, tail included, with
+ * nothing in the way (no canister or can limit). A tap is one tick.
+ */
+export function easedPourUnits(heldTicks: number, rate: number, config: Config = CONFIG): number {
+  let flow: PourFlow | null = null
+  let total = 0
+  for (let tick = 0; tick < heldTicks || flow !== null; tick++) {
+    flow = nextPourFlow(flow, tick < heldTicks ? 'white' : null, config)
+    total += flowUnits(rate, flow?.level ?? 0)
+  }
+  return total
+}
+
+/**
+ * Ticks to hold a canister's key (at least 1) so that the pour, tail included, comes closest to
+ * `units` hundredths of an ounce at a mixer pouring `rate` a tick (the fewer ticks on a tie).
+ */
+export function holdTicksFor(units: number, rate: number, config: Config = CONFIG): number {
+  let best = 1
+  let bestOff = Math.abs(easedPourUnits(1, rate, config) - units)
+  for (let ticks = 2; ; ticks++) {
+    const poured = easedPourUnits(ticks, rate, config)
+    const off = Math.abs(poured - units)
+    if (off < bestOff) {
+      best = ticks
+      bestOff = off
+    }
+    if (poured >= units) return best
+  }
+}
+
+/**
+ * One tick of a player's canister key at the mixer panel: eases the mixer's flow (see
+ * `nextPourFlow`) with `ingredient` held (or nothing, with `null`), pours what flows this tick
+ * into the can at their panel, as much as the canister and the can allow, and records what went
+ * in (`MixerLock.pouring`). A pour that can't go on (the canister dry, the can full or gone)
+ * stops dead. Without an open panel, nothing happens.
  */
 export function pourAtPanel(
   state: GameState,
@@ -279,19 +347,34 @@ export function pourAtPanel(
   const lock = mixerLockOf(state, playerId)
   if (!lock) return state
   const stopped =
-    lock.pouring === null ? state : setLock(state, playerId, { ...lock, pouring: null })
-  if (ingredient === null) return stopped
+    lock.pouring === null && lock.flow === null
+      ? state
+      : setLock(state, playerId, { ...lock, pouring: null, flow: null })
+  const flow = nextPourFlow(lock.flow, ingredient, config)
+  if (flow === null) return stopped
   const can = lockedCan(state, lock)
   const station = state.layout.stations.find((s) => s.id === lock.stationId)
   if (!can || !station || !canBeMixed(can)) return stopped
-  const result = pourIngredient(stopped, can.id, ingredient, pourRate(station, config), config)
+  const units = flowUnits(pourRate(station, config), flow.level)
+  const result = pourIngredient(stopped, can.id, flow.ingredient, units, config)
   if (!result.ok) {
     if (lock.pouring !== null) {
       log.debug('Pour stopped', { playerId, canId: can.id, reason: result.reason })
     }
     return stopped
   }
-  return setLock(result.value.state, playerId, { ...lock, pouring: ingredient })
+  return setLock(result.value.state, playerId, { ...lock, pouring: flow.ingredient, flow })
+}
+
+/**
+ * A tick in which a player's mixer doesn't pour: with `cut`, the flow stops at once (production
+ * stopped); without, it waits as it is for their next input (none came this tick, see
+ * `PlayerInput.missing`).
+ */
+export function holdPour(state: GameState, playerId: PlayerId, cut: boolean): GameState {
+  const lock = mixerLockOf(state, playerId)
+  if (!lock || (lock.pouring === null && (!cut || lock.flow === null))) return state
+  return setLock(state, playerId, { ...lock, pouring: null, flow: cut ? null : lock.flow })
 }
 
 /**

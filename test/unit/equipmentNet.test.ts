@@ -18,6 +18,7 @@ import {
   type Station,
   type StoreLayout,
   type TilePoint,
+  easedPourUnits,
 } from '@/src/sim'
 import { machineLabels } from '@/src/render/machineIcons'
 import { netGamePair } from './netGameHelpers'
@@ -332,8 +333,10 @@ describe('machines in networked play', () => {
     await pair.run(400)
     const can = pair.host.state.cans.find((c) => c.id === 'can-2')!
     expect(can.location).toEqual(slotOf('advanced-mixer-1', 0))
-    expect(can.ounces.white % 15).toBe(0)
-    expect(can.ounces.white).toBeGreaterThanOrEqual(toOunces({ white: 2.7 }).white)
+    // Every held tick poured once, easing in and out (5.11).
+    const holds = Array.from({ length: 40 }, (_, n) => easedPourUnits(n + 1, 15))
+    expect(holds).toContain(can.ounces.white)
+    expect(can.ounces.white).toBeGreaterThanOrEqual(toOunces({ white: 2.3 }).white)
     // From the mixer's canister; the warehouse is untouched.
     expect(canister().white).toBe(white - can.ounces.white)
     expect(pair.host.state.stock).toEqual(warehouse)

@@ -29,6 +29,7 @@ import {
   toUnits,
   INGREDIENT_IDS,
   pourRate,
+  holdTicksFor,
   recipeOunces,
   registerStatus,
   productionOpen,
@@ -800,7 +801,8 @@ export function runBots(
         ingredient,
         ticks: Math.max(
           1,
-          Math.round((recipe[ingredient] - can.ounces[ingredient]) / rate) + pourError(aim, random)
+          holdTicksFor(recipe[ingredient] - can.ounces[ingredient], rate, config) +
+            pourError(aim, random)
         ),
       })
     )
@@ -809,7 +811,9 @@ export function runBots(
 
   /**
    * The pours a bot makes for `color` at `mixer`: each recipe ingredient, held for the ticks its
-   * ounces take at the mixer's rate, give or take the bot's error.
+   * ounces take at the mixer's rate, give or take the bot's error. 5.11: the pour eases in and
+   * keeps running a moment after the key is let go, so the bot lets go early by the tail
+   * (`holdTicksFor`).
    */
   function plannedPours(color: string, mixer: Station | undefined) {
     const catalog = colorByCode(color, config)
@@ -820,7 +824,7 @@ export function runBots(
       .filter((id) => recipe[id] > 0)
       .map((ingredient) => ({
         ingredient,
-        ticks: Math.max(1, Math.round(recipe[ingredient] / rate) + pourError(aim, random)),
+        ticks: Math.max(1, holdTicksFor(recipe[ingredient], rate, config) + pourError(aim, random)),
       }))
   }
 
@@ -1094,8 +1098,10 @@ export function runBots(
           job.pours ??= plannedPours(item.color, stationOf(state, me.mixerLock.stationId))
           // A moment to find each canister's key, then hold it as long as planned.
           const next = job.pours[0]
+          // 5.11: after letting go, watch the pour run out before the next key or the READY light.
+          const tail = me.mixerLock.flow !== null && (job.held ?? 0) === 0
           if (next) {
-            if ((job.paused ?? 0) < perKey) {
+            if ((job.paused ?? 0) < perKey || tail) {
               job.paused = (job.paused ?? 0) + 1
               return { kind: 'wait' }
             }
@@ -1107,7 +1113,7 @@ export function runBots(
             }
             return { kind: 'pour', ingredient: next.ingredient }
           }
-          if ((job.paused ?? 0) < perKey) {
+          if ((job.paused ?? 0) < perKey || tail) {
             job.paused = (job.paused ?? 0) + 1
             return { kind: 'wait' }
           }

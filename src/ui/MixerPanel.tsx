@@ -221,7 +221,10 @@ export function MixerPanel({
         Mixer
         {panel.sheen ? <span className="dispenser-sheen"> · {sheenName(panel.sheen)}</span> : null}
       </h2>
-      <p className="panel-hint">Hold a canister&apos;s key (or press and hold it) to pour.</p>
+      <p className="panel-hint">
+        Hold a canister&apos;s key (or press and hold it) to pour. It starts slow and keeps pouring
+        a moment after you let go.
+      </p>
       {refill.length > 0 && (
         <p className="panel-hint dispenser-refill" role="status">
           {refill.join(', ')}: fetch a cartridge from the warehouse rack.
@@ -275,7 +278,12 @@ export function MixerPanel({
         })}
       </div>
       <div className="dispenser-body">
-        <MeasuringCup ounces={panel.ounces} recipe={recipe} pouring={panel.pouring} />
+        <MeasuringCup
+          ounces={panel.ounces}
+          recipe={recipe}
+          pouring={panel.pouring}
+          flow={panel.flow}
+        />
         <div className="dispenser-side">
           <div
             className={`ready-light${ready ? ' on' : ''}${perfect ? ' perfect' : ''}`}
@@ -390,19 +398,27 @@ function stacked(ounces: Ounces): { id: IngredientId; from: number; to: number }
   })
 }
 
+/** The stream's width in pixels at a flow (0..1 of the full rate): 2 px trickling to 8 px full. */
+function streamWidth(flow: number): number {
+  return Math.round(2 + 6 * Math.min(1, Math.max(0, flow)))
+}
+
 /**
  * The can as a measuring cup: a line every ounce up to the can's capacity, the paint stacked in
  * ingredient order in each one's color, the recipe's marks (where each ingredient should reach
- * when poured in that order) as dashed lines, and a stream while pouring.
+ * when poured in that order) as dashed lines, and a stream while pouring, thicker the faster it
+ * flows (5.11: it eases up while a canister is held and thins out after it's let go).
  */
 function MeasuringCup({
   ounces,
   recipe,
   pouring,
+  flow,
 }: {
   ounces: Ounces
   recipe: Ounces | null
   pouring: IngredientId | null
+  flow: number
 }) {
   const capacity = canCapacityUnits()
   const lines = Array.from({ length: CONFIG.mixing.canCapacityOunces }, (_, i) => i + 1)
@@ -420,7 +436,17 @@ function MeasuringCup({
       role="img"
       aria-label={`The can: ${formatOunces(total)} oz of ${formatOunces(capacity)}`}
     >
-      {pouring && <span className="cup-stream" style={{ background: ingredientColor(pouring) }} />}
+      {pouring && (
+        <span
+          className="cup-stream"
+          data-flow={Math.round(flow * 100)}
+          style={{
+            background: ingredientColor(pouring),
+            width: `${streamWidth(flow)}px`,
+            marginLeft: `${-streamWidth(flow) / 2}px`,
+          }}
+        />
+      )}
       <div className="cup-body">
         {segments.map((s) => (
           <span
