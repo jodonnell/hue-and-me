@@ -140,6 +140,14 @@ export function stockValue(stock: Readonly<Stock>, config: Config = CONFIG): num
   return value
 }
 
+/**
+ * Everything spent on supplies in `stats` (empty cans, sheens and ingredients; not storage or
+ * equipment), in whole dollars.
+ */
+export function suppliesTotal(stats: Readonly<StoreStats>): number {
+  return stats.spentOnCans + stats.spentOnSheens + stats.spentOnIngredients
+}
+
 /** Everything spent on purchases in `stats`, in whole dollars. */
 export function purchasesTotal(stats: Readonly<StoreStats>): number {
   return PURCHASE_CATEGORIES.reduce((sum, c) => sum + stats[PURCHASE_TOTALS[c]], 0)

@@ -1,22 +1,27 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { CONFIG } from '@/src/sim'
+import { CONFIG, type MachineKind } from '@/src/sim'
 import {
   BOT_SPEEDS,
   MODEL_SHAKERS,
   runEconomy,
   saturatedCapacity,
+  SHAKERS_ONLY,
   type BotSpeed,
   type EconomyRun,
 } from './economySim'
 
 /*
  * The economy simulation's full report (3.7): `pnpm sim:economy`. Skipped in `pnpm test` (it
- * takes about 45–50 s); `economy.test.ts` asserts the targets on a shorter run. Prints, for
- * both bot speeds over several seeds, each demand row's days (demand, customers, losses, money,
- * cash and the shakers bought), when the extra shakers become affordable, what one shaker alone
- * would lose, what a pair makes flat out with 1–3 shakers, and how often each complexity earns
- * the top tip. See `economySim.ts` for the equipment model.
+ * takes about 3 minutes); `economy.test.ts` asserts the targets on a shorter run. Prints, for
+ * every bot speed over several seeds, each demand row's days (demand, customers, losses, money,
+ * cash, equipment spent, shakers, satisfaction and golds), where the pair's time goes, what each
+ * run bought and when, the totals the sales- and purchase-gated unlocks see, when the extra
+ * shakers become affordable, how often each complexity earns the top tip, and (4.7) the same
+ * campaign buying shakers only and with one shaker all along; then what a pair makes flat out
+ * with 1–3 shakers and with other machines. See `economySim.ts` for the buying policy.
+ * `ECONOMY_SEEDS=1,2`, `ECONOMY_SPEEDS=human`, `ECONOMY_DAYS=20` and `ECONOMY_COMPARE=0` (no
+ * comparison runs) narrow it down.
  */
 
 /** Node's `process`, which the test tsconfig has no types for. */
@@ -30,8 +35,26 @@ const node = (
 ).process
 
 const REPORT = node?.env.ECONOMY_REPORT === '1'
-const SEEDS = [1, 2, 3, 4, 5, 6]
-const DAYS = 25
+/** `ECONOMY_SEEDS=1,2` and `ECONOMY_SPEEDS=human` narrow the report down (4.7). */
+const SEEDS = (node?.env.ECONOMY_SEEDS ?? '1,2,3,4,5,6').split(',').map(Number)
+const SPEEDS = (node?.env.ECONOMY_SPEEDS?.split(',') ?? Object.keys(BOT_SPEEDS)) as BotSpeed[]
+const DAYS = Number(node?.env.ECONOMY_DAYS ?? 25)
+
+/** Machine sets whose flat-out capacity the report compares (4.7). */
+const MACHINE_SETS: {
+  name: string
+  shakers: number
+  machines: MachineKind[]
+  expansions?: number
+}[] = [
+  { name: '2 shakers', shakers: 2, machines: [] },
+  { name: '+auto-lid', shakers: 2, machines: ['autoLidHammer'] },
+  { name: '+mixer', shakers: 2, machines: ['mixer'] },
+  { name: '+lid station', shakers: 2, machines: ['lidStation'] },
+  { name: '+express', shakers: 2, machines: ['expressShaker'] },
+  { name: '+adv. mixer', shakers: 2, machines: ['advancedMixer'] },
+  { name: '3sh+lid+mix', shakers: 3, machines: ['autoLidHammer', 'mixer'] },
+]
 
 const out: string[] = []
 const print = (line = '') => out.push(line)
@@ -51,7 +74,9 @@ function ranges(): [number, number][] {
 }
 
 function table(runs: readonly EconomyRun[]) {
-  print('days   demand  cust  lost/day  sold  sales+tips  supplies  cash(end)  shakers  tip%  busy')
+  print(
+    'days   demand  cust  lost/day  sold  sales+tips  supplies  cash(end)  equip$  shakers  tip%  busy  sat%  gold%'
+  )
   for (const [from, to] of ranges()) {
     const days = runs.flatMap((run) => run.days.filter((d) => d.day >= from && d.day <= to))
     const ends = runs.map((run) => run.days.find((d) => d.day === to))
@@ -75,6 +100,7 @@ function table(runs: readonly EconomyRun[]) {
           0
         ).padStart(9),
         fixed(mean(ends.map((d) => d?.cashAfterSupplies ?? 0)), 0).padStart(10),
+        fixed(mean(ends.map((d) => d?.equipmentSpent ?? 0)), 0).padStart(7),
         fixed(per((d) => d.shakers)).padStart(8),
         fixed(
           (100 * per((d) => d.tips)) /
@@ -88,9 +114,73 @@ function table(runs: readonly EconomyRun[]) {
           per((d) => d.shakerBusy),
           2
         ).padStart(5),
+        fixed(
+          per((d) => d.satisfaction / 100 / Math.max(1, d.customers)),
+          0
+        ).padStart(5),
+        fixed((100 * days.filter((d) => d.rating === 'gold').length) / days.length, 0).padStart(6),
       ].join(' ')
     )
   }
+}
+
+/** Where the pair's working time goes, per demand row: seconds a day on each job (4.7). */
+function labour(runs: readonly EconomyRun[]) {
+  const kinds = [
+    'takeOrder',
+    'start',
+    'lid',
+    'load',
+    'unload',
+    'bin',
+    'clearMixer',
+    'idle',
+  ] as const
+  print(`days   ${kinds.map((k) => k.padStart(10)).join('')}   (bot-seconds a day, both bots)`)
+  for (const [from, to] of ranges()) {
+    const days = runs.flatMap((run) => run.days.filter((d) => d.day >= from && d.day <= to))
+    print(
+      `${from}–${to}`.padEnd(6) +
+        ' ' +
+        kinds
+          .map((k) =>
+            fixed(mean(days.map((d) => (d.jobTicks[k] ?? 0) / CONFIG.tickRate)), 0).padStart(10)
+          )
+          .join('')
+    )
+  }
+}
+
+/**
+ * Lifetime sales, purchases and cans sold by the start of each sales- or purchase-gated unlock's
+ * first day (at the results the day before), the least over the runs (4.7: do the unlock
+ * thresholds ever hold a team back?).
+ */
+function progress(runs: readonly EconomyRun[]) {
+  for (const rule of CONFIG.unlocks) {
+    if (!rule.minSales && !rule.minPurchases && !rule.minCansSold) continue
+    const before = runs.map((run) => run.days.filter((d) => d.day < rule.fromDay))
+    const least = (pick: (d: EconomyRun['days'][number]) => number) =>
+      Math.min(...before.map((days) => days.reduce((sum, d) => sum + pick(d), 0)))
+    print(
+      `${rule.id} (day ${rule.fromDay}): sales ${least((d) => d.sales)} (needs ${rule.minSales ?? 0}), ` +
+        `supplies ${least((d) => d.purchases)} (needs ${rule.minPurchases ?? 0}), ` +
+        `cans ${least((d) => d.cansSold)} (needs ${rule.minCansSold ?? 0})`
+    )
+  }
+}
+
+/** What each run bought and when, and the nights storage ran short (4.7). */
+function purchases(runs: readonly EconomyRun[]) {
+  runs.forEach((run, i) => {
+    const bought = run.days.flatMap((d) => d.bought.map((b) => `${b}@${d.day}`))
+    const short = run.days.filter((d) => d.shortOfRoom.length > 0)
+    print(
+      `seed ${SEEDS[i]}: ${bought.join(' ') || 'nothing'}; short of room after day ${
+        short.map((d) => `${d.day}(${d.shortOfRoom.join('/')})`).join(' ') || 'never'
+      }; cash at day ${DAYS}: ${run.days.at(-1)?.cash ?? 0}`
+    )
+  })
 }
 
 /** Leftover paint per demand row: waste, cans left at the results, and the shelf's use. */
@@ -137,13 +227,24 @@ function tips(runs: readonly EconomyRun[]) {
 
 describe.runIf(REPORT)('economy report', () => {
   it('prints the report', () => {
-    for (const speed of Object.keys(BOT_SPEEDS) as BotSpeed[]) {
+    for (const speed of SPEEDS) {
       const runs = SEEDS.map((seed) => runEconomy({ seed, days: DAYS, speed }))
-      print(`== ${speed} bots, ${SEEDS.length} seeds, ${DAYS} days, real shakers ==`)
+      print(`== ${speed} bots, ${SEEDS.length} seeds, ${DAYS} days, buying from the wishlist ==`)
       table(runs)
+      labour(runs)
+      purchases(runs)
+      progress(runs)
       leftovers(runs)
       milestones(runs)
       tips(runs)
+      if (node?.env.ECONOMY_COMPARE === '0') continue
+      const shakers = SEEDS.map((seed) =>
+        runEconomy({ seed, days: DAYS, speed, wishlist: SHAKERS_ONLY })
+      )
+      print()
+      print(`-- ${speed} bots buying shakers only (3.7/4.1's policy) --`)
+      table(shakers)
+      purchases(shakers)
       const alone = SEEDS.map((seed) => runEconomy({ seed, days: DAYS, speed, equipment: false }))
       print()
       print(`-- ${speed} bots with one shaker all along --`)
@@ -152,7 +253,7 @@ describe.runIf(REPORT)('economy report', () => {
     }
     print('== cans a pair makes flat out in a day (more customers than they can serve) ==')
     print('speed  unlocks of day  1 shaker  2 shakers  3 shakers')
-    for (const speed of Object.keys(BOT_SPEEDS) as BotSpeed[]) {
+    for (const speed of SPEEDS) {
       for (const day of [3, 10, 16]) {
         const cans = [1, 2, 3].map(
           (shakers) => saturatedCapacity({ shakers, day, speed, seeds: [1, 2, 3] }, CONFIG).cans
@@ -161,6 +262,19 @@ describe.runIf(REPORT)('economy report', () => {
           `${speed.padEnd(6)} ${String(day).padStart(14)} ${cans.map((c) => fixed(c).padStart(9)).join('  ')}`
         )
       }
+    }
+    print()
+    print('== the same with other machines (day 16 unlocks, 3 seeds) ==')
+    print(`speed  ${MACHINE_SETS.map((m) => m.name.padStart(13)).join('')}`)
+    for (const speed of SPEEDS) {
+      const cans = MACHINE_SETS.map(
+        (set) =>
+          saturatedCapacity(
+            { ...set, day: 16, speed, seeds: [1, 2, 3], expansions: set.expansions ?? 0 },
+            CONFIG
+          ).cans
+      )
+      print(`${speed.padEnd(6)} ${cans.map((c) => fixed(c).padStart(13)).join('')}`)
     }
     node?.stdout.write(`\n${out.join('\n')}\n`)
     expect(out.length).toBeGreaterThan(0)

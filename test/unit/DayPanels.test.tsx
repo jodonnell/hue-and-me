@@ -559,7 +559,7 @@ describe('the shop between days', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Sheens' }))
     expect(screen.getByText('Locked: Eggshell unlocks on day 3.')).toBeInTheDocument()
     expect(
-      screen.getByText('Locked: Satin unlocks on day 7 once $100 has been spent on supplies.')
+      screen.getByText('Locked: Satin unlocks on day 7 once $350 has been spent on supplies.')
     ).toBeInTheDocument()
     expect(screen.getByText('Locked: High-Gloss unlocks on day 13.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Add Eggshell/ })).toBeNull()

@@ -12,7 +12,7 @@ import {
 
 /*
  * Words for progression (the sim's `unlocks.ts`): what a rule unlocks ("Red, with 7 colors: …"),
- * when ("on day 5 once lifetime sales reach $150"), and notes for locked colors and products.
+ * when ("on day 5 once lifetime sales reach $600"), and notes for locked colors and products.
  */
 
 /** What a rule unlocks, e.g. ["Red, with 7 colors: Red Alert, …", "orders of up to 2 cans"]. */
@@ -55,7 +55,7 @@ export function unlockRuleName(rule: Readonly<UnlockRule>): string {
   return unlockRuleGrants(rule).join(', ')
 }
 
-/** When a rule unlocks, e.g. "on day 5 once lifetime sales reach $150". */
+/** When a rule unlocks, e.g. "on day 5 once lifetime sales reach $600". */
 export function unlockCondition(rule: Readonly<UnlockRule>, today?: number): string {
   const needs: string[] = []
   if (rule.minSales) needs.push(`lifetime sales reach $${rule.minSales}`)

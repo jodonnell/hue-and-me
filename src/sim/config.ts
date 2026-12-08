@@ -388,7 +388,7 @@ export interface UnlockRule {
   fromDay: number
   /** Lifetime sales needed, in whole dollars. */
   minSales?: number
-  /** Lifetime purchases needed (all categories), in whole dollars. */
+  /** Lifetime spending on supplies needed (cans, sheens, ingredients), in whole dollars. */
   minPurchases?: number
   /** Lifetime cans sold needed. */
   minCansSold?: number
@@ -829,7 +829,8 @@ const values = {
    * Progression (the Days spec's unlock table): each rule unlocks its color/ingredient groups,
    * sheens and largest order size once the campaign reaches day `fromDay` and, if given, has made
    * `minSales` dollars of lifetime sales (`StoreStats.sales`, tips not included) and spent
-   * `minPurchases` dollars on purchases (every category, see `ledger.ts`). Rules are checked at
+   * `minPurchases` dollars on supplies (cans, sheens and ingredients, see `suppliesTotal` in
+   * `ledger.ts`; 4.7: storage and equipment used to count too). Rules are checked at
    * the start of each day (before opening, see `unlocks.ts`), and what they unlock stays unlocked.
    * Rules with `fromDay` 1 and no other condition are the starting set. Every group and sheen is
    * unlocked by some rule, and so is every machine (the starting mixer, lid station and shaker can
@@ -840,6 +841,12 @@ const values = {
    * from day 13 (the extension, room for the automation row's machines) and the expansion row's
    * days 16–20 (the bulk supply room, then the production annex), each still bought in order
    * (and each needing the warehouse's 18 cans sold, so none is sold before the warehouse).
+   *
+   * 4.7: the sales and purchase thresholds were set in 3.6 for days of 3–5 cans; with 4.4's
+   * busier days even slow bots passed them 4–8 times over. They're now about half of what slow
+   * bots (1.5 s reactions) have made by then (Red $600 of $1,207, Satin $350 of $693 spent, Black
+   * $1,600 of $3,328, complexity 4 $3,200 of $6,554), so they still never hold back a team that
+   * is playing but do hold back one that has barely sold anything.
    */
   unlocks: [
     {
@@ -852,7 +859,7 @@ const values = {
     },
     { id: 'early', fromDay: 3, groups: ['early'] },
     { id: 'eggshell', fromDay: 3, sheens: ['eggshell'] },
-    { id: 'red', fromDay: 5, minSales: 150, groups: ['red'] },
+    { id: 'red', fromDay: 5, minSales: 600, groups: ['red'] },
     { id: 'twoCans', fromDay: 5, orderSize: 2 },
     {
       id: 'warehouse',
@@ -861,8 +868,8 @@ const values = {
       expansions: ['warehouse'],
       machines: ['worktable', 'supplyRack'],
     },
-    { id: 'satin', fromDay: 7, minPurchases: 100, sheens: ['satin'] },
-    { id: 'black', fromDay: 10, minSales: 600, groups: ['black'] },
+    { id: 'satin', fromDay: 7, minPurchases: 350, sheens: ['satin'] },
+    { id: 'black', fromDay: 10, minSales: 1600, groups: ['black'] },
     { id: 'threeCans', fromDay: 10, orderSize: 3 },
     { id: 'highGloss', fromDay: 13, sheens: ['highGloss'] },
     {
@@ -871,7 +878,7 @@ const values = {
       machines: ['expressShaker', 'dualShaker', 'advancedMixer', 'autoLidHammer'],
     },
     { id: 'warehouseExtension', fromDay: 13, minCansSold: 18, expansions: ['warehouseExtension'] },
-    { id: 'late', fromDay: 16, minSales: 1500, groups: ['late'] },
+    { id: 'late', fromDay: 16, minSales: 3200, groups: ['late'] },
     { id: 'bulkSupplyRoom', fromDay: 16, minCansSold: 18, expansions: ['bulkSupplyRoom'] },
     { id: 'productionAnnex', fromDay: 18, minCansSold: 18, expansions: ['productionAnnex'] },
   ] as UnlockRule[],
@@ -979,7 +986,9 @@ const values = {
      * Demand per day (the Days spec's table, counted in cans): from day `fromDay` on, the day's
      * customers order between `cans.min` and `cans.max` cans in all (picked evenly, seeded per
      * day). How many cans one order may hold comes from the unlocks (`unlocks[].orderSize`).
-     * Rows in day order; the first has day 1.
+     * Rows in day order; the first has day 1. 4.7: days 21+ were 20–25, but a human-speed pair
+     * makes about 22–23 cans flat out whatever machines it owns past two shakers (it's labour-
+     * bound), so the row now tops out at 22.
      */
     demand: [
       { fromDay: 1, cans: { min: 10, max: 12 } },
@@ -989,7 +998,7 @@ const values = {
       { fromDay: 10, cans: { min: 14, max: 18 } },
       { fromDay: 13, cans: { min: 16, max: 20 } },
       { fromDay: 16, cans: { min: 18, max: 22 } },
-      { fromDay: 21, cans: { min: 20, max: 25 } },
+      { fromDay: 21, cans: { min: 20, max: 22 } },
     ],
   },
   /**

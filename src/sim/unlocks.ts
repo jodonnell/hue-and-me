@@ -1,7 +1,7 @@
 import { allUnlocks, noUnlocks, unlockGroup, unlockSheen } from './cans'
 import { MACHINE_KINDS } from './machineKinds'
 import { CONFIG, type Config, type UnlockRule } from './config'
-import { purchasesTotal, zeroStats } from './ledger'
+import { suppliesTotal, zeroStats } from './ledger'
 import { log } from './log'
 import type { GameState, StoreStats, Unlocks } from './types'
 
@@ -58,7 +58,7 @@ export function ruleGranted(
 
 /**
  * True if the campaign meets `rule` on day `day` with these lifetime totals: the day reached, and
- * the lifetime sales, purchases and cans sold it needs made (`ignoreTotals` checks the day alone).
+ * the lifetime sales, supplies bought (`suppliesTotal`) and cans sold it needs made (`ignoreTotals` checks the day alone).
  */
 export function ruleMet(
   rule: Readonly<UnlockRule>,
@@ -70,7 +70,7 @@ export function ruleMet(
   if (ignoreTotals) return true
   return (
     totals.sales >= (rule.minSales ?? 0) &&
-    purchasesTotal(totals) >= (rule.minPurchases ?? 0) &&
+    suppliesTotal(totals) >= (rule.minPurchases ?? 0) &&
     totals.cansSold >= (rule.minCansSold ?? 0)
   )
 }

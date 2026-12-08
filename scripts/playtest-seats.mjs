@@ -32,6 +32,17 @@
  * e.g. `PLAYTEST_DAYS=4 node scripts/playtest-seats.mjs http://localhost:5310/ 1-2 8 40`.
  * Screenshots go to `PLAYTEST_SHOTS` (default ./playtest-shots) as `<PLAYTEST_PREFIX>-*.png`
  * (default 211).
+ *
+ * Mid game (4.7, `PLAYTEST_MIDGAME=1`): start on a day the warehouse is unlocked, e.g.
+ * `PLAYTEST_PARAMS='&day=5&cash=4000'`, and play that day; at its results the host adds the
+ * warehouse to the shared cart and the guest a second shaker, both mark ready and the host's
+ * "Next day" buys them; before opening the next day the host moves the new shaker onto the
+ * warehouse floor in the Arrange tab, and during that day the host loads sealed cans into the
+ * bought shaker first (walking through the warehouse door to it). The run finishes at the results of
+ * the day a can went into the bought shaker, once `targetOrders` customers have been served in
+ * all (counted from the stats: customers also collect paint by themselves since 4.4), e.g.
+ * `PLAYTEST_MIDGAME=1 PLAYTEST_PARAMS='&day=5&cash=4000' PLAYTEST_PREFIX=47 \
+ *   node scripts/playtest-seats.mjs http://localhost:5310/ 1-2 4 75`.
  */
 import { mkdirSync } from 'node:fs'
 import process from 'node:process'
@@ -48,6 +59,16 @@ const extraParams = process.env.PLAYTEST_PARAMS ?? ''
 // Days to play through to their results before finishing (3.7), as well as the orders.
 const minDays = Number(process.env.PLAYTEST_DAYS ?? 1)
 let resultsDay = 0
+// Mid game (4.7): buy the warehouse and a shaker, place it there, and use it.
+const midgame = process.env.PLAYTEST_MIDGAME === '1'
+/** The bought shaker's station id, once built. */
+let boughtShaker = null
+/** The day the bought shaker went to work, once a can has been put in it. */
+let boughtUsedOn = 0
+let shopped = false
+let arranged = false
+/** Customers served (lifetime) at the last results. */
+let servedAtResults = 0
 const deadline = Date.now() + Number(process.env.PLAYTEST_MINUTES ?? 9) * 60 * 1000
 
 const browser = await puppeteer.launch({
@@ -67,8 +88,20 @@ const DIR_KEYS = {
   W: ['KeyW', 'KeyA'],
   E: ['KeyS', 'KeyD'],
 }
-const RECIPE_KEYS = { white: 'Digit1', yellow: 'Digit2', blue: 'Digit3' }
-const SHEEN_KEYS = { matte: 'Digit1', semiGloss: 'Digit2', eggshell: 'Digit3' }
+const RECIPE_KEYS = {
+  white: 'Digit1',
+  yellow: 'Digit2',
+  blue: 'Digit3',
+  red: 'Digit4',
+  black: 'Digit5',
+}
+const SHEEN_KEYS = {
+  matte: 'Digit1',
+  semiGloss: 'Digit2',
+  eggshell: 'Digit3',
+  satin: 'Digit4',
+  highGloss: 'Digit5',
+}
 const SCALE = 1000
 
 async function newPage(ctx, name) {
@@ -122,6 +155,11 @@ async function frame(page) {
       creditOwed: s.creditOwed,
       newUnlocks: s.day.newUnlocks,
       unlockedColors: s.unlocks.colors.length,
+      unlocks: {
+        expansions: s.unlocks.expansions,
+        sheens: s.unlocks.sheens,
+        ingredients: s.unlocks.ingredients,
+      },
     }
   })
 }
@@ -137,7 +175,7 @@ let LAYOUT = null
 function solid(x, y) {
   if (x < 0 || y < 0 || x >= LAYOUT.width || y >= LAYOUT.height) return true
   const t = LAYOUT.tiles[y * LAYOUT.width + x]
-  if (t.kind === 'wall' || t.kind === 'warehouseDoor') return true
+  if (t.kind !== 'floor' && t.kind !== 'entrance') return true
   return LAYOUT.stations.some(
     (s) => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height
   )
@@ -300,7 +338,15 @@ async function untilState(page, pred, waitMs, what) {
 }
 
 const station = (type) => LAYOUT.stations.find((s) => s.type === type)
-const workTile = (s) => ({ x: s.x, y: s.facing === 'south' ? s.y + 1 : s.y - 1 })
+/** The tile a station is worked from (in front of its middle). */
+const workTile = (s) => {
+  const midX = s.x + Math.floor((s.width - 1) / 2)
+  const midY = s.y + Math.floor((s.height - 1) / 2)
+  if (s.facing === 'south') return { x: midX, y: s.y + s.height }
+  if (s.facing === 'north') return { x: midX, y: s.y - 1 }
+  if (s.facing === 'west') return { x: s.x - 1, y: midY }
+  return { x: s.x + s.width, y: midY }
+}
 const inSlot = (f, stationId) =>
   f.cans.find((c) => c.location.kind === 'slot' && c.location.stationId === stationId)
 
@@ -320,6 +366,12 @@ const COLORS = {}
 /** A full can's ounces (`CONFIG.canSizeOunces`), read with the catalog. */
 let canSizeOunces = 0
 const canOunces = () => canSizeOunces
+/**
+ * `Can.shakeTicks` when a can is shaken (`shakeTicks(CONFIG)`, 300 at 15 s and 20 ticks a second),
+ * read with the catalog. Every shaker counts its progress in a standard shaker's ticks (an express
+ * shaker just adds more a tick), so this one number holds for the bought shakers too.
+ */
+let shakenTicks = 0
 
 async function loadCatalog(page) {
   // Recipes from the color book entries' aria labels would be fragile; read the code table instead.
@@ -328,10 +380,12 @@ async function loadCatalog(page) {
     return {
       colors: Object.fromEntries(mod.CONFIG.colors.map((c) => [c.code, c.recipe])),
       canSizeOunces: mod.CONFIG.canSizeOunces,
+      shakenTicks: mod.shakeTicks(mod.CONFIG),
     }
   })
   Object.assign(COLORS, catalog.colors)
   canSizeOunces = catalog.canSizeOunces
+  shakenTicks = catalog.shakenTicks
 }
 
 /** The binned can's item goes back on the to-do list, so the host makes it again. */
@@ -356,7 +410,7 @@ function canMake(f, item) {
 function pourKeys(code) {
   const recipe = COLORS[code]
   const keys = []
-  for (const ing of ['white', 'yellow', 'blue'])
+  for (const ing of ['white', 'yellow', 'blue', 'red', 'black'])
     for (let i = 0; i < (recipe[ing] ?? 0); i++) keys.push(RECIPE_KEYS[ing])
   return keys
 }
@@ -374,6 +428,128 @@ async function clickButton(page, label) {
   }, label)
 }
 
+/** Clicks the day panel's tab with this label. */
+async function clickTab(page, label) {
+  const clicked = await page.evaluate((want) => {
+    const tab = [...document.querySelectorAll('.day-panel [role="tab"]')].find(
+      (e) => e.textContent.trim() === want
+    )
+    tab?.click()
+    return Boolean(tab)
+  }, label)
+  if (!clicked) throw new Error(`${page.label}: no ${label} tab`)
+  await sleep(250)
+}
+
+/** Clicks the enabled button with this aria-label (a prefix if `prefix`). */
+async function clickLabelled(page, label, prefix = false) {
+  const clicked = await page.evaluate(
+    (want, startsWith) => {
+      const b = [...document.querySelectorAll('button')].find((e) => {
+        const l = e.getAttribute('aria-label') ?? ''
+        return !e.disabled && (startsWith ? l.startsWith(want) : l === want)
+      })
+      b?.click()
+      return Boolean(b)
+    },
+    label,
+    prefix
+  )
+  if (!clicked) throw new Error(`${page.label}: no enabled button "${label}"`)
+  await sleep(250)
+}
+
+/**
+ * Mid game (4.7), once per step: at the results of a day the warehouse is unlocked on, the host
+ * adds the warehouse to the shared cart and the guest a shaker (the host's "Next day" buys both);
+ * before opening the next day the host moves the bought shaker onto the warehouse floor.
+ */
+async function midgameStep(host, guest, f) {
+  // The debug restock only refills the starting supplies: the guest buys the later sheens and
+  // ingredients (up to 8 units of each sheen, 24 oz of each ingredient) in the shared cart.
+  let added = 0
+  for (const sheen of f.unlocks.sheens) {
+    const name = { eggshell: 'Eggshell', satin: 'Satin', highGloss: 'High-Gloss' }[sheen]
+    if (!name) continue
+    if (!added) await clickTab(guest, 'Sheens')
+    for (let n = f.stock.sheens[sheen] ?? 0; n < 8; n++) {
+      if (
+        !(await clickLabelled(guest, `Add ${name}`).then(
+          () => true,
+          () => false
+        ))
+      )
+        break
+      added += 1
+    }
+  }
+  for (const ing of f.unlocks.ingredients) {
+    const name = { red: 'Red', black: 'Black' }[ing]
+    if (!name) continue
+    await clickTab(guest, 'Ingredients')
+    for (let oz = f.stock.ounces[ing] ?? 0; oz < 24; oz += 8) {
+      // Ingredient rows are labelled with their package ("Red, 8 oz").
+      if (
+        !(await clickLabelled(guest, `Add ${name},`, true).then(
+          () => true,
+          () => false
+        ))
+      )
+        break
+      added += 1
+    }
+  }
+  if (added) say(`guest: added ${added} packages of later supplies to the cart`)
+  if (f.day.phase === 'results' && !shopped && f.unlocks.expansions.includes('warehouse')) {
+    shopped = true
+    await clickTab(host, 'Expansion')
+    await clickLabelled(host, 'Add Warehouse')
+    await shot(host, 'host-cart-warehouse')
+    await clickTab(guest, 'Equipment')
+    await clickLabelled(guest, 'Add Shaker')
+    await sleep(300)
+    await shot(guest, 'guest-cart-shaker')
+    const cart = await text(host, '.shop-cart')
+    say(`shop: host added the warehouse, guest a shaker; cart: ${cart}`)
+    await clickTab(host, 'Results').catch(() => {})
+  }
+  if (f.day.phase === 'beforeOpening' && shopped && !arranged) {
+    arranged = true
+    const layout = await layoutOf(host)
+    const bought = layout.stations.find((s) => s.type === 'shaker' && s.id !== 'shaker-1')
+    // The store's east wall is the column of the warehouse's doorway (the first one built; later
+    // expansions' doorways are further out); the warehouse floor is east of it.
+    const doors = layout.tiles.flatMap((t, i) => (t.area === 'doorway' ? [i % layout.width] : []))
+    const wall = Math.min(...doors)
+    if (!bought || !doors.length) throw new Error('the warehouse and shaker were not built')
+    boughtShaker = bought.id
+    say(`built: ${bought.id} at (${bought.x}, ${bought.y}) facing ${bought.facing}; warehouse open`)
+    await clickTab(host, 'Arrange')
+    await clickLabelled(host, 'Choose Shaker', true)
+    // The first tile on the warehouse floor (east of the store's wall) where it fits.
+    const spot = await host.evaluate((wall) => {
+      const tiles = [...document.querySelectorAll('.arrange-tile')]
+        .map((e) => {
+          const m = /column (\d+), row (\d+): fits$/.exec(e.getAttribute('aria-label') ?? '')
+          return m
+            ? { label: e.getAttribute('aria-label'), x: Number(m[1]), y: Number(m[2]) }
+            : null
+        })
+        .filter((t) => t && t.x > wall)
+      return tiles[0] ?? null
+    }, wall)
+    if (!spot) throw new Error('no place for the shaker in the warehouse')
+    await shot(host, 'host-arrange-choose')
+    await clickLabelled(host, spot.label)
+    await sleep(300)
+    await shot(host, 'host-arrange-moved')
+    const moved = (await layoutOf(host)).stations.find((s) => s.id === boughtShaker)
+    say(`host moved ${boughtShaker} to (${moved.x}, ${moved.y}) facing ${moved.facing}`)
+    if (moved.x <= wall) throw new Error('the shaker did not move into the warehouse')
+    LAYOUT = await layoutOf(host)
+  }
+}
+
 /**
  * Before opening and at the results: both seats mark ready, then the host confirms. Runs beside
  * the work loops for the whole playtest, screenshotting each phase once per day.
@@ -387,6 +563,7 @@ async function dayLoop(host, guest) {
     if (phase === 'results' && f.day.number > resultsDay) {
       resultsDay = f.day.number
       const d = f.stats
+      servedAtResults = d.customersServed
       say(
         `day ${f.day.number} results: cash ${f.cash}, lifetime served ${d.customersServed} lost ${d.customersLost} sold ${d.cansSold} sales ${d.sales} tips ${d.tips}`
       )
@@ -406,6 +583,7 @@ async function dayLoop(host, guest) {
             )
           }
           if (f.creditOwed > 0) say('supplier credit owed:', f.creditOwed)
+          if (midgame) await midgameStep(host, guest, f)
           // Stuck (no paint can be made, no cash for supplies): take the supplier credit.
           if (await clickButton(guest, 'Take supplier credit')) {
             say('guest: took the supplier credit')
@@ -510,10 +688,20 @@ async function hostLoop(page) {
   const canSupply = station('canSupply'),
     sheenSupply = station('sheenSupply')
   const pickup = station('pickupArea')
+  /** Every shaker, the bought one first (4.7: the host uses it whenever it's free). */
+  const shakers = () =>
+    LAYOUT.stations
+      .filter((st) => st.type === 'shaker')
+      .sort((a, b) => (b.id === boughtShaker) - (a.id === boughtShaker))
   while (!stop) {
     if (!(await waitWorking(page))) continue
     const f = await frame(page)
-    const inShaker = inSlot(f, shaker.id)
+    // A shaker with no can in it (the bought one first), and one whose can is shaken.
+    const freeShaker = shakers().find((st) => !inSlot(f, st.id))
+    const shaken = shakers().find((st) => {
+      const c = inSlot(f, st.id)
+      return c && c.state === 'shaking' && c.shakeTicks >= shakenTicks
+    })
     const onLid = inSlot(f, lid.id)
     const inMixer = inSlot(f, mixer.id)
     if (
@@ -534,8 +722,8 @@ async function hostLoop(page) {
     const held = f.cans.find((c) => c.location.kind === 'player' && c.location.playerId === me)
     if (held) {
       say(`host: still holding a ${held.state} can from before`)
-      if (held.state === 'sealed' && !inShaker) {
-        await goTo(page, me, workTile(shaker))
+      if (held.state === 'sealed' && freeShaker) {
+        await goTo(page, me, workTile(freeShaker))
         await act(page, 'Put in the shaker', 'KeyE')
       } else {
         await throwAway(page, me)
@@ -558,9 +746,12 @@ async function hostLoop(page) {
     }
     // 1. A shaken can: take it out and set it aside in the pickup area (or, if its customer is
     // already at the desk collecting the rest of their order, hand it straight over).
-    if (inShaker && inShaker.state === 'shaking' && inShaker.shakeTicks >= 300) {
-      await goTo(page, me, workTile(shaker))
-      await shotOnce(page, 'host-shaker-done')
+    if (shaken) {
+      await goTo(page, me, workTile(shaken))
+      await shotOnce(
+        page,
+        shaken.id === boughtShaker ? 'host-warehouse-shaker-done' : 'host-shaker-done'
+      )
       await act(page, 'Take the can out', 'KeyE')
       // Once per run: walk a one-can order's paint straight out to its customer.
       const held = (await frame(page)).cans.find(
@@ -602,13 +793,22 @@ async function hostLoop(page) {
       continue
     }
     // 2. A sealed can on the lid station and the shaker free: load it.
-    if (onLid?.state === 'sealed' && !inShaker) {
+    if (onLid?.state === 'sealed' && freeShaker) {
       await goTo(page, me, workTile(lid))
       await act(page, 'Take the sealed can', 'KeyE')
-      await goTo(page, me, workTile(shaker))
+      await goTo(page, me, workTile(freeShaker))
       await act(page, 'Put in the shaker', 'KeyE')
       await sleep(400)
-      await shotOnce(page, 'host-shaking')
+      if (freeShaker.id === boughtShaker) {
+        const g = await frame(page)
+        if (inSlot(g, freeShaker.id) && !boughtUsedOn) {
+          boughtUsedOn = g.day.number
+          say(
+            `host: put a can in the bought shaker ${freeShaker.id} in the warehouse (day ${g.day.number})`
+          )
+        }
+        await shotOnce(page, 'host-warehouse-shaking')
+      } else await shotOnce(page, 'host-shaking')
       continue
     }
     // 3. A can left on the lid station part hammered: hold E to finish it.
@@ -672,7 +872,13 @@ async function hostLoop(page) {
 const completed = []
 let multiCanDone = false
 /** True once the orders, a multi-can one and the days to play are all done. */
-const finished = () => completed.length >= target && multiCanDone && resultsDay >= minDays
+// Mid game: customers now also collect bundles and counter cans by themselves (4.4), which the
+// guest loop doesn't see, so the target is customers served (lifetime) instead of the guest's
+// count of orders it completed.
+const finished = () =>
+  midgame
+    ? servedAtResults >= target && boughtUsedOn > 0 && resultsDay >= boughtUsedOn
+    : completed.length >= target && multiCanDone && resultsDay >= minDays
 
 /**
  * Hands an order's bundle over across the desk: waits behind its pickup slot for the customer to
@@ -840,19 +1046,15 @@ const watchdog = (async () => {
     await sleep(1000)
   }
 })()
+// A loop cut off mid-action once the run has stopped (the day ended under it) isn't a failure.
+const fail = (e) => {
+  if (!stop) failure = e
+  stop = true
+}
 await Promise.all([
-  resilient(hostLoop, s1).catch((e) => {
-    failure = e
-    stop = true
-  }),
-  resilient(guestLoop, s2).catch((e) => {
-    failure = e
-    stop = true
-  }),
-  dayLoop(s1, s2).catch((e) => {
-    failure = e
-    stop = true
-  }),
+  resilient(hostLoop, s1).catch(fail),
+  resilient(guestLoop, s2).catch(fail),
+  dayLoop(s1, s2).catch(fail),
   watchdog,
 ])
 await setKeys(s1, []).catch(() => {})

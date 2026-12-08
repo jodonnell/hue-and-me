@@ -6,7 +6,17 @@ import {
   dayStep,
   machineCounts,
   withMachines,
+  withExpansions,
   createGame,
+  expansionsOwned,
+  expansionUnlocked,
+  machineUnlocked,
+  machineMoveOptions,
+  machineOf,
+  moveMachine,
+  type ExpansionId,
+  type MachineKind,
+  type ProductId,
   dayDemand,
   daySchedule,
   secondsToTicks,
@@ -15,7 +25,7 @@ import {
   type PlayerId,
 } from '@/src/sim'
 import { dayRating, shelfCapacity, type Medal } from '@/src/sim/review'
-import { runBots, shopFor, type BotReport } from './playtestBot'
+import { runBots, shopFor, shortOfRoom, type BotReport } from './playtestBot'
 
 /*
  * The economy simulation (3.7): the playtest bots (`playtestBot.ts`) play a campaign day after
@@ -25,23 +35,28 @@ import { runBots, shopFor, type BotReport } from './playtestBot'
  *
  * - a second shaker affordable by days 7–9;
  * - about three shakers' worth of capacity by day 16;
- * - demand never outrunning the equipment the players could have by then.
+ * - demand never outrunning the equipment the players could have by then;
+ * - (4.7) losses staying low in the middle game for a pair that buys sensibly, and the cash
+ *   finding a use.
  *
- * Equipment (4.1) is real: the bots buy shakers and use them.
+ * Equipment is real (4.1): the bots buy machines and expansions through the cart and use every
+ * machine they own (see `playtestBot.ts`).
  *
- * - Purchases: at each day's results, once the bots have filled the cart for tomorrow, player p1
- *   adds another shaker to the cart (`CONFIG.equipment.shaker`, up to `MODEL_SHAKERS` in all) if
- *   the cash left after the cart still covers it plus `reserve`. The host's confirm buys it with
- *   the rest of the cart (charged through the ledger as equipment) and builds it in the first free
- *   spot of the equipment area behind the desk; the warehouse isn't needed for shakers.
- * - Capacity: the bots use every shaker in the store (see `playtestBot.ts`), walking to each;
- *   everything else (one mixer, one lid station, the walking) stays as it is, so past the
- *   shakers, labour limits a pair. `saturatedCapacity` measures what a pair makes in a day with
- *   more customers than they can serve, for each number of shakers (built as a bought shaker
- *   would be).
+ * - Purchases (4.7, a simple human-like policy): at each day's results, once the bots have filled
+ *   the cart for tomorrow, player p1 goes down a wishlist (`WISHLIST`: the second shaker, the
+ *   warehouse, a third shaker, then the labour-saving machines as they unlock) and adds the first
+ *   thing it doesn't own yet if the cash left after the cart still covers it plus `reserve`;
+ *   something not unlocked yet is passed over for the next, something unaffordable is saved up
+ *   for (nothing after it is bought). When the shopping ran out of storage room, more room comes
+ *   first: the warehouse if it isn't owned, else a supply rack (up to `MAX_SUPPLY_RACKS`). The
+ *   host's confirm buys it all with the supplies (charged through the ledger as equipment) and
+ *   builds each machine in the first free spot (behind the desk, then on the warehouse floor).
+ *   The supplies are then topped up again with any room the purchases brought.
+ * - Capacity: `saturatedCapacity` measures what a pair makes in a day with more customers than
+ *   they can serve, for a given set of machines (built as bought ones would be).
  */
 
-/** Shakers in the modelled store at most: the starting one and the two the targets talk about. */
+/** Shakers the targets talk about: the starting one and two bought. */
 export const MODEL_SHAKERS = 3
 
 /** Long enough for any whole day (countdown, open, after hours, lights out). */
@@ -63,14 +78,42 @@ export type BotSpeed = keyof typeof BOT_SPEEDS
 /** Cash kept back after tomorrow's supplies before buying equipment, in dollars (default). */
 export const DEFAULT_RESERVE = 100
 
+/** Something the bots may buy between days besides supplies. */
+export type Purchase = { machine: MachineKind } | { expansion: ExpansionId }
+
+/**
+ * What the bots buy, in order (4.7): each machine entry is one more of that machine than the
+ * entries before it (so two `shaker` entries mean three shakers with the starting one). A pair
+ * learns from the first days that a second shaker doubles what they make; the warehouse comes
+ * cheap with its room for supplies; then a third shaker, and from day 13 the auto-lid hammer
+ * (hammering is a pair's biggest chore after mixing) and the other machines, from the cheapest.
+ */
+export const WISHLIST: readonly Purchase[] = [
+  { machine: 'shaker' },
+  { expansion: 'warehouse' },
+  { machine: 'shaker' },
+  { machine: 'autoLidHammer' },
+  { machine: 'mixer' },
+  { machine: 'expressShaker' },
+  { machine: 'advancedMixer' },
+]
+
+/** 3.7/4.1's policy: shakers only, up to three. */
+export const SHAKERS_ONLY: readonly Purchase[] = [{ machine: 'shaker' }, { machine: 'shaker' }]
+
+/** Most supply racks the bots buy when storage runs short. */
+export const MAX_SUPPLY_RACKS = 2
+
 export interface EconomyOptions {
   seed: number
   days: number
   speed: BotSpeed
   /** Cash kept back after tomorrow's supplies when buying equipment. Default `DEFAULT_RESERVE`. */
   reserve?: number
-  /** Buy shakers between days. Default true. */
+  /** Buy equipment between days. Default true. */
   equipment?: boolean
+  /** What to buy, in order (see `WISHLIST`, the default). */
+  wishlist?: readonly Purchase[]
 }
 
 export interface EconomyDay {
@@ -101,11 +144,21 @@ export interface EconomyDay {
   creditOwed: number
   /** Shakers in the store today. */
   shakers: number
-  /** Shakers bought tonight. */
-  bought: number
-  /** Spent on equipment so far, tonight's included. */
+  /** Machines in the store today (the starting ones included), by kind. */
+  machines: Partial<Record<MachineKind, number>>
+  /** Expansions owned today. */
+  expansions: number
+  /** Supplies tonight's shopping wanted more of but had no room for (before tonight's buys). */
+  shortOfRoom: ProductId[]
+  /** Machines and expansions bought tonight. */
+  bought: string[]
+  /** Spent on equipment so far (the ledger's lifetime total; tonight's cart is paid next morning). */
   equipmentSpent: number
   shakerBusy: number
+  /** Cans put into each kind of machine today (the starting ones included). */
+  uses: Partial<Record<MachineKind, number>>
+  /** Where the pair's working time went (see `BotReport.jobTicks`). */
+  jobTicks: BotReport['jobTicks']
   /** The day's served orders (see `BotReport.served`). */
   orders: BotReport['served']
   /** The day's satisfaction, in basis points summed over its customers (see `StoreStats`). */
@@ -129,31 +182,158 @@ function shakersIn(state: GameState): number {
 /** `state` with `shakers` shakers in all, the extra ones built as bought shakers would be. */
 export function withShakers(state: GameState, shakers: number): GameState {
   const extra = Math.max(0, shakers - shakersIn(state))
-  const built = withMachines(state.layout, Array<'shaker'>(extra).fill('shaker'))
+  return withEquipment(state, { machines: Array<'shaker'>(extra).fill('shaker') })
+}
+
+/**
+ * `state` with these expansions (the first `expansions`) and machines built, as buying them would
+ * (each machine in the first spot it fits; one with no room is left out).
+ */
+export function withEquipment(
+  state: GameState,
+  equipment: { machines?: readonly MachineKind[]; expansions?: number },
+  config: Config = CONFIG
+): GameState {
+  const expanded = withExpansions(state.layout, equipment.expansions ?? 0, config)
+  const built = withMachines(expanded, equipment.machines ?? [], config)
   return { ...state, layout: built.layout }
+}
+
+/** Machines a pair keeps out of the way, in the warehouse, rather than behind the desk. */
+const STORED_AWAY: readonly MachineKind[] = ['supplyRack', 'worktable']
+
+/**
+ * Between days (4.7): a supply rack or worktable built behind the desk (the first free spot) is
+ * moved onto the warehouse floor, where a pair would put it, keeping the spots by the production
+ * line for machines.
+ */
+export function storeAway(state: GameState, config: Config = CONFIG): GameState {
+  const step = dayStep(state.day)
+  if (!step) return state
+  const storeWidth = config.store.rows[0].length
+  let next = state
+  for (const station of state.layout.stations) {
+    if (!station.machine || !STORED_AWAY.includes(station.machine)) continue
+    if (station.x >= storeWidth) continue
+    const area = {
+      x: storeWidth,
+      y: 0,
+      width: next.layout.width - storeWidth,
+      height: next.layout.height,
+    }
+    const place = machineMoveOptions(next, station.id, area, config).find((o) => o.problem === null)
+    if (!place) continue
+    const { x, y, facing } = place
+    const moved = moveMachine(next, 'p1', { step, stationId: station.id, x, y, facing }, config)
+    if (moved.ok) next = moved.value
+  }
+  return next
+}
+
+/** A purchase's name, for the report. */
+function purchaseName(purchase: Purchase): string {
+  return 'machine' in purchase ? purchase.machine : purchase.expansion
+}
+
+/**
+ * Tonight's equipment (see the top of the file): the cart with what the bots buy from `wishlist`,
+ * room first if `short` (supplies the shopping had no room for), and what it bought.
+ */
+function buyEquipment(
+  state: GameState,
+  wishlist: readonly Purchase[],
+  short: boolean,
+  reserve: number,
+  config: Config
+): { state: GameState; bought: Purchase[] } {
+  const step = dayStep(state.day)
+  if (!step) return { state, bought: [] }
+  const owned = machineCounts(state.layout)
+  const start = machineCounts(createGame(0, config).layout)
+  const expansions = expansionsOwned(state.layout, config)
+  const room: Purchase[] = []
+  if (short) {
+    if (expansions === 0) room.push({ expansion: 'warehouse' })
+    else if (owned.supplyRack < MAX_SUPPLY_RACKS) room.push({ machine: 'supplyRack' })
+  }
+  // Each wishlist entry wants one more of its machine than the entries before it (and the store
+  // started with).
+  const wanted: Record<MachineKind, number> = { ...start }
+  const list = [
+    ...room.map((purchase) => ({ purchase, have: false })),
+    ...wishlist.map((purchase) => {
+      if (!('machine' in purchase)) return { purchase, have: false }
+      wanted[purchase.machine] += 1
+      return { purchase, have: owned[purchase.machine] >= wanted[purchase.machine] }
+    }),
+  ]
+  let next = state
+  const bought: Purchase[] = []
+  for (const { purchase, have } of list) {
+    if (have) continue
+    if (!('machine' in purchase)) {
+      const index = config.expansions.findIndex((e) => e.id === purchase.expansion)
+      if (index < expansions || bought.some((b) => purchaseName(b) === purchase.expansion)) continue
+      if (!expansionUnlocked(next.unlocks, purchase.expansion)) continue
+    } else if (!machineUnlocked(next.unlocks, purchase.machine)) continue
+    const price =
+      'machine' in purchase
+        ? config.equipment[purchase.machine]
+        : (config.expansions.find((e) => e.id === purchase.expansion)?.cost ?? Infinity)
+    const left = next.cash - cartTotal(next.day.cart, config) - reserve
+    // Save up for it: nothing further down the list.
+    if (price > left) break
+    const change =
+      'machine' in purchase
+        ? { step, product: 'machine' as const, pack: MACHINE_KINDS.indexOf(purchase.machine) }
+        : {
+            step,
+            product: 'expansion' as const,
+            pack: config.expansions.findIndex((e) => e.id === purchase.expansion),
+          }
+    const added = changeCart(next, 'p1', { ...change, delta: 1 }, config)
+    // No room for it (or locked behind something): pass it over.
+    if (!added.ok) continue
+    next = added.value
+    bought.push(purchase)
+  }
+  return { state: next, bought }
 }
 
 /** A campaign of `days` days played by a pair of bots (see the top of the file). */
 export function runEconomy(options: EconomyOptions, config: Config = CONFIG): EconomyRun {
   const reserve = options.reserve ?? DEFAULT_RESERVE
-  const modelEquipment = options.equipment ?? true
+  const buyMachines = options.equipment ?? true
+  const wishlist = options.wishlist ?? WISHLIST
   const bots: PlayerId[] = ['p1', 'p2']
   let state = createGame(options.seed, config)
-  let equipmentSpent = 0
+  // What the layout should hold once tonight's purchases are built (next morning).
+  let expected: { machines: Record<MachineKind, number>; expansions: number } | undefined
   const days: EconomyDay[] = []
   const boughtAfter: number[] = []
   for (let d = 0; d < options.days; d++) {
-    // From the results (or the first morning) through the next day to its results.
-    // Tonight's shaker (if any) is built when the host confirms the cart, at the start of this run.
-    const shakers = Math.min(MODEL_SHAKERS, shakersIn(state) + (d > 0 ? days[d - 1].bought : 0))
+    // From the results (or the first morning) through the next day to its results. Tonight's
+    // equipment is built when the host confirms the cart, at the start of this run.
     const report = runBots(
       state,
       DAY_TICKS * 2,
-      { bots, buy: true, restock: false, untilResults: true, ...BOT_SPEEDS[options.speed] },
+      {
+        bots,
+        buy: true,
+        restock: false,
+        untilResults: true,
+        between: (s) => storeAway(s, config),
+        ...BOT_SPEEDS[options.speed],
+      },
       config
     )
     state = report.state
-    if (shakersIn(state) !== shakers) throw new Error(`Expected ${shakers} shakers on day ${d + 1}`)
+    if (expected) {
+      const built = machineCounts(state.layout)
+      const missing = MACHINE_KINDS.filter((k) => built[k] !== expected?.machines[k])
+      if (missing.length || expansionsOwned(state.layout, config) !== expected.expansions)
+        throw new Error(`day ${state.day.number}: bought equipment not built (${missing.join()})`)
+    }
     const { day } = state
     const stats = day.stats
     const scheduled = daySchedule(day.seed, day.number, state.unlocks, config)
@@ -162,21 +342,32 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
       ['finished', 'ready', 'stored'].includes(c.state)
     ).length
     const onShelf = state.cans.filter((c) => c.state === 'stored').length
-    // Tonight's shopping for tomorrow (the bots would do the same next), then equipment.
+    const counts = machineCounts(state.layout)
+    const expansions = expansionsOwned(state.layout, config)
+    const uses: Partial<Record<MachineKind, number>> = {}
+    for (const [id, n] of Object.entries(report.stationUses)) {
+      const at = state.layout.stations.find((st) => st.id === id)
+      const kind = at && machineOf(at)
+      if (kind) uses[kind] = (uses[kind] ?? 0) + n
+    }
+    // Tonight's shopping for tomorrow (the bots would do the same next), then equipment, then
+    // supplies again with any room it brings.
     state = shopFor(state, config)
+    const short = shortOfRoom(state, config)
     const cashAfterSupplies = state.cash - cartTotal(state.day.cart, config)
-    let bought = 0
-    const price = config.equipment.shaker
-    const step = dayStep(state.day)
-    if (modelEquipment && step && shakers < MODEL_SHAKERS && cashAfterSupplies - reserve >= price) {
-      const pack = MACHINE_KINDS.indexOf('shaker')
-      const added = changeCart(state, 'p1', { step, product: 'machine', pack, delta: 1 }, config)
-      if (added.ok) {
-        state = added.value
-        equipmentSpent += price
-        bought = 1
-        boughtAfter.push(day.number)
+    let bought: Purchase[] = []
+    if (buyMachines) {
+      const result = buyEquipment(state, wishlist, short.length > 0, reserve, config)
+      state = shopFor(result.state, config)
+      bought = result.bought
+      for (const purchase of bought) {
+        if ('machine' in purchase && purchase.machine === 'shaker') boughtAfter.push(day.number)
       }
+    }
+    expected = { machines: { ...counts }, expansions: expansions }
+    for (const purchase of bought) {
+      if ('machine' in purchase) expected.machines[purchase.machine]++
+      else expected.expansions++
     }
     days.push({
       day: day.number,
@@ -195,10 +386,15 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
       cash,
       cashAfterSupplies,
       creditOwed: state.creditOwed,
-      shakers,
-      bought,
-      equipmentSpent,
+      shakers: counts.shaker,
+      machines: Object.fromEntries(Object.entries(counts).filter(([, n]) => n > 0)),
+      expansions,
+      shortOfRoom: short,
+      bought: bought.map(purchaseName),
+      equipmentSpent: state.stats.spentOnEquipment,
       shakerBusy: report.shakerBusy,
+      uses,
+      jobTicks: report.jobTicks,
       orders: report.served,
       satisfaction: stats.satisfaction,
       rating: dayRating(stats, config),
@@ -210,6 +406,8 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
 /** Cans a pair makes in a day when customers never stop coming (see `saturatedCapacity`). */
 export interface Capacity {
   shakers: number
+  /** Bought machines besides the extra shakers. */
+  machines: readonly MachineKind[]
   /** The day whose unlocks (colors, sheens, order sizes) the customers order from. */
   day: number
   speed: BotSpeed
@@ -218,12 +416,20 @@ export interface Capacity {
 }
 
 /**
- * What a pair of bots makes in one day with `shakers` shakers (built as bought ones would be)
- * when more customers come than they can serve, ordering from day `day`'s unlocks, with every
- * supply in stock and restocked: the most demand that equipment can take. Averaged over `seeds`.
+ * What a pair of bots makes in one day with `shakers` shakers and any other `machines` (built as
+ * bought ones would be, the first `expansions` expansions too) when more customers come than they
+ * can serve, ordering from day `day`'s unlocks, with every supply in stock and restocked: the
+ * most demand that equipment can take. Averaged over `seeds`.
  */
 export function saturatedCapacity(
-  options: { shakers: number; day: number; speed: BotSpeed; seeds: readonly number[] },
+  options: {
+    shakers: number
+    machines?: readonly MachineKind[]
+    expansions?: number
+    day: number
+    speed: BotSpeed
+    seeds: readonly number[]
+  },
   config: Config = CONFIG
 ): Capacity {
   const room = config.stockCapacity
@@ -240,10 +446,16 @@ export function saturatedCapacity(
       ounces: Object.fromEntries(config.ingredients.map((i) => [i.id, room.ouncesPerIngredient])),
     },
   }
+  const machines = options.machines ?? []
   let cans = 0
   for (const seed of options.seeds) {
-    const report = runBots(
+    const store = withEquipment(
       withShakers(createGame(seed, busy), options.shakers),
+      { machines, expansions: options.expansions },
+      busy
+    )
+    const report = runBots(
+      store,
       DAY_TICKS,
       { bots: ['p1', 'p2'], untilResults: true, restock: true, ...BOT_SPEEDS[options.speed] },
       busy
@@ -252,6 +464,7 @@ export function saturatedCapacity(
   }
   return {
     shakers: options.shakers,
+    machines,
     day: options.day,
     speed: options.speed,
     cans: cans / Math.max(1, options.seeds.length),

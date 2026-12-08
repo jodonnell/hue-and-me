@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { CONFIG, createGame, daySchedule, secondsToTicks, type Config } from '@/src/sim'
+import {
+  CONFIG,
+  createGame,
+  daySchedule,
+  secondsToTicks,
+  withMachines,
+  type Config,
+} from '@/src/sim'
 import { runBots } from './playtestBot'
 
 /*
@@ -130,5 +137,24 @@ describe('playtest bots', () => {
     expect(report.state.day.number).toBe(2)
     expect(report.state.day.phase).toBe('open')
     expect(report.state.day.stats.customersServed).toBeLessThan(report.state.stats.customersServed)
+  })
+
+  it('use every machine they own: a bought shaker, a second mixer and an auto-lid hammer', () => {
+    // 4.7: a busy day with one more of each built behind the desk.
+    const start = createGame(2, BUSY)
+    const built = withMachines(start.layout, ['shaker', 'autoLidHammer', 'mixer'], BUSY)
+    expect(built.dropped).toEqual([])
+    const report = runBots(
+      { ...start, layout: built.layout },
+      DAY,
+      { bots: ['p1', 'p2'], untilResults: true },
+      BUSY
+    )
+    expect(report.state.day.phase).toBe('results')
+    for (const id of ['shaker-1', 'shaker-2', 'mixer-1', 'mixer-2', 'auto-lid-1']) {
+      expect(report.stationUses[id] ?? 0, id).toBeGreaterThan(0)
+    }
+    expect(report.lostInQueue + report.lostWaiting).toBe(0)
+    expect(report.cansSold).toBeGreaterThanOrEqual(12)
   })
 })

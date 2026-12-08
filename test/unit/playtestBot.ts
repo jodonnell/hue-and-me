@@ -11,6 +11,8 @@ import {
   stockAmount,
   canMatchesItem,
   carriedCan,
+  cartStockCapacity,
+  roomFor,
   collectionSpots,
   colorByCode,
   complexity,
@@ -46,6 +48,7 @@ import {
   type TickInputs,
   type TilePoint,
   creditOfferProblem,
+  isAutoLid,
 } from '@/src/sim'
 
 /*
@@ -56,11 +59,14 @@ import {
  * "reaction time" after each press, and spends a few ticks per key in the mixer panel. At the lid
  * station it presses and keeps holding (one hold lids and hammers), as a player would.
  *
- * Each idle bot picks the most urgent free job (only one bot per job, since each job uses one
- * machine, except that each shaker slot has its own unload job): take a shaken can out of a
- * shaker and deliver it, load a sealed can into a free shaker slot, take an order, lid and hammer
- * a poured can, or start a new can for an order item no can is on yet. The bots use every shaker
- * in the store (bought ones included), but only the first mixer and lid station.
+ * Each idle bot picks the most urgent free job (each job claims the machines it uses, so two bots
+ * never work the same machine slot): take a shaken can out of a shaker and deliver it, load a
+ * sealed can into a free shaker slot, take an order, lid and hammer a poured can, or start a new
+ * can for an order item no can is on yet. The bots use every machine in the store, bought ones
+ * included (4.7): every shaker slot (the nearest free one), every mixer (the free one nearest the
+ * sheen supply) and every lid station (the one that costs the least time: an auto-lid hammer
+ * seals the can by itself, so the bot puts the can in and goes on to something else, but someone
+ * walks back for it later).
  * Cans are always delivered straight to the customer (multi-can orders one can at a time):
  * across the desk when the customer is coming up to a collection spot for it (they do as soon as
  * a player behind the desk holds their paint, if a spot is free), which is quicker than walking
@@ -90,6 +96,11 @@ export interface BotOptions {
   restock?: boolean
   /** Buy supplies between days (before opening and at the results, see `shopFor`). Default false. */
   buy?: boolean
+  /**
+   * Between days (before opening and at the results), once per step before shopping: anything
+   * else the players do in the shop, such as arranging machines (4.7, see `economySim.ts`).
+   */
+  between?: (state: GameState) => GameState
   /** Called with a line about what each bot is doing while the first shaker stands idle. */
   trace?: (line: string) => void
   /**
@@ -127,11 +138,18 @@ export interface BotReport {
    * share of shaker slots holding a can that was still shaking.
    */
   shakerBusy: number
+  /**
+   * Ticks the bots spent on each kind of job while the store was working (open or after hours),
+   * summed over the bots; `idle` when a bot had none (4.7: where a pair's time goes).
+   */
+  jobTicks: Partial<Record<JobKind | 'idle', number>>
+  /** Cans put into each station's slots (by station id), e.g. to see a bought machine used. */
+  stationUses: Record<string, number>
   /** The final state, for further checks. */
   state: GameState
 }
 
-type JobKind = 'unload' | 'load' | 'takeOrder' | 'lid' | 'start' | 'bin' | 'clearMixer'
+export type JobKind = 'unload' | 'load' | 'takeOrder' | 'lid' | 'start' | 'bin' | 'clearMixer'
 
 interface Job {
   kind: JobKind
@@ -145,6 +163,10 @@ interface Job {
   panelTicks?: number
   /** For `unload` and `load`: the shaker slot. */
   target?: SlotRef
+  /** For `start` and `clearMixer`: the mixer; for `lid`: the mixer the can comes from, if any. */
+  mixer?: string
+  /** For `lid`: the lid station it goes on; for `load`: the lid station it comes from. */
+  lid?: string
 }
 
 /** A slot of a station. */
@@ -183,6 +205,8 @@ type Step =
   | { kind: 'hold'; tile: TilePoint }
   | { kind: 'input'; input: PlayerInput }
   | { kind: 'wait' }
+  /** Wait, stepping off any machine's working tile first (see `stepAside`). */
+  | { kind: 'aside' }
   | { kind: 'done' }
 
 const IDLE: PlayerInput = { moveX: 0, moveY: 0 }
@@ -426,36 +450,71 @@ function stockLow(state: GameState): boolean {
 }
 
 /**
- * A simple buy-what-runs-low policy, as player p1 through the shared cart (taking the supplier
- * credit first when it's offered), from the forecast the shop shows (at the results, tomorrow's,
- * with what tomorrow unlocks): each unlocked supply is topped up towards twice the forecast's high
- * estimate (empty cans: the forecast's cans; sheens and ingredients: their share), each sheen to
- * at most an even share of the sheen storage. One package per product per pass (each product comes
- * in one package), until the target, the storage room or the cash stops it. Reasonable, not perfect: it ignores which colors are popular and spends nothing
- * on equipment or the shelf.
+ * How much of each unlocked supply the bots' shopping (`shopFor`) aims to hold, from the forecast
+ * the shop shows (at the results, tomorrow's, with what tomorrow unlocks): twice the forecast's
+ * high estimate (empty cans: the forecast's cans; sheens and ingredients: their share), each sheen
+ * at most an even share of the store's sheen storage.
  */
-export function shopFor(state: GameState, config: Config = CONFIG): GameState {
-  const step = dayStep(state.day)
-  if (!step) return state
-  // The forecast the shop shows: at the results, for tomorrow with what it will unlock.
+export function supplyTargets(state: GameState, config: Config = CONFIG): Map<ProductId, number> {
   const forecastDay = forecastDayNumber(state.day)
   const unlocks =
     state.day.phase === 'results'
       ? earnUnlocks(state.unlocks, forecastDay, state.stats, config).unlocks
       : state.unlocks
   const forecast = dayForecast(forecastDay, unlocks, config)
+  const room = cartStockCapacity(state, state.day.cart, config)
   const target = (product: ProductId): number => {
     if (product === 'emptyCans') return forecast.cans.max * 2
     const sheen = forecast.sheens.find((x) => x.id === product)
     // All sheens share their storage: keep no more than an even share of it of each.
-    if (sheen) {
-      return Math.min(
-        sheen.max * 2,
-        Math.floor(config.stockCapacity.sheenUnits / forecast.sheens.length)
-      )
-    }
+    if (sheen) return Math.min(sheen.max * 2, Math.floor(room.sheenUnits / forecast.sheens.length))
     return (forecast.ingredients.find((x) => x.id === product)?.max ?? 0) * 2
   }
+  return new Map(
+    PRODUCT_IDS.filter((product) => productUnlocked(state.unlocks, product)).map((product) => [
+      product,
+      target(product),
+    ])
+  )
+}
+
+/**
+ * The supplies the cart leaves below the forecast's high estimate for one day because the store
+ * has no room for more (4.7: when storage, not cash, limits what a day can use).
+ */
+export function shortOfRoom(state: GameState, config: Config = CONFIG): ProductId[] {
+  const forecastDay = forecastDayNumber(state.day)
+  const unlocks =
+    state.day.phase === 'results'
+      ? earnUnlocks(state.unlocks, forecastDay, state.stats, config).unlocks
+      : state.unlocks
+  const forecast = dayForecast(forecastDay, unlocks, config)
+  const projected = projectedStock(state.stock, state.day.cart, config)
+  const wanted = (product: ProductId) =>
+    product === 'emptyCans'
+      ? forecast.cans.max
+      : ((
+          forecast.sheens.find((x) => x.id === product) ??
+          forecast.ingredients.find((x) => x.id === product)
+        )?.max ?? 0)
+  return [...supplyTargets(state, config).keys()].filter(
+    (product) =>
+      stockAmount(projected, product) < wanted(product) &&
+      roomFor(state, state.day.cart, product, config) === 0
+  )
+}
+
+/**
+ * A simple buy-what-runs-low policy, as player p1 through the shared cart (taking the supplier
+ * credit first when it's offered): each unlocked supply is topped up towards its target
+ * (`supplyTargets`), one package per product per pass (each product comes in one package), until
+ * the target, the storage room or the cash stops it. Reasonable, not perfect: it ignores which
+ * colors are popular and spends nothing on equipment or the shelf (the economy simulation buys
+ * equipment, see `economySim.ts`).
+ */
+export function shopFor(state: GameState, config: Config = CONFIG): GameState {
+  const step = dayStep(state.day)
+  if (!step) return state
   let next = state
   // Stuck (no paint can be made, nothing affordable): take the supplier credit's kit.
   if (creditOfferProblem(next, config) === null) {
@@ -464,13 +523,14 @@ export function shopFor(state: GameState, config: Config = CONFIG): GameState {
   }
   // One package per product per pass, so a shared limit (all sheens share their storage) is
   // split fairly instead of going to whichever comes first.
-  const products = PRODUCT_IDS.filter((product) => productUnlocked(next.unlocks, product))
+  const targets = supplyTargets(next, config)
+  const products = [...targets.keys()]
   const full = new Set<ProductId>()
   for (let pass = 0; pass < 400 && full.size < products.length; pass++) {
     for (const product of products) {
       if (full.has(product)) continue
       const have = stockAmount(projectedStock(next.stock, next.day.cart, config), product)
-      const missing = target(product) - have
+      const missing = (targets.get(product) ?? 0) - have
       if (missing <= 0) {
         full.add(product)
         continue
@@ -507,8 +567,6 @@ export function runBots(
     }
   })
 
-  const mixer = station(start, 'mixer')
-  const lid = station(start, 'lidStation')
   const canSupply = station(start, 'canSupply')
   const sheenSupply = station(start, 'sheenSupply')
   const register = station(start, 'register')
@@ -532,27 +590,94 @@ export function runBots(
   const leaving = new Set<string>()
   const orderPlaced = new Map<number, number>()
 
-  /** Every shaker slot in the store (machines bought during the run included). */
-  function shakerSlots(state: GameState): SlotRef[] {
-    return state.layout.stations
-      .filter((s) => s.type === 'shaker')
-      .flatMap((s) => Array.from({ length: s.slots }, (_, slot) => ({ stationId: s.id, slot })))
+  /** Every station of a type in the store (machines bought during the run included). */
+  function stationsOf(state: GameState, type: Station['type']): Station[] {
+    return state.layout.stations.filter((s) => s.type === type)
   }
 
-  function stationOf(state: GameState, id: string): Station | undefined {
-    return state.layout.stations.find((s) => s.id === id)
+  /** Every shaker slot in the store (machines bought during the run included). */
+  function shakerSlots(state: GameState): SlotRef[] {
+    return stationsOf(state, 'shaker').flatMap((s) =>
+      Array.from({ length: s.slots }, (_, slot) => ({ stationId: s.id, slot }))
+    )
+  }
+
+  function stationOf(state: GameState, id: string | undefined): Station | undefined {
+    return id === undefined ? undefined : state.layout.stations.find((s) => s.id === id)
+  }
+
+  /** Tiles between two tiles, as the crow walks the grid (Manhattan). */
+  const distance = (a: TilePoint, b: TilePoint) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
+
+  /** The bot's tile. */
+  function hereOf(state: GameState, bot: Bot): TilePoint {
+    const me = state.players.find((p) => p.id === bot.id)
+    return me ? tileOf(me, config) : workTile(register)
   }
 
   const sameSlot = (a: SlotRef | undefined, b: SlotRef) =>
     a !== undefined && a.stationId === b.stationId && a.slot === b.slot
 
-  /** A shaker slot with no can that no other bot is loading, or `undefined`. */
-  function freeShakerSlot(state: GameState, bot: Bot): SlotRef | undefined {
-    return shakerSlots(state).find(
+  /** Another bot's job that claims this machine (as `field`). */
+  const claimedBy = (bot: Bot, field: 'mixer' | 'lid', id: string, kinds: readonly JobKind[]) =>
+    bots.some((b) => b !== bot && b.job && kinds.includes(b.job.kind) && b.job[field] === id)
+
+  /**
+   * A shaker slot with no can that no other bot is loading, nearest `from` (the fastest shaker
+   * first among equally near ones), or `undefined`.
+   */
+  function freeShakerSlot(state: GameState, bot: Bot, from: TilePoint): SlotRef | undefined {
+    const free = shakerSlots(state).filter(
       (ref) =>
         !canInSlot(state, ref.stationId, ref.slot) &&
         !bots.some((b) => b !== bot && b.job?.kind === 'load' && sameSlot(b.job.target, ref))
     )
+    const cost = (ref: SlotRef) => {
+      const s = stationOf(state, ref.stationId) as Station
+      return distance(from, workTile(s)) * 100 + shakerTicks(s, config) / 100
+    }
+    return free.sort((a, b) => cost(a) - cost(b))[0]
+  }
+
+  /** True if the mixer is pouring or a player has its panel open. */
+  function mixerWorking(state: GameState, mixerId: string): boolean {
+    return (
+      state.pours.some((p) => p.stationId === mixerId) ||
+      state.players.some((p) => p.mixerLock?.stationId === mixerId)
+    )
+  }
+
+  /** Ounces in a can. */
+  const pouredOunces = (can: Can) => Object.values(can.ounces).reduce((a, b) => a + b, 0)
+
+  /** A mixer with no can and no other bot heading for it, nearest the sheen supply. */
+  function freeMixer(state: GameState, bot: Bot): Station | undefined {
+    const from = workTile(sheenSupply)
+    return stationsOf(state, 'mixer')
+      .filter(
+        (m) =>
+          !canInSlot(state, m.id, 0) &&
+          !mixerWorking(state, m.id) &&
+          !claimedBy(bot, 'mixer', m.id, ['start', 'clearMixer'])
+      )
+      .sort((a, b) => distance(from, workTile(a)) - distance(from, workTile(b)))[0]
+  }
+
+  /**
+   * A lid station with no can and no other bot heading for it, the one that costs the least of a
+   * bot's time for a can from `from`: walking there (4 tiles a second), hammering by hand and one
+   * reaction pause (the bot holds the hammer straight after placing), or for an auto-lid hammer
+   * (which seals it unattended) walking there and back again later, with a reaction pause after
+   * placing and another for the trip back to take the sealed can.
+   */
+  function freeLid(state: GameState, bot: Bot, from: TilePoint): Station | undefined {
+    const pause = reaction / config.tickRate
+    const walk = (s: Station) => distance(from, workTile(s)) / config.movementSpeed
+    const cost = (s: Station) =>
+      isAutoLid(s, config) ? walk(s) * 2 + pause * 2 : walk(s) + config.hammerSeconds + pause
+    return stationsOf(state, 'lidStation')
+      .filter((s) => !canInSlot(state, s.id, 0) && !claimedBy(bot, 'lid', s.id, ['lid']))
+      .sort((a, b) => cost(a) - cost(b))[0]
   }
 
   /** True if the shaken can in `ref` is done, or done within about the walk there. */
@@ -566,22 +691,25 @@ export function runBots(
     return ((standard - can.shakeTicks) * shakerTicks(at, config)) / standard <= 40
   }
 
+  /** A press at a station (interact), expecting `expect` as the focus there. */
+  function press(at: Station, expect: FocusAction, sheen?: SheenId): Step {
+    return {
+      kind: 'act',
+      tile: workTile(at),
+      command: 'interact',
+      expect,
+      stationId: at.id,
+      ...(sheen ? { sheen } : {}),
+    }
+  }
+
   /** The next step of a job, from the current state. */
   function plan(state: GameState, bot: Bot, job: Job): Step {
     const held = carriedCan(state, bot.id)
-    const inMixer = canInSlot(state, mixer.id, 0)
-    const onLid = canInSlot(state, lid.id, 0)
-    const pouring = state.pours.some((p) => p.stationId === mixer.id)
     switch (job.kind) {
       case 'takeOrder':
         if (held || registerStatus(state, config).kind !== 'ready') return { kind: 'done' }
-        return {
-          kind: 'act',
-          tile: workTile(register),
-          command: 'interact',
-          expect: 'takeOrder',
-          stationId: register.id,
-        }
+        return press(register, 'takeOrder')
       case 'unload': {
         if (held && held.state === 'finished') {
           job.carried = true
@@ -599,13 +727,7 @@ export function runBots(
           }
           // Nobody wants it any more (they gave up): throw it away.
           const armed = state.players.find((p) => p.id === bot.id)?.disposalConfirm
-          return {
-            kind: 'act',
-            tile: workTile(bin),
-            command: 'interact',
-            expect: armed ? 'confirmDispose' : 'dispose',
-            stationId: bin.id,
-          }
+          return press(bin, armed ? 'confirmDispose' : 'dispose')
         }
         if (held || job.carried || !job.target) return { kind: 'done' }
         const shaker = stationOf(state, job.target.stationId)
@@ -613,77 +735,53 @@ export function runBots(
         if (!shaker || inShaker?.state !== 'shaking') return { kind: 'done' }
         // Not done yet: wait in front of it.
         if (!shakingDone(inShaker, config)) return { kind: 'goto', tile: workTile(shaker) }
-        return {
-          kind: 'act',
-          tile: workTile(shaker),
-          command: 'interact',
-          expect: 'pickUp',
-          stationId: shaker.id,
-        }
+        return press(shaker, 'pickUp')
       }
-      case 'load':
+      case 'load': {
         if (held?.state === 'sealed') {
-          // The slot it was heading for, while still free, else any free one.
+          // The slot it was heading for, while still free, else the nearest free one.
           const kept =
             job.target && !canInSlot(state, job.target.stationId, job.target.slot)
               ? job.target
               : undefined
-          job.target = kept ?? freeShakerSlot(state, bot)
+          job.target = kept ?? freeShakerSlot(state, bot, hereOf(state, bot))
           const shaker = job.target
             ? stationOf(state, job.target.stationId)
-            : state.layout.stations.find((s) => s.type === 'shaker')
-          if (!shaker) return { kind: 'wait' }
-          // Every shaker full: wait in front of one.
-          if (!job.target) return { kind: 'goto', tile: workTile(shaker) }
-          return {
-            kind: 'act',
-            tile: workTile(shaker),
-            command: 'interact',
-            expect: 'place',
-            stationId: shaker.id,
-          }
+            : stationsOf(state, 'shaker')[0]
+          // Every shaker full: wait out of the way (the partner may need to unload one).
+          if (!shaker || !job.target) return { kind: 'aside' }
+          return press(shaker, 'place')
         }
-        if (held || onLid?.state !== 'sealed') return { kind: 'done' }
-        return {
-          kind: 'act',
-          tile: workTile(lid),
-          command: 'interact',
-          expect: 'pickUp',
-          stationId: lid.id,
-        }
-      case 'lid': {
-        if (onLid && onLid.state === 'sealed') return { kind: 'done' }
-        if (onLid) {
-          const action = lidAction(onLid, config)
-          if (action === 'putLid') {
-            return {
-              kind: 'act',
-              tile: workTile(lid),
-              command: 'interact',
-              expect: 'putLid',
-              stationId: lid.id,
-            }
-          }
-          if (action === 'hammer') return { kind: 'hold', tile: workTile(lid) }
+        const from = stationOf(state, job.lid)
+        if (held || !from || canInSlot(state, from.id, 0)?.state !== 'sealed') {
           return { kind: 'done' }
         }
+        return press(from, 'pickUp')
+      }
+      case 'lid': {
+        let dest = stationOf(state, job.lid)
         if (held) {
-          return {
-            kind: 'act',
-            tile: workTile(lid),
-            command: 'interact',
-            expect: 'place',
-            stationId: lid.id,
+          if (!dest || canInSlot(state, dest.id, 0)) {
+            // Its lid station was taken: another free one, else wait for one.
+            job.lid = freeLid(state, bot, hereOf(state, bot))?.id
+            dest = stationOf(state, job.lid)
+            if (!dest) return { kind: 'aside' }
           }
+          return press(dest, 'place')
         }
-        if (!inMixer || pouring) return { kind: 'done' }
-        return {
-          kind: 'act',
-          tile: workTile(mixer),
-          command: 'interact',
-          expect: 'pickUp',
-          stationId: mixer.id,
+        const onLid = dest && canInSlot(state, dest.id, 0)
+        if (onLid && dest) {
+          // An auto-lid hammer seals it by itself: on to something else.
+          if (onLid.state === 'sealed' || isAutoLid(dest, config)) return { kind: 'done' }
+          const action = lidAction(onLid, config)
+          if (action === 'putLid') return press(dest, 'putLid')
+          if (action === 'hammer') return { kind: 'hold', tile: workTile(dest) }
+          return { kind: 'done' }
         }
+        const source = stationOf(state, job.mixer)
+        const inMixer = source && canInSlot(state, source.id, 0)
+        if (!source || !inMixer || mixerWorking(state, source.id)) return { kind: 'done' }
+        return press(source, 'pickUp')
       }
       case 'clearMixer': {
         // A can left in the mixer with no paint job (a panel closed by lights out): open the panel
@@ -694,25 +792,16 @@ export function runBots(
         }
         const me = state.players.find((p) => p.id === bot.id)
         if (me?.mixerLock) return { kind: 'input', input: { ...IDLE, action: 'mixerTake' } }
-        if (!inMixer || pouring) return { kind: 'done' }
-        return {
-          kind: 'act',
-          tile: workTile(mixer),
-          command: 'interact',
-          expect: 'openMixer',
-          stationId: mixer.id,
+        const mixer = stationOf(state, job.mixer)
+        if (!mixer || !canInSlot(state, mixer.id, 0) || mixerWorking(state, mixer.id)) {
+          return { kind: 'done' }
         }
+        return press(mixer, 'openMixer')
       }
       case 'bin': {
         if (!held) return { kind: 'done' }
         const armed = state.players.find((p) => p.id === bot.id)?.disposalConfirm
-        return {
-          kind: 'act',
-          tile: workTile(bin),
-          command: 'interact',
-          expect: armed ? 'confirmDispose' : 'dispose',
-          stationId: bin.id,
-        }
+        return press(bin, armed ? 'confirmDispose' : 'dispose')
       }
       case 'start': {
         const order = state.orders.find((o) => o.number === job.item?.order)
@@ -732,44 +821,23 @@ export function runBots(
           if (held) job.kind = 'bin'
           return held ? { kind: 'wait' } : { kind: 'done' }
         }
+        let mixer = stationOf(state, job.mixer)
+        const inMixer = mixer && canInSlot(state, mixer.id, 0)
         if (!held) {
-          if (job.canId && inMixer?.id === job.canId) {
-            return {
-              kind: 'act',
-              tile: workTile(mixer),
-              command: 'interact',
-              expect: 'openMixer',
-              stationId: mixer.id,
-            }
-          }
+          if (job.canId && mixer && inMixer?.id === job.canId) return press(mixer, 'openMixer')
           if (job.canId) return { kind: 'done' }
-          return {
-            kind: 'act',
-            tile: workTile(canSupply),
-            command: 'interact',
-            expect: 'takeCan',
-            stationId: canSupply.id,
-          }
+          return press(canSupply, 'takeCan')
         }
         job.canId = held.id
-        if (held.sheen === null) {
-          return {
-            kind: 'act',
-            tile: workTile(sheenSupply),
-            command: 'interact',
-            expect: 'chooseSheen',
-            stationId: sheenSupply.id,
-            sheen: item.sheen,
-          }
+        if (held.sheen === null) return press(sheenSupply, 'chooseSheen', item.sheen)
+        if (!mixer || (inMixer && inMixer.id !== held.id) || mixerWorking(state, mixer.id)) {
+          // Its mixer was taken meanwhile: another free one, else wait out of the way.
+          const other = freeMixer(state, bot)
+          if (!other) return { kind: 'aside' }
+          job.mixer = other.id
+          mixer = other
         }
-        if (inMixer) return { kind: 'goto', tile: workTile(mixer) }
-        return {
-          kind: 'act',
-          tile: workTile(mixer),
-          command: 'interact',
-          expect: 'place',
-          stationId: mixer.id,
-        }
+        return press(mixer, 'place')
       }
     }
   }
@@ -777,18 +845,18 @@ export function runBots(
   /** The most urgent job nobody has, for an idle bot. */
   function chooseJob(state: GameState, bot: Bot): Job | null {
     const held = carriedCan(state, bot.id)
+    const here = hereOf(state, bot)
     if (held) {
       // Something left in hands (a job ended early): carry on with it, or throw it away.
       if (held.state === 'finished') return { kind: 'unload', carried: true }
       if (held.state === 'sealed') return { kind: 'load' }
+      if (held.sheen !== null && pouredOunces(held) === config.canSizeOunces) {
+        return { kind: 'lid', lid: freeLid(state, bot, here)?.id }
+      }
       return { kind: 'bin' }
     }
-    const taken = new Set(bots.flatMap((b) => (b.job ? [b.job.kind] : [])))
-    const free = (kind: JobKind) => !taken.has(kind)
-    const inMixer = canInSlot(state, mixer.id, 0)
-    const onLid = canInSlot(state, lid.id, 0)
+    const takenKinds = new Set(bots.flatMap((b) => (b !== bot && b.job ? [b.job.kind] : [])))
     const me = state.players.find((p) => p.id === bot.id)
-    const pouring = state.pours.some((p) => p.stationId === mixer.id)
     // Head for a shaker a little before it's done (about the walk there): the furthest along
     // that no other bot is unloading.
     const unloading = (ref: SlotRef) =>
@@ -801,49 +869,76 @@ export function runBots(
           (canInSlot(state, a.stationId, a.slot)?.shakeTicks ?? 0)
       )
     if (ready[0]) return { kind: 'unload', target: ready[0] }
-    if (free('load') && onLid?.state === 'sealed' && freeShakerSlot(state, bot)) {
-      return { kind: 'load' }
-    }
-    if (free('takeOrder') && registerStatus(state, config).kind === 'ready') {
+    const lids = stationsOf(state, 'lidStation')
+    // A sealed can on a lid station, and a shaker slot free for it.
+    const sealed = lids
+      .filter(
+        (s) =>
+          canInSlot(state, s.id, 0)?.state === 'sealed' &&
+          !claimedBy(bot, 'lid', s.id, ['load']) &&
+          freeShakerSlot(state, bot, workTile(s))
+      )
+      .sort((a, b) => distance(here, workTile(a)) - distance(here, workTile(b)))[0]
+    if (sealed) return { kind: 'load', lid: sealed.id }
+    if (!takenKinds.has('takeOrder') && registerStatus(state, config).kind === 'ready') {
       return { kind: 'takeOrder' }
     }
-    const lidReady =
-      onLid !== undefined
-        ? onLid.state !== 'sealed'
-        : inMixer !== undefined &&
-          !pouring &&
-          Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) === config.canSizeOunces
-    if (free('lid') && lidReady) return { kind: 'lid' }
-    // A can left in the mixer, not full, that nobody is working on (its panel was closed by
-    // lights out): pour it for a waiting item of its sheen if it's still empty, else clear it out.
-    const mixerBusy =
-      pouring ||
-      state.players.some((p) => p.mixerLock !== null) ||
-      bots.some((b) => b.job?.canId !== undefined && b.job.canId === inMixer?.id)
-    const poured = inMixer ? Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) : 0
-    if (
-      free('start') &&
-      free('clearMixer') &&
-      inMixer &&
-      poured < config.canSizeOunces &&
-      !mixerBusy
-    ) {
-      const claimed = new Set(
-        bots.flatMap((b) => (b.job?.item ? [`${b.job.item.order}/${b.job.item.index}`] : []))
+    // A can left on a lid station with its lid loose (nobody hammering it).
+    const loose = lids.find((s) => {
+      const can = canInSlot(state, s.id, 0)
+      return (
+        can !== undefined &&
+        can.state !== 'sealed' &&
+        !isAutoLid(s, config) &&
+        !claimedBy(bot, 'lid', s.id, ['lid'])
       )
-      const item = freeItems(state, claimed, config).find((i) => i.sheen === inMixer.sheen)
-      if (poured === 0 && item) {
-        return { kind: 'start', item: { order: item.order, index: item.index }, canId: inMixer.id }
+    })
+    if (loose) return { kind: 'lid', lid: loose.id }
+    // A full can in a mixer, and a lid station free for it.
+    const mixers = stationsOf(state, 'mixer')
+    const full = mixers.find((m) => {
+      const can = canInSlot(state, m.id, 0)
+      return (
+        can !== undefined &&
+        !mixerWorking(state, m.id) &&
+        pouredOunces(can) === config.canSizeOunces &&
+        !claimedBy(bot, 'mixer', m.id, ['lid'])
+      )
+    })
+    const lidFor = full && freeLid(state, bot, workTile(full))
+    if (full && lidFor) return { kind: 'lid', mixer: full.id, lid: lidFor.id }
+    const claimed = new Set(
+      bots.flatMap((b) => (b.job?.item ? [`${b.job.item.order}/${b.job.item.index}`] : []))
+    )
+    // A can left in a mixer, not full, that nobody is working on (its panel was closed by lights
+    // out): pour it for a waiting item of its sheen if it's still empty, else clear it out.
+    for (const m of mixers) {
+      const inMixer = canInSlot(state, m.id, 0)
+      if (
+        !inMixer ||
+        pouredOunces(inMixer) >= config.canSizeOunces ||
+        mixerWorking(state, m.id) ||
+        bots.some((b) => b.job?.canId === inMixer.id) ||
+        claimedBy(bot, 'mixer', m.id, ['start', 'clearMixer'])
+      ) {
+        continue
       }
-      return { kind: 'clearMixer' }
+      const item = freeItems(state, claimed, config).find((i) => i.sheen === inMixer.sheen)
+      if (pouredOunces(inMixer) === 0 && item) {
+        return {
+          kind: 'start',
+          item: { order: item.order, index: item.index },
+          canId: inMixer.id,
+          mixer: m.id,
+        }
+      }
+      return { kind: 'clearMixer', mixer: m.id }
     }
-    if (free('start') && !inMixer && !me?.mixerLock) {
-      const claimed = new Set(
-        bots.flatMap((b) => (b.job?.item ? [`${b.job.item.order}/${b.job.item.index}`] : []))
-      )
+    const mixer = !me?.mixerLock ? freeMixer(state, bot) : undefined
+    if (mixer) {
       const [item] = freeItems(state, claimed, config)
       if (item && state.stock.emptyCans > 0) {
-        return { kind: 'start', item: { order: item.order, index: item.index } }
+        return { kind: 'start', item: { order: item.order, index: item.index }, mixer: mixer.id }
       }
     }
     return null
@@ -922,6 +1017,7 @@ export function runBots(
         continue
       }
       if (step.kind === 'wait') return IDLE
+      if (step.kind === 'aside') return stepAside(state, bot)
       if (step.kind === 'input') {
         bot.wait = reaction
         return step.input
@@ -934,7 +1030,8 @@ export function runBots(
       if (focus?.action !== step.expect || focus.stationId !== step.stationId) return IDLE
       // One hold at the lid station: the press puts the can down and lids it, and the key stays
       // down to hammer from the next tick.
-      const lidHold = step.expect === 'place' && step.stationId === lid.id
+      const lidAt = step.expect === 'place' ? stationOf(state, step.stationId) : undefined
+      const lidHold = lidAt?.type === 'lidStation' && !isAutoLid(lidAt, config)
       // The second press of a throw-away must land inside the confirm window, so the first
       // gets no reaction pause (a long one would let the confirm lapse forever).
       bot.wait = step.expect === 'dispose' || lidHold ? 0 : reaction
@@ -955,6 +1052,8 @@ export function runBots(
   let thrownAway = 0
   let ran = 0
   let workingTicks = 0
+  const jobTicks: BotReport['jobTicks'] = {}
+  const stationUses: Record<string, number> = {}
   for (let t = 0; t < ticks; t++) {
     // (A run that starts at the results goes on through the next day to its results.)
     if (
@@ -971,9 +1070,10 @@ export function runBots(
       // Shop once per step, before anyone is ready (a cart change clears the ready marks).
       const step = dayStep(state.day)
       const stepKey = step ? `${step.day}/${step.step}` : null
-      if (options.buy && stepKey && stepKey !== shopped) {
+      if (stepKey && stepKey !== shopped) {
         shopped = stepKey
-        state = shopFor(state, config)
+        if (options.between) state = options.between(state)
+        if (options.buy) state = shopFor(state, config)
       }
       // Before opening or at the results: everyone ready, then the host confirms.
       for (const p of state.players) {
@@ -1008,8 +1108,22 @@ export function runBots(
       if (me) bot.last = { x: me.x, y: me.y }
     }
     const before = state
-    if (productionOpen(state)) workingTicks += 1
+    if (productionOpen(state)) {
+      workingTicks += 1
+      for (const bot of bots) {
+        const kind = bot.job?.kind ?? 'idle'
+        jobTicks[kind] = (jobTicks[kind] ?? 0) + 1
+      }
+    }
     state = tick(state, inputs, config)
+    const was = new Map(before.cans.map((c) => [c.id, c.location]))
+    for (const can of state.cans) {
+      const at = can.location
+      const old = was.get(can.id)
+      if (at.kind !== 'slot') continue
+      if (old?.kind === 'slot' && old.stationId === at.stationId && old.slot === at.slot) continue
+      stationUses[at.stationId] = (stationUses[at.stationId] ?? 0) + 1
+    }
     const gone = before.cans.length - state.cans.length
     const sold = state.stats.cansSold - before.stats.cansSold
     if (gone > sold) thrownAway += gone - sold
@@ -1030,7 +1144,13 @@ export function runBots(
               return `${b.id}:${b.job?.kind ?? 'idle'}@${p ? tileOf(p, config).x + ',' + tileOf(p, config).y : ''} held:${carriedCan(state, b.id)?.state ?? '-'}`
             })
             .join(' ') +
-          ` mixer:${canInSlot(state, mixer.id, 0)?.state ?? '-'} lid:${canInSlot(state, lid.id, 0)?.state ?? '-'} reg:${registerStatus(state, config).kind} todo:${freeItems(state, new Set()).length}`
+          ` mixers:${stationsOf(state, 'mixer')
+            .map((m) => canInSlot(state, m.id, 0)?.state ?? '-')
+            .join('/')} lids:${stationsOf(state, 'lidStation')
+            .map((l) => canInSlot(state, l.id, 0)?.state ?? '-')
+            .join(
+              '/'
+            )} reg:${registerStatus(state, config).kind} todo:${freeItems(state, new Set()).length}`
       )
     }
     for (const c of state.customers) {
@@ -1094,6 +1214,8 @@ export function runBots(
     patienceLeft: report.patienceLeft,
     served: report.served,
     shakerBusy: report.shakerBusyTicks / Math.max(1, workingTicks),
+    jobTicks,
+    stationUses,
     state,
   }
 }

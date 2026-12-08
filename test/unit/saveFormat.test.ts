@@ -652,8 +652,8 @@ describe('format 8: progression and supplier credit', () => {
       ...v7Stats
     } = {
       ...emptyStats(),
-      sales: 900,
-      spentOnCans: 120,
+      sales: 1600,
+      spentOnCans: 400,
     }
     void _taken
     void _repaid
@@ -674,13 +674,13 @@ describe('format 8: progression and supplier credit', () => {
     const day1 = load(1)
     expect(day1.ok && day1.save.campaign).toMatchObject({
       creditOwed: 0,
-      stats: { ...emptyStats(), sales: 900, spentOnCans: 120 },
+      stats: { ...emptyStats(), sales: 1600, spentOnCans: 400 },
       // Lined up with day 1 of the progression: the start colors only.
       unlocks: { ...startingUnlocks(), orderSize: 1 },
     })
     const day11 = load(11)
     expect(day11.ok && day11.save.campaign.unlocks).toEqual(
-      campaignUnlocks(11, { ...emptyStats(), sales: 900, spentOnCans: 120 })
+      campaignUnlocks(11, { ...emptyStats(), sales: 1600, spentOnCans: 400 })
     )
     expect(day11.ok && day11.save.campaign.unlocks).toMatchObject({
       ingredients: ['white', 'yellow', 'blue', 'red', 'black'],

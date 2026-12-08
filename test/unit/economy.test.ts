@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeAll, describe, expect, it } from 'vitest'
-import { CONFIG, type Config } from '@/src/sim'
+import { CONFIG, type Config, type MachineKind } from '@/src/sim'
 import {
   MODEL_SHAKERS,
   demandRows,
@@ -10,17 +10,17 @@ import {
 } from './economySim'
 
 /*
- * The economy simulation's targets (the Days spec), checked with human-speed bots over 20 days
- * (see `economySim.ts` for the equipment model). The full report over more seeds and both bot
- * speeds is `pnpm sim:economy` (`economyReport.test.ts`).
+ * The economy simulation's targets (the Days spec), checked with human-speed bots over 25 days
+ * (see `economySim.ts` for the bots' buying policy). The full report over more seeds and every
+ * bot speed is `pnpm sim:economy` (`economyReport.test.ts`).
  */
 
-const DAYS = 20
+const DAYS = 25
 const SEEDS = [1, 2]
 
 let human: EconomyRun[] = []
 
-/** The modelled shakers in use on `day` (1-based) in a run. */
+/** The shakers in the store on `day` (1-based) in a run. */
 function shakersOn(run: EconomyRun, day: number): number {
   return run.days[day - 1]?.shakers ?? 1
 }
@@ -67,17 +67,57 @@ describe('the economy simulation', () => {
   })
 
   it('never lets demand outrun the equipment the players could have', () => {
-    // Each demand row's largest day fits in what a pair makes flat out with the shakers they
-    // would own (the fewest of either run) on the row's first day.
+    // Each demand row's largest day fits in what a pair makes flat out (averaged over two seeds)
+    // with the machines they would own (the run with the fewest shakers) on the row's first day.
     for (const row of demandRows(DAYS)) {
-      const shakers = Math.min(...human.map((run) => shakersOn(run, row.fromDay)))
+      const run = human.reduce((a, b) =>
+        shakersOn(b, row.fromDay) < shakersOn(a, row.fromDay) ? b : a
+      )
+      const owned = run.days[row.fromDay - 1]
+      const start = run.days[0].machines
+      const machines = (Object.entries(owned?.machines ?? {}) as [MachineKind, number][])
+        .filter(([kind]) => kind !== 'shaker')
+        .flatMap(([kind, n]) => Array<MachineKind>(n - (start[kind] ?? 0)).fill(kind))
       const capacity = saturatedCapacity({
-        shakers,
+        shakers: shakersOn(run, row.fromDay),
+        machines,
+        expansions: owned?.expansions ?? 0,
         day: row.fromDay,
         speed: 'human',
-        seeds: [1],
+        seeds: [1, 2],
       })
-      expect(row.max, `day ${row.fromDay}, ${shakers} shaker(s)`).toBeLessThanOrEqual(capacity.cans)
+      expect(
+        row.max,
+        `day ${row.fromDay}, ${capacity.shakers} shaker(s) ${machines.join(' ')}`
+      ).toBeLessThanOrEqual(capacity.cans)
+    }
+  }, 30_000)
+
+  it('keeps losses low in the middle game for a pair that buys sensibly', () => {
+    // 4.7: days 13–20, with the warehouse and the machines the wishlist brings.
+    for (const run of human) {
+      const middle = run.days.filter((d) => d.day >= 13 && d.day <= 20)
+      const customers = middle.reduce((sum, d) => sum + d.customers, 0)
+      const lost = middle.reduce((sum, d) => sum + d.lost, 0)
+      expect(lost / customers).toBeLessThanOrEqual(0.03)
+      expect(middle.every((d) => d.expansions >= 1)).toBe(true)
+    }
+  })
+
+  it('gives the cash a use: the warehouse and machines beyond shakers, which get used', () => {
+    for (const run of human) {
+      const bought = run.days.flatMap((d) => d.bought)
+      expect(bought).toContain('warehouse')
+      expect(bought.some((b) => b !== 'shaker' && b !== 'warehouse')).toBe(true)
+      // Every machine bought gets cans put in it on the days after.
+      const last = run.days[DAYS - 1]
+      for (const [kind, owned] of Object.entries(last.machines)) {
+        if (!owned || kind === 'supplyRack' || kind === 'worktable') continue
+        expect(last.uses[kind as keyof typeof last.uses] ?? 0, kind).toBeGreaterThan(0)
+      }
+      // Most of what the pair earned beyond its supplies went into the store, not the bank (the
+      // ledger's lifetime total; `runEconomy` also checks each night's buys get built).
+      expect(run.state.stats.spentOnEquipment).toBeGreaterThanOrEqual(2 * last.cash)
     }
   })
 
@@ -96,7 +136,7 @@ describe('the economy simulation', () => {
     for (const d of slowDays) {
       if (d.lost === 0) expect(d.rating === 'silver' || d.rating === 'gold').toBe(true)
     }
-  })
+  }, 30_000)
 
   it('gets a stuck campaign going again with the supplier credit', () => {
     const broke: Config = { ...CONFIG, debug: { ...CONFIG.debug, startBroke: true } }

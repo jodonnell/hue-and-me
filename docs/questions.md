@@ -78,7 +78,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Locked products in the shop (from 3.4).** Default: shown and marked locked. Alternative: hidden.
 - **Shelf upgrade bought at the results (from 3.5).** Default: it doesn't raise tonight's review limit (it's built after the review). Alternative: let it count for tonight.
 - **The decorative desk end becomes storage (from 3.5).** Default: yes, at the 4-can upgrade. Alternative: put that shelf elsewhere.
-- **Unlock thresholds (from 3.6).** Default: Red at day 5 + $150 sales, Satin at day 7 + $100 purchases, Black at day 10 + $600 sales, complexity 4 at day 16 + $1,500 sales. 3.7 may retune.
+- **Unlock thresholds (from 3.6).** Default (retuned in 4.7): Red at day 5 + $600 sales, Satin at day 7 + $350 purchases, Black at day 10 + $1,600 sales, complexity 4 at day 16 + $3,200 sales (about half of what slow bots reach by then).
 - **Credit repayment share (from 3.6, retuned in 3.7).** Default: 50% of each sale until repaid (100% left a broke team unable to restock). Alternative: a share of each sale.
 - **Credit kit (from 3.6, retuned in 3.7).** Default: a fixed kit covering every starting color in both starting sheens (5 cans, 3 Matte, 2 Semi-Gloss, 16 oz White, 8 oz Yellow, 8 oz Blue; $73, $88 owed). Alternative: a kit that adapts to what's missing.
 - **Orders for out-of-stock unlocked sheens (from 3.6).** Default: yes, per the spec (e.g. Eggshell before anyone buys it). Alternative: only order sheens the store stocks.
@@ -108,6 +108,10 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Info panel start state (from 4.6).** Default: expanded, as before. Alternative: start minimized to free the top left.
 - **Screen shake events (from 4.6).** Default: a lost customer, and lights out with customers waiting. Alternative: other events, or off by default.
 - **Large UI scale on small windows (from 4.6).** At 125% on 1024-wide windows and at 150% below 1536×864 the HUD can overlap the store's edge. Default: accept. Alternative: shrink the HUD.
+- **Machines past two shakers don't raise a pair's output (from 4.7).** A pair is limited by its own labour. Default: rules unchanged; extra machines are things to spend on. Alternative: make advanced machines save labour (e.g. the advanced mixer cutting panel time, an auto-lid hammer that also loads a shaker, "mixer memory" from ideas.md).
+- **Slow pairs fall behind from day 7 (from 4.7).** They lose 1–4 customers a day, topping out near 15–16 cans. Default: accept as learning players falling behind. Alternative: lower mid-game demand.
+- **Late-game difficulty (from 4.7).** Days 21+ demand now tops out at 22 cans, so later difficulty has to come from something other than volume (5.5). Default: 20–22.
+- **Three shakers by day 16 (from 4.7).** The spec target stays, though the third adds little for a pair. Default: keep the target.
 
 ## Defaults to tune in playtesting
 

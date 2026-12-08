@@ -46,14 +46,14 @@ describe('unlocks in words', () => {
     ])
     expect(unlockRuleGrants(rule('twoCans'))).toEqual(['orders of up to 2 cans'])
     expect(unlockRuleGrants(rule('satin'))).toEqual(['Satin sheen'])
-    expect(unlockCondition(rule('red'))).toBe('on day 5 once lifetime sales reach $150')
-    expect(unlockCondition(rule('satin'))).toBe('on day 7 once $100 has been spent on supplies')
+    expect(unlockCondition(rule('red'))).toBe('on day 5 once lifetime sales reach $600')
+    expect(unlockCondition(rule('satin'))).toBe('on day 7 once $350 has been spent on supplies')
     // Its day has passed: only the totals are still missing.
-    expect(unlockCondition(rule('red'), 4)).toBe('on day 5 once lifetime sales reach $150')
-    expect(unlockCondition(rule('red'), 5)).toBe('once lifetime sales reach $150')
-    expect(unlockCondition(rule('red'), 9)).toBe('once lifetime sales reach $150')
+    expect(unlockCondition(rule('red'), 4)).toBe('on day 5 once lifetime sales reach $600')
+    expect(unlockCondition(rule('red'), 5)).toBe('once lifetime sales reach $600')
+    expect(unlockCondition(rule('red'), 9)).toBe('once lifetime sales reach $600')
     expect(unlockCondition(rule('early'), 9)).toBe('on day 3')
-    expect(unlockGroupNote('late')).toBe('Unlocks on day 16 once lifetime sales reach $1500')
+    expect(unlockGroupNote('late')).toBe('Unlocks on day 16 once lifetime sales reach $3200')
   })
 })
 
@@ -66,7 +66,7 @@ describe('before opening', () => {
     expect(news).toHaveTextContent('orders of up to 2 cans')
     expect(news).toHaveTextContent('Eggshell sheen')
     expect(
-      screen.getByText('Coming up: Satin sheen (on day 7 once $100 has been spent on supplies).')
+      screen.getByText('Coming up: Satin sheen (on day 7 once $350 has been spent on supplies).')
     ).toBeInTheDocument()
   })
 
@@ -83,7 +83,7 @@ describe('the forecast at the results', () => {
   it('marks what unlocks tomorrow, which the shop sells before opening', () => {
     render(
       <ForecastView
-        forecast={dayForecast(5, campaignUnlocks(5, { ...createGame(1).stats, sales: 150 }))}
+        forecast={dayForecast(5, campaignUnlocks(5, { ...createGame(1).stats, sales: 600 }))}
         today={false}
         notYet={['red']}
       />

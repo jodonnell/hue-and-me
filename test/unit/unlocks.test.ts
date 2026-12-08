@@ -84,8 +84,8 @@ describe('the unlock table', () => {
 
   it('never unlocks a color without the ingredients it needs', () => {
     for (let day = 1; day <= 25; day++) {
-      for (const sales of [0, 150, 600, 1500, 100_000]) {
-        for (const spentOnCans of [0, 100]) {
+      for (const sales of [0, 600, 1600, 3200, 100_000]) {
+        for (const spentOnCans of [0, 350]) {
           const unlocks = campaignUnlocks(day, totals({ sales, spentOnCans }))
           for (const code of unlocks.colors) {
             const recipe = recipeOunces(colorByCode(code)!)
@@ -118,32 +118,32 @@ describe('each unlock trigger', () => {
     expect(day3.unlocks.sheens).toEqual(['matte', 'semiGloss', 'eggshell'])
   })
 
-  it('lifetime sales: Red from day 5 once sales reach $150, on a later day if they come later', () => {
-    const short = nextDay(atResults(4, totals({ sales: 149 })))
+  it('lifetime sales: Red from day 5 once sales reach $600, on a later day if they come later', () => {
+    const short = nextDay(atResults(4, totals({ sales: 599 })))
     expect(short.day.number).toBe(5)
     expect(short.day.newUnlocks).toEqual(['twoCans'])
     expect(short.unlocks.ingredients).not.toContain('red')
-    const enough = nextDay(atResults(4, totals({ sales: 150 })))
+    const enough = nextDay(atResults(4, totals({ sales: 600 })))
     expect(enough.day.newUnlocks).toEqual(['red', 'twoCans'])
     expect(enough.unlocks.ingredients).toContain('red')
     expect(enough.unlocks.colors).toContain('PNK-01')
     // Sales made on day 5 unlock Red on day 6.
     const day6 = nextDay({
       ...short,
-      stats: totals({ sales: 200 }),
+      stats: totals({ sales: 700 }),
       day: { ...short.day, phase: 'results', ticksLeft: null },
     })
     expect(day6.day.newUnlocks).toEqual(['red'])
   })
 
-  it("purchases: Satin from day 7 once $100 is spent, tonight's purchases included", () => {
-    const short = nextDay(atResults(6, totals({ sales: 500, spentOnIngredients: 80 })))
+  it("purchases: Satin from day 7 once $350 is spent, tonight's purchases included", () => {
+    const short = nextDay(atResults(6, totals({ sales: 500, spentOnIngredients: 330 })))
     expect(short.day.newUnlocks).toEqual([])
     expect(short.unlocks.sheens).not.toContain('satin')
-    // $27 of empty cans (10, 10% off) bought at the results counts towards the $100 before the
+    // $27 of empty cans (10, 10% off) bought at the results counts towards the $350 before the
     // next day.
     let s: GameState = {
-      ...atResults(6, totals({ sales: 500, spentOnIngredients: 80 })),
+      ...atResults(6, totals({ sales: 500, spentOnIngredients: 330 })),
       stock: emptyStock(),
     }
     s = ok(changeCart(s, 'p1', { step: dayStep(s.day)!, product: 'emptyCans', pack: 0, delta: 10 }))
@@ -153,13 +153,26 @@ describe('each unlock trigger', () => {
     expect(bought.unlocks.sheens).toContain('satin')
   })
 
+  it('purchases: only supplies count towards Satin, not storage or equipment', () => {
+    const s = atResults(
+      6,
+      totals({ sales: 500, spentOnIngredients: 300, spentOnStorage: 100, spentOnEquipment: 1500 })
+    )
+    expect(nextDay(s).unlocks.sheens).not.toContain('satin')
+    const supplies = atResults(
+      6,
+      totals({ sales: 500, spentOnSheens: 50, spentOnIngredients: 300 })
+    )
+    expect(nextDay(supplies).unlocks.sheens).toContain('satin')
+  })
+
   it('days and sales: Black and three-can orders from day 10, High-Gloss 13, complexity 4 at 16', () => {
-    const day10 = nextDay(atResults(9, totals({ sales: 600, spentOnCans: 100 })))
+    const day10 = nextDay(atResults(9, totals({ sales: 1600, spentOnCans: 100 })))
     expect(day10.day.newUnlocks).toEqual(['black', 'threeCans'])
     expect(day10.unlocks.orderSize).toBe(3)
     expect(day10.unlocks.ingredients).toContain('black')
     expect(day10.unlocks.colors).not.toContain('PUR-05')
-    const day13 = nextDay(atResults(12, totals({ sales: 600, spentOnCans: 100 })))
+    const day13 = nextDay(atResults(12, totals({ sales: 1600, spentOnCans: 100 })))
     expect(day13.day.newUnlocks).toEqual(['highGloss', 'automation'])
     expect(day13.unlocks.machines).toEqual([
       'shaker',
@@ -170,9 +183,9 @@ describe('each unlock trigger', () => {
       'lidStation',
       'autoLidHammer',
     ])
-    const poor16 = nextDay(atResults(15, totals({ sales: 1499, spentOnCans: 100 })))
+    const poor16 = nextDay(atResults(15, totals({ sales: 3199, spentOnCans: 100 })))
     expect(poor16.day.newUnlocks).toEqual([])
-    const day16 = nextDay(atResults(15, totals({ sales: 1500, spentOnCans: 100 })))
+    const day16 = nextDay(atResults(15, totals({ sales: 3200, spentOnCans: 100 })))
     expect(day16.day.newUnlocks).toEqual(['late'])
     expect(day16.unlocks.colors).toContain('PUR-05')
     expect(day16.unlocks.colors).toHaveLength(CONFIG.colors.length)
@@ -215,7 +228,7 @@ describe('starting a day', () => {
 
   it('a loaded campaign gets what it has earned by its day, keeping what it had', () => {
     const lobby = addLobbyPlayer(createLobbyAs('Rosa', 'teal'), 'p2', 'Theo')
-    const game = atResults(4, totals({ sales: 300 }))
+    const game = atResults(4, totals({ sales: 700 }))
     const campaign = captureCampaign(game, lobby)!
     expect(campaign.day).toBe(5)
     // Saved before the day started: day 4's unlocks.
@@ -223,7 +236,7 @@ describe('starting a day', () => {
     const loaded = createGameFromCampaign(9, campaign)
     expect(loaded.day.number).toBe(5)
     expect(loaded.day.newUnlocks).toEqual(['red', 'twoCans'])
-    expect(loaded.unlocks).toEqual(campaignUnlocks(5, totals({ sales: 300 })))
+    expect(loaded.unlocks).toEqual(campaignUnlocks(5, totals({ sales: 700 })))
     // Something unlocked some other way (the debug toggle) stays.
     const extra = {
       ...campaign,
@@ -274,7 +287,7 @@ describe('the forecast', () => {
   it("sizes orders from the unlocks, tomorrow's at the results", () => {
     expect(dayForecast(10, campaignUnlocks(10, RICH)).maxOrderSize).toBe(3)
     expect(dayForecast(10, noUnlocks()).maxOrderSize).toBe(1)
-    const results = atResults(4, totals({ sales: 150 }))
+    const results = atResults(4, totals({ sales: 600 }))
     expect(selectDayHud(results, 'p1').forecast).toMatchObject({ day: 5, maxOrderSize: 2 })
     // Red is on tomorrow's list of ingredients.
     expect(selectDayHud(results, 'p1').forecast.ingredients.map((i) => i.id)).toContain('red')
