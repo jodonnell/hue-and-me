@@ -188,8 +188,8 @@ function sheenInStock(state: GameState): boolean {
  *
  * Carrying a can, an empty slot takes it (`place`), unless the station won't (the mixer, lid
  * station and shaker are choosy) and says why (`unavailable`); a full shaker says it's busy.
- * Empty-handed, a can in a slot is picked up, except: at the mixer, a can that can still take
- * paint opens the panel (`openMixer`), and a full one is picked up; at the lid station, a loose
+ * Empty-handed, a can in a slot is picked up, except: at the mixer, a can still being mixed opens
+ * the panel (`openMixer`: any can with room for more), and a full one is picked up; at the lid station, a loose
  * lid is hammered (a sealed can is picked up); a can that's pouring, in the partner's panel or
  * still shaking can't be touched (`unavailable`).
  */
@@ -213,7 +213,7 @@ function actionsAt(
       }
       if (carried) {
         if (!inSlot) {
-          const refused = placeProblem(station, carried, config) !== null
+          const refused = placeProblem(station, carried) !== null
           result.push({ slot, action: refused ? 'unavailable' : 'place' })
         } else if (station.type === 'shaker') {
           result.push({ slot, action: 'unavailable' })
@@ -227,7 +227,7 @@ function actionsAt(
       } else if (station.type === 'mixer' && canTakeMorePaint(inSlot, config)) {
         result.push({ slot, action: 'openMixer' })
       } else if (station.type === 'lidStation') {
-        result.push({ slot, action: lidAction(inSlot, config) })
+        result.push({ slot, action: lidAction(inSlot) })
       } else {
         result.push({ slot, action: 'pickUp' })
       }
@@ -588,7 +588,7 @@ export function applyAction(
         reject(playerId, action, carried ? 'hands full' : 'no such slot')
         return state
       }
-      const result = lidCanAt(state, station, focus.slot, config)
+      const result = lidCanAt(state, station, focus.slot)
       if (!result.ok) {
         reject(playerId, action, result.reason)
         return state
@@ -665,7 +665,7 @@ export function applyAction(
         reject(playerId, action, BUNDLE_PLACE_REASON)
         return state
       }
-      const placed = placeCanIn(state, carried, station, slot, config)
+      const placed = placeCanIn(state, carried, station, slot)
       if (!placed.ok) {
         reject(playerId, action, placed.reason)
         return state

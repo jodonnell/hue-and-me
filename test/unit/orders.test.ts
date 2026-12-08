@@ -170,45 +170,47 @@ describe('item statuses from the cans', () => {
     expect(statuses(refreshOrderStatuses({ ...going, cans: [] }))).toEqual([['toDo']])
   })
 
-  it('waits for the first ounce: a can with only a sheen is still to do', () => {
+  it('waits for the first ounce: a can with only a sheen (or a splash) is still to do', () => {
     const wanted = item('WHT-01')
+    const inMixer = (ounces: Partial<Record<IngredientId, number>>) =>
+      testCan(
+        'can-1',
+        { kind: 'slot', stationId: 'mixer-1', slot: 0 },
+        { sheen: 'matte', state: 'mixing', ounces: toOunces(ounces) }
+      )
     const empty = testCan(
       'can-1',
       { kind: 'slot', stationId: 'mixer-1', slot: 0 },
       { sheen: 'matte' }
     )
-    const state = store([order(1, [wanted])], [empty])
     expect(canCountsForItem(empty, wanted)).toBe(false)
-    expect(statuses(refreshOrderStatuses(state))).toEqual([['toDo']])
-    // Dispensed: the ounces queued in the mixer count before they're poured.
-    const pour = {
-      stationId: 'mixer-1',
-      slot: 0,
-      canId: 'can-1',
-      queue: ['white' as const],
-      nextPourTick: 5,
-    }
-    expect(canCountsForItem(empty, wanted, [pour])).toBe(true)
-    expect(statuses(refreshOrderStatuses({ ...state, pours: [pour] }))).toEqual([['inProgress']])
+    expect(statuses(refreshOrderStatuses(store([order(1, [wanted])], [empty])))).toEqual([['toDo']])
+    expect(canCountsForItem(inMixer({ white: 0.9 }), wanted)).toBe(false)
+    expect(canCountsForItem(inMixer({ white: 1 }), wanted)).toBe(true)
+    const state = store([order(1, [wanted])], [inMixer({ white: 1 })])
+    expect(statuses(refreshOrderStatuses(state))).toEqual([['inProgress']])
   })
 
-  it("counts what the mixer still has to pour, so an overpour isn't in progress", () => {
-    const can = testCan(
-      'can-1',
-      { kind: 'slot', stationId: 'mixer-1', slot: 0 },
-      { sheen: 'matte', state: 'mixing', ounces: toOunces({ white: 1 }) }
-    )
-    const pour = (queue: IngredientId[]) => ({
-      stationId: 'mixer-1',
-      slot: 0,
-      canId: 'can-1',
-      queue,
-      nextPourTick: 1,
-    })
+  it("counts an open can only while it can still become the color, so an overpour isn't in progress", () => {
     const wanted = item('BLU-02')
-    expect(canCountsForItem(can, wanted, [pour(['white', 'white', 'blue'])])).toBe(true)
-    expect(canCountsForItem(can, wanted, [pour(['blue', 'blue'])])).toBe(false)
-    const state = { ...store([order(1, [wanted])], [can]), pours: [pour(['blue', 'blue'])] }
+    const can = (
+      ounces: Partial<Record<IngredientId, number>>,
+      state: 'mixing' | 'looseLid' = 'mixing'
+    ) =>
+      testCan(
+        'can-1',
+        { kind: 'slot', stationId: 'mixer-1', slot: 0 },
+        { sheen: 'matte', state, ounces: toOunces(ounces) }
+      )
+    // Still on the way: under the recipe, or within the sale tolerance of it.
+    expect(canCountsForItem(can({ white: 2 }), wanted)).toBe(true)
+    expect(canCountsForItem(can({ white: 3.7, blue: 1 }), wanted)).toBe(true)
+    // Too much of an ingredient already (over 3 + 0.75 oz White): it can never be Sky Blue.
+    expect(canCountsForItem(can({ white: 3.8 }), wanted)).toBe(false)
+    // Lidded short of the color: a custom mix.
+    expect(canCountsForItem(can({ white: 2 }, 'looseLid'), wanted)).toBe(false)
+    expect(canCountsForItem(can({ white: 3.2, blue: 0.8 }, 'looseLid'), wanted)).toBe(true)
+    const state = store([order(1, [wanted])], [can({ white: 3.8 })])
     expect(statuses(refreshOrderStatuses(state))).toEqual([['toDo']])
   })
 

@@ -198,14 +198,11 @@ export function applyReview(
       location: { kind: 'slot', stationId: place.stationId, slot: place.slot },
     })
   }
-  const gone = new Set(state.cans.map((c) => c.id))
-  for (const can of cans) gone.delete(can.id)
   if (thrown > 0) log.info('Review carried out', { thrown, wasted })
   return {
     state: {
       ...state,
       cans,
-      pours: state.pours.filter((p) => !gone.has(p.canId)),
       day: { ...state.day, discard: [] },
     },
     wasted,

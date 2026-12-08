@@ -1,4 +1,11 @@
-import { isIngredientProduct, productName, type ProductId, type StockWarning } from '@/src/sim'
+import {
+  formatOunces,
+  isIngredientProduct,
+  productName,
+  toUnits,
+  type ProductId,
+  type StockWarning,
+} from '@/src/sim'
 
 /*
  * Bottom-right stock warnings (the UI spec): supplies running low or out, in words as well as
@@ -6,7 +13,9 @@ import { isIngredientProduct, productName, type ProductId, type StockWarning } f
  */
 
 function amountText(warning: StockWarning): string {
-  return isIngredientProduct(warning.product) ? `${warning.amount} oz` : `${warning.amount} left`
+  return isIngredientProduct(warning.product)
+    ? `${formatOunces(toUnits(warning.amount))} oz`
+    : `${warning.amount} left`
 }
 
 interface StockWarningsProps {

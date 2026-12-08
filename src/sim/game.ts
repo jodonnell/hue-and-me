@@ -13,7 +13,7 @@ import {
 } from './interaction'
 import { noClosingValue } from './ledger'
 import { log } from './log'
-import { advancePours, applyMixerCommand, expireMixerLocks, movementInput } from './mixer'
+import { applyMixerCommand, expireMixerLocks, movementInput, pourAtPanel } from './mixer'
 import { IDLE_INPUT, isPlayerPlacementFree, movePlayer, sanitizeInput } from './movement'
 import { claimOrder, refreshOrderStatuses } from './orders'
 import { changeCart } from './purchasing'
@@ -70,7 +70,6 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
     nextCanId: 1,
     stock: config.debug.startBroke ? emptyStock() : startingStock(config),
     unlocks: startingUnlocks(config),
-    pours: [],
     customers: [],
     orders: [],
     nextCustomerId: 1,
@@ -103,10 +102,11 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  *    gets one tick of hammering per tick however many players hammer it. Holding does nothing
  *    else: putting a can down on the lid station (which lids it) takes a press, and hammering
  *    starts on the next tick the key is still held. Every other action needs a fresh press.
+ *    Then each player at a mixer panel holding a canister's key (`pour`) pours one tick of it
+ *    (see `pourAtPanel`).
  * 4. Players move in array order, each seeing the others' latest positions. A player at the
  *    mixer panel (after the commands) stays put.
- * 5. Mixers pour whatever is due at the new tick, and shakers that were already running shake
- *    one more tick.
+ * 5. Shakers that were already running shake one more tick.
  * 6. Customers: those whose paint is ready to hand over are sent to a collection spot at the
  *    desk (or back to their wait spot once it isn't, see `serving.ts`), patience runs down, taken
  *    orders are revealed, a due customer arrives, and every customer walks a step (around the
@@ -130,7 +130,7 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  *
  * Outside working hours (before opening, lights out, results; see `productionOpen`) nobody can
  * work: key, mixer panel and claim commands are refused (players have no focus then), nobody
- * hammers, mixers don't pour (a pour in progress waits, keeping its pace) and shakers don't run.
+ * hammers, mixers don't pour and shakers don't run.
  * Players can still walk and mark themselves ready.
  */
 export function tick(state: GameState, inputs: TickInputs, config: Config = CONFIG): GameState {
@@ -215,6 +215,10 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
   })
 
   if (working) next = advanceHammering(next, hammering, config)
+  // Held canister keys pour (5.4), after the commands: a panel just closed pours nothing.
+  state.players.forEach(({ id }, index) => {
+    next = pourAtPanel(next, id, working ? (playerInputs[index].pour ?? null) : null, config)
+  })
 
   let players = next.players
   state.players.forEach(({ id }, index) => {
@@ -226,8 +230,8 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
   })
   const stepped: GameState = { ...next, tick: state.tick + 1, players }
   const moved = working
-    ? advanceAutoLids(state, advanceShakers(state, advancePours(stepped, config), config), config)
-    : holdPours(stepped)
+    ? advanceAutoLids(state, advanceShakers(state, stepped, config), config)
+    : stepped
   const visited = expireMoneyEvents(
     advanceDepartures(
       collectFromDesk(advanceCustomers(advanceCollection(moved, config), config), config)
@@ -236,10 +240,4 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
   )
   const settled = expireMixerLocks(expireDisposalConfirms(visited, config))
   return advanceDay(refreshOrderStatuses(settled, config), config)
-}
-
-/** Outside working hours: a mixer still pouring waits a tick, keeping the pace of its pours. */
-function holdPours(state: GameState): GameState {
-  if (state.pours.length === 0) return state
-  return { ...state, pours: state.pours.map((p) => ({ ...p, nextPourTick: p.nextPourTick + 1 })) }
 }

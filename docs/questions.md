@@ -119,6 +119,10 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Music tempo and volume (from 5.2).** Default: 112 bpm while open, 124 in the last minute and after hours; quiet under the effects. Listen: `48-music-*.wav` in the session scratchpad. Alternative: same tempo throughout, or louder.
 - **Unrated days (from 5.3).** Default: no celebration banner. Alternative: a small consolation banner.
 - **Brand names (from 5.3).** Default: SWIRLOO, PRIMLY, TWIRLWELL, GLAZEBY, DABBLETON (all made up).
+- **Perfect-mix bonus (from 5.4).** Default: 10% of the can price, at least $1. Alternative: bigger, to reward care.
+- **Pour speed (from 5.4).** Default: 2 oz/s (3 with the advanced mixer). Alternative: slower for more control, or faster.
+- **Too-far-off cans before delivery (from 5.4).** Default: the tag shows "Custom mix" so players see the problem at once. Alternative: hide it until the customer refuses.
+- **Pouring mistakes and difficulty (from 5.4).** The bots show days 13–25 have little room for pouring errors. Default: unchanged for now; 5.6 retunes with this in mind.
 
 ## Defaults to tune in playtesting
 

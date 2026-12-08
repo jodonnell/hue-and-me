@@ -95,6 +95,8 @@ function withBundle(): Omit<GameState, 'layout'> & { layout: GameState['layout']
       creditRepaid: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
+      perfectMixes: 0,
+      mixBonuses: 0,
     },
     moneyEvents: [{ id: 4, tick: 9, amount: 26, kind: 'sale', x: center(4), y: center(8) }],
     nextMoneyEventId: 5,

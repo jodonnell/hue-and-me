@@ -8,7 +8,7 @@ import {
   matchMix,
   sealTicks,
   shakerTicks,
-  mixerTargetOunces,
+  formatOunces,
   pourAt,
   productionOpen,
   shakeTicks,
@@ -25,14 +25,14 @@ import {
  * PixiJS: the mixer's icon, the lid station's hammering bar and the shaker's clock.
  *
  * What the icon above each mixer shows (Mixing spec step 2), worked out from sim state alone so it can
- * be tested without PixiJS: once the mixer starts pouring, and while a can with paint sits in it,
- * the color it makes in words (code and name, "Custom mix", or how full it will be) and a swatch
- * for looks. Never the pours a player is still entering: those aren't in the state.
+ * be tested without PixiJS: while a can with paint sits in it, the color it sells as in words
+ * (code and name, with a star for a perfect mix, "Custom mix", or how much is in it) and a swatch
+ * for looks, and "Pouring…" while a canister's key is held.
  */
 
 export interface MixerIcon {
   stationId: string
-  /** "BLU-02 Sky Blue", "Custom mix" or "2/4 oz". */
+  /** "BLU-02 Sky Blue", "BLU-02 Sky Blue ★", "Custom mix" or "2.4 oz". */
   text: string
   /** Display color of the mix (looks only), or `null`. */
   swatch: number | null
@@ -48,15 +48,15 @@ export function mixerIcons(state: GameState, config: Config = CONFIG): MixerIcon
   const working = productionOpen(state)
   for (const station of state.layout.stations) {
     if (station.type !== 'mixer') continue
-    const target = mixerTargetOunces(state, station.id, 0)
+    const target = canInSlot(state, station.id, 0)?.ounces
     if (!target || totalOunces(target) === 0) continue
     const match = matchMix(target, config)
     const text =
       match.kind === 'color'
-        ? `${match.color.code} ${match.color.name}`
+        ? `${match.color.code} ${match.color.name}${match.accuracy === 'perfect' ? ' ★' : ''}`
         : match.kind === 'custom'
           ? 'Custom mix'
-          : `${totalOunces(target)}/${config.canSizeOunces} oz`
+          : `${formatOunces(totalOunces(target))} oz`
     const pouring = pourAt(state, station.id, 0) !== undefined
     icons.push({
       stationId: station.id,

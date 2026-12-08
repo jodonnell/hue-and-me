@@ -68,6 +68,9 @@ import {
   ticketStatus,
   findFocus,
   pourLimits,
+  matchItemsToCans,
+  stockCapacity,
+  toUnits,
   isMovableMachine,
   stationTypeName,
   machineMoveOptions,
@@ -75,6 +78,7 @@ import {
   type MachineMoveOption,
   sameOunces,
   unavailableReason,
+  type Can,
   type CanState,
   type Config,
   type CustomerMood,
@@ -149,11 +153,50 @@ export interface MixerPanelHud {
   stationId: string
   canId: string
   sheen: SheenId | null
-  /** Ounces already in the can. */
+  /** Paint already in the can (hundredths of an ounce). */
   ounces: Ounces
-  /** The unlocked ingredients, in display order, with the ounces in stock not yet promised. */
-  ingredients: { id: IngredientId; available: number }[]
+  /**
+   * The unlocked ingredients, in display order: the hundredths of an ounce in the shared stock,
+   * how much the store keeps (its storage, for the canister's level) and whether it's low
+   * (`CONFIG.lowStock`).
+   */
+  ingredients: MixerCanisterHud[]
+  /** The ingredient the mixer poured on the last tick (a canister held), or `null`. */
+  pouring: IngredientId | null
+  /**
+   * Order items this can could be poured for (5.4: the recipe to aim at): open items in the can's
+   * sheen not yet ready or delivered, the one the sim already counts this can for first, then the
+   * player's own ("mine") orders, then oldest first; at most `MAX_MIXER_TARGETS`.
+   */
+  targets: MixerTargetHud[]
 }
+
+/** A canister on the mixer panel: one ingredient from the shared stock. */
+export interface MixerCanisterHud {
+  id: IngredientId
+  /** Hundredths of an ounce in stock. */
+  available: number
+  /** Hundredths of an ounce the store keeps (storage), at least `available`. */
+  capacity: number
+  /** At or below the low-stock warning (and not out). */
+  low: boolean
+}
+
+/** An order item the mixer panel offers as the recipe to aim at. */
+export interface MixerTargetHud {
+  orderNumber: number
+  /** The item's index in its order. */
+  item: number
+  /** Catalog color code. */
+  color: string
+  /** True if the sim already counts this can for the item (see `matchItemsToCans`). */
+  matched: boolean
+  /** True if this player marked the order as theirs. */
+  mine: boolean
+}
+
+/** Most order items the mixer panel offers as targets. */
+export const MAX_MIXER_TARGETS = 4
 
 /** The sheen picker this player has open at the sheen supply. */
 export interface SheenPickerHud {
@@ -632,19 +675,67 @@ function focusHud(
   }
 }
 
-function mixerHud(state: GameState, playerId: PlayerId): MixerPanelHud | null {
+function mixerHud(state: GameState, playerId: PlayerId, config: Config): MixerPanelHud | null {
   const lock = state.players.find((p) => p.id === playerId)?.mixerLock
   if (!lock) return null
   const can = state.cans.find((c) => c.id === lock.canId)
   if (!can) return null
   const limits = pourLimits(state, can)
+  const kept = toUnits(stockCapacity(state, config).ouncesPerIngredient)
+  const low = toUnits(config.lowStock.ounces)
   return {
     stationId: lock.stationId,
     canId: can.id,
     sheen: can.sheen,
     ounces: { ...can.ounces },
-    ingredients: limits.ingredients.map((i) => ({ ...i })),
+    ingredients: limits.ingredients.map((i) => ({
+      id: i.id,
+      available: i.available,
+      capacity: Math.max(kept, i.available),
+      low: i.available > 0 && i.available <= low,
+    })),
+    pouring: lock.pouring,
+    targets: mixerTargets(state, playerId, can, config),
   }
+}
+
+/** The order items a can at the mixer panel could be for (see `MixerPanelHud.targets`). */
+function mixerTargets(
+  state: GameState,
+  playerId: PlayerId,
+  can: Readonly<Can>,
+  config: Config
+): MixerTargetHud[] {
+  if (can.sheen === null || state.orders.length === 0) return []
+  const matched = new Set(
+    matchItemsToCans(state, config)
+      .filter((m) => m.canId === can.id)
+      .map((m) => `${m.orderNumber}/${m.item}`)
+  )
+  const targets: MixerTargetHud[] = []
+  for (const order of state.orders) {
+    if (order.status !== 'open') continue
+    order.items.forEach((item, index) => {
+      if (item.sheen !== can.sheen) return
+      if (item.status === 'ready' || item.status === 'delivered') return
+      const isMatched = matched.has(`${order.number}/${index}`)
+      // An item another can is already on is left to that can.
+      if (item.status === 'inProgress' && !isMatched) return
+      targets.push({
+        orderNumber: order.number,
+        item: index,
+        color: item.color,
+        matched: isMatched,
+        mine: order.claims.includes(playerId),
+      })
+    })
+  }
+  const rank = (t: MixerTargetHud) => (t.matched ? 0 : t.mine ? 1 : 2)
+  return targets
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i)
+    .slice(0, MAX_MIXER_TARGETS)
+    .map(({ t }) => t)
 }
 
 /**
@@ -729,7 +820,7 @@ export function selectPlayerHud(
         }
       : null,
     focus: focusHud(state, playerId, focus, config),
-    mixer: mixerHud(state, playerId),
+    mixer: mixerHud(state, playerId, config),
     sheenPicker: picking
       ? { options: state.unlocks.sheens.map((id) => ({ id, stock: state.stock.sheens[id] })) }
       : null,
@@ -1240,10 +1331,25 @@ function sameMixer(a: MixerPanelHud | null, b: MixerPanelHud | null): boolean {
       a.canId === b.canId &&
       a.sheen === b.sheen &&
       sameOunces(a.ounces, b.ounces) &&
+      a.pouring === b.pouring &&
       sameList(
         a.ingredients,
         b.ingredients,
-        (x, y) => x.id === y.id && x.available === y.available
+        (x, y) =>
+          x.id === y.id &&
+          x.available === y.available &&
+          x.capacity === y.capacity &&
+          x.low === y.low
+      ) &&
+      sameList(
+        a.targets,
+        b.targets,
+        (x, y) =>
+          x.orderNumber === y.orderNumber &&
+          x.item === y.item &&
+          x.color === y.color &&
+          x.matched === y.matched &&
+          x.mine === y.mine
       ))
   )
 }

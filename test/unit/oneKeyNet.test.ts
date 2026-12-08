@@ -6,7 +6,6 @@ import {
   materialCost,
   mixerLockOf,
   orderItemPrice,
-  pourTicks,
   queueSpots,
   shakeTicks,
   spawnCustomer,
@@ -91,16 +90,18 @@ describe('the full loop with one interact key, networked', () => {
     await pair.run(300)
     expect(guestHud().carrying?.sheen).toBe('matte')
 
-    // Mixer: one E puts the can in and opens the panel; Dispense pours.
+    // Mixer: one E puts the can in and opens the panel; holding White pours; Enter takes it.
     await walkTo({ x: 4500 })
     expect(guestHud().focus).toMatchObject({ stationId: 'mixer-1', action: 'place' })
     await press()
     expect(guestHud().mixer).not.toBeNull()
-    pair.guest.sendPanel({ kind: 'mixerDispense', pours: ['white', 'white', 'white', 'white'] })
-    await pair.run(pourTicks() * 4 * TICK_MS + 400)
-    // Full: E takes it back out (no panel).
-    expect(guestHud().focus).toMatchObject({ stationId: 'mixer-1', action: 'pickUp' })
-    await press()
+    pair.guest.setPour('white')
+    await pair.run(2000)
+    pair.guest.setPour(null)
+    await pair.run(200)
+    pair.guest.sendPanel({ kind: 'mixerTake' })
+    await pair.run(300)
+    expect(guestHud().mixer).toBeNull()
     expect(guestHud().carrying).toMatchObject({ state: 'mixing', sheen: 'matte' })
 
     // Lid station: one hold puts it down, lids it and hammers it shut.

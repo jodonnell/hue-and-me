@@ -22,7 +22,7 @@ import {
   machinePlacement,
   machineStatuses,
   machinesFit,
-  pourTicks,
+  toUnits,
   queueSpots,
   collectionSpots,
   reachProblem,
@@ -455,8 +455,8 @@ describe('how each machine works', () => {
     ])
   })
 
-  it('pours twice as fast in the advanced mixer', () => {
-    const times: number[] = []
+  it('pours faster in the advanced mixer (3 oz a second to 2)', () => {
+    const poured: number[] = []
     for (const kind of ['mixer', 'advancedMixer'] as const) {
       const state = openWith([kind])
       const id = machinesOf(state.layout)[0].id
@@ -464,22 +464,19 @@ describe('how each machine works', () => {
         sheen: 'matte',
         cost: materialCost(toOunces({}), 'matte'),
       })
-      const opened = step(
-        standAt({ ...state, cans: [can], nextCanId: 2 }, 'p1', station(state, id)),
-        {
-          p1: { action: 'interact' },
-        }
-      )
-      const pouring = step(opened, {
-        p1: { action: 'mixerDispense', pours: ['white', 'white', 'white', 'white'] },
+      let s = step(standAt({ ...state, cans: [can], nextCanId: 2 }, 'p1', station(state, id)), {
+        p1: { action: 'interact' },
       })
-      const { ticks, state: done } = ticksUntil(pouring, (s) => s.pours.length === 0)
-      expect(canOf(done, 'can-1').ounces).toEqual(toOunces({ white: 4 }))
-      expect(done.stock.ounces.white).toBe(state.stock.ounces.white - 4)
-      times.push(ticks)
+      // One second of White.
+      for (let i = 0; i < CONFIG.tickRate; i++) s = step(s, { p1: { pour: 'white' } })
+      expect(s.stock.ounces.white).toBe(state.stock.ounces.white - canOf(s, 'can-1').ounces.white)
+      poured.push(canOf(s, 'can-1').ounces.white)
     }
-    expect(times[0]).toBe(pourTicks() * CONFIG.canSizeOunces - 1)
-    expect(times[1]).toBe(pourTicks() * (CONFIG.canSizeOunces / 2) - 1)
+    expect(poured).toEqual([
+      toUnits(CONFIG.machines.mixer.pourOuncesPerSecond ?? 0),
+      toUnits(CONFIG.machines.advancedMixer.pourOuncesPerSecond ?? 0),
+    ])
+    expect(poured).toEqual([200, 300])
   })
 
   it('lids and seals a can by itself on the auto-lid hammer', () => {

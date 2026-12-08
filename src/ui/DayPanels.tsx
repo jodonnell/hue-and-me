@@ -1,6 +1,13 @@
 import { useState } from 'react'
 import type { DayHud, EndDayHud, UnlocksHud } from '@/src/session'
-import { CONFIG, colorByCode, type DayStep, type IngredientId, type SheenId } from '@/src/sim'
+import {
+  CONFIG,
+  colorByCode,
+  formatOunces,
+  type DayStep,
+  type IngredientId,
+  type SheenId,
+} from '@/src/sim'
 import { ArrangeTab, type MoveMachineHandler } from './ArrangeView'
 import { dayClockText } from './dayText'
 import { ResultsTable, ShelfReview } from './DayResultsView'
@@ -297,7 +304,7 @@ function BeforeOpening({
   const sheens = unlocks.sheens.map((id) => `${sheenName(id)} ${stock.sheens[id]}`)
   const ingredients = (Object.keys(stock.ounces) as IngredientId[])
     .filter((id) => stock.ounces[id] > 0)
-    .map((id) => `${ingredientName(id)} ${stock.ounces[id]} oz`)
+    .map((id) => `${ingredientName(id)} ${formatOunces(stock.ounces[id])} oz`)
   const colors = unlocks.colors.map((code) => colorByCode(code)?.name ?? code)
   // What unlocks next: the pending rules with the earliest day.
   const coming = day.comingUnlocks.flatMap((id) => CONFIG.unlocks.filter((r) => r.id === id))

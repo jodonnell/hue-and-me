@@ -12,13 +12,16 @@ import type { PlayerInput } from '@/src/sim'
  * - with nothing waiting, the last movement is repeated for `holdTicks` ticks (a late input most
  *   likely continues it), then the guest stands still; a held interact (`hold`, hammering) is
  *   never repeated, so hammering stops the moment inputs stop, and catches up when they arrive;
+ *   nor is a held canister key at the mixer panel (`pour`, 5.4), so the guest's can gets exactly
+ *   as many ticks of pouring as the guest held the key for, however late they arrive;
  * - with more than `maxQueued` waiting (a burst after a stall), the oldest movement-only inputs
- *   are dropped so the guest doesn't stay far behind (inputs holding interact are kept, since
- *   each is a tick of hammering);
+ *   are dropped so the guest doesn't stay far behind (inputs holding interact or a canister key
+ *   are kept, since each is a tick of hammering or pouring);
  * - when more than one input has waited for `drainAfterTicks` ticks in a row, two are used in one
  *   tick (the later movement, the command of either, and a hold if either held) until about one
  *   is left, so the queue doesn't keep a burst's delay for the rest of the game. Two commands, or
- *   two held ticks, are never merged, so no command or tick of hammering is lost.
+ *   two held ticks (of interact or of a canister key), are never merged, so no command or tick of
+ *   hammering or pouring is lost.
  * Commands and holds are never dropped (except beyond `maxHeld`, which only a flooding client reaches), and
  * each runs once. `ack` is the highest number used so far, which the host sends back in
  * snapshots.
@@ -46,8 +49,11 @@ const IDLE: PlayerInput = { moveX: 0, moveY: 0, action: 'none' }
 
 const hasCommand = (input: GuestInput) => input.action !== 'none'
 
-/** Inputs never dropped when trimming: a command, or a tick of held interact (hammering). */
-const worthKeeping = (input: GuestInput) => hasCommand(input) || input.hold === true
+/** A tick of a key held down: interact (hammering) or a canister key (pouring). */
+const holding = (input: GuestInput) => input.hold === true || input.pour !== undefined
+
+/** Inputs never dropped when trimming: a command, or a tick of a held key. */
+const worthKeeping = (input: GuestInput) => hasCommand(input) || holding(input)
 
 export function createGuestInputQueue({
   holdTicks,
@@ -76,7 +82,10 @@ export function createGuestInputQueue({
   }
 
   const toPlayerInput = (input: GuestInput): PlayerInput => {
-    const hold: Pick<PlayerInput, 'hold'> = input.hold ? { hold: true } : {}
+    const hold: Pick<PlayerInput, 'hold' | 'pour'> = {
+      ...(input.hold ? { hold: true } : {}),
+      ...(input.pour !== undefined ? { pour: input.pour } : {}),
+    }
     if (!hasCommand(input)) {
       return { moveX: input.moveX, moveY: input.moveY, action: 'none', ...hold }
     }
@@ -88,7 +97,6 @@ export function createGuestInputQueue({
       ...hold,
     }
     if (input.sheen !== undefined) result.sheen = input.sheen
-    if (input.pours !== undefined) result.pours = [...input.pours]
     if (input.claim !== undefined) result.claim = { ...input.claim }
     if (input.ready !== undefined) result.ready = input.ready
     if (input.readyFor !== undefined) result.readyFor = { ...input.readyFor }
@@ -129,20 +137,27 @@ export function createGuestInputQueue({
       }
       markUsed(input)
       const after = waiting[0]
-      const bothCommands = after && hasCommand(input) && hasCommand(after)
-      const bothHold = after && input.hold === true && after.hold === true
-      if (backlogTicks >= drainAfterTicks && after && !bothCommands && !bothHold) {
+      // Never merged: two commands, two held ticks, or a held tick (hammering, pouring) with a
+      // command, whichever comes first: the merged tick would run the command before the hold
+      // (pouring into a can just emptied, or losing the pour before Take the can).
+      const mergeable =
+        after !== undefined &&
+        !(hasCommand(input) && hasCommand(after)) &&
+        !(holding(input) && holding(after)) &&
+        !(holding(input) && hasCommand(after)) &&
+        !(hasCommand(input) && holding(after))
+      if (backlogTicks >= drainAfterTicks && after && mergeable) {
         // Catch up: use the next input too, keeping its movement and whichever command there is.
         waiting.shift()
         markUsed(after)
         const hold = input.hold === true || after.hold === true
+        const pour = input.pour ?? after.pour
         input = hasCommand(input)
           ? {
               ...after,
               action: input.action,
               seenFocus: input.seenFocus,
               sheen: input.sheen,
-              pours: input.pours,
               claim: input.claim,
               ready: input.ready,
               readyFor: input.readyFor,
@@ -153,6 +168,7 @@ export function createGuestInputQueue({
             }
           : after
         if (hold) input = { ...input, hold: true }
+        if (pour !== undefined) input = { ...input, pour }
       }
       last = { moveX: input.moveX, moveY: input.moveY }
       holdLeft = holdTicks

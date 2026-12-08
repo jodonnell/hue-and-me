@@ -313,17 +313,18 @@ describe('machines in networked play', () => {
       stationId: 'advanced-mixer-1',
     })
     const white = pair.host.state.stock.ounces.white
-    pair.guest.sendPanel({ kind: 'mixerDispense', pours: ['white', 'white', 'white', 'white'] })
-    // Four ounces in half the standard mixer's time (plus the network's delay).
-    await pair.run(CONFIG.pourSeconds * 1000 * 2 + 300)
+    // Holding White: 3 oz a second at the advanced mixer (15 hundredths a tick).
+    pair.guest.setPour('white')
+    await pair.run(1000)
+    pair.guest.setPour(null)
+    await pair.run(400)
     const can = pair.host.state.cans.find((c) => c.id === 'can-2')!
     expect(can.location).toEqual(slotOf('advanced-mixer-1', 0))
-    expect(can.ounces).toEqual(toOunces({ white: 4 }))
-    expect(pair.host.state.stock.ounces.white).toBe(white - 4)
-    expect(pair.host.state.pours).toEqual([])
-    await pair.run(200)
+    expect(can.ounces.white % 15).toBe(0)
+    expect(can.ounces.white).toBeGreaterThanOrEqual(toOunces({ white: 2.7 }).white)
+    expect(pair.host.state.stock.ounces.white).toBe(white - can.ounces.white)
     expect(pair.guest.getFrame().current.cans.find((c) => c.id === 'can-2')?.ounces).toEqual(
-      toOunces({ white: 4 })
+      can.ounces
     )
   })
 

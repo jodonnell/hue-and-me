@@ -1,24 +1,14 @@
 import {
-  addPourProblem,
+  canisterProblem,
   createKeyboardInput,
   createKeyboardTracker,
   createLocalGame,
   createProductionPanels,
-  dispensePanelProblem,
-  ouncesLeft,
-  PANEL_NOTICE_SECONDS,
   panelCommandInput,
   type FrameScheduler,
   type MixerPanelHud,
 } from '@/src/session'
-import {
-  CONFIG,
-  emptyCanContents,
-  materialCost,
-  pourTicks,
-  tickDurationMs,
-  toOunces,
-} from '@/src/sim'
+import { CONFIG, emptyCanContents, materialCost, tickDurationMs, toOunces } from '@/src/sim'
 import type { Can, GameState, PlayerInput } from '@/src/sim/types'
 import { gameWithPlayers, testCan } from './simHelpers'
 
@@ -128,10 +118,7 @@ describe('production panels: sheen picker', () => {
 
   it('turns panel buttons into sim commands, and forgets them on discard', () => {
     expect(panelCommandInput({ kind: 'mixerCancel' })).toEqual({ action: 'mixerCancel' })
-    expect(panelCommandInput({ kind: 'mixerDispense', pours: ['white'] })).toEqual({
-      action: 'mixerDispense',
-      pours: ['white'],
-    })
+    expect(panelCommandInput({ kind: 'mixerTake' })).toEqual({ action: 'mixerTake' })
     const panels = createProductionPanels({ selfId: 'p1', onChange: () => {} })
     panels.send({ kind: 'mixerEmpty' })
     panels.discard()
@@ -139,41 +126,78 @@ describe('production panels: sheen picker', () => {
   })
 })
 
-describe('mixer panel entries', () => {
+describe('mixer panel canisters', () => {
   const panel: MixerPanelHud = {
     stationId: 'mixer-1',
     canId: 'can-1',
     sheen: 'matte',
     ounces: toOunces({ white: 1 }),
     ingredients: [
-      { id: 'white', available: 5 },
-      { id: 'yellow', available: 1 },
-      { id: 'blue', available: 0 },
+      { id: 'white', available: 500, capacity: 3200, low: true },
+      { id: 'yellow', available: 1, capacity: 3200, low: true },
+      { id: 'blue', available: 0, capacity: 3200, low: false },
     ],
+    pouring: null,
+    targets: [],
   }
 
-  it('counts the ounces left to fill', () => {
-    expect(ouncesLeft(panel, [])).toBe(CONFIG.canSizeOunces - 1)
-    expect(ouncesLeft(panel, ['white', 'white', 'white'])).toBe(0)
+  it('says why a canister would pour nothing (the sim’s own check)', () => {
+    expect(canisterProblem(panel, 'white')).toBeNull()
+    expect(canisterProblem(panel, 'yellow')).toBeNull()
+    expect(canisterProblem(panel, 'blue')).toBe('Out of Blue.')
+    expect(canisterProblem(panel, 'red')).toBe('Red is locked.')
+    const full = { ...panel, ounces: toOunces({ white: CONFIG.mixing.canCapacityOunces }) }
+    expect(canisterProblem(full, 'white')).toBe('The can is full.')
+  })
+})
+
+describe('the held canister', () => {
+  const atPanel = () => {
+    const state = game(AT_MIXER, [mixerCan()])
+    return {
+      ...state,
+      players: state.players.map((p) =>
+        p.id === 'p1'
+          ? { ...p, mixerLock: { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: null } }
+          : p
+      ),
+    }
+  }
+
+  it('goes with every tick’s input while held, and stops when let go', () => {
+    const panels = createProductionPanels({ selfId: 'p1', onChange: () => {} })
+    const state = atPanel()
+    panels.setPour('white')
+    expect(panels.pouring).toBe('white')
+    expect(panels.next(IDLE, state)).toEqual({ ...IDLE, pour: 'white' })
+    expect(panels.next(IDLE, state)).toEqual({ ...IDLE, pour: 'white' })
+    panels.setPour(null)
+    expect(panels.next(IDLE, state)).toEqual(IDLE)
   })
 
-  it('refuses entries that would overfill, run out of stock, or are locked', () => {
-    expect(addPourProblem(panel, [], 'white')).toBeNull()
-    expect(addPourProblem(panel, ['white', 'white', 'white'], 'white')).toBe(
-      'That would overfill the can.'
-    )
-    expect(addPourProblem(panel, ['yellow'], 'yellow')).toBe('Not enough Yellow left.')
-    expect(addPourProblem(panel, [], 'blue')).toBe('Not enough Blue left.')
-    expect(addPourProblem(panel, [], 'red')).toBe('Red is locked.')
+  it('pours one tick for a tap shorter than a tick', () => {
+    const panels = createProductionPanels({ selfId: 'p1', onChange: () => {} })
+    panels.setPour('yellow')
+    panels.setPour(null)
+    expect(panels.next(IDLE, atPanel())).toEqual({ ...IDLE, pour: 'yellow' })
+    expect(panels.next(IDLE, atPanel())).toEqual(IDLE)
   })
 
-  it('says why Dispense is off', () => {
-    expect(dispensePanelProblem(panel, [])).toBe('Add some paint first.')
-    expect(dispensePanelProblem(panel, ['white', 'white', 'white', 'white'])).toBe(
-      'That would overfill the can.'
-    )
-    expect(dispensePanelProblem(panel, ['yellow', 'yellow'])).toBe('Not enough Yellow left.')
-    expect(dispensePanelProblem(panel, ['white', 'yellow'])).toBeNull()
+  it('goes with a panel command in the same tick', () => {
+    const panels = createProductionPanels({ selfId: 'p1', onChange: () => {} })
+    panels.setPour('white')
+    panels.send({ kind: 'mixerEmpty' })
+    expect(panels.next(IDLE, atPanel())).toEqual({ ...IDLE, action: 'mixerEmpty', pour: 'white' })
+  })
+
+  it('is dropped once the panel is closed, and on discard', () => {
+    const panels = createProductionPanels({ selfId: 'p1', onChange: () => {} })
+    panels.setPour('white')
+    expect(panels.next(IDLE, game(AT_MIXER, [mixerCan()]))).toEqual(IDLE)
+    expect(panels.pouring).toBeNull()
+    panels.setPour('blue')
+    panels.discard()
+    expect(panels.next(IDLE, atPanel())).toEqual(IDLE)
   })
 })
 
@@ -264,33 +288,29 @@ describe('local game with the production panels', () => {
     expect(h.game.getHud().carrying?.sheen).toBe('semiGloss')
   })
 
-  it('opens the mixer panel, dispenses the entries and lets go', () => {
+  it('opens the mixer panel, pours while a canister is held, and takes the can', () => {
     const h = harness(game(AT_MIXER, [mixerCan()]), [{ moveX: 0, moveY: 0, action: 'interact' }])
     h.ticks(1)
     expect(h.game.getHud().mixer).toMatchObject({
       stationId: 'mixer-1',
       canId: 'can-1',
       sheen: 'matte',
+      pouring: null,
     })
-    h.game.sendPanel({ kind: 'mixerDispense', pours: ['white', 'white', 'white', 'yellow'] })
+    // 2 oz a second: 1.5 s of White, then half a second of Yellow.
+    h.game.setPour('white')
+    h.ticks(30)
+    expect(h.game.getHud().mixer?.pouring).toBe('white')
+    h.game.setPour('yellow')
+    h.ticks(10)
+    h.game.setPour(null)
     h.ticks(1)
-    expect(h.game.getHud().mixer).toBeNull()
-    h.ticks(pourTicks() * 4)
+    expect(h.game.getHud().mixer?.pouring).toBeNull()
     expect(h.game.getFrame().current.cans[0].ounces).toEqual(toOunces({ white: 3, yellow: 1 }))
-  })
-
-  it('tells the player when a Dispense pours nothing, for a few seconds', () => {
-    const start = game(AT_MIXER, [mixerCan()])
-    const low = { ...start, stock: { ...start.stock, ounces: { ...start.stock.ounces, blue: 1 } } }
-    const h = harness(low, [{ moveX: 0, moveY: 0, action: 'interact' }])
-    h.ticks(1)
-    h.game.sendPanel({ kind: 'mixerDispense', pours: ['blue', 'blue'] })
+    h.game.sendPanel({ kind: 'mixerTake' })
     h.ticks(1)
     expect(h.game.getHud().mixer).toBeNull()
-    expect(h.game.getHud().notice).toBe('Nothing poured: Not enough Blue left.')
-    expect(h.game.getFrame().current.pours).toEqual([])
-    h.ticks(PANEL_NOTICE_SECONDS * CONFIG.tickRate)
-    expect(h.game.getHud().notice).toBeNull()
+    expect(h.game.getHud().carrying?.ounces).toEqual(toOunces({ white: 3, yellow: 1 }))
   })
 
   it('restocks on the debug button', () => {

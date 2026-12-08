@@ -240,7 +240,7 @@ describe('buying the cart', () => {
 
   it('charges the cash once by category and delivers the supplies before the next day', () => {
     let s = atResults(2)
-    s = { ...s, stock: { ...s.stock, emptyCans: 10, ounces: { ...s.stock.ounces, white: 32 } } }
+    s = { ...s, stock: { ...s.stock, emptyCans: 10, ounces: { ...s.stock.ounces, white: 3200 } } }
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 4)))
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 1)))
     s = ok(changeCart(s, 'p2', change(s, 'matte', 0, 5)))
@@ -273,7 +273,8 @@ describe('buying the cart', () => {
     expect(next.stock).toEqual({
       emptyCans: 10 + 5,
       sheens: { ...start.sheens, matte: start.sheens.matte + 5 },
-      ounces: { ...start.ounces, white: 32 + 32, yellow: start.ounces.yellow + 8 },
+      // Hundredths of an ounce.
+      ounces: { ...start.ounces, white: 3200 + 3200, yellow: start.ounces.yellow + 800 },
     })
     // Exactly once: the cart is gone, so buying again (or confirming again) charges nothing.
     expect(ok(buyCart(next))).toBe(next)
@@ -287,7 +288,7 @@ describe('buying the cart', () => {
     expect(price).toBe(58)
     const opened = ok(confirmDay(readyBoth(s)))
     expect(opened.cash).toBe(s.cash - price)
-    expect(opened.stock.ounces.blue).toBe(s.stock.ounces.blue + 32)
+    expect(opened.stock.ounces.blue).toBe(s.stock.ounces.blue + 3200)
     expect(opened.day.ticksLeft).not.toBeNull()
     expect(opened.stats.spentOnIngredients).toBe(price)
     expect(opened.day.stats.spentOnIngredients).toBe(price)
@@ -408,13 +409,13 @@ describe('the forecast', () => {
       expect(start.sheens[sheen.id]).toBeGreaterThanOrEqual(sheen.max)
     }
     for (const ingredient of forecast.ingredients) {
-      expect(start.ounces[ingredient.id]).toBeGreaterThanOrEqual(ingredient.max)
+      expect(start.ounces[ingredient.id]).toBeGreaterThanOrEqual(ingredient.max * 100)
     }
     const capacity = CONFIG.stockCapacity
     expect(start.emptyCans).toBeLessThanOrEqual(capacity.emptyCans)
     expect(start.sheens.matte + start.sheens.semiGloss).toBeLessThanOrEqual(capacity.sheenUnits)
     expect(Math.max(...Object.values(start.ounces))).toBeLessThanOrEqual(
-      capacity.ouncesPerIngredient
+      capacity.ouncesPerIngredient * 100
     )
   })
 
@@ -467,7 +468,7 @@ describe('stock warnings', () => {
       stock: {
         emptyCans: 4,
         sheens: { ...s.stock.sheens, matte: 0, semiGloss: 3 },
-        ounces: { ...s.stock.ounces, white: 8, yellow: 9, blue: 0 },
+        ounces: { ...s.stock.ounces, white: 800, yellow: 900, blue: 0 },
       },
     }
     expect(stockWarnings(low)).toEqual([

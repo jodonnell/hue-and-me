@@ -175,13 +175,15 @@ export interface DisposalConfirm {
 
 /**
  * A player at the mixer panel: held in place at `stationId` (slot `slot`, holding `canId`) until
- * they Dispense or Cancel. The pours they're entering are not here: they stay on that player's
- * machine until Dispense sends them (the Mixing spec), so the partner never sees them.
+ * they take the can or close the panel. While they hold a canister's key (`PlayerInput.pour`) the
+ * mixer pours that ingredient each tick; `pouring` is what it poured on the last tick (`null`
+ * when nothing went in), so both screens can show the stream.
  */
 export interface MixerLock {
   stationId: string
   slot: number
   canId: string
+  pouring: IngredientId | null
 }
 
 export interface Player {
@@ -214,10 +216,10 @@ export interface Player {
  *   anything else.
  *
  * The mixer panel's buttons act on the mixer the player is held at (`Player.mixerLock`):
- * - `mixerCancel`: close the panel; nothing is poured.
+ * - `mixerCancel`: close the panel, leaving the can in the mixer as it is.
  * - `mixerEmpty`: pour the paint already in the can away (wasted); the panel stays open.
- * - `mixerDispense`: start pouring `PlayerInput.pours` and close the panel.
  * - `mixerTake`: close the panel and take the can out of the mixer into the player's hands.
+ * Pouring itself isn't a command but held input (`PlayerInput.pour`), like movement.
  *
  * `claimOrder` (a ticket's "mine" button) sets or clears this player's claim on an order
  * (`PlayerInput.claim`); it needs no focus and works from anywhere.
@@ -245,7 +247,6 @@ export type PlayerAction =
   | 'interact'
   | 'mixerCancel'
   | 'mixerEmpty'
-  | 'mixerDispense'
   | 'mixerTake'
   | 'claimOrder'
   | 'dayReady'
@@ -416,8 +417,12 @@ export interface PlayerInput {
    * means not held.
    */
   hold?: boolean
-  /** With `mixerDispense`: the ounces to pour, one ingredient per ounce, in order. */
-  pours?: IngredientId[]
+  /**
+   * The canister key held down this tick at the mixer panel (5.4: hold to pour): the mixer pours
+   * this ingredient for the tick. Sent every tick the key stays down, like `hold`; a tap counts
+   * as one tick. Missing means not pouring. Ignored unless the player is at the mixer panel.
+   */
+  pour?: IngredientId
   /** With `claimOrder`: which order, and whether it's now this player's. */
   claim?: OrderClaim
   /** With `dayReady`: whether the player is now ready. */
@@ -461,7 +466,10 @@ export type SheenId = 'matte' | 'semiGloss' | 'eggshell' | 'satin' | 'highGloss'
  */
 export type UnlockGroup = 'start' | 'early' | 'red' | 'black' | 'late'
 
-/** Whole ounces of every ingredient (zero for the ones not used). */
+/**
+ * Amounts of every ingredient (zero for the ones not used), in whole hundredths of an ounce
+ * (`OUNCE_UNITS`; 5.4): 310 is 3.1 oz. `toOunces` turns ounces into these.
+ */
 export type Ounces = Record<IngredientId, number>
 
 /**
@@ -487,7 +495,7 @@ export type CanState =
 export interface CanContents {
   /** The sheen chosen at the sheen supply, or `null` before one is chosen. */
   sheen: SheenId | null
-  /** Ounces poured of each ingredient; never more than `CONFIG.canSizeOunces` in total. */
+  /** Paint poured of each ingredient; never more than `mixing.canCapacityOunces` in total. */
   ounces: Ounces
   state: CanState
   /** Ticks of hammering done (`hammerTicks(config)` seals it). */
@@ -531,7 +539,7 @@ export interface Stock {
   emptyCans: number
   /** Units of each sheen; one per can. */
   sheens: Record<SheenId, number>
-  /** Ounces of each ingredient. */
+  /** Hundredths of an ounce of each ingredient. */
   ounces: Ounces
 }
 
@@ -550,19 +558,6 @@ export interface Unlocks {
   machines: MachineKind[]
   /** Expansions the shop sells (in `CONFIG.expansions` order). */
   expansions: ExpansionId[]
-}
-
-/**
- * A mixer pouring after Dispense: one ounce of the next ingredient in `queue` goes into `canId`
- * when the game reaches `nextPourTick` (one every `pourTicks(config)` ticks). The can can't be
- * taken out until the queue is empty.
- */
-export interface MixerPour {
-  stationId: string
-  slot: number
-  canId: string
-  queue: IngredientId[]
-  nextPourTick: number
 }
 
 /**
@@ -681,8 +676,11 @@ export interface MoneyEvent {
   tick: number
   /** Whole dollars, at least 1. */
   amount: number
-  /** A can's price, the tip on completion, or the extra tip for walking out to the customer. */
-  kind: 'sale' | 'tip' | 'walkOut'
+  /**
+   * A can's price, the tip on completion, the extra tip for walking out to the customer, or the
+   * bonus for a perfect mix (5.4).
+   */
+  kind: 'sale' | 'tip' | 'walkOut' | 'perfect'
   /** Where it floats up from (the customer), in position units. */
   x: number
   y: number
@@ -694,10 +692,14 @@ export interface StoreStats {
   cansSold: number
   /** Money taken for cans, tips not included. */
   sales: number
-  /** Tips, including the extra tips for walking out. */
+  /** Tips, including the extra tips for walking out and the perfect-mix bonuses. */
   tips: number
   /** The extra tips for walking out to the customer (already counted in `tips`). */
   walkOutTips: number
+  /** Cans sold that were perfect mixes (5.4: every ingredient within the perfect tolerance). */
+  perfectMixes: number
+  /** The bonuses paid for perfect mixes (already counted in `tips`). */
+  mixBonuses: number
   /** Customers who got their whole order. */
   customersServed: number
   /** Customers who ran out of patience (before or after ordering) and left. */
@@ -771,8 +773,6 @@ export interface GameState {
   /** Shared supplies, used up by production. */
   stock: Stock
   unlocks: Unlocks
-  /** Mixers pouring right now, at most one per mixer. */
-  pours: MixerPour[]
   /** Customers in the store, in arrival order (which is also queue order). */
   customers: Customer[]
   /** Orders taken, in order-number order. */

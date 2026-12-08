@@ -25,14 +25,16 @@ const MIXER: MixerPanelHud = {
   sheen: 'matte',
   ounces: toOunces({}),
   ingredients: [
-    { id: 'white', available: 32 },
-    { id: 'yellow', available: 16 },
-    { id: 'blue', available: 1 },
+    { id: 'white', available: 3200, capacity: 3200, low: false },
+    { id: 'yellow', available: 600, capacity: 3200, low: true },
+    { id: 'blue', available: 0, capacity: 3200, low: false },
   ],
+  pouring: null,
+  targets: [{ orderNumber: 3, item: 0, color: 'YLW-02', matched: false, mine: false }],
 }
 
 function setup(hud: PlayerHud, disabled = false) {
-  const game = { sendPanel: vi.fn(), closeSheenPicker: vi.fn() }
+  const game = { sendPanel: vi.fn(), closeSheenPicker: vi.fn(), setPour: vi.fn() }
   const input = createKeyboardInput()
   const setBlocked = vi.spyOn(input, 'setBlocked')
   const result = render(
@@ -47,88 +49,135 @@ function setup(hud: PlayerHud, disabled = false) {
   return { game, setBlocked, ...result }
 }
 
-const press = (code: string) => fireEvent.keyDown(window, { code })
+const press = (code: string, repeat = false) => fireEvent.keyDown(window, { code, repeat })
+const release = (code: string) => fireEvent.keyUp(window, { code })
 
-describe('the mixer panel', () => {
-  it('shows a +1 oz button per unlocked ingredient and the ounces left to fill', () => {
+describe('the mixer panel (dispenser)', () => {
+  it('shows a canister per unlocked ingredient with its stock and warnings', () => {
     setup({ ...BASE, mixer: MIXER })
+    const white = screen.getByRole('button', { name: /^White: 32 oz in stock/ })
+    expect(white).toHaveTextContent('1')
+    expect(screen.getByRole('button', { name: /^Yellow: 6 oz in stock, low/ })).toHaveTextContent(
+      'Low Yellow!'
+    )
+    const blue = screen.getByRole('button', { name: /^Blue: 0 oz in stock, out/ })
+    expect(blue).toHaveTextContent('Out!')
+    expect(blue).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /^Red/ })).toBeNull()
+  })
+
+  it('shows the recipe to aim at and a measuring cup with 1 oz lines', () => {
+    setup({ ...BASE, mixer: MIXER })
+    expect(screen.getByRole('radio', { name: /#3 YLW-02 Butter Up/ })).toBeChecked()
+    expect(screen.getByRole('img', { name: 'The can: 0 oz of 5' })).toHaveTextContent(
+      /1 oz.*2 oz.*3 oz.*4 oz.*5 oz/
+    )
     const panel = screen.getByRole('dialog', { name: 'Mixer' })
-    expect(panel).toHaveTextContent('4 oz left to fill')
-    expect(screen.getByRole('button', { name: /\+1 oz White/ })).toHaveTextContent('0 oz')
-    expect(screen.getByRole('button', { name: /\+1 oz Yellow/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Red/ })).toBeNull()
-    expect(screen.getByRole('button', { name: /Dispense/ })).toBeDisabled()
+    expect(panel).toHaveTextContent('White 0 oz of 3')
+    expect(panel).toHaveTextContent('NOT READY')
   })
 
-  it('keeps entries local until Dispense, then sends them in one command', () => {
+  it('pours while a canister key is held and stops when it is let go', () => {
     const { game } = setup({ ...BASE, mixer: MIXER })
     press('Digit1')
-    press('Digit1')
-    fireEvent.click(screen.getByRole('button', { name: /\+1 oz White/ }))
+    press('Digit1', true)
+    expect(game.setPour).toHaveBeenLastCalledWith('white')
+    expect(game.setPour).toHaveBeenCalledTimes(1)
+    release('Digit2')
+    expect(game.setPour).toHaveBeenCalledTimes(1)
+    release('Digit1')
+    expect(game.setPour).toHaveBeenLastCalledWith(null)
     press('Numpad2')
+    expect(game.setPour).toHaveBeenLastCalledWith('yellow')
+    fireEvent.blur(window)
+    expect(game.setPour).toHaveBeenLastCalledWith(null)
     expect(game.sendPanel).not.toHaveBeenCalled()
-    expect(screen.getByRole('dialog', { name: 'Mixer' })).toHaveTextContent('Full')
-    expect(screen.getByRole('button', { name: /\+1 oz White/ })).toHaveTextContent('3 oz (+3)')
-    // Full: no more entries.
-    expect(screen.getByRole('button', { name: /\+1 oz White/ })).toBeDisabled()
-    press('Enter')
-    expect(game.sendPanel).toHaveBeenCalledTimes(1)
-    expect(game.sendPanel).toHaveBeenCalledWith({
-      kind: 'mixerDispense',
-      pours: ['white', 'white', 'white', 'yellow'],
-    })
   })
 
-  it('does not enter more than the stock', () => {
-    setup({ ...BASE, mixer: MIXER })
-    press('Digit3')
-    press('Digit3')
-    expect(screen.getByRole('button', { name: /\+1 oz Blue/ })).toHaveTextContent('1 oz (+1)')
-    expect(screen.getByRole('button', { name: /\+1 oz Blue/ })).toBeDisabled()
-  })
-
-  it('cancels with Esc or the Cancel button', () => {
+  it('pours while the mouse button is held on a canister', () => {
     const { game } = setup({ ...BASE, mixer: MIXER })
-    press('Escape')
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel (Esc)' }))
-    expect(game.sendPanel).toHaveBeenCalledTimes(2)
-    expect(game.sendPanel).toHaveBeenNthCalledWith(1, { kind: 'mixerCancel' })
+    const white = screen.getByRole('button', { name: /^White/ })
+    fireEvent.pointerDown(white, { button: 0, pointerId: 1 })
+    expect(game.setPour).toHaveBeenLastCalledWith('white')
+    fireEvent.pointerUp(white, { button: 0, pointerId: 1 })
+    expect(game.setPour).toHaveBeenLastCalledWith(null)
   })
 
-  it('Empty pours the can out (a command) and clears the entries', () => {
-    const { game } = setup({
+  it('stops a mouse pour let go anywhere, or once the canister runs out', () => {
+    const { game, rerender } = setup({ ...BASE, mixer: MIXER })
+    const white = screen.getByRole('button', { name: /^White/ })
+    fireEvent.pointerDown(white, { button: 0, pointerId: 1 })
+    // Let go off the canister: the window hears it.
+    fireEvent.pointerUp(window, { button: 0, pointerId: 1 })
+    expect(game.setPour).toHaveBeenLastCalledWith(null)
+    // Held while it runs dry: the canister is disabled and never hears the pointer go up.
+    fireEvent.pointerDown(white, { button: 0, pointerId: 2 })
+    expect(game.setPour).toHaveBeenLastCalledWith('white')
+    const dry: MixerPanelHud = {
+      ...MIXER,
+      ingredients: MIXER.ingredients.map((i) => (i.id === 'white' ? { ...i, available: 0 } : i)),
+    }
+    const input = createKeyboardInput()
+    rerender(
+      <ProductionPanels
+        hud={{ ...BASE, mixer: dry }}
+        game={game}
+        input={input}
+        bindings={DEFAULT_KEY_BINDINGS}
+      />
+    )
+    expect(game.setPour).toHaveBeenLastCalledWith(null)
+  })
+
+  it('lights READY (and PERFECT) once the can would sell as the recipe', () => {
+    setup({ ...BASE, mixer: { ...MIXER, ounces: toOunces({ white: 3.5, yellow: 1 }) } })
+    const panel = screen.getByRole('dialog', { name: 'Mixer' })
+    expect(panel).toHaveTextContent(/(?<!NOT )READY/)
+    expect(panel).toHaveTextContent('Close enough: sells as Butter Up.')
+    expect(panel).toHaveTextContent('White 3.5 oz of 3 · a little over')
+  })
+
+  it('lights PERFECT within a quarter ounce, and says when it is too far off', () => {
+    const { unmount } = setup({
       ...BASE,
-      mixer: { ...MIXER, ounces: toOunces({ white: 2 }) },
+      mixer: { ...MIXER, ounces: toOunces({ white: 3.1, yellow: 0.9 }) },
     })
-    press('Digit2')
+    expect(screen.getByRole('dialog', { name: 'Mixer' })).toHaveTextContent('PERFECT')
+    unmount()
+    setup({ ...BASE, mixer: { ...MIXER, ounces: toOunces({ white: 4, yellow: 1 }) } })
+    expect(screen.getByRole('dialog', { name: 'Mixer' })).toHaveTextContent('NOT READY')
+  })
+
+  it('takes the can with Enter, empties it with Backspace and leaves with Esc', () => {
+    const { game } = setup({ ...BASE, mixer: { ...MIXER, ounces: toOunces({ white: 2 }) } })
+    press('Enter')
     press('Backspace')
-    expect(game.sendPanel).toHaveBeenCalledWith({ kind: 'mixerEmpty' })
-    expect(screen.getByRole('button', { name: /\+1 oz Yellow/ })).toHaveTextContent('0 oz')
+    press('Escape')
+    expect(game.sendPanel.mock.calls).toEqual([
+      [{ kind: 'mixerTake' }],
+      [{ kind: 'mixerEmpty' }],
+      [{ kind: 'mixerCancel' }],
+    ])
   })
 
-  it('Empty with only entries just clears them', () => {
-    const { game } = setup({ ...BASE, mixer: MIXER })
-    press('Digit1')
-    fireEvent.click(screen.getByRole('button', { name: /Empty/ }))
-    expect(game.sendPanel).not.toHaveBeenCalled()
-    expect(screen.getByRole('dialog', { name: 'Mixer' })).toHaveTextContent('4 oz left to fill')
-  })
-
-  it('ignores keys while paused', () => {
+  it('stops pouring and ignores keys while paused', () => {
     const { game } = setup({ ...BASE, mixer: MIXER }, true)
     press('Digit1')
     press('Escape')
     expect(game.sendPanel).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'Cancel (Esc)' })).toBeDisabled()
+    expect(game.setPour).not.toHaveBeenCalledWith('white')
+    expect(game.setPour).toHaveBeenLastCalledWith(null)
   })
 
-  it('blocks the game keys while open and frees them when it closes', () => {
+  it('stops pouring when it closes, and frees the game keys', () => {
     const { setBlocked, rerender, game } = setup({ ...BASE, mixer: MIXER })
     expect(setBlocked).toHaveBeenLastCalledWith(true)
+    press('Digit1')
     const input = createKeyboardInput()
     rerender(
       <ProductionPanels hud={BASE} game={game} input={input} bindings={DEFAULT_KEY_BINDINGS} />
     )
+    expect(game.setPour).toHaveBeenLastCalledWith(null)
     expect(setBlocked).toHaveBeenLastCalledWith(false)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -180,6 +229,7 @@ describe('the online game screen with a panel open', () => {
       subscribe: () => () => {},
       sendPanel,
       closeSheenPicker: () => {},
+      setPour: () => {},
       signals: createSignalChannel({ selfId: 'p1', now: () => 0 }).board,
       sendSignal: () => {},
     }

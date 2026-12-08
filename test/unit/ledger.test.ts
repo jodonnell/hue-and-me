@@ -18,6 +18,9 @@ import {
   finishedCanContents,
   hammerLid,
   hammerTicks,
+  materialCost,
+  toOunces,
+  toUnits,
   handOver,
   keptValue,
   operatingProfit,
@@ -193,8 +196,8 @@ function saveAndContinue(state: GameState, seed: number, config: Config = SHORT)
 function makeWhite(state: GameState, location: CanLocation): GameState {
   const taken = ok(takeEmptyCan(state, location, SHORT))
   let s = ok(applySheen(taken.state, taken.can.id, 'matte', SHORT))
-  for (let i = 0; i < 4; i++) s = ok(pourIngredient(s, taken.can.id, 'white', SHORT))
-  s = ok(updateCan(s, taken.can.id, (c) => putLid(c, SHORT)))
+  s = ok(pourIngredient(s, taken.can.id, 'white', 400, SHORT)).state
+  s = ok(updateCan(s, taken.can.id, (c) => putLid(c)))
   s = ok(updateCan(s, taken.can.id, (c) => hammerLid(c, hammerTicks(SHORT), SHORT)))
   s = ok(updateCan(s, taken.can.id, (c) => startShaking(c)))
   s = ok(updateCan(s, taken.can.id, (c) => shakeCan(c, shakeTicks(SHORT), SHORT)))
@@ -414,7 +417,7 @@ describe('the books over several days and saves', () => {
         testCan('can-4', slot('mixer-1'), {
           sheen: 'matte',
           state: 'mixing',
-          ounces: { white: 2, yellow: 0, blue: 0, red: 0, black: 0 },
+          ounces: { white: 200, yellow: 0, blue: 0, red: 0, black: 0 },
           cost: 3 + 2 + 2,
         }),
         finished('can-5', 'WHT-01', slot('front-counter', 0)),
@@ -428,7 +431,9 @@ describe('the books over several days and saves', () => {
     s = {
       ...s,
       players: s.players.map((p) =>
-        p.id === 'p1' ? { ...p, mixerLock: { stationId: 'mixer-1', slot: 0, canId: 'can-4' } } : p
+        p.id === 'p1'
+          ? { ...p, mixerLock: { stationId: 'mixer-1', slot: 0, canId: 'can-4', pouring: null } }
+          : p
       ),
     }
     s = ok(emptyMixerCan(s, 'p1', SHORT))
@@ -436,11 +441,12 @@ describe('the books over several days and saves', () => {
     expect(s.cans.map((c) => c.id)).toEqual(['can-3', 'can-4'])
     s = runUntil(s, 'results')
     // Sky Blue $26 with a 10% tip ($2.60, so $3); White $20 with 5% ($1) and $1 for walking out.
+    // Both are perfect mixes (exactly the recipe): 10% more as a bonus tip, $3 and $2 (5.4).
     const day1 = {
       ...money(zeroStats()),
       cansSold: 2,
       sales: 46,
-      tips: 5,
+      tips: 5 + 3 + 2,
       walkOutTips: 1,
       materialCost: SKY_BLUE + WHITE,
       // 2 oz of White poured out, and a White can binned.
@@ -451,12 +457,12 @@ describe('the books over several days and saves', () => {
       storedValue: SKY_BLUE,
       // The poured-out can: an empty Matte can.
       workInProgress: 3 + 2,
-      operatingProfit: 46 + 5 - 19 - 11,
-      cash: START + 51,
+      operatingProfit: 46 + 10 - 19 - 11,
+      cash: START + 56,
     })
     s = ok(confirmDay(readyBoth(s), SHORT))
     expect(s.closing).toEqual({ day: 1, storedValue: SKY_BLUE, workInProgress: 5 })
-    expect(s.cash).toBe(START + 51)
+    expect(s.cash).toBe(START + 56)
 
     // Saved and continued before day 2: every total, the cash and the closing figures kept.
     const continued = saveAndContinue(s, 11)
@@ -469,7 +475,7 @@ describe('the books over several days and saves', () => {
     s = ok(recordPurchase(s, { category: 'cans', amount: 15 }))
     s = ok(recordPurchase(s, { category: 'ingredients', amount: 16 }))
     expect(recordPurchase(s, { category: 'storage', amount: 1000 }).ok).toBe(false)
-    expect(s.cash).toBe(START + 51 - 31)
+    expect(s.cash).toBe(START + 56 - 31)
 
     // Day 2: the stored Sky Blue sold by walking out; a White made from stock; the empty can
     // thrown away in the review.
@@ -504,8 +510,9 @@ describe('the books over several days and saves', () => {
       ...money(zeroStats()),
       cansSold: 1,
       sales: 26,
-      // Full patience: 10% ($2.60, so $3), and 5% ($1.30, so $1) for walking out.
-      tips: 4,
+      // Full patience: 10% ($2.60, so $3), and 5% ($1.30, so $1) for walking out; a perfect
+      // mix: $3 more.
+      tips: 4 + 3,
       walkOutTips: 1,
       materialCost: SKY_BLUE,
       spentOnCans: 15,
@@ -517,15 +524,15 @@ describe('the books over several days and saves', () => {
       waste: 5,
       storedValue: WHITE,
       workInProgress: 0,
-      operatingProfit: 26 + 4 - SKY_BLUE - 5,
-      cash: START + 51 - 31 + 30,
+      operatingProfit: 26 + 7 - SKY_BLUE - 5,
+      cash: START + 56 - 31 + 33,
     })
 
     // Saved at the results (the review carried out as it stands), and continued at day 3.
     const lifetime = {
       cansSold: 3,
       sales: 72,
-      tips: 9,
+      tips: 17,
       walkOutTips: 2,
       materialCost: SKY_BLUE + WHITE + SKY_BLUE,
       waste: 2 + WHITE + 5,
@@ -540,7 +547,7 @@ describe('the books over several days and saves', () => {
     const day3 = saveAndContinue(s, 12)
     expect(day3.day.number).toBe(3)
     expect(money(day3.stats)).toEqual(lifetime)
-    expect(day3.cash).toBe(START + 72 + 9 - 31)
+    expect(day3.cash).toBe(START + 72 + 17 - 31)
     expect(day3.cash).toBe(expectedCash(day3))
     expect(day3.closing).toEqual({ day: 2, storedValue: WHITE, workInProgress: 0 })
     // Confirming in the running game records the same as the save did.
@@ -559,13 +566,21 @@ describe('the books over several days and saves', () => {
       let s = createGame(seed)
       // Supplies that came in at cost (purchases), so the material balance can be checked.
       let added = 0
+      // Cans made, and cans emptied at the mixer, so far (save codes number cans afresh, so
+      // counted here): each rounds its cost to the dollar once.
+      let madeCans = 0
+      let emptied = 0
       const v0 = stockValue(s.stock)
       let rng = seed * 7919
       const next = () => (rng = (rng * 48271) % 2147483647)
       const balanced = (state: GameState) => {
         expect(state.cash).toBe(expectedCash(state))
-        expect(stockValue(state.stock) + cansValue(state.cans) + state.stats.materialCost).toBe(
-          v0 + added - state.stats.waste
+        // Exact but for rounding: each can's cost is rounded to whole dollars once, and since
+        // 5.4 a can may hold fractions of an ounce: its cost is rounded to the dollar, at most
+        // 50¢ off for each can filled (made) or poured out (emptied), and the stock's own value.
+        const material = stockValue(state.stock) + cansValue(state.cans) + state.stats.materialCost
+        expect(Math.abs(material - (v0 + added - state.stats.waste))).toBeLessThanOrEqual(
+          (madeCans + emptied + 1) / 2
         )
         expect(operatingProfit(state.stats)).toBe(
           state.stats.sales + state.stats.tips - state.stats.materialCost - state.stats.waste
@@ -573,6 +588,8 @@ describe('the books over several days and saves', () => {
       }
       for (let day = 1; day <= 3; day++) {
         const report = runBots(s, 9000, { bots: ['p1', 'p2'], untilResults: true, restock: false })
+        madeCans += report.state.nextCanId - s.nextCanId
+        emptied += report.mixesRedone
         s = report.state
         expect(s.day).toMatchObject({ number: day, phase: 'results' })
         expect(s.day.stats.cansSold).toBeGreaterThan(0)
@@ -601,7 +618,7 @@ describe('the books over several days and saves', () => {
         added += cans * CONFIG.pricing.canCost
         const ounces = 8
         s = ok(recordPurchase(s, { category: 'ingredients', amount: ounces }))
-        const white = s.stock.ounces.white + ounces
+        const white = s.stock.ounces.white + toUnits(ounces)
         s = { ...s, stock: { ...s.stock, ounces: { ...s.stock.ounces, white } } }
         added += ounces
         expect(recordPurchase(s, { category: 'storage', amount: s.cash + 1 }).ok).toBe(false)
@@ -619,34 +636,28 @@ describe('the books over several days and saves', () => {
 })
 
 describe('the closing figures in saves', () => {
-  it('are recorded after a pending pour finishes, so they match the cans saved', () => {
+  it('count a can left in the mixer as work in progress, as it is', () => {
     let s = runUntil(open(createGame(6, SHORT)), 'results')
+    const ounces = toOunces({ white: 3 })
     s = {
       ...s,
-      cans: [testCan('can-1', slot('mixer-1'), { sheen: 'matte', cost: 3 + 2 })],
-      nextCanId: 2,
-      pours: [
-        {
-          stationId: 'mixer-1',
-          slot: 0,
-          canId: 'can-1',
-          queue: ['white', 'white', 'white'],
-          nextPourTick: s.tick + 1,
-        },
+      cans: [
+        testCan('can-1', slot('mixer-1'), {
+          sheen: 'matte',
+          state: 'mixing',
+          ounces,
+          cost: materialCost(ounces, 'matte', SHORT),
+        }),
       ],
+      nextCanId: 2,
     }
     const lobby = addLobbyPlayer(createLobbyAs('Rosa', 'teal'), 'p2', 'Theo')
     const campaign = captureCampaign(s, lobby, SHORT)!
-    // The Matte can and 3 oz of White ($1 each), poured at save time.
+    // The Matte can and 3 oz of White ($1 each).
     expect(campaign.storedCans.map((c) => c.cost)).toEqual([3 + 2 + 3])
     expect(campaign.closing).toEqual({ day: 1, storedValue: 0, workInProgress: 3 + 2 + 3 })
-    expect(campaign.stock.ounces.white).toBe(s.stock.ounces.white - 3)
-    // In the running game the pour waits for tomorrow, so confirming records the can as it is.
-    expect(ok(confirmDay(readyBoth(s), SHORT)).closing).toEqual({
-      day: 1,
-      storedValue: 0,
-      workInProgress: 3 + 2,
-    })
+    expect(campaign.stock.ounces.white).toBe(s.stock.ounces.white)
+    expect(ok(confirmDay(readyBoth(s), SHORT)).closing).toEqual(campaign.closing)
   })
 })
 

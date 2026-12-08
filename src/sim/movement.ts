@@ -10,7 +10,6 @@ import type {
   CanReview,
   CartChange,
   Focus,
-  IngredientId,
   DayStep,
   EndDayVote,
   MachineMove,
@@ -43,7 +42,6 @@ const ACTIONS: readonly PlayerAction[] = [
   'interact',
   'mixerCancel',
   'mixerEmpty',
-  'mixerDispense',
   'mixerTake',
   'claimOrder',
   'dayReady',
@@ -156,18 +154,6 @@ export function toMachineMove(value: unknown, maxTile: number): MachineMove | nu
   return { step, stationId, x, y, facing }
 }
 
-/** Pours from untrusted input: at most `max` known ingredients, or `null`. */
-export function toPours(value: unknown, max: number): IngredientId[] | null {
-  if (!Array.isArray(value) || value.length > max) return null
-  const pours: IngredientId[] = []
-  for (const raw of value as unknown[]) {
-    const id = INGREDIENT_IDS.find((i) => i === raw)
-    if (!id) return null
-    pours.push(id)
-  }
-  return pours
-}
-
 /** A seen focus from untrusted input: a fresh `Focus`, `null`, or `undefined` if malformed. */
 function toFocus(value: unknown): Focus | null | undefined {
   if (value === null) return null
@@ -198,11 +184,11 @@ function toAction(value: unknown): PlayerAction | null {
 /**
  * Turns untrusted input (e.g. from the guest) into a valid `PlayerInput`: each axis becomes -1, 0
  * or 1 by sign; anything that isn't a finite number becomes 0. A missing or unknown action becomes
- * `none`. `hold` is kept only when it is exactly `true`. `sheen` is kept only with `interact`,
- * `pours` only with `mixerDispense`, `claim` only with `claimOrder`, and `ready` (a boolean) and
+ * `none`. `hold` is kept only when it is exactly `true`, and `pour` only when it names a known
+ * ingredient (anything else there is dropped, pouring nothing). `sheen` is kept only with
+ * `interact`, `claim` only with `claimOrder`, and `ready` (a boolean) and
  * `readyFor` (a day step) only with `dayReady`, `review` only with `reviewCan`, and `cart` only
- * with `cartChange`; an unknown sheen, pours that aren't a can's worth of known ingredients, a
- * malformed claim, ready mark, review mark, cart change, machine move (`machine`, only with
+ * with `cartChange`; an unknown sheen, a malformed claim, ready mark, review mark, cart change, machine move (`machine`, only with
  * `moveMachine`) or end-day vote (`endDay`, only with `endDay`) drop the command.
  */
 export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInput {
@@ -240,16 +226,10 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     }
   }
   if (Object.hasOwn(record, 'hold') && record.hold === true) input.hold = true
-  if (input.action === 'mixerDispense') {
-    const pours = toPours(
-      Object.hasOwn(record, 'pours') ? record.pours : undefined,
-      config.canSizeOunces
-    )
-    if (pours) input.pours = pours
-    else {
-      log.warn('Invalid pours; command ignored', { pours: typeof record.pours })
-      input.action = 'none'
-    }
+  if (Object.hasOwn(record, 'pour') && record.pour !== undefined) {
+    const pour = INGREDIENT_IDS.find((i) => i === record.pour)
+    if (pour) input.pour = pour
+    else log.warn('Invalid pour ignored', { pour: typeof record.pour })
   }
   if (input.action === 'dayReady') {
     const ready = Object.hasOwn(record, 'ready') ? record.ready : undefined

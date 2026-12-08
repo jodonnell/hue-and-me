@@ -1,4 +1,4 @@
-import type { Focus, GameState, PlayerId } from '@/src/sim'
+import type { IngredientId, Focus, GameState, PlayerId } from '@/src/sim'
 import type { PlayerHud } from './hud'
 import type { KeyboardInput } from './keyboard'
 import type { PanelCommand } from './panels'
@@ -46,6 +46,11 @@ export interface PlayableGame {
   subscribe(listener: () => void): () => void
   /** A production panel's button (sheen picker, mixer panel): sent to the sim next tick. */
   sendPanel(command: PanelCommand): void
+  /**
+   * The mixer panel's canister held down (5.4: hold to pour), or `null` when let go: it pours each
+   * tick until let go (at least one tick).
+   */
+  setPour(ingredient: IngredientId | null): void
   /** Closes the sheen picker with nothing chosen. */
   closeSheenPicker(): void
   /** Pings and quick messages, this player's and the partner's (see `signals.ts`). */

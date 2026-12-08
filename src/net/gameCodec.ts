@@ -40,7 +40,6 @@ import {
   type IngredientId,
   type MachineKind,
   type MixerLock,
-  type MixerPour,
   type MoneyEvent,
   type Order,
   type OrderItem,
@@ -283,24 +282,10 @@ function decodeMixerLock(value: unknown, layout: StoreLayout): MixerLock | null 
   if (!isObject(value)) return null
   const where = decodeSlotRef(value, layout, 'mixer')
   const canId = id(field(value, 'canId'))
-  return where && canId !== null ? { ...where, canId } : null
-}
-
-function decodePour(value: unknown, layout: StoreLayout, config: Config): MixerPour | null {
-  if (!isObject(value)) return null
-  const where = decodeSlotRef(value, layout, 'mixer')
-  const canId = id(field(value, 'canId'))
-  const nextPourTick = int(field(value, 'nextPourTick'), 0, Number.MAX_SAFE_INTEGER)
-  const rawQueue = field(value, 'queue')
-  if (!where || canId === null || nextPourTick === null || !Array.isArray(rawQueue)) return null
-  if (rawQueue.length < 1 || rawQueue.length > config.canSizeOunces) return null
-  const queue: IngredientId[] = []
-  for (const raw of rawQueue as unknown[]) {
-    const ingredient = oneOf(INGREDIENT_IDS, raw)
-    if (!ingredient) return null
-    queue.push(ingredient)
-  }
-  return { ...where, canId, queue, nextPourTick }
+  const rawPouring = field(value, 'pouring')
+  const pouring = rawPouring === null ? null : oneOf(INGREDIENT_IDS, rawPouring)
+  if (!where || canId === null || pouring === undefined) return null
+  return { ...where, canId, pouring }
 }
 
 function decodePlayer(
@@ -740,7 +725,7 @@ function decodeMoneyEvents(
     const eventId = int(field(raw, 'id'), 1, nextId - 1)
     const at = int(field(raw, 'tick'), 0, tick)
     const amount = int(field(raw, 'amount'), 1, Number.MAX_SAFE_INTEGER)
-    const kind = oneOf(['sale', 'tip', 'walkOut'] as const, field(raw, 'kind'))
+    const kind = oneOf(['sale', 'tip', 'walkOut', 'perfect'] as const, field(raw, 'kind'))
     const x = int(field(raw, 'x'), -scale, (layout.width + 1) * scale)
     const y = int(field(raw, 'y'), -scale, (layout.height + 1) * scale)
     if (eventId === null || at === null || amount === null || !kind || x === null || y === null) {
@@ -797,7 +782,6 @@ export function decodeSnapshotState(
   const rawCans = field(value, 'cans')
   const stock = readStock(field(value, 'stock'), NET_CONFIG.maxStockAmount)
   const unlocks = decodeUnlocks(field(value, 'unlocks'), config)
-  const rawPours = field(value, 'pours')
   const nextCustomerId = int(field(value, 'nextCustomerId'), 1, Number.MAX_SAFE_INTEGER)
   const nextOrderNumber = int(field(value, 'nextOrderNumber'), 1, Number.MAX_SAFE_INTEGER)
   const day = decodeDay(field(value, 'day'), config)
@@ -815,7 +799,6 @@ export function decodeSnapshotState(
   if (!isShelfCapacity(shelfCapacity(layout), config)) return null
   // The last review was of an earlier day.
   if (closing.day >= day.number) return null
-  if (!Array.isArray(rawPours) || rawPours.length > NET_CONFIG.maxStations) return null
   if (!Array.isArray(rawPlayers) || rawPlayers.length !== PLAYER_IDS.length) return null
   if (!Array.isArray(rawCans) || rawCans.length > NET_CONFIG.maxCans) return null
 
@@ -851,23 +834,21 @@ export function decodeSnapshotState(
     if (group.cans.length > NET_CONFIG.maxOrderItems) return null
     if (canGroupProblem(group.cans, group.kind) !== null) return null
   }
-  // At most one pour per mixer slot, each pouring into the can that is in that slot.
-  const pours: MixerPour[] = []
-  for (const raw of rawPours as unknown[]) {
-    const pour = decodePour(raw, layout, config)
-    if (!pour || pours.some((p) => p.stationId === pour.stationId && p.slot === pour.slot)) {
-      return null
-    }
-    const can = cans.find((c) => c.id === pour.canId)
+  // A mixer panel holds a can that is in that mixer slot, one panel per slot, and only a can
+  // still open (no lid) pours.
+  const locks = players.flatMap((p) => (p.mixerLock ? [p.mixerLock] : []))
+  for (const [index, lock] of locks.entries()) {
+    const can = cans.find((c) => c.id === lock.canId)
     if (
       !can ||
       can.location.kind !== 'slot' ||
-      can.location.stationId !== pour.stationId ||
-      can.location.slot !== pour.slot
+      can.location.stationId !== lock.stationId ||
+      can.location.slot !== lock.slot ||
+      locks.some((l, i) => i < index && l.stationId === lock.stationId && l.slot === lock.slot)
     ) {
       return null
     }
-    pours.push(pour)
+    if (lock.pouring !== null && can.state !== 'mixing') return null
   }
   const visitors = decodeCustomersAndOrders(
     field(value, 'customers'),
@@ -906,7 +887,6 @@ export function decodeSnapshotState(
     nextCanId,
     stock,
     unlocks,
-    pours,
     customers: visitors.customers,
     orders: visitors.orders,
     nextCustomerId,

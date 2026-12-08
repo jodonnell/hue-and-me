@@ -7,8 +7,10 @@ import type {
 } from '@/src/session'
 import {
   CONFIG,
+  formatOunces,
   productKind,
   productName,
+  toUnits,
   type MachineKind,
   type CartProduct,
   type DayForecast,
@@ -128,7 +130,9 @@ function ProductRow({
   disabled: boolean
 }) {
   const name = productName(product.id)
-  const words = (n: number) => `${n} ${unitWord(product.kind, n)}`
+  // Ingredients in stock may be fractional (5.4): shown to a tenth of an ounce.
+  const words = (n: number) =>
+    `${product.kind === 'ingredient' ? formatOunces(toUnits(n)) : n} ${unitWord(product.kind, n)}`
   const needed = forecastFor(forecast, product.id)
   const pack = words(product.packUnits)
   const label = product.packUnits === 1 ? name : `${name}, ${pack}`

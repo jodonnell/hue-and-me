@@ -54,8 +54,7 @@ const SHAKEN_OR_SHAKING: ReadonlySet<Can['state']> = new Set([
  */
 export function placeProblem(
   station: Readonly<Station>,
-  can: Readonly<CanContents>,
-  config: Config = CONFIG
+  can: Readonly<CanContents>
 ): string | null {
   switch (station.type) {
     case 'mixer':
@@ -65,7 +64,7 @@ export function placeProblem(
       if (canBeHammered(can)) return null
       if (can.state !== 'empty' && can.state !== 'mixing') return 'Already sealed.'
       if (can.sheen === null) return 'Needs a sheen.'
-      if (totalOunces(can.ounces) !== config.canSizeOunces) return 'Fill the can before lidding.'
+      if (totalOunces(can.ounces) === 0) return 'Pour some paint first.'
       return null
     case 'shaker':
       if (can.state === 'sealed') return null
@@ -114,7 +113,7 @@ export function slotUnavailableReason(
   const holding = carriedCan(state, playerId)
   if (holding) {
     if (inSlot) return station.type === 'shaker' ? 'Shaker is busy.' : null
-    return placeProblem(station, holding, config)
+    return placeProblem(station, holding)
   }
   return inSlot ? slotLockedReason(state, station, slot, playerId, config) : null
 }
@@ -124,12 +123,9 @@ export function slotUnavailableReason(
  * a lid on a can that has none (only a can restored from an older save sits there without one),
  * otherwise pick it up (a sealed can).
  */
-export function lidAction(
-  can: Readonly<Can>,
-  config: Config = CONFIG
-): 'putLid' | 'hammer' | 'pickUp' {
+export function lidAction(can: Readonly<Can>): 'putLid' | 'hammer' | 'pickUp' {
   if (canBeHammered(can)) return 'hammer'
-  return putLid(can, config).ok ? 'putLid' : 'pickUp'
+  return putLid(can).ok ? 'putLid' : 'pickUp'
 }
 
 function replaceCan(state: GameState, can: Can): GameState {
@@ -140,13 +136,12 @@ function replaceCan(state: GameState, can: Can): GameState {
 export function lidCanAt(
   state: GameState,
   station: Readonly<Station>,
-  slot: number,
-  config: Config = CONFIG
+  slot: number
 ): Outcome<GameState> {
   if (station.type !== 'lidStation') return { ok: false, reason: 'No lid station here.' }
   const can = canInSlot(state, station.id, slot)
   if (!can) return { ok: false, reason: 'The lid station is empty.' }
-  const result = putLid(can, config)
+  const result = putLid(can)
   return result.ok ? { ok: true, value: replaceCan(state, result.value) } : result
 }
 
@@ -159,14 +154,13 @@ export function placeCanIn(
   state: GameState,
   can: Readonly<Can>,
   station: Readonly<Station>,
-  slot: number,
-  config: Config = CONFIG
+  slot: number
 ): Outcome<GameState> {
-  const problem = placeProblem(station, can, config)
+  const problem = placeProblem(station, can)
   if (problem) return { ok: false, reason: problem }
   let placed: Can = { ...can, location: { kind: 'slot', stationId: station.id, slot } }
   if (station.type === 'lidStation' && !canBeHammered(placed)) {
-    const lidded = putLid(placed, config)
+    const lidded = putLid(placed)
     if (!lidded.ok) return lidded
     placed = lidded.value
   }

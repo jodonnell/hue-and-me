@@ -25,7 +25,7 @@ import {
   type PlayerId,
 } from '@/src/sim'
 import { dayRating, shelfCapacity, type Medal } from '@/src/sim/review'
-import { runBots, shopFor, shortOfRoom, type BotReport } from './playtestBot'
+import { POUR_AIMS, runBots, shopFor, shortOfRoom, type BotReport } from './playtestBot'
 
 /*
  * The economy simulation (3.7): the playtest bots (`playtestBot.ts`) play a campaign day after
@@ -65,12 +65,13 @@ export const DAY_TICKS = secondsToTicks(400)
 /**
  * Bot speeds (2.10): `fast` is the bots' default (0.3 s reaction, 0.2 s per mixer key), `human`
  * the human-speed settings (0.8 s reaction, 0.5 s per mixer key), and `slow` (4.4) a sloppier
- * pair still learning the recipes (1.5 s reaction, 1 s per mixer key).
+ * pair still learning the recipes (1.5 s reaction, 1 s per mixer key). Each lets go of the
+ * mixer's canisters as well as it plays (5.4, `POUR_AIMS`).
  */
 export const BOT_SPEEDS = {
-  fast: { reactionTicks: 6, panelTicksPerKey: 4 },
-  human: { reactionTicks: 16, panelTicksPerKey: 10 },
-  slow: { reactionTicks: 30, panelTicksPerKey: 20 },
+  fast: { reactionTicks: 6, panelTicksPerKey: 4, pourAim: POUR_AIMS.careful },
+  human: { reactionTicks: 16, panelTicksPerKey: 10, pourAim: POUR_AIMS.human },
+  slow: { reactionTicks: 30, panelTicksPerKey: 20, pourAim: POUR_AIMS.sloppy },
 } as const
 
 export type BotSpeed = keyof typeof BOT_SPEEDS
@@ -130,6 +131,12 @@ export interface EconomyDay {
   purchases: number
   /** Paint thrown away today, at material cost. */
   waste: number
+  /** Cans sold today as perfect mixes (5.4: every ingredient within the bonus tolerance). */
+  perfectMixes: number
+  /** Finished cans too far off any color to sell, thrown away (see `BotReport.refusedCans`). */
+  refusedCans: number
+  /** Mixes poured too far off and emptied at the mixer to pour again. */
+  mixesRedone: number
   /** Finished cans left over at the results (not sold today: finished, set aside or stored). */
   leftover: number
   /** Of those, the ones on the completed-paint shelf. */
@@ -380,6 +387,9 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
       tips: stats.tips,
       purchases: stats.spentOnCans + stats.spentOnSheens + stats.spentOnIngredients,
       waste: stats.waste,
+      perfectMixes: report.perfectMixes,
+      refusedCans: report.refusedCans,
+      mixesRedone: report.mixesRedone,
       leftover,
       onShelf,
       shelf: shelfCapacity(state.layout),

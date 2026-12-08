@@ -7,13 +7,12 @@ import {
 } from '@/src/net'
 import {
   CONFIG,
-  dispenseProblem,
   findFocus,
   isKeyCommand,
   movePlayer,
   movementInput,
+  pourAtPanel,
   tickDurationMs,
-  totalOunces,
   type Can,
   type Config,
   type GameState,
@@ -28,7 +27,7 @@ import { createFixedStepClock } from './fixedStep'
 import type { GameFrame, NetGame } from './gameFrame'
 import { playerHudEqual, selectPlayerHud } from './hud'
 import { createKeyboardInput } from './keyboard'
-import { createProductionPanels, refusedDispenseNotice } from './panels'
+import { createProductionPanels } from './panels'
 import { createSignalChannel } from './signals'
 import { createSnapshotTimeline } from './snapshotTimeline'
 import { realClock, type Clock, type Timers } from './timers'
@@ -44,6 +43,10 @@ import { realClock, type Clock, type Timers } from './timers'
  * - doesn't predict commands: a can moves when the host's snapshot says it has. A command
  *   carries the focus the guest saw, worked out from its own latest view (the newest snapshot
  *   with its predicted self), and the host runs it only if that is still the guest's focus there;
+ * - predicts its own pouring at the mixer panel (5.4) for the panel and its own mixer only: each
+ *   input holding a canister key that the host hasn't used yet is poured again on top of the
+ *   newest snapshot with the sim's own `pourAtPanel`. The host pours exactly one tick per input
+ *   held, so the can ends up where the host says (unless the partner used the same stock first);
  * - draws its partner a little in the past, between two snapshots (`snapshotTimeline.ts`).
  *
  * Prediction treats the partner as standing where the newest snapshot has them, and every replay
@@ -88,16 +91,19 @@ export interface GuestGameOptions {
 /**
  * The cans a guest draws: `drawn` (as of the snapshot its partner is drawn from), except that any
  * can this player holds, or held, in either state is taken from `latest`, since the player itself
- * is drawn at its newest (predicted) position. A drawn can that would share a slot with one of
+ * is drawn at its newest (predicted) position; so is the can at this player's mixer panel
+ * (`pouringInto`), whose paint is predicted. A drawn can that would share a slot with one of
  * those is left out.
  */
 export function cansForGuestFrame(
   drawn: readonly Can[],
   latest: readonly Can[],
-  selfId: PlayerId
+  selfId: PlayerId,
+  pouringInto: string | null = null
 ): Can[] {
   const mine = (can: Can) => can.location.kind === 'player' && can.location.playerId === selfId
   const own = new Set<string>()
+  if (pouringInto !== null && latest.some((c) => c.id === pouringInto)) own.add(pouringInto)
   for (const can of drawn) if (mine(can)) own.add(can.id)
   for (const can of latest) if (mine(can)) own.add(can.id)
   const ownCans = latest.filter((can) => own.has(can.id))
@@ -115,30 +121,13 @@ export function cansForGuestFrame(
   return [...others, ...ownCans]
 }
 
-/**
- * The pours a guest draws: each one from the same state its can is drawn from (`latest` for the
- * player's own cans, `drawn` for the rest; see `cansForGuestFrame`).
- */
-export function poursForGuestFrame(
-  cans: readonly Can[],
-  drawn: Pick<GameState, 'cans' | 'pours'>,
-  latest: Pick<GameState, 'cans' | 'pours'>
-): GameState['pours'] {
-  const fromLatest = new Set(cans.filter((c) => latest.cans.includes(c)).map((c) => c.id))
-  const fromDrawn = new Set(
-    cans.filter((c) => !fromLatest.has(c.id) && drawn.cans.includes(c)).map((c) => c.id)
-  )
-  return [
-    ...drawn.pours.filter((p) => fromDrawn.has(p.canId)),
-    ...latest.pours.filter((p) => fromLatest.has(p.canId)),
-  ]
-}
-
 interface SentInput {
   seq: number
   move: PlayerInput
-  /** It closed the mixer panel (Cancel or Dispense), so the host lets the player go then. */
+  /** It closed the mixer panel (Cancel or Take), so the host lets the player go then. */
   unlocks: boolean
+  /** The canister key it held at the mixer panel, if any (5.4). */
+  pour: IngredientId | null
 }
 
 export function createGuestGame({
@@ -191,16 +180,6 @@ export function createGuestGame({
   let running = false
   let stopped = false
   let paused = false
-  /**
-   * The last Dispense sent and not yet answered: once the host has used it, the guest checks it
-   * started pouring (the partner may have used the stock first) and says why if not.
-   */
-  let sentDispense: {
-    seq: number
-    lock: NonNullable<Player['mixerLock']>
-    pours: IngredientId[]
-    ouncesBefore: number
-  } | null = null
   let cancelTimer: (() => void) | null = null
 
   const withSelf = (state: GameState, self: Player): GameState => ({
@@ -208,8 +187,18 @@ export function createGuestGame({
     players: state.players.map((p) => (p.id === selfId ? self : p)),
   })
 
+  /**
+   * The newest snapshot with the predicted self in it and, at the mixer panel, the pours the host
+   * hasn't used yet poured on top (each tick a canister key was held, as the host will).
+   */
   const refresh = () => {
-    view = withSelf(server, selfCurrent)
+    let next = withSelf(server, selfCurrent)
+    if (selfCurrent.mixerLock) {
+      for (const sent of pending) next = pourAtPanel(next, selfId, sent.pour, config)
+      // The predicted lock (what's pouring) goes with the predicted self.
+      selfCurrent = { ...selfCurrent, mixerLock: selfOf(next).mixerLock }
+    }
+    view = next
     notify()
   }
 
@@ -232,25 +221,6 @@ export function createGuestGame({
     return self
   }
 
-  /** After the host used a Dispense: if it poured nothing, tell the player why. */
-  const checkDispense = (dispense: NonNullable<typeof sentDispense>) => {
-    sentDispense = null
-    const can = server.cans.find((c) => c.id === dispense.lock.canId)
-    const pouring = server.pours.some((p) => p.canId === dispense.lock.canId)
-    const poured = can && totalOunces(can.ounces) >= dispense.ouncesBefore + dispense.pours.length
-    if (pouring || poured) return
-    // Why, as the host saw it: the same check with the panel still open.
-    const before: GameState = {
-      ...server,
-      players: server.players.map((p) =>
-        p.id === selfId ? { ...p, mixerLock: dispense.lock } : p
-      ),
-    }
-    const reason =
-      dispenseProblem(before, selfId, dispense.pours, config) ?? 'The mixer could not pour.'
-    panels.notify(refusedDispenseNotice(reason))
-  }
-
   const clock = createFixedStepClock({
     stepMs,
     maxCatchUpSteps: NET_CONFIG.guestMaxCatchUpTicks,
@@ -266,8 +236,10 @@ export function createGuestGame({
         action: 'none',
         seenFocus: null,
       }
-      // Holding interact (hammering) goes every tick, whatever else is pressed.
+      // Holding interact (hammering) goes every tick, whatever else is pressed; so does a
+      // canister key held at the mixer panel (pouring).
       if (read.hold) sent.hold = true
+      if (read.pour !== undefined && selfCurrent.mixerLock) sent.pour = read.pour
       if (isKeyCommand(action)) {
         // A key command goes with the focus shown right now; with nothing it applies to, it's
         // dropped (so is one that can only be refused).
@@ -309,24 +281,10 @@ export function createGuestGame({
       } else if (action !== 'none' && selfCurrent.mixerLock) {
         // A mixer panel button: it acts on the mixer the player is held at.
         sent.action = action
-        if (action === 'mixerDispense') {
-          sent.pours = [...(read.pours ?? [])]
-          const lock = selfCurrent.mixerLock
-          const can = view.cans.find((c) => c.id === lock.canId)
-          sentDispense = {
-            seq,
-            lock,
-            pours: sent.pours,
-            ouncesBefore: can ? totalOunces(can.ounces) : 0,
-          }
-        }
       }
       connection.send(encodeMessage({ t: 'input', input: sent }))
-      const unlocks =
-        sent.action === 'mixerCancel' ||
-        sent.action === 'mixerDispense' ||
-        sent.action === 'mixerTake'
-      pending.push({ seq, move, unlocks })
+      const unlocks = sent.action === 'mixerCancel' || sent.action === 'mixerTake'
+      pending.push({ seq, move, unlocks, pour: sent.pour ?? null })
       if (pending.length > NET_CONFIG.maxUnackedInputs) {
         pending = pending.slice(-NET_CONFIG.maxUnackedInputs)
       }
@@ -368,16 +326,18 @@ export function createGuestGame({
       // The partner between two snapshots, this player between its own last two ticks.
       // Cans as of the snapshot the partner is being drawn from, so a can stays in the partner's
       // hands until they get there; this player's own cans as of the newest snapshot.
-      const cans = cansForGuestFrame(from.cans, view.cans, selfId)
-      // Each mixer's pour from the same snapshot as the can it pours into, so the icon (can
-      // ounces plus what's left to pour) never comes out an ounce short.
-      const pours = poursForGuestFrame(cans, from, view)
+      // The can at this player's mixer panel too, as predicted while pouring.
+      const cans = cansForGuestFrame(
+        from.cans,
+        view.cans,
+        selfId,
+        selfCurrent.mixerLock?.canId ?? null
+      )
       // Customers walk between the same two snapshots as the partner; the orders they carry
       // come from the newer one, so a number never shows before its order.
       const place = (self: Player, partners: readonly Player[], at: GameState): GameState => ({
         ...view,
         cans,
-        pours,
         customers: at.customers,
         orders: to.orders,
         players: view.players.map((p) =>
@@ -404,6 +364,7 @@ export function createGuestGame({
       return () => listeners.delete(listener)
     },
     sendPanel: (command) => panels.send(command),
+    setPour: (ingredient) => panels.setPour(ingredient),
     closeSheenPicker: () => panels.closeSheenPicker(),
     signals: signals.board,
     sendSignal(request) {
@@ -425,7 +386,6 @@ export function createGuestGame({
       timeline.add(server)
       ack = Math.max(ack, snapshot.ack)
       pending = pending.filter((sent) => sent.seq > ack)
-      if (sentDispense && sentDispense.seq <= ack) checkDispense(sentDispense)
       selfCurrent = reconcile()
       refresh()
     },

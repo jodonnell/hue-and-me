@@ -165,7 +165,7 @@ describe('the shop in networked play', () => {
     expect(state.stock).toEqual({
       emptyCans: start.emptyCans + 4,
       sheens: { ...start.sheens, matte: start.sheens.matte + 5 },
-      ounces: { ...start.ounces, white: start.ounces.white + 16, blue: start.ounces.blue + 16 },
+      ounces: { ...start.ounces, white: start.ounces.white + 1600, blue: start.ounces.blue + 1600 },
     })
     // The guest sees the delivery and the cash.
     expect(guest.getHud().cash).toBe(state.cash)

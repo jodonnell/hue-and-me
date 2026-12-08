@@ -9,13 +9,16 @@ function withCans(cans: Can[]): GameState {
 const SKY_BLUE = toOunces({ white: 3, blue: 1 })
 
 describe('can tags (code text on cans)', () => {
-  it('names a full catalog color by code, a full non-catalog can as Custom, a partial by ounces', () => {
-    expect(canTagText({ ounces: SKY_BLUE })).toBe('BLU-02')
+  it('names paint that sells as a color by code (starred when perfect), else Custom or its ounces', () => {
+    expect(canTagText({ ounces: SKY_BLUE })).toBe('BLU-02 ★')
+    expect(canTagText({ ounces: toOunces({ white: 3.5, blue: 1 }) })).toBe('BLU-02')
     expect(canTagText({ ounces: toOunces({ white: 1, yellow: 1, blue: 1, black: 1 }) })).toBe(
       'Custom'
     )
-    expect(canTagText({ ounces: toOunces({ white: 3 }) })).toBe('W3 · 3/4 oz')
-    expect(canTagText({ ounces: toOunces({ white: 1, black: 1 }) })).toBe('W1 K1 · 2/4 oz')
+    expect(canTagText({ ounces: toOunces({ white: 2.5 }) })).toBe('W2.5 · 2.5 oz')
+    expect(canTagText({ ounces: toOunces({ white: 1.23, black: 0.9 }) })).toBe('W1.2 K0.9 · 2.1 oz')
+    // Lidded short of any color: it can't be finished as one.
+    expect(canTagText({ ounces: toOunces({ white: 2.5 }), state: 'looseLid' })).toBe('Custom')
     expect(canTagText({ ounces: toOunces({}) })).toBeNull()
   })
 
@@ -37,12 +40,12 @@ describe('can tags (code text on cans)', () => {
     ])
     const plain = { forOrder: null, raised: false }
     expect(canTags(state, CONFIG)).toEqual([
-      { canId: 'can-1', text: 'BLU-02', swatch: swatchColor(SKY_BLUE), ...plain },
+      { canId: 'can-1', text: 'BLU-02 ★', swatch: swatchColor(SKY_BLUE), ...plain },
       // On the shelf, with its sheen.
-      { canId: 'can-2', text: 'BLU-02 M', swatch: swatchColor(SKY_BLUE), ...plain },
+      { canId: 'can-2', text: 'BLU-02 M ★', swatch: swatchColor(SKY_BLUE), ...plain },
       {
         canId: 'can-5',
-        text: 'W1 B1 · 2/4 oz',
+        text: 'W1 B1 · 2 oz',
         swatch: swatchColor(toOunces({ white: 1, blue: 1 })),
         ...plain,
       },

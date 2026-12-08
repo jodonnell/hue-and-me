@@ -1,8 +1,9 @@
 import {
   CONFIG,
-  INGREDIENT_IDS,
   deskClaims,
-  matchMix,
+  formatOunces,
+  matchCan,
+  ouncesText,
   storedPaintMatches,
   swatchColor,
   totalOunces,
@@ -44,23 +45,22 @@ export interface CanTag {
 }
 
 /**
- * What a can's tag says: the catalog code of a full can that matches a color, "Custom" for a full
- * can that doesn't, and for a part-filled can its ounces by short ingredient id and how full it is
- * ("W1 B1 · 2/4 oz"). Nothing for an empty can.
+ * What a can's tag says: the catalog code of the color it sells as, with a star for a perfect mix
+ * ("BLU-02 ★", 5.4), "Custom" for paint that can't be sold, and for a can still being mixed that
+ * isn't a color yet its ounces by short ingredient id and the total ("W1.2 B0.9 · 2.1 oz").
+ * Nothing for an empty can.
  */
 export function canTagText(
-  can: Readonly<Pick<Can, 'ounces'>>,
+  can: Readonly<Pick<Can, 'ounces'>> & { state?: Can['state'] },
   config: Config = CONFIG
 ): string | null {
-  const match = matchMix(can.ounces, config)
-  if (match.kind === 'color') return match.color.code
+  const match = matchCan({ ounces: can.ounces, state: can.state ?? 'mixing' }, config)
+  if (match.kind === 'color') {
+    return match.accuracy === 'perfect' ? `${match.color.code} ★` : match.color.code
+  }
   if (match.kind === 'custom') return 'Custom'
   if (match.kind !== 'partial') return null
-  const parts = INGREDIENT_IDS.filter((id) => can.ounces[id] > 0).map((id) => {
-    const shortId = config.ingredients.find((i) => i.id === id)?.shortId ?? id
-    return `${shortId}${can.ounces[id]}`
-  })
-  return `${parts.join(' ')} · ${totalOunces(can.ounces)}/${config.canSizeOunces} oz`
+  return `${ouncesText(can.ounces, config)} · ${formatOunces(totalOunces(can.ounces))} oz`
 }
 
 /** Tiles along a station's working side. */
@@ -94,7 +94,8 @@ export function canTags(state: GameState, config: Config = CONFIG): CanTag[] {
     const sheen = shelf && can.sheen ? config.sheens.find((s) => s.id === can.sheen) : undefined
     tags.push({
       canId: can.id,
-      text: sheen ? `${text} ${sheen.shortName}` : text,
+      // The sheen after the code, a perfect mix's star last ("BLU-02 M ★").
+      text: sheen ? text.replace(/( ★)?$/, ` ${sheen.shortName}$1`) : text,
       swatch: swatchColor(can.ounces, config),
       forOrder: stored.get(can.id) ?? null,
       raised:
@@ -113,7 +114,7 @@ export function canTags(state: GameState, config: Config = CONFIG): CanTag[] {
  */
 export interface ShelfCard {
   canId: string
-  /** "BLU-02 Sky Blue", "Custom mix" or "W1 B1 · 2/4 oz". */
+  /** "BLU-02 Sky Blue", "Custom mix" or "W1.2 B0.9 · 2.1 oz". */
   title: string
   /** The sheen's name ("Semi-Gloss"), or "No sheen", and the can's state if it isn't finished. */
   detail: string
@@ -137,7 +138,7 @@ export function shelfCard(
       c.location.slot === focus.slot
   )
   if (!can) return null
-  const match = matchMix(can.ounces, config)
+  const match = matchCan(can, config)
   const title =
     match.kind === 'color'
       ? `${match.color.code} ${match.color.name}`

@@ -29,7 +29,7 @@ import { recordCredit, recordPurchase, type PurchaseCategory } from './ledger'
 import { log } from './log'
 import { clearPlayersFromStations, upgradesOwned, withShelfCapacity } from './storage'
 import { shelfCapacity } from './review'
-import { INGREDIENT_IDS, SHEEN_IDS, recipeOunces } from './paint'
+import { INGREDIENT_IDS, SHEEN_IDS, ouncesOf, recipeOunces, toUnits } from './paint'
 import {
   PRODUCT_IDS,
   isProductId,
@@ -384,8 +384,9 @@ export function projectedStock(
   const cart = cartHasCredit(basket) ? [...basket, ...creditKit(stock, config)] : basket
   const sheens = { ...stock.sheens }
   for (const id of SHEEN_IDS) sheens[id] += cartUnits(cart, id, config)
+  // Stock keeps hundredths of an ounce; the cart counts ounces.
   const ounces = { ...stock.ounces }
-  for (const id of INGREDIENT_IDS) ounces[id] += cartUnits(cart, id, config)
+  for (const id of INGREDIENT_IDS) ounces[id] += toUnits(cartUnits(cart, id, config))
   return { emptyCans: stock.emptyCans + cartUnits(cart, 'emptyCans', config), sheens, ounces }
 }
 
@@ -455,7 +456,11 @@ export function roomFor(
       ? capacity.emptyCans - projected.emptyCans
       : isSheenProduct(product)
         ? capacity.sheenUnits - sheenUnits(projected)
-        : capacity.ouncesPerIngredient - projected.ounces[product as IngredientId]
+        : Math.floor(
+            ouncesOf(
+              toUnits(capacity.ouncesPerIngredient) - projected.ounces[product as IngredientId]
+            )
+          )
   return Math.max(0, left)
 }
 
@@ -493,7 +498,8 @@ export function cartProblem(
     return `No room: the store keeps ${capacity.sheenUnits} sheen units in all.`
   }
   for (const id of INGREDIENT_IDS) {
-    if (cartUnits(brought, id, config) > 0 && projected.ounces[id] > capacity.ouncesPerIngredient) {
+    const room = toUnits(capacity.ouncesPerIngredient)
+    if (cartUnits(brought, id, config) > 0 && projected.ounces[id] > room) {
       return `No room: the store keeps ${capacity.ouncesPerIngredient} oz of ${productName(id, config)}.`
     }
   }
@@ -610,7 +616,7 @@ function trimmedCart(
       ? projected.emptyCans > capacity.emptyCans
       : isSheenProduct(product)
         ? sheenUnits(projected) > capacity.sheenUnits
-        : projected.ounces[product as IngredientId] > capacity.ouncesPerIngredient
+        : projected.ounces[product as IngredientId] > toUnits(capacity.ouncesPerIngredient)
   }
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]
@@ -761,7 +767,7 @@ export function dayForecast(
   }))
   const colors = config.colors.filter((c) => unlocks.colors.includes(c.code))
   const ingredients = unlocks.ingredients.flatMap((id) => {
-    const used = colors.reduce((sum, c) => sum + recipeOunces(c)[id], 0)
+    const used = colors.reduce((sum, c) => sum + ouncesOf(recipeOunces(c)[id]), 0)
     if (colors.length === 0 || used === 0) return []
     const perCan = used / colors.length
     return [{ id, min: Math.floor(min * perCan), max: Math.ceil(max * perCan) }]

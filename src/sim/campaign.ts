@@ -1,6 +1,6 @@
 import { CONFIG, type Config } from './config'
 import { PLAYER_IDS, createGame } from './game'
-import { canBeHammered, canId, contentsOf, pourIngredient } from './cans'
+import { canBeHammered, canId, contentsOf } from './cans'
 import { newDay, settleReview } from './days'
 import { canGroupProblem } from './delivery'
 import { isAutoLid, placedMachines, withPlacedMachines, type PlacedMachine } from './equipment'
@@ -35,9 +35,9 @@ import { earnDayUnlocks } from './unlocks'
  * `expansions.ts`) and the machines bought (in the
  * order bought, see `equipment.ts`: built again in that order, they stand where they stood).
  *
- * Saving a running game (`captureCampaign`) settles what can't wait for the next session: a mixer
- * still pouring pours the rest at once (using the stock, as it would have), and cans set aside
- * for an order become plain finished paint, since orders aren't saved. A shaker's progress and a
+ * Saving a running game (`captureCampaign`) settles what can't wait for the next session: cans
+ * set aside for an order become plain finished paint, since orders aren't saved (a can in the
+ * mixer is saved as poured so far). A shaker's progress and a
  * half-hammered lid are kept as they are.
  *
  * Pure functions over plain data, like the rest of the sim.
@@ -105,26 +105,15 @@ export function dayToContinue(game: Pick<GameState, 'day'>): number {
 /**
  * A running game with its unfinished business settled for saving: a day that is over (lights out
  * or results) has its round-end review carried out as it stands (`settleReview`; at lights out,
- * the review the results would start with), since the save continues at the next day; every
- * mixer pours what it still owes at once (each ounce using stock as it would have; an ounce the
- * stock can't cover is left out), and cans set aside for an order are plain finished paint again.
- * When the review was carried out, its closing figures are recorded after the pours, so they
- * match the cans saved. (In a running game the review's figures are taken at confirm, before a
- * pending pour carries on the next day; its ounces are still stock until then.)
+ * the review the results would start with), since the save continues at the next day, and cans
+ * set aside for an order are plain finished paint again. When the review was carried out, its
+ * closing figures are recorded too, so they match the cans saved.
  */
 export function settleForSave(game: GameState, config: Config = CONFIG): GameState {
   const reviewed = settleReview(game, config)
-  let next: GameState = { ...reviewed, pours: [] }
-  for (const pour of reviewed.pours) {
-    for (const ingredient of pour.queue) {
-      const poured = pourIngredient(next, pour.canId, ingredient, config)
-      if (poured.ok) next = poured.value
-      else log.warn('Pour left out of a save', { canId: pour.canId, reason: poured.reason })
-    }
-  }
   const settled: GameState = {
-    ...next,
-    cans: next.cans.map((c) =>
+    ...reviewed,
+    cans: reviewed.cans.map((c) =>
       c.state === 'ready' ? { ...c, state: 'finished', assignment: null } : c
     ),
   }
@@ -193,7 +182,7 @@ function fitsSlot(
     // ever holds a can it has lidded: anything else would never be sealed.
     const sealed = can.state === 'sealed'
     if (isAutoLid(station, config) && !sealed && !canBeHammered(can)) return false
-    if (!sealed && placeProblem(station, can, config) !== null) return false
+    if (!sealed && placeProblem(station, can) !== null) return false
   }
   if (station.type === 'pickupArea') {
     return can.state === 'finished' && others.every((o) => o.state === 'finished')

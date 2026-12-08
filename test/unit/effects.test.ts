@@ -226,14 +226,12 @@ describe('effect tracker', () => {
 
 describe('poured paint and bounces', () => {
   it('arcs paint from the pouring ingredient’s canister into the can while a mixer pours', () => {
-    const pour = {
-      stationId: 'mixer-1',
-      slot: 0,
-      canId: 'can-1',
-      queue: ['blue' as const, 'white' as const],
-      nextPourTick: 105,
+    // A player at the mixer's panel holding Blue's canister.
+    const lock = { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: 'blue' as const }
+    const pouring = {
+      ...base,
+      players: base.players.map((p, i) => (i === 0 ? { ...p, mixerLock: lock } : p)),
     }
-    const pouring = { ...base, pours: [pour] }
     const mixer = station(base, 'mixer-1')
     const blueIndex = CONFIG.ingredients.findIndex((i) => i.id === 'blue')
     const canister = MIXER_CANISTERS[blueIndex]
@@ -256,7 +254,7 @@ describe('poured paint and bounces', () => {
     expect(at(0)).toEqual(stream.from)
     expect(at(1)).toEqual(stream.to)
     expect(at(0.5).z).toBeGreaterThan(Math.max(stream.from.z, stream.to.z))
-    // A held pour (outside working hours) and no pour at all show nothing.
+    // Outside working hours, and with no canister held, nothing pours.
     expect(pourStreams({ ...pouring, day: { ...base.day, phase: 'results' } })).toEqual([])
     expect(pourStreams(base)).toEqual([])
   })

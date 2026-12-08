@@ -16,7 +16,7 @@ import {
   materialCost,
   normalizeCanProgress,
   pourIngredient,
-  pourOunce,
+  pourInto,
   pourOut,
   putLid,
   readCanContents,
@@ -30,6 +30,8 @@ import {
   startingUnlocks,
   takeEmptyCan,
   toOunces,
+  toUnits,
+  totalOunces,
   unlockEverything,
   unlockGroup,
   unlockSheen,
@@ -86,7 +88,7 @@ describe('a can through production', () => {
     can = value(setSheen(can, 'satin'))
     check()
     for (const ingredient of ['white', 'yellow', 'yellow', 'blue'] as const) {
-      can = value(pourOunce(can, ingredient))
+      can = value(pourInto(can, ingredient, 100))
       expect(can.state).toBe('mixing')
       check()
     }
@@ -123,7 +125,7 @@ describe('a can through production', () => {
   it('never changes the can it was given', () => {
     const can = sample('empty')
     const copy = structuredClone(can)
-    pourOunce(can, 'white')
+    pourInto(can, 'white', 100)
     pourOut(sample('mixing'))
     expect(can).toEqual(copy)
   })
@@ -132,7 +134,7 @@ describe('a can through production', () => {
 describe('can transitions', () => {
   type Transition = (can: CanContents) => Outcome<unknown>
   const transitions: [string, Transition, CanState[]][] = [
-    ['pourOunce', (c) => pourOunce(c, 'white'), ['empty']], // the mixing sample is full
+    ['pourInto', (c) => pourInto(c, 'white', 10), ['empty', 'mixing']],
     ['pourOut', (c) => pourOut(c), ['mixing']],
     ['putLid', (c) => putLid(c), ['mixing']],
     ['hammerLid', (c) => hammerLid(c, 1), ['looseLid', 'hammering']],
@@ -164,14 +166,23 @@ describe('can transitions', () => {
     expect(reason(setSheen(can, 'glitter' as never))).toBe('Unknown sheen.')
   })
 
-  it('pour only with a sheen, never past a full can', () => {
-    expect(reason(pourOunce(emptyCanContents(), 'white'))).toBe('Choose a sheen first.')
-    expect(reason(pourOunce(sample('mixing'), 'white'))).toBe('The can is full.')
-    expect(reason(pourOunce(sample('looseLid'), 'white'))).toBe('The lid is already on.')
-    expect(reason(pourOunce(sample('empty'), 'glue' as never))).toBe('Unknown ingredient.')
-    // A partly filled can is topped up.
-    const partial = value(pourOunce(sample('empty'), 'white'))
-    expect(value(pourOunce(partial, 'blue')).ounces).toEqual(toOunces({ white: 1, blue: 1 }))
+  it('pour only with a sheen, in hundredths of an ounce, never past the can’s capacity', () => {
+    expect(reason(pourInto(emptyCanContents(), 'white', 10))).toBe('Choose a sheen first.')
+    expect(reason(pourInto(sample('looseLid'), 'white', 10))).toBe('The lid is already on.')
+    expect(reason(pourInto(sample('empty'), 'glue' as never, 10))).toBe('Unknown ingredient.')
+    expect(reason(pourInto(sample('empty'), 'white', 0))).toBe('Nothing to pour.')
+    expect(reason(pourInto(sample('empty'), 'white', 0.5))).toBe('Nothing to pour.')
+    // Fractional ounces: 0.37 oz, then topped up.
+    const partial = value(pourInto(sample('empty'), 'white', 37))
+    expect(partial.ounces).toEqual(toOunces({ white: 0.37 }))
+    expect(value(pourInto(partial, 'blue', 120)).ounces).toEqual(
+      toOunces({ white: 0.37, blue: 1.2 })
+    )
+    // A 4 oz recipe leaves room: a pour stops at the 5 oz capacity, and a full can takes no more.
+    const full = value(pourInto(sample('mixing'), 'white', 300))
+    expect(totalOunces(full.ounces)).toBe(toUnits(CONFIG.mixing.canCapacityOunces))
+    expect(canContentsProblem(full)).toBeNull()
+    expect(reason(pourInto(full, 'white', 1))).toBe('The can is full.')
   })
 
   it('pour out wastes the paint but keeps the can and sheen', () => {
@@ -184,9 +195,10 @@ describe('can transitions', () => {
     expect(reason(pourOut(sample('empty')))).toBe('There is no paint to pour out.')
   })
 
-  it('lid only a full can with a sheen', () => {
-    const partial = value(pourOunce(sample('empty'), 'white'))
-    expect(reason(putLid(partial))).toBe("The can isn't full yet.")
+  it('lid any can with paint in it (5.4: no fixed amount)', () => {
+    const partial = value(pourInto(sample('empty'), 'white', 30))
+    expect(value(putLid(partial)).state).toBe('looseLid')
+    expect(reason(putLid(sample('empty')))).toBe('Pour some paint first.')
     expect(reason(putLid(emptyCanContents()))).toBe('Choose a sheen first.')
     expect(reason(putLid(sample('looseLid')))).toBe('The can already has a lid.')
   })
@@ -231,10 +243,10 @@ describe('canContentsProblem', () => {
       { ...sample('empty'), hammerTicks: 1 },
       { ...sample('mixing'), sheen: null },
       { ...sample('mixing'), ounces: toOunces({}) },
-      { ...sample('mixing'), ounces: toOunces({ white: 5 }) },
-      { ...sample('mixing'), ounces: toOunces({ white: 1.5 }) },
+      { ...sample('mixing'), ounces: toOunces({ white: 5.01 }) }, // over the can's capacity
+      { ...sample('mixing'), ounces: { ...toOunces({}), white: 150.5 } }, // not whole hundredths
       { ...sample('mixing'), ounces: toOunces({ white: -1, blue: 1 }) },
-      { ...sample('looseLid'), ounces: toOunces({ white: 3 }) },
+      { ...sample('looseLid'), ounces: toOunces({}) }, // a lid on no paint
       { ...sample('looseLid'), hammerTicks: 1 },
       { ...sample('hammering'), hammerTicks: 0 },
       { ...sample('hammering'), hammerTicks: HAMMER },
@@ -282,8 +294,10 @@ describe('readCanContents', () => {
   })
 
   it('reads stock with every amount bounded', () => {
-    expect(readStock(JSON.parse(JSON.stringify(startingStock())), 100)).toEqual(startingStock())
-    expect(readStock(startingStock(), 20)).toBeNull() // 32 oz of White is over the cap
+    expect(readStock(JSON.parse(JSON.stringify(startingStock())), 10_000)).toEqual(startingStock())
+    expect(readStock(startingStock(), 2000)).toBeNull() // 48 oz (4800) of White is over the cap
+    const fraction = { ...startingStock(), ounces: { ...startingStock().ounces, white: 12.5 } }
+    expect(readStock(fraction, 10_000)).toBeNull() // hundredths of an ounce are whole
     expect(readStock({ ...startingStock(), sheens: {} }, 100)).toBeNull()
   })
 })
@@ -295,7 +309,7 @@ describe('stock', () => {
     expect(startingStock()).toEqual({
       emptyCans: 16,
       sheens: { matte: 12, semiGloss: 12, eggshell: 0, satin: 0, highGloss: 0 },
-      ounces: { white: 48, yellow: 16, blue: 16, red: 0, black: 0 },
+      ounces: { white: 4800, yellow: 1600, blue: 1600, red: 0, black: 0 }, // hundredths of an oz
     })
     expect(createGame(1).stock).toEqual(startingStock())
   })
@@ -348,36 +362,41 @@ describe('stock', () => {
     expect(reason(applySheen(start, 'can-9', 'matte'))).toBe('No such can.')
   })
 
-  it('pouring uses one ounce per pour and adds its cost', () => {
+  it('pouring takes what it pours from the stock and adds its cost', () => {
     let state = withCan(sample('empty'))
-    state = value(pourIngredient(state, 'can-1', 'white'))
-    state = value(pourIngredient(state, 'can-1', 'blue'))
-    expect(state.stock.ounces).toEqual({ white: 47, yellow: 16, blue: 15, red: 0, black: 0 })
+    state = value(pourIngredient(state, 'can-1', 'white', 100)).state
+    state = value(pourIngredient(state, 'can-1', 'blue', 100)).state
+    expect(state.stock.ounces).toEqual(toOunces({ white: 47, yellow: 16, blue: 15 }))
     expect(state.cans[0]).toMatchObject({ state: 'mixing', cost: 5 + 1 + 2 })
+    // Fractional pours, and never more than the stock or the can's room.
+    const low = { ...state, stock: { ...state.stock, ounces: { ...state.stock.ounces, blue: 25 } } }
+    const poured = value(pourIngredient(low, 'can-1', 'blue', 40))
+    expect(poured.poured).toBe(25)
+    expect(poured.state.stock.ounces.blue).toBe(0)
+    expect(poured.state.cans[0].ounces.blue).toBe(125)
   })
 
   it('refuses a pour that is locked, out of stock or into a full can, using nothing', () => {
     const start = withCan(sample('empty'))
-    expect(reason(pourIngredient(start, 'can-1', 'red'))).toBe('That ingredient is locked.')
+    expect(reason(pourIngredient(start, 'can-1', 'red', 10))).toBe('That ingredient is locked.')
     const unlocked = { ...start, unlocks: allUnlocks() }
-    expect(reason(pourIngredient(unlocked, 'can-1', 'red'))).toBe('Out of Red.')
-    const full = withCan(sample('mixing'))
-    expect(reason(pourIngredient(full, 'can-1', 'white'))).toBe('The can is full.')
-    expect(reason(pourIngredient(withCan(), 'can-1', 'white'))).toBe('Choose a sheen first.')
+    expect(reason(pourIngredient(unlocked, 'can-1', 'red', 10))).toBe('Out of Red.')
+    const full = withCan(value(pourInto(sample('mixing'), 'white', 100)))
+    expect(reason(pourIngredient(full, 'can-1', 'white', 10))).toBe('The can is full.')
+    expect(reason(pourIngredient(withCan(), 'can-1', 'white', 10))).toBe('Choose a sheen first.')
   })
 
   it('runs a can of Sky Blue Matte off the starting stock exactly', () => {
     let state = createGame(1)
     const taken = value(takeEmptyCan(state, HELD))
     state = value(applySheen(taken.state, taken.can.id, 'matte'))
-    for (const ingredient of ['white', 'white', 'white', 'blue'] as const) {
-      state = value(pourIngredient(state, taken.can.id, ingredient))
-    }
+    state = value(pourIngredient(state, taken.can.id, 'white', 300)).state
+    state = value(pourIngredient(state, taken.can.id, 'blue', 100)).state
     state = value(updateCan(state, taken.can.id, putLid))
     expect(state.stock).toEqual({
       emptyCans: 15,
       sheens: { ...startingStock().sheens, matte: 11 },
-      ounces: { ...startingStock().ounces, white: 45, blue: 15 },
+      ounces: { ...startingStock().ounces, white: 4500, blue: 1500 },
     })
     expect(state.cans[0]).toMatchObject({ state: 'looseLid', cost: 10 })
     expect(reason(updateCan(state, 'can-9', putLid))).toBe('No such can.')

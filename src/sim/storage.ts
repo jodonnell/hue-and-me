@@ -3,7 +3,7 @@ import { tileCenter } from './game'
 import { log } from './log'
 import { isPlayerPlacementFree } from './movement'
 import { matchItemsToCans } from './orders'
-import { INGREDIENT_IDS, colorByCode, recipeOunces } from './paint'
+import { colorByCode, sellsAs } from './paint'
 import { isOnShelf, shelfCapacity } from './review'
 import { footprintTiles, isSolidTile } from './store'
 import type { GameState, Ounces, Player, Station, StoreLayout, TilePoint } from './types'
@@ -210,8 +210,8 @@ export interface StoredPaintMatch {
 
 /**
  * Paint kept on the shelf that open orders want (the Leftover paint spec): every item the item
- * matching (`matchItemsToCans`) gives a finished can on the shelf holding exactly its recipe
- * and sheen, with that can. Oldest order first, then item order.
+ * matching (`matchItemsToCans`) gives a finished can on the shelf that sells as its color, in
+ * its sheen, with that can. Oldest order first, then item order.
  */
 export function storedPaintMatches(state: GameState, config: Config = CONFIG): StoredPaintMatch[] {
   const matches = matchItemsToCans(state, config)
@@ -221,17 +221,15 @@ export function storedPaintMatches(state: GameState, config: Config = CONFIG): S
     if (!can || can.state !== 'finished' || !isOnShelf(can, state.layout)) continue
     const order = state.orders.find((o) => o.number === match.orderNumber)
     const item = order?.items[match.item]
-    if (!item || item.sheen !== can.sheen || !sellsAs(can.ounces, item.color, config)) continue
+    if (!item || item.sheen !== can.sheen || !sellsAsCode(can.ounces, item.color, config)) continue
     result.push(match)
   }
   const rank = (m: StoredPaintMatch) => state.orders.findIndex((o) => o.number === m.orderNumber)
   return result.sort((a, b) => rank(a) - rank(b) || a.item - b.item)
 }
 
-/** True if the ounces are exactly the catalog color's recipe. */
-function sellsAs(ounces: Readonly<Ounces>, code: string, config: Config): boolean {
+/** True if the paint sells as the catalog color with this code (see `sellsAs` in `paint.ts`). */
+function sellsAsCode(ounces: Readonly<Ounces>, code: string, config: Config): boolean {
   const color = colorByCode(code, config)
-  if (!color) return false
-  const recipe = recipeOunces(color)
-  return INGREDIENT_IDS.every((id) => ounces[id] === recipe[id])
+  return color !== undefined && sellsAs(ounces, color, config)
 }

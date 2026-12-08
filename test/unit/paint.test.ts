@@ -1,8 +1,12 @@
 import {
   CONFIG,
   INGREDIENT_IDS,
+  canStillBecome,
+  closestColor,
   colorByCode,
   complexity,
+  formatOunces,
+  mixAccuracy,
   materialCost,
   matchColor,
   matchMix,
@@ -11,6 +15,7 @@ import {
   roundDollars,
   sameOunces,
   sellingPrice,
+  sellsAs,
   swatchColor,
   toOunces,
   totalOunces,
@@ -78,7 +83,7 @@ describe('the color catalog', () => {
     expect(codes.size).toBe(CONFIG.colors.length)
     expect(names.size).toBe(CONFIG.colors.length)
     CONFIG.colors.forEach((a, i) => {
-      expect(totalOunces(recipeOunces(a))).toBe(CONFIG.canSizeOunces)
+      expect(totalOunces(recipeOunces(a))).toBe(CONFIG.canSizeOunces * 100)
       expect(a.code).toMatch(/^[A-Z]{3}-\d{2}$/)
       CONFIG.colors.slice(i + 1).forEach((b) => {
         expect(sameOunces(recipeOunces(a), recipeOunces(b))).toBe(false)
@@ -128,34 +133,35 @@ describe('ingredients and sheens', () => {
 describe('matching ounces to the catalog', () => {
   it('matches every catalog recipe exactly', () => {
     for (const color of CONFIG.colors) {
-      expect(matchMix(recipeOunces(color))).toEqual({ kind: 'color', color })
+      expect(matchMix(recipeOunces(color))).toEqual({ kind: 'color', color, accuracy: 'perfect' })
       expect(matchColor(recipeOunces(color))).toBe(color)
     }
   })
 
-  it('calls any other full can a custom mix', () => {
+  it('calls paint far from every recipe a custom mix', () => {
     expect(matchMix(oz({ white: 2, red: 2 }))).toEqual({ kind: 'custom' })
     expect(matchMix(oz({ yellow: 1, blue: 1, red: 1, black: 1 }))).toEqual({ kind: 'custom' })
     expect(matchColor(oz({ white: 1, blue: 3 }))).toBeUndefined()
   })
 
   it('lists the colors a partly filled can can still become', () => {
-    const match = matchMix(oz({ white: 3 }))
+    const match = matchMix(oz({ white: 2.5 }))
     expect(match.kind).toBe('partial')
     if (match.kind !== 'partial') return
-    expect(match.candidates.map((c) => c.code)).toEqual([
-      'WHT-01',
-      'BLU-02',
-      'YLW-02',
-      'PNK-01',
-      'GRY-01',
-    ])
+    expect(match.candidates.map((c) => c.code)).toEqual(
+      CONFIG.colors
+        .filter((c) => (c.recipe.white ?? 0) >= 2 && (c.recipe.white ?? 0) <= 3)
+        .concat(CONFIG.colors.filter((c) => c.recipe.white === 4))
+        .sort((a, b) => CONFIG.colors.indexOf(a) - CONFIG.colors.indexOf(b))
+        .map((c) => c.code)
+    )
     expect(matchMix(oz({ white: 1, red: 1, black: 1 }))).toMatchObject({
       kind: 'partial',
       candidates: [{ code: 'PUR-05' }],
     })
     // Already off every recipe: it can only end up a custom mix.
-    expect(matchMix(oz({ yellow: 1, black: 2 }))).toEqual({ kind: 'partial', candidates: [] })
+    expect(matchMix(oz({ yellow: 1, black: 2 }))).toEqual({ kind: 'custom' })
+    expect(canStillBecome(oz({ yellow: 1, black: 2 }))).toEqual([])
     expect(matchColor(oz({ white: 3 }))).toBeUndefined()
   })
 
@@ -164,12 +170,96 @@ describe('matching ounces to the catalog', () => {
   })
 
   it('never matches an overfilled or malformed mix', () => {
-    expect(matchMix(oz({ white: 5 }))).toEqual({ kind: 'invalid' })
-    expect(matchMix(oz({ white: 4, blue: 1 }))).toEqual({ kind: 'invalid' })
-    expect(matchMix(oz({ white: 3.5, blue: 0.5 }))).toEqual({ kind: 'invalid' })
+    expect(matchMix(oz({ white: 5.01 }))).toEqual({ kind: 'invalid' })
+    expect(matchMix(oz({ white: 4, blue: 1.5 }))).toEqual({ kind: 'invalid' })
+    expect(matchMix({ ...noOunces(), white: 150.5 })).toEqual({ kind: 'invalid' })
     expect(matchMix(oz({ white: 5, blue: -1 }))).toEqual({ kind: 'invalid' })
     expect(matchMix(oz({ white: Number.NaN }))).toEqual({ kind: 'invalid' })
-    expect(sellingPrice(oz({ white: 5 }), 'matte')).toBeNull()
+    expect(sellingPrice(oz({ white: 5.01 }), 'matte')).toBeNull()
+    // A full can (5 oz) is a mix like any other: here too much White to sell as White.
+    expect(matchMix(oz({ white: 5 }))).toEqual({ kind: 'custom' })
+  })
+})
+
+describe('mix accuracy (5.4)', () => {
+  const skyBlue = colorByCode('BLU-02')!
+
+  it('is perfect within ±0.25 oz of every ingredient, good within ±0.75, else off', () => {
+    const band = (white: number, blue: number) => mixAccuracy(oz({ white, blue }), skyBlue)
+    expect(band(3, 1)).toBe('perfect')
+    expect(band(3.25, 1)).toBe('perfect')
+    expect(band(2.75, 1.25)).toBe('perfect')
+    expect(band(3.26, 1)).toBe('good')
+    expect(band(3, 0.25)).toBe('good')
+    expect(band(3.75, 1.75)).toBe('good')
+    expect(band(3.76, 1)).toBe('off')
+    expect(band(3, 0.24)).toBe('off')
+    // Any ingredient not in the recipe counts too.
+    expect(mixAccuracy(oz({ white: 3, blue: 1, yellow: 0.3 }), skyBlue)).toBe('good')
+    expect(mixAccuracy(oz({ white: 3, blue: 1, yellow: 0.8 }), skyBlue)).toBe('off')
+  })
+
+  it('sells as a color within the sale tolerance, and says how well', () => {
+    expect(matchMix(oz({ white: 3.1, blue: 0.9 }))).toEqual({
+      kind: 'color',
+      color: skyBlue,
+      accuracy: 'perfect',
+    })
+    expect(matchMix(oz({ white: 3.6, blue: 1 }))).toEqual({
+      kind: 'color',
+      color: skyBlue,
+      accuracy: 'good',
+    })
+    // Too far off: no color, and nothing more poured can fix it.
+    expect(matchMix(oz({ white: 3.8, blue: 1 }))).toEqual({ kind: 'custom' })
+    expect(sellsAs(oz({ white: 3.8, blue: 1 }), skyBlue)).toBe(false)
+    // Prices go by the color it sells as.
+    expect(sellingPrice(oz({ white: 3.6, blue: 1 }), 'matte')).toBe(26)
+  })
+
+  it('matches the closest catalog color within tolerance', () => {
+    const white = colorByCode('WHT-01')!
+    // 3.4 White + 0.6 Blue is within 0.75 oz of both White and Sky Blue, but nearer Sky Blue.
+    const mix = oz({ white: 3.4, blue: 0.6 })
+    expect(mixAccuracy(mix, white)).toBe('good')
+    expect(closestColor(mix)).toBe(skyBlue)
+    expect(matchColor(mix)).toBe(skyBlue)
+    expect(sellsAs(mix, skyBlue)).toBe(true)
+    expect(sellsAs(mix, white)).toBe(false)
+    // Halfway between: it counts for either order (a tie favors the item), and shows as the
+    // first in the book.
+    const halfway = oz({ white: 3.5, blue: 0.5 })
+    expect(sellsAs(halfway, skyBlue)).toBe(true)
+    expect(sellsAs(halfway, white)).toBe(true)
+    expect(matchColor(halfway)).toBe(white)
+  })
+
+  it('ignores a color nearer overall that the mix is out of tolerance of', () => {
+    const moss = colorByCode('GRN-04')!
+    const sunny = colorByCode('YLW-01')!
+    // Yellow 2.62, Blue 0.31, Black 0.27: nearer Sunny Side in total (1.96 oz off, but Yellow
+    // 1.38 oz short) than Moss Boss (2.04 oz off, every ingredient within 0.75 oz).
+    const mix = oz({ yellow: 2.62, blue: 0.31, black: 0.27 })
+    expect(closestColor(mix)).toBe(sunny)
+    expect(mixAccuracy(mix, sunny)).toBe('off')
+    expect(mixAccuracy(mix, moss)).toBe('good')
+    expect(sellsAs(mix, moss)).toBe(true)
+    expect(matchMix(mix)).toEqual({ kind: 'color', color: moss, accuracy: 'good' })
+  })
+
+  it('shows ounces to a tenth', () => {
+    expect([0, 1, 4, 10, 15, 100, 249, 250, 310, 500].map(formatOunces)).toEqual([
+      '0',
+      '0.1',
+      '0.1',
+      '0.1',
+      '0.2',
+      '1',
+      '2.5',
+      '2.5',
+      '3.1',
+      '5',
+    ])
   })
 
   it('counts complexity as the number of ingredients used', () => {

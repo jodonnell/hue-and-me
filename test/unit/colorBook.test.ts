@@ -106,7 +106,7 @@ describe('color book entries', () => {
 
   it('shows each recipe as ounces per ingredient, and its complexity', () => {
     const [entry] = colorBookEntries(query({ search: 'GRN-02' }))
-    expect(entry.ounces).toEqual({ white: 1, yellow: 2, blue: 1, red: 0, black: 0 })
+    expect(entry.ounces).toEqual({ white: 100, yellow: 200, blue: 100, red: 0, black: 0 })
     expect(entry.complexity).toBe(3)
   })
 

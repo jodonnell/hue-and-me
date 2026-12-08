@@ -12,6 +12,12 @@ import type {
 } from './types'
 
 /**
+ * Ounces in cans and stock are whole numbers of hundredths of an ounce (5.4: pouring by hand makes
+ * fractional ounces, and whole numbers keep the sim exact). Config amounts stay in ounces.
+ */
+export const OUNCE_UNITS = 100
+
+/**
  * The starting store (the Store spec). One character per tile; see `TILE_LEGEND` in `store.ts`:
  * `#` wall, `W` locked warehouse door, `,` employee floor, `o` employee floor kept open for
  * equipment, `O` employee opening in the front counter, `.` customer floor, `q` customer queue,
@@ -289,8 +295,11 @@ export interface MachineSpec {
   slots: number
   /** Shakers: seconds a can takes. */
   shakeSeconds?: number
-  /** Mixers: ounces poured at each pour (every `pourSeconds`). */
-  ouncesPerPour?: number
+  /**
+   * Mixers: ounces poured per second while a canister's key is held (default
+   * `mixing.pourOuncesPerSecond`).
+   */
+  pourOuncesPerSecond?: number
   /** Auto-lid hammer: seconds it takes to lid and seal a can on its own. */
   sealSeconds?: number
   /** Sold only once the store has this expansion (the worktable and supply rack: the warehouse). */
@@ -588,10 +597,35 @@ const values = {
 
   // Paint (the Mixing spec) and its prices (the Pricing spec). Money is whole dollars.
 
-  /** Ounces in a full can. Each pour adds 1 oz; a can can't be overfilled. */
+  /**
+   * Ounces in a recipe: every catalog color's ounces add up to this (the can's fill line). The can
+   * itself holds a little more (`mixing.canCapacityOunces`), so pouring by hand can go over.
+   */
   canSizeOunces: 4,
-  /** Seconds the mixer takes to pour each ounce after Dispense. */
-  pourSeconds: 0.25,
+  /**
+   * Hold-to-pour mixing (5.4, from the user's sketch). Ounces in cans and stock are kept in whole
+   * hundredths of an ounce (`OUNCE_UNITS`), so pouring is exact on every machine.
+   */
+  mixing: {
+    /** Most ounces a can holds: pouring stops here. The mixer panel's measuring lines go up to it. */
+    canCapacityOunces: 5,
+    /**
+     * Ounces a mixer pours per second while a canister's key is held (a machine may differ,
+     * `MachineSpec.pourOuncesPerSecond`). 2 oz/s is 0.1 oz a tick at 20 ticks a second: a 4 oz
+     * can takes 2 s, and a tap (one tick) adds 0.1 oz.
+     */
+    pourOuncesPerSecond: 2,
+    /**
+     * Every ingredient within this many ounces of the recipe is a perfect mix: the customer pays
+     * the bonus (`pricing.perfectMixBonusPercent`).
+     */
+    perfectToleranceOunces: 0.25,
+    /**
+     * Every ingredient within this many ounces of the recipe sells as that color. Further off on
+     * any ingredient and no customer will pay for it.
+     */
+    saleToleranceOunces: 0.75,
+  },
   /** Seconds of holding Interact at the lid station to hammer a loose lid sealed. */
   hammerSeconds: 2.5,
   /** Seconds a sealed can spends in the shaker. */
@@ -625,6 +659,12 @@ const values = {
      * the customer floor rather than across the desk. Rounded once to whole dollars, half up.
      */
     walkOutTipPercent: 5,
+    /**
+     * Bonus for a perfect mix (5.4: every ingredient within `mixing.perfectToleranceOunces`):
+     * whole percent of that can's price, paid with the sale, rounded to whole dollars, half up,
+     * and at least $1.
+     */
+    perfectMixBonusPercent: 10,
   },
   /** Delivering paint to customers (the Mixing spec steps 6 and 7). */
   delivery: {
@@ -728,13 +768,15 @@ const values = {
       shakeSeconds: 10,
     },
     dualShaker: { type: 'shaker', name: 'Dual shaker', length: 2, slots: 2, shakeSeconds: 15 },
-    mixer: { type: 'mixer', name: 'Mixer', length: 1, slots: 1, ouncesPerPour: 1 },
+    mixer: { type: 'mixer', name: 'Mixer', length: 1, slots: 1, pourOuncesPerSecond: 2 },
+    // 5.4: pours half as fast again (a can in about 1.3 s), so it saves time at the panel but
+    // takes a steadier hand (0.15 oz a tick).
     advancedMixer: {
       type: 'mixer',
       name: 'Advanced mixer',
       length: 1,
       slots: 1,
-      ouncesPerPour: 2,
+      pourOuncesPerSecond: 3,
     },
     lidStation: { type: 'lidStation', name: 'Lid station', length: 1, slots: 1 },
     autoLidHammer: {
@@ -988,13 +1030,14 @@ const values = {
      * day). How many cans one order may hold comes from the unlocks (`unlocks[].orderSize`).
      * Rows in day order; the first has day 1. 4.7: days 21+ were 20–25, but a human-speed pair
      * makes about 22–23 cans flat out whatever machines it owns past two shakers (it's labour-
-     * bound), so the row now tops out at 22.
+     * bound), so the row now tops out at 22. 5.4: days 7–9 were 13–15, but pouring by hand takes
+     * a pair with one shaker (the second comes at day 7's results) to about 14 cans flat out.
      */
     demand: [
       { fromDay: 1, cans: { min: 10, max: 12 } },
       { fromDay: 3, cans: { min: 11, max: 13 } },
       { fromDay: 5, cans: { min: 11, max: 13 } },
-      { fromDay: 7, cans: { min: 13, max: 15 } },
+      { fromDay: 7, cans: { min: 13, max: 14 } },
       { fromDay: 10, cans: { min: 14, max: 18 } },
       { fromDay: 13, cans: { min: 16, max: 20 } },
       { fromDay: 16, cans: { min: 18, max: 22 } },
@@ -1088,9 +1131,15 @@ export function disposalConfirmTicks(config: Config = CONFIG): number {
   return Math.max(1, Math.round(config.disposalConfirmSeconds * config.tickRate))
 }
 
-/** Ticks the mixer takes to pour one ounce (at least 1). */
-export function pourTicks(config: Config = CONFIG): number {
-  return Math.max(1, Math.round(config.pourSeconds * config.tickRate))
+/**
+ * Hundredths of an ounce a mixer pours each tick while a key is held, at `ouncesPerSecond` (at
+ * least 1).
+ */
+export function pourUnitsPerTick(
+  config: Config = CONFIG,
+  ouncesPerSecond: number = config.mixing.pourOuncesPerSecond
+): number {
+  return Math.max(1, Math.round((ouncesPerSecond * OUNCE_UNITS) / config.tickRate))
 }
 
 /** Ticks of hammering that seal a loose lid (at least 1). */

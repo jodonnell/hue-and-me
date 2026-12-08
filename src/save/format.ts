@@ -4,6 +4,7 @@ import {
   DEFAULT_PLAYER_NAMES,
   INGREDIENT_IDS,
   MACHINE_KINDS,
+  OUNCE_UNITS,
   PLAYER_IDS,
   SHEEN_IDS,
   campaignUnlocks,
@@ -31,6 +32,7 @@ import {
   type MachineKind,
   type PlacedMachine,
   type PlayerId,
+  type Stock,
   type StoreStats,
   type StoredCan,
   type Unlocks,
@@ -133,7 +135,8 @@ function migrateV1(save: Fields): Fields {
     campaign: {
       ...campaign,
       storedCans,
-      stock: startingStock(CONFIG),
+      // In whole ounces, as format 2 kept them (format 12 counts hundredths).
+      stock: wholeOunceStock(startingStock(CONFIG)),
       unlocks: startingUnlocks(CONFIG),
     },
   }
@@ -206,7 +209,8 @@ function migrateV5(save: Fields): Fields {
     const list = field(campaign, key)
     if (!Array.isArray(list)) continue
     for (const entry of list as unknown[]) {
-      const contents = readCanContents(entry, CONFIG, { fitToConfig: true })
+      // Format 5 kept whole ounces; the reader takes hundredths.
+      const contents = readCanContents(scaleCanOunces(entry), CONFIG, { fitToConfig: true })
       if (contents) cans.push(contents)
     }
   }
@@ -375,6 +379,53 @@ function migrateV10(save: Fields): Fields {
   }
 }
 
+/** Format 2 to 11 stock: the ingredients in whole ounces rather than hundredths. */
+function wholeOunceStock(stock: Stock): Stock {
+  const ounces = { ...stock.ounces }
+  for (const id of INGREDIENT_IDS) ounces[id] = Math.round(ounces[id] / OUNCE_UNITS)
+  return { ...stock, ounces }
+}
+
+/** Whole ounces (formats 2 to 11) as hundredths of an ounce, leaving anything else unchanged. */
+function scaleOunces(value: unknown): unknown {
+  if (!isObject(value)) return value
+  const scaled: Fields = { ...value }
+  for (const id of INGREDIENT_IDS) {
+    const amount = field(value, id)
+    if (typeof amount === 'number') scaled[id] = amount * OUNCE_UNITS
+  }
+  return scaled
+}
+
+/** A can entry's ounces (formats 2 to 11) as hundredths of an ounce. */
+function scaleCanOunces(entry: unknown): unknown {
+  if (!isObject(entry) || !Object.hasOwn(entry, 'ounces')) return entry
+  return { ...entry, ounces: scaleOunces(field(entry, 'ounces')) }
+}
+
+/**
+ * Format 11 → format 12 (5.4: hold-to-pour mixing). Ounces become fractional, so cans and stock
+ * count whole hundredths of an ounce: every can's ounces and the stock's ingredients are
+ * multiplied by 100 (a full can of a recipe stays exactly that recipe). The running totals add
+ * perfect mixes and their bonuses, zero for older campaigns.
+ */
+function migrateV11(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 12 }
+  const next: Fields = { ...campaign }
+  for (const key of ['storedCans', 'carriedCans']) {
+    const list = field(campaign, key)
+    if (Array.isArray(list)) next[key] = (list as unknown[]).map(scaleCanOunces)
+  }
+  const stock = field(campaign, 'stock')
+  if (isObject(stock) && Object.hasOwn(stock, 'ounces')) {
+    next.stock = { ...stock, ounces: scaleOunces(field(stock, 'ounces')) }
+  }
+  const stats = field(campaign, 'stats')
+  if (isObject(stats)) next.stats = { ...emptyStats(), ...stats }
+  return { ...save, version: 12, campaign: next }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -387,6 +438,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   8: migrateV8,
   9: migrateV9,
   10: migrateV10,
+  11: migrateV11,
 }
 
 export interface FormatOptions {

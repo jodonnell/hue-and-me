@@ -11,6 +11,7 @@ import {
 import {
   CONFIG,
   INGREDIENT_IDS,
+  formatOunces,
   sheenPremium,
   swatchColor,
   type Ounces,
@@ -30,8 +31,8 @@ export function RecipeParts({ ounces, compact = false }: { ounces: Ounces; compa
         <span key={id} className="recipe-part">
           <IngredientSymbol ingredient={id} />
           {compact
-            ? `${ounces[id]} ${ingredientName(id)}`
-            : `${ounces[id]} oz ${ingredientName(id)}`}
+            ? `${formatOunces(ounces[id])} ${ingredientName(id)}`
+            : `${formatOunces(ounces[id])} oz ${ingredientName(id)}`}
         </span>
       ))}
     </span>

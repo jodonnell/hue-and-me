@@ -108,11 +108,11 @@ describe('the offer', () => {
       ...emptyStock(),
       emptyCans: 1,
       sheens: { ...emptyStock().sheens, matte: 1 },
-      ounces: { ...emptyStock().ounces, white: 3, blue: 1 },
+      ounces: { ...emptyStock().ounces, white: 300, blue: 100 }, // hundredths of an ounce
     }
     expect(canMakePaint({ ...s, stock: one })).toBe(true)
     expect(canMakePaint({ ...s, stock: { ...one, emptyCans: 0 } })).toBe(false)
-    expect(canMakePaint({ ...s, stock: { ...one, ounces: { ...one.ounces, white: 2 } } })).toBe(
+    expect(canMakePaint({ ...s, stock: { ...one, ounces: { ...one.ounces, white: 299 } } })).toBe(
       false
     )
     // Only unlocked sheens count.
@@ -150,7 +150,7 @@ describe('the offer', () => {
   })
 
   it('leaves out kit lines the store has no room for', () => {
-    const full = { ...emptyStock(), ounces: { ...emptyStock().ounces, white: 60 } }
+    const full = { ...emptyStock(), ounces: { ...emptyStock().ounces, white: 6000 } }
     expect(creditKit(full).map((l) => l.product)).toEqual([
       'emptyCans',
       'matte',
@@ -198,7 +198,7 @@ describe('taking the credit', () => {
     expect(creditRepayment(KIT)).toBe(OWED)
     expect(s.stock.emptyCans).toBe(5)
     expect(s.stock.sheens).toMatchObject({ matte: 3, semiGloss: 2 })
-    expect(s.stock.ounces).toMatchObject({ white: 16, yellow: 8, blue: 8, red: 0 })
+    expect(s.stock.ounces).toMatchObject({ white: 1600, yellow: 800, blue: 800, red: 0 })
     // Counted as purchases by category and as credit taken, today and in all.
     expect(s.stats).toMatchObject({
       spentOnCans: 14,

@@ -174,7 +174,7 @@ function scriptedDay(): GameState {
       testCan('can-6', slot('mixer-1'), {
         sheen: 'matte',
         state: 'mixing',
-        ounces: { white: 2, yellow: 0, blue: 0, red: 0, black: 0 },
+        ounces: { white: 200, yellow: 0, blue: 0, red: 0, black: 0 },
         cost: 3 + 2 + 2,
       }),
       {
@@ -191,7 +191,9 @@ function scriptedDay(): GameState {
   s = {
     ...s,
     players: s.players.map((p) =>
-      p.id === 'p1' ? { ...p, mixerLock: { stationId: 'mixer-1', slot: 0, canId: 'can-6' } } : p
+      p.id === 'p1'
+        ? { ...p, mixerLock: { stationId: 'mixer-1', slot: 0, canId: 'can-6', pouring: null } }
+        : p
     ),
   }
   const poured = emptyMixerCan(s, 'p1', SHORT)
@@ -232,8 +234,11 @@ describe('the end-of-day results', () => {
       ...zeroStats(),
       cansSold: 2,
       sales: 26 + 20,
-      // 10% of $26 is $2.60, so $3; 5% of $20 is $1, and $1 more for walking out.
-      tips: 3 + 1 + 1,
+      // 10% of $26 is $2.60, so $3; 5% of $20 is $1, and $1 more for walking out. Both cans are
+      // perfect mixes: a 10% bonus each ($3 and $2, 5.4).
+      tips: 3 + 1 + 1 + 3 + 2,
+      perfectMixes: 2,
+      mixBonuses: 3 + 2,
       walkOutTips: 1,
       customersServed: 2,
       customersLost: 1,
@@ -253,7 +258,7 @@ describe('the end-of-day results', () => {
       customersLost: 1,
       cansSold: 2,
       sales: 46,
-      tips: 5,
+      tips: 10,
       materialCost: 19,
       // $2 poured out, plus the two cans the review throws away.
       waste: 2 + SKY_BLUE + SKY_BLUE,
@@ -264,8 +269,8 @@ describe('the end-of-day results', () => {
       averageFulfilmentSeconds: Math.round((200 + 300) / 2 / SHORT.tickRate),
       // 17018 / 3 is 56.73%, rounded down once (never shown above what the ratings compare).
       satisfactionPercent: 56,
-      operatingProfit: 46 + 5 - 19 - 22,
-      cash: CONFIG.pricing.startingCash + 46 + 5,
+      operatingProfit: 46 + 10 - 19 - 22,
+      cash: CONFIG.pricing.startingCash + 46 + 10,
       lifetimeSales: 46,
       creditOwed: 0,
       rating: 'bronze',
@@ -381,7 +386,7 @@ describe('the round-end review', () => {
     expect(dayResults(s, SHORT)).toMatchObject({
       waste: 2 + SKY_BLUE + SKY_BLUE + 5,
       storedValue: WHITE + SKY_BLUE,
-      operatingProfit: 46 + 5 - 19 - 27,
+      operatingProfit: 46 + 10 - 19 - 27,
     })
 
     // Confirming carries it out once: thrown cans gone (their cost is waste), kept completed paint
@@ -396,7 +401,7 @@ describe('the round-end review', () => {
     expect(s.stats.sales).toBe(46)
     expect(s.day.stats).toEqual(zeroStats())
     expect(storedValue(s, SHORT)).toBe(WHITE + SKY_BLUE)
-    expect(s.cash).toBe(CONFIG.pricing.startingCash + 51)
+    expect(s.cash).toBe(CONFIG.pricing.startingCash + 56)
   })
 
   it('keeps unfinished cans where they are, so machines carry on, and an unfinished can on the shelf takes a slot', () => {
@@ -433,20 +438,18 @@ describe('the round-end review', () => {
     expect(s.stats.waste).toBe(3 + 2)
   })
 
-  it('drops the pour of a can thrown away in the mixer, and only ever empties the review', () => {
+  it('throws away a can left in the mixer, and only ever empties the review', () => {
     const base = createGame(3, SHORT)
     const can = testCan('can-1', slot('mixer-1'), { sheen: 'matte', state: 'mixing', cost: 6 })
     const state: GameState = {
       ...base,
       cans: [can],
       nextCanId: 2,
-      pours: [{ stationId: 'mixer-1', slot: 0, canId: 'can-1', queue: ['white'], nextPourTick: 5 }],
       day: { ...base.day, phase: 'results', ticksLeft: null, discard: ['can-1'] },
     }
     const result = applyReview(state, state.day.discard, SHORT)
     expect(result).toMatchObject({ wasted: 6, thrown: 1 })
     expect(result.state.cans).toEqual([])
-    expect(result.state.pours).toEqual([])
     expect(result.state.day.discard).toEqual([])
   })
 

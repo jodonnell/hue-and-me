@@ -390,8 +390,8 @@ describe('paint kept on the shelf for new orders', () => {
     expect(ticket.items[0]).toMatchObject({ onShelf: true, status: 'inProgress' })
     // The shelved can's tag names the order; the other one only its code and sheen.
     expect(canTags(state).map((t) => [t.canId, t.text, t.forOrder])).toEqual([
-      ['can-1', 'BLU-02 SG', null],
-      ['can-2', 'BLU-02 M', 1],
+      ['can-1', 'BLU-02 SG ★', null],
+      ['can-2', 'BLU-02 M ★', 1],
     ])
   })
 

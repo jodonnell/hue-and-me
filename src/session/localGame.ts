@@ -153,6 +153,7 @@ export function createLocalGame({
       return () => listeners.delete(listener)
     },
     sendPanel: (command) => panels.send(command),
+    setPour: (ingredient) => panels.setPour(ingredient),
     closeSheenPicker: () => panels.closeSheenPicker(),
     signals: signals.board,
     sendSignal(request) {

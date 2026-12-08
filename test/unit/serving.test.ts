@@ -31,7 +31,12 @@ import { isPlainJson, testCan, openDay } from './simHelpers'
  * interact, and walking out to the customer instead earns the walk-out tip, once per order.
  */
 
-const NO_ARRIVALS: Config = { ...CONFIG, customers: { ...CONFIG.customers, arrivals: false } }
+/** No arrivals, and no perfect-mix bonus (5.4, tested in `delivery.test.ts`). */
+const NO_ARRIVALS: Config = {
+  ...CONFIG,
+  customers: { ...CONFIG.customers, arrivals: false },
+  pricing: { ...CONFIG.pricing, perfectMixBonusPercent: 0 },
+}
 const SCALE = CONFIG.positionScale
 const center = (t: number) => t * SCALE + SCALE / 2
 

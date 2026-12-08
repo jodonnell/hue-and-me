@@ -14,7 +14,7 @@ declare const __APP_BUILD__: string
  * The handshake checks it as well as the build id, so a protocol change is caught even
  * between two dev servers (whose build id is always `dev`).
  */
-export const PROTOCOL_VERSION = 25
+export const PROTOCOL_VERSION = 26
 
 /**
  * This build. The handshake refuses a guest whose build differs from the host's, since two
@@ -128,7 +128,7 @@ export const NET_CONFIG = {
   maxStations: 256,
   /** Most slots on one station accepted in a snapshot. */
   maxStationSlots: 16,
-  /** Largest stock amount (cans, sheen units, ounces) accepted in a snapshot. */
+  /** Largest stock amount (cans, sheen units, hundredths of an ounce) accepted in a snapshot. */
   maxStockAmount: 1_000_000,
   /** Most cans accepted in a snapshot. */
   maxCans: 512,
@@ -167,7 +167,9 @@ export const NET_CONFIG = {
   inputDrainAfterTicks: 3,
   /**
    * Hard cap on guest inputs held at once, against a flooding client. Movement-only inputs go
-   * first; commands are only dropped beyond this many.
+   * first; commands and held-key ticks (hammering, pouring) are only dropped beyond this many,
+   * i.e. a backlog of over 3 s (64 ticks) the drain hasn't caught up on. A hold that long is
+   * fine: each tick's input arrives about when the host uses it, so the queue stays short.
    */
   maxHeldInputs: 64,
   /**

@@ -3,9 +3,9 @@ import { MACHINE_KINDS } from './machineKinds'
 import {
   INGREDIENT_IDS,
   SHEEN_IDS,
+  canCapacityUnits,
   materialCost,
   noOunces,
-  ounceCost,
   recipeOunces,
   sheenCost,
   toOunces,
@@ -31,7 +31,7 @@ import type {
  * stock and unlocks that production checks and uses up.
  *
  * Can transitions take a can's contents and return the changed contents, or a refusal with a
- * reason a player can read ("The can isn't full yet."). They never change the input. Steps that
+ * reason a player can read ("Pour some paint first."). They never change the input. Steps that
  * use up stock (taking a can, choosing a sheen, pouring) work on the whole `GameState`, so the
  * stock and the can change together or not at all.
  */
@@ -103,8 +103,9 @@ export function contentsOf(can: Readonly<CanContents>): CanContents {
   }
 }
 
-function isFull(can: Readonly<CanContents>, config: Config): boolean {
-  return totalOunces(can.ounces) === config.canSizeOunces
+/** True if there's paint in the can (a lid goes on any can with paint, 5.4). */
+export function hasPaint(can: Readonly<Pick<CanContents, 'ounces'>>): boolean {
+  return totalOunces(can.ounces) > 0
 }
 
 /** States in which the lid has been hammered shut. */
@@ -129,8 +130,9 @@ const SHAKEN_STATES: ReadonlySet<CanState> = new Set(['finished', 'ready', 'stor
 
 /**
  * Why a can's contents can't exist, or `null` if they could: the sim only ever makes contents
- * that pass, so snapshots and saves are checked with this. Whole, non-negative ounces totalling
- * at most a can; paint only with a sheen; a lid only on a full can; hammer and shake progress
+ * that pass, so snapshots and saves are checked with this. Whole, non-negative hundredths of an
+ * ounce totalling at most the can's capacity; paint only with a sheen; a lid only on a can with
+ * paint; hammer and shake progress
  * that fit the state; and a cost equal to the material cost of the contents (`materialCost`):
  * a can's cost is always what's in it now, at current prices.
  */
@@ -152,7 +154,7 @@ function progressProblem(can: Readonly<CanContents>, config: Config): string | n
     if (!Number.isSafeInteger(oz) || oz < 0) return 'bad ounces'
   }
   const total = totalOunces(can.ounces)
-  if (total > config.canSizeOunces) return 'overfilled'
+  if (total > canCapacityUnits(config)) return 'overfilled'
   const hammer = can.hammerTicks
   const shake = can.shakeTicks
   const hammerTotal = hammerTicks(config)
@@ -167,7 +169,7 @@ function progressProblem(can: Readonly<CanContents>, config: Config): string | n
   if (can.state === 'mixing') {
     return total > 0 && hammer === 0 && shake === 0 ? null : 'bad mixing can'
   }
-  if (total !== config.canSizeOunces) return 'lid on a can that is not full'
+  if (total === 0) return 'lid on a can with no paint'
   switch (can.state) {
     case 'looseLid':
       return hammer === 0 && shake === 0 ? null : 'bad loose lid'
@@ -218,7 +220,7 @@ function wholeNumber(value: unknown, max: number): number | null {
     : null
 }
 
-/** Ounces of every ingredient, each a whole number from 0 to `max`, from untrusted data. */
+/** Hundredths of an ounce of every ingredient, each a whole number from 0 to `max`, from untrusted data. */
 export function readOunces(value: unknown, max: number): Ounces | null {
   if (!isFields(value)) return null
   const ounces = noOunces()
@@ -261,7 +263,7 @@ export function readCanContents(
   const rawSheen = ownField(value, 'sheen')
   const sheen = rawSheen === null ? null : SHEEN_IDS.find((s) => s === rawSheen)
   const state = CAN_STATES.find((s) => s === ownField(value, 'state'))
-  const ounces = readOunces(ownField(value, 'ounces'), config.canSizeOunces)
+  const ounces = readOunces(ownField(value, 'ounces'), canCapacityUnits(config))
   const hammer = wholeNumber(ownField(value, 'hammerTicks'), Number.MAX_SAFE_INTEGER)
   const shake = wholeNumber(ownField(value, 'shakeTicks'), Number.MAX_SAFE_INTEGER)
   const cost = wholeNumber(ownField(value, 'cost'), Number.MAX_SAFE_INTEGER)
@@ -291,22 +293,25 @@ export function setSheen<T extends CanContents>(
   return ok({ ...can, sheen, cost: can.cost + sheenCost(sheen, config) })
 }
 
-/** Pour one ounce of an ingredient (Mixing spec step 2). Stock is handled by `pourIngredient`. */
-export function pourOunce<T extends CanContents>(
+/**
+ * Pour `units` hundredths of an ounce of an ingredient into a can (Mixing spec step 2), at most
+ * what fits under the can's capacity (`mixing.canCapacityOunces`); refused when nothing fits.
+ * The cost follows the contents. Stock is handled by `pourIngredient`.
+ */
+export function pourInto<T extends CanContents>(
   can: T,
   ingredient: IngredientId,
+  units: number,
   config: Config = CONFIG
 ): Outcome<T> {
   if (!INGREDIENT_IDS.includes(ingredient)) return refuse('Unknown ingredient.')
   if (can.state !== 'empty' && can.state !== 'mixing') return refuse('The lid is already on.')
   if (can.sheen === null) return refuse('Choose a sheen first.')
-  if (totalOunces(can.ounces) >= config.canSizeOunces) return refuse('The can is full.')
-  return ok({
-    ...can,
-    state: 'mixing',
-    ounces: { ...can.ounces, [ingredient]: can.ounces[ingredient] + 1 },
-    cost: can.cost + ounceCost(ingredient, config),
-  })
+  if (!Number.isSafeInteger(units) || units < 1) return refuse('Nothing to pour.')
+  const room = canCapacityUnits(config) - totalOunces(can.ounces)
+  if (room <= 0) return refuse('The can is full.')
+  const ounces = { ...can.ounces, [ingredient]: can.ounces[ingredient] + Math.min(units, room) }
+  return ok({ ...can, state: 'mixing', ounces, cost: materialCost(ounces, can.sheen, config) })
 }
 
 /**
@@ -326,11 +331,14 @@ export function pourOut<T extends CanContents>(
   })
 }
 
-/** Put a loose lid on a full can (Mixing spec step 3). */
-export function putLid<T extends CanContents>(can: T, config: Config = CONFIG): Outcome<T> {
+/**
+ * Put a loose lid on a can with paint (Mixing spec step 3). Since 5.4 the can is whatever was
+ * poured: how close it is to a color is checked when it's sold.
+ */
+export function putLid<T extends CanContents>(can: T): Outcome<T> {
   if (can.state !== 'empty' && can.state !== 'mixing') return refuse('The can already has a lid.')
   if (can.sheen === null) return refuse('Choose a sheen first.')
-  if (!isFull(can, config)) return refuse("The can isn't full yet.")
+  if (!hasPaint(can)) return refuse('Pour some paint first.')
   return ok({ ...can, state: 'looseLid' })
 }
 
@@ -575,27 +583,35 @@ export function applySheen(
   })
 }
 
-/** Pours one ounce of an unlocked ingredient into a can, using one ounce from stock. */
+/**
+ * Pours up to `units` hundredths of an ounce of an unlocked ingredient into a can, using the same
+ * from stock: as much as the stock and the can's room allow (`poured`). Refused when nothing can
+ * go in (out of stock, the can is full, locked, a lid on).
+ */
 export function pourIngredient(
   state: GameState,
   canId: string,
   ingredient: IngredientId,
+  units: number,
   config: Config = CONFIG
-): Outcome<GameState> {
+): Outcome<{ state: GameState; poured: number }> {
   const can = findCan(state, canId)
   if (!can) return refuse('No such can.')
   if (!state.unlocks.ingredients.includes(ingredient)) return refuse('That ingredient is locked.')
-  const result = pourOunce(can, ingredient, config)
+  const inStock = state.stock.ounces[ingredient]
+  if (inStock < 1) return refuse(`Out of ${ingredientName(ingredient, config)}.`)
+  const result = pourInto(can, ingredient, Math.min(units, inStock), config)
   if (!result.ok) return result
-  if (state.stock.ounces[ingredient] < 1) {
-    return refuse(`Out of ${ingredientName(ingredient, config)}.`)
-  }
+  const poured = result.value.ounces[ingredient] - can.ounces[ingredient]
   const next = replaceCan(state, result.value)
   return ok({
-    ...next,
-    stock: {
-      ...state.stock,
-      ounces: { ...state.stock.ounces, [ingredient]: state.stock.ounces[ingredient] - 1 },
+    poured,
+    state: {
+      ...next,
+      stock: {
+        ...state.stock,
+        ounces: { ...state.stock.ounces, [ingredient]: inStock - poured },
+      },
     },
   })
 }

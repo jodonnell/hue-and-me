@@ -91,17 +91,7 @@ describe('the lid station', () => {
     [
       'an empty can with a sheen',
       { sheen: 'matte', cost: materialCost(toOunces({}), 'matte') },
-      'Fill the can before lidding.',
-    ],
-    [
-      'a part-filled can',
-      {
-        sheen: 'matte',
-        state: 'mixing',
-        ounces: toOunces({ white: 3 }),
-        cost: materialCost(toOunces({ white: 3 }), 'matte'),
-      },
-      'Fill the can before lidding.',
+      'Pour some paint first.',
     ],
     ['a sealed can', sealedContents(), 'Already sealed.'],
   ] as [string, Partial<CanContents>, string][])(
@@ -117,6 +107,18 @@ describe('the lid station', () => {
       expect(step(state, { p1: { action: 'interact', hold: true } }).cans).toEqual(state.cans)
     }
   )
+
+  it('lids any can with paint in it (5.4): how much is up to the player', () => {
+    const partial = {
+      sheen: 'matte' as const,
+      state: 'mixing' as const,
+      ounces: toOunces({ white: 3.2 }),
+      cost: materialCost(toOunces({ white: 3.2 }), 'matte'),
+    }
+    const state = game(AT_LID, PARKED, [held('p1', partial)])
+    expect(findFocus(state, 'p1')?.action).toBe('place')
+    expect(lidCan(step(state, { p1: { action: 'interact' } }))?.state).toBe('looseLid')
+  })
 
   it('one hold: the press puts a full can down with its lid, holding on hammers it sealed', () => {
     let state = game(AT_LID, PARKED, [held('p1', fullContents())])

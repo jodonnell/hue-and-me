@@ -51,6 +51,8 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
         creditRepaid: 0,
         fulfilmentTicks: 0,
         satisfaction: 0,
+        perfectMixes: 0,
+        mixBonuses: 0,
       },
       // What the review before day 1 would have kept: the shelf's can.
       closing: {
@@ -65,4 +67,37 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
     },
     ...change,
   }
+}
+
+/**
+ * `save` (plain JSON or a current save) as a format before 12 wrote it, if its version says so:
+ * whole ounces in cans and stock, and no 5.4 totals. Returns a plain JSON copy.
+ */
+export function legacy<T>(save: T): Record<string, unknown> {
+  const copy = JSON.parse(JSON.stringify(save)) as Record<string, unknown>
+  const campaign = copy.campaign as Record<string, unknown> | undefined
+  if (typeof copy.version !== 'number' || copy.version >= 12 || !campaign) return copy
+  const whole = (ounces: unknown) =>
+    ounces && typeof ounces === 'object'
+      ? Object.fromEntries(
+          Object.entries(ounces).map(([id, n]) => [id, typeof n === 'number' ? n / 100 : n])
+        )
+      : ounces
+  for (const key of ['storedCans', 'carriedCans']) {
+    const cans = campaign[key]
+    if (!Array.isArray(cans)) continue
+    campaign[key] = cans.map((can: unknown) =>
+      can && typeof can === 'object' && 'ounces' in can
+        ? { ...can, ounces: whole(can.ounces) }
+        : can
+    )
+  }
+  const stock = campaign.stock as Record<string, unknown> | undefined
+  if (stock && typeof stock === 'object') stock.ounces = whole(stock.ounces)
+  const stats = campaign.stats as Record<string, unknown> | undefined
+  if (stats && typeof stats === 'object') {
+    delete stats.perfectMixes
+    delete stats.mixBonuses
+  }
+  return copy
 }

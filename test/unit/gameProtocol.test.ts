@@ -167,7 +167,7 @@ describe('snapshot messages', () => {
       { cans: [{ ...inSlot, sheen: 'glitter' as never }] },
       { cans: [{ ...inSlot, sheen: undefined as never }] },
       { cans: [{ ...inSlot, state: 'sealed' }] }, // sealed but already shaken
-      { cans: [{ ...inSlot, ounces: { ...inSlot.ounces, red: 1 } }] }, // overfilled
+      { cans: [{ ...inSlot, ounces: { ...inSlot.ounces, red: 101 } }] }, // over the can (5 oz)
       { cans: [{ ...inSlot, ounces: { ...inSlot.ounces, white: 0.5 } }] },
       { cans: [{ ...inSlot, ounces: { ...inSlot.ounces, red: undefined as never } }] },
       { cans: [{ ...inSlot, hammerTicks: 3 }] },

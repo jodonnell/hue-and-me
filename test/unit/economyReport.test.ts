@@ -63,6 +63,11 @@ function mean(values: readonly number[]): number {
   return values.length === 0 ? 0 : values.reduce((a, b) => a + b, 0) / values.length
 }
 
+/** The total of `pick` over `days`. */
+function sum<T>(days: readonly T[], pick: (day: T) => number): number {
+  return days.reduce((total, day) => total + pick(day), 0)
+}
+
 function fixed(value: number, digits = 1): string {
   return value.toFixed(digits)
 }
@@ -183,9 +188,13 @@ function purchases(runs: readonly EconomyRun[]) {
   })
 }
 
-/** Leftover paint per demand row: waste, cans left at the results, and the shelf's use. */
+/**
+ * Leftover paint per demand row: waste, cans left at the results, and the shelf's use; and how
+ * the bots poured (5.4): perfect mixes as a share of cans sold, cans refused (too far off to
+ * sell) and mixes emptied to pour again, a day.
+ */
 function leftovers(runs: readonly EconomyRun[]) {
-  print('days   waste$/day  leftover cans  on shelf  shelf room')
+  print('days   waste$/day  leftover cans  on shelf  shelf room  perfect%  refused/day  redone/day')
   for (const [from, to] of ranges()) {
     const days = runs.flatMap((run) => run.days.filter((d) => d.day >= from && d.day <= to))
     const per = (pick: (d: (typeof days)[number]) => number) => mean(days.map(pick))
@@ -196,6 +205,17 @@ function leftovers(runs: readonly EconomyRun[]) {
         fixed(per((d) => d.leftover)).padStart(14),
         fixed(per((d) => d.onShelf)).padStart(9),
         fixed(per((d) => d.shelf)).padStart(11),
+        String(
+          Math.round(
+            (100 * sum(days, (d) => d.perfectMixes)) /
+              Math.max(
+                1,
+                sum(days, (d) => d.cansSold)
+              )
+          )
+        ).padStart(9),
+        fixed(per((d) => d.refusedCans)).padStart(12),
+        fixed(per((d) => d.mixesRedone)).padStart(11),
       ].join(' ')
     )
   }

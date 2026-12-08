@@ -348,7 +348,7 @@ describe('autosave at the end of every day', () => {
             state: 'mixing',
             hammerTicks: 0,
             shakeTicks: 0,
-            ounces: { white: 2, yellow: 0, blue: 0, red: 0, black: 0 },
+            ounces: { white: 200, yellow: 0, blue: 0, red: 0, black: 0 },
             cost: 7,
           },
         ],

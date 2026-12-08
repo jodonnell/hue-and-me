@@ -1,5 +1,5 @@
 import { CONFIG, type Config } from './config'
-import { INGREDIENT_IDS, SHEEN_IDS, ounceCost, roundDollars, sheenCost } from './paint'
+import { INGREDIENT_IDS, SHEEN_IDS, ounceCost, ouncesOf, roundDollars, sheenCost } from './paint'
 import type { CartProduct, IngredientId, ProductId, SheenId, Stock, Unlocks } from './types'
 
 /*
@@ -111,8 +111,13 @@ export function productUnlocked(unlocks: Readonly<Unlocks>, product: CartProduct
     : unlocks.ingredients.includes(product as IngredientId)
 }
 
-/** One supply's amount in `stock`. */
+/**
+ * One supply's amount in `stock`, in its product's units: empty cans, sheen units, or ounces of
+ * an ingredient (which may be fractional: stock keeps hundredths of an ounce, 5.4).
+ */
 export function stockAmount(stock: Readonly<Stock>, product: ProductId): number {
   if (product === 'emptyCans') return stock.emptyCans
-  return isSheenProduct(product) ? stock.sheens[product] : stock.ounces[product as IngredientId]
+  return isSheenProduct(product)
+    ? stock.sheens[product]
+    : ouncesOf(stock.ounces[product as IngredientId])
 }

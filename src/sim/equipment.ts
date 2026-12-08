@@ -1,11 +1,19 @@
 import { MACHINE_KINDS } from './machineKinds'
 import { canInSlot } from './cans'
-import { CONFIG, secondsToTicks, type Config, type MachineSpec, type MachineSpot } from './config'
+import {
+  CONFIG,
+  pourUnitsPerTick,
+  secondsToTicks,
+  type Config,
+  type MachineSpec,
+  type MachineSpot,
+} from './config'
 import { expansionsOwned } from './expansions'
 import { log } from './log'
-import { matchMix, totalOunces } from './paint'
+import { matchMix, recipeUnits, totalOunces } from './paint'
 import { footprintTiles, interactionTiles, isSolidTile, tileAt, tilesAlongSide } from './store'
 import type {
+  Can,
   Direction,
   GameState,
   MachineKind,
@@ -25,8 +33,8 @@ import type {
  *
  * - shakers: a standard shaker takes 15 s a can, an express shaker 10 s, and a dual shaker holds
  *   two cans, each on its own 15 s cycle;
- * - mixers: an advanced mixer pours twice as fast (two ounces at each pour), and the formula is
- *   still entered by hand in the mixer panel;
+ * - mixers: an advanced mixer pours half as fast again (3 oz a second instead of 2) while a
+ *   canister's key is held; the pouring is still done by hand at the mixer panel;
  * - lid stations: an auto-lid hammer lids and seals a can on its own in 3 s; it holds one can,
  *   which nobody can take out until it's sealed, and then either player takes it.
  *
@@ -133,9 +141,15 @@ export function sealTicks(station: Readonly<Station>, config: Config = CONFIG): 
   return secondsToTicks(specOf(station, config)?.sealSeconds ?? config.hammerSeconds, config)
 }
 
-/** Ounces a mixer pours at each pour (1 for a standard mixer). */
-export function ouncesPerPour(station: Readonly<Station>, config: Config = CONFIG): number {
-  return Math.max(1, Math.floor(specOf(station, config)?.ouncesPerPour ?? 1))
+/**
+ * Hundredths of an ounce a mixer pours each tick a canister's key is held (5.4; an advanced mixer
+ * pours faster).
+ */
+export function pourRate(station: Readonly<Station>, config: Config = CONFIG): number {
+  return pourUnitsPerTick(
+    config,
+    specOf(station, config)?.pourOuncesPerSecond ?? config.mixing.pourOuncesPerSecond
+  )
 }
 
 /**
@@ -601,8 +615,9 @@ export function withPlacedMachines(
  * - `available`: empty, ready for a can;
  * - `occupied`: holding a can that waits for a player (a partly filled can in the mixer, a panel
  *   open, a loose lid to hammer);
- * - `processing`: working on its own (pouring, shaking, an auto-lid hammer sealing);
- * - `complete`: done, waiting to be taken out (a full mixer can, a sealed lid, a shaken can);
+ * - `processing`: working (pouring while a key is held, shaking, an auto-lid hammer sealing);
+ * - `complete`: done, waiting to be taken out (a mixer can that sells as a color with nobody at
+ *   its panel, a sealed lid, a shaken can);
  * - `missingIngredients`: a mixer the supplies on hand can't fill a can in (or fill the can in it);
  * - `invalid`: holding paint that can never be sold (a custom mix, or a part-filled can that can
  *   no longer become any catalog color).
@@ -619,32 +634,33 @@ export interface MachineSlotStatus {
   paused: boolean
 }
 
-/** Ounces of unlocked ingredients in stock not yet promised to a running mixer. */
+/** Hundredths of an ounce of unlocked ingredients in stock. */
 function ouncesOnHand(state: GameState): number {
-  const promised = state.pours.reduce((sum, p) => sum + p.queue.length, 0)
-  const stock = state.unlocks.ingredients.reduce((sum, id) => sum + state.stock.ounces[id], 0)
-  return Math.max(0, stock - promised)
+  return state.unlocks.ingredients.reduce((sum, id) => sum + state.stock.ounces[id], 0)
 }
 
 function mixerStatus(state: GameState, station: Readonly<Station>, slot: number, config: Config) {
   const can = canInSlot(state, station.id, slot)
   const onHand = ouncesOnHand(state)
-  if (!can) return onHand < config.canSizeOunces ? 'missingIngredients' : 'available'
-  if (state.pours.some((p) => p.stationId === station.id && p.slot === slot)) return 'processing'
+  const recipe = recipeUnits(config)
+  if (!can) return onHand < recipe ? 'missingIngredients' : 'available'
+  const lock = state.players.find(
+    (p) => p.mixerLock?.stationId === station.id && p.mixerLock.slot === slot
+  )?.mixerLock
+  if (lock?.pouring) return 'processing'
   const poured = totalOunces(can.ounces)
   const match = matchMix(can.ounces, config)
-  if (poured >= config.canSizeOunces) return match.kind === 'color' ? 'complete' : 'invalid'
-  if (poured > 0 && match.kind === 'partial' && match.candidates.length === 0) return 'invalid'
-  const inUse = state.players.some(
-    (p) => p.mixerLock?.stationId === station.id && p.mixerLock.slot === slot
-  )
-  if (!inUse && onHand < config.canSizeOunces - poured) return 'missingIngredients'
+  if (match.kind === 'custom') return 'invalid'
+  if (!lock && match.kind === 'color') return 'complete'
+  if (!lock && onHand < recipe - poured) return 'missingIngredients'
   return 'occupied'
 }
 
-/** True if a full can holds paint that matches no catalog color. */
-function unsellable(ounces: Parameters<typeof matchMix>[0], config: Config): boolean {
-  return matchMix(ounces, config).kind === 'custom'
+/** True if a can's paint can never be sold: a custom mix, or a lidded can that sells as nothing. */
+function unsellable(can: Readonly<Can>, config: Config): boolean {
+  if (can.state === 'empty') return false
+  const match = matchMix(can.ounces, config)
+  return match.kind === 'custom' || (can.state !== 'mixing' && match.kind !== 'color')
 }
 
 /** The state of one machine slot (see `MachineStatus`). */
@@ -657,9 +673,7 @@ export function machineSlotStatus(
   if (station.type === 'mixer') return mixerStatus(state, station, slot, config)
   const can = canInSlot(state, station.id, slot)
   if (!can) return 'available'
-  if (totalOunces(can.ounces) >= config.canSizeOunces && unsellable(can.ounces, config)) {
-    return 'invalid'
-  }
+  if (unsellable(can, config)) return 'invalid'
   if (station.type === 'lidStation') {
     if (can.state === 'sealed') return 'complete'
     return isAutoLid(station, config) && (can.state === 'looseLid' || can.state === 'hammering')

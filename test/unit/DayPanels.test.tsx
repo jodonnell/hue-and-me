@@ -44,6 +44,8 @@ function day(patch: Partial<DayHud> = {}): DayHud {
       creditRepaid: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
+      perfectMixes: 0,
+      mixBonuses: 0,
     },
     totals: {
       cansSold: 10,
@@ -63,6 +65,8 @@ function day(patch: Partial<DayHud> = {}): DayHud {
       creditRepaid: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
+      perfectMixes: 0,
+      mixBonuses: 0,
     },
     stock: startingStock(),
     results: null,

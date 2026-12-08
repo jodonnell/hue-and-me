@@ -1,4 +1,5 @@
 import {
+  activePours,
   CONFIG,
   canChange,
   isAutoLid,
@@ -228,14 +229,18 @@ export interface PourStream {
   color: number
 }
 
-/** The mixers pouring right now (only while production runs; a held pour stands still). */
+/**
+ * The mixers pouring right now: a canister's key held at the panel on the last tick (5.4), only
+ * while production runs.
+ */
 export function pourStreams(state: GameState, config: Config = CONFIG): PourStream[] {
-  if (state.pours.length === 0 || !productionOpen(state)) return []
+  const pours = activePours(state)
+  if (pours.length === 0 || !productionOpen(state)) return []
   const streams: PourStream[] = []
-  for (const pour of state.pours) {
+  for (const pour of pours) {
     const station = state.layout.stations.find((s) => s.id === pour.stationId)
-    const ingredient = pour.queue[0]
-    if (!station || ingredient === undefined) continue
+    const ingredient = pour.ingredient
+    if (!station) continue
     const index = config.ingredients.findIndex((i) => i.id === ingredient)
     if (index < 0) continue
     const canister = MIXER_CANISTERS[index % MIXER_CANISTERS.length]

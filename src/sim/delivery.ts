@@ -1,10 +1,21 @@
 import { carriedCan, type Outcome } from './cans'
 import { CONFIG, secondsToTicks, type Config } from './config'
 import { collectionSpotOf } from './customers'
-import { addStats, recordSale, recordTip, zeroStats, type Sale } from './ledger'
+import { addStats, recordMixBonus, recordSale, recordTip, zeroStats, type Sale } from './ledger'
 import { log } from './log'
 import { assignedItemKeys, orderItemPrice, orderTotal } from './orders'
-import { colorByCode, matchMix, recipeOunces, roundDollars, sameOunces } from './paint'
+import {
+  INGREDIENT_IDS,
+  colorByCode,
+  formatOunces,
+  matchMix,
+  mixAccuracy,
+  closestColor,
+  recipeOunces,
+  roundDollars,
+  sellsAs,
+  toUnits,
+} from './paint'
 import { tileAt } from './store'
 import type {
   Can,
@@ -26,8 +37,8 @@ import type {
  * Pickup area. Each of its slots holds a group of cans: one order's bundle (`ready` cans, each
  * set aside for one of that order's items by its `assignment`), or the paint a customer who gave
  * up left behind (plain `finished` cans with no assignment). Putting a finished can into an empty
- * slot sets it aside for the oldest open order with an item it matches exactly (same ounces and
- * sheen) that isn't delivered or set aside yet; an order that already has a bundle takes the can
+ * slot sets it aside for the oldest open order with an item it matches (it sells as the item's
+ * color, see `sellsAs`, in the item's sheen) that isn't delivered or set aside yet; an order that already has a bundle takes the can
  * into that bundle's slot instead. Picking up (interact) a bundle takes the whole bundle; on left-
  * over paint it takes one can.
  *
@@ -39,10 +50,12 @@ import type {
  *
  * Delivery. Interact on a waiting customer while carrying paint: a bundle set aside for their
  * order is handed over whole; plain finished paint is checked can by can against their items
- * that are neither delivered nor set aside (exact ounces, sheen and state), and every can that
- * matches one is handed over. Each can handed over is paid at once (its item's selling price, to
- * the shared cash) and its item marked delivered, exactly once, since the can leaves the game in
- * the same step. When the last item is delivered the order is complete: the tip is paid and the
+ * that are neither delivered nor set aside (it sells as the item's color, in its sheen, finished),
+ * and every can that matches one is handed over. Each can handed over is paid at once (its item's
+ * selling price, to the shared cash, plus the perfect-mix bonus when every ingredient is within
+ * the perfect tolerance, 5.4) and its item marked delivered, exactly once, since the can leaves
+ * the game in the same step. A can too far off the recipe is refused: the customer won't pay for
+ * it, and keeps waiting for a better one. When the last item is delivered the order is complete: the tip is paid and the
  * customer leaves happy. Paint that matches nothing is refused with the reason
  * (`deliveryRefusal`). Paint is handed over either next to the customer on the customer floor
  * (walking out) or across the desk to a customer at a collection spot (`serving.ts`); when the
@@ -112,16 +125,53 @@ export function canGroupProblem(
   return sameBundle || allLeftover ? null : 'mixed group'
 }
 
-/** True if the can is exactly the item's color and sheen (state not checked). */
+/** True if the can sells as the item's color, in its sheen (state not checked; see `sellsAs`). */
 export function canMatchesItem(
   can: Readonly<Pick<Can, 'ounces' | 'sheen'>>,
   item: Readonly<Pick<OrderItem, 'color' | 'sheen'>>,
   config: Config = CONFIG
 ): boolean {
   const color = colorByCode(item.color, config)
-  return (
-    color !== undefined && can.sheen === item.sheen && sameOunces(can.ounces, recipeOunces(color))
-  )
+  return color !== undefined && can.sheen === item.sheen && sellsAs(can.ounces, color, config)
+}
+
+/**
+ * The bonus a can earns on top of its item's price (5.4): `perfectMixBonusPercent` of the price,
+ * rounded half up, at least $1, for a perfect mix of the item's color; else 0.
+ */
+export function mixBonusFor(
+  can: Readonly<Pick<Can, 'ounces'>>,
+  item: Readonly<Pick<OrderItem, 'color' | 'sheen'>>,
+  config: Config = CONFIG
+): number {
+  const color = colorByCode(item.color, config)
+  if (!color || mixAccuracy(can.ounces, color, config) !== 'perfect') return 0
+  const percent = Number.isFinite(config.pricing.perfectMixBonusPercent)
+    ? Math.max(0, config.pricing.perfectMixBonusPercent)
+    : 0
+  if (percent === 0) return 0
+  return Math.max(1, roundDollars((orderItemPrice(item, config) * percent) / 100))
+}
+
+/**
+ * How a mix is off a recipe, for a refusal: the ingredients furthest off, e.g. "White 3.9 oz
+ * (needs 3), Yellow 0.2 oz (needs 1)".
+ */
+export function offByText(
+  ounces: Readonly<Can['ounces']>,
+  code: string,
+  config: Config = CONFIG
+): string {
+  const color = colorByCode(code, config)
+  if (!color) return ''
+  const recipe = recipeOunces(color)
+  const sale = toUnits(config.mixing.saleToleranceOunces)
+  return INGREDIENT_IDS.filter((id) => Math.abs(ounces[id] - recipe[id]) > sale)
+    .map((id) => {
+      const name = config.ingredients.find((i) => i.id === id)?.name ?? id
+      return `${name} ${formatOunces(ounces[id])} oz (needs ${formatOunces(recipe[id])})`
+    })
+    .join(', ')
 }
 
 /** Indices of an order's items that are neither delivered nor set aside. */
@@ -221,8 +271,8 @@ export function pickupPlacement(
     return { kind: 'assign', assignment: { order: order.number, item } }
   }
   if (blocked !== null) return { kind: 'refused', reason: blocked }
-  if (matchMix(can.ounces, config).kind === 'custom') {
-    return { kind: 'refused', reason: "Custom mixes can't be sold." }
+  if (matchMix(can.ounces, config).kind !== 'color') {
+    return { kind: 'refused', reason: 'Too far off any color to sell.' }
   }
   return { kind: 'refused', reason: 'No open order needs this paint.' }
 }
@@ -334,14 +384,23 @@ function refusalFor(
     default:
       break
   }
-  if (matchMix(can.ounces, config).kind === 'custom') return "Custom mixes can't be sold."
   if (free.length === 0) return 'Their paint is already waiting in the pickup area.'
   const items = free.map((i) => order.items[i])
   const sameColor = items.find((item) => {
     const color = colorByCode(item.color, config)
-    return color !== undefined && sameOunces(can.ounces, recipeOunces(color))
+    return color !== undefined && sellsAs(can.ounces, color, config)
   })
   if (sameColor) return `Wrong sheen: ${sheenLabel(sameColor.sheen, config)} needed.`
+  if (matchMix(can.ounces, config).kind !== 'color') {
+    // Too far off any color (5.4). Nearest a color they want: say how it's off; else it's just a
+    // custom mix.
+    const closest = closestColor(can.ounces, config)
+    const wanted = items.find((item) => item.color === closest?.code)
+    if (!wanted) return "Custom mixes can't be sold."
+    const off = offByText(can.ounces, wanted.color, config)
+    const name = colorLabel(wanted.color, config)
+    return `Too far off ${name} to sell${off ? `: ${off}` : ''}. They won't pay for it.`
+  }
   const names = [...new Set(items.map((item) => colorLabel(item.color, config)))]
   return `Wrong color: ${names.join(' or ')} needed.`
 }
@@ -551,16 +610,27 @@ export function handOver(
   if (!order) return refuse('This customer is not waiting for paint.')
   const items = order.items.map((item) => ({ ...item }))
   const sales: Sale[] = []
+  let bonuses = 0
+  let perfect = 0
   let next = state
   for (const { canId, item } of plan.value) {
     const price = orderItemPrice(items[item], config)
+    const can = cans.find((c) => c.id === canId)
+    const bonus = can ? mixBonusFor(can, items[item], config) : 0
     items[item].status = 'delivered'
     sales.push({ canId, price })
     next = addMoneyEvent(next, price, 'sale', customer, config)
-    log.info('Can delivered', { canId, order: order.number, price })
+    next = addMoneyEvent(next, bonus, 'perfect', customer, config)
+    if (bonus > 0) {
+      bonuses += bonus
+      perfect++
+    }
+    log.info('Can delivered', { canId, order: order.number, price, bonus })
   }
   // The cans leave the game as they're paid for, their material cost counted as sold (2.1).
   next = recordSale(next, sales, config)
+  // Perfect mixes earn their bonus with the sale, once (the cans are gone now).
+  next = recordMixBonus(next, bonuses, perfect)
   if (!items.every((item) => item.status === 'delivered')) {
     return ok({
       ...next,

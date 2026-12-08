@@ -1,6 +1,8 @@
 import {
   CONFIG,
-  matchMix,
+  formatOunces,
+  matchCan,
+  ouncesText,
   totalOunces,
   type CanState,
   type FocusAction,
@@ -71,8 +73,9 @@ export function sheenName(sheen: SheenId): string {
 }
 
 /**
- * "Empty can", "Empty can (Matte)", "2/4 oz, Matte (mixing)", "Custom mix, Matte (loose lid)",
- * "BLU-02 Sky Blue, Satin (finished)". Colors are named by code and name, never by look alone.
+ * "Empty can", "Empty can (Matte)", "W1.2 B0.9 (2.1 oz), Matte (mixing)", "Custom mix, Matte
+ * (loose lid)", "BLU-02 Sky Blue, Satin (finished)". Colors are named by code and name, never by
+ * look alone.
  */
 export function describeCan(can: {
   sheen: SheenId | null
@@ -81,13 +84,13 @@ export function describeCan(can: {
 }): string {
   const sheen = can.sheen === null ? null : sheenName(can.sheen)
   if (can.state === 'empty') return sheen ? `Empty can (${sheen})` : 'Empty can'
-  const match = matchMix(can.ounces)
+  const match = matchCan(can)
   const paint =
     match.kind === 'color'
       ? `${match.color.code} ${match.color.name}`
       : match.kind === 'custom'
         ? 'Custom mix'
-        : `${totalOunces(can.ounces)}/${CONFIG.canSizeOunces} oz`
+        : `${ouncesText(can.ounces)} (${formatOunces(totalOunces(can.ounces))} oz)`
   return `${paint}${sheen ? `, ${sheen}` : ''} (${STATE_NAMES[can.state]})`
 }
 

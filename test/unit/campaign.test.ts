@@ -8,6 +8,7 @@ import {
   createLobby,
   createLobbyAs,
   emptyCanContents,
+  materialCost,
   emptyStats,
   finishedCanContents,
   startingStock,
@@ -55,6 +56,8 @@ describe('captureCampaign', () => {
       creditRepaid: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
+      perfectMixes: 0,
+      mixBonuses: 0,
     }
     const game = withCans({ ...base, stock, unlocks, cash: 205, stats }, [
       shelfCan('can-1', 1),
@@ -212,43 +215,33 @@ describe('lobbies for a continued campaign', () => {
 describe('saving unfinished business', () => {
   const both = () => addLobbyPlayer(createLobbyAs('Rosa', 'teal'), 'p2', 'Theo')
 
-  it('finishes a mixer pour at once, using the stock it still needs', () => {
+  it('saves a can left in the mixer just as it is (5.4: nothing is ever poured later)', () => {
     const game = createGame(2)
+    const ounces = { ...emptyCanContents().ounces, white: 130, blue: 45 }
     const can: Can = {
       id: 'can-1',
       ...emptyCanContents(),
       sheen: 'matte',
-      ounces: { ...emptyCanContents().ounces, white: 1 },
+      ounces,
       state: 'mixing',
-      cost: 3 + 2 + 1,
+      cost: materialCost(ounces, 'matte'),
       location: { kind: 'slot', stationId: 'mixer-1', slot: 0 },
       assignment: null,
     }
-    const pouring: GameState = {
-      ...withCans(game, [can]),
-      pours: [
-        {
-          stationId: 'mixer-1',
-          slot: 0,
-          canId: 'can-1',
-          queue: ['white', 'white', 'blue'],
-          nextPourTick: 3,
-        },
-      ],
-    }
-    const campaign = captureCampaign(pouring, both())!
+    const campaign = captureCampaign(withCans(game, [can]), both())!
     expect(campaign.storedCans).toEqual([
       {
         stationId: 'mixer-1',
         slot: 0,
-        ...finishedCanContents('BLU-02', 'matte'),
+        sheen: 'matte',
+        ounces,
         state: 'mixing',
+        cost: can.cost,
         hammerTicks: 0,
         shakeTicks: 0,
       },
     ])
-    expect(campaign.stock.ounces.white).toBe(game.stock.ounces.white - 2)
-    expect(campaign.stock.ounces.blue).toBe(game.stock.ounces.blue - 1)
+    expect(campaign.stock).toEqual(game.stock)
   })
 
   it('keeps shaker progress, hands back carried cans, and saves bundles as plain paint', () => {
@@ -323,6 +316,8 @@ describe('saving unfinished business', () => {
       creditRepaid: 0,
       fulfilmentTicks: 0,
       satisfaction: 0,
+      perfectMixes: 0,
+      mixBonuses: 0,
     }
     const game = createGameFromCampaign(1, {
       players: [

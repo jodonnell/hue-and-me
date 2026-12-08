@@ -1,9 +1,7 @@
 import {
   CONFIG,
-  dispenseProblem,
   findFocus,
-  poursProblem,
-  totalOunces,
+  pourProblem,
   type Config,
   type DayStep,
   type GameState,
@@ -21,9 +19,11 @@ import type { MixerPanelHud } from './hud'
  *
  * The sheen picker is local only: Interact at the sheen supply (holding an empty can) opens it
  * instead of reaching the sim, and choosing a sheen sends one `interact` command with that sheen.
- * The mixer panel is open while the sim holds the player at the mixer (`Player.mixerLock`); the
- * pours entered in it stay here (in the UI) until Dispense sends them all in one command, so the
- * partner never sees them.
+ * The mixer panel is open while the sim holds the player at the mixer (`Player.mixerLock`).
+ * Holding a canister's key (or the mouse on it) pours (5.4): the panel tells this module which
+ * canister is held (`setPour`), and every tick it stays held the game loop's input carries it
+ * (`PlayerInput.pour`), like a held movement key; a press shorter than a tick still pours one
+ * tick. Letting go, or the panel closing, stops it.
  *
  * Panel commands wait in a small queue and go to the sim one per tick, like key presses, through
  * the game loop's input (`next`).
@@ -34,7 +34,6 @@ export type PanelCommand =
   | { kind: 'chooseSheen'; sheen: SheenId }
   | { kind: 'mixerCancel' }
   | { kind: 'mixerEmpty' }
-  | { kind: 'mixerDispense'; pours: IngredientId[] }
   /** "Take the can": close the panel and take its can out of the mixer. */
   | { kind: 'mixerTake' }
   /** A ticket's "mine" button: claim the order, or drop the claim. */
@@ -56,7 +55,7 @@ export type PanelCommand =
 /** At most this many panel presses wait for the sim. */
 const MAX_QUEUED_PANEL_COMMANDS = 3
 
-/** How long a panel notice (e.g. a refused Dispense) stays on the HUD, in seconds. */
+/** How long a panel notice stays on the HUD, in seconds. */
 export const PANEL_NOTICE_SECONDS = 3
 
 export interface ProductionPanels {
@@ -68,6 +67,13 @@ export interface ProductionPanels {
   next(read: PlayerInput, state: GameState): PlayerInput
   /** Queues a panel button's command for the next tick. */
   send(command: PanelCommand): void
+  /**
+   * The canister held down at the mixer panel (`null`: none): it pours every tick until set back
+   * to `null`, and at least one tick however short the press.
+   */
+  setPour(ingredient: IngredientId | null): void
+  /** The canister held down now, or `null`. */
+  readonly pouring: IngredientId | null
   /** Closes the sheen picker with nothing chosen. */
   closeSheenPicker(): void
   readonly sheenPickerOpen: boolean
@@ -84,8 +90,6 @@ export function panelCommandInput(command: PanelCommand): Omit<PlayerInput, 'mov
   switch (command.kind) {
     case 'chooseSheen':
       return { action: 'interact', sheen: command.sheen }
-    case 'mixerDispense':
-      return { action: 'mixerDispense', pours: [...command.pours] }
     case 'dayReady':
       return { action: 'dayReady', ready: command.ready, readyFor: { ...command.readyFor } }
     case 'reviewCan':
@@ -131,6 +135,9 @@ export function createProductionPanels({
   onChange: () => void
 }): ProductionPanels {
   let pickerOpen = false
+  let pouring: IngredientId | null = null
+  /** A canister pressed since the last tick (a tap shorter than a tick still pours once). */
+  let tapped: IngredientId | null = null
   let queue: PanelCommand[] = []
   let notice: string | null = null
   let noticeTicks = 0
@@ -144,53 +151,32 @@ export function createProductionPanels({
     pickerOpen = open
     onChange()
   }
+  /** `input` with this tick's held canister, if the player is at the mixer panel. */
+  const withPour = (input: PlayerInput, state: GameState): PlayerInput => {
+    const atPanel = state.players.some((p) => p.id === selfId && p.mixerLock !== null)
+    const pour = pouring ?? tapped
+    tapped = null
+    if (!atPanel) {
+      // The panel closed (taken, cancelled, the day ended): the key no longer pours.
+      pouring = null
+      return input
+    }
+    return pour ? { ...input, pour } : input
+  }
   return {
     next(read, state) {
-      if (notice !== null && --noticeTicks <= 0) {
-        notice = null
-        onChange()
-      }
-      const interactFocus = findFocus(state, selfId, config)
-      const canChoose = interactFocus?.action === 'chooseSheen'
-      // Nothing left to choose for (stock ran out, the can changed): the picker closes.
-      if (pickerOpen && !canChoose) setPicker(false)
-      // A claim ("mine") never swallows a key press: it waits for a tick without one.
-      const keyPressed = (read.action ?? 'none') !== 'none'
-      const noFocus = (c: PanelCommand | undefined) =>
-        c?.kind === 'claimOrder' ||
-        c?.kind === 'dayReady' ||
-        c?.kind === 'reviewCan' ||
-        c?.kind === 'cartChange' ||
-        c?.kind === 'moveMachine' ||
-        c?.kind === 'endDay'
-      let command = noFocus(queue[0]) && keyPressed ? undefined : queue.shift()
-      if (noFocus(command) && command) {
-        // Holding interact (hammering) goes on while the claim is sent.
-        const hold = read.hold ? { hold: true } : {}
-        return { moveX: read.moveX, moveY: read.moveY, ...panelCommandInput(command), ...hold }
-      }
-      if (command?.kind === 'chooseSheen') {
-        setPicker(false)
-        // Only for the sheen supply's can: never an interact at whatever is in focus now.
-        if (!canChoose) command = undefined
-      }
-      if (command) {
-        if (command.kind === 'mixerDispense') {
-          // The sim lets the player go either way; say why if nothing will be poured.
-          const problem = dispenseProblem(state, selfId, command.pours, config)
-          if (problem) notify(refusedDispenseNotice(problem))
-        }
-        return { moveX: read.moveX, moveY: read.moveY, ...panelCommandInput(command) }
-      }
-      if (read.action === 'interact' && canChoose && read.sheen === undefined) {
-        setPicker(true)
-        return { moveX: read.moveX, moveY: read.moveY, action: 'none' }
-      }
-      return read
+      return withPour(nextInput(read, state), state)
     },
     send(command) {
       queue.push(command)
       if (queue.length > MAX_QUEUED_PANEL_COMMANDS) queue.shift()
+    },
+    setPour(ingredient) {
+      if (ingredient !== null) tapped = ingredient
+      pouring = ingredient
+    },
+    get pouring() {
+      return pouring
     },
     closeSheenPicker() {
       setPicker(false)
@@ -200,53 +186,63 @@ export function createProductionPanels({
     },
     discard() {
       queue = []
+      pouring = null
+      tapped = null
     },
     notify,
     get notice() {
       return notice
     },
   }
-}
 
-/** The HUD notice for a Dispense the sim refused. */
-export function refusedDispenseNotice(reason: string): string {
-  return `Nothing poured: ${reason}`
-}
-
-/** Ounces per ingredient in a list of pours. */
-export function countPours(pours: readonly IngredientId[]): Partial<Record<IngredientId, number>> {
-  const counts: Partial<Record<IngredientId, number>> = {}
-  for (const id of pours) counts[id] = (counts[id] ?? 0) + 1
-  return counts
-}
-
-/** Ounces still free in the can once the entered pours go in. */
-export function ouncesLeft(
-  panel: Readonly<MixerPanelHud>,
-  pours: readonly IngredientId[],
-  config: Config = CONFIG
-): number {
-  return Math.max(0, config.canSizeOunces - totalOunces(panel.ounces) - pours.length)
+  function nextInput(read: PlayerInput, state: GameState): PlayerInput {
+    if (notice !== null && --noticeTicks <= 0) {
+      notice = null
+      onChange()
+    }
+    const interactFocus = findFocus(state, selfId, config)
+    const canChoose = interactFocus?.action === 'chooseSheen'
+    // Nothing left to choose for (stock ran out, the can changed): the picker closes.
+    if (pickerOpen && !canChoose) setPicker(false)
+    // A claim ("mine") never swallows a key press: it waits for a tick without one.
+    const keyPressed = (read.action ?? 'none') !== 'none'
+    const noFocus = (c: PanelCommand | undefined) =>
+      c?.kind === 'claimOrder' ||
+      c?.kind === 'dayReady' ||
+      c?.kind === 'reviewCan' ||
+      c?.kind === 'cartChange' ||
+      c?.kind === 'moveMachine' ||
+      c?.kind === 'endDay'
+    let command = noFocus(queue[0]) && keyPressed ? undefined : queue.shift()
+    if (noFocus(command) && command) {
+      // Holding interact (hammering) goes on while the claim is sent.
+      const hold = read.hold ? { hold: true } : {}
+      return { moveX: read.moveX, moveY: read.moveY, ...panelCommandInput(command), ...hold }
+    }
+    if (command?.kind === 'chooseSheen') {
+      setPicker(false)
+      // Only for the sheen supply's can: never an interact at whatever is in focus now.
+      if (!canChoose) command = undefined
+    }
+    if (command) {
+      return { moveX: read.moveX, moveY: read.moveY, ...panelCommandInput(command) }
+    }
+    if (read.action === 'interact' && canChoose && read.sheen === undefined) {
+      setPicker(true)
+      return { moveX: read.moveX, moveY: read.moveY, action: 'none' }
+    }
+    return read
+  }
 }
 
 /**
- * Why another ounce of `ingredient` can't be entered (the can would overflow, not enough in
- * stock, locked), or `null` if it can. Uses the sim's own check, which runs again on Dispense.
+ * Why holding `ingredient`'s canister would pour nothing now (the sim's own check), or `null` if
+ * it would pour.
  */
-export function addPourProblem(
+export function canisterProblem(
   panel: Readonly<MixerPanelHud>,
-  pours: readonly IngredientId[],
   ingredient: IngredientId,
   config: Config = CONFIG
 ): string | null {
-  return poursProblem(panel, [...pours, ingredient], config)
-}
-
-/** Why Dispense is off for these pours (the sim's own check), or `null` if it can go. */
-export function dispensePanelProblem(
-  panel: Readonly<MixerPanelHud>,
-  pours: readonly IngredientId[],
-  config: Config = CONFIG
-): string | null {
-  return poursProblem(panel, pours, config)
+  return pourProblem(panel, ingredient, config)
 }

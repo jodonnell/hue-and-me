@@ -1,6 +1,6 @@
 import { CONFIG, type Config } from './config'
 import type { PurchaseCategory } from './ledger'
-import { INGREDIENT_IDS, recipeOunces, roundDollars } from './paint'
+import { INGREDIENT_IDS, ouncesOf, recipeOunces, roundDollars, toUnits } from './paint'
 import { isProductId, packUnits, productKind, stockAmount, supplyLinePrice } from './products'
 import type { CartLine, GameState, ProductId, Stock } from './types'
 
@@ -49,9 +49,10 @@ export function creditKit(stock: Readonly<Stock>, config: Config = CONFIG): Cart
       if (sheens + units > capacity.sheenUnits) continue
       sheens += units
     } else {
+      // Stock is in hundredths of an ounce, packages and capacity in ounces.
       const id = line.product as keyof typeof ounces
-      if (ounces[id] + units > capacity.ouncesPerIngredient) continue
-      ounces[id] += units
+      if (ounces[id] + toUnits(units) > toUnits(capacity.ouncesPerIngredient)) continue
+      ounces[id] += toUnits(units)
     }
     spent += price
     kit.push({ product: line.product, pack: line.pack, count: line.count })
@@ -93,7 +94,7 @@ export function creditRepayment(amount: number, config: Config = CONFIG): number
 
 type OfferState = Pick<GameState, 'stock' | 'unlocks' | 'cash'>
 
-/** The unlocked colors whose ingredients are all unlocked, as full ounces. */
+/** The unlocked colors whose ingredients are all unlocked, as recipes (hundredths of an ounce). */
 function makeableRecipes(state: Pick<GameState, 'unlocks'>, config: Config) {
   return config.colors
     .filter((c) => state.unlocks.colors.includes(c.code))
@@ -145,7 +146,7 @@ export function basicsCost(
   for (const recipe of makeableRecipes(state, config)) {
     let cost = 0
     for (const id of INGREDIENT_IDS) {
-      cost += cheapestFor(id, recipe[id] - stockAmount(stock, id), config)
+      cost += cheapestFor(id, ouncesOf(recipe[id]) - stockAmount(stock, id), config)
     }
     paint = Math.min(paint, cost)
   }

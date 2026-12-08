@@ -13,7 +13,7 @@ import {
   toClaim,
   toDayStep,
   toMachineMove,
-  toPours,
+  INGREDIENT_IDS,
   type Apron,
   type Axis,
   type CanReview,
@@ -83,10 +83,13 @@ export interface GuestInput {
   seenFocus: Focus | null
   /** With `interact` on the sheen supply: the sheen chosen in the picker. */
   sheen?: SheenId
-  /** With `mixerDispense`: the pours entered in the mixer panel, one ingredient per ounce. */
-  pours?: IngredientId[]
   /** True while the interact key is held (hammering); sent every tick it's down. */
   hold?: boolean
+  /**
+   * The canister key held at the mixer panel (5.4: hold to pour); sent every tick it's down, like
+   * `hold`. The host pours one tick of it if the guest is at the panel.
+   */
+  pour?: IngredientId
   /** With `claimOrder`: the order and whether it's now the guest's ("mine"). */
   claim?: OrderClaim
   /** With `dayReady`: whether the guest is now ready to open, or to go on to the next day. */
@@ -191,12 +194,7 @@ type Fields = Record<string, unknown>
 
 const LOBBY_ERRORS: readonly LobbyError[] = ['unknownPlayer', 'emptyName', 'apronTaken', 'noApron']
 const COMMANDS: readonly PlayerAction[] = ['interact']
-const PANEL_COMMANDS: readonly PlayerAction[] = [
-  'mixerCancel',
-  'mixerEmpty',
-  'mixerDispense',
-  'mixerTake',
-]
+const PANEL_COMMANDS: readonly PlayerAction[] = ['mixerCancel', 'mixerEmpty', 'mixerTake']
 const AXES: readonly Axis[] = [-1, 0, 1]
 
 /** Parses a JSON object from untrusted data, or returns `null`. */
@@ -356,24 +354,28 @@ function decodeFocus(value: unknown): Focus | null {
  * One tick of guest input: a positive sequence number, axes of exactly -1, 0 or 1, and either no
  * command, a key command with the focus it was meant for (a command without one is meaningless,
  * since the host checks it, so the whole input is refused; choosing a sheen also names the sheen),
- * or a mixer panel command with no focus (Dispense with its pours: one to a can's worth of known
- * ingredients), an order claim with no focus (an order number from 1 and whether it's now the
+ * or a mixer panel command with no focus, an order claim with no focus (an order number from 1 and whether it's now the
  * guest's), or a day ready mark with no focus (`ready`, a boolean), or a round-end review mark with
  * no focus (`review`: a day, a can id and whether it's kept), or a shopping cart change with no
  * focus (`cart`: a day step, a product, a package size and a number of packages), or a machine move
  * with no focus (`machine`: a day step, a station id, a tile inside the largest layout and a side).
- * `hold` (interact held down, for hammering) is missing, `false` or `true`, with any of these;
- * anything else refuses the input.
+ * `hold` (interact held down, for hammering) is missing, `false` or `true`, and `pour` (a canister
+ * key held at the mixer panel) is missing or a known ingredient, with any of these; anything else
+ * refuses the input.
  */
 function decodeGuestInput(value: unknown): GuestInput | null {
   if (!isObject(value)) return null
   const hold = field(value, 'hold')
   if (hold !== undefined && typeof hold !== 'boolean') return null
+  const rawPour = field(value, 'pour')
+  const pour = INGREDIENT_IDS.find((i) => i === rawPour)
+  if (rawPour !== undefined && !pour) return null
   const input = decodeInputCommand(value)
-  return input && hold === true ? { ...input, hold: true } : input
+  if (!input) return null
+  return { ...input, ...(hold === true ? { hold: true } : {}), ...(pour ? { pour } : {}) }
 }
 
-/** `decodeGuestInput` without `hold`. */
+/** `decodeGuestInput` without `hold` and `pour`. */
 function decodeInputCommand(value: Fields): GuestInput | null {
   const seq = field(value, 'seq')
   const moveX = AXES.find((a) => a === field(value, 'moveX'))
@@ -422,12 +424,7 @@ function decodeInputCommand(value: Fields): GuestInput | null {
   const panelAction = PANEL_COMMANDS.find((c) => c === rawAction)
   if (panelAction) {
     if (field(value, 'seenFocus') !== null) return null
-    if (panelAction !== 'mixerDispense') {
-      return { seq, moveX, moveY, action: panelAction, seenFocus: null }
-    }
-    const pours = toPours(field(value, 'pours'), CONFIG.canSizeOunces)
-    if (!pours || pours.length < 1) return null
-    return { seq, moveX, moveY, action: panelAction, seenFocus: null, pours }
+    return { seq, moveX, moveY, action: panelAction, seenFocus: null }
   }
   const action = COMMANDS.find((c) => c === rawAction)
   const seenFocus = decodeFocus(field(value, 'seenFocus'))

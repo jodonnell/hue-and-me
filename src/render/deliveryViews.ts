@@ -45,9 +45,9 @@ export function groupOffset(place: CanGroupPlace, carried: boolean): { dx: numbe
 /** A floating payment amount as drawn this frame. */
 export interface MoneyFloatView {
   id: number
-  /** "+$26", "+$3 tip", or "+$1 extra" (the walk-out tip). */
+  /** "+$26", "+$3 tip", "+$1 extra" (the walk-out tip) or "Perfect mix! +$3" (5.4). */
   text: string
-  kind: 'sale' | 'tip' | 'walkOut'
+  kind: 'sale' | 'tip' | 'walkOut' | 'perfect'
   /** Where it floats up from (the customer), in tiles. */
   x: number
   y: number
@@ -57,9 +57,10 @@ export interface MoneyFloatView {
   stack: number
 }
 
-/** What a floating amount says: "+$26", "+$3 tip" or "+$1 extra". */
+/** What a floating amount says: "+$26", "+$3 tip", "+$1 extra" or "Perfect mix! +$3". */
 function moneyText(kind: MoneyFloatView['kind'], amount: number): string {
   if (kind === 'tip') return `+$${amount} tip`
+  if (kind === 'perfect') return `Perfect mix! +$${amount}`
   if (kind === 'walkOut') return `+$${amount} extra`
   return `+$${amount}`
 }

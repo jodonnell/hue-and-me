@@ -143,15 +143,18 @@ async function frame(page) {
         state: c.state,
         location: c.location,
         sheen: c.sheen,
-        ounces: c.ounces,
+        // Ounces are kept in hundredths (5.4); in ounces here.
+        ounces: Object.fromEntries(Object.entries(c.ounces).map(([k, v]) => [k, v / 100])),
         assignment: c.assignment,
         shakeTicks: c.shakeTicks,
       })),
-      pours: s.pours.length,
       day: { number: s.day.number, phase: s.day.phase, ticksLeft: s.day.ticksLeft },
       stats: s.stats,
       cash: s.cash,
-      stock: s.stock,
+      stock: {
+        ...s.stock,
+        ounces: Object.fromEntries(Object.entries(s.stock.ounces).map(([k, v]) => [k, v / 100])),
+      },
       creditOwed: s.creditOwed,
       newUnlocks: s.day.newUnlocks,
       unlockedColors: s.unlocks.colors.length,
@@ -401,18 +404,33 @@ function restartMakingItem() {
 function canMake(f, item) {
   const recipe = COLORS[item.color]
   if (!recipe || !SHEEN_KEYS[item.sheen] || !(f.stock.sheens[item.sheen] > 0)) return false
-  if (f.stock.emptyCans <= 0 || f.pours > 0) return false
+  if (f.stock.emptyCans <= 0) return false
   return Object.entries(recipe).every(
     ([ing, oz]) => !oz || (RECIPE_KEYS[ing] && (f.stock.ounces[ing] ?? 0) >= oz)
   )
 }
 
-function pourKeys(code) {
+/**
+ * Pours a color at the open mixer panel (5.4: hold to pour): holds each ingredient's canister key
+ * until the can in the mixer has (about) the recipe's ounces of it, watching the drawn state.
+ */
+async function pourRecipe(page, code, mixerId) {
   const recipe = COLORS[code]
-  const keys = []
-  for (const ing of ['white', 'yellow', 'blue', 'red', 'black'])
-    for (let i = 0; i < (recipe[ing] ?? 0); i++) keys.push(RECIPE_KEYS[ing])
-  return keys
+  for (const ing of ['white', 'yellow', 'blue', 'red', 'black']) {
+    const want = recipe[ing] ?? 0
+    if (!want) continue
+    await page.keyboard.down(RECIPE_KEYS[ing])
+    const until = Date.now() + 8000
+    while (Date.now() < until) {
+      const can = (await frame(page)).cans.find(
+        (c) => c.location.kind === 'slot' && c.location.stationId === mixerId
+      )
+      if (!can || (can.ounces[ing] ?? 0) >= want - 0.05) break
+      await sleep(15)
+    }
+    await page.keyboard.up(RECIPE_KEYS[ing])
+    await sleep(120)
+  }
 }
 
 // ---- Days ------------------------------------------------------------------------------
@@ -644,7 +662,7 @@ function oneCanOrderFor(f, can) {
       o.items[0].status !== 'delivered' &&
       o.items[0].sheen === can.sheen &&
       ['white', 'yellow', 'blue', 'red', 'black'].every(
-        (i) => (COLORS[o.items[0].color]?.[i] ?? 0) === can.ounces[i]
+        (i) => Math.abs((COLORS[o.items[0].color]?.[i] ?? 0) - can.ounces[i]) <= 0.75
       )
   )
 }
@@ -732,7 +750,7 @@ async function hostLoop(page) {
       continue
     }
     const poured = inMixer ? Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) : 0
-    if (inMixer && poured < canOunces() && f.pours === 0 && !f.players.some((p) => p.lock)) {
+    if (inMixer && poured < canOunces() - 0.75 && !f.players.some((p) => p.lock)) {
       say('host: clearing a can left in the mixer')
       await goTo(page, me, workTile(mixer))
       await act(page, 'Open the mixer panel', 'KeyE')
@@ -818,8 +836,9 @@ async function hostLoop(page) {
       continue
     }
     // 4. A full can in the mixer and the lid station free: move it over.
-    const full = inMixer && Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) === 4
-    if (full && !onLid && f.pours === 0) {
+    const full =
+      inMixer && Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) >= canOunces() - 0.75
+    if (full && !onLid && !f.players.some((p) => p.lock)) {
       await goTo(page, me, workTile(mixer))
       await act(page, 'Take the can', 'KeyE')
       await goTo(page, me, workTile(lid))
@@ -851,12 +870,10 @@ async function hostLoop(page) {
       // One press puts the can in and opens the panel.
       await act(page, 'Put in the mixer', 'KeyE')
       await page.waitForSelector('.mixer-panel', { timeout: 3000 }).catch(() => {})
-      for (const k of pourKeys(item.color)) {
-        await page.keyboard.press(k)
-        await sleep(90)
-      }
+      await pourRecipe(page, item.color, mixer.id)
       await shotOnce(page, 'host-mixer-panel')
-      await page.keyboard.press('Enter')
+      // Leave it in the mixer (Esc): step 4 takes it to the lid station when that's free.
+      await page.keyboard.press('Escape')
       await sleep(250)
       continue
     }

@@ -12,6 +12,8 @@ import {
   dayStep,
   daySchedule,
   finishedCanContents,
+  materialCost,
+  toOunces,
   findFocus,
   openStore,
   openTicks,
@@ -479,7 +481,12 @@ describe('lights out', () => {
       nextCanId: 2,
       players: s.players.map((p) =>
         p.id === 'p1'
-          ? { ...p, x: 4500, y: 2400, mixerLock: { stationId: 'mixer-1', slot: 0, canId: 'can-1' } }
+          ? {
+              ...p,
+              x: 4500,
+              y: 2400,
+              mixerLock: { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: null },
+            }
           : p
       ),
     }
@@ -489,7 +496,7 @@ describe('lights out', () => {
 })
 
 describe('machines across days', () => {
-  it('hold a shaking can and a pour through the night and carry on the next day', () => {
+  it('hold a shaking can (and a can left in the mixer) through the night and carry on the next day', () => {
     let s = runUntil(confirmed(ready(createGame(3, SHORT))), 'afterHours')
     const shaking = testCan(
       'can-1',
@@ -499,22 +506,13 @@ describe('machines across days', () => {
     const mixing = testCan(
       'can-2',
       { kind: 'slot', stationId: 'mixer-1', slot: 0 },
-      { sheen: 'matte' }
+      { sheen: 'matte', state: 'mixing', ounces: toOunces({ white: 1.3 }) }
     )
     s = {
       ...s,
       day: { ...s.day, ticksLeft: 1 },
-      cans: [shaking, { ...mixing, cost: 5 }],
+      cans: [shaking, { ...mixing, cost: materialCost(mixing.ounces, 'matte') }],
       nextCanId: 3,
-      pours: [
-        {
-          stationId: 'mixer-1',
-          slot: 0,
-          canId: 'can-2',
-          queue: ['white', 'white'],
-          nextPourTick: s.tick + 3,
-        },
-      ],
     }
     s = tick(s, {}, SHORT)
     expect(s.day.phase).toBe('lightsOut')
@@ -522,15 +520,13 @@ describe('machines across days', () => {
     const held = run(night, 500)
     // Nothing moved on overnight.
     expect(held.cans.find((c) => c.id === 'can-1')?.shakeTicks).toBe(101)
-    expect(held.cans.find((c) => c.id === 'can-2')?.ounces.white).toBe(0)
-    expect(held.pours[0].nextPourTick - held.tick).toBe(s.pours[0].nextPourTick - s.tick)
-    // The next day: the shaker finishes what was left, and the mixer pours on.
+    expect(held.cans.find((c) => c.id === 'can-2')?.ounces.white).toBe(130)
+    // The next day: the shaker finishes what was left; the mixer's can waits as it was.
     const nextDay = runUntil(confirmed(ready(confirmed(ready(held)))), 'open')
     const later = run(nextDay, shakeTicks(SHORT))
     const can1 = later.cans.find((c) => c.id === 'can-1')!
     expect(can1.shakeTicks).toBe(shakeTicks(SHORT))
-    expect(later.cans.find((c) => c.id === 'can-2')?.ounces.white).toBe(2)
-    expect(later.pours).toEqual([])
+    expect(later.cans.find((c) => c.id === 'can-2')?.ounces.white).toBe(130)
   })
 })
 

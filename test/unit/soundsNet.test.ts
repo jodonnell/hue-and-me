@@ -26,9 +26,9 @@ const CONFIG_FAST: Config = {
 }
 
 const NO_PAINT = { white: 0, yellow: 0, blue: 0, red: 0, black: 0 }
-const WHITE = { ...NO_PAINT, white: 4 }
+const WHITE = { ...NO_PAINT, white: 400 }
 
-/** The store open for 8 more seconds: two customers due, a can pouring, one nearly shaken. */
+/** The store open for 8 more seconds: two customers due, a can in the mixer, one nearly shaken. */
 function busyState(): GameState {
   const game = openGame(7, CONFIG_FAST)
   const tick = 200
@@ -66,15 +66,8 @@ function busyState(): GameState {
       ),
     ],
     nextCanId: 3,
-    pours: [
-      {
-        stationId: 'mixer-1',
-        slot: 0,
-        canId: 'can-1',
-        queue: ['white', 'white', 'white'],
-        nextPourTick: tick + 5,
-      },
-    ],
+    // The host stands at the mixer, to open its panel and hold a canister.
+    players: game.players.map((p) => (p.id === 'p1' ? { ...p, x: 4500, y: 2400 } : p)),
   }
 }
 
@@ -89,7 +82,9 @@ const NO_SIGNALS: SignalFeed = { entries: [], note: null }
 describe('sounds online', () => {
   it('lets the guest hear the same shared events as the host, each once', async () => {
     const pair = await netGamePair({ initialState: busyState(), config: CONFIG_FAST })
+    pair.hostKeys.press('interact')
     await pair.run(200)
+    expect(pair.host.getHud().mixer).not.toBeNull()
     const host = recorder()
     const guest = recorder()
     const hostSounds = createSoundDirector({
@@ -102,9 +97,13 @@ describe('sounds online', () => {
       selfId: 'p2',
       config: CONFIG_FAST,
     })
+    // The host holds White for 0.8 s (1.6 oz).
+    const pourFrom = pair.clock.now()
+    pair.host.setPour('white')
     // Animation frames on both screens, about 60 a second.
     await pair.run(16_000, 16, () => {
       const now = pair.clock.now()
+      if (now - pourFrom >= 800) pair.host.setPour(null)
       hostSounds.update({ state: pair.host.latestState(), signals: NO_SIGNALS, gain: 1, now })
       guestSounds.update({ state: pair.guest.latestState(), signals: NO_SIGNALS, gain: 1, now })
     })
@@ -117,8 +116,8 @@ describe('sounds online', () => {
     const heard = count(host.played)
     expect(heard).toMatchObject({
       doorBell: 2,
-      // Three ounces a quarter second apart: glugs are kept to about three a second.
-      pour: 2,
+      // Pouring for 0.8 s: glugs are kept to about three a second.
+      pour: 3,
       shakerDone: 1,
       // Two customers a second apart: their grumbles fall within one rate limit.
       impatience: 1,

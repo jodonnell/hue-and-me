@@ -1,5 +1,5 @@
 import { shakingDone, type Outcome } from './cans'
-import { CONFIG, type Config } from './config'
+import { CONFIG, OUNCE_UNITS, type Config } from './config'
 import { INGREDIENT_IDS, SHEEN_IDS, ounceCost, roundDollars, sheenCost } from './paint'
 import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './types'
 
@@ -29,9 +29,13 @@ import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './
  * Every can holds the material cost of its contents (2.1), and that cost leaves the store exactly
  * once: sold (cost of goods sold), thrown or poured away (waste), or it stays in a can (stored
  * value or work in progress). So the stock's value at cost, plus every can's cost, plus cost of
- * goods sold and waste, only changes when supplies come in (purchases, the debug restock). And the
+ * goods sold and waste, only changes when supplies come in (purchases, the debug restock), up to
+ * rounding: since 5.4 a can may hold fractions of an ounce, valued at the stock's price to the
+ * cent, but a can's cost is whole dollars (rounded once, from all it holds), so each can's
+ * contents drift from the stock's value by at most 50¢ whether they're sold, thrown away or
+ * emptied at the mixer (which wastes the can's cost less an empty can's, both rounded). And the
  * cash is always the starting cash plus sales and tips less purchases, plus credit taken less
- * credit repaid.
+ * credit repaid: that is exact.
  *
  * Operating profit is sales and tips less cost of goods sold and waste; purchases and stored paint
  * are left out (supplies and equipment are assets until used, sold or thrown away).
@@ -66,6 +70,8 @@ export function zeroStats(): StoreStats {
     sales: 0,
     tips: 0,
     walkOutTips: 0,
+    perfectMixes: 0,
+    mixBonuses: 0,
     customersServed: 0,
     customersLost: 0,
     materialCost: 0,
@@ -136,8 +142,9 @@ export function keptValue(
 export function stockValue(stock: Readonly<Stock>, config: Config = CONFIG): number {
   let value = stock.emptyCans * config.pricing.canCost
   for (const id of SHEEN_IDS) value += stock.sheens[id] * sheenCost(id, config)
-  for (const id of INGREDIENT_IDS) value += stock.ounces[id] * ounceCost(id, config)
-  return value
+  let ingredients = 0
+  for (const id of INGREDIENT_IDS) ingredients += stock.ounces[id] * ounceCost(id, config)
+  return roundDollars(value + ingredients / OUNCE_UNITS)
 }
 
 /**
@@ -202,6 +209,21 @@ export function recordTip(state: GameState, tip: number, walkOut: number): GameS
   return addStats(
     { ...state, cash: state.cash + tip + walkOut },
     { tips: tip + walkOut, walkOutTips: walkOut }
+  )
+}
+
+/**
+ * The bonuses for perfect mixes (5.4), paid with the sale of those cans: `bonus` whole dollars
+ * into the cash and the tips, also counted on their own (`mixBonuses`), and `cans` perfect mixes
+ * counted (`perfectMixes`).
+ */
+export function recordMixBonus(state: GameState, bonus: number, cans: number): GameState {
+  const paid = Math.max(0, bonus)
+  const count = Math.max(0, cans)
+  if (paid === 0 && count === 0) return state
+  return addStats(
+    { ...state, cash: state.cash + paid },
+    { tips: paid, mixBonuses: paid, perfectMixes: count }
   )
 }
 

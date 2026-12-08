@@ -319,7 +319,7 @@ describe('the color book', () => {
     expect(queryBook()).toBeNull()
   })
 
-  it('never fills in the mixer: the panel shows pins read-only and sends nothing', () => {
+  it('never fills in the mixer: the panel offers pins as recipes to aim at and sends nothing', () => {
     const settings = createSettingsStore(null)
     settings.update({ pinnedColors: ['BLU-02'] })
     const mixer: MixerPanelHud = {
@@ -328,11 +328,13 @@ describe('the color book', () => {
       sheen: 'matte',
       ounces: toOunces({}),
       ingredients: [
-        { id: 'white', available: 32 },
-        { id: 'blue', available: 16 },
+        { id: 'white', available: 3200, capacity: 3200, low: false },
+        { id: 'blue', available: 1600, capacity: 3200, low: false },
       ],
+      pouring: null,
+      targets: [],
     }
-    const game = { sendPanel: vi.fn(), closeSheenPicker: vi.fn() }
+    const game = { sendPanel: vi.fn(), closeSheenPicker: vi.fn(), setPour: vi.fn() }
     render(
       <SettingsContext value={settings}>
         <ProductionPanels
@@ -343,11 +345,14 @@ describe('the color book', () => {
         />
       </SettingsContext>
     )
-    const pinned = screen.getByRole('region', { name: 'Pinned colors' })
-    expect(pinned).toHaveTextContent('BLU-02 Sky Blue: 3 White1 Blue')
-    expect(within(pinned).queryByRole('button')).toBeNull()
-    expect(screen.getByRole('dialog', { name: 'Mixer' })).toHaveTextContent('4 oz left to fill')
+    const pinned = screen.getByRole('radio', { name: /Pinned BLU-02 Sky Blue/ })
+    expect(pinned).toBeChecked()
+    fireEvent.click(pinned)
+    const panel = screen.getByRole('dialog', { name: 'Mixer' })
+    expect(panel).toHaveTextContent('White 0 oz of 3')
+    expect(panel).toHaveTextContent('Blue 0 oz of 1')
     expect(game.sendPanel).not.toHaveBeenCalled()
+    expect(game.setPour).not.toHaveBeenCalledWith(expect.anything())
   })
 
   it('works on its own with the search box off while a panel is open', () => {

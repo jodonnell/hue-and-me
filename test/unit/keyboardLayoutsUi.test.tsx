@@ -157,16 +157,18 @@ const MIXER: MixerPanelHud = {
   sheen: 'matte',
   ounces: toOunces({}),
   ingredients: [
-    { id: 'white', available: 32 },
-    { id: 'yellow', available: 16 },
-    { id: 'blue', available: 16 },
+    { id: 'white', available: 3200, capacity: 3200, low: false },
+    { id: 'yellow', available: 1600, capacity: 3200, low: false },
+    { id: 'blue', available: 1600, capacity: 3200, low: false },
   ],
+  pouring: null,
+  targets: [],
 }
 
 function panels(hud: PlayerHud, layout: 'azerty' | 'dvorak' | 'colemak' | 'qwerty') {
   const store = createSettingsStore(null)
   store.update({ keyboardLayout: layout })
-  const game = { sendPanel: vi.fn(), closeSheenPicker: vi.fn() }
+  const game = { sendPanel: vi.fn(), closeSheenPicker: vi.fn(), setPour: vi.fn() }
   wrap(
     <ProductionPanels
       hud={hud}
@@ -184,16 +186,16 @@ describe('panels and HUD on other layouts', () => {
     'the mixer panel shows digit keys on %s and takes the number row and number pad',
     (layout) => {
       const game = panels({ ...BASE, mixer: MIXER }, layout)
-      expect(screen.getByRole('button', { name: /\+1 oz White/ })).toHaveTextContent(/^1/)
-      expect(screen.getByRole('button', { name: /\+1 oz Blue/ })).toHaveTextContent(/^3/)
+      expect(screen.getByRole('button', { name: /^White/ })).toHaveTextContent(/^1/)
+      expect(screen.getByRole('button', { name: /^Blue/ })).toHaveTextContent(/^3/)
       press('Digit1')
+      expect(game.setPour).toHaveBeenLastCalledWith('white')
       press('Numpad2')
+      expect(game.setPour).toHaveBeenLastCalledWith('yellow')
       press('Numpad3')
+      expect(game.setPour).toHaveBeenLastCalledWith('blue')
       press('Enter')
-      expect(game.sendPanel).toHaveBeenCalledWith({
-        kind: 'mixerDispense',
-        pours: ['white', 'yellow', 'blue'],
-      })
+      expect(game.sendPanel).toHaveBeenCalledWith({ kind: 'mixerTake' })
     }
   )
 
