@@ -311,15 +311,21 @@ Revised after Task 4. What changed from the draft: sounds and music are generate
   - Effects from the Audio spec: paint drips while pouring, can bounce on placing, hammer sparks, shaker vibration, floating revenue on sales, completion checkmarks, a small celebration at the results. Decoration: paint-stained aprons and worktables, swatch posters, fictional brand cartons, signage, an animated front door. Polish the code-drawn art; readability first. Reduced motion respected throughout.
   - **Done when:** screenshots of each effect with and without reduced motion, effects driven from state (tests for when each fires), and the frame rate staying at target with a busy store.
 
-- [ ] **5.4 Tutorial**
+- [ ] **5.4 Hold-to-pour mixer**
+  - From the user (after 5.2): the mixer panel becomes a dispenser like the user's sketch: one canister per unlocked ingredient (White, Yellow, Blue, Red, Black) with its symbol, name and level from the shared stock (a "Low" warning), and the can in the middle drawn like a measuring cup with 1 oz lines. Holding a canister's key (or the mouse button on it) pours continuously; releasing stops. Ounces become fractional (stock, can contents, cost), so pouring is a skill: the recipe says 3 oz White + 1 oz Yellow, and you get as close as you can. No per-mixer cartridges (user's choice; maybe later).
+  - Payment by accuracy (user's choice): every ingredient within ±0.25 oz of the recipe earns a bonus tip; every ingredient within ±0.75 oz is a normal sale; any ingredient further off and the customer refuses to pay (the can is wasted). Matching a can to an order item uses the closest catalog color within tolerance. Numbers in config, tunable.
+  - Host-authoritative: the hold is an input state the sim applies per tick (pour rate in config), with guest prediction only for the panel's display; the guest's pour lands where the host says. Save format, protocol and economy (cost per fractional ounce, bots pouring with human-like error) updated; the color book, tickets and tags show the target recipe; the plan's Mixing spec updated.
+  - **Done when:** tests cover pouring by holding (start, stop, stock running out, the can full), fractional ounces in saves and the wire, each accuracy band (bonus, normal, refused), matching to the closest color, a networked guest pouring, and the economy simulation targets still passing with bots that pour with realistic error.
+
+- [ ] **5.5 Tutorial**
   - Optional scripted cooperative tutorial (Tutorial spec) using only White in different sheens: movement, taking an order, the color book, cans and sheen, pouring, lid and hammer, shaker, delivering (counter pickup from 4.4), storage and the shop; then a short color-mixing step. Warehouse tips when the warehouse unlocks. Works solo and online; either player can skip; a step waits until both have done what it needs where it's a shared task.
   - **Done when:** tests cover each step's trigger and completion, skipping, finishing it in networked play, and that it never changes a saved campaign's economy.
 
-- [ ] **5.5 Late-game balance**
+- [ ] **5.6 Late-game balance**
   - Days 1–30 with the economy simulation and two-tab runs, for early (relaxed), middle (division of labour) and late game (busy logistics). Starting point: 4.7's finding that machines past two shakers don't add output, so the late game needs coordination pressure rather than volume (e.g. more multi-can orders and complex colors, leftover paint use, storage logistics), and the questions from 4.7 (advanced machines saving labour, slow pairs falling behind).
   - **Done when:** simulation targets for days 1–30 pass and the tuning is recorded.
 
-- [ ] **5.6 Performance, browsers and release**
+- [ ] **5.7 Performance, browsers and release**
   - 60 FPS with 30 customers in the store; Chrome, Firefox and Safari checked on this Mac (Edge shares Chrome's engine; checked if available); ICE/TURN servers configurable through env vars and documented (no relay service bundled); README and deploy finalised.
   - **Done when:** a performance test with 30 customers holds the target, each browser has been checked with screenshots, and the README covers setup, development, deploy and relay configuration. A two-network connection test is left to the user.
 
