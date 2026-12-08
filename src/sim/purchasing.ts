@@ -27,6 +27,7 @@ import {
 } from './expansions'
 import { recordCredit, recordPurchase, type PurchaseCategory } from './ledger'
 import { log } from './log'
+import { suppliesOnHand } from './restocking'
 import { clearPlayersFromStations, upgradesOwned, withShelfCapacity } from './storage'
 import { shelfCapacity } from './review'
 import { INGREDIENT_IDS, SHEEN_IDS, ouncesOf, recipeOunces, toUnits } from './paint'
@@ -466,7 +467,7 @@ export function roomFor(
   return Math.max(0, left)
 }
 
-type CartState = Pick<GameState, 'layout' | 'stock' | 'unlocks' | 'cash'>
+type CartState = Pick<GameState, 'layout' | 'stock' | 'front' | 'unlocks' | 'cash'>
 
 /**
  * Why `cart` can't be bought, or `null` if it can: a locked product, the supplier credit's kit
@@ -841,7 +842,8 @@ export function restockTargets(
 
 /**
  * The cart "Restock" (5.8) makes: the cart as it is, topped up with packages until every supply
- * reaches its target (`restockTargets`) counting the stock and what the cart already brings. It
+ * reaches its target (`restockTargets`) counting the stock (the warehouse's and the front's, 5.10)
+ * and what the cart already brings. It
  * never takes anything out. When the cash or the storage room runs short, packages are added one
  * round at a time across the supplies (empty cans, then sheens, then ingredients), so each gets
  * its share; a supply with no room or cash for another package stops there.
@@ -849,7 +851,8 @@ export function restockTargets(
 export function restockedCart(state: GameState, config: Config = CONFIG): CartLine[] {
   let cart = state.day.cart.map((line) => ({ ...line }))
   const capacity = cartStockCapacity(state, cart, config)
-  const start = projectedStock(state.stock, cart, config)
+  // 5.10: what's up front counts as on hand too; the room is the warehouse's.
+  const start = projectedStock(suppliesOnHand(state), cart, config)
   const short = new Map<ProductId, number>()
   for (const { product, units } of restockTargets(state, config)) {
     const missing = units - stockAmount(start, product)

@@ -10,6 +10,7 @@ import {
 } from './config'
 import { expansionsOwned } from './expansions'
 import { log } from './log'
+import { canistersOf } from './restocking'
 import { matchMix, recipeUnits, totalOunces } from './paint'
 import { footprintTiles, interactionTiles, isSolidTile, tileAt, tilesAlongSide } from './store'
 import type {
@@ -336,6 +337,9 @@ const STATION_NAMES: Readonly<Record<StationType, string>> = {
   worktable: 'worktable',
   supplyRack: 'supply rack',
   bulkStorage: 'bulk storage',
+  canCases: 'can case shelf',
+  sheenCases: 'sheen case shelf',
+  cartridgeRack: 'cartridge rack',
 }
 
 /** What players call a kind of station, in lower case: "pickup area", "bin". */
@@ -618,7 +622,7 @@ export function withPlacedMachines(
  * - `processing`: working (pouring while a key is held, shaking, an auto-lid hammer sealing);
  * - `complete`: done, waiting to be taken out (a mixer can that sells as a color with nobody at
  *   its panel, a sealed lid, a shaken can);
- * - `missingIngredients`: a mixer the supplies on hand can't fill a can in (or fill the can in it);
+ * - `missingIngredients`: a mixer whose canisters can't fill a can (or the can in it) any more;
  * - `invalid`: holding paint that can never be sold (a custom mix, or a part-filled can that can
  *   no longer become any catalog color).
  */
@@ -634,14 +638,15 @@ export interface MachineSlotStatus {
   paused: boolean
 }
 
-/** Hundredths of an ounce of unlocked ingredients in stock. */
-function ouncesOnHand(state: GameState): number {
-  return state.unlocks.ingredients.reduce((sum, id) => sum + state.stock.ounces[id], 0)
+/** Hundredths of an ounce of unlocked ingredients in a mixer's canisters (5.10). */
+function ouncesOnHand(state: GameState, stationId: string): number {
+  const canisters = canistersOf(state.front, stationId)
+  return state.unlocks.ingredients.reduce((sum, id) => sum + canisters[id], 0)
 }
 
 function mixerStatus(state: GameState, station: Readonly<Station>, slot: number, config: Config) {
   const can = canInSlot(state, station.id, slot)
-  const onHand = ouncesOnHand(state)
+  const onHand = ouncesOnHand(state, station.id)
   const recipe = recipeUnits(config)
   if (!can) return onHand < recipe ? 'missingIngredients' : 'available'
   const lock = state.players.find(

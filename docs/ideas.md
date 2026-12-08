@@ -299,3 +299,7 @@ A humorous in-store server coordinates equipment and automation (e.g. "Server ut
 - Physical restocking: deliveries land in the warehouse and must be carried to the front supplies during the day (real storage logistics).
 - Demand that adapts to how the pair did yesterday, or an optional relaxed difficulty.
 - A hint when the mixer is the bottleneck (a slow pair that buys the second mixer before the auto-lid hammer earns medals on about 90% of late days instead of 75%).
+
+## From physical restocking (5.10)
+
+- Trip-saving upgrades so demand can grow again: a bigger can supply up front, bigger mixer canisters, a trolley that carries two cases, a closer stock shelf behind the counter.

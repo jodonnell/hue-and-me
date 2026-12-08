@@ -1,5 +1,5 @@
 import { SAVE_FORMAT_VERSION, type CampaignSave } from '../../src/save'
-import { finishedCanContents, startingStock, startingUnlocks } from '../../src/sim'
+import { emptyFront, finishedCanContents, startingStock, startingUnlocks } from '../../src/sim'
 
 /**
  * A valid save (Rosa hosting, Theo as partner, a stored can of Sky Blue Matte on the shelf, the
@@ -30,6 +30,7 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
       ],
       carriedCans: [],
       stock: startingStock(),
+      front: emptyFront(),
       unlocks: startingUnlocks(),
       cash: 150,
       creditOwed: 0,

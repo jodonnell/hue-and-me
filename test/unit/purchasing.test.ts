@@ -120,7 +120,7 @@ describe('the shared cart', () => {
     expect(cartTotal(s.day.cart)).toBe(3 + 15)
     // Edits don't touch the cash or the stock until bought.
     expect(s.cash).toBe(CONFIG.pricing.startingCash)
-    expect(s.stock).toEqual(startingStock())
+    expect(s.stock).toEqual(atResults().stock)
     expect(isPlainJson(s)).toBe(true)
   })
 
@@ -147,27 +147,29 @@ describe('the shared cart', () => {
   })
 
   it('refuses what the cash or the storage room cannot take, and locked products', () => {
-    let s = atResults()
-    // Room: 16 empty cans of 20.
-    expect(changeCart(s, 'p1', change(s, 'emptyCans', 0, 5))).toEqual({
+    // 5.10: the room is the warehouse's (the base store's and the warehouse's, from day 1), and
+    // only what's in the warehouse counts against it; plenty of cash to reach it.
+    let s = { ...atResults(), cash: 10_000 }
+    // Room: 10 empty cans in the warehouse (6 are up front) of 40.
+    expect(changeCart(s, 'p1', change(s, 'emptyCans', 0, 31))).toEqual({
       ok: false,
-      reason: 'No room: the store keeps 20 empty cans.',
+      reason: 'No room: the store keeps 40 empty cans.',
     })
-    s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 3)))
+    s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 29)))
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 1)))
     expect(changeCart(s, 'p1', change(s, 'emptyCans', 0, 1)).ok).toBe(false)
-    // Sheens share 30 units: 24 on hand.
-    s = ok(changeCart(s, 'p2', change(s, 'matte', 0, 4)))
-    expect(changeCart(s, 'p2', change(s, 'semiGloss', 0, 3))).toEqual({
+    // Sheens share 60 units: 16 in the warehouse.
+    s = ok(changeCart(s, 'p2', change(s, 'matte', 0, 40)))
+    expect(changeCart(s, 'p2', change(s, 'semiGloss', 0, 5))).toEqual({
       ok: false,
-      reason: 'No room: the store keeps 30 sheen units in all.',
+      reason: 'No room: the store keeps 60 sheen units in all.',
     })
-    s = ok(changeCart(s, 'p2', change(s, 'semiGloss', 0, 2)))
-    // 64 oz of each ingredient: White has 48.
-    s = ok(changeCart(s, 'p1', change(s, 'white', 0, 2)))
+    s = ok(changeCart(s, 'p2', change(s, 'semiGloss', 0, 4)))
+    // 128 oz of each ingredient: White has 40 in the warehouse.
+    s = ok(changeCart(s, 'p1', change(s, 'white', 0, 11)))
     expect(changeCart(s, 'p1', change(s, 'white', 0, 1))).toEqual({
       ok: false,
-      reason: 'No room: the store keeps 64 oz of White.',
+      reason: 'No room: the store keeps 128 oz of White.',
     })
     // Locked: Eggshell and Red aren't unlocked at the start.
     expect(changeCart(s, 'p1', change(s, 'eggshell', 0, 1))).toEqual({
@@ -200,7 +202,7 @@ describe('the shared cart', () => {
 
   it('checks storage only for what the cart brings, so stock over the limit blocks nothing else', () => {
     let s = atResults()
-    s = { ...s, stock: { ...s.stock, emptyCans: 25 } }
+    s = { ...s, stock: { ...s.stock, emptyCans: 45 } }
     s = ok(changeCart(s, 'p1', change(s, 'white', 0, 1)))
     expect(changeCart(s, 'p1', change(s, 'emptyCans', 0, 1)).ok).toBe(false)
     expect(cartProblem(s, s.day.cart)).toBeNull()
@@ -243,6 +245,9 @@ describe('buying the cart', () => {
 
   it('charges the cash once by category and delivers the supplies before the next day', () => {
     let s = atResults(2)
+    // The warehouse's stock (the front's is untouched by buying: purchases land in the warehouse).
+    const start = s.stock
+    const front = s.front
     s = { ...s, stock: { ...s.stock, emptyCans: 10, ounces: { ...s.stock.ounces, white: 3200 } } }
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 4)))
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 1)))
@@ -272,7 +277,7 @@ describe('buying the cart', () => {
     // The spending counts in the new day's totals, the day the supplies are for.
     expect(purchasesTotal(next.day.stats)).toBe(69)
     expect(next.day.stats).toMatchObject({ spentOnCans: 14, spentOnIngredients: 45, sales: 0 })
-    const start = startingStock()
+    expect(next.front).toEqual(front)
     expect(next.stock).toEqual({
       emptyCans: 10 + 5,
       sheens: { ...start.sheens, matte: start.sheens.matte + 5 },
@@ -282,6 +287,21 @@ describe('buying the cart', () => {
     // Exactly once: the cart is gone, so buying again (or confirming again) charges nothing.
     expect(ok(buyCart(next))).toBe(next)
     expect(confirmDay(next).ok).toBe(false)
+  })
+
+  it('lands what is bought in the warehouse, never up front (5.10)', () => {
+    let s = atResults()
+    // Even with the front running low, a purchase only fills the warehouse.
+    s = { ...s, front: { ...s.front, emptyCans: 1, sheens: { ...s.front.sheens, matte: 0 } } }
+    const front = s.front
+    s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 5)))
+    s = ok(changeCart(s, 'p1', change(s, 'matte', 0, 2)))
+    s = ok(changeCart(s, 'p2', change(s, 'blue', 0, 1)))
+    const next = ok(confirmDay(readyBoth(s)))
+    expect(next.front).toEqual(front)
+    expect(next.stock.emptyCans).toBe(s.stock.emptyCans + 5)
+    expect(next.stock.sheens.matte).toBe(s.stock.sheens.matte + 2)
+    expect(next.stock.ounces.blue).toBe(s.stock.ounces.blue + 800)
   })
 
   it('buys before opening too, then counts down', () => {
@@ -322,7 +342,9 @@ describe('buying the cart', () => {
     expect(campaign).toMatchObject({
       day: 2,
       cash: CONFIG.pricing.startingCash - 12,
-      stock: { emptyCans: 20 },
+      // 10 in the warehouse and 4 bought (the 6 up front are saved apart).
+      stock: { emptyCans: 14 },
+      front: { emptyCans: 6 },
       stats: { spentOnCans: 12 },
     })
   })
@@ -332,14 +354,14 @@ describe('buying the cart', () => {
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 1)))
     const confirmed = ok(confirmDay(readyBoth(s)))
     expect(confirmed.closing.day).toBe(1)
-    expect(confirmed.stock.emptyCans).toBe(CONFIG.startingStock.emptyCans + 1)
+    expect(confirmed.stock.emptyCans).toBe(s.stock.emptyCans + 1)
   })
 
   it('refuses to confirm, changing nothing, a cart that can no longer be bought', () => {
     let s = atResults()
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 4)))
-    s = readyBoth({ ...s, stock: { ...s.stock, emptyCans: 18 } })
-    expect(confirmDay(s)).toEqual({ ok: false, reason: 'No room: the store keeps 20 empty cans.' })
+    s = readyBoth({ ...s, stock: { ...s.stock, emptyCans: 38 } })
+    expect(confirmDay(s)).toEqual({ ok: false, reason: 'No room: the store keeps 40 empty cans.' })
     expect(buyCart(s).ok).toBe(false)
     const poor = readyBoth({ ...s, stock: startingStock(), cash: 5 })
     expect(confirmDay(poor)).toEqual({ ok: false, reason: 'Not enough cash.' })
@@ -373,7 +395,11 @@ describe('buying the cart', () => {
     expect(game.getHud().day.canConfirm).toBe(true)
     expect(game.confirmDay()).toBeNull()
     expect(game.getHud().cash).toBe(CONFIG.pricing.startingCash - 3)
-    expect(game.latestState().stock.emptyCans).toBe(CONFIG.startingStock.emptyCans + 1)
+    // Into the warehouse: the starting cans less the 6 up front, and the one bought.
+    expect(game.latestState().stock.emptyCans).toBe(
+      CONFIG.startingStock.emptyCans - CONFIG.front.emptyCans + 1
+    )
+    expect(game.latestState().front.emptyCans).toBe(CONFIG.front.emptyCans)
     game.stop()
   })
 
@@ -425,26 +451,26 @@ describe('the forecast', () => {
   it('gives the demand range, sheens and ingredients from what is unlocked', () => {
     expect(dayForecast(1, startingUnlocks())).toEqual({
       day: 1,
-      cans: { min: 10, max: 12 },
+      cans: { min: 8, max: 10 },
       maxOrderSize: 1,
       sheens: [
-        { id: 'matte', min: 5, max: 6 },
-        { id: 'semiGloss', min: 5, max: 6 },
+        { id: 'matte', min: 4, max: 5 },
+        { id: 'semiGloss', min: 4, max: 5 },
       ],
       // The three start colors use 10, 1 and 1 oz of White, Yellow and Blue.
       ingredients: [
-        { id: 'white', min: 33, max: 40 },
-        { id: 'yellow', min: 3, max: 4 },
-        { id: 'blue', min: 3, max: 4 },
+        { id: 'white', min: 26, max: 34 },
+        { id: 'yellow', min: 2, max: 4 },
+        { id: 'blue', min: 2, max: 4 },
       ],
     })
     // Two-can orders unlock on day 5.
     const day5 = dayForecast(5, { ...unlockSheen(startingUnlocks(), 'eggshell'), orderSize: 2 })
-    expect(day5).toMatchObject({ cans: { min: 11, max: 13 }, maxOrderSize: 2 })
+    expect(day5).toMatchObject({ cans: { min: 9, max: 11 }, maxOrderSize: 2 })
     expect(day5.sheens.map((x) => [x.id, x.min, x.max])).toEqual([
-      ['matte', 3, 5],
-      ['semiGloss', 3, 5],
-      ['eggshell', 3, 5],
+      ['matte', 3, 4],
+      ['semiGloss', 3, 4],
+      ['eggshell', 3, 4],
     ])
   })
 
@@ -457,7 +483,8 @@ describe('the forecast', () => {
     const even: Config = { ...CONFIG, customers: { ...CONFIG.customers, colorWeights: [] } }
     expect(ounces(20)).toEqual(ounces(20, even))
     expect(ounces(21).black).toBeLessThan(ounces(21, even).black)
-    expect(ounces(21).white).toBeGreaterThan(ounces(21, even).white)
+    // (5.10: at today's lower demand the rounding hides White's rise.)
+    expect(ounces(21).white).toBeGreaterThanOrEqual(ounces(21, even).white)
     // Only Drama Queen (1 oz each of White, Red, Blue and Black): 1 oz a can of each.
     const onlyHardest: Config = {
       ...CONFIG,
@@ -489,7 +516,7 @@ describe('the forecast', () => {
     expect(shopForecast(createGame(1)).day).toBe(1)
     expect(shopForecast(atResults(2))).toMatchObject({
       day: 3,
-      cans: { min: 11, max: 13 },
+      cans: { min: 9, max: 10 },
     })
     // Different seeds, different schedules, the same forecast.
     const a = atResults(4, 1)
@@ -501,7 +528,8 @@ describe('the forecast', () => {
 
 describe('stock warnings', () => {
   it('flag unlocked supplies at or below the thresholds as low, and none left as out', () => {
-    const s = createGame(1)
+    // The warehouse's stock (5.10): a well-stocked one warns of nothing.
+    const s = { ...createGame(1), stock: startingStock() }
     expect(stockWarnings(s)).toEqual([])
     const low: GameState = {
       ...s,
@@ -523,7 +551,9 @@ describe('stock warnings', () => {
 
 describe('the shop in the HUD', () => {
   it('shows current and projected stock, prices, counts and why more is refused', () => {
+    // 36 cans in the warehouse, so 4 more fill its room (5.10).
     let s = atResults()
+    s = { ...s, stock: { ...s.stock, emptyCans: 36 } }
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 3)))
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 1)))
     s = ok(changeCart(s, 'p2', change(s, 'white', 0, 1)))
@@ -541,8 +571,9 @@ describe('the shop in the HUD', () => {
       id: 'emptyCans',
       kind: 'emptyCans',
       unlocked: true,
-      stock: 16,
-      projected: 20,
+      stock: 36,
+      front: 6,
+      projected: 40,
       packUnits: 1,
       packPrice: 3,
       count: 4,
@@ -552,7 +583,7 @@ describe('the shop in the HUD', () => {
       ],
       discountPercent: 0,
       lineTotal: 12,
-      addProblem: 'No room: the store keeps 20 empty cans.',
+      addProblem: 'No room: the store keeps 40 empty cans.',
       blockedBy: 'room',
     })
     const white = shop.products.find((p) => p.id === 'white')!
@@ -564,7 +595,7 @@ describe('the shop in the HUD', () => {
     // The line's discount shows once it's reached: 16 oz of White, 5% off.
     s = ok(changeCart(s, 'p2', change(s, 'white', 0, 1)))
     const more = selectDayHud(s, 'p2').shop!.products.find((p) => p.id === 'white')!
-    expect(more).toMatchObject({ count: 2, discountPercent: 5, lineTotal: 15, projected: 64 })
+    expect(more).toMatchObject({ count: 2, discountPercent: 5, lineTotal: 15, projected: 56 })
     const eggshell = shop.products.find((p) => p.id === 'eggshell')!
     expect(eggshell.unlocked).toBe(false)
     expect(eggshell.addProblem).toBe('Locked')

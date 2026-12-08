@@ -40,6 +40,7 @@ function makeGame(): NetGame {
     subscribe: () => () => {},
     sendPanel: vi.fn(),
     closeSheenPicker: () => {},
+    closeSupplyPicker: () => {},
     signals: createSignalChannel({ selfId: 'p1', now: () => 0 }).board,
     sendSignal: () => {},
   }
@@ -339,7 +340,12 @@ describe('the color book', () => {
       pouring: null,
       targets: [],
     }
-    const game = { sendPanel: vi.fn(), closeSheenPicker: vi.fn(), setPour: vi.fn() }
+    const game = {
+      sendPanel: vi.fn(),
+      closeSheenPicker: vi.fn(),
+      closeSupplyPicker: vi.fn(),
+      setPour: vi.fn(),
+    }
     render(
       <SettingsContext value={settings}>
         <ProductionPanels

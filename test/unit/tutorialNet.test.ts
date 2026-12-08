@@ -180,6 +180,12 @@ describe('the tutorial played online', () => {
     await pair.run(200)
     expect(pair.host.confirmDay()).toBeNull()
     await pair.run(200)
+    // 5.10: then a case and a cartridge from the warehouse (skipped here, either can).
+    expect(step(pair.host.state)).toBe('case')
+    pair.guest.sendPanel({ kind: 'tutorial', command: { kind: 'skip', step: 'case' } })
+    await pair.run(200)
+    pair.host.sendPanel({ kind: 'tutorial', command: { kind: 'skip', step: 'cartridge' } })
+    await pair.run(200)
     expect(step(pair.host.state)).toBe('mixing')
     await pair.run(4000)
     expect(pair.guest.latestState().day.phase).toBe('open')
@@ -310,7 +316,7 @@ describe('choosing the tutorial in the lobby', () => {
 
     // Saving is refused, by hand or at the end.
     expect(host.save()).toBe(false)
-    hostGame.sendPanel({ kind: 'tutorial', command: { kind: 'skipAll', step: 'mixing' } })
+    hostGame.sendPanel({ kind: 'tutorial', command: { kind: 'skipAll', step: 'case' } })
     await run(500)
     expect(guestGame.getHud().tutorial?.step).toBe('done')
     expect(host.save()).toBe(false)
@@ -356,6 +362,8 @@ describe('a whole tutorial by the scripted players', () => {
       'deliver',
       'storage',
       'shop',
+      'case',
+      'cartridge',
       'mixing',
     ] as const) {
       expect(step(d.state)).toBe(id)

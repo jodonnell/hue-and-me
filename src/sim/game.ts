@@ -22,6 +22,8 @@ import { reviewCan } from './review'
 import { createRng } from './rng'
 import { advanceCollection, collectFromDesk } from './serving'
 import { createStoreLayout } from './store'
+import { withExpansions } from './expansions'
+import { emptyFront, fillFront } from './restocking'
 import { advanceTutorial, applyTutorialCommand, startTutorial } from './tutorial'
 import type { GameState, Player, PlayerId, TickInputs } from './types'
 import { earnDayUnlocks, startingUnlocks } from './unlocks'
@@ -34,13 +36,15 @@ export function tileCenter(tile: number, config: Config = CONFIG): number {
 }
 
 /**
- * A new game in the starting store with both players at their spawn tiles, behind the desk,
+ * A new game in the starting store (with its warehouse, 5.10) with both players at their spawn
+ * tiles, behind the desk, the front's supplies full and the rest of the stock in the warehouse,
  * before opening on day `config.debug.startDay` (normally day 1), with the starting unlocks (and,
  * for a later dev start day, everything the progression rules unlock up to it, whatever the
  * totals; see `unlocks.ts`).
  */
 export function createGame(seed: number, config: Config = CONFIG): GameState {
-  const layout = createStoreLayout(config.store)
+  // 5.10: the warehouse (and any other starting expansion) is part of the store from day 1.
+  const layout = withExpansions(createStoreLayout(config.store), config.startingExpansions, config)
   const players: Player[] = PLAYER_IDS.map((id, index) => {
     const spawn = config.store.spawns[index]
     if (!spawn) throw new Error(`Store has no spawn tile for player ${id}`)
@@ -53,6 +57,7 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
       moving: false,
       disposalConfirm: null,
       mixerLock: null,
+      carrying: null,
     }
   })
   players.forEach((p, index) => {
@@ -62,6 +67,15 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
       )
     }
   })
+  const unlocks = startingUnlocks(config)
+  // The starting supplies: the front full (5.10), the rest in the warehouse.
+  const supplies = fillFront(
+    config.debug.startBroke ? emptyStock() : startingStock(config),
+    emptyFront(),
+    layout,
+    unlocks,
+    config
+  )
   const game: GameState = {
     tick: 0,
     rng: createRng(seed),
@@ -69,8 +83,9 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
     players,
     cans: [],
     nextCanId: 1,
-    stock: config.debug.startBroke ? emptyStock() : startingStock(config),
-    unlocks: startingUnlocks(config),
+    stock: supplies.stock,
+    front: supplies.front,
+    unlocks,
     customers: [],
     orders: [],
     nextCustomerId: 1,
@@ -242,7 +257,10 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
       log.debug('Command rejected', { playerId: id, action, reason: 'focus changed' })
       action = 'none'
     }
-    next = applyAction(next, id, action, focuses[index], config, { sheen: input.sheen })
+    next = applyAction(next, id, action, focuses[index], config, {
+      sheen: input.sheen,
+      supply: input.supply,
+    })
   })
 
   if (working) next = advanceHammering(next, hammering, config)

@@ -83,6 +83,16 @@ function atResults(day = 13, cash = RICH): GameState {
   }
 }
 
+/**
+ * The store without the warehouse (5.10 builds it from day 1): the room behind the desk alone,
+ * which four one-tile machines fill.
+ */
+const BASE_LAYOUT = createGame(3, { ...CONFIG, startingExpansions: 0 }).layout
+
+function inBase(state: GameState): GameState {
+  return { ...state, layout: BASE_LAYOUT }
+}
+
 function addMachine(state: GameState, kind: MachineKind, playerId: PlayerId = 'p1') {
   const step = dayStep(state.day)!
   const pack = MACHINE_KINDS.indexOf(kind)
@@ -211,17 +221,18 @@ describe('buying machines', () => {
     expect(addMachine(locked, 'expressShaker').ok).toBe(false)
     expect(addMachine(locked, 'shaker').ok).toBe(true)
     expect(addMachine(atResults(13, CONFIG.equipment.shaker - 1), 'shaker').ok).toBe(false)
-    // Four one-tile machines fill the area; a fifth (or a dual shaker after three) won't fit.
-    let state = atResults()
+    // Four one-tile machines fill the area behind the desk; a fifth (or a dual shaker after
+    // three) won't fit.
+    let state = inBase(atResults())
     for (let i = 0; i < 4; i++) state = ok(addMachine(state, 'shaker'))
     const refused = addMachine(state, 'mixer')
     expect(refused.ok).toBe(false)
     if (!refused.ok) expect(refused.reason).toMatch(/room/i)
-    let three = atResults()
+    let three = inBase(atResults())
     for (let i = 0; i < 3; i++) three = ok(addMachine(three, 'lidStation'))
     expect(addMachine(three, 'dualShaker').ok).toBe(false)
     // A dual shaker first leaves room for two more one-tile machines.
-    let dual = ok(addMachine(atResults(), 'dualShaker'))
+    let dual = ok(addMachine(inBase(atResults()), 'dualShaker'))
     dual = ok(addMachine(ok(addMachine(dual, 'shaker')), 'mixer'))
     expect(addMachine(dual, 'shaker').ok).toBe(false)
     const built = confirm(dual)
@@ -234,7 +245,7 @@ describe('buying machines', () => {
   })
 
   it('shows the machines and the room left in the shop', () => {
-    const state = ok(addMachine(atResults(), 'dualShaker'))
+    const state = ok(addMachine(inBase(atResults()), 'dualShaker'))
     const shop = selectDayHud(state, 'p1').shop!
     expect(shop.machines.map((m) => m.kind)).toEqual([...MACHINE_KINDS])
     expect(shop.machines.find((m) => m.kind === 'dualShaker')).toMatchObject({
@@ -245,12 +256,14 @@ describe('buying machines', () => {
     })
     expect(shop.machines.find((m) => m.kind === 'shaker')?.owned).toBe(1)
     expect(shop.machineRoom).toBe(2)
-    const early = selectDayHud({ ...atResults(3), unlocks: startingUnlocks() }, 'p1').shop!
+    const early = selectDayHud(inBase({ ...atResults(3), unlocks: startingUnlocks() }), 'p1').shop!
     expect(early.machines.find((m) => m.kind === 'autoLidHammer')).toMatchObject({
       unlocked: false,
       addProblem: 'Locked',
     })
     expect(early.machineRoom).toBe(4)
+    // With the warehouse (from day 1, 5.10) there's room for 6 more on its floor.
+    expect(selectDayHud(atResults(3), 'p1').shop!.machineRoom).toBe(10)
   })
 
   it('rebuilds bought machines from a campaign, in the order bought', () => {
@@ -303,6 +316,7 @@ describe('where machines go', () => {
   })
 
   it('says when there is no room, and never builds over another station', () => {
+    const start = BASE_LAYOUT
     const fullArea = withMachines(start, ['shaker', 'shaker', 'shaker', 'shaker']).layout
     expect(machinePlacement(fullArea, 'shaker')).toBeNull()
     expect(withMachine(fullArea, 'mixer')).toBeNull()
@@ -458,8 +472,16 @@ describe('how each machine works', () => {
   it('pours faster in the advanced mixer (3 oz a second to 2)', () => {
     const poured: number[] = []
     for (const kind of ['mixer', 'advancedMixer'] as const) {
-      const state = openWith([kind])
-      const id = machinesOf(state.layout)[0].id
+      const opened = openWith([kind])
+      const id = machinesOf(opened.layout)[0].id
+      // A bought mixer's canisters start empty (5.10): a White cartridge installed.
+      const state = {
+        ...opened,
+        front: {
+          ...opened.front,
+          canisters: [...opened.front.canisters, { stationId: id, ounces: toOunces({ white: 8 }) }],
+        },
+      }
       const can = testCan('can-1', inSlot(id), {
         sheen: 'matte',
         cost: materialCost(toOunces({}), 'matte'),
@@ -469,7 +491,10 @@ describe('how each machine works', () => {
       })
       // One second of White.
       for (let i = 0; i < CONFIG.tickRate; i++) s = step(s, { p1: { pour: 'white' } })
-      expect(s.stock.ounces.white).toBe(state.stock.ounces.white - canOf(s, 'can-1').ounces.white)
+      // From the mixer's own canister; the warehouse is untouched.
+      const canister = s.front.canisters.find((c) => c.stationId === id)!
+      expect(canister.ounces.white).toBe(800 - canOf(s, 'can-1').ounces.white)
+      expect(s.stock).toEqual(state.stock)
       poured.push(canOf(s, 'can-1').ounces.white)
     }
     expect(poured).toEqual([
@@ -583,7 +608,8 @@ describe('machine states', () => {
     expect(status(states, 'shaker-1')).toBe('processing')
     expect(status(states, 'dual-shaker-1', 0)).toBe('complete')
     expect(status(states, 'dual-shaker-1', 1)).toBe('invalid')
-    const dry = { ...states, stock: { ...states.stock, ounces: toOunces({}) } }
+    // Its canisters empty (5.10), though the warehouse has plenty.
+    const dry = { ...states, front: { ...states.front, canisters: [] } }
     expect(status(dry, 'mixer-1')).toBe('missingIngredients')
     expect(status({ ...dry, cans: [] }, 'mixer-1')).toBe('missingIngredients')
     expect(machineLabels(states).map((l) => l.text)).toEqual([

@@ -1,22 +1,21 @@
 import type { KeyBindings, KeyLayoutMap } from '@/src/session'
+import { CONFIG } from '@/src/sim'
 import { mainKeyLabel } from './prompts'
 import { useSettings, useSettingsStore } from './settingsContext'
 
 /*
- * The one-time warehouse tip (5.5): once a campaign's warehouse can be bought (or is), a small
- * card explains it. Dismissing it is remembered in this browser's settings, so each player sees
- * it once, whichever campaign they're in.
+ * The one-time warehouse tip (5.5; 5.10: the warehouse is open from day 1): a small card explains
+ * it. Dismissing it is remembered in this browser's settings, so each player sees
+ * it once, whichever campaign they're in. It sits on the left, over the shop floor, so it never
+ * covers the warehouse (east, on the right) it's about, nor the color book or order list.
  */
 
 export function WarehouseTip({
   unlocked,
   bindings,
   layout,
-  left = false,
 }: {
-  /** Sit on the left (the color book or the order list has the right side). */
-  left?: boolean
-  /** The warehouse is for sale or owned in this game. */
+  /** The store has its warehouse in this game. */
   unlocked: boolean
   bindings: KeyBindings
   layout: KeyLayoutMap
@@ -26,14 +25,16 @@ export function WarehouseTip({
   if (!unlocked || warehouseTipSeen) return null
   return (
     <section
-      className={`tutorial-card warehouse-tip${left ? ' tutorial-left' : ''}`}
+      className="tutorial-card warehouse-tip tutorial-left"
       aria-labelledby="warehouse-tip-title"
     >
       <p className="tutorial-step">Tip</p>
       <h2 id="warehouse-tip-title">The warehouse</h2>
       <p>
-        The warehouse is for sale in the shop&apos;s Expansion tab. It opens the door in the east
-        wall onto more storage room and floor for machines.
+        Through the door in the east wall: everything you buy lands there. Up front only holds a few
+        empty cans and sheens, and each mixer canister holds {CONFIG.front.canisterOunces} oz, so
+        fetch a case (or a cartridge) from its shelves when one runs low. Installing a cartridge
+        throws away what was left in that canister.
       </p>
       <p>
         Once the store is bigger than the screen, the view follows you;{' '}

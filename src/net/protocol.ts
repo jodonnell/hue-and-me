@@ -6,6 +6,7 @@ import {
   PRODUCT_IDS,
   QUICK_MESSAGE_IDS,
   SHEEN_IDS,
+  isProductId,
   cleanName,
   toCanReview,
   toCartChange,
@@ -37,6 +38,7 @@ import {
   type PlayerAction,
   type PlayerId,
   type SheenId,
+  type ProductId,
   type Signal,
   type StoreLayout,
 } from '@/src/sim'
@@ -85,6 +87,8 @@ export interface GuestInput {
   seenFocus: Focus | null
   /** With `interact` on the sheen supply: the sheen chosen in the picker. */
   sheen?: SheenId
+  /** With `interact` at a warehouse shelf (5.10): the case or cartridge chosen in its picker. */
+  supply?: ProductId
   /** True while the interact key is held (hammering); sent every tick it's down. */
   hold?: boolean
   /**
@@ -362,7 +366,8 @@ function decodeFocus(value: unknown): Focus | null {
 /**
  * One tick of guest input: a positive sequence number, axes of exactly -1, 0 or 1, and either no
  * command, a key command with the focus it was meant for (a command without one is meaningless,
- * since the host checks it, so the whole input is refused; choosing a sheen also names the sheen),
+ * since the host checks it, so the whole input is refused; choosing a sheen also names the sheen,
+ * and taking from a warehouse shelf may name the case or cartridge, a product),
  * or a mixer panel command with no focus, an order claim with no focus (an order number from 1 and whether it's now the
  * guest's), or a day ready mark with no focus (`ready`, a boolean), or a round-end review mark with
  * no focus (`review`: a day, a can id and whether it's kept), or a shopping cart change with no
@@ -455,6 +460,12 @@ function decodeInputCommand(value: Fields): GuestInput | null {
   if (seenFocus.action === 'chooseSheen') {
     const sheen = SHEEN_IDS.find((s) => s === field(value, 'sheen'))
     return sheen ? { seq, moveX, moveY, action, seenFocus, sheen } : null
+  }
+  if (seenFocus.action === 'takeSupply') {
+    // 5.10: the case or cartridge chosen in the warehouse shelf's picker (none for can cases).
+    const supply = field(value, 'supply')
+    if (supply === undefined) return { seq, moveX, moveY, action, seenFocus }
+    return isProductId(supply) ? { seq, moveX, moveY, action, seenFocus, supply } : null
   }
   return { seq, moveX, moveY, action, seenFocus }
 }

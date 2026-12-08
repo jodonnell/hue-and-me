@@ -52,6 +52,14 @@ import {
   sheenUnits,
   stockAmount,
   stockWarnings,
+  frontWarnings,
+  frontAmount,
+  suppliesOnHand,
+  canisterUnits,
+  shelfProducts,
+  isSheenProduct,
+  isIngredientProduct,
+  type FrontWarning,
   cartStockCapacity,
   expansionUnlocked,
   expansionsOwned,
@@ -73,7 +81,6 @@ import {
   findFocus,
   pourLimits,
   matchItemsToCans,
-  stockCapacity,
   toUnits,
   isMovableMachine,
   stationTypeName,
@@ -162,9 +169,9 @@ export interface MixerPanelHud {
   /** Paint already in the can (hundredths of an ounce). */
   ounces: Ounces
   /**
-   * The unlocked ingredients, in display order: the hundredths of an ounce in the shared stock,
-   * how much the store keeps (its storage, for the canister's level) and whether it's low
-   * (`CONFIG.lowStock`).
+   * The unlocked ingredients, in display order: the hundredths of an ounce left in this mixer's
+   * canister (5.10), how much a full one holds (for the canister's level) and whether it's low
+   * (`CONFIG.front.low`).
    */
   ingredients: MixerCanisterHud[]
   /** The ingredient the mixer poured on the last tick (a canister held), or `null`. */
@@ -177,15 +184,17 @@ export interface MixerPanelHud {
   targets: MixerTargetHud[]
 }
 
-/** A canister on the mixer panel: one ingredient from the shared stock. */
+/** A canister on the mixer panel: one ingredient, in this mixer's own canister (5.10). */
 export interface MixerCanisterHud {
   id: IngredientId
-  /** Hundredths of an ounce in stock. */
+  /** Hundredths of an ounce left in the canister. */
   available: number
-  /** Hundredths of an ounce the store keeps (storage), at least `available`. */
+  /** Hundredths of an ounce a full canister holds (a whole cartridge), at least `available`. */
   capacity: number
-  /** At or below the low-stock warning (and not out). */
+  /** At or below the canister's low mark (and not empty). */
   low: boolean
+  /** Hundredths of an ounce in the warehouse, to fill it again with a cartridge. */
+  inWarehouse: number
 }
 
 /** An order item the mixer panel offers as the recipe to aim at. */
@@ -206,20 +215,38 @@ export const MAX_MIXER_TARGETS = 4
 
 /** The sheen picker this player has open at the sheen supply. */
 export interface SheenPickerHud {
-  /** The unlocked sheens, in display order, with the units in stock. */
+  /** The unlocked sheens, in display order, with the units up front at the sheen supply. */
   options: { id: SheenId; stock: number }[]
+}
+
+/**
+ * The picker this player has open at a warehouse shelf (5.10): which case of sheen, or which
+ * cartridge, to take.
+ */
+export interface SupplyPickerHud {
+  stationId: string
+  kind: 'sheenCases' | 'cartridgeRack'
+  /**
+   * What the shelf offers, in shop order: each with how much the warehouse has (units of a
+   * sheen, hundredths of an ounce of an ingredient) and, for a sheen, how many are up front.
+   */
+  options: { id: ProductId; stock: number; front: number | null }[]
 }
 
 export interface PlayerHud {
   playerId: PlayerId
   /** The can in the player's hands, or `null`. */
   carrying: CarriedCanHud | null
+  /** The case or cartridge in the player's hands (5.10), or `null`. */
+  carryingSupply: ProductId | null
   /** What the player's interact key would do right now (the sim's focus), or `null`. */
   focus: FocusHud | null
   /** The open mixer panel, or `null`. */
   mixer: MixerPanelHud | null
   /** The open sheen picker, or `null`. */
   sheenPicker: SheenPickerHud | null
+  /** The open warehouse shelf picker (5.10), or `null`. */
+  supplyPicker: SupplyPickerHud | null
   /** A short-lived message for this player (e.g. why Dispense was refused), or `null`. */
   notice: string | null
   /** What's unlocked, for the color book: color codes and sheens, in config order. */
@@ -230,15 +257,23 @@ export interface PlayerHud {
   cash: number
   /** The business day: its number, phase, timer, ready marks, forecast and totals. */
   day: DayHud
-  /** Supplies running low or out (empty cans, unlocked sheens and ingredients), in shop order. */
+  /**
+   * Supplies running low or out in the warehouse (empty cans, unlocked sheens and ingredients),
+   * in shop order: buy more between days.
+   */
   stockWarnings: StockWarning[]
+  /**
+   * Front supplies running low or out (5.10): the can supply, sheens at the sheen supply, mixer
+   * canisters. Fetch a case or cartridge from the warehouse.
+   */
+  frontWarnings: FrontWarning[]
   /**
    * True once the store has an expansion (it's bigger than the starting store): the camera
    * follows the player, and the zoom key shows the whole store.
    */
   storeExpanded: boolean
   /**
-   * The warehouse can be bought (or already is): the one-time warehouse tip shows then (5.5).
+   * The store has its warehouse (5.5; always since 5.10): the one-time warehouse tip shows then.
    */
   warehouseUnlocked: boolean
   /** The tutorial's step and who has done it (5.5), or `null` outside a tutorial. */
@@ -415,9 +450,11 @@ export interface ShopProductHud {
   kind: ProductKind
   /** Locked sheens and ingredients are listed but can't be bought. */
   unlocked: boolean
-  /** On hand now. */
+  /** In the warehouse now (where purchases land, 5.10). */
   stock: number
-  /** On hand once the cart is delivered. */
+  /** Up front now (5.10): at the can or sheen supply, or in the mixers' canisters. */
+  front: number
+  /** In the warehouse once the cart is delivered. */
   projected: number
   /** Units in its one package (cans, sheen units or ounces). */
   packUnits: number
@@ -638,6 +675,8 @@ export interface UnlocksHud {
 export interface HudOptions {
   /** Whether this player opened the sheen picker (it's local; the sim doesn't know). */
   sheenPickerOpen?: boolean
+  /** The warehouse shelf whose picker this player opened (5.10; local too), or `null`. */
+  supplyPickerFor?: string | null
   /** A short-lived message from this player's session (see `ProductionPanels.notice`). */
   notice?: string | null
 }
@@ -737,8 +776,8 @@ function mixerHud(state: GameState, playerId: PlayerId, config: Config): MixerPa
   const can = state.cans.find((c) => c.id === lock.canId)
   if (!can) return null
   const limits = pourLimits(state, can)
-  const kept = toUnits(stockCapacity(state, config).ouncesPerIngredient)
-  const low = toUnits(config.lowStock.ounces)
+  const full = canisterUnits(config)
+  const low = toUnits(config.front.low.canisterOunces)
   return {
     stationId: lock.stationId,
     canId: can.id,
@@ -747,8 +786,9 @@ function mixerHud(state: GameState, playerId: PlayerId, config: Config): MixerPa
     ingredients: limits.ingredients.map((i) => ({
       id: i.id,
       available: i.available,
-      capacity: Math.max(kept, i.available),
+      capacity: Math.max(full, i.available),
       low: i.available > 0 && i.available <= low,
+      inWarehouse: state.stock.ounces[i.id],
     })),
     pouring: lock.pouring,
     targets: mixerTargets(state, playerId, can, config),
@@ -861,14 +901,21 @@ export function selectPlayerHud(
   state: GameState,
   playerId: PlayerId,
   config: Config = CONFIG,
-  { sheenPickerOpen = false, notice = null }: HudOptions = {}
+  { sheenPickerOpen = false, supplyPickerFor = null, notice = null }: HudOptions = {}
 ): PlayerHud {
   const held = carriedCans(state, playerId)
   const can = held[0]
   const focus = findFocus(state, playerId, config)
   const picking = sheenPickerOpen && focus?.action === 'chooseSheen'
+  const pickShelf =
+    supplyPickerFor !== null &&
+    focus?.action === 'takeSupply' &&
+    focus.stationId === supplyPickerFor
+      ? state.layout.stations.find((s) => s.id === supplyPickerFor)
+      : undefined
   return {
     playerId,
+    carryingSupply: state.players.find((p) => p.id === playerId)?.carrying ?? null,
     carrying: can
       ? {
           id: can.id,
@@ -882,14 +929,29 @@ export function selectPlayerHud(
     focus: focusHud(state, playerId, focus, config),
     mixer: mixerHud(state, playerId, config),
     sheenPicker: picking
-      ? { options: state.unlocks.sheens.map((id) => ({ id, stock: state.stock.sheens[id] })) }
+      ? { options: state.unlocks.sheens.map((id) => ({ id, stock: state.front.sheens[id] })) }
       : null,
+    supplyPicker:
+      pickShelf && (pickShelf.type === 'sheenCases' || pickShelf.type === 'cartridgeRack')
+        ? {
+            stationId: pickShelf.id,
+            kind: pickShelf.type,
+            options: shelfProducts(pickShelf.type, state.unlocks).map((id) => ({
+              id,
+              stock: isIngredientProduct(id)
+                ? state.stock.ounces[id]
+                : stockAmount(state.stock, id),
+              front: isSheenProduct(id) ? state.front.sheens[id] : null,
+            })),
+          }
+        : null,
     notice,
     unlocks: { colors: [...state.unlocks.colors], sheens: [...state.unlocks.sheens] },
     tickets: selectTickets(state, playerId, config),
     cash: state.cash,
     day: selectDayHud(state, playerId, config),
     stockWarnings: stockWarnings(state, config),
+    frontWarnings: frontWarnings(state, config),
     storeExpanded: expansionsOwned(state.layout, config) > 0,
     warehouseUnlocked:
       state.unlocks.expansions.includes('warehouse') || expansionsOwned(state.layout, config) > 0,
@@ -1033,7 +1095,7 @@ export function selectArrange(state: GameState, config: Config = CONFIG): Arrang
  * machine and expansion against the layout, which takes a while in a big store).
  */
 let shopCache: {
-  state: Pick<GameState, 'layout' | 'stock' | 'unlocks' | 'cash' | 'creditOwed' | 'stats'>
+  state: Pick<GameState, 'layout' | 'stock' | 'front' | 'unlocks' | 'cash' | 'creditOwed' | 'stats'>
   cart: GameState['day']['cart']
   step: DayStep
   config: Config
@@ -1050,6 +1112,7 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
     cached.config === config &&
     cached.state.layout === state.layout &&
     cached.state.stock === state.stock &&
+    cached.state.front === state.front &&
     cached.state.unlocks === state.unlocks &&
     cached.state.cash === state.cash &&
     cached.state.creditOwed === state.creditOwed &&
@@ -1064,6 +1127,7 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
     state: {
       layout: state.layout,
       stock: state.stock,
+      front: state.front,
       unlocks: state.unlocks,
       cash: state.cash,
       creditOwed: state.creditOwed,
@@ -1092,6 +1156,7 @@ function buildShop(state: GameState, step: DayStep, config: Config): ShopHud {
       kind: productKind(id),
       unlocked,
       stock: stockAmount(state.stock, id),
+      front: frontAmount(state.front, id),
       projected: stockAmount(projected, id),
       packUnits: units,
       packPrice: packPrice(id, config),
@@ -1157,7 +1222,8 @@ function blockedBy(
 /** What "Restock" would add to the cart now (see `ShopHud.restock`). */
 function selectRestock(state: GameState, config: Config): ShopHud['restock'] {
   const { cart } = state.day
-  const projected = projectedStock(state.stock, cart, config)
+  // 5.10: what's up front counts as on hand, as `restockedCart` counts it.
+  const projected = projectedStock(suppliesOnHand(state), cart, config)
   const stocked = restockTargets(state, config).every(
     ({ product, units }) => stockAmount(projected, product) >= units
   )
@@ -1408,7 +1474,8 @@ function sameMixer(a: MixerPanelHud | null, b: MixerPanelHud | null): boolean {
           x.id === y.id &&
           x.available === y.available &&
           x.capacity === y.capacity &&
-          x.low === y.low
+          x.low === y.low &&
+          x.inWarehouse === y.inWarehouse
       ) &&
       sameList(
         a.targets,
@@ -1461,6 +1528,9 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
     sameFocusHud(a.focus, b.focus) &&
     sameMixer(a.mixer, b.mixer) &&
     samePicker(a.sheenPicker, b.sheenPicker) &&
+    a.carryingSupply === b.carryingSupply &&
+    sameData(a.supplyPicker, b.supplyPicker) &&
+    sameData(a.frontWarnings, b.frontWarnings) &&
     a.notice === b.notice &&
     a.cash === b.cash &&
     sameData(a.stockWarnings, b.stockWarnings) &&
@@ -1504,6 +1574,8 @@ export function shareHud(previous: PlayerHud, next: PlayerHud): PlayerHud {
     tickets: sameTickets ? previous.tickets : tickets,
     day: keep(previous.day, next.day, sameDay),
     stockWarnings: keep(previous.stockWarnings, next.stockWarnings, sameData),
+    frontWarnings: keep(previous.frontWarnings, next.frontWarnings, sameData),
+    supplyPicker: keep(previous.supplyPicker, next.supplyPicker, sameData),
     tutorial: keep(previous.tutorial, next.tutorial, sameData),
   }
 }

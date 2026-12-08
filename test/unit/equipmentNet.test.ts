@@ -290,17 +290,26 @@ describe('machines in networked play', () => {
       hammerTicks: 0,
       cost: materialCost(toOunces({}), 'matte'),
     }
-    const pair = await netGamePair({
-      initialState: standing(
-        ['advancedMixer'],
-        (layout) => ({
-          p1: { x: 4, y: 3 },
-          p2: interactionTiles(stationIn(layout, 'advanced-mixer-1'))[0],
-        }),
-        [empty]
-      ),
-      config: CONFIG,
-    })
+    const stood = standing(
+      ['advancedMixer'],
+      (layout) => ({
+        p1: { x: 4, y: 3 },
+        p2: interactionTiles(stationIn(layout, 'advanced-mixer-1'))[0],
+      }),
+      [empty]
+    )
+    // A bought mixer's canisters start empty (5.10): a White cartridge installed.
+    const initialState = {
+      ...stood,
+      front: {
+        ...stood.front,
+        canisters: [
+          ...stood.front.canisters,
+          { stationId: 'advanced-mixer-1', ounces: toOunces({ white: 8 }) },
+        ],
+      },
+    }
+    const pair = await netGamePair({ initialState, config: CONFIG })
     await pair.run(200)
     expect(pair.guest.getHud().focus).toMatchObject({
       stationId: 'advanced-mixer-1',
@@ -312,7 +321,10 @@ describe('machines in networked play', () => {
     expect(pair.host.state.players.find((p) => p.id === 'p2')?.mixerLock).toMatchObject({
       stationId: 'advanced-mixer-1',
     })
-    const white = pair.host.state.stock.ounces.white
+    const canister = () =>
+      pair.host.state.front.canisters.find((c) => c.stationId === 'advanced-mixer-1')!.ounces
+    const white = canister().white
+    const warehouse = pair.host.state.stock
     // Holding White: 3 oz a second at the advanced mixer (15 hundredths a tick).
     pair.guest.setPour('white')
     await pair.run(1000)
@@ -322,7 +334,9 @@ describe('machines in networked play', () => {
     expect(can.location).toEqual(slotOf('advanced-mixer-1', 0))
     expect(can.ounces.white % 15).toBe(0)
     expect(can.ounces.white).toBeGreaterThanOrEqual(toOunces({ white: 2.7 }).white)
-    expect(pair.host.state.stock.ounces.white).toBe(white - can.ounces.white)
+    // From the mixer's canister; the warehouse is untouched.
+    expect(canister().white).toBe(white - can.ounces.white)
+    expect(pair.host.state.stock).toEqual(warehouse)
     expect(pair.guest.getFrame().current.cans.find((c) => c.id === 'can-2')?.ounces).toEqual(
       can.ounces
     )

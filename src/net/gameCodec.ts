@@ -19,6 +19,8 @@ import {
   isCustomerTile,
   readCanContents,
   readStock,
+  readFront,
+  isProductId,
   reviewProblem,
   toTutorialMilestone,
   toTutorialStep,
@@ -139,6 +141,9 @@ const STATION_TYPES = members<StationType>({
   worktable: true,
   supplyRack: true,
   bulkStorage: true,
+  canCases: true,
+  sheenCases: true,
+  cartridgeRack: true,
 })
 const AXES: readonly Axis[] = [-1, 0, 1]
 const CUSTOMER_PHASES = members<CustomerPhase>({
@@ -310,10 +315,13 @@ function decodePlayer(
   const disposalConfirm = rawConfirm === null ? null : decodeDisposalConfirm(rawConfirm, layout)
   const rawLock = field(value, 'mixerLock')
   const mixerLock = rawLock === null ? null : decodeMixerLock(rawLock, layout)
+  const rawCarrying = field(value, 'carrying')
+  const carrying = rawCarrying === null ? null : isProductId(rawCarrying) ? rawCarrying : undefined
   if (x === null || y === null || facingX === undefined || facingY === undefined) return null
   if (typeof moving !== 'boolean' || (rawConfirm !== null && disposalConfirm === null)) return null
   if (rawLock !== null && mixerLock === null) return null
-  return { id: expectedId, x, y, facingX, facingY, moving, disposalConfirm, mixerLock }
+  if (carrying === undefined) return null
+  return { id: expectedId, x, y, facingX, facingY, moving, disposalConfirm, mixerLock, carrying }
 }
 
 function decodeLocation(value: unknown, layout: StoreLayout): CanLocation | null {
@@ -881,6 +889,21 @@ export function decodeSnapshotState(
   const rawPlayers = field(value, 'players')
   const rawCans = field(value, 'cans')
   const stock = readStock(field(value, 'stock'), NET_CONFIG.maxStockAmount)
+  // 5.10: the front within its limits, canisters only for mixers in the store.
+  const front = readFront(
+    field(value, 'front'),
+    NET_CONFIG.maxStations,
+    NET_CONFIG.maxFieldChars,
+    config
+  )
+  if (
+    !front ||
+    front.canisters.some(
+      (c) => !layout.stations.some((s) => s.id === c.stationId && s.type === 'mixer')
+    )
+  ) {
+    return null
+  }
   const unlocks = decodeUnlocks(field(value, 'unlocks'), config)
   const nextCustomerId = int(field(value, 'nextCustomerId'), 1, Number.MAX_SAFE_INTEGER)
   const nextOrderNumber = int(field(value, 'nextOrderNumber'), 1, Number.MAX_SAFE_INTEGER)
@@ -937,6 +960,12 @@ export function decodeSnapshotState(
     if (group.cans.length > NET_CONFIG.maxOrderItems) return null
     if (canGroupProblem(group.cans, group.kind) !== null) return null
   }
+  // One thing in hand at a time (5.10): a player carrying a case or cartridge holds no can, and
+  // nobody at a mixer panel carries one.
+  for (const player of players) {
+    if (player.carrying === null) continue
+    if (places.has(`player:${player.id}`) || player.mixerLock !== null) return null
+  }
   // A mixer panel holds a can that is in that mixer slot, one panel per slot, and only a can
   // still open (no lid) pours.
   const locks = players.flatMap((p) => (p.mixerLock ? [p.mixerLock] : []))
@@ -989,6 +1018,7 @@ export function decodeSnapshotState(
     cans,
     nextCanId,
     stock,
+    front,
     unlocks,
     customers: visitors.customers,
     orders: visitors.orders,

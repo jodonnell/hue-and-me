@@ -25,16 +25,21 @@ const MIXER: MixerPanelHud = {
   sheen: 'matte',
   ounces: toOunces({}),
   ingredients: [
-    { id: 'white', available: 3200, capacity: 3200, low: false },
-    { id: 'yellow', available: 600, capacity: 3200, low: true },
-    { id: 'blue', available: 0, capacity: 3200, low: false },
+    { id: 'white', available: 3200, capacity: 3200, low: false, inWarehouse: 0 },
+    { id: 'yellow', available: 600, capacity: 3200, low: true, inWarehouse: 0 },
+    { id: 'blue', available: 0, capacity: 3200, low: false, inWarehouse: 0 },
   ],
   pouring: null,
   targets: [{ orderNumber: 3, item: 0, color: 'YLW-02', matched: false, mine: false }],
 }
 
 function setup(hud: PlayerHud, disabled = false) {
-  const game = { sendPanel: vi.fn(), closeSheenPicker: vi.fn(), setPour: vi.fn() }
+  const game = {
+    sendPanel: vi.fn(),
+    closeSheenPicker: vi.fn(),
+    closeSupplyPicker: vi.fn(),
+    setPour: vi.fn(),
+  }
   const input = createKeyboardInput()
   const setBlocked = vi.spyOn(input, 'setBlocked')
   const result = render(
@@ -53,17 +58,29 @@ const press = (code: string, repeat = false) => fireEvent.keyDown(window, { code
 const release = (code: string) => fireEvent.keyUp(window, { code })
 
 describe('the mixer panel (dispenser)', () => {
-  it('shows a canister per unlocked ingredient with its stock and warnings', () => {
-    setup({ ...BASE, mixer: MIXER })
-    const white = screen.getByRole('button', { name: /^White: 32 oz in stock/ })
+  it("shows a canister per unlocked ingredient with the mixer's level and warnings", () => {
+    const mixer: MixerPanelHud = {
+      ...MIXER,
+      ingredients: [
+        { id: 'white', available: 800, capacity: 800, low: false, inWarehouse: 4000 },
+        { id: 'yellow', available: 150, capacity: 800, low: true, inWarehouse: 800 },
+        { id: 'blue', available: 0, capacity: 800, low: false, inWarehouse: 800 },
+      ],
+    }
+    setup({ ...BASE, mixer })
+    const white = screen.getByRole('button', { name: /^White: 8 oz of 8 in the canister\./ })
     expect(white).toHaveTextContent('1')
-    expect(screen.getByRole('button', { name: /^Yellow: 6 oz in stock, low/ })).toHaveTextContent(
-      'Low Yellow!'
-    )
-    const blue = screen.getByRole('button', { name: /^Blue: 0 oz in stock, out/ })
-    expect(blue).toHaveTextContent('Out!')
+    expect(white).toHaveTextContent('8/8 oz')
+    const yellow = screen.getByRole('button', { name: /^Yellow: 1.5 oz of 8 in the canister, low/ })
+    expect(yellow).toHaveTextContent('Low')
+    const blue = screen.getByRole('button', { name: /^Blue: 0 oz of 8 in the canister, empty/ })
+    expect(blue).toHaveTextContent('Empty')
     expect(blue).toBeDisabled()
     expect(screen.queryByRole('button', { name: /^Red/ })).toBeNull()
+    // The hint to fetch a cartridge (5.10).
+    expect(screen.getByRole('dialog', { name: 'Mixer' })).toHaveTextContent(
+      'Yellow is low, Blue is empty: fetch a cartridge from the warehouse rack.'
+    )
   })
 
   it('shows the recipe to aim at and a measuring cup with 1 oz lines', () => {
@@ -194,7 +211,9 @@ describe('the sheen picker', () => {
   it('lists the unlocked sheens with their stock and picks one by key or click', () => {
     const { game } = setup({ ...BASE, sheenPicker: picker })
     expect(screen.getByRole('button', { name: /Matte/ })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /Matte/ })).toHaveTextContent('Out of stock')
+    expect(screen.getByRole('button', { name: /Matte/ })).toHaveTextContent(
+      'Out up front: fetch a case'
+    )
     press('Digit1')
     expect(game.sendPanel).not.toHaveBeenCalled()
     press('Digit2')
@@ -209,6 +228,50 @@ describe('the sheen picker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel (Esc)' }))
     expect(game.closeSheenPicker).toHaveBeenCalledTimes(2)
     expect(game.sendPanel).not.toHaveBeenCalled()
+  })
+})
+
+describe('the warehouse shelf picker (5.10)', () => {
+  const picker = {
+    stationId: 'cartridge-rack',
+    kind: 'cartridgeRack' as const,
+    options: [
+      { id: 'white' as const, stock: 4000, front: null },
+      { id: 'yellow' as const, stock: 0, front: null },
+      { id: 'blue' as const, stock: 250, front: null },
+    ],
+  }
+
+  it('lists the cartridges with the warehouse stock and takes one by key or click', () => {
+    const { game, setBlocked } = setup({ ...BASE, supplyPicker: picker })
+    expect(setBlocked).toHaveBeenLastCalledWith(true)
+    expect(screen.getByRole('dialog', { name: 'Take a cartridge' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /White/ })).toHaveTextContent('40 oz in stock')
+    const yellow = screen.getByRole('button', { name: /Yellow/ })
+    expect(yellow).toBeDisabled()
+    expect(yellow).toHaveTextContent('None in the warehouse')
+    press('Digit2')
+    expect(game.sendPanel).not.toHaveBeenCalled()
+    press('Digit3')
+    expect(game.sendPanel).toHaveBeenCalledWith({ kind: 'takeSupply', supply: 'blue' })
+    fireEvent.click(screen.getByRole('button', { name: /White/ }))
+    expect(game.sendPanel).toHaveBeenCalledWith({ kind: 'takeSupply', supply: 'white' })
+    press('Escape')
+    expect(game.closeSupplyPicker).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers sheen cases with what is in the warehouse and up front', () => {
+    setup({
+      ...BASE,
+      supplyPicker: {
+        stationId: 'sheen-cases',
+        kind: 'sheenCases',
+        options: [{ id: 'matte', stock: 8, front: 1 }],
+      },
+    })
+    expect(screen.getByRole('button', { name: /Matte/ })).toHaveTextContent(
+      '8 in stock · 1 up front'
+    )
   })
 })
 
@@ -229,6 +292,7 @@ describe('the online game screen with a panel open', () => {
       subscribe: () => () => {},
       sendPanel,
       closeSheenPicker: () => {},
+      closeSupplyPicker: () => {},
       setPour: () => {},
       signals: createSignalChannel({ selfId: 'p1', now: () => 0 }).board,
       sendSignal: () => {},

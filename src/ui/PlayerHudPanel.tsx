@@ -1,5 +1,5 @@
 import type { KeyBindings, PlayerHud } from '@/src/session'
-import { swatchColor, type Apron } from '@/src/sim'
+import { carriedName, swatchColor, type Apron } from '@/src/sim'
 import { describeCarrying, hudPrompt } from './prompts'
 import { useKeyLayout } from './settingsContext'
 
@@ -9,6 +9,10 @@ interface PlayerHudPanelProps {
   apron?: Apron
   hud: PlayerHud
   bindings: KeyBindings
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
 function hex(color: number): string {
@@ -34,7 +38,11 @@ export function PlayerHudPanel({ name, apron = 'teal', hud, bindings }: PlayerHu
         {swatch !== null && (
           <span className="carry-swatch" style={{ background: hex(swatch) }} aria-hidden="true" />
         )}
-        {carrying ? `Carrying: ${describeCarrying(carrying)}` : 'Hands free'}
+        {carrying
+          ? `Carrying: ${describeCarrying(carrying)}`
+          : hud.carryingSupply
+            ? `Carrying: ${capitalize(carriedName(hud.carryingSupply))}`
+            : 'Hands free'}
       </p>
       {hud.notice ? (
         // A refusal (e.g. nothing poured) takes the prompt's place for its few seconds, so the
@@ -48,6 +56,12 @@ export function PlayerHudPanel({ name, apron = 'teal', hud, bindings }: PlayerHu
             'At the mixer panel'
           ) : hud.sheenPicker ? (
             'Choosing a sheen'
+          ) : hud.supplyPicker ? (
+            hud.supplyPicker.kind === 'cartridgeRack' ? (
+              'Choosing a cartridge'
+            ) : (
+              'Choosing a case'
+            )
           ) : prompt ? (
             <span className="player-hud-prompt-line">
               {prompt.key && <kbd>{prompt.key}</kbd>} {prompt.text}

@@ -159,6 +159,7 @@ export function createGuestGame({
   const selectHud = () =>
     selectPlayerHud(view, selfId, config, {
       sheenPickerOpen: panels.sheenPickerOpen,
+      supplyPickerFor: panels.supplyPickerFor,
       notice: panels.notice,
     })
   const notify = () => {
@@ -252,6 +253,7 @@ export function createGuestGame({
           sent.action = action
           sent.seenFocus = focus
           if (focus.action === 'chooseSheen') sent.sheen = read.sheen
+          if (focus.action === 'takeSupply' && read.supply !== undefined) sent.supply = read.supply
         }
       } else if (action === 'dayReady' && read.ready !== undefined && read.readyFor) {
         // A day ready mark: needs no focus; the host checks it's for the step it's at.
@@ -375,6 +377,7 @@ export function createGuestGame({
     sendPanel: (command) => panels.send(command),
     setPour: (ingredient) => panels.setPour(ingredient),
     closeSheenPicker: () => panels.closeSheenPicker(),
+    closeSupplyPicker: () => panels.closeSupplyPicker(),
     signals: signals.board,
     sendSignal(request) {
       // Worked out from what this player sees: the newest snapshot with its predicted self.

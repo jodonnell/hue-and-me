@@ -778,6 +778,57 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
     post(w - 0.14, h - 0.2)
   },
 
+  canCases(g, w, h) {
+    // 5.10: a metal shelf of shrink-wrapped cases of empty cans, taken one case at a time.
+    warehouseShelf(g, w, h, (u, v, z) => drawCanCase(g, u, v, z))
+  },
+
+  sheenCases(g, w, h) {
+    // Cases of sheen tubs, one band color per sheen.
+    const bands = [PALETTE.metalDark, PALETTE.orange, PALETTE.teal, PALETTE.cream]
+    let i = 0
+    warehouseShelf(g, w, h, (u, v, z) => drawSheenCase(g, u, v, z, bands[i++ % bands.length]))
+  },
+
+  cartridgeRack(g, w, h) {
+    // Cartridges of every ingredient stood in a rack, their caps the ingredient's color.
+    shadow(g, 0, 0, w, h)
+    const metal = { top: PALETTE.metal, side: PALETTE.metalDark, outline: 2 }
+    const along = Math.max(w, h)
+    for (const z of [4, 50]) {
+      block(g, { u0: 0.06, v0: 0.2, u1: w - 0.06, v1: h - 0.2, z0: z, h: 5, r: 0.02, ...metal })
+    }
+    const specs: CylinderSpec[] = []
+    const perRow = Math.ceil(CONFIG.ingredients.length / 2)
+    for (const [row, z] of [
+      [0, 9],
+      [1, 55],
+    ] as const) {
+      for (let i = 0; i < perRow; i++) {
+        const ingredient = CONFIG.ingredients[row * perRow + i]
+        if (!ingredient) continue
+        const t = ((i + 0.5) / perRow) * along
+        specs.push({
+          u: w >= h ? t : w / 2,
+          v: w >= h ? h / 2 : t,
+          r: 0.1,
+          z0: z,
+          h: 34,
+          body: PALETTE.can,
+          top: ingredient.swatch,
+          band: ingredient.swatch,
+        })
+      }
+    }
+    cylinders(g, specs)
+    for (const [u, v] of [
+      [0.06, 0.2],
+      [w - 0.14, 0.2],
+    ]) {
+      block(g, { u0: u, v0: v, u1: u + 0.08, v1: v + 0.08, h: 92, r: 0.02, ...metal })
+    }
+  },
+
   bulkStorage(g, w, h) {
     // Pallets of boxed supplies, stacked two and three high.
     shadow(g, 0, 0, w, h)
@@ -839,6 +890,73 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
       }
     }
   },
+}
+
+/** A low metal shelf in the warehouse (5.10) with `item` drawn at each tile, two levels high. */
+function warehouseShelf(
+  g: Graphics,
+  w: number,
+  h: number,
+  item: (u: number, v: number, z: number) => void
+): void {
+  shadow(g, 0, 0, w, h)
+  const metal = { top: PALETTE.metal, side: PALETTE.metalDark, outline: 2 }
+  for (const z of [0, 44]) {
+    block(g, { u0: 0.05, v0: 0.12, u1: w - 0.05, v1: h - 0.12, z0: z, h: 6, r: 0.02, ...metal })
+    for (let u = 0; u < w; u++) for (let v = 0; v < h; v++) item(u, v, z + 6)
+  }
+  for (const [u, v] of [
+    [0.05, h - 0.2],
+    [w - 0.13, h - 0.2],
+  ]) {
+    block(g, { u0: u, v0: v, u1: u + 0.08, v1: v + 0.08, h: 86, r: 0.02, ...metal })
+  }
+}
+
+/** A shrink-wrapped case of empty cans, its tops showing through the plastic. */
+function drawCanCase(g: Graphics, u: number, v: number, z: number): void {
+  block(g, {
+    u0: u + 0.12,
+    v0: v + 0.2,
+    u1: u + 0.88,
+    v1: v + 0.8,
+    z0: z,
+    h: 30,
+    r: 0.04,
+    top: tint(PALETTE.can, 0.2),
+    side: PALETTE.can,
+    outline: 2,
+  })
+  const { rx, ry } = isoCircleRadii(0.11)
+  for (const [a, b] of [
+    [0.32, 0.36],
+    [0.68, 0.36],
+    [0.32, 0.64],
+    [0.68, 0.64],
+  ]) {
+    const p = worldToScreen(u + a, v + b, z + 30)
+    g.ellipse(p.x, p.y, rx, ry).fill(PALETTE.canLid).stroke({ width: 1.5, color: INK })
+  }
+  g.poly(southFace(u + 0.12, u + 0.88, v + 0.8, z + 8, z + 14)).fill(PALETTE.teal)
+}
+
+/** A cardboard case of sheen tubs, banded in the sheen's color. */
+function drawSheenCase(g: Graphics, u: number, v: number, z: number, band: number): void {
+  block(g, {
+    u0: u + 0.14,
+    v0: v + 0.22,
+    u1: u + 0.86,
+    v1: v + 0.78,
+    z0: z,
+    h: 26,
+    r: 0.04,
+    top: tint(PALETTE.woodLight, 0.3),
+    side: PALETTE.woodLight,
+    outline: 2,
+  })
+  g.poly(southFace(u + 0.14, u + 0.86, v + 0.78, z + 9, z + 17)).fill(band)
+  const p = worldToScreen(u + 0.7, v + 0.78, z + 22)
+  g.star(p.x, p.y, 4, 5, 2).fill(0xffffff).stroke({ width: 1, color: INK })
 }
 
 /** The mixer: a body with a nozzle and the ingredient canisters on top. */

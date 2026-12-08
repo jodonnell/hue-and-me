@@ -1,5 +1,6 @@
 import { CONFIG, hammerTicks, shakeTicks, type Config } from './config'
 import { MACHINE_KINDS } from './machineKinds'
+import { canistersOf, fullFrontForFree, withCanisters } from './restocking'
 import {
   INGREDIENT_IDS,
   SHEEN_IDS,
@@ -9,6 +10,7 @@ import {
   recipeOunces,
   sheenCost,
   toOunces,
+  toUnits,
   totalOunces,
 } from './paint'
 import type {
@@ -16,8 +18,10 @@ import type {
   CanContents,
   CanLocation,
   CanState,
+  FrontStock,
   GameState,
   IngredientId,
+  MixerCanisters,
   Ounces,
   PlayerId,
   SheenId,
@@ -246,6 +250,49 @@ export function readStock(value: unknown, max: number): Stock | null {
     sheens[id] = units
   }
   return { emptyCans, sheens, ounces }
+}
+
+/**
+ * The supplies up front (5.10) from untrusted data, or `null`: the can supply and each sheen within
+ * their limits (`CONFIG.front`, or `limits`: saves read wider ones and fit them on load), and at
+ * most `maxMixers` mixers' canisters with different station ids (a short, non-empty string each)
+ * and each canister within a cartridge. Whether those mixers stand in the store is checked where
+ * the layout is known.
+ */
+export function readFront(
+  value: unknown,
+  maxMixers: number,
+  maxIdChars: number,
+  config: Config = CONFIG,
+  limits: { emptyCans: number; sheenUnits: number; canisterUnits: number } = {
+    emptyCans: config.front.emptyCans,
+    sheenUnits: config.front.sheenUnits,
+    canisterUnits: toUnits(config.front.canisterOunces),
+  }
+): FrontStock | null {
+  if (!isFields(value)) return null
+  const emptyCans = wholeNumber(ownField(value, 'emptyCans'), limits.emptyCans)
+  const rawSheens = ownField(value, 'sheens')
+  const rawCanisters = ownField(value, 'canisters')
+  if (emptyCans === null || !isFields(rawSheens) || !Array.isArray(rawCanisters)) return null
+  if (rawCanisters.length > maxMixers) return null
+  const sheens = {} as Record<SheenId, number>
+  for (const id of SHEEN_IDS) {
+    const units = wholeNumber(ownField(rawSheens, id), limits.sheenUnits)
+    if (units === null) return null
+    sheens[id] = units
+  }
+  const canisters: MixerCanisters[] = []
+  for (const entry of rawCanisters as unknown[]) {
+    if (!isFields(entry)) return null
+    const stationId = ownField(entry, 'stationId')
+    const ounces = readOunces(ownField(entry, 'ounces'), limits.canisterUnits)
+    if (typeof stationId !== 'string' || stationId.length === 0) return null
+    if (stationId.length > maxIdChars || !ounces) return null
+    if (canisters.some((c) => c.stationId === stationId)) return null
+    canisters.push({ stationId, ounces })
+  }
+  return { emptyCans, sheens, canisters }
 }
 
 /**
@@ -542,7 +589,7 @@ export function takeEmptyCan(
   location: CanLocation,
   config: Config = CONFIG
 ): Outcome<{ state: GameState; can: Can }> {
-  if (state.stock.emptyCans < 1) return refuse('Out of empty cans.')
+  if (state.front.emptyCans < 1) return refuse('Out of empty cans.')
   const can: Can = {
     id: canId(state.nextCanId),
     ...emptyCanContents(config),
@@ -555,7 +602,7 @@ export function takeEmptyCan(
       ...state,
       cans: [...state.cans, can],
       nextCanId: state.nextCanId + 1,
-      stock: { ...state.stock, emptyCans: state.stock.emptyCans - 1 },
+      front: { ...state.front, emptyCans: state.front.emptyCans - 1 },
     },
   })
 }
@@ -572,21 +619,22 @@ export function applySheen(
   if (!state.unlocks.sheens.includes(sheen)) return refuse('That sheen is still locked.')
   const result = setSheen(can, sheen, config)
   if (!result.ok) return result
-  if (state.stock.sheens[sheen] < 1) return refuse(`Out of ${sheenName(sheen, config)}.`)
+  if (state.front.sheens[sheen] < 1) return refuse(`Out of ${sheenName(sheen, config)}.`)
   const next = replaceCan(state, result.value)
   return ok({
     ...next,
-    stock: {
-      ...state.stock,
-      sheens: { ...state.stock.sheens, [sheen]: state.stock.sheens[sheen] - 1 },
+    front: {
+      ...state.front,
+      sheens: { ...state.front.sheens, [sheen]: state.front.sheens[sheen] - 1 },
     },
   })
 }
 
 /**
- * Pours up to `units` hundredths of an ounce of an unlocked ingredient into a can, using the same
- * from stock: as much as the stock and the can's room allow (`poured`). Refused when nothing can
- * go in (out of stock, the can is full, locked, a lid on).
+ * Pours up to `units` hundredths of an ounce of an unlocked ingredient into a can in a mixer, from
+ * that mixer's canister (5.10): as much as the canister and the can's room allow (`poured`).
+ * Refused when nothing can go in (the canister empty, the can full or not in a mixer, locked, a
+ * lid on).
  */
 export function pourIngredient(
   state: GameState,
@@ -598,9 +646,16 @@ export function pourIngredient(
   const can = findCan(state, canId)
   if (!can) return refuse('No such can.')
   if (!state.unlocks.ingredients.includes(ingredient)) return refuse('That ingredient is locked.')
-  const inStock = state.stock.ounces[ingredient]
-  if (inStock < 1) return refuse(`Out of ${ingredientName(ingredient, config)}.`)
-  const result = pourInto(can, ingredient, Math.min(units, inStock), config)
+  const where = can.location
+  const mixer =
+    where.kind === 'slot'
+      ? state.layout.stations.find((s) => s.id === where.stationId && s.type === 'mixer')
+      : undefined
+  if (!mixer) return refuse('Put the can in a mixer first.')
+  const canisters = canistersOf(state.front, mixer.id)
+  const inCanister = canisters[ingredient]
+  if (inCanister < 1) return refuse(`The ${ingredientName(ingredient, config)} canister is empty.`)
+  const result = pourInto(can, ingredient, Math.min(units, inCanister), config)
   if (!result.ok) return result
   const poured = result.value.ounces[ingredient] - can.ounces[ingredient]
   const next = replaceCan(state, result.value)
@@ -608,10 +663,10 @@ export function pourIngredient(
     poured,
     state: {
       ...next,
-      stock: {
-        ...state.stock,
-        ounces: { ...state.stock.ounces, [ingredient]: inStock - poured },
-      },
+      front: withCanisters(state.front, state.layout, mixer.id, {
+        ...canisters,
+        [ingredient]: inCanister - poured,
+      }),
     },
   })
 }
@@ -625,9 +680,10 @@ function ingredientName(ingredient: IngredientId, config: Config): string {
 }
 
 /**
- * The debug restock (`CONFIG.debug.restock`, dev builds only): every supply goes back up to at
- * least its starting amount. Never part of normal play, and not a purchase: it charges no cash
- * and records nothing in the totals (buying goes through `recordPurchase`, 3.4).
+ * The debug restock (`CONFIG.debug.restock`, dev builds only): every supply in the warehouse goes
+ * back up to at least its starting amount, and the front is filled (5.10). Never part of normal
+ * play, and not a purchase: it charges no cash and records nothing in the totals (buying goes
+ * through `recordPurchase`, 3.4).
  */
 export function restock(state: GameState, config: Config = CONFIG): GameState {
   const start = startingStock(config)
@@ -638,5 +694,6 @@ export function restock(state: GameState, config: Config = CONFIG): GameState {
   return {
     ...state,
     stock: { emptyCans: Math.max(state.stock.emptyCans, start.emptyCans), sheens, ounces },
+    front: fullFrontForFree(state.front, state.layout, state.unlocks, config),
   }
 }

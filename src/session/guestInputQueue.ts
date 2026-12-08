@@ -97,6 +97,7 @@ export function createGuestInputQueue({
       ...hold,
     }
     if (input.sheen !== undefined) result.sheen = input.sheen
+    if (input.supply !== undefined) result.supply = input.supply
     if (input.claim !== undefined) result.claim = { ...input.claim }
     if (input.ready !== undefined) result.ready = input.ready
     if (input.readyFor !== undefined) result.readyFor = { ...input.readyFor }
@@ -160,6 +161,7 @@ export function createGuestInputQueue({
               action: input.action,
               seenFocus: input.seenFocus,
               sheen: input.sheen,
+              supply: input.supply,
               claim: input.claim,
               ready: input.ready,
               readyFor: input.readyFor,

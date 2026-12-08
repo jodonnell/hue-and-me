@@ -115,6 +115,7 @@ export function createLocalGame({
   const selectHud = () =>
     selectPlayerHud(current, playerId, config, {
       sheenPickerOpen: panels.sheenPickerOpen,
+      supplyPickerFor: panels.supplyPickerFor,
       notice: panels.notice,
     })
   const updateHud = () => {
@@ -164,13 +165,14 @@ export function createLocalGame({
     sendPanel: (command) => panels.send(command),
     setPour: (ingredient) => panels.setPour(ingredient),
     closeSheenPicker: () => panels.closeSheenPicker(),
+    closeSupplyPicker: () => panels.closeSupplyPicker(),
     signals: signals.board,
     sendSignal(request) {
       signals.send(request, current)
     },
     restock() {
       current = restock(current, config)
-      previous = { ...previous, stock: current.stock }
+      previous = { ...previous, stock: current.stock, front: current.front }
       updateHud()
     },
     spawnCustomer() {

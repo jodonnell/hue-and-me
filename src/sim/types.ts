@@ -76,6 +76,15 @@ export type StationType =
   | 'supplyRack'
   /** Pallets of supplies in the warehouse's bulk storage (decorative). */
   | 'bulkStorage'
+  /**
+   * Warehouse shelves (5.10) where the bought stock is kept: a player takes a case of empty cans
+   * (`canCases`), a case of one sheen (`sheenCases`, chosen in a picker) or a cartridge of one
+   * ingredient (`cartridgeRack`, chosen in a picker) from them, to restock the front (see
+   * `restocking.ts`).
+   */
+  | 'canCases'
+  | 'sheenCases'
+  | 'cartridgeRack'
 
 /** A piece of equipment or furniture. Its footprint is solid. */
 export interface Station {
@@ -200,6 +209,14 @@ export interface Player {
   disposalConfirm: DisposalConfirm | null
   /** The mixer panel this player has open (and is held at), or `null`. */
   mixerLock: MixerLock | null
+  /**
+   * What this player carries from the warehouse (5.10, see `restocking.ts`), or `null`: a case of
+   * empty cans (`emptyCans`) or of one sheen, or a cartridge of one ingredient. Hands hold one
+   * thing at a time, so a player carrying one holds no can. The stock it stands for stays in the
+   * warehouse until it's unloaded at the front or installed in a mixer, so nothing is counted
+   * twice.
+   */
+  carrying: ProductId | null
 }
 
 /**
@@ -374,6 +391,17 @@ export type FocusAction =
   | 'place'
   /** Choose the sheen of the carried empty can at the sheen supply (interact, with a sheen). */
   | 'chooseSheen'
+  /**
+   * Take a case or cartridge from a warehouse shelf (interact; at the sheen cases and the
+   * cartridge rack with `PlayerInput.supply`, chosen in a picker). 5.10, see `restocking.ts`.
+   */
+  | 'takeSupply'
+  /** Unload the carried case at the can or sheen supply, filling it up from the warehouse. */
+  | 'unloadCase'
+  /** Install the carried cartridge in a mixer, filling that ingredient's canister. */
+  | 'installCartridge'
+  /** Put the carried case or cartridge back on its warehouse shelf. */
+  | 'returnSupply'
   /** Open the mixer panel for the can in the mixer that isn't full yet (interact). */
   | 'openMixer'
   /** Put a loose lid on the full can at the lid station (interact). */
@@ -429,6 +457,11 @@ export interface PlayerInput {
   action?: PlayerAction
   /** With `interact` at the sheen supply: the sheen chosen in the picker. */
   sheen?: SheenId
+  /**
+   * With `interact` at a warehouse shelf (`takeSupply`): the case or cartridge chosen in its
+   * picker (empty cans, a sheen or an ingredient).
+   */
+  supply?: ProductId
   /**
    * True while the interact key is held down this tick (hammering a lid is "hold interact").
    * Unlike `action`, which is one press, this is sent every tick the key stays down. Missing
@@ -556,13 +589,39 @@ export interface Can extends CanContents {
   assignment: CanAssignment | null
 }
 
-/** Shared supplies (the Inventory spec): what production uses up. Purchases add to it (v0.3). */
+/**
+ * Shared supplies (the Inventory spec): since 5.10, the warehouse's stock, where purchases land.
+ * Production uses the front's supplies (`FrontStock`), which players refill from here.
+ */
 export interface Stock {
   emptyCans: number
   /** Units of each sheen; one per can. */
   sheens: Record<SheenId, number>
   /** Hundredths of an ounce of each ingredient. */
   ounces: Ounces
+}
+
+/** One mixer's canisters (5.10): hundredths of an ounce left in each ingredient's canister. */
+export interface MixerCanisters {
+  /** The mixer's station id. */
+  stationId: string
+  ounces: Ounces
+}
+
+/**
+ * The supplies up front (5.10, see `restocking.ts`), what production uses: empty cans at the can
+ * supply and sheen units at the sheen supply (each up to a small limit, `CONFIG.front`), and each
+ * mixer's canisters (up to `CONFIG.front.canisterOunces` of each ingredient). Players refill them
+ * from the warehouse's stock (`Stock`) by carrying cases and cartridges.
+ */
+export interface FrontStock {
+  emptyCans: number
+  sheens: Record<SheenId, number>
+  /**
+   * Canisters of the mixers that have any paint in them, in layout order; a mixer missing here
+   * has empty canisters.
+   */
+  canisters: MixerCanisters[]
 }
 
 /**
@@ -792,8 +851,10 @@ export interface GameState {
   cans: Can[]
   /** Number used for the next can's id. */
   nextCanId: number
-  /** Shared supplies, used up by production. */
+  /** The warehouse's stock (5.10): where purchases land, and what the front is refilled from. */
   stock: Stock
+  /** The supplies up front, used up by production (5.10). */
+  front: FrontStock
   unlocks: Unlocks
   /** Customers in the store, in arrival order (which is also queue order). */
   customers: Customer[]
@@ -829,7 +890,8 @@ export interface GameState {
 /**
  * The tutorial's steps, in order (the Tutorial spec): walk; take an order; the color book; a can
  * and its sheen; pouring at the mixer; lid and hammer; the shaker; delivering; storage (the
- * shelf); the shop; then one order that mixes two ingredients. `done` once it's over.
+ * shelf); the shop; fetching a case and a cartridge from the warehouse (5.10); then one order
+ * that mixes two ingredients. `done` once it's over.
  */
 export type TutorialStepId =
   | 'move'
@@ -842,6 +904,8 @@ export type TutorialStepId =
   | 'deliver'
   | 'storage'
   | 'shop'
+  | 'case'
+  | 'cartridge'
   | 'mixing'
   | 'done'
 
@@ -866,6 +930,10 @@ export type TutorialMilestone =
   | 'shelved'
   /** Something was bought in the shop. */
   | 'bought'
+  /** The can supply was refilled with a case from the warehouse (5.10). */
+  | 'restocked'
+  /** A cartridge of the mixing step's ingredient was installed in a mixer (5.10). */
+  | 'cartridge'
   /** The color-mixing customer was served. */
   | 'mixed'
 

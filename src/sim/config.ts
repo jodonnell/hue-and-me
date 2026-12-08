@@ -145,10 +145,11 @@ const startingStore: StoreDefinition = {
 
 /**
  * The expansions (see `CONFIG.expansions`): the warehouse east of the store, through the door in
- * the east wall behind the desk, with bulk storage (pallets) and ingredient racks along its back
- * wall and open floor for machines; the extension opens its south wall into more open floor; the
- * bulk supply room (more bulk storage) is through a door in its east wall, and the production
- * annex (the most open floor) south of that, through a door from the extension.
+ * the east wall behind the desk, with the shelves the stock is kept on (cases of cans, cases of
+ * sheens, the ingredient cartridge rack) along its back wall and open floor for machines (5.10:
+ * part of the store from day 1, `startingExpansions`); the extension opens its south wall into more
+ * open floor; the bulk supply room (more bulk storage) is through a door in its east wall, and the
+ * production annex (the most open floor) south of that, through a door from the extension.
  */
 const expansions: ExpansionDefinition[] = [
   {
@@ -168,12 +169,13 @@ const expansions: ExpansionDefinition[] = [
         ' #######',
       ],
     },
+    // 5.10: the shelves the bought stock is kept on, where players fetch cases and cartridges.
     stations: [
-      decor({ id: 'bulk-storage-1', type: 'bulkStorage', x: 14, y: 1, width: 2, facing: 'south' }),
-      decor({ id: 'bulk-storage-2', type: 'bulkStorage', x: 16, y: 1, width: 2, facing: 'south' }),
-      decor({
-        id: 'ingredient-rack-1',
-        type: 'supplyRack',
+      station({ id: 'can-cases', type: 'canCases', x: 14, y: 1, width: 2, facing: 'south' }),
+      station({ id: 'sheen-cases', type: 'sheenCases', x: 16, y: 1, width: 2, facing: 'south' }),
+      station({
+        id: 'cartridge-rack',
+        type: 'cartridgeRack',
         x: 18,
         y: 1,
         width: 2,
@@ -683,12 +685,13 @@ const values = {
    * Shared supplies at the start of a campaign (the Inventory spec). Missing entries are 0.
    * 4.4: raised from 12 cans, 8 Matte, 8 Semi-Gloss and 32 oz White so day 1's busier demand (up
    * to 12 cans) can be made from the starting stock alone, whatever the customers pick (all in one
-   * sheen, all White).
+   * sheen, all White). 5.10: Yellow and Blue raised from 16 oz, since a new game fills the mixer's
+   * canisters (8 oz each) from it: the warehouse keeps 16 oz of each, above its low warning.
    */
   startingStock: {
     emptyCans: 16,
     sheens: { matte: 12, semiGloss: 12 } as Partial<Record<SheenId, number>>,
-    ounces: { white: 48, yellow: 16, blue: 16 } as Partial<Ounces>,
+    ounces: { white: 48, yellow: 24, blue: 24 } as Partial<Ounces>,
   },
   /** Starting storage limits (the Inventory spec), checked by purchases (see `purchasing.ts`). */
   stockCapacity: {
@@ -727,8 +730,29 @@ const values = {
     maxPacksPerLine: 200,
   },
   /**
-   * Low-stock warnings in the HUD (the UI spec): a supply at or below its threshold is low, at 0
-   * it's out. Only unlocked sheens and ingredients are checked.
+   * The supplies up front (5.10, from the user: "you can only have 6 empty cans up front … the
+   * paint machine can't hold much of the base colors"; see `restocking.ts`). Bought stock is kept
+   * in the warehouse; the can supply holds at most `emptyCans` empty cans and the sheen supply at
+   * most `sheenUnits` of each sheen, and a case carried from the warehouse fills one of them up
+   * (taking just what's missing from the warehouse). Each mixer has a canister per ingredient
+   * holding `canisterOunces`: a cartridge from the warehouse fills it to that, and whatever was
+   * left in it is lost (waste). The front counts as low at or below `low`'s amounts (a canister
+   * at or below `low.canisterOunces` reads "Low" in the mixer panel), and out at 0.
+   */
+  front: {
+    emptyCans: 6,
+    sheenUnits: 4,
+    canisterOunces: 8,
+    low: { emptyCans: 2, sheenUnits: 1, canisterOunces: 2 },
+  },
+  /**
+   * How many of the expansions (`expansions`, in order) a new store has (5.10: the warehouse is
+   * part of the store from day 1, so the stock has somewhere to be fetched from).
+   */
+  startingExpansions: 1,
+  /**
+   * Low-stock warnings in the HUD (the UI spec): a supply in the warehouse at or below its
+   * threshold is low (buy more), at 0 it's out. Only unlocked sheens and ingredients are checked.
    */
   lowStock: {
     emptyCans: 4,
@@ -883,12 +907,13 @@ const values = {
    * Rules with `fromDay` 1 and no other condition are the starting set. Every group and sheen is
    * unlocked by some rule, and so is every machine (the starting mixer, lid station and shaker can
    * be bought again from the start; the Days spec's automation row, days 13–15, brings the
-   * advanced machines). The Days spec's Warehouse row (days 5–6) is the warehouse rule: after
-   * four completed days and 18 cans sold (the Warehouse spec), the shop sells the warehouse, and
-   * with it the worktable and supply rack (which need it bought). The later expansions are sold
-   * from day 13 (the extension, room for the automation row's machines) and the expansion row's
-   * days 16–20 (the bulk supply room, then the production annex), each still bought in order
-   * (and each needing the warehouse's 18 cans sold, so none is sold before the warehouse).
+   * advanced machines). 5.10: the warehouse is part of the store from the start (the starting
+   * rule lists it, and `startingExpansions` builds it); the Days spec's Warehouse row (days 5–6)
+   * is now the worktable and supply rack's rule (`storageMachines`): after four completed days and
+   * 18 cans sold, as the warehouse itself used to be. The later expansions are sold from day 13
+   * (the extension, room for the automation row's machines) and the expansion row's days 16–20
+   * (the bulk supply room, then the production annex), each still bought in order and needing
+   * 18 cans sold.
    *
    * 4.7: the sales and purchase thresholds were set in 3.6 for days of 3–5 cans; with 4.4's
    * busier days even slow bots passed them 4–8 times over. They're now about half of what slow
@@ -904,18 +929,15 @@ const values = {
       sheens: ['matte', 'semiGloss'],
       orderSize: 1,
       machines: ['shaker', 'mixer', 'lidStation'],
+      // 5.10: the warehouse is part of the store from the start (`startingExpansions`).
+      expansions: ['warehouse'],
     },
     { id: 'early', fromDay: 3, groups: ['early'] },
     { id: 'eggshell', fromDay: 3, sheens: ['eggshell'] },
     { id: 'red', fromDay: 5, minSales: 600, groups: ['red'] },
     { id: 'twoCans', fromDay: 5, orderSize: 2 },
-    {
-      id: 'warehouse',
-      fromDay: 5,
-      minCansSold: 18,
-      expansions: ['warehouse'],
-      machines: ['worktable', 'supplyRack'],
-    },
+    // 5.10: the warehouse comes with the store; its worktable and supply rack keep its old rule.
+    { id: 'storageMachines', fromDay: 5, minCansSold: 18, machines: ['worktable', 'supplyRack'] },
     { id: 'satin', fromDay: 7, minPurchases: 350, sheens: ['satin'] },
     { id: 'black', fromDay: 10, minSales: 1600, groups: ['black'] },
     { id: 'threeCans', fromDay: 10, orderSize: 3 },
@@ -1004,18 +1026,25 @@ const values = {
       fromDay: number
       byComplexity: number[]
     }[],
-    /** Queue patience: from arriving until their order is taken. */
-    queuePatienceSeconds: 45,
+    /**
+     * Queue patience: from arriving until their order is taken. 5.10: 45 → 50 s, since whoever
+     * would take the order is now often in the warehouse fetching a case or a cartridge.
+     */
+    queuePatienceSeconds: 50,
     /**
      * Production patience by the order's hardest color's complexity 1, 2, 3, 4: the Customers
      * spec's 80/95/110/125 plus 30 s, about the fastest one can can be made and handed over
      * (order to payment). A quick team can then find complexity 2–4 customers still happy and
      * earn the top tip. Checked in 3.7 on the Days spec's quieter days: complexity-1 orders earn
-     * it 38% of the time at human speed (77% for quick bots), so it's left as it is.
+     * it 38% of the time at human speed (77% for quick bots), so it's left as it is. 5.10: +5 s
+     * each (from 110/125/140/155): an item now often waits on a trip to the warehouse first.
      */
-    productionPatienceSeconds: [110, 125, 140, 155],
-    /** Added to production patience for each can after the first. */
-    extraCanPatienceSeconds: 30,
+    productionPatienceSeconds: [115, 130, 145, 160],
+    /**
+     * Added to production patience for each can after the first. 5.10: 30 → 40 s, since a
+     * bigger order more often needs a case or a cartridge fetched part way through.
+     */
+    extraCanPatienceSeconds: 40,
     /** Production patience varies by up to this many whole seconds either way. */
     patienceVariationSeconds: 5,
     /** Share of patience left at or above which a customer is happy, neutral or impatient. */
@@ -1061,16 +1090,20 @@ const values = {
      * colors (`customers.colorWeights`, from day 21) and orders of up to 4 cans (from day 26,
      * `unlocks`), at the same volume. 5.4: days 7–9 were 13–15, but pouring by hand takes
      * a pair with one shaker (the second comes at day 7's results) to about 14 cans flat out.
+     * 5.10: fetching cases and cartridges from the warehouse (6 cans and 8 oz canisters up front)
+     * takes a human-speed pair's bots 20–40% of their time, capping them at about 13–15 cans a day
+     * whatever they own (the old 18–22 lost a quarter of the customers). The table was cut to about
+     * what a pair makes with the trips: 8–10 on days 1–2 rising to 12–14 from day 21.
      */
     demand: [
-      { fromDay: 1, cans: { min: 10, max: 12 } },
-      { fromDay: 3, cans: { min: 11, max: 13 } },
-      { fromDay: 5, cans: { min: 11, max: 13 } },
-      { fromDay: 7, cans: { min: 13, max: 14 } },
-      { fromDay: 10, cans: { min: 14, max: 18 } },
-      { fromDay: 13, cans: { min: 16, max: 20 } },
-      { fromDay: 16, cans: { min: 18, max: 22 } },
-      { fromDay: 21, cans: { min: 20, max: 22 } },
+      { fromDay: 1, cans: { min: 8, max: 10 } },
+      { fromDay: 3, cans: { min: 9, max: 10 } },
+      { fromDay: 5, cans: { min: 9, max: 11 } },
+      { fromDay: 7, cans: { min: 10, max: 12 } },
+      { fromDay: 10, cans: { min: 11, max: 13 } },
+      { fromDay: 13, cans: { min: 11, max: 13 } },
+      { fromDay: 16, cans: { min: 11, max: 13 } },
+      { fromDay: 21, cans: { min: 12, max: 14 } },
     ],
   },
   /**
@@ -1114,6 +1147,11 @@ const values = {
     colors: ['WHT-01'],
     /** The first customer's order (taken, made and delivered in the first steps). */
     firstOrder: { color: 'WHT-01', sheen: 'matte' as SheenId },
+    /**
+     * Empty cans at the can supply when the tutorial starts (5.10): few, so the case step has a
+     * supply to refill (the rest wait in the warehouse).
+     */
+    frontCans: 2,
     /** A finished can left on the front counter for the storage step (a customer's leftover). */
     leftover: { color: 'WHT-01', sheen: 'semiGloss' as SheenId },
     /** The color-mixing step: what it unlocks, and the order its customer places. */

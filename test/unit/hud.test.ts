@@ -16,6 +16,7 @@ describe('selectPlayerHud', () => {
     expect(selectPlayerHud(game({ x: 1500, y: 2400 }), 'p1')).toEqual({
       playerId: 'p1',
       carrying: null,
+      carryingSupply: null,
       focus: {
         stationId: 'can-supply',
         stationType: 'canSupply',
@@ -27,6 +28,7 @@ describe('selectPlayerHud', () => {
       },
       mixer: null,
       sheenPicker: null,
+      supplyPicker: null,
       notice: null,
       unlocks: { colors: startingUnlocks(CONFIG).colors, sheens: ['matte', 'semiGloss'] },
       tickets: [],
@@ -50,9 +52,13 @@ describe('selectPlayerHud', () => {
         arrange: null,
         endDay: null,
       },
+      // 5.10: the front takes 8 oz of each from the starting stock, which keeps 16 in the
+      // warehouse.
       stockWarnings: [],
+      frontWarnings: [],
       storeExpanded: false,
-      warehouseUnlocked: false,
+      // The warehouse is unlocked from the start (this test store is the base one, unexpanded).
+      warehouseUnlocked: true,
       tutorial: null,
     })
   })

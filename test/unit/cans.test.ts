@@ -37,6 +37,7 @@ import {
   unlockSheen,
   unmarkFinished,
   updateCan,
+  type Can,
   type CanContents,
   type CanState,
   type GameState,
@@ -309,14 +310,32 @@ describe('stock', () => {
     expect(startingStock()).toEqual({
       emptyCans: 16,
       sheens: { matte: 12, semiGloss: 12, eggshell: 0, satin: 0, highGloss: 0 },
-      ounces: { white: 4800, yellow: 1600, blue: 1600, red: 0, black: 0 }, // hundredths of an oz
+      ounces: { white: 4800, yellow: 2400, blue: 2400, red: 0, black: 0 }, // hundredths of an oz
     })
-    expect(createGame(1).stock).toEqual(startingStock())
+    // 5.10: the front starts full from it (6 cans, 4 of each unlocked sheen, 8 oz in each of the
+    // mixer's canisters), the rest in the warehouse.
+    const game = createGame(1)
+    expect(game.stock).toEqual({
+      emptyCans: 10,
+      sheens: { matte: 8, semiGloss: 8, eggshell: 0, satin: 0, highGloss: 0 },
+      ounces: { white: 4000, yellow: 1600, blue: 1600, red: 0, black: 0 },
+    })
+    expect(game.front.emptyCans).toBe(6)
+    expect(game.front.sheens).toEqual({
+      matte: 4,
+      semiGloss: 4,
+      eggshell: 0,
+      satin: 0,
+      highGloss: 0,
+    })
+    expect(game.front.canisters).toEqual([
+      { stationId: 'mixer-1', ounces: { white: 800, yellow: 800, blue: 800, red: 0, black: 0 } },
+    ])
   })
 
-  it('taking an empty can uses one, and none are left to take when out', () => {
+  it('taking an empty can uses one up front, and none are left to take when out', () => {
     let state = createGame(1)
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 6; i++) {
       const taken = value(takeEmptyCan(state, { kind: 'slot', stationId: 'shelf-1', slot: 0 }))
       expect(taken.can).toEqual({
         id: `can-${i + 1}`,
@@ -326,23 +345,31 @@ describe('stock', () => {
       })
       state = taken.state
     }
-    expect(state.stock.emptyCans).toBe(0)
+    expect(state.front.emptyCans).toBe(0)
+    // The warehouse still has 10: a case has to be fetched for more.
+    expect(state.stock.emptyCans).toBe(10)
     expect(reason(takeEmptyCan(state, HELD))).toBe('Out of empty cans.')
   })
 
-  function withCan(contents: CanContents = emptyCanContents()): GameState {
+  const IN_MIXER = { kind: 'slot', stationId: 'mixer-1', slot: 0 } as const
+
+  function withCan(
+    contents: CanContents = emptyCanContents(),
+    location: Can['location'] = HELD
+  ): GameState {
     const game = createGame(1)
     return {
       ...game,
-      cans: [{ id: 'can-1', ...contents, location: HELD, assignment: null }],
+      cans: [{ id: 'can-1', ...contents, location, assignment: null }],
       nextCanId: 2,
     }
   }
 
   it('choosing a sheen uses one unit and adds its cost', () => {
     const state = value(applySheen(withCan(), 'can-1', 'semiGloss'))
-    expect(state.stock.sheens.semiGloss).toBe(11)
-    expect(state.stock.sheens.matte).toBe(12)
+    expect(state.front.sheens.semiGloss).toBe(3)
+    expect(state.front.sheens.matte).toBe(4)
+    expect(state.stock.sheens.semiGloss).toBe(8)
     expect(contentsOf(state.cans[0])).toEqual({
       ...emptyCanContents(),
       sheen: 'semiGloss',
@@ -355,49 +382,67 @@ describe('stock', () => {
     expect(reason(applySheen(start, 'can-1', 'eggshell'))).toBe('That sheen is still locked.')
     const unlocked = { ...start, unlocks: allUnlocks() }
     expect(reason(applySheen(unlocked, 'can-1', 'eggshell'))).toBe('Out of Eggshell.')
-    const out = { ...start, stock: { ...start.stock, sheens: { ...start.stock.sheens, matte: 0 } } }
+    const out = { ...start, front: { ...start.front, sheens: { ...start.front.sheens, matte: 0 } } }
     expect(reason(applySheen(out, 'can-1', 'matte'))).toBe('Out of Matte.')
     const twice = value(applySheen(start, 'can-1', 'matte'))
     expect(reason(applySheen(twice, 'can-1', 'matte'))).toBe('This can already has a sheen.')
     expect(reason(applySheen(start, 'can-9', 'matte'))).toBe('No such can.')
   })
 
-  it('pouring takes what it pours from the stock and adds its cost', () => {
-    let state = withCan(sample('empty'))
+  it("pouring takes what it pours from the mixer's canister and adds its cost", () => {
+    let state = withCan(sample('empty'), IN_MIXER)
+    const warehouse = state.stock
     state = value(pourIngredient(state, 'can-1', 'white', 100)).state
     state = value(pourIngredient(state, 'can-1', 'blue', 100)).state
-    expect(state.stock.ounces).toEqual(toOunces({ white: 47, yellow: 16, blue: 15 }))
+    expect(state.front.canisters[0].ounces).toEqual(toOunces({ white: 7, yellow: 8, blue: 7 }))
+    // The warehouse is untouched (5.10).
+    expect(state.stock).toBe(warehouse)
     expect(state.cans[0]).toMatchObject({ state: 'mixing', cost: 5 + 1 + 2 })
-    // Fractional pours, and never more than the stock or the can's room.
-    const low = { ...state, stock: { ...state.stock, ounces: { ...state.stock.ounces, blue: 25 } } }
+    // Fractional pours, and never more than the canister holds or the can's room.
+    const low = {
+      ...state,
+      front: {
+        ...state.front,
+        canisters: [{ stationId: 'mixer-1', ounces: { ...toOunces({ white: 7 }), blue: 25 } }],
+      },
+    }
     const poured = value(pourIngredient(low, 'can-1', 'blue', 40))
     expect(poured.poured).toBe(25)
-    expect(poured.state.stock.ounces.blue).toBe(0)
+    expect(poured.state.front.canisters[0].ounces.blue).toBe(0)
     expect(poured.state.cans[0].ounces.blue).toBe(125)
+    // Then the empty canister pours nothing, though the warehouse has Blue.
+    expect(poured.state.stock.ounces.blue).toBe(1600)
+    expect(reason(pourIngredient(poured.state, 'can-1', 'blue', 10))).toBe(
+      'The Blue canister is empty.'
+    )
   })
 
   it('refuses a pour that is locked, out of stock or into a full can, using nothing', () => {
-    const start = withCan(sample('empty'))
+    const start = withCan(sample('empty'), IN_MIXER)
     expect(reason(pourIngredient(start, 'can-1', 'red', 10))).toBe('That ingredient is locked.')
     const unlocked = { ...start, unlocks: allUnlocks() }
-    expect(reason(pourIngredient(unlocked, 'can-1', 'red', 10))).toBe('Out of Red.')
-    const full = withCan(value(pourInto(sample('mixing'), 'white', 100)))
+    expect(reason(pourIngredient(unlocked, 'can-1', 'red', 10))).toBe('The Red canister is empty.')
+    const full = withCan(value(pourInto(sample('mixing'), 'white', 100)), IN_MIXER)
     expect(reason(pourIngredient(full, 'can-1', 'white', 10))).toBe('The can is full.')
-    expect(reason(pourIngredient(withCan(), 'can-1', 'white', 10))).toBe('Choose a sheen first.')
+    expect(
+      reason(pourIngredient(withCan(emptyCanContents(), IN_MIXER), 'can-1', 'white', 10))
+    ).toBe('Choose a sheen first.')
+    expect(reason(pourIngredient(withCan(sample('empty')), 'can-1', 'white', 10))).toBe(
+      'Put the can in a mixer first.'
+    )
   })
 
   it('runs a can of Sky Blue Matte off the starting stock exactly', () => {
     let state = createGame(1)
-    const taken = value(takeEmptyCan(state, HELD))
+    const taken = value(takeEmptyCan(state, IN_MIXER))
     state = value(applySheen(taken.state, taken.can.id, 'matte'))
     state = value(pourIngredient(state, taken.can.id, 'white', 300)).state
     state = value(pourIngredient(state, taken.can.id, 'blue', 100)).state
     state = value(updateCan(state, taken.can.id, putLid))
-    expect(state.stock).toEqual({
-      emptyCans: 15,
-      sheens: { ...startingStock().sheens, matte: 11 },
-      ounces: { ...startingStock().ounces, white: 4500, blue: 1500 },
-    })
+    expect(state.stock).toEqual(createGame(1).stock)
+    expect(state.front.emptyCans).toBe(5)
+    expect(state.front.sheens.matte).toBe(3)
+    expect(state.front.canisters[0].ounces).toEqual(toOunces({ white: 5, yellow: 8, blue: 7 }))
     expect(state.cans[0]).toMatchObject({ state: 'looseLid', cost: 10 })
     expect(reason(updateCan(state, 'can-9', putLid))).toBe('No such can.')
   })
@@ -411,7 +456,7 @@ describe('unlocks', () => {
       colors: ['WHT-01', 'BLU-02', 'YLW-02'],
       orderSize: 1,
       machines: ['shaker', 'mixer', 'lidStation'],
-      expansions: [],
+      expansions: ['warehouse'],
     })
     expect(createGame(1).unlocks).toEqual(startingUnlocks())
   })

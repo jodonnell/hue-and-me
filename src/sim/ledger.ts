@@ -33,7 +33,9 @@ import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './
  * rounding: since 5.4 a can may hold fractions of an ounce, valued at the stock's price to the
  * cent, but a can's cost is whole dollars (rounded once, from all it holds), so each can's
  * contents drift from the stock's value by at most 50¢ whether they're sold, thrown away or
- * emptied at the mixer (which wastes the can's cost less an empty can's, both rounded). And the
+ * emptied at the mixer (which wastes the can's cost less an empty can's, both rounded). 5.10: a
+ * cartridge installed in a mixer wastes what was left in that canister, its cost rounded to the
+ * dollar once per install, so each install drifts by at most 50¢ too. And the
  * cash is always the starting cash plus sales and tips less purchases, plus credit taken less
  * credit repaid: that is exact.
  *

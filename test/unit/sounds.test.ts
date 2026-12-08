@@ -248,6 +248,17 @@ describe('sound cues from state changes', () => {
     expect(kinds(soundCues(low, later(low, { stock: stock(0) }), 'p1'))).toEqual(['stockWarning'])
   })
 
+  it('warns as a front supply runs low and out, as for the warehouse (5.10)', () => {
+    const front = (emptyCans: number) => ({ ...base.front, emptyCans })
+    const full = later(base, { front: front(CONFIG.front.emptyCans) })
+    const low = later(full, { front: front(CONFIG.front.low.emptyCans) })
+    expect(soundCues(full, low, 'p1')).toEqual([{ kind: 'stockWarning', source: 'shared' }])
+    expect(soundCues(low, later(low, { front: front(1) }), 'p1')).toEqual([])
+    expect(kinds(soundCues(low, later(low, { front: front(0) }), 'p1'))).toEqual(['stockWarning'])
+    // Filling it back up is quiet.
+    expect(soundCues(low, later(low, { front: front(CONFIG.front.emptyCans) }), 'p1')).toEqual([])
+  })
+
   it('marks the day: opening, closing time, lights out, purchases and unlocks', () => {
     const before = { ...base, day: { ...base.day, phase: 'beforeOpening' as const } }
     const at = (phase: GameState['day']['phase']) =>

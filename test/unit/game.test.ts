@@ -46,6 +46,7 @@ describe('createGame', () => {
         moving: false,
         disposalConfirm: null,
         mixerLock: null,
+        carrying: null,
       })
     })
     expect(state.cans).toEqual([])

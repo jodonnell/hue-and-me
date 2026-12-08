@@ -3,6 +3,7 @@ import {
   canChange,
   canHolder,
   customerMood,
+  frontWarnings,
   secondsToTicks,
   stockWarnings,
   type Config,
@@ -213,6 +214,17 @@ export function soundCues(
     const was = stockWarnings(prev, config)
     for (const warning of stockWarnings(next, config)) {
       const old = warningLevel(was, warning.product)
+      if (old === warning.level || old === 'out') continue
+      add('stockWarning', 'shared')
+    }
+  }
+  // 5.10: the front's supplies (the can and sheen supplies, each mixer's canisters) running low.
+  if (sameDay && working(next) && prev.front !== next.front) {
+    const was = frontWarnings(prev, config)
+    for (const warning of frontWarnings(next, config)) {
+      const old =
+        was.find((w) => w.product === warning.product && w.stationId === warning.stationId)
+          ?.level ?? null
       if (old === warning.level || old === 'out') continue
       add('stockWarning', 'shared')
     }

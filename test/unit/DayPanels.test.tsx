@@ -503,7 +503,10 @@ describe('the shop between days', () => {
   })
 
   it('lists each supply with what you have and a − and +, and no forecast or projections', () => {
-    const { onCartChange } = shopPanel(atResults([{ product: 'emptyCans', pack: 0, count: 4 }]))
+    // 5.10: the warehouse (and its room) from day 1; 36 cans there and 4 in the cart fill it.
+    const cansCart = atResults([{ product: 'emptyCans', pack: 0, count: 4 }])
+    const nearlyFull = { ...cansCart, stock: { ...cansCart.stock, emptyCans: 36 } }
+    const { onCartChange } = shopPanel(nearlyFull)
     fireEvent.click(screen.getByRole('tab', { name: 'Supplies' }))
     const rows = within(screen.getByRole('list', { name: 'Supplies' })).getAllByRole('listitem')
     // Day 2: cans, the two starting sheens and the three starting ingredients; nothing locked.
@@ -515,9 +518,9 @@ describe('the shop between days', () => {
       'Yellow',
       'Blue',
     ])
-    expect(rows[0]).toHaveTextContent('You have 16')
+    expect(rows[0]).toHaveTextContent('You have 36 in the warehouse, 6 up front')
     expect(rows[3]).toHaveTextContent('White · 8 oz')
-    expect(rows[3]).toHaveTextContent('You have 48 oz')
+    expect(rows[3]).toHaveTextContent('You have 40 oz in the warehouse, 8 oz up front')
     expect(rows[3]).toHaveTextContent('$8 each')
     const panelText = screen.getByRole('tabpanel').textContent
     expect(panelText).not.toMatch(/Needed|Forecast|Likely|about|→|On hand|Locked|keeps up to/)
@@ -532,15 +535,12 @@ describe('the shop between days', () => {
     expect(screen.getByLabelText('Empty cans price')).toHaveTextContent(/^\$12$/)
     fireEvent.click(screen.getByRole('button', { name: 'Remove Empty cans' }))
     expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'emptyCans', 0, -1)
-    // 20 of 20: no room for more, says why on the button and in one short line.
+    // 40 of 40: no room for more, says why on the button and in one short line.
     const add = screen.getByRole('button', { name: 'Add Empty cans' })
     expect(add).toBeDisabled()
-    expect(add).toHaveAttribute('title', 'No room: the store keeps 20 empty cans.')
+    expect(add).toHaveAttribute('title', 'No room: the store keeps 40 empty cans.')
     expect(screen.getByText('No room for more Empty cans.')).toBeInTheDocument()
-    expect(
-      selectDayHud(atResults([{ product: 'emptyCans', pack: 0, count: 4 }]), 'p1').shop!.products[0]
-        .blockedBy
-    ).toBe('room')
+    expect(selectDayHud(nearlyFull, 'p1').shop!.products[0].blockedBy).toBe('room')
     expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(
       'Cart: 4 items, $12. Cash after: $138.'
     )
@@ -627,7 +627,8 @@ describe('the shop between days', () => {
     const cash = CONFIG.equipment.shaker + 100
     const { onCartChange } = shopPanel({ ...atResults(), cash })
     upgrades('Machines')
-    expect(screen.getByText(/room for 4 more machines/)).toBeInTheDocument()
+    // 5.10: the warehouse's floor is there from day 1.
+    expect(screen.getByText(/room for 10 more machines/)).toBeInTheDocument()
     expect(screen.queryByText(/Express shaker/)).toBeNull()
     // The cash covers a shaker but not a mixer.
     expect(CONFIG.equipment.mixer).toBeGreaterThan(cash)
@@ -642,7 +643,7 @@ describe('the shop between days', () => {
       cash: 1000,
     })
     upgrades('Machines')
-    expect(screen.getByText(/room for 3 more machines/)).toBeInTheDocument()
+    expect(screen.getByText(/room for 9 more machines/)).toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'Shaker in cart' })).toHaveTextContent('1')
     expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(
       `$${CONFIG.equipment.shaker}`
@@ -745,7 +746,33 @@ describe('stock warnings', () => {
     const items = within(screen.getByRole('region', { name: 'Stock warnings' }))
       .getAllByRole('listitem')
       .map((li) => li.textContent)
-    expect(items).toEqual(['Low Empty cans (3 left)', 'Out Blue', 'Low White (6 oz)'])
+    expect(items).toEqual([
+      'Low Empty cans (3 left) in the warehouse',
+      'Out Blue in the warehouse',
+      'Low White (6 oz) in the warehouse',
+    ])
+  })
+
+  it('put the front first, pointing at the warehouse or saying to buy more (5.10)', () => {
+    render(
+      <StockWarnings
+        warnings={[]}
+        front={[
+          { product: 'emptyCans', stationId: null, amount: 1, level: 'low', inWarehouse: 10 },
+          { product: 'matte', stationId: null, amount: 0, level: 'out', inWarehouse: 0 },
+          { product: 'white', stationId: 'mixer-1', amount: 0, level: 'out', inWarehouse: 40 },
+          { product: 'white', stationId: 'mixer-2', amount: 100, level: 'low', inWarehouse: 40 },
+        ]}
+      />
+    )
+    const items = within(screen.getByRole('region', { name: 'Stock warnings' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent)
+    expect(items).toEqual([
+      'Cans low up front — fetch a case from the warehouse',
+      'Matte out up front — none in the warehouse, buy more',
+      'White canister empty (2 mixers) — fetch a cartridge from the warehouse',
+    ])
   })
 
   it('show nothing when every supply is fine', () => {

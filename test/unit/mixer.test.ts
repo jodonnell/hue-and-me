@@ -68,6 +68,24 @@ function pourFor(state: GameState, ingredient: IngredientId, ticks: number, id: 
   return next
 }
 
+/** The mixer's canister of `ingredient` set to `units` hundredths of an ounce (5.10). */
+function withCanister(state: GameState, ingredient: IngredientId, units: number): GameState {
+  return {
+    ...state,
+    front: {
+      ...state.front,
+      canisters: state.front.canisters.map((c) =>
+        c.stationId === 'mixer-1' ? { ...c, ounces: { ...c.ounces, [ingredient]: units } } : c
+      ),
+    },
+  }
+}
+
+/** Hundredths of an ounce left in mixer-1's canister of `ingredient`. */
+function canister(state: GameState, ingredient: IngredientId): number {
+  return state.front.canisters.find((c) => c.stationId === 'mixer-1')?.ounces[ingredient] ?? 0
+}
+
 function openAtMixer(state: GameState, id: PlayerId = 'p1') {
   return step(state, { [id]: { action: 'interact' } })
 }
@@ -75,10 +93,12 @@ function openAtMixer(state: GameState, id: PlayerId = 'p1') {
 describe('can supply', () => {
   it('takes an empty can, using one, until the stock runs out', () => {
     let state = game(AT_CANS)
-    state = { ...state, stock: { ...state.stock, emptyCans: 1 } }
+    state = { ...state, front: { ...state.front, emptyCans: 1 } }
+    const warehouse = state.stock.emptyCans
     state = step(state, { p1: { action: 'interact' } })
     expect(carriedCan(state, 'p1')?.state).toBe('empty')
-    expect(state.stock.emptyCans).toBe(0)
+    expect(state.front.emptyCans).toBe(0)
+    expect(state.stock.emptyCans).toBe(warehouse)
     // Put it away (by hand) and come back: out of cans is a refusal with a reason.
     state = { ...state, cans: [] }
     const focus = findFocus(state, 'p1')
@@ -86,7 +106,7 @@ describe('can supply', () => {
     expect(unavailableReason(state, 'p1', focus)).toBe('Out of empty cans.')
     const after = step(state, { p1: { action: 'interact' } })
     expect(after.cans).toEqual([])
-    expect(after.stock.emptyCans).toBe(0)
+    expect(after.front.emptyCans).toBe(0)
   })
 })
 
@@ -107,7 +127,8 @@ describe('sheen supply', () => {
     const next = step(start, { p1: { action: 'interact', sheen: 'semiGloss' } })
     expect(canOf(next).sheen).toBe('semiGloss')
     expect(canOf(next).cost).toBe(materialCost(toOunces({}), 'semiGloss'))
-    expect(next.stock.sheens.semiGloss).toBe(start.stock.sheens.semiGloss - 1)
+    expect(next.front.sheens.semiGloss).toBe(start.front.sheens.semiGloss - 1)
+    expect(next.stock.sheens.semiGloss).toBe(start.stock.sheens.semiGloss)
   })
 
   it('does nothing for interact without a sheen (the picker is opened locally)', () => {
@@ -119,14 +140,14 @@ describe('sheen supply', () => {
     const start = holding()
     const locked = step(start, { p1: { action: 'interact', sheen: 'satin' } })
     expect(canOf(locked).sheen).toBeNull()
-    expect(locked.stock).toEqual(start.stock)
+    expect(locked.front).toEqual(start.front)
     const noMatte = {
       ...start,
-      stock: { ...start.stock, sheens: { ...start.stock.sheens, matte: 0 } },
+      front: { ...start.front, sheens: { ...start.front.sheens, matte: 0 } },
     }
     const out = step(noMatte, { p1: { action: 'interact', sheen: 'matte' } })
     expect(canOf(out).sheen).toBeNull()
-    expect(out.stock).toEqual(noMatte.stock)
+    expect(out.front).toEqual(noMatte.front)
   })
 
   it('says why when nothing can be done', () => {
@@ -138,7 +159,7 @@ describe('sheen supply', () => {
     const start = holding()
     const allOut = {
       ...start,
-      stock: { ...start.stock, sheens: { ...start.stock.sheens, matte: 0, semiGloss: 0 } },
+      front: { ...start.front, sheens: { ...start.front.sheens, matte: 0, semiGloss: 0 } },
     }
     expect(findFocus(allOut, 'p1')?.action).toBe('unavailable')
     expect(reason(allOut)).toBe('Out of sheens.')
@@ -285,15 +306,16 @@ describe('hold to pour (5.4)', () => {
   const opened = (contents: Partial<Can> = {}, p2 = PARKED) =>
     openAtMixer(game(AT_MIXER, p2, [mixerCan(contents)]))
 
-  it('pours at the mixer rate while the canister is held, using stock as it pours', () => {
+  it("pours at the mixer rate while the canister is held, using the mixer's canister", () => {
     const open = opened()
     const rate = pourUnitsPerTick()
     expect(rate).toBe((CONFIG.mixing.pourOuncesPerSecond * 100) / CONFIG.tickRate)
     let state = step(open, { p1: { pour: 'white' } })
-    // In the can (and out of the stock) the same tick the key is down.
+    // In the can (and out of the canister) the same tick the key is down.
     expect(canOf(state).ounces.white).toBe(rate)
     expect(canOf(state).state).toBe('mixing')
-    expect(state.stock.ounces.white).toBe(open.stock.ounces.white - rate)
+    expect(canister(state, 'white')).toBe(canister(open, 'white') - rate)
+    expect(state.stock).toEqual(open.stock)
     expect(mixerLockOf(state, 'p1')?.pouring).toBe('white')
     expect(pourAt(state, 'mixer-1', 0)).toMatchObject({ ingredient: 'white', playerId: 'p1' })
     // 3 oz of White, then 1 oz of Blue: Sky Blue (1 oz is 10 ticks at 2 oz/s).
@@ -319,13 +341,14 @@ describe('hold to pour (5.4)', () => {
     expect(canOf(state).ounces).toEqual(toOunces({ yellow: PER_TICK_OZ }))
   })
 
-  it('stops when the stock runs out, pouring only what is left', () => {
-    const start = opened()
-    const low = { ...start, stock: { ...start.stock, ounces: { ...start.stock.ounces, blue: 15 } } }
+  it('stops when the canister runs empty, pouring only what is left', () => {
+    const low = withCanister(opened(), 'blue', 15)
     let state = step(low, { p1: { pour: 'blue' } })
     state = step(state, { p1: { pour: 'blue' } })
     expect(canOf(state).ounces.blue).toBe(15)
-    expect(state.stock.ounces.blue).toBe(0)
+    expect(canister(state, 'blue')).toBe(0)
+    // The warehouse still has Blue: only a cartridge brings it to the mixer.
+    expect(state.stock.ounces.blue).toBe(low.stock.ounces.blue)
     state = step(state, { p1: { pour: 'blue' } })
     expect(canOf(state).ounces.blue).toBe(15)
     expect(mixerLockOf(state, 'p1')?.pouring).toBeNull()
@@ -343,15 +366,15 @@ describe('hold to pour (5.4)', () => {
     }
     let state = step(start, { p1: { pour: 'white' } })
     expect(totalOunces(canOf(state).ounces)).toBe(toUnits(CONFIG.mixing.canCapacityOunces))
-    expect(state.stock.ounces.white).toBe(start.stock.ounces.white - 5)
+    expect(canister(state, 'white')).toBe(canister(start, 'white') - 5)
     state = step(state, { p1: { pour: 'white' } })
     expect(mixerLockOf(state, 'p1')?.pouring).toBeNull()
-    expect(state.stock.ounces.white).toBe(start.stock.ounces.white - 5)
+    expect(canister(state, 'white')).toBe(canister(start, 'white') - 5)
   })
 
   it('never pours a locked ingredient, or outside working hours', () => {
     const start = opened()
-    expect(step(start, { p1: { pour: 'red' } }).stock).toEqual(start.stock)
+    expect(step(start, { p1: { pour: 'red' } }).front).toEqual(start.front)
     const closed = { ...start, day: { ...start.day, phase: 'results' as const, ticksLeft: null } }
     const after = step(closed, { p1: { pour: 'white' } })
     expect(canOf(after).ounces).toEqual(toOunces({}))
@@ -422,7 +445,7 @@ describe('debug restock', () => {
     const full = restock(low)
     expect(full.stock.emptyCans).toBe(CONFIG.startingStock.emptyCans)
     expect(full.stock.sheens.matte).toBe(CONFIG.startingStock.sheens.matte)
-    expect(full.stock.ounces).toEqual(toOunces({ white: 50, yellow: 16, blue: 16 }))
+    expect(full.stock.ounces).toEqual(toOunces({ white: 50, yellow: 24, blue: 24 }))
   })
 })
 

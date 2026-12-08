@@ -108,7 +108,7 @@ describe('the canister keys on the cards', () => {
 describe('the tutorial card', () => {
   it('shows the step, and who has done an “each of you” step', () => {
     card(hud('colorBook', { partnerDone: true }))
-    expect(screen.getByText('Tutorial 3/11')).toBeInTheDocument()
+    expect(screen.getByText('Tutorial 3/13')).toBeInTheDocument()
     expect(screen.getByText(/Theo ✓ done/)).toBeInTheDocument()
     expect(screen.getByText(/You …/)).toBeInTheDocument()
   })

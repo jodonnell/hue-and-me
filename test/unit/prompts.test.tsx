@@ -30,8 +30,10 @@ function hud(
         }
       : null,
     focus: focus && { stationId: 'x', slot: null, reason: null, ...focus },
+    carryingSupply: null,
     mixer: null,
     sheenPicker: null,
+    supplyPicker: null,
     notice: null,
     unlocks: { colors: [], sheens: [] },
     tickets: [],
@@ -96,6 +98,7 @@ function hud(
       today: { revenue: 0, served: 0, lost: 0, satisfactionPercent: null },
     },
     stockWarnings: [],
+    frontWarnings: [],
     storeExpanded: false,
     warehouseUnlocked: false,
     tutorial: null,

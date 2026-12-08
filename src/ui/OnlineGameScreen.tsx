@@ -190,7 +190,7 @@ export default function OnlineGameScreen({
         : 'menu'
   const menuOpen = menuView !== 'closed'
   // A production panel is open: Esc closes it instead of opening the menu.
-  const panelOpen = hud.mixer !== null || hud.sheenPicker !== null
+  const panelOpen = hud.mixer !== null || hud.sheenPicker !== null || hud.supplyPicker !== null
   const keysActive = running && !paused && !panelOpen
   const openMenu = useCallback(() => onOpenMenu?.('menu'), [onOpenMenu])
   // The quick message list goes with the game: closed once the room ends.
@@ -338,6 +338,7 @@ export default function OnlineGameScreen({
                 <SignalFeed board={game.signals} names={feedNames} looks={feedLooks} />
                 <StockWarnings
                   warnings={hud.stockWarnings}
+                  front={hud.frontWarnings}
                   onPing={pingShortage}
                   pingEnabled={keysActive}
                 />
@@ -361,12 +362,7 @@ export default function OnlineGameScreen({
             left={bookOpen || ordersOpen}
           />
         ) : (
-          <WarehouseTip
-            unlocked={hud.warehouseUnlocked}
-            bindings={bindings}
-            layout={layout}
-            left={bookOpen || ordersOpen}
-          />
+          <WarehouseTip unlocked={hud.warehouseUnlocked} bindings={bindings} layout={layout} />
         ))}
       {running && (
         <ProductionPanels

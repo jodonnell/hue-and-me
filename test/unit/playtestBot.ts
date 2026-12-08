@@ -55,6 +55,11 @@ import {
   type TilePoint,
   creditOfferProblem,
   isAutoLid,
+  canistersOf,
+  isCartridge,
+  shelfTypeFor,
+  supplyDestination,
+  suppliesOnHand,
 } from '@/src/sim'
 
 /*
@@ -194,6 +199,11 @@ export interface BotReport {
   refusedCans: number
   /** Mixes the bots poured away at the panel and poured again, too far over (5.4). */
   mixesRedone: number
+  /**
+   * Cartridges installed in a mixer (5.10): each wastes what was left in the canister, its cost
+   * rounded to the dollar once.
+   */
+  cartridgesInstalled: number
   /** Seconds from an order being placed to its last can delivered, for served orders. */
   orderSeconds: number[]
   /** Seconds a customer queued before their order was taken. */
@@ -221,7 +231,16 @@ export interface BotReport {
   state: GameState
 }
 
-export type JobKind = 'unload' | 'load' | 'takeOrder' | 'lid' | 'start' | 'bin' | 'clearMixer'
+export type JobKind =
+  | 'unload'
+  | 'load'
+  | 'takeOrder'
+  | 'lid'
+  | 'start'
+  | 'bin'
+  | 'clearMixer'
+  /** 5.10: carry a case or cartridge from the warehouse to the front (or a mixer). */
+  | 'fetch'
 
 interface Job {
   kind: JobKind
@@ -248,6 +267,10 @@ interface Job {
   mixer?: string
   /** For `lid`: the lid station it goes on; for `load`: the lid station it comes from. */
   lid?: string
+  /** For `fetch`: the case or cartridge (a cartridge goes to `mixer`). */
+  product?: ProductId
+  /** For `fetch`: it couldn't go in, so it's going back on its shelf. */
+  returning?: boolean
 }
 
 /** A slot of a station. */
@@ -263,6 +286,8 @@ interface Bot {
   wait: number
   stuck: number
   sidestep: { moveX: -1 | 0 | 1; moveY: -1 | 0 | 1; ticks: number } | null
+  /** Making way for the partner (5.10: in the warehouse doorway): walk to this tile and wait. */
+  yieldTo: { tile: TilePoint; ticks: number } | null
   last: { x: number; y: number }
   /**
    * Getting nearer the tile it's walking to: the closest it has been (in tiles, Manhattan) and
@@ -282,6 +307,7 @@ type Step =
       expect: FocusAction
       stationId: string
       sheen?: SheenId
+      supply?: ProductId
     }
   | { kind: 'hold'; tile: TilePoint }
   | { kind: 'input'; input: PlayerInput }
@@ -386,7 +412,9 @@ function moveToward(
   )
   let next: TilePoint = tile
   if (here.x !== tile.x || here.y !== tile.y) {
-    const found = nextTile(state, here, tile, blocked)
+    // A partner in the only way through (the warehouse door, 5.10): head for it anyway, and the
+    // stuck and give-way rules sort out who steps aside.
+    const found = nextTile(state, here, tile, blocked) ?? nextTile(state, here, tile, new Set())
     if (!found) return IDLE
     next = found
   }
@@ -479,16 +507,22 @@ function customerFor(state: GameState, can: Can, config: Config) {
 /**
  * True if the supplies make this color and sheen now (with half an ounce to spare for pouring a
  * little over): customers order unlocked paint whether it's in stock or not (3.6), and the bots
- * skip what they can't make rather than wait for it.
+ * skip what they can't make rather than wait for it. 5.10: counting what's up front and in the
+ * warehouse (the bots fetch it); an ingredient from one mixer's canister or a fresh cartridge.
  */
 function canMake(state: GameState, color: string, sheen: SheenId, config: Config): boolean {
   const catalog = colorByCode(color, config)
-  if (!catalog || state.stock.sheens[sheen] <= 0) return false
+  if (!catalog || suppliesOnHand(state).sheens[sheen] <= 0) return false
+  if (state.front.emptyCans + state.stock.emptyCans <= 0) return false
   const recipe = recipeOunces(catalog)
   return (Object.keys(recipe) as IngredientId[]).every((id) => {
     if (recipe[id] === 0) return true
     if (!state.unlocks.ingredients.includes(id)) return false
-    return state.stock.ounces[id] >= recipe[id] + 50
+    const best = Math.max(
+      Math.min(state.stock.ounces[id], toUnits(config.front.canisterOunces)),
+      ...state.front.canisters.map((c) => c.ounces[id])
+    )
+    return best >= recipe[id] + 50
   })
 }
 
@@ -630,6 +664,7 @@ export function runBots(
   let offCans = 0
   /** Mixes poured away at the panel (too much of something) and poured again. */
   let mixesRedone = 0
+  let cartridgesInstalled = 0
   const bots: Bot[] = options.bots.map((id) => {
     const p = start.players.find((pl) => pl.id === id)
     return {
@@ -638,6 +673,7 @@ export function runBots(
       wait: 0,
       stuck: 0,
       sidestep: null,
+      yieldTo: null,
       last: { x: p?.x ?? 0, y: p?.y ?? 0 },
       progress: { target: '', best: Infinity, ticks: 0 },
     }
@@ -833,7 +869,7 @@ export function runBots(
   }
 
   /** A press at a station (interact), expecting `expect` as the focus there. */
-  function press(at: Station, expect: FocusAction, sheen?: SheenId): Step {
+  function press(at: Station, expect: FocusAction, sheen?: SheenId, supply?: ProductId): Step {
     return {
       kind: 'act',
       tile: workTile(at),
@@ -841,13 +877,113 @@ export function runBots(
       expect,
       stationId: at.id,
       ...(sheen ? { sheen } : {}),
+      ...(supply ? { supply } : {}),
     }
+  }
+
+  /** Another bot is fetching this product (for this mixer, for a cartridge). */
+  const fetching = (bot: Bot, product: ProductId, mixer?: string) =>
+    bots.some(
+      (b) =>
+        b !== bot &&
+        b.job?.kind === 'fetch' &&
+        b.job.product === product &&
+        (!isCartridge(product) || b.job.mixer === mixer)
+    )
+
+  /** A fetch job for `product` (to `mixer` for a cartridge), if the warehouse has some. */
+  function fetchJob(state: GameState, bot: Bot, product: ProductId, mixer?: string): Job | null {
+    if (stockAmount(state.stock, product) <= 0 || fetching(bot, product, mixer)) return null
+    return { kind: 'fetch', product, ...(mixer ? { mixer } : {}) }
+  }
+
+  /**
+   * What has to be fetched before a can of `color` and `sheen` can be made at `mixer` (5.10): a
+   * case of cans, a case of the sheen, a cartridge of an ingredient its canister is short of
+   * (the recipe and half an ounce to spare). `null` if nothing is missing; `'wait'` if something
+   * is but it can't be fetched now (another bot is on it).
+   */
+  function missingFor(
+    state: GameState,
+    bot: Bot,
+    color: string,
+    sheen: SheenId,
+    mixer: Station
+  ): Job | 'wait' | null {
+    const need: ProductId[] = []
+    if (state.front.emptyCans < 1) need.push('emptyCans')
+    if (state.front.sheens[sheen] < 1) need.push(sheen)
+    const catalog = colorByCode(color, config)
+    const recipe = catalog ? recipeOunces(catalog) : undefined
+    const canisters = canistersOf(state.front, mixer.id)
+    for (const id of INGREDIENT_IDS) {
+      if (recipe && recipe[id] > 0 && canisters[id] < recipe[id] + 50) need.push(id)
+    }
+    if (need.length === 0) return null
+    for (const product of need) {
+      const job = fetchJob(state, bot, product, isCartridge(product) ? mixer.id : undefined)
+      if (job) return job
+    }
+    return 'wait'
+  }
+
+  /**
+   * A case or cartridge worth fetching while there's nothing more urgent: a front supply at or
+   * below its low mark (cans at half), or an unlocked canister of a mixer at its low mark (so a
+   * cartridge wastes little).
+   */
+  function topUpJob(state: GameState, bot: Bot): Job | null {
+    if (state.front.emptyCans <= config.front.emptyCans / 2) {
+      const job = fetchJob(state, bot, 'emptyCans')
+      if (job) return job
+    }
+    for (const sheen of state.unlocks.sheens) {
+      if (state.front.sheens[sheen] > config.front.low.sheenUnits) continue
+      const job = fetchJob(state, bot, sheen)
+      if (job) return job
+    }
+    for (const m of stationsOf(state, 'mixer')) {
+      const canisters = canistersOf(state.front, m.id)
+      for (const id of state.unlocks.ingredients) {
+        // At the canister's low mark: little is thrown away, and the next can won't wait for it.
+        if (canisters[id] > toUnits(config.front.low.canisterOunces)) continue
+        const job = fetchJob(state, bot, id, m.id)
+        if (job) return job
+      }
+    }
+    return null
   }
 
   /** The next step of a job, from the current state. */
   function plan(state: GameState, bot: Bot, job: Job): Step {
     const held = carriedCan(state, bot.id)
     switch (job.kind) {
+      case 'fetch': {
+        const me = state.players.find((p) => p.id === bot.id)
+        const product = job.product
+        if (!me || !product || held) return { kind: 'done' }
+        if (me.carrying === null) {
+          // Delivered (or not taken yet): take it from its shelf once.
+          if (job.carried) return { kind: 'done' }
+          const shelf = stationsOf(state, shelfTypeFor(product))[0]
+          if (!shelf || stockAmount(state.stock, product) <= 0) return { kind: 'done' }
+          return press(shelf, 'takeSupply', undefined, product)
+        }
+        job.carried = true
+        const type = supplyDestination(product)
+        const to = isCartridge(product)
+          ? (stationOf(state, job.mixer) ?? stationsOf(state, 'mixer')[0])
+          : stationsOf(state, type)[0]
+        if (!to) return { kind: 'done' }
+        const focus = findFocus(state, bot.id, config)
+        // Can't go in now (full meanwhile, or the warehouse ran out): put it back.
+        if (focus?.stationId === to.id && focus.action === 'unavailable') job.returning = true
+        if (job.returning) {
+          const shelf = stationsOf(state, shelfTypeFor(product))[0]
+          return shelf ? press(shelf, 'returnSupply') : { kind: 'done' }
+        }
+        return press(to, isCartridge(product) ? 'installCartridge' : 'unloadCase')
+      }
       case 'takeOrder':
         if (held || registerStatus(state, config).kind !== 'ready') return { kind: 'done' }
         return press(register, 'takeOrder')
@@ -1003,6 +1139,10 @@ export function runBots(
         if (!held) {
           if (job.canId && mixer && inMixer?.id === job.canId) return press(mixer, 'openMixer')
           if (job.canId) return { kind: 'done' }
+          // 5.10: gone from the front meanwhile (the partner took the last): pick again.
+          if (state.front.emptyCans < 1 || state.front.sheens[item.sheen] < 1) {
+            return { kind: 'done' }
+          }
           return press(canSupply, 'takeCan')
         }
         job.canId = held.id
@@ -1023,6 +1163,12 @@ export function runBots(
   function chooseJob(state: GameState, bot: Bot): Job | null {
     const held = carriedCan(state, bot.id)
     const here = hereOf(state, bot)
+    const carrying = state.players.find((p) => p.id === bot.id)?.carrying
+    if (carrying) {
+      // A case or cartridge still in hands (a job ended early): take it where it goes.
+      const mixer = stationsOf(state, 'mixer').find((m) => !mixerWorking(state, m.id))
+      return { kind: 'fetch', product: carrying, carried: true, mixer: mixer?.id }
+    }
     if (held) {
       // Something left in hands (a job ended early): carry on with it, or throw it away.
       if (held.state === 'finished') return { kind: 'unload', carried: true }
@@ -1103,7 +1249,10 @@ export function runBots(
         continue
       }
       const item = freeItems(state, claimed, config).find((i) => i.sheen === inMixer.sheen)
-      if (pouredOunces(inMixer) === 0 && item) {
+      const missing = item && missingFor(state, bot, item.color, item.sheen, m)
+      if (pouredOunces(inMixer) === 0 && missing === 'wait') continue
+      if (pouredOunces(inMixer) === 0 && item && missing && missing !== 'wait') return missing
+      if (pouredOunces(inMixer) === 0 && item && !missing) {
         return {
           kind: 'start',
           item: { order: item.order, index: item.index },
@@ -1115,12 +1264,20 @@ export function runBots(
     }
     const mixer = !me?.mixerLock ? freeMixer(state, bot) : undefined
     if (mixer) {
-      const [item] = freeItems(state, claimed, config)
-      if (item && state.stock.emptyCans > 0) {
-        return { kind: 'start', item: { order: item.order, index: item.index }, mixer: mixer.id }
+      // 5.10: of the oldest few items, start one the front already has everything for (as a
+      // player would rather than throw away a canister's last ounces); else fetch what the
+      // oldest one is missing.
+      let fetch: Job | null = null
+      for (const item of freeItems(state, claimed, config).slice(0, 3)) {
+        const missing = missingFor(state, bot, item.color, item.sheen, mixer)
+        if (missing === null) {
+          return { kind: 'start', item: { order: item.order, index: item.index }, mixer: mixer.id }
+        }
+        if (missing !== 'wait') fetch ??= missing
       }
+      if (fetch) return fetch
     }
-    return null
+    return topUpJob(state, bot)
   }
 
   const workedTypes: readonly Station['type'][] = [
@@ -1170,13 +1327,53 @@ export function runBots(
       return false
     }
     progress.ticks += 1
-    if (progress.ticks < config.tickRate || bot === bots[0]) return false
+    // The second bot gives way after a second; the first too after three (its partner may be
+    // standing idle in a narrow way, 5.10: the warehouse door).
+    if (progress.ticks < config.tickRate * (bot === bots[0] ? 3 : 1)) return false
     bot.progress = { target, best: Infinity, ticks: 0 }
-    bot.wait = Math.round(config.tickRate / 2)
+    const side = yieldTile(state, bot, tile)
+    if (side) bot.yieldTo = { tile: side, ticks: Math.round(config.tickRate * 1.5) }
+    else bot.wait = Math.round(config.tickRate / 2)
     return true
   }
 
+  /**
+   * A free tile next to the bot's, off its way to `tile` and not the partner's, to step onto and
+   * let the partner by; `undefined` if there's none.
+   */
+  function yieldTile(state: GameState, bot: Bot, tile: TilePoint): TilePoint | undefined {
+    const me = state.players.find((p) => p.id === bot.id)
+    if (!me) return undefined
+    const here = tileOf(me, config)
+    const others = new Set(
+      state.players
+        .filter((p) => p.id !== bot.id)
+        .map((p) => {
+          const t = tileOf(p, config)
+          return `${t.x},${t.y}`
+        })
+    )
+    const ahead = nextTile(state, here, tile, new Set())
+    return [
+      { x: here.x, y: here.y + 1 },
+      { x: here.x, y: here.y - 1 },
+      { x: here.x + 1, y: here.y },
+      { x: here.x - 1, y: here.y },
+    ].find(
+      (t) =>
+        !isSolidTile(state.layout, t.x, t.y) &&
+        !others.has(`${t.x},${t.y}`) &&
+        !(ahead && ahead.x === t.x && ahead.y === t.y)
+    )
+  }
+
   function inputFor(state: GameState, bot: Bot): PlayerInput {
+    if (bot.yieldTo) {
+      bot.yieldTo.ticks -= 1
+      const tile = bot.yieldTo.tile
+      if (bot.yieldTo.ticks <= 0) bot.yieldTo = null
+      return moveToward(state, bot, tile, config) ?? IDLE
+    }
     if (bot.sidestep) {
       const { moveX, moveY } = bot.sidestep
       bot.sidestep.ticks -= 1
@@ -1202,7 +1399,14 @@ export function runBots(
         bot.wait = reaction
         return step.input
       }
-      const move = moveToward(state, bot, step.tile, config)
+      // Close enough already (the focus is on it, e.g. the partner stands on its tile): press.
+      const early =
+        step.kind === 'act' && step.expect !== 'place'
+          ? findFocus(state, bot.id, config)
+          : undefined
+      const reached =
+        step.kind === 'act' && early?.action === step.expect && early.stationId === step.stationId
+      const move = reached ? null : moveToward(state, bot, step.tile, config)
       if (move) return giveWay(state, bot, step.tile) ? IDLE : move
       if (step.kind === 'goto') return IDLE
       if (step.kind === 'hold') return { ...IDLE, hold: true }
@@ -1221,6 +1425,7 @@ export function runBots(
         action,
         ...(lidHold ? { hold: true } : {}),
         ...(step.sheen ? { sheen: step.sheen } : {}),
+        ...(step.supply ? { supply: step.supply } : {}),
       }
     }
     return IDLE
@@ -1277,7 +1482,7 @@ export function runBots(
       const input = inputFor(state, bot)
       inputs[bot.id] = input
       const me = state.players.find((p) => p.id === bot.id)
-      if (me && (input.moveX !== 0 || input.moveY !== 0) && !bot.sidestep) {
+      if (me && (input.moveX !== 0 || input.moveY !== 0) && !bot.sidestep && !bot.yieldTo) {
         if (me.x === bot.last.x && me.y === bot.last.y) bot.stuck += 1
         else bot.stuck = 0
         if (bot.stuck > 6) {
@@ -1296,6 +1501,15 @@ export function runBots(
       }
     }
     state = tick(state, inputs, config)
+    // A cartridge put in a mixer: out of the bot's hands, and the warehouse's ounces went down.
+    for (const p of before.players) {
+      const product = p.carrying
+      if (!product || !isCartridge(product)) continue
+      const now = state.players.find((q) => q.id === p.id)
+      if (now?.carrying === null && state.stock.ounces[product] < before.stock.ounces[product]) {
+        cartridgesInstalled += 1
+      }
+    }
     const was = new Map(before.cans.map((c) => [c.id, c.location]))
     for (const can of state.cans) {
       const at = can.location
@@ -1396,6 +1610,7 @@ export function runBots(
     perfectMixes: state.stats.perfectMixes - start.stats.perfectMixes,
     refusedCans: offCans,
     mixesRedone,
+    cartridgesInstalled,
     orderSeconds: report.orderSeconds,
     queueSeconds: report.queueSeconds,
     patienceLeft: report.patienceLeft,

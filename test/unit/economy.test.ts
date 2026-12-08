@@ -151,11 +151,12 @@ describe('the economy simulation', () => {
     }
   })
 
-  it('gives the cash a use: the warehouse and machines beyond shakers, which get used', () => {
+  it('gives the cash a use: machines beyond shakers, which get used', () => {
     for (const run of human) {
       const bought = run.days.flatMap((d) => d.bought)
-      expect(bought).toContain('warehouse')
-      expect(bought.some((b) => b !== 'shaker' && b !== 'warehouse')).toBe(true)
+      // 5.10: the warehouse comes with the store; the cash goes on machines beyond shakers.
+      expect(bought).not.toContain('warehouse')
+      expect(bought.some((b) => b !== 'shaker')).toBe(true)
       // Every machine bought by day 27 gets cans put in it on the days after. (5.6: a fourth
       // shaker, the express shaker bought around day 29, goes on the warehouse floor and is
       // rarely the nearest free shaker, so it sees little use.)

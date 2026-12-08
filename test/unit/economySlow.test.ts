@@ -37,8 +37,9 @@ describe('the economy simulation with a slow pair', () => {
       expect(run.shakerBoughtAfterDay[0]).toBeLessThanOrEqual(9)
       expect(run.shakerBoughtAfterDay[1]).toBeLessThanOrEqual(16)
       const bought = run.days.flatMap((d) => d.bought)
-      expect(bought).toContain('warehouse')
-      expect(bought.some((b) => b !== 'shaker' && b !== 'warehouse')).toBe(true)
+      // 5.10: the warehouse comes with the store; the cash goes on machines beyond shakers.
+      expect(bought).not.toContain('warehouse')
+      expect(bought.some((b) => b !== 'shaker')).toBe(true)
     }
   })
 

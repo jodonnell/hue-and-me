@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CONFIG,
   TUTORIAL_STEPS,
   captureCampaign,
   confirmDayProblem,
@@ -194,10 +195,51 @@ describe('each step', () => {
     d.shop()
     expect(d.state.stats.spentOnCans).toBeGreaterThan(0)
     d.step()
-    expect(step(d.state)).toBe('mixing')
+    expect(step(d.state)).toBe('case')
     // The countdown runs, then the store opens with nobody scheduled.
     d.until((s) => s.day.phase === 'open', 'opening')
     expect(d.state.day.arrivals).toEqual([])
+  })
+
+  it('case: the can supply is short; a case of cans from the warehouse fills it (5.10)', () => {
+    const d = playUntil('case')
+    const types = (s: GameState) =>
+      tutorialTargets(s, 'p1').stations.map(
+        (id) => s.layout.stations.find((st) => st.id === id)?.type
+      )
+    d.until((s) => s.day.phase === 'open', 'the store open again')
+    expect(d.state.front.emptyCans).toBeLessThan(CONFIG.front.emptyCans)
+    expect(types(d.state)).toEqual(['canCases'])
+    d.standAt('p1', 'canCases')
+    d.interact('p1', 'takeSupply')
+    expect(d.state.players[0].carrying).toBe('emptyCans')
+    expect(types(d.state)).toEqual(['canSupply'])
+    expect(step(d.state)).toBe('case')
+    const warehouse = d.state.stock.emptyCans
+    const missing = CONFIG.front.emptyCans - d.state.front.emptyCans
+    d.standAt('p1', 'canSupply')
+    d.interact('p1', 'unloadCase')
+    expect(d.state.front.emptyCans).toBe(CONFIG.front.emptyCans)
+    expect(d.state.stock.emptyCans).toBe(warehouse - missing)
+    d.step()
+    expect(step(d.state)).toBe('cartridge')
+  })
+
+  it('cartridge: a Yellow cartridge from the rack, installed in the mixer, moves on', () => {
+    const d = playUntil('cartridge')
+    d.until((s) => s.day.phase === 'open', 'the store open again')
+    expect(d.state.unlocks.ingredients).toContain('yellow')
+    const yellow = (s: GameState) => s.front.canisters.reduce((sum, c) => sum + c.ounces.yellow, 0)
+    expect(yellow(d.state)).toBe(0)
+    const rack = d.state.layout.stations.find((s) => s.type === 'cartridgeRack')
+    expect(tutorialTargets(d.state, 'p1').stations).toEqual([rack?.id])
+    d.standAt('p1', 'cartridgeRack')
+    d.interact('p1', 'takeSupply', { supply: 'yellow' })
+    d.standAt('p1', 'mixer')
+    d.interact('p1', 'installCartridge')
+    expect(yellow(d.state)).toBe(CONFIG.front.canisterOunces * 100)
+    d.step()
+    expect(step(d.state)).toBe('mixing')
   })
 
   it('mixing: unlocks Yellow and Butter Up; serving its customer finishes the tutorial', () => {
@@ -228,6 +270,8 @@ describe('the whole tutorial', () => {
           'served',
           'shelved',
           'bought',
+          'restocked',
+          'cartridge',
           'mixed',
         ])
       )
@@ -280,6 +324,9 @@ describe('skipping', () => {
     const d = playUntil('shop')
     d.tutorial('p1', { kind: 'skip', step: 'shop' })
     expect(d.state.day.phase).toBe('open')
+    expect(step(d.state)).toBe('case')
+    d.tutorial('p1', { kind: 'skip', step: 'case' })
+    d.tutorial('p1', { kind: 'skip', step: 'cartridge' })
     expect(step(d.state)).toBe('mixing')
     d.step()
     expect(d.state.customers).toHaveLength(1)
@@ -347,29 +394,27 @@ describe('the tutorial and campaigns', () => {
   })
 
   it('leaves a campaign day exactly as before: the same arrivals, customers and orders', () => {
-    // Values recorded from the game before the tutorial existed (seed 9, day 1): the tutorial's
-    // hooks in the day, customer and tick code must not change a campaign's draws or schedule.
+    // Values recorded from the game before the tutorial existed (seed 9, day 1), recorded again
+    // for 5.10's day 1 demand (8–10 cans): the tutorial's hooks in the day, customer and tick
+    // code must not change a campaign's draws or schedule.
     const opened = openStore(createGame(9))
     expect(opened.tutorial).toBeNull()
     expect(opened.day.arrivals).toEqual(
-      [60, 740, 1192, 1553, 2040, 2225, 2794, 3269, 3470, 4031].map((at) => ({
+      [60, 969, 1468, 1945, 2510, 2962, 3570, 3801].map((at) => ({
         tick: at,
         cans: 1,
       }))
     )
     let idle = opened
     for (let i = 0; i < 1200; i++) idle = tick(idle, {})
-    expect(idle.rng).toEqual({ seed: 2399460295 })
+    expect(idle.rng).toEqual({ seed: 3031295965 })
     expect(idle.day.ticksLeft).toBe(3600)
-    expect(idle.customers.map((c) => [c.id, c.phase])).toEqual([
-      ['customer-2', 'queueing'],
-      ['customer-3', 'queueing'],
-    ])
+    expect(idle.customers.map((c) => [c.id, c.phase])).toEqual([['customer-2', 'queueing']])
 
     const d = createDriver(opened)
     d.takeOrder('p1')
     d.takeOrder('p1')
-    expect(d.state.tick).toBe(847)
+    expect(d.state.tick).toBe(1076)
     expect(d.state.rng).toEqual({ seed: 503953285 })
     expect(d.state.orders.map((o) => [o.customerId, o.items])).toEqual([
       ['customer-1', [{ color: 'WHT-01', sheen: 'semiGloss', status: 'toDo' }]],

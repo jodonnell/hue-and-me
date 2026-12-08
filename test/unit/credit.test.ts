@@ -17,6 +17,7 @@ import {
   creditOfferProblem,
   creditRepayment,
   dayStep,
+  emptyFront,
   emptyStock,
   finishedCanContents,
   purchasesTotal,
@@ -103,6 +104,9 @@ describe('the offer', () => {
     const s = createGame(4)
     expect(canMakePaint(s)).toBe(true)
     expect(creditOfferProblem({ ...s, cash: 0 })).toMatch(/make paint/)
+    // 5.10: the warehouse and the front count together; with nothing up front, the warehouse's.
+    const bare = { ...s, front: emptyFront() }
+    expect(canMakePaint({ ...s, stock: emptyStock() })).toBe(true)
     // One can, one Matte, 3 oz White and 1 oz Blue make Sky Blue.
     const one = {
       ...emptyStock(),
@@ -110,14 +114,14 @@ describe('the offer', () => {
       sheens: { ...emptyStock().sheens, matte: 1 },
       ounces: { ...emptyStock().ounces, white: 300, blue: 100 }, // hundredths of an ounce
     }
-    expect(canMakePaint({ ...s, stock: one })).toBe(true)
-    expect(canMakePaint({ ...s, stock: { ...one, emptyCans: 0 } })).toBe(false)
-    expect(canMakePaint({ ...s, stock: { ...one, ounces: { ...one.ounces, white: 299 } } })).toBe(
-      false
-    )
+    expect(canMakePaint({ ...bare, stock: one })).toBe(true)
+    expect(canMakePaint({ ...bare, stock: { ...one, emptyCans: 0 } })).toBe(false)
+    expect(
+      canMakePaint({ ...bare, stock: { ...one, ounces: { ...one.ounces, white: 299 } } })
+    ).toBe(false)
     // Only unlocked sheens count.
     const eggshellOnly = { ...one, sheens: { ...emptyStock().sheens, eggshell: 5 } }
-    expect(canMakePaint({ ...s, stock: eggshellOnly })).toBe(false)
+    expect(canMakePaint({ ...bare, stock: eggshellOnly })).toBe(false)
   })
 
   it('shows in the shop with the kit, its price and the repayment', () => {

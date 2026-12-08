@@ -5,6 +5,7 @@ import { PLAYER_IDS, createGame } from '@/src/sim/game'
 import { newDay } from '@/src/sim/days'
 import { createRng } from '@/src/sim/rng'
 import { createStoreLayout } from '@/src/sim/store'
+import { emptyFront, fillFront } from '@/src/sim/restocking'
 import type {
   Can,
   CanLocation,
@@ -17,13 +18,17 @@ import type {
   TilePoint,
 } from '@/src/sim/types'
 
-/** A config whose store is the given rows, with optional stations and spawns. */
+/**
+ * A config whose store is the given rows (and no expansions), with optional stations and spawns.
+ */
 export function configWithStore(
   rows: string[],
   { stations = [], spawns }: { stations?: Station[]; spawns?: TilePoint[] } = {}
 ): Config {
   return {
     ...CONFIG,
+    // A made-up store has no warehouse door to build the warehouse behind (5.10).
+    startingExpansions: 0,
     store: {
       rows,
       stations,
@@ -51,16 +56,22 @@ export function gameWithPlayers(
     moving: false,
     disposalConfirm: null,
     mixerLock: null,
+    carrying: null,
   }))
+  const layout = createStoreLayout(config.store)
+  const unlocks = startingUnlocks(config)
+  // The front full from the starting stock, as in a new game (5.10).
+  const supplies = fillFront(startingStock(config), emptyFront(), layout, unlocks, config)
   return {
     tick: 0,
     rng: createRng(1),
-    layout: createStoreLayout(config.store),
+    layout,
     players,
     cans: [],
     nextCanId: 1,
-    stock: startingStock(config),
-    unlocks: startingUnlocks(config),
+    stock: supplies.stock,
+    front: supplies.front,
+    unlocks,
     customers: [],
     orders: [],
     nextCustomerId: 1,

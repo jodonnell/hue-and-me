@@ -59,6 +59,8 @@ export interface PlayableGame {
   setPour(ingredient: IngredientId | null): void
   /** Closes the sheen picker with nothing chosen. */
   closeSheenPicker(): void
+  /** Closes the warehouse shelf picker (5.10) with nothing chosen. */
+  closeSupplyPicker(): void
   /** Pings and quick messages, this player's and the partner's (see `signals.ts`). */
   readonly signals: SignalBoard
   /**

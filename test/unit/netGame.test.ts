@@ -4,6 +4,7 @@ import {
   canInSlot,
   carriedCan,
   emptyCanContents,
+  toUnits,
   type Can,
   type GameState,
 } from '../../src/sim'
@@ -238,7 +239,7 @@ describe('networked play', () => {
       players: game.players.map((p) =>
         p.id === 'p2' ? { ...p, x: 1500, y: 2400 } : { ...p, x: 5500, y: 5500 }
       ),
-      stock: { ...game.stock, emptyCans: 1 },
+      front: { ...game.front, emptyCans: 1 },
     }
     const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 60 } })
     await pair.run(300)
@@ -250,7 +251,7 @@ describe('networked play', () => {
       const current = side.getFrame().current
       expect(current.cans).toHaveLength(1)
       expect(carriedCan(current, 'p2')?.state).toBe('empty')
-      expect(current.stock.emptyCans).toBe(0)
+      expect(current.front.emptyCans).toBe(0)
     }
     expect(pair.guest.getHud().carrying?.state).toBe('empty')
   })
@@ -351,8 +352,9 @@ describe('networked play', () => {
   })
 
   it('skips snapshots on a slow link so the guest still gets recent state', async () => {
-    // About 1 KB/s: a fifth of what 20 snapshots a second need.
-    const charsPerMs = 1
+    // About 2 KB/s: a twentieth of what 20 snapshots a second need (the first snapshot, with the
+    // layout and the warehouse from day 1, is about 17 KB).
+    const charsPerMs = 2
     const pair = await netGamePair({ conditions: { latencyMs: 40, charsPerMs } })
     pair.guestKeys.walk(0, -1)
     pair.hostKeys.walk(-1, 0)
@@ -403,5 +405,101 @@ describe('networked play', () => {
     await pair.run(1200)
     const host = pair.host.getFrame().current
     expect(positionOf(pair.guest.getFrame().current, 'p2')).toEqual(positionOf(host, 'p2'))
+  })
+})
+
+describe('restocking online (5.10)', () => {
+  /** The state with p2 put at a spot, p1 parked out of the way and nobody due. */
+  const placed = (state: GameState, at: { x: number; y: number }): GameState => ({
+    ...state,
+    day: { ...state.day, arrivals: [] },
+    players: state.players.map((p) =>
+      p.id === 'p2' ? { ...p, ...at, facingX: 0, facingY: -1 } : { ...p, x: 5500, y: 5500 }
+    ),
+  })
+  const AT_CAN_CASES = { x: 14500, y: 2400 }
+  const AT_RACK = { x: 18500, y: 2400 }
+  const AT_CANS = { x: 1500, y: 2400 }
+  const AT_MIXER = { x: 4500, y: 2400 }
+  const carrying = (state: GameState) => state.players.find((p) => p.id === 'p2')?.carrying
+
+  it('lets the guest fetch a case and a cartridge and put them up front, once each', async () => {
+    const game = openGame(1)
+    const start: GameState = placed(
+      {
+        ...game,
+        front: {
+          ...game.front,
+          emptyCans: 2,
+          canisters: game.front.canisters.map((c, i) =>
+            i === 0 ? { ...c, ounces: { ...c.ounces, yellow: 300 } } : c
+          ),
+        },
+      },
+      AT_CAN_CASES
+    )
+    const warehouse = start.stock
+
+    // Take a case of empty cans at the warehouse shelf (no picker: it holds one thing).
+    let pair = await netGamePair({ initialState: start, conditions: { latencyMs: 50 } })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({ action: 'takeSupply' })
+    pair.guestKeys.press('interact')
+    await pair.run(400)
+    expect(carrying(pair.host.state)).toBe('emptyCans')
+    expect(pair.guest.getHud().carryingSupply).toBe('emptyCans')
+    expect(pair.host.state.stock).toEqual(warehouse)
+
+    // Unload it at the can supply: exactly the 4 missing cans leave the warehouse.
+    pair = await netGamePair({
+      initialState: placed(pair.host.state, AT_CANS),
+      conditions: { latencyMs: 50 },
+    })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({ action: 'unloadCase' })
+    pair.guestKeys.press('interact')
+    pair.guestKeys.press('interact')
+    await pair.run(400)
+    for (const state of [pair.host.state, pair.guest.getFrame().current]) {
+      expect(carrying(state)).toBeNull()
+      expect(state.front.emptyCans).toBe(CONFIG.front.emptyCans)
+      expect(state.stock.emptyCans).toBe(warehouse.emptyCans - (CONFIG.front.emptyCans - 2))
+    }
+
+    // A Yellow cartridge: Interact at the rack opens the picker; the choice is sent with it.
+    pair = await netGamePair({
+      initialState: placed(pair.host.state, AT_RACK),
+      conditions: { latencyMs: 50 },
+    })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({ action: 'takeSupply' })
+    pair.guestKeys.press('interact')
+    await pair.run(100)
+    expect(pair.guest.getHud().supplyPicker?.kind).toBe('cartridgeRack')
+    expect(carrying(pair.host.state)).toBeNull()
+    pair.guest.sendPanel({ kind: 'takeSupply', supply: 'yellow' })
+    await pair.run(400)
+    expect(pair.guest.getHud().supplyPicker).toBeNull()
+    expect(carrying(pair.host.state)).toBe('yellow')
+
+    // Install it: 8 oz from the warehouse, the 3 oz left in the canister lost (once).
+    pair = await netGamePair({
+      initialState: placed(pair.host.state, AT_MIXER),
+      conditions: { latencyMs: 50 },
+    })
+    await pair.run(200)
+    const waste = pair.host.state.stats.waste
+    expect(pair.guest.getHud().focus).toMatchObject({ action: 'installCartridge' })
+    pair.guestKeys.press('interact')
+    pair.guestKeys.press('interact')
+    await pair.run(400)
+    for (const state of [pair.host.state, pair.guest.getFrame().current]) {
+      expect(carrying(state)).toBeNull()
+      expect(state.front.canisters[0].ounces.yellow).toBe(toUnits(CONFIG.front.canisterOunces))
+      expect(state.stock.ounces.yellow).toBe(
+        warehouse.ounces.yellow - toUnits(CONFIG.front.canisterOunces)
+      )
+    }
+    expect(pair.host.state.stats.waste).toBe(waste + 3 * 2)
   })
 })

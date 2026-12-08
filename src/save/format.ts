@@ -20,6 +20,9 @@ import {
   placedMachines,
   readCanContents,
   readStock,
+  readFront,
+  fillFront,
+  emptyFront,
   startingStock,
   startingUnlocks,
   withMachines,
@@ -426,6 +429,51 @@ function migrateV11(save: Fields): Fields {
   return { ...save, version: 12, campaign: next }
 }
 
+/**
+ * Format 12 → format 13 (5.10: the warehouse from the start, physical restocking). The warehouse
+ * is part of every store now, so a campaign that hadn't bought it has it (and it's unlocked), and
+ * the campaign holds the supplies up front: the stock it had becomes the warehouse's, and the
+ * front starts full from it (the can supply, each unlocked sheen, and each mixer's canisters of the
+ * unlocked ingredients, as much as the stock has; `fillFront`). Anything malformed is passed on for
+ * the decoder to refuse.
+ */
+function migrateV12(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 13 }
+  const next: Fields = { ...campaign }
+  const expansions = field(campaign, 'expansions')
+  if (typeof expansions === 'number' && Number.isSafeInteger(expansions)) {
+    next.expansions = Math.max(CONFIG.startingExpansions, expansions)
+  }
+  const rawUnlocks = field(campaign, 'unlocks')
+  const owned = CONFIG.expansions.slice(0, CONFIG.startingExpansions).map((e) => e.id)
+  const listed = isObject(rawUnlocks) ? field(rawUnlocks, 'expansions') : undefined
+  if (isObject(rawUnlocks) && Array.isArray(listed)) {
+    next.unlocks = { ...rawUnlocks, expansions: [...new Set([...owned, ...(listed as unknown[])])] }
+  }
+  const stock = readStock(field(campaign, 'stock'), SAVE_CONFIG.maxStockAmount)
+  const unlocks = decodeUnlocks(next.unlocks)
+  const machines = decodeMachines(field(campaign, 'machines'))
+  if (!stock || !unlocks || !machines) return { ...save, version: 13, campaign: next }
+  // The mixers the store will have: the starting ones and those bought.
+  const layout = createStoreLayout(CONFIG.store)
+  const mixers = [
+    ...layout.stations.filter((s) => s.type === 'mixer').map((s) => s.id),
+    ...machines.filter((m) => CONFIG.machines[m.kind].type === 'mixer').map((m) => m.id),
+  ]
+  const filled = fillFront(
+    stock,
+    emptyFront(),
+    {
+      ...layout,
+      stations: mixers.map((id) => ({ ...layout.stations[0], id, type: 'mixer' as const })),
+    },
+    unlocks,
+    CONFIG
+  )
+  return { ...save, version: 13, campaign: { ...next, stock: filled.stock, front: filled.front } }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -439,6 +487,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   9: migrateV9,
   10: migrateV10,
   11: migrateV11,
+  12: migrateV12,
 }
 
 export interface FormatOptions {
@@ -657,12 +706,24 @@ function decodeCampaign(value: unknown): CampaignState | null {
   const storedCans = decodeStoredCans(field(value, 'storedCans'))
   const carriedCans = decodeCarriedCans(field(value, 'carriedCans'))
   const stock = readStock(field(value, 'stock'), SAVE_CONFIG.maxStockAmount)
+  // Read within wide limits: the game fits the front to today's when it loads (`fitFront`).
+  const front = readFront(
+    field(value, 'front'),
+    SAVE_CONFIG.maxMachines + 1,
+    SAVE_CONFIG.maxStationIdChars,
+    CONFIG,
+    {
+      emptyCans: SAVE_CONFIG.maxStockAmount,
+      sheenUnits: SAVE_CONFIG.maxStockAmount,
+      canisterUnits: SAVE_CONFIG.maxStockAmount,
+    }
+  )
   const unlocks = decodeUnlocks(field(value, 'unlocks'))
   const cash = int(field(value, 'cash'), 0, SAVE_CONFIG.maxMoney)
   const creditOwed = int(field(value, 'creditOwed'), 0, SAVE_CONFIG.maxMoney)
   const stats = decodeStats(field(value, 'stats'))
   const day = int(field(value, 'day'), 1, SAVE_CONFIG.maxDay)
-  if (!players || !storedCans || !carriedCans || !stock || !unlocks) return null
+  if (!players || !storedCans || !carriedCans || !stock || !front || !unlocks) return null
   if (cash === null || creditOwed === null || !stats || day === null) return null
   const closing = decodeClosing(field(value, 'closing'), day)
   // A capacity no upgrade gives any more (the upgrades were retuned) becomes the nearest below.
@@ -678,6 +739,7 @@ function decodeCampaign(value: unknown): CampaignState | null {
     storedCans,
     carriedCans,
     stock,
+    front,
     unlocks,
     cash,
     creditOwed,

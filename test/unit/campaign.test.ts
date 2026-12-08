@@ -8,6 +8,7 @@ import {
   createLobby,
   createLobbyAs,
   emptyCanContents,
+  emptyFront,
   materialCost,
   emptyStats,
   finishedCanContents,
@@ -75,13 +76,15 @@ describe('captureCampaign', () => {
       ],
       carriedCans: [{ playerId: 'p1', ...emptyCanContents() }],
       stock,
+      front: base.front,
       unlocks,
       cash: 205,
       creditOwed: 0,
       stats,
       closing: { day: 0, storedValue: 0, workInProgress: 0 },
       shelfCapacity: 2,
-      expansions: 0,
+      // 5.10: the warehouse is part of every store.
+      expansions: 1,
       machines: [],
       day: 1,
     })
@@ -109,7 +112,7 @@ describe('createGameFromCampaign', () => {
     stats: emptyStats(),
     closing: { day: 0, storedValue: 0, workInProgress: 0 },
     shelfCapacity: 2,
-    expansions: 0,
+    expansions: 1,
     machines: [],
     day: 1,
   }
@@ -121,6 +124,7 @@ describe('createGameFromCampaign', () => {
       storedCans: [{ stationId: 'shelf-1', slot: 1, ...emptyCanContents() }],
       ...money,
       stock: lowStock,
+      front: emptyFront(),
       unlocks,
     })
     const fresh = createGame(7)
@@ -138,6 +142,7 @@ describe('createGameFromCampaign', () => {
       players,
       ...money,
       stock,
+      front: emptyFront(),
       unlocks,
       storedCans: [
         { ...can, stationId: 'mixer-1', slot: 0 },
@@ -160,7 +165,14 @@ describe('createGameFromCampaign', () => {
     const can = emptyCanContents()
     // Two shelf slots, four counter slots and the mixer and lid station: more cans than fit.
     const storedCans = Array.from({ length: 12 }, () => ({ ...can, stationId: 'gone', slot: 0 }))
-    const game = createGameFromCampaign(1, { players, ...money, stock, unlocks, storedCans })
+    const game = createGameFromCampaign(1, {
+      players,
+      ...money,
+      stock,
+      front: emptyFront(),
+      unlocks,
+      storedCans,
+    })
     expect(game.cans.length).toBeLessThan(12)
     // Thrown away: their material cost is waste, so no can's cost goes missing.
     const dropped = 12 - game.cans.length
@@ -183,6 +195,7 @@ describe('createGameFromCampaign', () => {
       ],
       ...money,
       stock,
+      front: emptyFront(),
       unlocks,
     } satisfies CampaignState
     const game = createGameFromCampaign(3, campaign, CONFIG)
@@ -327,6 +340,7 @@ describe('saving unfinished business', () => {
       storedCans: [],
       carriedCans: [],
       stock: startingStock(),
+      front: emptyFront(),
       unlocks: startingUnlocks(),
       cash: 234,
       creditOwed: 0,

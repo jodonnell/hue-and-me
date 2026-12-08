@@ -137,7 +137,7 @@ export default function LocalTestScreen({
   // The game menu (Esc): local state, pausing the game while it's open.
   const [menuView, setMenuView] = useState<MenuView>('closed')
   const menuOpen = menuView !== 'closed'
-  const panelOpen = hud.mixer !== null || hud.sheenPicker !== null
+  const panelOpen = hud.mixer !== null || hud.sheenPicker !== null || hud.supplyPicker !== null
   const keysActive = !error && !panelOpen && !menuOpen
   const openMenu = useCallback(() => setMenuView('menu'), [])
   const closeMenu = useCallback(() => setMenuView('closed'), [])
@@ -262,6 +262,7 @@ export default function LocalTestScreen({
               <SignalFeed board={game.signals} names={PLAYER_NAMES} />
               <StockWarnings
                 warnings={hud.stockWarnings}
+                front={hud.frontWarnings}
                 onPing={pingShortage}
                 pingEnabled={keysActive}
               />
@@ -283,12 +284,7 @@ export default function LocalTestScreen({
           left={overlays.bookOpen || overlays.ordersOpen}
         />
       ) : (
-        <WarehouseTip
-          unlocked={hud.warehouseUnlocked}
-          bindings={bindings}
-          layout={layout}
-          left={overlays.bookOpen || overlays.ordersOpen}
-        />
+        <WarehouseTip unlocked={hud.warehouseUnlocked} bindings={bindings} layout={layout} />
       )}
       <ProductionPanels
         hud={hud}

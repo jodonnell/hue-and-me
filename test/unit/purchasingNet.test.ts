@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PROTOCOL_VERSION, decodeGuestMessage, decodeSnapshotState } from '@/src/net'
-import { CONFIG, createGame, packPrice, startingStock, type GameState } from '@/src/sim'
+import { CONFIG, createGame, packPrice, type GameState } from '@/src/sim'
 import { netGamePair } from './netGameHelpers'
 
 /*
@@ -16,6 +16,8 @@ function atResults(): GameState {
   const base = createGame(5)
   return {
     ...base,
+    // 108 oz of White in the warehouse (5.10: its room, 128 oz, from day 1).
+    stock: { ...base.stock, ounces: { ...base.stock.ounces, white: 10_800 } },
     day: {
       ...base.day,
       phase: 'results',
@@ -110,7 +112,7 @@ describe('the shop in networked play', () => {
     const step = { day: 1, step: 'next' as const }
     expect(guest.getHud().day.shop).toMatchObject({ step, packages: 6, total: 12 + 15 })
 
-    // Both ready; the guest adds 8 oz more White: 48 + 16 + 8 = 72 oz is over 64, refused.
+    // Both ready; the guest adds 8 oz more White: 108 + 16 + 8 = 132 oz is over 128, refused.
     for (const game of [pair.host, guest]) {
       game.sendPanel({ kind: 'dayReady', ready: true, readyFor: step })
     }
@@ -120,7 +122,7 @@ describe('the shop in networked play', () => {
     expect(pair.host.state.day.ready).toEqual(['p1', 'p2'])
     expect(pair.host.state.day.cart).toEqual(atResults().day.cart)
     expect(guest.getHud().day.shop?.products.find((p) => p.id === 'white')?.addProblem).toBe(
-      'No room: the store keeps 64 oz of White.'
+      'No room: the store keeps 128 oz of White.'
     )
 
     // The guest adds Matte and the host Blue: both ready marks clear.
@@ -161,7 +163,9 @@ describe('the shop in networked play', () => {
       spentOnSheens: 10,
       spentOnIngredients: 45,
     })
-    const start = startingStock()
+    // Into the warehouse; the front is as it was.
+    const start = atResults().stock
+    expect(state.front).toEqual(atResults().front)
     expect(state.stock).toEqual({
       emptyCans: start.emptyCans + 4,
       sheens: { ...start.sheens, matte: start.sheens.matte + 5 },

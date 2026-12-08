@@ -61,6 +61,7 @@ function netGame(role: 'host' | 'guest', input: KeyboardInput = createKeyboardIn
     subscribe: () => () => {},
     sendPanel: () => {},
     closeSheenPicker: () => {},
+    closeSupplyPicker: () => {},
     setPour: () => {},
     signals: createSignalChannel({ selfId: 'p1', now: () => 0 }).board,
     sendSignal: () => {},

@@ -23,8 +23,9 @@ import { useKeyLayout, useSettings } from './settingsContext'
 
 /*
  * The mixer panel as a dispenser (5.4, from the user's sketch): a row of canisters across the top,
- * one per unlocked ingredient, each with its key, symbol, name and level from the shared stock
- * (and "Low" when it's running out); the can in the middle drawn like a measuring cup with a line
+ * one per unlocked ingredient, each with its key, symbol, name and the level of this mixer's own
+ * canister (5.10: 8 oz, filled by a cartridge from the warehouse; "Low" when it's running out,
+ * "Empty" with a hint to fetch one); the can in the middle drawn like a measuring cup with a line
  * every ounce up to the can's capacity, its paint stacked in the ingredients' colors; beside it
  * the recipe being aimed at (an order item for this can's sheen, or a pinned color), how far each
  * ingredient is from it in numbers, and a READY light once the can would sell.
@@ -196,6 +197,10 @@ export function MixerPanel({
   }
   const release = () => pour(null)
 
+  /** Canisters empty or low (5.10), for the fetch-a-cartridge hint. */
+  const refill = panel.ingredients
+    .filter((e) => e.low || e.available < 1)
+    .map((e) => `${ingredientName(e.id)} is ${e.available < 1 ? 'empty' : 'low'}`)
   const sells = target ? sellsAs(panel.ounces, target.color) : false
   const accuracy = target && inCan > 0 ? mixAccuracy(panel.ounces, target.color) : null
   const match = matchMix(panel.ounces)
@@ -217,6 +222,11 @@ export function MixerPanel({
         {panel.sheen ? <span className="dispenser-sheen"> · {sheenName(panel.sheen)}</span> : null}
       </h2>
       <p className="panel-hint">Hold a canister&apos;s key (or press and hold it) to pour.</p>
+      {refill.length > 0 && (
+        <p className="panel-hint dispenser-refill" role="status">
+          {refill.join(', ')}: fetch a cartridge from the warehouse rack.
+        </p>
+      )}
       <div className="dispenser-canisters" role="group" aria-label="Canisters">
         {panel.ingredients.map((entry, index) => {
           const problem = canisterProblem(panel, entry.id)
@@ -233,7 +243,7 @@ export function MixerPanel({
               disabled={disabled || problem !== null}
               title={problem ?? `Hold ${key} to pour ${name}`}
               aria-pressed={pouring}
-              aria-label={`${name}: ${formatOunces(entry.available)} oz in stock${entry.low ? ', low' : ''}${out ? ', out' : ''}. Hold ${key} to pour.`}
+              aria-label={`${name}: ${formatOunces(entry.available)} oz of ${formatOunces(entry.capacity)} in the canister${entry.low ? ', low' : ''}${out ? ', empty' : ''}. Hold ${key} to pour.`}
               onPointerDown={press(entry.id)}
               onPointerUp={release}
               onPointerCancel={release}
@@ -252,11 +262,13 @@ export function MixerPanel({
               </span>
               <IngredientSymbol ingredient={entry.id} />
               <span className="canister-name">{name}</span>
-              <span className="canister-stock">{formatOunces(entry.available)} oz</span>
+              <span className="canister-stock">
+                {formatOunces(entry.available)}/{formatOunces(entry.capacity)} oz
+              </span>
               {out ? (
-                <span className="canister-warning">Out!</span>
+                <span className="canister-warning">Empty</span>
               ) : entry.low ? (
-                <span className="canister-warning">Low {name}!</span>
+                <span className="canister-warning">Low</span>
               ) : null}
             </button>
           )

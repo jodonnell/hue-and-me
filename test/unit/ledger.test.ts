@@ -38,6 +38,7 @@ import {
   shakeTicks,
   startShaking,
   stockValue,
+  suppliesOnHand,
   takeEmptyCan,
   throwAwayCans,
   tick,
@@ -194,9 +195,12 @@ function saveAndContinue(state: GameState, seed: number, config: Config = SHORT)
 
 /** Makes a White Matte can from stock, the way production does, and finishes it. */
 function makeWhite(state: GameState, location: CanLocation): GameState {
-  const taken = ok(takeEmptyCan(state, location, SHORT))
+  // Poured at the mixer, from its White canister (5.10), then put where it's wanted.
+  const mixer: CanLocation = { kind: 'slot', stationId: 'mixer-1', slot: 0 }
+  const taken = ok(takeEmptyCan(state, mixer, SHORT))
   let s = ok(applySheen(taken.state, taken.can.id, 'matte', SHORT))
   s = ok(pourIngredient(s, taken.can.id, 'white', 400, SHORT)).state
+  s = { ...s, cans: s.cans.map((c) => (c.id === taken.can.id ? { ...c, location } : c)) }
   s = ok(updateCan(s, taken.can.id, (c) => putLid(c)))
   s = ok(updateCan(s, taken.can.id, (c) => hammerLid(c, hammerTicks(SHORT), SHORT)))
   s = ok(updateCan(s, taken.can.id, (c) => startShaking(c)))
@@ -361,7 +365,9 @@ describe('consumption', () => {
     expect(made.day.stats).toEqual(start.day.stats)
     // The stock's value moved into the can, dollar for dollar.
     expect(made.cans[0].cost).toBe(WHITE)
-    expect(stockValue(start.stock) - stockValue(made.stock)).toBe(WHITE)
+    // 5.10: from the front (the can supply, sheen supply and the mixer's canister).
+    expect(made.stock).toEqual(start.stock)
+    expect(stockValue(suppliesOnHand(start)) - stockValue(suppliesOnHand(made))).toBe(WHITE)
   })
 
   it('taking a can at the supply through the tick charges nothing', () => {
@@ -373,7 +379,8 @@ describe('consumption', () => {
     }
     const taken = tick(start, { p1: { moveX: 0, moveY: 0, action: 'interact' } })
     expect(taken.cans).toHaveLength(1)
-    expect(taken.stock.emptyCans).toBe(start.stock.emptyCans - 1)
+    expect(taken.front.emptyCans).toBe(start.front.emptyCans - 1)
+    expect(taken.stock).toEqual(start.stock)
     expect(taken.cash).toBe(start.cash)
     expect(taken.stats).toEqual(start.stats)
   })
@@ -390,9 +397,9 @@ describe('consumption', () => {
   })
 
   it('values the stock at material cost', () => {
-    // 16 cans at $3, 12 Matte at $2, 12 Semi-Gloss at $3, 48 oz White at $1, 16 oz each of
-    // Yellow and Blue at $2.
-    expect(stockValue(createGame(1).stock)).toBe(48 + 24 + 36 + 48 + 32 + 32)
+    // 16 cans at $3, 12 Matte at $2, 12 Semi-Gloss at $3, 48 oz White at $1, 24 oz each of
+    // Yellow and Blue at $2: in the warehouse and up front together (5.10).
+    expect(stockValue(suppliesOnHand(createGame(1)))).toBe(48 + 24 + 36 + 48 + 48 + 48)
   })
 })
 
@@ -570,17 +577,22 @@ describe('the books over several days and saves', () => {
       // counted here): each rounds its cost to the dollar once.
       let madeCans = 0
       let emptied = 0
-      const v0 = stockValue(s.stock)
+      // Cartridges installed (5.10): each one's lost remainder is rounded to the dollar once.
+      let installed = 0
+      // Everything on hand: the warehouse and the front (5.10).
+      const v0 = stockValue(suppliesOnHand(s))
       let rng = seed * 7919
       const next = () => (rng = (rng * 48271) % 2147483647)
       const balanced = (state: GameState) => {
         expect(state.cash).toBe(expectedCash(state))
         // Exact but for rounding: each can's cost is rounded to whole dollars once, and since
         // 5.4 a can may hold fractions of an ounce: its cost is rounded to the dollar, at most
-        // 50¢ off for each can filled (made) or poured out (emptied), and the stock's own value.
-        const material = stockValue(state.stock) + cansValue(state.cans) + state.stats.materialCost
+        // 50¢ off for each can filled (made) or poured out (emptied), and the stock's own value;
+        // 5.10: and for each cartridge installed (the waste of what was left in the canister).
+        const material =
+          stockValue(suppliesOnHand(state)) + cansValue(state.cans) + state.stats.materialCost
         expect(Math.abs(material - (v0 + added - state.stats.waste))).toBeLessThanOrEqual(
-          (madeCans + emptied + 1) / 2
+          (madeCans + emptied + installed + 1) / 2
         )
         expect(operatingProfit(state.stats)).toBe(
           state.stats.sales + state.stats.tips - state.stats.materialCost - state.stats.waste
@@ -590,6 +602,7 @@ describe('the books over several days and saves', () => {
         const report = runBots(s, 9000, { bots: ['p1', 'p2'], untilResults: true, restock: false })
         madeCans += report.state.nextCanId - s.nextCanId
         emptied += report.mixesRedone
+        installed += report.cartridgesInstalled
         s = report.state
         expect(s.day).toMatchObject({ number: day, phase: 'results' })
         expect(s.day.stats.cansSold).toBeGreaterThan(0)

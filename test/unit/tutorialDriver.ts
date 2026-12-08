@@ -271,6 +271,22 @@ export function doTutorialStep(d: Driver, id: TutorialStepId, players: ('p1' | '
     case 'shop':
       d.shop()
       return
+    case 'case':
+      // 5.10: a case of empty cans from the warehouse fills the can supply.
+      d.until((s) => s.day.phase === 'open', 'the store open again')
+      d.standAt('p1', 'canCases')
+      d.interact('p1', 'takeSupply')
+      d.standAt('p1', 'canSupply')
+      d.interact('p1', 'unloadCase')
+      return
+    case 'cartridge':
+      // A Yellow cartridge from the rack into the mixer.
+      d.until((s) => s.day.phase === 'open', 'the store open again')
+      d.standAt('p1', 'cartridgeRack')
+      d.interact('p1', 'takeSupply', { supply: c.mixIngredient })
+      d.standAt('p1', 'mixer')
+      d.interact('p1', 'installCartridge')
+      return
     case 'mixing':
       d.until((s) => s.day.phase === 'open', 'the store open again')
       d.takeOrder('p1')

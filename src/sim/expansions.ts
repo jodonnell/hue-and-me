@@ -113,7 +113,7 @@ export function withExpansions(
   config: Config = CONFIG
 ): StoreLayout {
   const target = Math.min(Math.max(0, count), config.expansions.length)
-  if (expansionsOwned(layout, config) >= target) return layout
+  if (target === 0 || expansionsOwned(layout, config) >= target) return layout
   const rows = expansionRows(target, config)
   const tiles: Tile[] = []
   for (const row of rows) for (const char of row) tiles.push({ ...TILE_LEGEND[char] })

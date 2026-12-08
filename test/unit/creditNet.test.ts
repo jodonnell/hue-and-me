@@ -27,7 +27,7 @@ describe('progression and credit in snapshots', () => {
       day: { ...base.day, cart: [{ product: 'credit', pack: 0, count: 1 }] },
     }
     const { layout, ...rest } = state
-    expect(rest.day.newUnlocks).toEqual(['early', 'eggshell', 'red', 'twoCans', 'warehouse'])
+    expect(rest.day.newUnlocks).toEqual(['early', 'eggshell', 'red', 'twoCans', 'storageMachines'])
     expect(decodeSnapshotState(json(rest), layout)).toEqual(rest)
     const twice = {
       ...rest,

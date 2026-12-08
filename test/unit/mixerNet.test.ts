@@ -71,6 +71,37 @@ describe('mixer messages', () => {
         seenFocus: { stationId: 'sheen-supply', slot: null, action: 'chooseSheen' },
         sheen: 'matte',
       },
+      // 5.10: a case or cartridge chosen at a warehouse shelf, or none (the can cases).
+      {
+        seq: 7,
+        moveX: 0,
+        moveY: 0,
+        action: 'interact',
+        seenFocus: { stationId: 'cartridge-rack', slot: null, action: 'takeSupply' },
+        supply: 'yellow',
+      },
+      {
+        seq: 8,
+        moveX: 0,
+        moveY: 0,
+        action: 'interact',
+        seenFocus: { stationId: 'sheen-cases', slot: null, action: 'takeSupply' },
+        supply: 'semiGloss',
+      },
+      {
+        seq: 9,
+        moveX: 0,
+        moveY: 0,
+        action: 'interact',
+        seenFocus: { stationId: 'can-cases', slot: null, action: 'takeSupply' },
+      },
+      {
+        seq: 10,
+        moveX: 0,
+        moveY: 0,
+        action: 'interact',
+        seenFocus: { stationId: 'mixer-1', slot: null, action: 'installCartridge' },
+      },
     ]
     for (const input of inputs) {
       expect(decodeGuestMessage(encodeMessage({ t: 'input', input }))).toEqual({
@@ -106,6 +137,22 @@ describe('mixer messages', () => {
         action: 'interact',
         seenFocus: { stationId: 'sheen-supply', slot: null, action: 'chooseSheen' },
         sheen: 'velvet',
+      },
+    ],
+    [
+      'an unknown supply at a warehouse shelf',
+      {
+        action: 'interact',
+        seenFocus: { stationId: 'cartridge-rack', slot: null, action: 'takeSupply' },
+        supply: 'gold',
+      },
+    ],
+    [
+      'a supply that is not a name',
+      {
+        action: 'interact',
+        seenFocus: { stationId: 'cartridge-rack', slot: null, action: 'takeSupply' },
+        supply: ['yellow'],
       },
     ],
     [
@@ -194,7 +241,10 @@ describe('mixer messages', () => {
     // Pour, pour, Empty: the second pour lands before the can is emptied, not after.
     const emptied = run([pour, pour, { moveX: 0, moveY: 0, action: 'mixerEmpty' }])
     expect(emptied.cans[0].ounces.white).toBe(0)
-    expect(emptied.stock.ounces.white).toBe(start.stock.ounces.white - 2 * pourUnitsPerTick())
+    // Poured from the mixer's canister (5.10).
+    expect(emptied.front.canisters[0].ounces.white).toBe(
+      start.front.canisters[0].ounces.white - 2 * pourUnitsPerTick()
+    )
     // Pour, pour, Take: both pours are in the can taken.
     const taken = run([pour, pour, { moveX: 0, moveY: 0, action: 'mixerTake' }])
     expect(taken.cans[0].location).toEqual({ kind: 'player', playerId: 'p1' })
@@ -236,8 +286,8 @@ describe('the mixer in networked play', () => {
     await pair.run(300)
     expect(pair.guest.getHud().sheenPicker).toBeNull()
     expect(pair.host.getFrame().current.cans[0].sheen).toBe('semiGloss')
-    expect(pair.host.getFrame().current.stock.sheens.semiGloss).toBe(
-      state.stock.sheens.semiGloss - 1
+    expect(pair.host.getFrame().current.front.sheens.semiGloss).toBe(
+      state.front.sheens.semiGloss - 1
     )
     expect(pair.guest.getHud().carrying?.sheen).toBe('semiGloss')
   })
@@ -278,7 +328,9 @@ describe('the mixer in networked play', () => {
     expect(pair.guest.getFrame().current.cans[0].ounces).toEqual(poured)
     expect(pair.guest.getHud().mixer?.ounces).toEqual(poured)
     expect(pair.guest.getHud().mixer?.pouring).toBeNull()
-    expect(pair.host.state.stock.ounces.white).toBe(state.stock.ounces.white - poured.white)
+    expect(pair.host.state.front.canisters[0].ounces.white).toBe(
+      state.front.canisters[0].ounces.white - poured.white
+    )
     // Take the can: the guest walks off with it.
     pair.guest.sendPanel({ kind: 'mixerTake' })
     await pair.run(300)

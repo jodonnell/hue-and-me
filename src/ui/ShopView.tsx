@@ -113,7 +113,10 @@ function SupplyRow({
         {product.kind === 'sheen' && <span className="shop-supply-kind"> sheen</span>}
         {product.packUnits !== 1 && <span className="shop-supply-kind"> · {pack}</span>}
       </span>
-      <span className="shop-have">You have {amount(product.stock)}</span>
+      <span className="shop-have">
+        You have {amount(product.stock)} in the warehouse
+        {product.front > 0 && `, ${amount(product.front)} up front`}
+      </span>
       <span className="shop-pack-count" role="group" aria-label={label}>
         <button
           type="button"
@@ -429,8 +432,8 @@ function capacityText(capacity: ShopExpansionHud['capacity']): string | null {
 /** What each expansion is, in a few words. */
 const EXPANSION_BLURBS: Readonly<Record<ShopExpansionHud['id'], string>> = {
   warehouse:
-    'Opens the locked door behind the desk: open floor for more machines, and the worktable and ' +
-    'supply rack in the equipment tab.',
+    'Part of the store from day 1, through the door behind the desk: where everything you buy is ' +
+    'kept (fetch cases and cartridges from its shelves), with open floor for more machines.',
   warehouseExtension: 'Opens the warehouse’s south wall into more open floor for machines.',
   bulkSupplyRoom: 'A storage room through the warehouse’s east wall, with a little open floor.',
   productionAnnex: 'The largest open floor for machines, through the extension’s east wall.',

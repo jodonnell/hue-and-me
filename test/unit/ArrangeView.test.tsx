@@ -80,12 +80,13 @@ describe('the arrange tab', () => {
     const grid = screen.getByRole('group', { name: 'Equipment area' })
     fireEvent.click(
       within(grid).getByRole('button', {
-        name: 'Move Shaker 2 to column 7, row 3: Machines go on the open floor behind the desk.',
+        // The store has its warehouse from day 1 (5.10), so the open floor is in both.
+        name: 'Move Shaker 2 to column 7, row 3: Machines go on the open equipment floor.',
       })
     )
     expect(onMove).not.toHaveBeenCalled()
     expect(
-      screen.getByText("Can't move Shaker 2 there: Machines go on the open floor behind the desk.")
+      screen.getByText("Can't move Shaker 2 there: Machines go on the open equipment floor.")
     ).toBeDefined()
     // Worked from the north, it would take the shelf's working spot.
     fireEvent.click(screen.getByRole('button', { name: 'North' }))

@@ -12,6 +12,8 @@ import { keyLabel } from './prompts'
 export interface PanelGame {
   sendPanel(command: PanelCommand): void
   closeSheenPicker(): void
+  /** Closes the warehouse shelf picker (5.10) with nothing chosen. */
+  closeSupplyPicker(): void
   /** The mixer canister held down (hold to pour), or `null` once it's let go. */
   setPour(ingredient: IngredientId | null): void
 }

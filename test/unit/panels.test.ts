@@ -76,7 +76,7 @@ describe('production panels: sheen picker', () => {
     panels.next({ moveX: 0, moveY: 0, action: 'interact' }, state)
     const out = {
       ...state,
-      stock: { ...state.stock, sheens: { ...state.stock.sheens, matte: 0, semiGloss: 0 } },
+      front: { ...state.front, sheens: { ...state.front.sheens, matte: 0, semiGloss: 0 } },
     }
     panels.next(IDLE, out)
     expect(panels.sheenPickerOpen).toBe(false)
@@ -133,9 +133,9 @@ describe('mixer panel canisters', () => {
     sheen: 'matte',
     ounces: toOunces({ white: 1 }),
     ingredients: [
-      { id: 'white', available: 500, capacity: 3200, low: true },
-      { id: 'yellow', available: 1, capacity: 3200, low: true },
-      { id: 'blue', available: 0, capacity: 3200, low: false },
+      { id: 'white', available: 500, capacity: 3200, low: true, inWarehouse: 0 },
+      { id: 'yellow', available: 1, capacity: 3200, low: true, inWarehouse: 0 },
+      { id: 'blue', available: 0, capacity: 3200, low: false, inWarehouse: 0 },
     ],
     pouring: null,
     targets: [],
@@ -144,7 +144,7 @@ describe('mixer panel canisters', () => {
   it('says why a canister would pour nothing (the sim’s own check)', () => {
     expect(canisterProblem(panel, 'white')).toBeNull()
     expect(canisterProblem(panel, 'yellow')).toBeNull()
-    expect(canisterProblem(panel, 'blue')).toBe('Out of Blue.')
+    expect(canisterProblem(panel, 'blue')).toBe('The Blue canister is empty.')
     expect(canisterProblem(panel, 'red')).toBe('Red is locked.')
     const full = { ...panel, ounces: toOunces({ white: CONFIG.mixing.canCapacityOunces }) }
     expect(canisterProblem(full, 'white')).toBe('The can is full.')
@@ -277,8 +277,9 @@ describe('local game with the production panels', () => {
     h.ticks(1)
     expect(h.game.getHud().sheenPicker).toEqual({
       options: [
-        { id: 'matte', stock: CONFIG.startingStock.sheens.matte },
-        { id: 'semiGloss', stock: CONFIG.startingStock.sheens.semiGloss },
+        // What's up front at the sheen supply (5.10), not the warehouse.
+        { id: 'matte', stock: CONFIG.front.sheenUnits },
+        { id: 'semiGloss', stock: CONFIG.front.sheenUnits },
       ],
     })
     expect(h.game.getFrame().current.cans[0].sheen).toBeNull()

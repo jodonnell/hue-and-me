@@ -7,6 +7,7 @@ import {
   isCampaignId,
   newCampaignId,
   parseSave,
+  type CampaignSave,
 } from '../../src/save'
 import {
   CONFIG,
@@ -16,11 +17,44 @@ import {
   materialCost,
   setLogSink,
   campaignUnlocks,
+  createStoreLayout,
+  emptyFront,
+  fillFront,
   startingStock,
   startingUnlocks,
 } from '../../src/sim'
 import { memoryStorage } from './netHelpers'
 import { legacy, sampleSave } from './saveHelpers'
+
+/**
+ * What loading a save from before format 13 makes of it (5.10, `migrateV12`): the warehouse built
+ * and unlocked, and the front filled from its stock (the can supply, the unlocked sheens and the
+ * canisters of mixer-1 and the bought mixers), the rest staying in the warehouse.
+ */
+function migrated(save: CampaignSave): CampaignSave {
+  const c = save.campaign
+  const layout = createStoreLayout(CONFIG.store)
+  const mixers = [
+    ...layout.stations.filter((s) => s.type === 'mixer'),
+    ...c.machines
+      .filter((m) => CONFIG.machines[m.kind].type === 'mixer')
+      .map((m) => ({ ...layout.stations[0], id: m.id, type: 'mixer' as const })),
+  ]
+  const filled = fillFront(c.stock, emptyFront(), { ...layout, stations: mixers }, c.unlocks)
+  return {
+    ...save,
+    campaign: {
+      ...c,
+      expansions: Math.max(1, c.expansions),
+      unlocks: {
+        ...c.unlocks,
+        expansions: [...new Set(['warehouse' as const, ...c.unlocks.expansions])],
+      },
+      stock: filled.stock,
+      front: filled.front,
+    },
+  }
+}
 
 /** A save as untrusted JSON, with changes. */
 function raw(change: Record<string, unknown> = {}): Record<string, unknown> {
@@ -178,6 +212,7 @@ describe('parseSave', () => {
           storedCans: [],
           carriedCans: [],
           stock: stock(),
+          front: JSON.parse(JSON.stringify(emptyFront())),
           unlocks: unlocks(),
           cash: 150,
           creditOwed: 0,
@@ -253,7 +288,7 @@ describe('parseSave', () => {
     const result = parseSave(JSON.parse(JSON.stringify(v1Save())))
     expect(result).toEqual({
       ok: true,
-      save: {
+      save: migrated({
         ...sampleSave(),
         campaign: {
           ...sampleSave().campaign,
@@ -263,16 +298,16 @@ describe('parseSave', () => {
           // Format 6 counts the empty can kept as work in progress.
           closing: { day: 0, storedValue: 0, workInProgress: CONFIG.pricing.canCost },
         },
-      },
+      }),
     })
-    expect(SAVE_FORMAT_VERSION).toBe(12)
+    expect(SAVE_FORMAT_VERSION).toBe(13)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
     const { day: _day, ...beforeDays } = sampleSave().campaign
     void _day
     const v3 = { ...sampleSave(), version: 3, campaign: beforeDays }
-    expect(parseSave(legacy(v3))).toEqual({ ok: true, save: sampleSave() })
+    expect(parseSave(legacy(v3))).toEqual({ ok: true, save: migrated(sampleSave()) })
     const later = sampleSave({ campaign: { ...sampleSave().campaign, day: 12 } })
     expect(parseSave(JSON.parse(JSON.stringify(later)))).toEqual({ ok: true, save: later })
     for (const day of [0, -1, 1.5, '3', null]) {
@@ -451,7 +486,7 @@ describe('format 3: cash, totals and carried cans', () => {
     const result = parseSave(legacy({ ...raw(), version: 2, campaign: v2Campaign }))
     expect(result).toEqual({
       ok: true,
-      save: {
+      save: migrated({
         ...sampleSave(),
         campaign: {
           ...sampleSave().campaign,
@@ -459,7 +494,7 @@ describe('format 3: cash, totals and carried cans', () => {
           cash: 150,
           stats: emptyStats(),
         },
-      },
+      }),
     })
   })
 
@@ -525,7 +560,7 @@ describe('format 5: end-of-day results', () => {
     )
     expect(result).toEqual({
       ok: true,
-      save: {
+      save: migrated({
         ...sampleSave(),
         campaign: {
           ...sampleSave().campaign,
@@ -535,7 +570,7 @@ describe('format 5: end-of-day results', () => {
           unlocks: campaignUnlocks(6, { ...emptyStats(), ...v4Stats }),
           day: 6,
         },
-      },
+      }),
     })
   })
 
@@ -618,7 +653,7 @@ describe('format 7: shelf storage', () => {
     const v6Campaign = { ...(raw().campaign as Record<string, unknown>) }
     delete v6Campaign.shelfCapacity
     const result = parseSave(legacy({ ...raw(), version: 6, campaign: v6Campaign }))
-    expect(result).toEqual({ ok: true, save: sampleSave() })
+    expect(result).toEqual({ ok: true, save: migrated(sampleSave()) })
     expect(result.ok && result.save.campaign.shelfCapacity).toBe(CONFIG.storage.startingCapacity)
   })
 
@@ -779,7 +814,7 @@ describe('format 10: machine places', () => {
       version: 9,
     })
     const parsed = parseSave(v9)
-    expect(parsed.ok && parsed.save.version).toBe(12)
+    expect(parsed.ok && parsed.save.version).toBe(SAVE_FORMAT_VERSION)
     expect(parsed.ok && parsed.save.campaign.machines).toEqual([
       { kind: 'shaker', id: 'shaker-2', x: 8, y: 3, facing: 'west' },
       { kind: 'dualShaker', id: 'dual-shaker-1', x: 10, y: 3, facing: 'west' },
@@ -826,7 +861,7 @@ describe('format 12: fractions of an ounce (5.4)', () => {
     const v11 = legacy({ ...raw(), version: 11 })
     const campaign = v11.campaign as { stock: { ounces: Record<string, number> } }
     expect(campaign.stock.ounces.white).toBe(48)
-    expect(parseSave(v11)).toEqual({ ok: true, save: sampleSave() })
+    expect(parseSave(v11)).toEqual({ ok: true, save: migrated(sampleSave()) })
   })
 
   it('keeps fractional paint in cans and stock, and the perfect-mix totals', () => {
@@ -861,6 +896,65 @@ describe('format 12: fractions of an ounce (5.4)', () => {
       expect(left.ok && left.save.campaign.carriedCans).toEqual([])
     } finally {
       setLogSink(null)
+    }
+  })
+})
+
+describe('format 13: the warehouse from the start (5.10)', () => {
+  it('loads a format 12 save with the warehouse, its stock in it and the front filled from it', () => {
+    const base = sampleSave().campaign
+    const v12 = legacy({
+      ...raw(),
+      version: 12,
+      campaign: {
+        ...(raw().campaign as object),
+        expansions: 0,
+        // No warehouse bought yet; a second mixer bought.
+        unlocks: { ...base.unlocks, expansions: [] },
+        machines: [{ kind: 'mixer', id: 'mixer-2', x: 8, y: 4, facing: 'west' }],
+        stock: {
+          emptyCans: 4,
+          sheens: { matte: 9, semiGloss: 2, eggshell: 7, satin: 0, highGloss: 0 },
+          ounces: { white: 2000, yellow: 1000, blue: 350, red: 900, black: 0 },
+        },
+        front: undefined,
+      },
+    })
+    const parsed = parseSave(v12)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    const campaign = parsed.save.campaign
+    expect(parsed.save.version).toBe(13)
+    expect(campaign.expansions).toBe(1)
+    expect(campaign.unlocks.expansions).toEqual(['warehouse'])
+    // Up front: all 4 cans (6 would fit), 4 of each unlocked sheen or what there is (Eggshell
+    // and Red are locked, so they stay in the warehouse), and both mixers' canisters filled in
+    // turn: 8 oz each while the warehouse has it.
+    expect(campaign.front.emptyCans).toBe(4)
+    expect(campaign.front.sheens).toEqual({
+      matte: 4,
+      semiGloss: 2,
+      eggshell: 0,
+      satin: 0,
+      highGloss: 0,
+    })
+    expect(campaign.front.canisters).toEqual([
+      { stationId: 'mixer-1', ounces: { white: 800, yellow: 800, blue: 350, red: 0, black: 0 } },
+      { stationId: 'mixer-2', ounces: { white: 800, yellow: 200, blue: 0, red: 0, black: 0 } },
+    ])
+    expect(campaign.stock).toEqual({
+      emptyCans: 0,
+      sheens: { matte: 5, semiGloss: 0, eggshell: 7, satin: 0, highGloss: 0 },
+      ounces: { white: 400, yellow: 0, blue: 0, red: 900, black: 0 },
+    })
+  })
+
+  it('keeps a format 12 save that bought more expansions, and refuses a bad front', () => {
+    const v12 = legacy({ ...rawCampaign({ expansions: 2 }), version: 12 })
+    const parsed = parseSave(v12)
+    expect(parsed.ok && parsed.save.campaign.expansions).toBe(2)
+    for (const front of [undefined, null, { ...emptyFront(), emptyCans: -1 }]) {
+      expect(parseSave(rawCampaign({ front }))).toEqual({ ok: false, error: 'invalid' })
     }
   })
 })

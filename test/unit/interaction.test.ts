@@ -67,7 +67,9 @@ describe('creating cans', () => {
     expect(next.cans).toEqual([heldBy('p1')])
     expect(next.nextCanId).toBe(2)
     expect(carriedCan(next, 'p1')?.id).toBe('can-1')
-    expect(next.stock.emptyCans).toBe(start.stock.emptyCans - 1)
+    // From the can supply up front (5.10); the warehouse's stock is untouched.
+    expect(next.front.emptyCans).toBe(start.front.emptyCans - 1)
+    expect(next.stock.emptyCans).toBe(start.stock.emptyCans)
   })
 
   it('refuses a second can while the player is carrying one, using no stock', () => {
@@ -76,11 +78,12 @@ describe('creating cans', () => {
     expect(twice.cans).toEqual(once.cans)
     expect(twice.nextCanId).toBe(2)
     expect(twice.stock).toEqual(once.stock)
+    expect(twice.front).toEqual(once.front)
   })
 
   it('says the can supply is out of cans and refuses when out of empty cans', () => {
     const start = game(AT_BASE)
-    const empty = { ...start, stock: { ...start.stock, emptyCans: 0 } }
+    const empty = { ...start, front: { ...start.front, emptyCans: 0 } }
     const out = findFocus(empty, 'p1')
     expect(out).toEqual({ stationId: 'can-supply', slot: null, action: 'unavailable' })
     expect(unavailableReason(empty, 'p1', out)).toBe('Out of empty cans.')
@@ -94,11 +97,11 @@ describe('creating cans', () => {
   it('takes the last empty can exactly once when both players reach for it', () => {
     const point = interactionPoint(station('can-supply'), null)
     const start = game(AT_BASE, { x: point.x + 300, y: point.y + 400 })
-    const last = { ...start, stock: { ...start.stock, emptyCans: 1 } }
+    const last = { ...start, front: { ...start.front, emptyCans: 1 } }
     expect(findFocus(last, 'p2')?.action).toBe('takeCan')
     const next = act(last, { p1: 'interact', p2: 'interact' })
     expect(next.cans).toEqual([heldBy('p1')])
-    expect(next.stock.emptyCans).toBe(0)
+    expect(next.front.emptyCans).toBe(0)
   })
 
   it('gives every can a new id, never reusing a thrown-away one', () => {

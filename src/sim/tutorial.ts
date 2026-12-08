@@ -10,6 +10,7 @@ import type {
   CanState,
   GameState,
   PlayerId,
+  Stock,
   TutorialCommand,
   TutorialCustomer,
   TutorialMilestone,
@@ -34,8 +35,9 @@ import type {
  * The steps: walk; take the first customer's order (White, Matte); open the color book; take a
  * can and give it a sheen; pour White to the line; lid and hammer; shake; set it on the counter
  * (or hand it over); put a leftover can on the shelf; buy something in the shop (the store closes
- * for it, as before a day, and opens again when the host confirms); then a customer who wants
- * Butter Up, which mixes White and Yellow.
+ * for it, as before a day, and opens again when the host confirms); fetch a case of empty cans from
+ * the warehouse for the short can supply, and a Yellow cartridge for the mixer (5.10); then a
+ * customer who wants Butter Up, which mixes White and Yellow.
  */
 
 /** The steps in order (`done` comes after the last). */
@@ -50,6 +52,8 @@ export const TUTORIAL_STEPS: readonly Exclude<TutorialStepId, 'done'>[] = [
   'deliver',
   'storage',
   'shop',
+  'case',
+  'cartridge',
   'mixing',
 ]
 
@@ -73,6 +77,8 @@ const STEP_MILESTONES: Partial<Record<TutorialStepId, TutorialMilestone>> = {
   deliver: 'served',
   storage: 'shelved',
   shop: 'bought',
+  case: 'restocked',
+  cartridge: 'cartridge',
   mixing: 'mixed',
 }
 
@@ -85,6 +91,8 @@ const MILESTONES: readonly TutorialMilestone[] = [
   'served',
   'shelved',
   'bought',
+  'restocked',
+  'cartridge',
   'mixed',
 ]
 
@@ -149,8 +157,23 @@ export function startTutorial(
     colors: config.colors.map((c) => c.code).filter((code) => t.colors.includes(code)),
     orderSize: 1,
   }
+  // 5.10: a short can supply (the case step refills it), and only White in the mixer's canisters
+  // (the cartridge step fetches Yellow); the rest stays in the warehouse.
+  const back: Stock = { ...game.stock, ounces: { ...game.stock.ounces } }
+  const cans = Math.min(game.front.emptyCans, t.frontCans)
+  back.emptyCans += game.front.emptyCans - cans
+  const canisters = game.front.canisters.map((c) => {
+    const ounces = { ...c.ounces }
+    for (const id of INGREDIENT_IDS) {
+      if (unlocks.ingredients.includes(id)) continue
+      back.ounces[id] += ounces[id]
+      ounces[id] = 0
+    }
+    return { stationId: c.stationId, ounces }
+  })
+  const front = { ...game.front, emptyCans: cans, canisters }
   log.info('Tutorial started', { players: taking.length })
-  return openStore({ ...game, unlocks, tutorial }, config)
+  return openStore({ ...game, unlocks, tutorial, stock: back, front }, config)
 }
 
 /** How far along production a can is (empty 0 … finished 6). */
@@ -233,6 +256,11 @@ function milestoneShows(
       )
     case 'bought':
       return purchases(state) > 0
+    case 'restocked':
+      // The can supply starts short (`tutorial.frontCans`), so a full one was refilled.
+      return state.front.emptyCans >= config.front.emptyCans
+    case 'cartridge':
+      return state.front.canisters.some((c) => c.ounces[config.tutorial.mixIngredient] > 0)
     case 'mixed':
       return customerServed(state, tutorial, 1)
   }
@@ -330,6 +358,8 @@ function enterStep(state: GameState, step: TutorialStepId, config: Config): Game
   log.info('Tutorial step', { step })
   let next: GameState = { ...state, tutorial: { ...tutorial, step, stepTick: state.tick } }
   if (step === 'shop') next = closeForShop(next)
+  if (step === 'case') next = reopen(next, config)
+  if (step === 'cartridge') next = reopen(unlockMix(next, config), config)
   if (step === 'mixing') next = reopen(unlockMix(next, config), config)
   if (step === 'done') next = reopen(next, config)
   return next
@@ -508,7 +538,12 @@ export function tutorialTargets(state: GameState, playerId: PlayerId): TutorialT
   const held = state.cans.find(
     (c) => c.location.kind === 'player' && c.location.playerId === playerId
   )
+  const carrying = state.players.find((p) => p.id === playerId)?.carrying ?? null
   switch (tutorial.step) {
+    case 'case':
+      return { stations: carrying ? of('canSupply') : of('canCases'), customers: [] }
+    case 'cartridge':
+      return { stations: carrying ? of('mixer') : of('cartridgeRack'), customers: [] }
     case 'takeOrder':
       return { stations: of('register'), customers: scripted(0) }
     case 'canAndSheen':

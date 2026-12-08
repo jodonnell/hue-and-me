@@ -6,6 +6,7 @@ import {
   cartPackages,
   cartTotal,
   createGame,
+  emptyFront,
   dayStep,
   forecastDayNumber,
   dayForecast,
@@ -30,11 +31,15 @@ import { netGamePair } from './netGameHelpers'
  * command either player sends (the host works the cart out), and the host's confirm buys it.
  */
 
-/** Day `day`'s results after a day that used up most of the supplies. */
+/**
+ * Day `day`'s results after a day that used up most of the supplies (and everything up front,
+ * 5.10, so the warehouse's stock is all the store has).
+ */
 function usedUp(day = 1, cart: CartLine[] = []): GameState {
   const base = createGame(4)
   return {
     ...base,
+    front: emptyFront(),
     stock: {
       emptyCans: 3,
       sheens: { ...base.stock.sheens, matte: 1, semiGloss: 0 },
@@ -88,6 +93,14 @@ describe('what restock aims for', () => {
     expect(cartTotal(cart)).toBeLessThanOrEqual(state.cash)
   })
 
+  it('counts what is up front as on hand (5.10)', () => {
+    const bare = { ...usedUp(), cash: 1000 }
+    const withFront = { ...bare, front: { ...emptyFront(), emptyCans: 6 } }
+    const cans = (state: GameState) =>
+      restockedCart(state).find((l) => l.product === 'emptyCans')?.count ?? 0
+    expect(cans(withFront)).toBe(cans(bare) - 6)
+  })
+
   it('adds nothing once the store is stocked for the day', () => {
     const state = createGame(4)
     expect(restockedCart(state)).toEqual([])
@@ -121,9 +134,15 @@ describe('what restock aims for', () => {
   })
 
   it('stays within the storage room', () => {
+    // The warehouse (owned from day 1, 5.10) adds no room here.
     const small: Config = {
       ...CONFIG,
       stockCapacity: { ...CONFIG.stockCapacity, emptyCans: 6, ouncesPerIngredient: 20 },
+      expansions: CONFIG.expansions.map((e) =>
+        e.id === 'warehouse'
+          ? { ...e, capacity: { emptyCans: 0, sheenUnits: 0, ouncesPerIngredient: 0 } }
+          : e
+      ),
     }
     const state = usedUp()
     const cart = restockedCart(state, small)
@@ -139,7 +158,12 @@ describe('what restock aims for', () => {
 
   it('aims for today before opening, with what is unlocked today', () => {
     const base = createGame(4)
-    const state = { ...base, stock: { ...base.stock, emptyCans: 0 } }
+    // None in the warehouse nor up front.
+    const state = {
+      ...base,
+      stock: { ...base.stock, emptyCans: 0 },
+      front: { ...base.front, emptyCans: 0 },
+    }
     const cans = restockTargets(state).find((t) => t.product === 'emptyCans')!
     expect(cans.units).toBe(dayForecast(1, state.unlocks).cans.max)
     expect(restockedCart(state)).toEqual([{ product: 'emptyCans', pack: 0, count: cans.units }])

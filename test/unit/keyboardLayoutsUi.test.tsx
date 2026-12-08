@@ -157,9 +157,9 @@ const MIXER: MixerPanelHud = {
   sheen: 'matte',
   ounces: toOunces({}),
   ingredients: [
-    { id: 'white', available: 3200, capacity: 3200, low: false },
-    { id: 'yellow', available: 1600, capacity: 3200, low: false },
-    { id: 'blue', available: 1600, capacity: 3200, low: false },
+    { id: 'white', available: 3200, capacity: 3200, low: false, inWarehouse: 0 },
+    { id: 'yellow', available: 1600, capacity: 3200, low: false, inWarehouse: 0 },
+    { id: 'blue', available: 1600, capacity: 3200, low: false, inWarehouse: 0 },
   ],
   pouring: null,
   targets: [],
@@ -168,7 +168,12 @@ const MIXER: MixerPanelHud = {
 function panels(hud: PlayerHud, layout: 'azerty' | 'dvorak' | 'colemak' | 'qwerty') {
   const store = createSettingsStore(null)
   store.update({ keyboardLayout: layout })
-  const game = { sendPanel: vi.fn(), closeSheenPicker: vi.fn(), setPour: vi.fn() }
+  const game = {
+    sendPanel: vi.fn(),
+    closeSheenPicker: vi.fn(),
+    closeSupplyPicker: vi.fn(),
+    setPour: vi.fn(),
+  }
   wrap(
     <ProductionPanels
       hud={hud}

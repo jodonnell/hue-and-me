@@ -52,6 +52,11 @@ import { sampleSave } from './saveHelpers'
  */
 
 const ALL_MACHINES = { ...startingUnlocks(), machines: [...MACHINE_KINDS] }
+/**
+ * These tests are about the floor behind the front desk alone: a store without the warehouse
+ * (5.10 builds it from day 1; `expansions.test.ts` covers machines placed in it).
+ */
+const BASE = { ...CONFIG, startingExpansions: 0 }
 const SCALE = CONFIG.positionScale
 const center = (t: number) => t * SCALE + SCALE / 2
 const lobby = () => addLobbyPlayer(createLobbyAs('Rosa', 'teal'), 'p2', 'Theo')
@@ -63,7 +68,7 @@ const ok = <T>(outcome: { ok: true; value: T } | { ok: false; reason: string }):
 
 /** Day 13's results (or before opening) with these machines bought, players out of the way. */
 function between(kinds: MachineKind[], phase: 'results' | 'beforeOpening' = 'results'): GameState {
-  const base = createGame(3)
+  const base = createGame(3, BASE)
   return {
     ...base,
     cash: 100_000,
@@ -459,7 +464,7 @@ describe('saving the layout', () => {
   })
 
   it('puts a saved machine whose place is taken in the first free spot, keeping its id', () => {
-    const start = createGame(1).layout
+    const start = createGame(1, BASE).layout
     const { layout, dropped } = withPlacedMachines(start, [
       { kind: 'shaker', id: 'shaker-2', x: 8, y: 3, facing: 'west' },
       // Clashes with the first: goes to the next free spot.
@@ -528,7 +533,7 @@ describe('saving the layout', () => {
       [at('shaker-2', 8, 3, 'west'), at('shaker-3', 8, 3, 'west'), at('shaker-4', 10, 3, 'north')],
       ['shaker-3', 'shaker-4']
     )
-    const loaded = createGameFromCampaign(4, campaign)
+    const loaded = createGameFromCampaign(4, campaign, BASE)
     expect(place(loaded.layout, 'shaker-3')).toEqual([8, 4, 1, 1, 'west'])
     expect(shakingIn(loaded)).toEqual([
       ['shaker-3', 40],
@@ -549,7 +554,7 @@ describe('saving the layout', () => {
       ],
       ['shaker-1', 'shaker-2', 'shaker-3', 'shaker-4', 'shaker-5', 'shaker-6']
     )
-    const loaded = createGameFromCampaign(4, campaign)
+    const loaded = createGameFromCampaign(4, campaign, BASE)
     expect(loaded.layout.stations.some((s) => s.id === 'shaker-3')).toBe(false)
     expect(place(loaded.layout, 'shaker-6')).toEqual([10, 4, 1, 1, 'west'])
     // Each can is back in its own shaker; shaker-3's had nowhere to go.

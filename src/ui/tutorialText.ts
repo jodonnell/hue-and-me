@@ -182,6 +182,44 @@ export function tutorialCardText(
           ],
         ],
       }
+    case 'case':
+      return {
+        title: 'Fetch a case',
+        lines: [
+          [
+            `The can supply up front only holds ${config.front.emptyCans} empty cans, and it's low.`,
+          ],
+          [
+            'Walk back to the warehouse, press ',
+            interact,
+            ' at the can case shelf, and carry the case to the can supply (',
+            interact,
+            ').',
+          ],
+          ['A case fills the front supply; sheens come in cases the same way.'],
+        ],
+      }
+    case 'cartridge': {
+      const mixName = ingredientName(t.mixIngredient)
+      return {
+        title: 'Fill a canister',
+        lines: [
+          [
+            `Each mixer's canisters hold ${config.front.canisterOunces} oz. Its ${mixName} one is empty.`,
+          ],
+          [
+            'Take a ',
+            mixName,
+            ' cartridge from the rack in the warehouse (',
+            interact,
+            ', then choose it), and press ',
+            interact,
+            ' at the mixer to install it.',
+          ],
+          ['Installing a cartridge throws away whatever was left, so wait until one runs low.'],
+        ],
+      }
+    }
     case 'mixing': {
       const mix = colorByCode(t.mixOrder.color, config)
       return {
@@ -216,7 +254,7 @@ export function tutorialCardText(
             title: 'Tutorial complete!',
             lines: [
               [
-                "That's the whole job: orders, mixing, lids, shaking, delivering, the shelf and the shop.",
+                "That's the whole job: orders, mixing, lids, shaking, delivering, the shelf, the shop and the warehouse.",
               ],
               [
                 solo

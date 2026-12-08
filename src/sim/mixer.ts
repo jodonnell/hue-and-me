@@ -3,7 +3,8 @@ import { CONFIG, type Config } from './config'
 import { pourRate } from './equipment'
 import { recordWaste } from './ledger'
 import { log } from './log'
-import { canCapacityUnits, totalOunces } from './paint'
+import { canCapacityUnits, noOunces, totalOunces } from './paint'
+import { canistersOf } from './restocking'
 import type {
   Can,
   CanContents,
@@ -25,11 +26,12 @@ import type {
  *
  * Pouring is held input, not a command: each tick a player at the panel holds a canister's key
  * (`PlayerInput.pour`), the mixer pours that ingredient into the can at its rate (`pourRate`,
- * hundredths of an ounce a tick) from the shared stock, and stops by itself when the key is let
- * go, the stock runs out, the can is full (`mixing.canCapacityOunces`), the panel closes, or
- * production stops. One ingredient at a time. `MixerLock.pouring` records what went in on the
- * last tick. "Take the can" (`mixerTake`) hands the can over as it is, Cancel leaves it in the
- * mixer, Empty pours it away (waste).
+ * hundredths of an ounce a tick) from that mixer's canister of it (5.10: each mixer has its own,
+ * refilled with cartridges from the warehouse, see `restocking.ts`), and stops by itself when the
+ * key is let go, the canister runs dry, the can is full (`mixing.canCapacityOunces`), the panel
+ * closes, or production stops. One ingredient at a time. `MixerLock.pouring` records what went in
+ * on the last tick. "Take the can" (`mixerTake`) hands the can over as it is, Cancel leaves it in
+ * the mixer, Empty pours it away (waste).
  */
 
 function ok<T>(value: T): Outcome<T> {
@@ -229,14 +231,19 @@ export interface PourLimits {
   ingredients: readonly { id: IngredientId; available: number }[]
 }
 
-/** The limits for pouring into a can in this game: the unlocked ingredients and their stock. */
+/**
+ * The limits for pouring into a can in this game: the unlocked ingredients and what's left in
+ * each of their canisters at the mixer the can is in (5.10; none if it isn't in one).
+ */
 export function pourLimits(state: GameState, can: Readonly<Can>): PourLimits {
+  const where = can.location
+  const canisters = where.kind === 'slot' ? canistersOf(state.front, where.stationId) : noOunces()
   return {
     ounces: can.ounces,
     sheen: can.sheen,
     ingredients: state.unlocks.ingredients.map((id) => ({
       id,
-      available: Math.max(0, state.stock.ounces[id]),
+      available: Math.max(0, canisters[id]),
     })),
   }
 }
@@ -254,7 +261,7 @@ export function pourProblem(
   if (totalOunces(limits.ounces) >= canCapacityUnits(config)) return 'The can is full.'
   const entry = limits.ingredients.find((i) => i.id === ingredient)
   if (!entry) return `${ingredientName(ingredient, config)} is locked.`
-  if (entry.available < 1) return `Out of ${ingredientName(ingredient, config)}.`
+  if (entry.available < 1) return `The ${ingredientName(ingredient, config)} canister is empty.`
   return null
 }
 

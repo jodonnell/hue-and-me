@@ -7,7 +7,8 @@
  * are driven with real key presses, Interact (E) only besides walking and the panels' keys;
  * positions are read from the dev-only `window.__hueFrame` hook so walking is closed-loop (BFS
  * over the store's tiles, one grid axis at a time), and every press is checked against the HUD
- * prompt. It exits 0 once it has completed `targetOrders` orders including a multi-can one.
+ * prompt. It exits 0 at the results of a day once `targetOrders` customers have been served in
+ * all (5.10: counted from the stats, since customers also collect their paint by themselves).
  *
  * Days (3.1): both seats click Ready before opening and at the results, the host clicks "Open
  * the store" / "Next day", and the loops only work while the store is open or after hours.
@@ -43,6 +44,13 @@
  * all (counted from the stats: customers also collect paint by themselves since 4.4), e.g.
  * `PLAYTEST_MIDGAME=1 PLAYTEST_PARAMS='&day=5&cash=4000' PLAYTEST_PREFIX=47 \
  *   node scripts/playtest-seats.mjs http://localhost:5310/ 1-2 4 75`.
+ *
+ * Restocking (5.10): the warehouse is open from day 1 and production draws on the front
+ * supplies (6 cans, a few of each sheen, an 8 oz canister per ingredient on each mixer). The host
+ * fetches what an item needs from the warehouse first: a case of cans or of a sheen (unloaded at
+ * the can or sheen supply) or a cartridge (installed on the mixer); the debug Restock button only
+ * matters once the warehouse runs low. The guest, when it has nothing to deliver, carries a case
+ * of cans to the front whenever the can supply is at its low mark (`<prefix>-guest-*` shots).
  */
 import { mkdirSync } from 'node:fs'
 import process from 'node:process'
@@ -130,7 +138,24 @@ async function frame(page) {
     const s = f.current
     return {
       tick: s.tick,
-      players: s.players.map((p) => ({ id: p.id, x: p.x, y: p.y, lock: p.mixerLock !== null })),
+      players: s.players.map((p) => ({
+        id: p.id,
+        x: p.x,
+        y: p.y,
+        lock: p.mixerLock !== null,
+        carrying: p.carrying,
+      })),
+      // The front supplies (5.10), canisters in ounces by mixer.
+      front: {
+        emptyCans: s.front.emptyCans,
+        sheens: s.front.sheens,
+        canisters: Object.fromEntries(
+          s.front.canisters.map((c) => [
+            c.stationId,
+            Object.fromEntries(Object.entries(c.ounces).map(([k, v]) => [k, v / 100])),
+          ])
+        ),
+      },
       customers: s.customers.map((c) => ({
         id: c.id,
         tile: c.tile,
@@ -403,11 +428,71 @@ function restartMakingItem() {
  */
 function canMake(f, item) {
   const recipe = COLORS[item.color]
-  if (!recipe || !SHEEN_KEYS[item.sheen] || !(f.stock.sheens[item.sheen] > 0)) return false
-  if (f.stock.emptyCans <= 0) return false
+  if (!recipe || !SHEEN_KEYS[item.sheen]) return false
+  // 5.10: up front or in the warehouse (a case or a cartridge away).
+  if (!(f.stock.sheens[item.sheen] + f.front.sheens[item.sheen] > 0)) return false
+  if (f.stock.emptyCans + f.front.emptyCans <= 0) return false
+  const canisters = f.front.canisters[station('mixer').id] ?? {}
   return Object.entries(recipe).every(
-    ([ing, oz]) => !oz || (RECIPE_KEYS[ing] && (f.stock.ounces[ing] ?? 0) >= oz)
+    ([ing, oz]) =>
+      !oz ||
+      (RECIPE_KEYS[ing] &&
+        ((canisters[ing] ?? 0) >= oz || Math.min(f.stock.ounces[ing] ?? 0, CANISTER_OZ) >= oz))
   )
+}
+
+/** A mixer canister's size and the can supply's low mark (`CONFIG.front`, 5.10). */
+const CANISTER_OZ = 8
+const LOW_CANS = 2
+
+/**
+ * Fetches one case or cartridge from the warehouse (5.10): walks to its shelf, takes it (picking
+ * it by number in the shelf's picker: the unlocked sheens or ingredients in order), and carries it
+ * to the can supply, the sheen supply or the mixer to unload or install it.
+ */
+async function fetchSupply(page, me, f, product, shotName) {
+  const sheen = SHEEN_KEYS[product] !== undefined
+  const cans = product === 'emptyCans'
+  const shelf = station(cans ? 'canCases' : sheen ? 'sheenCases' : 'cartridgeRack')
+  const to = station(cans ? 'canSupply' : sheen ? 'sheenSupply' : 'mixer')
+  const what = cans ? 'a case of cans' : sheen ? `a case of ${product}` : `a ${product} cartridge`
+  say(`${page.label}: fetching ${what}`)
+  await goTo(page, me, workTile(shelf), 30000)
+  const take = cans
+    ? 'Take a case of empty cans'
+    : sheen
+      ? 'Take a case of sheen'
+      : 'Take a cartridge'
+  await act(page, take, 'KeyE')
+  if (!cans) {
+    const list = sheen ? f.unlocks.sheens : f.unlocks.ingredients
+    await page.waitForSelector('.supply-picker', { timeout: 2000 }).catch(() => {})
+    await sleep(150)
+    await shotOnce(page, `${shotName}-picker`)
+    await page.keyboard.press(`Digit${list.indexOf(product) + 1}`)
+    await sleep(200)
+  }
+  await shotOnce(page, `${shotName}-carrying`)
+  await goTo(page, me, workTile(to), 30000)
+  await shotOnce(page, `${shotName}-prompt`)
+  await act(page, cans || sheen ? 'Unload the case' : 'Install the cartridge', 'KeyE')
+  await sleep(150)
+  await shotOnce(page, `${shotName}-done`)
+}
+
+/**
+ * What an item needs fetched before it can be started (5.10), or null: a case of cans when the
+ * can supply is empty, a case of its sheen when none is up front, or a cartridge for the first
+ * ingredient the mixer's canister hasn't enough of.
+ */
+function missingFor(f, item) {
+  if (f.front.emptyCans <= 0) return 'emptyCans'
+  if (!(f.front.sheens[item.sheen] > 0)) return item.sheen
+  const canisters = f.front.canisters[station('mixer').id] ?? {}
+  for (const [ing, oz] of Object.entries(COLORS[item.color])) {
+    if (oz && (canisters[ing] ?? 0) < oz - 0.05) return ing
+  }
+  return null
 }
 
 /**
@@ -724,11 +809,15 @@ async function hostLoop(page) {
     const inMixer = inSlot(f, mixer.id)
     if (
       f.stock.emptyCans < 2 ||
-      f.stock.ounces.white < 6 ||
-      f.stock.ounces.yellow < 5 ||
-      f.stock.ounces.blue < 5
+      f.stock.ounces.white < 8 ||
+      f.stock.ounces.yellow < 8 ||
+      f.stock.ounces.blue < 8 ||
+      // (Only the starting sheens: the debug button doesn't bring later ones.)
+      f.stock.sheens.matte < 1 ||
+      f.stock.sheens.semiGloss < 1
     ) {
-      say('host: restocking (debug button)')
+      // 5.10: the debug button refills the warehouse (and the front); fetching is the job.
+      say('host: restocking the warehouse (debug button)')
       const [b] = await page.$$('xpath/.//button[contains(., "Restock")]')
       await b?.click()
       await sleep(200)
@@ -862,6 +951,13 @@ async function hostLoop(page) {
         // Orders for paint the stock can't make (out of stock) are left for later.
         .filter((it) => canMake(f, it))
     )[0]
+    // 5.10: first fetch from the warehouse what the item needs up front.
+    const missing = item && !inMixer ? missingFor(f, item) : null
+    if (missing) {
+      const kind = missing === 'emptyCans' ? 'cans' : SHEEN_KEYS[missing] ? 'sheen' : 'cartridge'
+      await fetchSupply(page, me, f, missing, `host-fetch-${kind}`)
+      continue
+    }
     if (item && !inMixer) {
       startedItems.add(`${item.order}/${item.index}`)
       makingItem = `${item.order}/${item.index}`
@@ -895,15 +991,17 @@ async function hostLoop(page) {
 // ---- Guest: orders and delivery ----------------------------------------------------------
 
 const completed = []
+/** Cases of cans the guest carried to the front (5.10). */
+let guestRestocks = 0
 let multiCanDone = false
-/** True once the orders, a multi-can one and the days to play are all done. */
-// Mid game: customers now also collect bundles and counter cans by themselves (4.4), which the
-// guest loop doesn't see, so the target is customers served (lifetime) instead of the guest's
-// count of orders it completed.
+/** True once enough customers are served and the days to play are done (at a day's results). */
+// Customers also collect bundles and counter cans by themselves (4.4), which the guest loop
+// doesn't see, so the target is customers served (lifetime, from the stats) instead of the
+// guest's count of orders it completed (4.7 for the mid game; 5.10 for every run).
 const finished = () =>
   midgame
     ? servedAtResults >= target && boughtUsedOn > 0 && resultsDay >= boughtUsedOn
-    : completed.length >= target && multiCanDone && resultsDay >= minDays
+    : servedAtResults >= target && resultsDay >= minDays
 
 /**
  * Hands an order's bundle over across the desk: waits behind its pickup slot for the customer to
@@ -1040,6 +1138,17 @@ async function guestLoop(page) {
       }
       continue
     }
+    // 2. 5.10: nothing to deliver and the can supply at its low mark: carry a case of cans to
+    // the front from the warehouse (unless the host already has one in hand).
+    if (
+      f.front.emptyCans <= LOW_CANS &&
+      f.stock.emptyCans > 0 &&
+      !f.players.some((p) => p.carrying === 'emptyCans')
+    ) {
+      await fetchSupply(page, me, f, 'emptyCans', 'guest-restock')
+      guestRestocks += 1
+      continue
+    }
     await sleep(200)
   }
 }
@@ -1101,7 +1210,9 @@ say(
   'multi-can:',
   multiCanDone,
   'host cans made:',
-  hostCans
+  hostCans,
+  'guest restocks:',
+  guestRestocks
 )
 if (failure) say('FAILED:', failure.message)
 await browser.close()

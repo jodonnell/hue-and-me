@@ -136,6 +136,7 @@ export function createHostGame({
   const selectHud = () =>
     selectPlayerHud(current, selfId, config, {
       sheenPickerOpen: panels.sheenPickerOpen,
+      supplyPickerFor: panels.supplyPickerFor,
       notice: panels.notice,
     })
   const updateHud = () => {
@@ -216,6 +217,7 @@ export function createHostGame({
     sendPanel: (command) => panels.send(command),
     setPour: (ingredient) => panels.setPour(ingredient),
     closeSheenPicker: () => panels.closeSheenPicker(),
+    closeSupplyPicker: () => panels.closeSupplyPicker(),
     signals: signals.board,
     sendSignal(request) {
       if (stopped) return
@@ -231,7 +233,7 @@ export function createHostGame({
     restock() {
       if (stopped) return
       current = restock(current, config)
-      previous = { ...previous, stock: current.stock }
+      previous = { ...previous, stock: current.stock, front: current.front }
       snapshotDue = true
       updateHud()
     },

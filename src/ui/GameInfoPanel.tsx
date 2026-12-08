@@ -117,8 +117,9 @@ export const ControlsHelp = memo(function ControlsHelp({
         ))}
         ) does everything: take a can, choose its sheen, put cans down and pick them up, use the
         mixer, lid station and shaker, take orders, hand paint to customers, and throw a can away
-        (press twice). Hold it at the lid station to lid and hammer in one go. Once the warehouse
-        makes the store bigger than the screen, the view follows you; <kbd>{zoomKey}</kbd> shows the
+        (press twice). Hold it at the lid station to lid and hammer in one go. It also carries a
+        case or a cartridge from the warehouse shelves to the front supplies and the mixers. The
+        store is bigger than the screen, so the view follows you; <kbd>{zoomKey}</kbd> shows the
         whole store and back. <kbd>{pingKey}</kbd> pings what you face (or your spot) for your
         partner; <kbd>{quickKey}</kbd> opens quick messages, sent with 1–8.
         {extra ? ` ${extra}` : ''}

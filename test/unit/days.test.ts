@@ -320,16 +320,18 @@ describe("the day's customers", () => {
     }
   })
 
-  it('keep days 1–2 busy: at least double the first demand table, a customer every ~20 s', () => {
-    // 4.4: the first playtest found days 1–2 (3–5 cans) far too quiet.
+  it('keep days 1–2 busy: at least double the first demand table, a customer every ~25 s', () => {
+    // 4.4: the first playtest found days 1–2 (3–5 cans) far too quiet. 5.10: a little fewer
+    // customers (8–10 cans), since fetching cases and cartridges from the warehouse keeps the
+    // pair busy between them.
     for (const day of [1, 2]) {
       const { cans } = dayDemand(day)
       expect(cans.min).toBeGreaterThanOrEqual(6)
-      expect(cans.max).toBeGreaterThanOrEqual(10)
+      expect(cans.max).toBeGreaterThanOrEqual(9)
       for (const seed of [1, 2, 3]) {
         const schedule = daySchedule(seed, day, unlockedOn(day))
         const seconds = (schedule.at(-1)!.tick - schedule[0].tick) / CONFIG.tickRate
-        expect(seconds / (schedule.length - 1)).toBeLessThanOrEqual(25)
+        expect(seconds / (schedule.length - 1)).toBeLessThanOrEqual(30)
       }
     }
     // Demand only grows from day to day.

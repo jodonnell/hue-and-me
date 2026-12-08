@@ -10,11 +10,13 @@ import type { Apron, LobbyState } from './lobby'
 import { cansValue, recordClosing, recordWaste } from './ledger'
 import { log } from './log'
 import { shelfCapacity } from './review'
+import { fitFront } from './restocking'
 import { withShelfCapacity } from './storage'
 import type {
   Can,
   CanContents,
   ClosingValue,
+  FrontStock,
   GameState,
   PlayerId,
   Station,
@@ -69,8 +71,13 @@ export interface CampaignState {
   storedCans: StoredCan[]
   /** Cans in the players' hands, in can order. */
   carriedCans: CarriedCan[]
-  /** Shared supplies. */
+  /** The warehouse's stock (where purchases land). */
   stock: Stock
+  /**
+   * The supplies up front (5.10): the can and sheen supplies and each mixer's canisters. A case
+   * or cartridge in a player's hands isn't saved: its stock never left the warehouse.
+   */
+  front: FrontStock
   unlocks: Unlocks
   /** Shared cash, in whole dollars. */
   cash: number
@@ -154,6 +161,7 @@ export function captureCampaign(
     storedCans,
     carriedCans,
     stock: settled.stock,
+    front: settled.front,
     unlocks: settled.unlocks,
     cash: settled.cash,
     creditOwed: settled.creditOwed,
@@ -284,13 +292,17 @@ export function createGameFromCampaign(
       dropped.push(contents)
     }
   }
-  // A can with nowhere to go is thrown away: its material cost is waste, so it's still counted.
+  // The front fitted to today's limits and the mixers standing (5.10).
+  const supplies = fitFront(campaign.stock, campaign.front, game.layout, config)
+  // A can with nowhere to go is thrown away: its material cost is waste, so it's still counted,
+  // as are the canisters of a mixer that's gone.
   const restored = recordWaste(
     {
       ...game,
       cans,
       nextCanId,
-      stock: campaign.stock,
+      stock: supplies.stock,
+      front: supplies.front,
       unlocks: campaign.unlocks,
       cash: campaign.cash,
       creditOwed: campaign.creditOwed,
@@ -298,7 +310,7 @@ export function createGameFromCampaign(
       closing: { ...campaign.closing },
       day: newDay(campaign.day, seed),
     },
-    cansValue(dropped)
+    cansValue(dropped) + supplies.lost
   )
   return earnDayUnlocks(restored, config)
 }

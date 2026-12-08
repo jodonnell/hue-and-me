@@ -216,7 +216,8 @@ describe('saving', () => {
       ...resume,
       savedAt: T0 + 1000,
       roomCode: CODE,
-      campaign: { ...resume.campaign, storedCans: [shelfCan] },
+      // The sample save has no expansions; the store it loads into has its warehouse (5.10).
+      campaign: { ...resume.campaign, storedCans: [shelfCan], expansions: 1 },
     })
     // No rejoin token in the save, or its code.
     expect(JSON.stringify(saved)).not.toMatch(/token/i)

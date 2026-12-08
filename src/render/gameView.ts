@@ -58,6 +58,7 @@ import {
 } from './interpolate'
 import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
 import { isoCircleRadii, isoRoundedRect } from './isoShapes'
+import { createSupplyViews } from './supplyViews'
 import { createMachineGauges, type StationOffset } from './machineGauges'
 import { mixerIcons, type MixerIcon } from './machineIcons'
 import { PALETTE, shade } from './palette'
@@ -324,6 +325,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   const floats = new Map<number, Text>()
   // Lid station progress and blows, the shaker's clock and shaking.
   const gauges = createMachineGauges(labelLayer, config)
+  const supplies = createSupplyViews(labelLayer, config)
   // Sparks, checkmarks, bouncing cans and paint pouring.
   const effects = createEffectViews(labelLayer, config)
   // The front door's sliding glass leaves.
@@ -748,6 +750,18 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       marks.zIndex = (stationSprites.get(stationId)?.sprite.zIndex ?? 0) + 0.4
     }
     updateCans(frame.current.cans, offsets)
+    supplies.update(
+      frame.current,
+      (id) => {
+        const entry = players.get(id)
+        if (!entry?.body.visible) return undefined
+        return {
+          x: entry.body.x + entry.carryOffset.dx,
+          y: entry.body.y + entry.carryOffset.dy,
+        }
+      },
+      contrastOn
+    )
     effects.update(frame.current, ticker.lastTime, still, contrastOn, (id) => cans.get(id)?.sprite)
     const focus =
       frame.focus !== undefined ? frame.focus : findFocus(frame.current, localId, config)
@@ -1117,6 +1131,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   return () => {
     app.ticker.remove(update)
     gauges.destroy()
+    supplies.destroy()
     effects.destroy()
     pings.destroy()
     bubbles.destroy()

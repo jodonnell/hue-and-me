@@ -132,6 +132,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **How much Restock buys (from 5.8).** Default: the forecast's top of range (leftovers carry over). Alternative: a margin above it (the bots buy twice the top).
 - **Speech bubbles off screen (from 5.9).** Default: no bubble when the customer is off camera (the ticket has the order). Alternative: a small edge hint.
 - **Speech bubble text size (from 5.9).** Default: fixed 21 px. Alternative: follow the UI scale setting.
+- **Demand after physical restocking (from 5.10; user: keep the cut for now).** Days 1–2 are 8–10 cans and the late game 12–14, nearly flat from day 10, so buying machines past the second shaker no longer raises sales. Alternative: upgrades that cut trips (a bigger can supply, bigger canisters) so demand can climb again.
+- **Sheens up front (from 5.10).** Default: 4 of each.
+- **Topping off a partly full canister (from 5.10).** Default: allowed, the leftover is lost as waste.
 
 ## Defaults to tune in playtesting
 

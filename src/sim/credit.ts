@@ -1,5 +1,6 @@
 import { CONFIG, type Config } from './config'
 import type { PurchaseCategory } from './ledger'
+import { suppliesOnHand } from './restocking'
 import { INGREDIENT_IDS, ouncesOf, recipeOunces, roundDollars, toUnits } from './paint'
 import { isProductId, packUnits, productKind, stockAmount, supplyLinePrice } from './products'
 import type { CartLine, GameState, ProductId, Stock } from './types'
@@ -92,7 +93,7 @@ export function creditRepayment(amount: number, config: Config = CONFIG): number
   return roundDollars((amount * (100 + config.credit.surchargePercent)) / 100)
 }
 
-type OfferState = Pick<GameState, 'stock' | 'unlocks' | 'cash'>
+type OfferState = Pick<GameState, 'stock' | 'front' | 'unlocks' | 'cash'>
 
 /** The unlocked colors whose ingredients are all unlocked, as recipes (hundredths of an ounce). */
 function makeableRecipes(state: Pick<GameState, 'unlocks'>, config: Config) {
@@ -109,10 +110,11 @@ function makeableRecipes(state: Pick<GameState, 'unlocks'>, config: Config) {
  * sheen and the ounces of an unlocked color's recipe.
  */
 export function canMakePaint(
-  state: Pick<GameState, 'stock' | 'unlocks'>,
+  state: Pick<GameState, 'stock' | 'front' | 'unlocks'>,
   config: Config = CONFIG
 ): boolean {
-  const { stock } = state
+  // 5.10: what's up front counts too (the warehouse refills it).
+  const stock = suppliesOnHand(state)
   if (stock.emptyCans < 1 || !state.unlocks.sheens.some((s) => stock.sheens[s] > 0)) return false
   return makeableRecipes(state, config).some((recipe) =>
     INGREDIENT_IDS.every((id) => stock.ounces[id] >= recipe[id])

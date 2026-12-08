@@ -32,6 +32,18 @@ import {
   takeFromPickup,
 } from './delivery'
 import { canTakeMorePaint, openMixer } from './mixer'
+import {
+  deliverSupply,
+  deliverSupplyProblem,
+  isCartridge,
+  isWarehouseShelf,
+  returnSupply,
+  shelfProducts,
+  shelfTypeFor,
+  supplyDestination,
+  takeSupply,
+  takeSupplyProblem,
+} from './restocking'
 import type {
   Can,
   Customer,
@@ -42,6 +54,7 @@ import type {
   Player,
   PlayerAction,
   PlayerId,
+  ProductId,
   SheenId,
   Station,
 } from './types'
@@ -80,6 +93,10 @@ export const FOCUS_ACTIONS: readonly FocusAction[] = [
   'confirmDispose',
   'deliver',
   'handOver',
+  'takeSupply',
+  'unloadCase',
+  'installCartridge',
+  'returnSupply',
 ]
 
 /** True if two focuses name the same station, slot and action (`null` matches only `null`). */
@@ -179,7 +196,7 @@ interface FocusOption {
 
 /** True if any unlocked sheen is still in stock. */
 function sheenInStock(state: GameState): boolean {
-  return state.unlocks.sheens.some((s) => state.stock.sheens[s] > 0)
+  return state.unlocks.sheens.some((s) => state.front.sheens[s] > 0)
 }
 
 /**
@@ -200,6 +217,15 @@ function actionsAt(
   station: Station,
   config: Config
 ): FocusOption[] {
+  if (player.carrying) return supplyActionsAt(state, player.carrying, station, config)
+  if (isWarehouseShelf(station.type)) {
+    // Empty-handed: take a case or cartridge (5.10), if the warehouse has any of what's kept here.
+    if (carried) return []
+    const any = shelfProducts(station.type, state.unlocks).some(
+      (product) => takeSupplyProblem(state, player.id, station, product, config) === null
+    )
+    return [{ slot: null, action: any ? 'takeSupply' : 'unavailable' }]
+  }
   const held = carried ? carriedCans(state, player.id) : []
   if (station.type === 'pickupArea') return pickupActions(state, held, station, config)
   if (station.slots > 0) {
@@ -237,7 +263,7 @@ function actionsAt(
   switch (station.type) {
     case 'canSupply':
       if (carried) return []
-      return [{ slot: null, action: state.stock.emptyCans > 0 ? 'takeCan' : 'unavailable' }]
+      return [{ slot: null, action: state.front.emptyCans > 0 ? 'takeCan' : 'unavailable' }]
     case 'sheenSupply': {
       const ready = carried?.state === 'empty' && carried.sheen === null && sheenInStock(state)
       return [{ slot: null, action: ready ? 'chooseSheen' : 'unavailable' }]
@@ -256,6 +282,34 @@ function actionsAt(
     default:
       return []
   }
+}
+
+/**
+ * What a player carrying a case or cartridge (5.10) could do at a station: unload the case at its
+ * front supply or install the cartridge in a mixer (or hear why not, e.g. it's full), put it back
+ * on its warehouse shelf, or take an order at the register. Nothing else: their hands are full.
+ */
+function supplyActionsAt(
+  state: GameState,
+  carrying: ProductId,
+  station: Station,
+  config: Config
+): FocusOption[] {
+  if (station.type === shelfTypeFor(carrying)) return [{ slot: null, action: 'returnSupply' }]
+  if (station.type === supplyDestination(carrying)) {
+    const refused = deliverSupplyProblem(state, carrying, station, config) !== null
+    const action = isCartridge(carrying) ? 'installCartridge' : 'unloadCase'
+    return [{ slot: null, action: refused ? 'unavailable' : action }]
+  }
+  if (station.type === 'register') {
+    const status = registerStatus(state, config)
+    if (status.kind === 'none') return []
+    return [{ slot: null, action: status.kind === 'ready' ? 'takeOrder' : 'unavailable' }]
+  }
+  if (station.type === 'canSupply' || station.type === 'sheenSupply' || station.type === 'mixer') {
+    return [{ slot: null, action: 'unavailable' }]
+  }
+  return []
 }
 
 /**
@@ -457,6 +511,20 @@ export function unavailableReason(
     const plan = planDelivery(state, playerId, customer, config)
     return plan.ok ? null : plan.reason
   }
+  const carrying = state.players.find((p) => p.id === playerId)?.carrying ?? null
+  if (carrying && station.type !== 'register') {
+    if (station.type === supplyDestination(carrying)) {
+      return deliverSupplyProblem(state, carrying, station, config)
+    }
+    return deliverSupplyProblem(state, carrying, station, config) ?? 'Your hands are full.'
+  }
+  if (isWarehouseShelf(station.type)) {
+    if (carriedCan(state, playerId)) return 'Your hands are full.'
+    const [first] = shelfProducts(station.type, state.unlocks)
+    if (!first) return 'Nothing here is unlocked yet.'
+    if (station.type !== 'canCases') return 'The warehouse is out of these. Buy more between days.'
+    return takeSupplyProblem(state, playerId, station, first, config)
+  }
   if (focus.slot !== null) {
     const held = carriedCans(state, playerId)
     if (station.type === 'pickupArea' && held.length > 0) {
@@ -511,7 +579,7 @@ export function applyAction(
   action: PlayerAction,
   focus: Focus | null,
   config: Config = CONFIG,
-  { sheen }: { sheen?: SheenId } = {}
+  { sheen, supply }: { sheen?: SheenId; supply?: ProductId } = {}
 ): GameState {
   if (action === 'none') return state
   if (!isKeyCommand(action)) {
@@ -543,8 +611,38 @@ export function applyAction(
   const carried = carriedCan(state, playerId)
 
   switch (focus.action) {
+    case 'takeSupply': {
+      const product = supply ?? (station.type === 'canCases' ? 'emptyCans' : undefined)
+      if (product === undefined) {
+        reject(playerId, action, 'nothing chosen')
+        return state
+      }
+      const result = takeSupply(state, playerId, station, product, config)
+      if (!result.ok) {
+        reject(playerId, action, result.reason)
+        return state
+      }
+      return result.value
+    }
+    case 'unloadCase':
+    case 'installCartridge': {
+      const result = deliverSupply(state, playerId, station, config)
+      if (!result.ok) {
+        reject(playerId, action, result.reason)
+        return state
+      }
+      return result.value
+    }
+    case 'returnSupply': {
+      const result = returnSupply(state, playerId)
+      if (!result.ok) {
+        reject(playerId, action, result.reason)
+        return state
+      }
+      return result.value
+    }
     case 'takeCan': {
-      if (carried) {
+      if (carried || player.carrying) {
         reject(playerId, action, 'hands full')
         return state
       }
@@ -634,6 +732,11 @@ export function applyAction(
         return state
       }
       if (station.type === 'pickupArea') {
+        // 5.10: hands holding a case or cartridge can't take a bundle either.
+        if (focus.action === 'pickUp' && player.carrying) {
+          reject(playerId, action, 'hands full')
+          return state
+        }
         const result =
           focus.action === 'pickUp'
             ? takeFromPickup(state, playerId, station, slot)
@@ -646,7 +749,7 @@ export function applyAction(
       }
       const inSlot = canInSlot(state, station.id, slot)
       if (focus.action === 'pickUp') {
-        if (carried || !inSlot) {
+        if (carried || player.carrying || !inSlot) {
           reject(playerId, action, carried ? 'hands full' : 'slot is empty')
           return state
         }

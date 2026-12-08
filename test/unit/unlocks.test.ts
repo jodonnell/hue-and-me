@@ -81,7 +81,8 @@ describe('the unlock table', () => {
       colors: ['WHT-01', 'BLU-02', 'YLW-02'],
       orderSize: 1,
       machines: ['shaker', 'mixer', 'lidStation'],
-      expansions: [],
+      // 5.10: the warehouse is part of the store from the start.
+      expansions: ['warehouse'],
     })
   })
 
@@ -250,7 +251,7 @@ describe('starting a day', () => {
     const game = createGame(1, dev)
     expect(game.day.number).toBe(5)
     expect(game.unlocks).toEqual(campaignUnlocks(5, RICH))
-    expect(game.day.newUnlocks).toEqual(['early', 'eggshell', 'red', 'twoCans', 'warehouse'])
+    expect(game.day.newUnlocks).toEqual(['early', 'eggshell', 'red', 'twoCans', 'storageMachines'])
   })
 
   it('a loaded campaign gets what it has earned by its day, keeping what it had', () => {
