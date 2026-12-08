@@ -19,6 +19,7 @@ import {
 } from '@/src/sim'
 import { createPlaceholderAtlas, type ArtAtlas } from './atlas'
 import { canKey, type ArtKey, type CharacterLook } from './artKeys'
+import { canTags, type CanTag } from './canTags'
 import { fitCamera, storeBounds } from './camera'
 import { createDepthSorter, type DepthSorter, type Footprint } from './depth'
 import { interpolatePlayers, type FrameSource, type PlayerView } from './interpolate'
@@ -80,6 +81,8 @@ const FOCUS_PULSE_SPEED = 0.006
 const FOCUS_MARKER_BOB = 6
 /** Height above a mixer's can spot of the bottom of its icon, clear of the focus arrow. */
 const MIXER_ICON_LIFT = FOCUS_MARKER_LIFT + 44
+/** Gap between the top of a can and the bottom of its code tag, in world pixels. */
+const CAN_TAG_GAP = 3
 
 export function mountGameView(host: HTMLElement, options: GameViewOptions): GameView {
   const app = new Application()
@@ -171,6 +174,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   const players = new Map<PlayerId, PlayerSprites>()
   const cans = new Map<string, CanSprite>()
   const icons = new Map<string, { key: string; label: Container }>()
+  const tags = new Map<string, { key: string; label: Container }>()
   // Lid station progress and blows, the shaker's clock and shaking.
   const gauges = createMachineGauges(labelLayer, config)
 
@@ -306,6 +310,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       sprite.position.set(base.x + (moved?.dx ?? 0), base.y + (moved?.dy ?? 0))
     }
     updateCans(frame.current.cans, offsets)
+    updateCanTags(canTags(frame.current, config))
     updateMixerIcons(mixerIcons(frame.current, config))
     const focus =
       frame.focus !== undefined ? frame.focus : findFocus(frame.current, localId, config)
@@ -355,6 +360,36 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       if (seen.has(id)) continue
       entry.sprite.destroy()
       cans.delete(id)
+    }
+  }
+
+  /**
+   * The code tag just above each can of mixed paint, following its can (and hidden with it):
+   * rebuilt when what it says changes.
+   */
+  function updateCanTags(list: readonly CanTag[]): void {
+    const seen = new Set<string>()
+    for (const tag of list) {
+      const can = cans.get(tag.canId)
+      if (!can) continue
+      seen.add(tag.canId)
+      const key = `${tag.text}/${tag.swatch}`
+      let entry = tags.get(tag.canId)
+      if (!entry || entry.key !== key) {
+        entry?.label.destroy({ children: true })
+        entry = { key, label: createCanTag(tag) }
+        labelLayer.addChild(entry.label)
+        tags.set(tag.canId, entry)
+      }
+      const { sprite } = can
+      entry.label.visible = sprite.visible
+      entry.label.position.set(sprite.x, sprite.y - ART_HEIGHTS.can - CAN_TAG_GAP)
+      entry.label.zIndex = sprite.y
+    }
+    for (const [id, entry] of tags) {
+      if (seen.has(id)) continue
+      entry.label.destroy({ children: true })
+      tags.delete(id)
     }
   }
 
@@ -500,6 +535,43 @@ function createMixerIcon(icon: MixerIcon): Container {
     sub.position.set(textLeft, top + padY + title.height)
     label.addChild(sub)
   }
+  return label
+}
+
+/**
+ * A can's code tag: a small swatch dot and the code ("BLU-02", or "Custom"), centred on its bottom
+ * edge. The words carry the meaning; the dot is for looks.
+ */
+function createCanTag(tag: CanTag): Container {
+  const label = new Container()
+  const text = new Text({
+    text: tag.text,
+    resolution: 2,
+    style: {
+      fontFamily: 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
+      fontSize: 18,
+      fontWeight: '700',
+      fill: PALETTE.ink,
+    },
+  })
+  const dot = 11
+  const gap = 4
+  const padX = 6
+  const padY = 2
+  const width = padX * 2 + dot + gap + text.width
+  const height = padY * 2 + text.height
+  const left = -width / 2
+  const top = -height
+  const pill = new Graphics()
+    .roundRect(left, top, width, height, 6)
+    .fill(PALETTE.cream)
+    .stroke({ width: 2, color: PALETTE.ink })
+  const swatch = new Graphics()
+    .circle(left + padX + dot / 2, top + height / 2, dot / 2)
+    .fill(tag.swatch ?? PALETTE.cream)
+    .stroke({ width: 1.5, color: PALETTE.ink })
+  text.position.set(left + padX + dot + gap, top + padY)
+  label.addChild(pill, swatch, text)
   return label
 }
 

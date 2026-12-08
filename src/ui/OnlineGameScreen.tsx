@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { CharacterLook, GameViewOptions } from '@/src/render'
 import { isCancelKey, type HostGame, type LobbyView, type NetGame } from '@/src/session'
 import { CONFIG, DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
+import { ColorBook } from './ColorBook'
 import { PausePanel } from './PausePanel'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
@@ -78,11 +79,17 @@ export default function OnlineGameScreen({
   const running = view.phase === 'started' && !problem
   // A production panel is open: Esc closes it instead of opening the menu.
   const panelOpen = hud.mixer !== null || hud.sheenPicker !== null
+  // This player's color book (Tab): local only, and play goes on while it's open.
+  const [bookOpen, setBookOpen] = useState(false)
+  const toggleBook = useCallback(() => setBookOpen((open) => !open), [])
+  const closeBook = useCallback(() => setBookOpen(false), [])
+  const keysActive = running && !paused && !panelOpen
 
   // Esc (the cancel key) opens the host's menu, and closes it again.
   useEffect(() => {
     if (!running || !onOpenMenu || !onCloseMenu) return
-    if (panelOpen && !menuOpen) return
+    // A panel or the color book is open: Esc closes that instead of opening the menu.
+    if ((panelOpen || bookOpen) && !menuOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
       // Browser shortcuts (Ctrl/Cmd/Alt + a key) are not the cancel key.
       if (event.ctrlKey || event.metaKey || event.altKey) return
@@ -93,7 +100,7 @@ export default function OnlineGameScreen({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [running, menuOpen, panelOpen, onOpenMenu, onCloseMenu, bindings])
+  }, [running, menuOpen, panelOpen, bookOpen, onOpenMenu, onCloseMenu, bindings])
 
   const interactKey = mainKeyLabel(bindings, 'interact', layout)
   const placeKey = mainKeyLabel(bindings, 'pickUpPlace', layout)
@@ -144,7 +151,21 @@ export default function OnlineGameScreen({
           disabled={paused}
         />
       )}
-      <ShortcutHints bindings={bindings} active={running && !paused && !panelOpen} />
+      {running && bookOpen && (
+        <ColorBook
+          unlocks={hud.unlocks}
+          bindings={bindings}
+          onClose={closeBook}
+          escActive={running && !panelOpen && !menuOpen}
+          searchEnabled={!panelOpen}
+        />
+      )}
+      <ShortcutHints
+        bindings={bindings}
+        active={keysActive}
+        onRecipeBook={toggleBook}
+        recipeBookOpen={bookOpen}
+      />
       {!problem && !error && (
         <PausePanel
           view={view}

@@ -159,6 +159,11 @@ export function materialCost(
   return roundDollars(config.pricing.canCost + sheenCost + ingredients)
 }
 
+/** A sheen's price premium, in whole dollars (the Pricing spec). */
+export function sheenPremium(sheen: SheenId, config: Config = CONFIG): number {
+  return sheenDefinition(sheen, config).pricePremium
+}
+
 /** Material cost of one sheen unit, in whole dollars. */
 export function sheenCost(sheen: SheenId, config: Config = CONFIG): number {
   return sheenDefinition(sheen, config).materialCost

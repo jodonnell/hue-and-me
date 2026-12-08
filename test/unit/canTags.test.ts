@@ -1,0 +1,44 @@
+import { canTagText, canTags } from '@/src/render/canTags'
+import { CONFIG, createGame, swatchColor, toOunces, type Can, type GameState } from '@/src/sim'
+import { testCan } from './simHelpers'
+
+function withCans(cans: Can[]): GameState {
+  return { ...createGame(1), cans }
+}
+
+const SKY_BLUE = toOunces({ white: 3, blue: 1 })
+
+describe('can tags (code text on cans)', () => {
+  it('names a full catalog color by code, a full non-catalog can as Custom, a partial by ounces', () => {
+    expect(canTagText({ ounces: SKY_BLUE })).toBe('BLU-02')
+    expect(canTagText({ ounces: toOunces({ white: 1, yellow: 1, blue: 1, black: 1 }) })).toBe(
+      'Custom'
+    )
+    expect(canTagText({ ounces: toOunces({ white: 3 }) })).toBe('W3 · 3/4 oz')
+    expect(canTagText({ ounces: toOunces({ white: 1, black: 1 }) })).toBe('W1 K1 · 2/4 oz')
+    expect(canTagText({ ounces: toOunces({}) })).toBeNull()
+  })
+
+  it('tags carried and placed cans, but not one in the mixer (its icon names the color)', () => {
+    const state = withCans([
+      testCan('can-1', { kind: 'player', playerId: 'p1' }, { ounces: SKY_BLUE, state: 'finished' }),
+      testCan('can-2', { kind: 'slot', stationId: 'shelf-1', slot: 0 }, { ounces: SKY_BLUE }),
+      testCan('can-3', { kind: 'slot', stationId: 'mixer-1', slot: 0 }, { ounces: SKY_BLUE }),
+      testCan('can-4', { kind: 'slot', stationId: 'front-counter', slot: 1 }, {}),
+      testCan(
+        'can-5',
+        { kind: 'slot', stationId: 'front-counter', slot: 2 },
+        { ounces: toOunces({ white: 1, blue: 1 }), state: 'mixing' }
+      ),
+    ])
+    expect(canTags(state, CONFIG)).toEqual([
+      { canId: 'can-1', text: 'BLU-02', swatch: swatchColor(SKY_BLUE) },
+      { canId: 'can-2', text: 'BLU-02', swatch: swatchColor(SKY_BLUE) },
+      {
+        canId: 'can-5',
+        text: 'W1 B1 · 2/4 oz',
+        swatch: swatchColor(toOunces({ white: 1, blue: 1 })),
+      },
+    ])
+  })
+})

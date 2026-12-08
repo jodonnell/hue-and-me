@@ -1,9 +1,11 @@
 import { Graphics } from 'pixi.js'
 import {
+  CONFIG,
   SEALED_STATES,
   canBeHammered,
   type CanState,
   type Direction,
+  type IngredientDefinition,
   type StationType,
 } from '@/src/sim'
 import { parseStationKey, type ArtKey, type CharacterLook, type CharacterView } from './artKeys'
@@ -154,6 +156,72 @@ function cylinder(g: Graphics, spec: CylinderSpec): void {
   g.ellipse(base.x, topY, rx, ry)
     .fill(spec.top)
     .stroke({ width: OUTLINE * 0.8, color: INK })
+}
+
+/** Where a mixer canister's label is centred below its top, and its half height, in pixels. */
+const LABEL_FROM_TOP = 10
+const LABEL_HALF_HEIGHT = 7
+
+/**
+ * An ingredient's symbol (the same shapes as the HTML panels' `IngredientSymbol`), `size` pixels
+ * across, centred on (x, y), filled with `fill` and outlined in ink.
+ */
+function ingredientSymbol(
+  g: Graphics,
+  symbol: IngredientDefinition['symbol'],
+  x: number,
+  y: number,
+  size: number,
+  fill: number
+): void {
+  const s = size / 20
+  const stroke = { width: Math.max(1, 1.5 * s), color: INK, join: 'round' as const }
+  // Shapes in a 20×20 box centred on (10, 10), like the SVG ones.
+  const at = (px: number, py: number): [number, number] => [x + (px - 10) * s, y + (py - 10) * s]
+  switch (symbol) {
+    case 'circle':
+      g.circle(x, y, 6.5 * s)
+        .fill(fill)
+        .stroke(stroke)
+      break
+    case 'sun':
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2
+        g.moveTo(...at(10 + Math.cos(a) * 5.5, 10 + Math.sin(a) * 5.5)).lineTo(
+          ...at(10 + Math.cos(a) * 8.5, 10 + Math.sin(a) * 8.5)
+        )
+      }
+      g.stroke({ ...stroke, cap: 'round' })
+      g.circle(x, y, 4 * s)
+        .fill(fill)
+        .stroke(stroke)
+      break
+    case 'drop':
+      g.moveTo(...at(10, 2.5))
+        .bezierCurveTo(...at(7, 7), ...at(5, 9.6), ...at(5, 12.4))
+        .bezierCurveTo(...at(5, 15.2), ...at(7.2, 17.4), ...at(10, 17.4))
+        .bezierCurveTo(...at(12.8, 17.4), ...at(15, 15.2), ...at(15, 12.4))
+        .bezierCurveTo(...at(15, 9.6), ...at(13, 7), ...at(10, 2.5))
+        .closePath()
+        .fill(fill)
+        .stroke(stroke)
+      break
+    case 'heart':
+      g.moveTo(...at(10, 16.5))
+        .bezierCurveTo(...at(10, 16.5), ...at(3, 12.3), ...at(3, 7.6))
+        .bezierCurveTo(...at(3, 4.2), ...at(8, 3.2), ...at(10, 6))
+        .bezierCurveTo(...at(12, 3.2), ...at(17, 4.2), ...at(17, 7.6))
+        .bezierCurveTo(...at(17, 12.3), ...at(10, 16.5), ...at(10, 16.5))
+        .closePath()
+        .fill(fill)
+        .stroke(stroke)
+      break
+    case 'square':
+      g.roundRect(x - 6 * s, y - 6 * s, 12 * s, 12 * s, 1.5 * s)
+        .fill(fill)
+        .stroke(stroke)
+      break
+  }
 }
 
 /** A filled, outlined polygon. */
@@ -357,20 +425,53 @@ const STATION_ART: Record<StationType, StationArt> = {
     panel(g, southFace(0.36, 0.64, 0.9, 16, 40), 0x2f3550)
     const drip = worldToScreen(0.5, 0.9, 14)
     g.circle(drip.x, drip.y, 4).fill(PALETTE.pigments[0]).stroke({ width: 1.5, color: INK })
-    // A ring of pigment canisters on top.
-    const ring = PALETTE.pigments.map((color, i) => {
-      const angle = (i / PALETTE.pigments.length) * Math.PI * 2
+    // The ingredient canisters on top, each with its symbol on a label (the Mixing spec: no
+    // ingredient is known by its color alone), in an arc behind the can's spot in the middle.
+    // Labels sit near the tops, and the ones further back stand taller, so every label shows
+    // over a can in the mixer.
+    const spots = [
+      { angle: -225, h: 26 },
+      { angle: -180, h: 37 },
+      { angle: -135, h: 47 },
+      { angle: -90, h: 37 },
+      { angle: -45, h: 26 },
+    ].map(({ angle, h }) => ({
+      u: 0.5 + 0.3 * Math.cos((angle * Math.PI) / 180),
+      v: 0.5 + 0.3 * Math.sin((angle * Math.PI) / 180),
+      h,
+    }))
+    const ring = CONFIG.ingredients.map((ingredient, i) => {
+      const spot = spots[i % spots.length]
       return {
-        u: 0.5 + 0.27 * Math.cos(angle),
-        v: 0.5 + 0.27 * Math.sin(angle),
-        r: 0.07,
-        z0: ART_HEIGHTS.mixer,
-        h: 22,
-        body: color,
-        top: tint(color, 0.35),
+        spec: {
+          u: spot.u,
+          v: spot.v,
+          r: 0.1,
+          z0: ART_HEIGHTS.mixer,
+          h: spot.h,
+          body: ingredient.swatch,
+          top: tint(ingredient.swatch, 0.35),
+        },
+        ingredient,
       }
     })
-    cylinders(g, ring)
+    for (const { spec, ingredient } of ring.sort(
+      (a, b) => a.spec.u + a.spec.v - (b.spec.u + b.spec.v)
+    )) {
+      cylinder(g, spec)
+      const base = worldToScreen(spec.u, spec.v, spec.z0)
+      const { rx } = isoCircleRadii(spec.r)
+      const labelY = base.y - spec.h + LABEL_FROM_TOP
+      // Inset so the canister's outline stays whole.
+      const inset = 1.2
+      g.rect(
+        base.x - rx + inset,
+        labelY - LABEL_HALF_HEIGHT,
+        (rx - inset) * 2,
+        LABEL_HALF_HEIGHT * 2
+      ).fill(PALETTE.cream)
+      ingredientSymbol(g, ingredient.symbol, base.x, labelY, rx * 1.5, ingredient.swatch)
+    }
   },
 
   lidStation(g) {

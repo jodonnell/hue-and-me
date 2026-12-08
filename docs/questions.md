@@ -50,6 +50,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Movement on Dvorak (from 2.3).** Default: movement keys are by position (`, O A E` on Dvorak, keeping WASD's shape); only action keys can be moved to their printed letters. Alternative: an option to move movement to the printed W A S D too.
 - **Taking a can your partner is hammering (from 2.5).** Default: allowed (progress stays with the can). Alternative: blocked with "Your partner is hammering".
 - **What the lid station accepts (from 2.5).** Default: only cans it can lid, refused with a reason when you try to put one down. Alternative: accept any can like a counter and explain on Interact.
+- **Where the color book sits (from 2.6).** Default: a 22rem panel on the right, which covers the shaker and shelf on narrower windows. Alternative: left side, or narrower.
+- **Pins in two tabs of one browser (from 2.6).** Default: pins are per browser, so `?seat` tabs share them. Alternative: per seat.
+- **Locked colors in the book (from 2.6).** Default: shown and marked with what unlocks them. Alternative: hidden.
 
 ## Defaults to tune in playtesting
 

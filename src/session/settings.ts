@@ -1,4 +1,4 @@
-import { APRONS, cleanName, type Apron } from '@/src/sim'
+import { APRONS, CONFIG, cleanName, type Apron } from '@/src/sim'
 import {
   BINDING_ACTIONS,
   DEFAULT_KEY_BINDINGS,
@@ -12,8 +12,8 @@ import {
 } from './keyboardLayouts'
 
 /*
- * This browser's settings: key bindings, keyboard layout, volumes, UI scale, reduced motion, and the name and
- * apron to start a lobby with. They are the player's own: kept in this browser's `localStorage`
+ * This browser's settings: key bindings, keyboard layout, volumes, UI scale, reduced motion, the name and
+ * apron to start a lobby with, and the colors pinned in the color book. They are the player's own: kept in this browser's `localStorage`
  * under one key, never sent to the partner. What's stored is untrusted (another version of the
  * game, an extension, a hand edit), so it is read back through `parseSettings`, which never
  * throws: unknown fields are dropped and anything unusable falls back to its default.
@@ -43,6 +43,11 @@ export interface Settings {
   playerName: string
   /** The apron last picked in a lobby: new lobbies ask for it if it's free. */
   apron: Apron | null
+  /**
+   * Catalog color codes this player pinned in the color book, oldest first (at most
+   * `SETTINGS_CONFIG.maxPinnedColors`). The book lists them first; the mixer panel shows them.
+   */
+  pinnedColors: readonly string[]
 }
 
 export const SETTINGS_CONFIG = {
@@ -56,6 +61,8 @@ export const SETTINGS_CONFIG = {
   maxKeysPerAction: 2,
   /** UI scale choices, in percent. */
   uiScales: [80, 90, 100, 110, 125, 150] as readonly number[],
+  /** Most colors pinned in the color book at once. */
+  maxPinnedColors: 6,
 } as const
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -68,6 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
   reducedMotion: 'system',
   playerName: '',
   apron: null,
+  pinnedColors: [],
 }
 
 /**
@@ -291,6 +299,35 @@ function volume(value: unknown, fallback: number): number {
   return Math.min(100, Math.max(0, Math.round(value)))
 }
 
+/**
+ * Reads stored pins: catalog codes only (a color since removed is dropped), each once, at most
+ * `SETTINGS_CONFIG.maxPinnedColors`, oldest kept.
+ */
+export function parsePinnedColors(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const pins: string[] = []
+  for (const code of value) {
+    if (pins.length >= SETTINGS_CONFIG.maxPinnedColors) break
+    if (typeof code !== 'string' || pins.includes(code)) continue
+    if (CONFIG.colors.some((color) => color.code === code)) pins.push(code)
+  }
+  return pins
+}
+
+/** What became of pinning or unpinning a color. */
+export type PinResult = { ok: true; pins: string[] } | { ok: false; reason: 'full' | 'unknown' }
+
+/**
+ * Pins a color (added last) or unpins it if pinned. Refused for a code not in the catalog, and
+ * when `SETTINGS_CONFIG.maxPinnedColors` are already pinned (`full`: unpin one first).
+ */
+export function togglePinnedColor(pins: readonly string[], code: string): PinResult {
+  if (pins.includes(code)) return { ok: true, pins: pins.filter((c) => c !== code) }
+  if (!CONFIG.colors.some((color) => color.code === code)) return { ok: false, reason: 'unknown' }
+  if (pins.length >= SETTINGS_CONFIG.maxPinnedColors) return { ok: false, reason: 'full' }
+  return { ok: true, pins: [...pins, code] }
+}
+
 /** Reads stored settings (any value at all), field by field; never throws. */
 export function parseSettings(value: unknown): Settings {
   if (!isRecord(value)) return DEFAULT_SETTINGS
@@ -317,6 +354,7 @@ export function parseSettings(value: unknown): Settings {
         : d.reducedMotion,
     playerName: typeof name === 'string' && name.length <= 256 ? cleanName(name) : '',
     apron: APRONS.find((a) => a === apron) ?? null,
+    pinnedColors: parsePinnedColors(get('pinnedColors')),
   }
 }
 
@@ -340,7 +378,7 @@ export interface SettingsStore {
   update(patch: Partial<Settings>): void
   /** Puts the key bindings back to the defaults. */
   resetBindings(): void
-  /** Puts every setting back to its default, except the remembered name and apron. */
+  /** Puts every setting back to its default, except the remembered name, apron and pins. */
   resetAll(): void
 }
 
@@ -405,7 +443,12 @@ export function createSettingsStore(
       set({ ...settings, bindings: DEFAULT_KEY_BINDINGS })
     },
     resetAll() {
-      set({ ...DEFAULT_SETTINGS, playerName: settings.playerName, apron: settings.apron })
+      set({
+        ...DEFAULT_SETTINGS,
+        playerName: settings.playerName,
+        apron: settings.apron,
+        pinnedColors: settings.pinnedColors,
+      })
     },
   }
 }

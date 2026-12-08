@@ -13,10 +13,18 @@ import {
   type PlayerHud,
   type SheenPickerHud,
 } from '@/src/session'
-import { CONFIG, totalOunces, type IngredientId, type SheenId } from '@/src/sim'
+import {
+  CONFIG,
+  colorByCode,
+  recipeOunces,
+  totalOunces,
+  type IngredientId,
+  type SheenId,
+} from '@/src/sim'
+import { RecipeParts } from './ColorBook'
 import { IngredientSymbol } from './IngredientSymbol'
 import { describeCan, ingredientName, keyLabel, mainKeyLabel, sheenName } from './prompts'
-import { useKeyLayout } from './settingsContext'
+import { useKeyLayout, useSettings } from './settingsContext'
 
 /** What the panels need from the game: their buttons' commands. */
 export interface PanelGame {
@@ -284,6 +292,7 @@ function MixerPanel({
           )
         })}
       </div>
+      <PinnedRecipes />
       {dispenseProblem && pours.length > 0 && (
         <p className="panel-problem" role="status">
           {dispenseProblem}
@@ -311,6 +320,29 @@ function MixerPanel({
           Cancel ({mainKeyLabel(bindings, 'cancel', layout)})
         </button>
       </div>
+    </section>
+  )
+}
+
+/**
+ * This player's pinned colors from the color book, as a read-only reminder in the mixer panel.
+ * Never fills anything in: the pours are still entered by hand.
+ */
+function PinnedRecipes() {
+  const { pinnedColors } = useSettings()
+  const colors = pinnedColors.flatMap((code) => colorByCode(code) ?? [])
+  if (colors.length === 0) return null
+  return (
+    <section className="pinned-recipes" aria-label="Pinned colors">
+      <h3>Pinned</h3>
+      <ul>
+        {colors.map((color) => (
+          <li key={color.code}>
+            <strong>{color.code}</strong> {color.name}:{' '}
+            <RecipeParts ounces={recipeOunces(color)} compact />
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }

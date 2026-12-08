@@ -75,6 +75,14 @@ export interface PlayerHud {
   sheenPicker: SheenPickerHud | null
   /** A short-lived message for this player (e.g. why Dispense was refused), or `null`. */
   notice: string | null
+  /** What's unlocked, for the color book: color codes and sheens, in config order. */
+  unlocks: UnlocksHud
+}
+
+/** The unlocked colors and sheens (the color book marks the rest as locked). */
+export interface UnlocksHud {
+  colors: readonly string[]
+  sheens: readonly SheenId[]
 }
 
 export interface HudOptions {
@@ -138,6 +146,7 @@ export function selectPlayerHud(
       ? { options: state.unlocks.sheens.map((id) => ({ id, stock: state.stock.sheens[id] })) }
       : null,
     notice,
+    unlocks: { colors: [...state.unlocks.colors], sheens: [...state.unlocks.sheens] },
   }
 }
 
@@ -200,6 +209,8 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
     sameFocusHud(a.otherFocus, b.otherFocus) &&
     sameMixer(a.mixer, b.mixer) &&
     samePicker(a.sheenPicker, b.sheenPicker) &&
-    a.notice === b.notice
+    a.notice === b.notice &&
+    sameList(a.unlocks.colors, b.unlocks.colors, (x, y) => x === y) &&
+    sameList(a.unlocks.sheens, b.unlocks.sheens, (x, y) => x === y)
   )
 }

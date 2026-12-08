@@ -29,6 +29,7 @@ function hud(
     mixer: null,
     sheenPicker: null,
     notice: null,
+    unlocks: { colors: [], sheens: [] },
   }
 }
 

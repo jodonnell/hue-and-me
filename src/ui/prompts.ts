@@ -8,6 +8,7 @@ import {
   type Ounces,
   type SheenId,
   type StationType,
+  type UnlockGroup,
 } from '@/src/sim'
 import {
   QWERTY_LAYOUT,
@@ -254,4 +255,18 @@ export function hudPrompts(
 /** An ingredient's display name. */
 export function ingredientName(id: IngredientId): string {
   return CONFIG.ingredients.find((i) => i.id === id)?.name ?? id
+}
+
+/** What unlocks a locked color, by its unlock group (the Days spec's unlock table). */
+export const UNLOCK_GROUP_NOTES: Record<UnlockGroup, string> = {
+  start: 'Unlocked from the start',
+  early: 'Unlocks in the first days',
+  red: 'Unlocks with Red',
+  black: 'Unlocks with Black',
+  late: 'Unlocks late in the game',
+}
+
+/** A display color as CSS. */
+export function cssColor(rgb: number | null): string {
+  return rgb === null ? 'transparent' : `#${rgb.toString(16).padStart(6, '0')}`
 }

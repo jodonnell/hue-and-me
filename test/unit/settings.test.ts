@@ -9,8 +9,10 @@ import {
   isBindableKey,
   loadSettings,
   parseBindings,
+  parsePinnedColors,
   parseSettings,
   reducedMotionOn,
+  togglePinnedColor,
   type KeyBindings,
   type SettingsStorage,
 } from '@/src/session'
@@ -295,6 +297,52 @@ describe('the settings store (persistence and reset)', () => {
       )
     }
     expect(createSettingsStore(null).get()).toEqual(DEFAULT_SETTINGS)
+  })
+})
+
+describe('pinned colors (the color book)', () => {
+  it('pins a color last, unpins it, and refuses unknown codes', () => {
+    expect(togglePinnedColor([], 'BLU-02')).toEqual({ ok: true, pins: ['BLU-02'] })
+    expect(togglePinnedColor(['BLU-02'], 'WHT-01')).toEqual({
+      ok: true,
+      pins: ['BLU-02', 'WHT-01'],
+    })
+    expect(togglePinnedColor(['BLU-02', 'WHT-01'], 'BLU-02')).toEqual({
+      ok: true,
+      pins: ['WHT-01'],
+    })
+    expect(togglePinnedColor([], 'NOPE-99')).toEqual({ ok: false, reason: 'unknown' })
+  })
+
+  it(`holds at most ${SETTINGS_CONFIG.maxPinnedColors} pins`, () => {
+    const full = ['WHT-01', 'BLU-02', 'YLW-02', 'YLW-01', 'BLU-01', 'BLU-03']
+    expect(full).toHaveLength(SETTINGS_CONFIG.maxPinnedColors)
+    expect(togglePinnedColor(full, 'GRN-01')).toEqual({ ok: false, reason: 'full' })
+    // Unpinning still works when full.
+    expect(togglePinnedColor(full, 'WHT-01')).toMatchObject({ ok: true })
+  })
+
+  it('reads stored pins defensively: catalog codes only, once each, capped', () => {
+    expect(parsePinnedColors(undefined)).toEqual([])
+    expect(parsePinnedColors('BLU-02')).toEqual([])
+    expect(parsePinnedColors(['BLU-02', 7, null, 'BLU-02', 'nope', 'RED-01'])).toEqual([
+      'BLU-02',
+      'RED-01',
+    ])
+    const many = ['WHT-01', 'BLU-02', 'YLW-02', 'YLW-01', 'BLU-01', 'BLU-03', 'GRN-01', 'GRN-02']
+    expect(parsePinnedColors(many)).toEqual(many.slice(0, SETTINGS_CONFIG.maxPinnedColors))
+    expect(parseSettings({ pinnedColors: { 0: 'BLU-02' } }).pinnedColors).toEqual([])
+  })
+
+  it('keeps pins in this browser, and through Reset all', () => {
+    const storage = memoryStorage()
+    const store = createSettingsStore(storage)
+    store.update({ pinnedColors: ['PNK-01', 'BLU-02'] })
+    expect(createSettingsStore(storage).get().pinnedColors).toEqual(['PNK-01', 'BLU-02'])
+    store.resetAll()
+    expect(store.get().pinnedColors).toEqual(['PNK-01', 'BLU-02'])
+    store.update({ pinnedColors: ['PNK-01', 'nope'] })
+    expect(store.get().pinnedColors).toEqual(['PNK-01'])
   })
 })
 

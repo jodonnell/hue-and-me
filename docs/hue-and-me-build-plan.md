@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 5/10        |
+| 2    | Paint production and customers             | 6/10        |
 | 3    | Days, finances, inventory and storage      | not planned |
 | 4    | Warehouse, equipment and cooperation       | not planned |
 | 5    | Polish, tutorial, balancing and deployment | not planned |
@@ -147,7 +147,7 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - Shaker: accepts only sealed cans; runs exactly 15 s unattended with a clockwise clock; vibrates and shows done; stays occupied until the can is taken out, which marks it finished.
   - **Done when:** tests cover lidding refusals (not full, no sheen), interrupted and shared hammering, shaker refusing unsealed cans, exact 15 s timing (sim ticks), and nothing being collected twice in networked play.
 
-- [ ] **2.6 Color book and accessibility**
+- [x] **2.6 Color book and accessibility**
   - Tab opens each player's own searchable color book (the Mixing spec): swatch, code, name, ounces per ingredient, price, sheen premiums, and pinned colors (pins stored per player, locally). It doesn't pause play and never fills in the mixer.
   - Ingredient symbols or patterns on canisters, in the mixer panel and in the book; cans and machine icons show code/name text as well as color (the Mixing spec accessibility).
   - **Done when:** tests cover search by code and name, pinning, locked colors being hidden or marked, the book not pausing the game, and every ingredient having a distinct name and symbol.
@@ -258,7 +258,7 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 1.9: Settings (key bindings, volumes, UI scale, reduced motion, remembered name and apron) live in `src/session/settings.ts` under `localStorage` key `hue-and-me-settings`; they're client-only and never sent to the partner. Defaults for keys stay in `DEFAULT_KEY_BINDINGS`.
 - 1.9: Each action has a main key and an optional second key; hammer is "hold Interact". Choosing a key another action uses swaps them; an action can't lose its only key. Esc is always Cancel's main key; Esc while choosing a key cancels.
 - 1.9: Bindable keys: letters, digits, number pad, arrows, punctuation, Shift, Space, Tab, Enter and editing keys (not Ctrl/Alt/Cmd, Caps Lock or F-keys). In-game shortcuts ignore modifier combinations.
-- 1.9: Tab is the recipe-book key and is captured only while playing and not paused. Recipe book, orders and ping show "coming soon" hints bottom-right.
+- 1.9: Tab is the recipe-book key and is captured only while playing and not paused. Recipe book, orders and ping show "coming soon" hints bottom-right (the recipe book became the color book in 2.6).
 - 1.9: Stored settings are parsed field by field; an action left without a key gets its free default keys, else the first free letter or digit, keeping the rest of the remap.
 - 1.9: Volumes default to master 80, music 70, effects 80 (stored only). UI scale 80–150% scales the HTML overlay via `--ui-scale`, never the canvas. Reduced motion follows the system by default (On/Off override) and stops walk bob, highlight pulse, arrow bounce and CSS transitions.
 - 1.9: The lobby remembers the last name and apron you pick; as a guest it replaces a continued campaign's saved partner name. Settings is reachable only from the main menu in Task 1.
@@ -286,6 +286,10 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.5: Holding is `PlayerInput.hold`, sent every tick while Interact is down; a tap counts as one tick. Hammering counts only with empty hands, on the lid the player was focused on, and only with a matching `seenFocus` for presses. Two players hammering make single-speed progress. Progress stays with the can if it's picked up. Holding never repeats any other action. Protocol 7.
 - 2.5: The host's input queue never repeats a held Interact for a stalled guest, and never drops or merges held inputs when catching up (so a backlog only shrinks once the guest lets go). The shaker counts from the tick after the can goes in and is done exactly 300 ticks (15 s) later; taking it out early is refused, and taking it out marks it finished.
 - 2.5: Render: progress pill and mallet blows over the lid station, clockwise clock with seconds left over the shaker, vibration while running, a "Done" badge; reduced motion keeps only the static bar, clock and badge. No audio yet.
+- 2.6: The color book is local UI state (never sim state or sent to the partner). Tab or its hint toggles it during unpaused play with no panel open; it opens with the cursor in the search box, where the game ignores typing. Enter leaves the search box with the book open so you can walk; Tab or Esc closes it (Esc closes the book before the host's menu, also while paused). Character keys type in the search box even if bound to Cancel or the book.
+- 2.6: Search matches every typed word against code or name, ignoring case, dashes and spaces. Locked colors are listed after unlocked ones, marked with what unlocks them; pins come first. Prices are shown for a chosen sheen using the sim's `sellingPrice`.
+- 2.6: Pins live in settings (`pinnedColors`), at most 6, catalog codes only, kept by Reset all; locked colors can be pinned. The mixer panel shows pinned recipes read-only.
+- 2.6: The mixer carries 5 labelled ingredient canisters (symbol on each). Cans outside the mixer carry a tag: the code for a full catalog color, "Custom" for other full cans, and "W1 B1 · 2/4 oz" for partly filled cans; empty cans and cans in the mixer have none. Book search and sort live in `src/session/colorBook.ts` (presentation, not game rules).
 
 ## Development spec: development instructions
 

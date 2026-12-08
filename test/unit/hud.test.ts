@@ -26,6 +26,7 @@ describe('selectPlayerHud', () => {
       mixer: null,
       sheenPicker: null,
       notice: null,
+      unlocks: { colors: ['WHT-01', 'BLU-02', 'YLW-02'], sheens: ['matte', 'semiGloss'] },
     })
   })
 
@@ -75,5 +76,13 @@ describe('playerHudEqual', () => {
     expect(playerHudEqual(base, { ...base, focus: { ...base.focus!, action: 'pickUp' } })).toBe(
       false
     )
+    // Unlocks (for the color book).
+    const more = { colors: [...base.unlocks.colors, 'RED-01'], sheens: base.unlocks.sheens }
+    expect(playerHudEqual(base, { ...base, unlocks: more })).toBe(false)
+    const sheens = {
+      colors: base.unlocks.colors,
+      sheens: [...base.unlocks.sheens, 'satin' as const],
+    }
+    expect(playerHudEqual(base, { ...base, unlocks: sheens })).toBe(false)
   })
 })

@@ -16,8 +16,8 @@ export type MoveAction = 'moveUp' | 'moveDown' | 'moveLeft' | 'moveRight'
 export type CommandAction = KeyCommand
 
 /**
- * Keys for the screen's shortcuts (the Controls spec): the recipe book, active orders and ping. They have
- * no feature behind them yet; the HUD says "coming soon".
+ * Keys for the screen's shortcuts (the Controls spec): the recipe book (the color book), active
+ * orders and ping. Orders and ping have no feature behind them yet; the HUD says "coming soon".
  */
 export type ShortcutAction = 'recipeBook' | 'orders' | 'ping'
 

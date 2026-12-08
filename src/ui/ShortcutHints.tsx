@@ -7,6 +7,10 @@ interface ShortcutHintsProps {
   bindings: KeyBindings
   /** Whether the shortcut keys are listened for (not while paused or after the game ended). */
   active: boolean
+  /** Opens or closes the color book (the recipe-book key, or clicking its hint). */
+  onRecipeBook?: () => void
+  /** Whether the color book is open (its hint shows as pressed). */
+  recipeBookOpen?: boolean
 }
 
 const SHORTCUTS: readonly ShortcutAction[] = ['recipeBook', 'orders', 'ping']
@@ -16,19 +20,32 @@ export const COMING_SOON_MS = 2000
 
 /**
  * Bottom-right HUD (the UI spec): the recipe book, orders and ping shortcuts with their bound keys.
- * None of them exist yet, so pressing the key (or clicking the hint) says "coming soon". While
- * `active`, their keys don't do what the browser would (Tab doesn't move focus).
+ * The recipe-book key (or clicking its hint) opens and closes the color book; orders and ping
+ * don't exist yet, so they say "coming soon". While `active`, their keys don't do what the
+ * browser would (Tab doesn't move focus).
  */
-export function ShortcutHints({ bindings, active }: ShortcutHintsProps) {
+export function ShortcutHints({
+  bindings,
+  active,
+  onRecipeBook,
+  recipeBookOpen = false,
+}: ShortcutHintsProps) {
   const layout = useKeyLayout()
   const [note, setNote] = useState<string | null>(null)
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const show = useCallback((action: ShortcutAction) => {
-    setNote(`${ACTION_LABELS[action]}: coming soon`)
-    if (hideTimer.current) clearTimeout(hideTimer.current)
-    hideTimer.current = setTimeout(() => setNote(null), COMING_SOON_MS)
-  }, [])
+  const show = useCallback(
+    (action: ShortcutAction) => {
+      if (action === 'recipeBook' && onRecipeBook) {
+        onRecipeBook()
+        return
+      }
+      setNote(`${ACTION_LABELS[action]}: coming soon`)
+      if (hideTimer.current) clearTimeout(hideTimer.current)
+      hideTimer.current = setTimeout(() => setNote(null), COMING_SOON_MS)
+    },
+    [onRecipeBook]
+  )
   useEffect(
     () => () => {
       if (hideTimer.current) clearTimeout(hideTimer.current)
@@ -63,10 +80,12 @@ export function ShortcutHints({ bindings, active }: ShortcutHintsProps) {
               type="button"
               className="shortcut-button"
               tabIndex={-1}
+              aria-pressed={action === 'recipeBook' && onRecipeBook ? recipeBookOpen : undefined}
               onClick={(event) => {
                 // Don't keep focus: Space (pick up / place) would press the button again.
                 event.currentTarget.blur()
-                show(action)
+                // Like the keys: nothing while paused or with a panel open.
+                if (active) show(action)
               }}
             >
               <kbd>{mainKeyLabel(bindings, action, layout)}</kbd> {ACTION_LABELS[action]}

@@ -747,7 +747,7 @@
   border: 0;
 }
 
-/* Bottom-right HUD: shortcuts that are coming soon */
+/* Bottom-right HUD: the shortcuts (color book; orders and ping are coming soon) */
 
 .shortcut-hints {
   position: absolute;
@@ -1028,4 +1028,218 @@
 
 .settings-section .small-button + .small-button {
   margin-left: 0.5rem;
+}
+
+.shortcut-button[aria-pressed='true'] {
+  background: var(--teal);
+  color: #fff;
+}
+
+.shortcut-button[aria-pressed='true'] kbd {
+  color: var(--ink);
+}
+
+/* The color book (Tab): this player's own recipe reference, beside the game */
+
+.color-book {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  bottom: 8.5rem;
+  display: flex;
+  flex-direction: column;
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 0.75rem 0.9rem 0.6rem;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.color-book-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.color-book h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.color-book-search-label {
+  margin-top: 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.color-book-search {
+  padding: 0.35rem 0.6rem;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+}
+
+.color-book-search:focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 1px;
+}
+
+.color-book-hint,
+.color-book-count,
+.color-book-note {
+  margin: 0.3rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.color-book-note {
+  font-weight: 700;
+  color: var(--orange-dark);
+}
+
+.color-book-sheens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.color-book-sheens legend {
+  float: left;
+  margin-right: 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.8;
+}
+
+.sheen-choice,
+.pin-button {
+  cursor: pointer;
+  padding: 0.1rem 0.45rem;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+}
+
+.sheen-choice[aria-pressed='true'],
+.pin-button[aria-pressed='true'] {
+  background: var(--teal);
+  color: #fff;
+}
+
+.color-book-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.color-entry {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.color-entry.is-pinned {
+  background: rgba(31, 158, 148, 0.08);
+}
+
+.color-entry.is-locked .color-swatch,
+.color-entry.is-locked .color-entry-title,
+.color-entry.is-locked .recipe-parts,
+.color-entry.is-locked .color-price {
+  opacity: 0.55;
+}
+
+.color-swatch {
+  width: 1.8rem;
+  height: 1.8rem;
+  border: 2px solid var(--ink);
+  border-radius: 50% 50% 45% 45%;
+}
+
+.color-entry-body {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.color-entry-title {
+  font-size: 0.95rem;
+}
+
+.color-code {
+  font-variant-numeric: tabular-nums;
+}
+
+.recipe-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.6rem;
+  font-size: 0.8rem;
+}
+
+.recipe-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.recipe-part .ingredient-symbol {
+  width: 1rem;
+  height: 1rem;
+}
+
+.locked-note {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--orange-dark);
+}
+
+.color-price {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pinned colors in the mixer panel (read only) */
+
+.pinned-recipes {
+  margin-top: 0.6rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+}
+
+.pinned-recipes h3 {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.pinned-recipes ul {
+  margin: 0.15rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.pinned-recipes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
 }

@@ -1,7 +1,8 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { GameViewOptions } from '@/src/render'
 import { createKeyboardInput, createLocalGame } from '@/src/session'
 import { CONFIG } from '@/src/sim'
+import { ColorBook } from './ColorBook'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
 import { MovementKeys } from './MovementKeys'
@@ -39,6 +40,12 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
   const { bindings } = useSettings()
   const layout = useKeyLayout()
   const { hostRef, error } = useGameCanvas(options, input)
+  // The color book (Tab): play goes on while it's open.
+  const [bookOpen, setBookOpen] = useState(false)
+  const toggleBook = useCallback(() => setBookOpen((open) => !open), [])
+  const closeBook = useCallback(() => setBookOpen(false), [])
+  const panelOpen = hud.mixer !== null || hud.sheenPicker !== null
+  const keysActive = !error && !panelOpen
 
   useEffect(() => {
     game.start()
@@ -72,9 +79,20 @@ export default function LocalTestScreen({ title = 'Local Test', onBack }: LocalT
       </section>
       <PlayerHudPanel name={PLAYER_NAMES.p1} hud={hud} bindings={bindings} />
       <ProductionPanels hud={hud} game={game} input={input} bindings={bindings} />
+      {bookOpen && (
+        <ColorBook
+          unlocks={hud.unlocks}
+          bindings={bindings}
+          onClose={closeBook}
+          escActive={keysActive}
+          searchEnabled={!panelOpen}
+        />
+      )}
       <ShortcutHints
         bindings={bindings}
-        active={!error && hud.mixer === null && hud.sheenPicker === null}
+        active={keysActive}
+        onRecipeBook={toggleBook}
+        recipeBookOpen={bookOpen}
       />
       {error && (
         <p className="local-test-error" role="alert">
