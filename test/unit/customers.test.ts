@@ -463,6 +463,31 @@ describe('customer pathfinding', () => {
     expect(next.customers[0].moving).toBe(false)
   })
 
+  it("lets two customers who each want the other one's tile pass each other", () => {
+    // One stands where the other wants to go, and wants to go where the other stands (as when
+    // one walks up to collect while the other walks back to wait): without passing they'd wait
+    // for each other forever.
+    let s = spawnSeveral(quietGame(), 2)
+    const [a, b] = s.customers
+    const place = (c: Customer, at: { x: number; y: number }, goal: { x: number; y: number }) => ({
+      ...c,
+      phase: 'waiting' as const,
+      orderNumber: null,
+      collectSpot: null,
+      tile: at,
+      x: center(at.x),
+      y: center(at.y),
+      waitSpot: goal,
+      moving: false,
+    })
+    const left = { x: 3, y: 10 }
+    const right = { x: 4, y: 10 }
+    s = { ...s, customers: [place(a, left, right), place(b, right, left)] }
+    s = settle(s)
+    expect(customer(s, a.id).tile).toEqual(right)
+    expect(customer(s, b.id).tile).toEqual(left)
+  })
+
   it("doesn't block players: a player can walk through a customer", () => {
     let s = settle(spawn(quietGame({ x: center(1), y: center(8) })))
     // The customer is at (1, 7); p1 walks north up the queue column through them.

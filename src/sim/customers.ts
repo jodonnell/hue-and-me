@@ -613,18 +613,31 @@ function sign(value: number): Axis {
   return value > 0 ? 1 : value < 0 ? -1 : 0
 }
 
-/** One tick of walking for one customer (see the comment at the top). */
+/**
+ * One tick of walking for one customer (see the comment at the top). `goals` holds where every
+ * customer is heading: two customers who each want the tile the other is on (say one going up to
+ * collect where the other stands, and that one going back to the first one's tile to wait) pass
+ * each other instead of waiting for each other forever.
+ */
 function walk(
   state: GameState,
   customer: Customer,
   goal: Readonly<TilePoint>,
   players: ReadonlySet<string>,
+  goals: ReadonlyMap<string, TilePoint>,
   config: Config
 ): Customer {
   const blocked = new Set(players)
   for (const other of state.customers) {
     if (other.id === customer.id) continue
-    for (const key of customerHeldTiles(other, config)) blocked.add(key)
+    const held = customerHeldTiles(other, config)
+    const theirGoal = goals.get(other.id)
+    const swapping =
+      theirGoal !== undefined &&
+      sameTile(theirGoal, customer.tile) &&
+      held.includes(`${goal.x},${goal.y}`)
+    if (swapping) continue
+    for (const key of held) blocked.add(key)
   }
   let tile = customer.tile
   if (customerSettled(customer, config)) {
@@ -788,9 +801,13 @@ export function advanceCustomers(state: GameState, config: Config = CONFIG): Gam
   const doors = entrances(next.layout, config)
   const exits = doors.map((d) => d.tile)
   const players = playerTiles(next, config)
+  const goals = new Map<string, TilePoint>()
   let queueIndex = 0
   for (const customer of next.customers) {
     const index = customer.phase === 'queueing' || customer.phase === 'ordering' ? queueIndex++ : 0
+    goals.set(customer.id, goalOf(customer, index, spots, exits))
+  }
+  for (const customer of next.customers) {
     if (customer.phase === 'ordering') continue
     const door =
       customer.phase === 'leaving' ? doors.find((d) => sameTile(d.tile, customer.tile)) : undefined
@@ -801,7 +818,8 @@ export function advanceCustomers(state: GameState, config: Config = CONFIG): Gam
         : { ...next, customers: next.customers.filter((c) => c.id !== customer.id) }
       continue
     }
-    const moved = walk(next, customer, goalOf(customer, index, spots, exits), players, config)
+    const goal = goals.get(customer.id) ?? customer.tile
+    const moved = walk(next, customer, goal, players, goals, config)
     if (moved !== customer) next = replaceCustomer(next, moved)
   }
   return next

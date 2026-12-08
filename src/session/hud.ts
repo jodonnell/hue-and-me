@@ -271,6 +271,8 @@ export interface ShopCreditHud {
   repay: number
   /** Still owed on an earlier credit, in whole dollars (0 with none). */
   owed: number
+  /** The share of each sale that repays it, in percent (`CONFIG.credit.repayPercent`). */
+  repayPercent: number
 }
 
 /** A shelf upgrade in the shop's storage tab. */
@@ -666,6 +668,7 @@ function selectCredit(state: GameState, step: DayStep, config: Config): ShopCred
     amount,
     repay: creditRepayment(amount, config),
     owed: state.creditOwed,
+    repayPercent: config.credit.repayPercent,
   }
 }
 

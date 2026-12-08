@@ -13,6 +13,7 @@
     "format": "prettier --check .",
     "format:write": "prettier --write .",
     "test": "vitest run --reporter dot",
+    "sim:economy": "ECONOMY_REPORT=1 vitest run test/unit/economyReport.test.ts --reporter dot",
     "preview": "vite preview",
     "deploy": "scripts/deploy.sh"
   },

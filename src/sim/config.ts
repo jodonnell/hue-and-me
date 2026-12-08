@@ -453,15 +453,40 @@ const values = {
     ounces: 8,
   },
   /**
+   * Equipment prices in dollars (the Warehouse spec), retuned in 3.7 from the economy
+   * simulation (`test/unit/economySim.ts`): a pair of human-speed bots can afford a second
+   * shaker at the end of day 7 and a third at the end of day 10. Machines are bought in Task 4; until
+   * then only the simulation reads them (the shaker's price).
+   */
+  equipment: {
+    worktable: 200,
+    supplyRack: 300,
+    lidStation: 400,
+    shaker: 800,
+    mixer: 1100,
+    autoLidHammer: 1600,
+    expressShaker: 2200,
+    advancedMixer: 2700,
+    dualShaker: 3500,
+  },
+  /** Expansion prices in dollars (the Warehouse spec), retuned with the equipment in 3.7. */
+  expansions: {
+    warehouse: 800,
+    warehouseExtension: 2000,
+    bulkSupplyRoom: 3800,
+    productionAnnex: 6400,
+  },
+  /**
    * Completed-paint shelf upgrades (the Leftover paint spec): the shelf's capacity after each and
-   * its price in dollars, in the order they're bought (each needs the one before). Bought in the
+   * its price in dollars, in the order they're bought (each needs the one before). Prices retuned
+   * in 3.7 with the equipment's (about 3× the spec's first draft, as the shaker). Bought in the
    * shop's storage tab (see `purchasing.ts`) and built at once (see `storage.ts`).
    */
   storageUpgrades: [
-    { capacity: 4, cost: 100 },
-    { capacity: 8, cost: 250 },
-    { capacity: 16, cost: 500 },
-    { capacity: 24, cost: 800 },
+    { capacity: 4, cost: 300 },
+    { capacity: 8, cost: 750 },
+    { capacity: 16, cost: 1500 },
+    { capacity: 24, cost: 2400 },
   ],
   /**
    * Where the completed-paint shelf's slots are in the starting store (see `storage.ts`). The
@@ -520,17 +545,27 @@ const values = {
    * stuck: offered in the shop between days when the players can't make any unlocked color from
    * their supplies and can't afford what they'd need to. Taking it adds `kit` to the cart, paid
    * by the supplier (its lines at shop prices, at most `maxAmount` in all; a line the store has
-   * no room for is left out). It is repaid automatically from the next sales (the whole of each
-   * sale until it's paid off) with `surchargePercent` on top, rounded once to whole dollars, half
-   * up. One credit at a time. See `credit.ts`.
+   * no room for is left out). It is repaid automatically from the next sales (`repayPercent` of
+   * each sale until it's paid off) with `surchargePercent` on top, rounded once to whole dollars,
+   * half up. One credit account. See `credit.ts`.
+   *
+   * Retuned in 3.7 from the economy simulation: the 3.6 kit (5 cans, 5 Matte, 16 oz White, 8 oz
+   * Blue) made only White and Sky Blue in Matte, a third of day 1's orders, and with every sale
+   * going to the supplier a team starting broke sold about one can a day for a week. The kit now
+   * makes every starting color in both starting sheens, and half of each sale repays it, so the
+   * same team serves nearly everyone from day 2.
    */
   credit: {
-    maxAmount: 60,
+    maxAmount: 75,
     surchargePercent: 20,
+    /** Whole percent of each sale (never tips) that repays the credit while it's owed. */
+    repayPercent: 50,
     kit: [
       { product: 'emptyCans', pack: 1, count: 1 },
-      { product: 'matte', pack: 1, count: 1 },
+      { product: 'matte', pack: 0, count: 3 },
+      { product: 'semiGloss', pack: 0, count: 2 },
       { product: 'white', pack: 1, count: 1 },
+      { product: 'yellow', pack: 0, count: 1 },
       { product: 'blue', pack: 0, count: 1 },
     ] as CreditKitLine[],
   },
@@ -564,7 +599,8 @@ const values = {
      * Production patience by the order's hardest color's complexity 1, 2, 3, 4: the Customers
      * spec's 80/95/110/125 plus 30 s, about the fastest one can can be made and handed over
      * (order to payment). A quick team can then find complexity 2–4 customers still happy and
-     * earn the top tip; complexity-1 orders (110 s) basically can't reach it. To tune later.
+     * earn the top tip. Checked in 3.7 on the Days spec's quieter days: complexity-1 orders earn
+     * it 38% of the time at human speed (77% for quick bots), so it's left as it is.
      */
     productionPatienceSeconds: [110, 125, 140, 155],
     /** Added to production patience for each can after the first. */

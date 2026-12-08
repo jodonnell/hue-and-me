@@ -47,6 +47,9 @@ import { toOunces } from '@/src/sim/paint'
 import { openDay, testCan } from './simHelpers'
 import { sampleSave } from './saveHelpers'
 
+/** The first two shelf upgrades (to 4 and 8 cans). */
+const [FOUR, EIGHT] = CONFIG.storageUpgrades
+
 /*
  * 3.5: leftover paint and storage. The shelf's upgrades (bought through the cart, built at once
  * and saved), paint kept on the shelf matched to new orders and delivered from there, and
@@ -127,7 +130,7 @@ function press(state: GameState, id: PlayerId = 'p1'): GameState {
 }
 
 /** Day 1's results with both players ready and this much cash. */
-function resultsReady(cash = 2000): GameState {
+function resultsReady(cash = 5000): GameState {
   const base = createGame(5, NO_ARRIVALS)
   const state: GameState = {
     ...base,
@@ -285,26 +288,29 @@ describe('buying shelf upgrades', () => {
     expect(upgrade(owned, 0)).toEqual({ ok: false, reason: 'The shelf already has that upgrade.' })
     expect(upgrade(owned, 3)).toEqual({ ok: false, reason: 'Shelf upgrades are bought in order.' })
     expect(mustUpgrade(owned, 2).day.cart).toEqual([{ product: 'shelf', pack: 2, count: 1 }])
-    expect(upgrade(resultsReady(99), 0)).toEqual({ ok: false, reason: 'Not enough cash.' })
+    expect(upgrade(resultsReady(FOUR.cost - 1), 0)).toEqual({
+      ok: false,
+      reason: 'Not enough cash.',
+    })
   })
 
   it('charges storage once and builds the bigger shelf when the host confirms', () => {
-    const cart = mustUpgrade(resultsReady(1000), 0, 1)
+    const cart = mustUpgrade(resultsReady(2000), 0, 1)
     const next = mustConfirm(cart)
     expect(next.day).toMatchObject({ number: 2, phase: 'beforeOpening', cart: [] })
-    expect(next.cash).toBe(1000 - 100 - 250)
-    expect(next.stats.spentOnStorage).toBe(350)
-    expect(next.day.stats.spentOnStorage).toBe(350)
+    expect(next.cash).toBe(2000 - FOUR.cost - EIGHT.cost)
+    expect(next.stats.spentOnStorage).toBe(FOUR.cost + EIGHT.cost)
+    expect(next.day.stats.spentOnStorage).toBe(FOUR.cost + EIGHT.cost)
     expect(shelfCapacity(next.layout)).toBe(8)
     // Buying is not a cost of the day's trading.
     expect(next.stats.waste).toBe(0)
     // Nothing more happens on a second confirm: the next day waits for its own marks.
     expect(confirmDay(next, NO_ARRIVALS).ok).toBe(false)
-    expect(next.cash).toBe(650)
+    expect(next.cash).toBe(2000 - FOUR.cost - EIGHT.cost)
   })
 
   it('builds the bigger shelf with paint already on it, the upgrades added by both players', () => {
-    const base = resultsReady(1000)
+    const base = resultsReady(2000)
     const withCans: GameState = {
       ...base,
       cans: [
@@ -318,7 +324,7 @@ describe('buying shelf upgrades', () => {
     const two = upgrade(one.value, 1, 1, 'p2')
     if (!two.ok) throw new Error(two.reason)
     const next = mustConfirm(two.value)
-    expect(next.cash).toBe(650)
+    expect(next.cash).toBe(2000 - FOUR.cost - EIGHT.cost)
     expect(shelfCapacity(next.layout)).toBe(8)
     expect(next.cans.map((c) => c.location)).toEqual([
       { kind: 'slot', stationId: 'shelf-1', slot: 0 },
@@ -331,7 +337,7 @@ describe('buying shelf upgrades', () => {
     const onShelf3 = { x: center(1), y: center(3) }
     const before = {
       ...base,
-      cash: 1000,
+      cash: 5000,
       layout: withShelfCapacity(base.layout, 8),
       players: base.players.map((p) => (p.id === 'p1' ? { ...p, ...onShelf3 } : p)),
     }
@@ -357,13 +363,14 @@ describe('buying shelf upgrades', () => {
     const shop = selectPlayerHud(state, 'p1').day.shop!
     expect(shop.shelfCapacity).toBe(2)
     expect(shop.projectedShelfCapacity).toBe(4)
-    expect(shop.total).toBe(100)
+    expect(shop.total).toBe(FOUR.cost)
+    const [, , sixteen, twentyFour] = CONFIG.storageUpgrades
     expect(shop.upgrades.map((u) => [u.capacity, u.cost, u.owned, u.inCart, u.addProblem])).toEqual(
       [
-        [4, 100, false, true, 'That upgrade is in the cart.'],
-        [8, 250, false, false, null],
-        [16, 500, false, false, 'Shelf upgrades are bought in order.'],
-        [24, 800, false, false, 'Shelf upgrades are bought in order.'],
+        [4, FOUR.cost, false, true, 'That upgrade is in the cart.'],
+        [8, EIGHT.cost, false, false, null],
+        [16, sixteen.cost, false, false, 'Shelf upgrades are bought in order.'],
+        [24, twentyFour.cost, false, false, 'Shelf upgrades are bought in order.'],
       ]
     )
   })

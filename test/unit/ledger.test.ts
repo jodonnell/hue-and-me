@@ -318,16 +318,16 @@ describe('sales, tips and waste', () => {
     s = ok(recordCredit(s, { cans: 14, sheens: 10, ingredients: 31 }, 66))
     expect(s.cash).toBe(START)
     expect(s.cash).toBe(expectedCash(s))
-    // A sale with a tip: the sale goes to the credit, the tip to the cash.
+    // A sale with a tip: half the sale goes to the credit (3.7), the rest and the tip to the cash.
     s = recordTip(recordSale(s, [{ canId: 'can-1', price: 26 }]), 3, 0)
-    expect(s.creditOwed).toBe(40)
-    expect(s.cash).toBe(START + 3)
+    expect(s.creditOwed).toBe(66 - 13)
+    expect(s.cash).toBe(START + 13 + 3)
     expect(s.cash).toBe(expectedCash(s))
     s = recordTip(recordSale(s, [{ canId: 'can-2', price: 50 }]), 2, 1)
-    expect(s.creditOwed).toBe(0)
-    expect(s.cash).toBe(START + 3 + 10 + 3)
+    expect(s.creditOwed).toBe(66 - 13 - 25)
+    expect(s.cash).toBe(START + 13 + 3 + 25 + 3)
     expect(s.cash).toBe(expectedCash(s))
-    expect(money(s.stats)).toMatchObject({ creditTaken: 55, creditRepaid: 66, tips: 6 })
+    expect(money(s.stats)).toMatchObject({ creditTaken: 55, creditRepaid: 38, tips: 6 })
     expect(s.day.stats).toEqual(s.stats)
   })
 

@@ -27,7 +27,10 @@ const can = (id: string, location: CanLocation): Can => ({
   assignment: null,
 })
 
-function atResults(cash = 500): GameState {
+/** The first two shelf upgrades' price (to 4, then 8 cans). */
+const UPGRADES_TO_8 = CONFIG.storageUpgrades[0].cost + CONFIG.storageUpgrades[1].cost
+
+function atResults(cash = 2000): GameState {
   const base = createGame(5)
   return {
     ...base,
@@ -116,7 +119,7 @@ describe('shelf upgrades in networked play', () => {
       { product: 'shelf', pack: 1, count: 1 },
     ])
     expect(guest.getHud().day.shop).toMatchObject({
-      total: 350,
+      total: UPGRADES_TO_8,
       shelfCapacity: 2,
       projectedShelfCapacity: 8,
     })
@@ -130,15 +133,15 @@ describe('shelf upgrades in networked play', () => {
     await pair.run(300)
     const state = pair.host.state
     expect(state.day.number).toBe(2)
-    expect(state.cash).toBe(500 - 350)
-    expect(state.stats.spentOnStorage).toBe(350)
+    expect(state.cash).toBe(2000 - UPGRADES_TO_8)
+    expect(state.stats.spentOnStorage).toBe(UPGRADES_TO_8)
     expect(shelfCapacity(state.layout)).toBe(8)
     // The shelf's can kept its slot.
     expect(state.cans.map((c) => c.location)).toEqual([slot('shelf-1', 1)])
     // The guest gets the new layout and draws from it.
     expect(shelfCapacity(guest.getFrame().current.layout)).toBe(8)
     expect(guest.getHud().day.shop).toMatchObject({ shelfCapacity: 8, projectedShelfCapacity: 8 })
-    expect(guest.getHud().cash).toBe(150)
+    expect(guest.getHud().cash).toBe(2000 - UPGRADES_TO_8)
   })
 
   it('takes a snapshot at the same tick as the last, layout and state (a confirm between ticks)', async () => {

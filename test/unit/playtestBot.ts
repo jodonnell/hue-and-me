@@ -4,6 +4,7 @@ import {
   canInSlot,
   changeCart,
   dayForecast,
+  earnUnlocks,
   forecastDayNumber,
   packSizes,
   productUnlocked,
@@ -13,6 +14,7 @@ import {
   carriedCan,
   collectionSpots,
   colorByCode,
+  complexity,
   confirmDay,
   dayAwaitsReady,
   dayStep,
@@ -63,9 +65,15 @@ import {
  *
  * Days: before opening and at the results, each bot marks itself ready (a `dayReady` press),
  * players without a bot count as ready (like solo play's idle partner), and the runner confirms
- * as the host would once everyone is. `untilResults` stops the run when a day's results show.
- * With `buy`, before marking ready the runner fills the shared cart for the forecast day (see
- * `shopFor`), so the bots can keep playing day after day without the debug restock.
+ * as the host would once everyone is. `untilResults` stops the run when a day's results show
+ * (started at the results, it plays on through the next day to its results). With `buy`, before
+ * marking ready the runner fills the shared cart for the forecast day (see `shopFor`), so the bots
+ * can keep playing day after day without the debug restock (the economy simulation,
+ * `economySim.ts`).
+ *
+ * Leftovers from a day that ended mid-job are handled as a player would: a can left in the mixer
+ * (its panel closed at lights out) is poured for a waiting item of its sheen if still empty, else
+ * taken out and thrown away; a can still in hands carries on or goes in the bin.
  */
 
 export interface BotOptions {
@@ -81,7 +89,10 @@ export interface BotOptions {
   buy?: boolean
   /** Called with a line about what each bot is doing while the shaker stands idle. */
   trace?: (line: string) => void
-  /** Stop as soon as a day's results show (before `ticks` run out). Default false. */
+  /**
+   * Stop as soon as a day's results show (before `ticks` run out); a run that starts at the
+   * results stops at the next day's. Default false.
+   */
   untilResults?: boolean
 }
 
@@ -103,13 +114,18 @@ export interface BotReport {
   queueSeconds: number[]
   /** Share of patience left when served. */
   patienceLeft: number[]
+  /**
+   * Every served order: its cans, the complexity of its hardest color, and the share of patience
+   * left when it completed.
+   */
+  served: { cans: number; complexity: number; patienceLeft: number }[]
   /** Share of working ticks (open or after hours) the shaker held a can that was still shaking. */
   shakerBusy: number
   /** The final state, for further checks. */
   state: GameState
 }
 
-type JobKind = 'unload' | 'load' | 'takeOrder' | 'lid' | 'start' | 'bin'
+type JobKind = 'unload' | 'load' | 'takeOrder' | 'lid' | 'start' | 'bin' | 'clearMixer'
 
 interface Job {
   kind: JobKind
@@ -131,6 +147,12 @@ interface Bot {
   stuck: number
   sidestep: { moveX: -1 | 0 | 1; moveY: -1 | 0 | 1; ticks: number } | null
   last: { x: number; y: number }
+  /**
+   * Getting nearer the tile it's walking to: the closest it has been (in tiles, Manhattan) and
+   * for how many ticks it hasn't got any closer. Two bots walking towards each other can each
+   * step round the other the same way at once, forever; the second bot then gives way.
+   */
+  progress: { target: string; best: number; ticks: number }
 }
 
 /** What a bot does this tick. */
@@ -391,19 +413,34 @@ function stockLow(state: GameState): boolean {
 
 /**
  * A simple buy-what-runs-low policy, as player p1 through the shared cart (taking the supplier
- * credit first when it's offered): each unlocked supply
- * is topped up towards twice the forecast day's high estimate (empty cans: the forecast's cans;
- * sheens and ingredients: their share), with the largest package that doesn't overshoot (else the
- * smallest), until the target, the storage room or the cash stops it.
+ * credit first when it's offered), from the forecast the shop shows (at the results, tomorrow's,
+ * with what tomorrow unlocks): each unlocked supply is topped up towards twice the forecast's high
+ * estimate (empty cans: the forecast's cans; sheens and ingredients: their share), each sheen to
+ * at most an even share of the sheen storage. One package per product per pass, the largest that
+ * doesn't overshoot (smaller ones if it doesn't fit), until the target, the storage room or the
+ * cash stops it. Reasonable, not perfect: it ignores which colors are popular and spends nothing
+ * on equipment or the shelf.
  */
 export function shopFor(state: GameState, config: Config = CONFIG): GameState {
   const step = dayStep(state.day)
   if (!step) return state
-  const forecast = dayForecast(forecastDayNumber(state.day), state.unlocks, config)
+  // The forecast the shop shows: at the results, for tomorrow with what it will unlock.
+  const forecastDay = forecastDayNumber(state.day)
+  const unlocks =
+    state.day.phase === 'results'
+      ? earnUnlocks(state.unlocks, forecastDay, state.stats, config).unlocks
+      : state.unlocks
+  const forecast = dayForecast(forecastDay, unlocks, config)
   const target = (product: ProductId): number => {
     if (product === 'emptyCans') return forecast.cans.max * 2
     const sheen = forecast.sheens.find((x) => x.id === product)
-    if (sheen) return sheen.max * 2
+    // All sheens share their storage: keep no more than an even share of it of each.
+    if (sheen) {
+      return Math.min(
+        sheen.max * 2,
+        Math.floor(config.stockCapacity.sheenUnits / forecast.sheens.length)
+      )
+    }
     return (forecast.ingredients.find((x) => x.id === product)?.max ?? 0) * 2
   }
   let next = state
@@ -412,20 +449,33 @@ export function shopFor(state: GameState, config: Config = CONFIG): GameState {
     const taken = changeCart(next, 'p1', { step, product: 'credit', pack: 0, delta: 1 }, config)
     if (taken.ok) next = taken.value
   }
-  for (const product of PRODUCT_IDS) {
-    if (!productUnlocked(next.unlocks, product)) continue
-    const sizes = packSizes(product, config)
-    for (let tries = 0; tries < 20; tries++) {
+  // One package per product per pass, so a shared limit (all sheens share their storage) is
+  // split fairly instead of going to whichever comes first.
+  const products = PRODUCT_IDS.filter((product) => productUnlocked(next.unlocks, product))
+  const full = new Set<ProductId>()
+  for (let pass = 0; pass < 40 && full.size < products.length; pass++) {
+    for (const product of products) {
+      if (full.has(product)) continue
       const have = stockAmount(projectedStock(next.stock, next.day.cart, config), product)
       const missing = target(product) - have
-      if (missing <= 0) break
+      if (missing <= 0) {
+        full.add(product)
+        continue
+      }
+      // The largest package that doesn't overshoot, else smaller ones while it doesn't fit.
       let pack = 0
-      sizes.forEach((units, i) => {
+      packSizes(product, config).forEach((units, i) => {
         if (units <= missing) pack = i
       })
-      const changed = changeCart(next, 'p1', { step, product, pack, delta: 1 }, config)
-      if (!changed.ok) break
-      next = changed.value
+      let bought = false
+      for (; pack >= 0 && !bought; pack--) {
+        const changed = changeCart(next, 'p1', { step, product, pack, delta: 1 }, config)
+        if (changed.ok) {
+          next = changed.value
+          bought = true
+        }
+      }
+      if (!bought) full.add(product)
     }
   }
   return next
@@ -450,6 +500,7 @@ export function runBots(
       stuck: 0,
       sidestep: null,
       last: { x: p?.x ?? 0, y: p?.y ?? 0 },
+      progress: { target: '', best: Infinity, ticks: 0 },
     }
   })
 
@@ -470,8 +521,11 @@ export function runBots(
     orderSeconds: [] as number[],
     queueSeconds: [] as number[],
     patienceLeft: [] as number[],
+    served: [] as BotReport['served'],
     shakerBusyTicks: 0,
   }
+  /** Each order's cans and hardest complexity, noted when it's placed. */
+  const orderShape = new Map<number, { cans: number; complexity: number }>()
   const arrivedAt = new Map<string, number>()
   const leaving = new Set<string>()
   const orderPlaced = new Map<number, number>()
@@ -584,6 +638,24 @@ export function runBots(
           stationId: mixer.id,
         }
       }
+      case 'clearMixer': {
+        // A can left in the mixer with no paint job (a panel closed by lights out): open the panel
+        // and take it out, then throw it away.
+        if (held) {
+          job.kind = 'bin'
+          return { kind: 'wait' }
+        }
+        const me = state.players.find((p) => p.id === bot.id)
+        if (me?.mixerLock) return { kind: 'input', input: { ...IDLE, action: 'mixerTake' } }
+        if (!inMixer || pouring) return { kind: 'done' }
+        return {
+          kind: 'act',
+          tile: workTile(mixer),
+          command: 'interact',
+          expect: 'openMixer',
+          stationId: mixer.id,
+        }
+      }
       case 'bin': {
         if (!held) return { kind: 'done' }
         const armed = state.players.find((p) => p.id === bot.id)?.disposalConfirm
@@ -690,6 +762,29 @@ export function runBots(
           !pouring &&
           Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) === config.canSizeOunces
     if (free('lid') && lidReady) return { kind: 'lid' }
+    // A can left in the mixer, not full, that nobody is working on (its panel was closed by
+    // lights out): pour it for a waiting item of its sheen if it's still empty, else clear it out.
+    const mixerBusy =
+      pouring ||
+      state.players.some((p) => p.mixerLock !== null) ||
+      bots.some((b) => b.job?.canId !== undefined && b.job.canId === inMixer?.id)
+    const poured = inMixer ? Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) : 0
+    if (
+      free('start') &&
+      free('clearMixer') &&
+      inMixer &&
+      poured < config.canSizeOunces &&
+      !mixerBusy
+    ) {
+      const claimed = new Set(
+        bots.flatMap((b) => (b.job?.item ? [`${b.job.item.order}/${b.job.item.index}`] : []))
+      )
+      const item = freeItems(state, claimed, config).find((i) => i.sheen === inMixer.sheen)
+      if (poured === 0 && item) {
+        return { kind: 'start', item: { order: item.order, index: item.index }, canId: inMixer.id }
+      }
+      return { kind: 'clearMixer' }
+    }
     if (free('start') && !inMixer && !me?.mixerLock) {
       const claimed = new Set(
         bots.flatMap((b) => (b.job?.item ? [`${b.job.item.order}/${b.job.item.index}`] : []))
@@ -721,6 +816,28 @@ export function runBots(
     return IDLE
   }
 
+  /**
+   * True if `bot` should stand still for a moment to let its partner by: it's not the first bot
+   * and hasn't got any closer to `tile` for a second (see `Bot.progress`).
+   */
+  function giveWay(state: GameState, bot: Bot, tile: TilePoint): boolean {
+    const me = state.players.find((p) => p.id === bot.id)
+    if (!me) return false
+    const here = tileOf(me, config)
+    const distance = Math.abs(here.x - tile.x) + Math.abs(here.y - tile.y)
+    const target = `${tile.x},${tile.y}`
+    const progress = bot.progress
+    if (progress.target !== target || distance < progress.best) {
+      bot.progress = { target, best: distance, ticks: 0 }
+      return false
+    }
+    progress.ticks += 1
+    if (progress.ticks < config.tickRate || bot === bots[0]) return false
+    bot.progress = { target, best: Infinity, ticks: 0 }
+    bot.wait = Math.round(config.tickRate / 2)
+    return true
+  }
+
   function inputFor(state: GameState, bot: Bot): PlayerInput {
     if (bot.sidestep) {
       const { moveX, moveY } = bot.sidestep
@@ -746,7 +863,7 @@ export function runBots(
         return step.input
       }
       const move = moveToward(state, bot, step.tile, config)
-      if (move) return move
+      if (move) return giveWay(state, bot, step.tile) ? IDLE : move
       if (step.kind === 'goto') return IDLE
       if (step.kind === 'hold') return { ...IDLE, hold: true }
       const focus = findFocus(state, bot.id, config)
@@ -769,12 +886,20 @@ export function runBots(
   }
 
   let state = start
+  const startedAtResults = start.day.phase === 'results' ? start.day.number : null
   let shopped: string | null = null
   let thrownAway = 0
   let ran = 0
   let workingTicks = 0
   for (let t = 0; t < ticks; t++) {
-    if (options.untilResults && state.day.phase === 'results' && t > 0) break
+    // (A run that starts at the results goes on through the next day to its results.)
+    if (
+      options.untilResults &&
+      state.day.phase === 'results' &&
+      state.day.number !== startedAtResults
+    ) {
+      break
+    }
     ran += 1
     if (doRestock && stockLow(state)) state = restock(state, config)
     const inputs: TickInputs = {}
@@ -856,6 +981,13 @@ export function runBots(
         if (c.exit === 'happy') {
           report.customersServed += 1
           report.patienceLeft.push(c.patience / Math.max(1, c.patienceTotal))
+          const shape = c.orderNumber !== null ? orderShape.get(c.orderNumber) : undefined
+          if (shape) {
+            report.served.push({
+              ...shape,
+              patienceLeft: c.patience / Math.max(1, c.patienceTotal),
+            })
+          }
           const placed = c.orderNumber !== null ? orderPlaced.get(c.orderNumber) : undefined
           if (placed !== undefined)
             report.orderSeconds.push((state.tick - placed) / config.tickRate)
@@ -866,6 +998,15 @@ export function runBots(
     for (const o of state.orders) {
       if (!orderPlaced.has(o.number)) {
         orderPlaced.set(o.number, o.placedTick)
+        orderShape.set(o.number, {
+          cans: o.items.length,
+          complexity: Math.max(
+            ...o.items.map((item) => {
+              const color = colorByCode(item.color, config)
+              return color ? complexity(recipeOunces(color)) : 1
+            })
+          ),
+        })
         report.ordersTaken += 1
       }
     }
@@ -883,6 +1024,7 @@ export function runBots(
     orderSeconds: report.orderSeconds,
     queueSeconds: report.queueSeconds,
     patienceLeft: report.patienceLeft,
+    served: report.served,
     shakerBusy: report.shakerBusyTicks / Math.max(1, workingTicks),
     state,
   }

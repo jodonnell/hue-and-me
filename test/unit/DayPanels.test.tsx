@@ -404,6 +404,9 @@ describe('solo play', () => {
 })
 
 describe('the shop between days', () => {
+  /** The first two shelf upgrades (to 4 and 8 cans). */
+  const [FOUR, EIGHT] = CONFIG.storageUpgrades
+
   function atResults(cart: GameState['day']['cart'] = []): GameState {
     const base = createGame(2)
     return { ...base, day: { ...base.day, phase: 'results', ticksLeft: null, cart } }
@@ -479,11 +482,13 @@ describe('the shop between days', () => {
     expect(screen.getByRole('group', { name: 'White, 32 oz' })).toHaveTextContent('$29')
     fireEvent.click(screen.getByRole('tab', { name: 'Storage' }))
     expect(screen.getByText(/The shelf holds 2 cans/)).toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /4 cans \$100/ })).toBeInTheDocument()
+    expect(
+      screen.getByRole('row', { name: new RegExp(`4 cans \\$${FOUR.cost}`) })
+    ).toBeInTheDocument()
   })
 
   it('adds the next shelf upgrade to the cart; later ones wait for it', () => {
-    const { onCartChange } = shopPanel(atResults())
+    const { onCartChange } = shopPanel({ ...atResults(), cash: FOUR.cost })
     fireEvent.click(screen.getByRole('tab', { name: 'Storage' }))
     expect(screen.getByRole('button', { name: 'Add Shelf for 8 cans' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Add Shelf for 4 cans' }))
@@ -496,9 +501,13 @@ describe('the shop between days', () => {
     const { onCartChange } = shopPanel(state)
     fireEvent.click(screen.getByRole('tab', { name: 'Storage' }))
     expect(screen.getByText(/The shelf holds 4 → 8 cans/)).toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /4 cans \$100 Owned/ })).toBeInTheDocument()
-    expect(screen.getByRole('row', { name: /8 cans \$250 In cart/ })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent('$250')
+    expect(
+      screen.getByRole('row', { name: new RegExp(`4 cans \\$${FOUR.cost} Owned`) })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('row', { name: new RegExp(`8 cans \\$${EIGHT.cost} In cart`) })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(`$${EIGHT.cost}`)
     fireEvent.click(screen.getByRole('button', { name: 'Remove Shelf for 8 cans' }))
     expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'shelf', 1, -1)
   })

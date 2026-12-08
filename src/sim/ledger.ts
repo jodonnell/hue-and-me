@@ -1,6 +1,6 @@
 import { shakingDone, type Outcome } from './cans'
 import { CONFIG, type Config } from './config'
-import { INGREDIENT_IDS, SHEEN_IDS, ounceCost, sheenCost } from './paint'
+import { INGREDIENT_IDS, SHEEN_IDS, ounceCost, roundDollars, sheenCost } from './paint'
 import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './types'
 
 /*
@@ -20,8 +20,8 @@ import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './
  *   is not a purchase: it charges nothing and records nothing.
  * - The emergency supplier credit (`recordCredit`, see `credit.ts`) delivers supplies the
  *   supplier pays for: they count as purchases, but no cash moves; what's owed (surcharge
- *   included) is then repaid from sales (`recordSale` takes the whole of each sale until it's
- *   paid off), once per sale like the sale itself.
+ *   included) is then repaid from sales (`recordSale` takes `CONFIG.credit.repayPercent` of
+ *   each sale until it's paid off), once per sale like the sale itself.
  * - The round-end review records what it kept (`recordClosing`): completed paint on the shelf
  *   (stored value) and unfinished cans (work in progress), both at material cost, as the day's
  *   closing figures.
@@ -157,16 +157,21 @@ export interface Sale {
  * A sale: each can sold leaves the game, its price goes into the cash, and its material cost is
  * recorded as cost of goods sold, together. A can that isn't there (already sold or thrown away)
  * or is listed twice is paid for only once, so nothing is ever credited twice. While supplier
- * credit is owed, the sale repays it first (as much of it as the sale covers): that part goes to
- * the supplier instead of the cash.
+ * credit is owed, `CONFIG.credit.repayPercent` of the sale (rounded once to whole dollars, half
+ * up) repays it first, up to what's owed: that part goes to the supplier instead of the cash.
  */
-export function recordSale(state: GameState, sales: readonly Readonly<Sale>[]): GameState {
+export function recordSale(
+  state: GameState,
+  sales: readonly Readonly<Sale>[],
+  config: Config = CONFIG
+): GameState {
   const prices = new Map<string, number>()
   for (const { canId, price } of sales) if (!prices.has(canId)) prices.set(canId, price)
   const gone = state.cans.filter((c) => prices.has(c.id))
   const paid = gone.reduce((sum, c) => sum + (prices.get(c.id) ?? 0), 0)
   if (gone.length === 0) return state
-  const repaid = Math.min(Math.max(0, state.creditOwed), paid)
+  const share = Math.min(100, Math.max(0, config.credit.repayPercent))
+  const repaid = Math.min(Math.max(0, state.creditOwed), roundDollars((paid * share) / 100))
   return addStats(
     {
       ...state,

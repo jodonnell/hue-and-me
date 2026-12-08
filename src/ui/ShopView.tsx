@@ -343,10 +343,18 @@ function kitText(kit: ShopHud['credit']['kit']): string {
     .join(', ')
 }
 
+/** Which part of the next sales repays the credit, from its share in percent. */
+function repaidFrom(percent: number): string {
+  if (percent >= 100) return 'your next sales'
+  if (percent === 50) return 'half of each of your next sales'
+  return `${percent}% of each of your next sales`
+}
+
 /**
  * The emergency supplier credit, under every tab: what's still owed on it, and, when the players
- * can't make paint and can't afford to, the offer (added to anything still owed) (a basic kit paid by the supplier, repaid from
- * the next sales with a surcharge) and a button to put it in the cart or take it out.
+ * can't make paint and can't afford to, the offer (a basic kit paid by the supplier, added to
+ * anything still owed and repaid from a share of the next sales with a surcharge) and a button to
+ * put it in the cart or take it out.
  */
 export function CreditOffer({
   shop,
@@ -362,8 +370,8 @@ export function CreditOffer({
   if (!offered && credit.owed === 0) return null
   const owed = credit.owed > 0 && (
     <p>
-      Supplier credit: <strong>{moneyText(credit.owed)}</strong> still owed, repaid from your next
-      sales.
+      Supplier credit: <strong>{moneyText(credit.owed)}</strong> still owed, repaid from{' '}
+      {repaidFrom(credit.repayPercent)}.
     </p>
   )
   if (!offered) {
@@ -375,8 +383,8 @@ export function CreditOffer({
   }
   const terms = (
     <>
-      {kitText(credit.kit)} ({moneyText(credit.amount)}), repaid from your next sales with a
-      surcharge: {moneyText(credit.repay)}
+      {kitText(credit.kit)} ({moneyText(credit.amount)}), repaid from{' '}
+      {repaidFrom(credit.repayPercent)} with a surcharge: {moneyText(credit.repay)}
       {credit.owed > 0
         ? `, making ${moneyText(credit.owed + credit.repay)} owed in all`
         : ' in all'}

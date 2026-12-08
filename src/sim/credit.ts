@@ -17,12 +17,12 @@ import type { CartLine, GameState, ProductId, Stock } from './types'
  *
  * Taking it puts the `credit` line in the shared cart (either player; a change clears both ready
  * marks as usual, so both agree), which stands for the kit in `CONFIG.credit.kit`: a few empty
- * cans, Matte and starter ingredients at shop prices, at most `CONFIG.credit.maxAmount` in all,
+ * cans, the starting sheens and ingredients at shop prices, at most `CONFIG.credit.maxAmount` in all,
  * leaving out any line the store has no room for and any past that cap. When the host confirms, the cart is bought
  * (`buyCart` in `purchasing.ts`): the kit's supplies come in, counted as purchases and as credit
  * taken, but no cash is paid (`recordCredit` in `ledger.ts`); instead the kit's price plus
- * `surchargePercent` is added to what's owed (`GameState.creditOwed`), repaid from the next sales: the whole of
- * each sale until it's paid off (`recordSale`). The offer is checked again at the confirm.
+ * `surchargePercent` is added to what's owed (`GameState.creditOwed`), repaid from the next sales:
+ * `repayPercent` of each sale until it's paid off (`recordSale`). The offer is checked again at the confirm.
  */
 
 /**

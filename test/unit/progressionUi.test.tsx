@@ -105,7 +105,7 @@ describe('the supplier credit in the shop', () => {
     const { onCartChange } = dayPanel(state)
     const offer = screen.getByRole('region', { name: 'Supplier credit' })
     expect(offer).toHaveTextContent(
-      "You can't make any paint and can't afford supplies. The supplier offers credit: 5 empty cans, 5 Matte, 16 oz White, 8 oz Blue ($55), repaid from your next sales with a surcharge: $66 in all."
+      "You can't make any paint and can't afford supplies. The supplier offers credit: 5 empty cans, 3 Matte, 2 Semi-Gloss, 16 oz White, 8 oz Yellow, 8 oz Blue ($73), repaid from half of each of your next sales with a surcharge: $88 in all."
     )
     fireEvent.click(screen.getByRole('button', { name: 'Take supplier credit' }))
     expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'open' }, 'credit', 0, 1)
@@ -150,11 +150,11 @@ describe('the supplier credit in the shop', () => {
     expect(screen.getByText('Supplier credit owed').nextSibling).toHaveTextContent('$40')
     const credit = screen.getByRole('region', { name: 'Supplier credit' })
     expect(credit).toHaveTextContent(
-      'Supplier credit: $40 still owed, repaid from your next sales.'
+      'Supplier credit: $40 still owed, repaid from half of each of your next sales.'
     )
     // Still stuck: a new kit is offered on the same account.
     expect(credit).toHaveTextContent(
-      'repaid from your next sales with a surcharge: $66, making $106 owed in all.'
+      'repaid from half of each of your next sales with a surcharge: $88, making $128 owed in all.'
     )
     expect(screen.getByRole('button', { name: 'Take supplier credit' })).toBeInTheDocument()
   })
@@ -163,7 +163,7 @@ describe('the supplier credit in the shop', () => {
     dayPanel({ ...createGame(1), creditOwed: 40 })
     const credit = screen.getByRole('region', { name: 'Supplier credit' })
     expect(credit).toHaveTextContent(
-      'Supplier credit: $40 still owed, repaid from your next sales.'
+      'Supplier credit: $40 still owed, repaid from half of each of your next sales.'
     )
     expect(screen.queryByRole('button', { name: 'Take supplier credit' })).toBeNull()
   })

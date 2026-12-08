@@ -21,6 +21,7 @@ import {
   finishedCanContents,
   purchasesTotal,
   recordCredit,
+  recordPurchase,
   recordSale,
   setDayReady,
   startingStock,
@@ -35,9 +36,18 @@ import { isPlainJson, testCan } from './simHelpers'
 /*
  * 3.6: emergency supplier credit (the Pricing spec's default). Offered between days when the
  * players can't make any unlocked color from stock and can't afford what's missing; a basic kit
- * goes in the shared cart, the supplier pays for it, and it's repaid from the next sales with a
- * 20% surcharge. One credit account: getting stuck again while still owing adds a new kit to it.
+ * goes in the shared cart, the supplier pays for it, and it's repaid from half of each of the
+ * next sales with a 20% surcharge (3.7). One credit account: getting stuck again while still
+ * owing adds a new kit to it.
  */
+
+/** The kit's price at shop prices (3.7): 5 cans, 3 Matte, 2 Semi-Gloss, 16 oz White, 8 oz each
+ * of Yellow and Blue. */
+const KIT = 73
+/** What the kit costs to repay: 20% more. */
+const OWED = 88
+/** What one Sky Blue sale ($26) repays: half of it. */
+const REPAID_PER_SALE = 13
 
 const ok = <T>(outcome: { ok: true; value: T } | { ok: false; reason: string }): T => {
   if (!outcome.ok) throw new Error(outcome.reason)
@@ -117,28 +127,37 @@ describe('the offer', () => {
       inCart: false,
       kit: [
         { product: 'emptyCans', units: 5 },
-        { product: 'matte', units: 5 },
+        { product: 'matte', units: 3 },
+        { product: 'semiGloss', units: 2 },
         { product: 'white', units: 16 },
+        { product: 'yellow', units: 8 },
         { product: 'blue', units: 8 },
       ],
-      amount: 55,
-      repay: 66,
+      amount: KIT,
+      repay: OWED,
       owed: 0,
+      repayPercent: CONFIG.credit.repayPercent,
     })
     expect(creditKitTotal(creditKit(emptyStock()))).toBeLessThanOrEqual(CONFIG.credit.maxAmount)
     expect(selectShop(createGame(4))!.credit.addProblem).not.toBeNull()
   })
 
   it('leaves out kit lines past the most credit allowed', () => {
-    const capped: Config = { ...CONFIG, credit: { ...CONFIG.credit, maxAmount: 40 } }
+    const capped: Config = { ...CONFIG, credit: { ...CONFIG.credit, maxAmount: 45 } }
     const kit = creditKit(emptyStock(), capped)
-    expect(kit.map((l) => l.product)).toEqual(['emptyCans', 'matte', 'white'])
-    expect(creditKitTotal(kit, capped)).toBe(39)
+    expect(kit.map((l) => l.product)).toEqual(['emptyCans', 'matte', 'semiGloss', 'white'])
+    expect(creditKitTotal(kit, capped)).toBe(41)
   })
 
   it('leaves out kit lines the store has no room for', () => {
     const full = { ...emptyStock(), ounces: { ...emptyStock().ounces, white: 60 } }
-    expect(creditKit(full).map((l) => l.product)).toEqual(['emptyCans', 'matte', 'blue'])
+    expect(creditKit(full).map((l) => l.product)).toEqual([
+      'emptyCans',
+      'matte',
+      'semiGloss',
+      'yellow',
+      'blue',
+    ])
   })
 })
 
@@ -175,20 +194,20 @@ describe('taking the credit', () => {
     s = ok(confirmDay(readyBoth(s)))
     expect(s.day.cart).toEqual([])
     expect(s.cash).toBe(0)
-    expect(s.creditOwed).toBe(66)
-    expect(creditRepayment(55)).toBe(66)
+    expect(s.creditOwed).toBe(OWED)
+    expect(creditRepayment(KIT)).toBe(OWED)
     expect(s.stock.emptyCans).toBe(5)
-    expect(s.stock.sheens.matte).toBe(5)
-    expect(s.stock.ounces).toMatchObject({ white: 16, blue: 8, yellow: 0 })
+    expect(s.stock.sheens).toMatchObject({ matte: 3, semiGloss: 2 })
+    expect(s.stock.ounces).toMatchObject({ white: 16, yellow: 8, blue: 8, red: 0 })
     // Counted as purchases by category and as credit taken, today and in all.
     expect(s.stats).toMatchObject({
       spentOnCans: 14,
-      spentOnSheens: 10,
-      spentOnIngredients: 31,
-      creditTaken: 55,
+      spentOnSheens: 12,
+      spentOnIngredients: 47,
+      creditTaken: KIT,
       creditRepaid: 0,
     })
-    expect(s.day.stats.creditTaken).toBe(55)
+    expect(s.day.stats.creditTaken).toBe(KIT)
     expect(s.cash).toBe(expectedCash(s))
     expect(isPlainJson(s)).toBe(true)
   })
@@ -199,8 +218,8 @@ describe('taking the credit', () => {
     s = ok(changeCart(s, 'p2', { ...take(s), product: 'semiGloss', pack: 0, delta: 2 }))
     s = ok(confirmDay(readyBoth(s)))
     expect(s.cash).toBe(4)
-    expect(s.stock.sheens).toMatchObject({ matte: 5, semiGloss: 2 })
-    expect(s.creditOwed).toBe(66)
+    expect(s.stock.sheens).toMatchObject({ matte: 3, semiGloss: 4 })
+    expect(s.creditOwed).toBe(OWED)
     expect(s.cash).toBe(expectedCash(s, 10))
   })
 
@@ -217,7 +236,7 @@ describe('taking the credit', () => {
     let s = broke()
     s = ok(changeCart(s, 'p1', take(s)))
     s = ok(confirmDay(readyBoth(s)))
-    expect(s.creditOwed).toBe(66)
+    expect(s.creditOwed).toBe(OWED)
     // The kit's supplies are still there: paint can be made, so no second kit.
     const between = { ...s, day: { ...s.day, ticksLeft: null, ready: [] } }
     expect(creditOfferProblem(between)).toMatch(/make paint/)
@@ -228,9 +247,11 @@ describe('taking the credit', () => {
     let s = broke()
     s = ok(changeCart(s, 'p1', take(s)))
     s = ok(confirmDay(readyBoth(s)))
-    // The kit is used up, but only one can sold (the rest went to waste or walked out).
+    // The kit is used up, but only one can sold (the rest went to waste or walked out), and
+    // the cash it brought spent.
     s = sellSkyBlue(s, 'can-60')
-    expect(s.creditOwed).toBe(40)
+    expect(s.creditOwed).toBe(OWED - REPAID_PER_SALE)
+    s = ok(recordPurchase(s, { category: 'ingredients', amount: s.cash }))
     let again: GameState = {
       ...s,
       stock: emptyStock(),
@@ -246,15 +267,14 @@ describe('taking the credit', () => {
       reason: 'The supplier credit is in the cart.',
     })
     again = ok(confirmDay(readyBoth(again)))
-    expect(again.creditOwed).toBe(40 + 66)
-    expect(again.stats.creditTaken).toBe(110)
-    expect(again.stock.sheens.matte).toBe(5)
+    expect(again.creditOwed).toBe(OWED - REPAID_PER_SALE + OWED)
+    expect(again.stats.creditTaken).toBe(2 * KIT)
+    expect(again.stock.sheens.matte).toBe(3)
     expect(again.cash).toBe(expectedCash(again))
-    // The next sales repay the whole balance, then the cash comes back.
-    for (let i = 0; i < 5; i++) again = sellSkyBlue(again, `can-6${i + 1}`)
+    // Half of each of the next sales repays the whole balance.
+    for (let i = 0; again.creditOwed > 0 && i < 20; i++) again = sellSkyBlue(again, `can-7${i}`)
     expect(again.creditOwed).toBe(0)
-    expect(again.stats.creditRepaid).toBe(132)
-    expect(again.cash).toBe(6 * 26 - 132)
+    expect(again.stats.creditRepaid).toBe(2 * OWED)
     expect(again.cash).toBe(expectedCash(again))
   })
 
@@ -267,33 +287,49 @@ describe('taking the credit', () => {
 })
 
 describe('repaying the credit', () => {
-  it('takes the next sales until it is paid off, once per sale', () => {
-    let s: GameState = { ...broke(), creditOwed: 66 }
+  it('takes half of each of the next sales until it is paid off, once per sale', () => {
+    expect(CONFIG.credit.repayPercent).toBe(50)
+    let s: GameState = { ...broke(), creditOwed: 30 }
     s = sellSkyBlue(s, 'can-90')
-    expect(s.cash).toBe(0)
-    expect(s.creditOwed).toBe(40)
+    expect(s.cash).toBe(13)
+    expect(s.creditOwed).toBe(17)
     // The same can can't be sold (or repay) twice.
     expect(recordSale(s, [{ canId: 'can-90', price: 26 }])).toBe(s)
     s = sellSkyBlue(s, 'can-91')
-    expect(s.creditOwed).toBe(14)
+    expect(s.creditOwed).toBe(4)
+    // Never more than what's owed.
     s = sellSkyBlue(s, 'can-92')
     expect(s.creditOwed).toBe(0)
-    expect(s.cash).toBe(12)
-    expect(s.stats).toMatchObject({ sales: 78, creditRepaid: 66, cansSold: 3 })
-    expect(s.day.stats.creditRepaid).toBe(66)
+    expect(s.cash).toBe(78 - 30)
+    expect(s.stats).toMatchObject({ sales: 78, creditRepaid: 30, cansSold: 3 })
+    expect(s.day.stats.creditRepaid).toBe(30)
     // Paid off: the next sale is all cash.
     s = sellSkyBlue(s, 'can-93')
-    expect(s.cash).toBe(38)
-    expect(s.stats.creditRepaid).toBe(66)
+    expect(s.cash).toBe(78 - 30 + 26)
+    expect(s.stats.creditRepaid).toBe(30)
+  })
+
+  it('rounds the share repaid once per sale, half up', () => {
+    const third: Config = { ...CONFIG, credit: { ...CONFIG.credit, repayPercent: 30 } }
+    const can = testCan(
+      'can-1',
+      { kind: 'player', playerId: 'p1' },
+      finishedCanContents('WHT-01', 'matte')
+    )
+    const s = { ...broke(), creditOwed: 30, cans: [can] }
+    // 30% of $25 is $7.50: $8.
+    const sold = recordSale(s, [{ canId: 'can-1', price: 25 }], third)
+    expect(sold.creditOwed).toBe(22)
+    expect(sold.cash).toBe(17)
   })
 
   it('keeps the books whole across a day: taken, repaid with surcharge', () => {
     let s = broke()
     s = ok(changeCart(s, 'p1', take(s)))
     s = ok(confirmDay(readyBoth(s)))
-    for (const id of ['can-80', 'can-81', 'can-82']) s = sellSkyBlue(s, id)
+    for (let i = 0; s.creditOwed > 0 && i < 20; i++) s = sellSkyBlue(s, `can-8${i}`)
     expect(s.creditOwed).toBe(0)
-    expect(s.stats.creditRepaid - s.stats.creditTaken).toBe(11)
+    expect(s.stats.creditRepaid - s.stats.creditTaken).toBe(OWED - KIT)
     expect(s.cash).toBe(expectedCash(s))
   })
 })
@@ -306,10 +342,10 @@ describe('saving', () => {
     s = ok(confirmDay(readyBoth(s)))
     s = sellSkyBlue(s, 'can-70')
     const campaign = captureCampaign(s, lobby)!
-    expect(campaign.creditOwed).toBe(40)
+    expect(campaign.creditOwed).toBe(OWED - REPAID_PER_SALE)
     const loaded = createGameFromCampaign(2, campaign)
-    expect(loaded.creditOwed).toBe(40)
-    expect(loaded.stats.creditTaken).toBe(55)
+    expect(loaded.creditOwed).toBe(OWED - REPAID_PER_SALE)
+    expect(loaded.stats.creditTaken).toBe(KIT)
     expect(creditOfferProblem({ ...loaded, stock: emptyStock(), cash: 0 })).toBeNull()
   })
 })

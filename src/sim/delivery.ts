@@ -553,7 +553,7 @@ export function handOver(
     log.info('Can delivered', { canId, order: order.number, price })
   }
   // The cans leave the game as they're paid for, their material cost counted as sold (2.1).
-  next = recordSale(next, sales)
+  next = recordSale(next, sales, config)
   if (!items.every((item) => item.status === 'delivered')) {
     return ok({
       ...next,

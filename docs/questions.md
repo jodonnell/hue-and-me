@@ -79,10 +79,17 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Shelf upgrade bought at the results (from 3.5).** Default: it doesn't raise tonight's review limit (it's built after the review). Alternative: let it count for tonight.
 - **The decorative desk end becomes storage (from 3.5).** Default: yes, at the 4-can upgrade. Alternative: put that shelf elsewhere.
 - **Unlock thresholds (from 3.6).** Default: Red at day 5 + $150 sales, Satin at day 7 + $100 purchases, Black at day 10 + $600 sales, complexity 4 at day 16 + $1,500 sales. 3.7 may retune.
-- **Credit repayment share (from 3.6).** Default: 100% of each sale until repaid. Alternative: a share of each sale.
-- **Credit kit (from 3.6).** Default: a fixed White/Blue/Matte kit. Alternative: a kit that adapts to what's missing.
+- **Credit repayment share (from 3.6, retuned in 3.7).** Default: 50% of each sale until repaid (100% left a broke team unable to restock). Alternative: a share of each sale.
+- **Credit kit (from 3.6, retuned in 3.7).** Default: a fixed kit covering every starting color in both starting sheens (5 cans, 3 Matte, 2 Semi-Gloss, 16 oz White, 8 oz Yellow, 8 oz Blue; $73, $88 owed). Alternative: a kit that adapts to what's missing.
 - **Orders for out-of-stock unlocked sheens (from 3.6).** Default: yes, per the spec (e.g. Eggshell before anyone buys it). Alternative: only order sheens the store stocks.
-- **Credit while still owing (from 3.6 review).** The spec says both "credit prevents softlocks" and "one credit outstanding at a time", which conflict when a team uses up the kit before repaying. Default: one credit account; a stuck team can take another kit, added to what's owed. Alternatives: forgive the balance when stuck, or repay only part of each sale.
+- **Credit while still owing (from 3.6 review).** The spec says both "credit prevents softlocks" and "one credit outstanding at a time", which conflict when a team uses up the kit before repaying. Default: one credit account; a stuck team can take another kit, added to what's owed. Alternative: forgive the balance when stuck. (3.7 also made repayment half of each sale.)
+- **Unlock thresholds never bind (from 3.7).** The bots unlock everything on schedule; should sales/purchase conditions hold a team back? Default: unchanged.
+- **Storage limits late on (from 3.7).** From day 16, sheen storage (30 units over 5 sheens) and 20 empty cans run out now and then. Default: Task 4's supply rack solves it. Alternative: raise base storage now.
+- **Early game too relaxed? (from 3.7).** Days 1–12 lose no customers with human-speed bots. Default: demand unchanged (real players are slower than bots).
+- **Cash piling up after day 13 (from 3.7).** About $3,800 by day 20 with nothing to buy until Task 4. Default: Task 4's warehouse and machines are the sinks, at 3.2× the draft prices (shaker $800).
+- **Credit offer text (from 3.7).** Half of each sale now repays the credit. Default: text unchanged. Alternative: say so in the offer.
+- **Shelf upgrade prices (from 3.7 review).** Raised ×3 with the equipment ($300/$750/$1,500/$2,400) for proportion, not from data: the bots never buy shelves. Default: keep; check against waste in playtests (the bots waste nothing and never use the shelf, so they give no data). Alternative: keep the first upgrade cheap ($100).
+- **Days 21+ (from 3.7 review).** The 21+ demand row (up to 24 cans) sits at a human pair's three-standard-shaker limit and isn't asserted in tests. Default: Task 4's express/dual shakers cover it.
 
 ## Defaults to tune in playtesting
 

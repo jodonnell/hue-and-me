@@ -28,6 +28,8 @@
  *
  * Usage: node scripts/playtest-seats.mjs [baseUrl] [ordersParam] [targetOrders] [dayLength]
  *   e.g. node scripts/playtest-seats.mjs http://localhost:5173/ 1-2 5 120
+ * `PLAYTEST_DAYS=N` (3.7) also plays on until day N's results show, logging each day's totals,
+ * e.g. `PLAYTEST_DAYS=4 node scripts/playtest-seats.mjs http://localhost:5310/ 1-2 8 40`.
  * Screenshots go to `PLAYTEST_SHOTS` (default ./playtest-shots) as `<PLAYTEST_PREFIX>-*.png`
  * (default 211).
  */
@@ -43,7 +45,10 @@ const ordersParam = process.argv[3] ?? '1-2'
 const target = Number(process.argv[4] ?? 5)
 const dayLength = process.argv[5] ? `&daylen=${Number(process.argv[5])}` : ''
 const extraParams = process.env.PLAYTEST_PARAMS ?? ''
-const deadline = Date.now() + 9 * 60 * 1000
+// Days to play through to their results before finishing (3.7), as well as the orders.
+const minDays = Number(process.env.PLAYTEST_DAYS ?? 1)
+let resultsDay = 0
+const deadline = Date.now() + Number(process.env.PLAYTEST_MINUTES ?? 9) * 60 * 1000
 
 const browser = await puppeteer.launch({
   executablePath:
@@ -312,15 +317,27 @@ async function shotOnce(page, name) {
 }
 
 const COLORS = {}
+/** A full can's ounces (`CONFIG.canSizeOunces`), read with the catalog. */
+let canSizeOunces = 0
+const canOunces = () => canSizeOunces
+
 async function loadCatalog(page) {
   // Recipes from the color book entries' aria labels would be fragile; read the code table instead.
-  Object.assign(
-    COLORS,
-    await page.evaluate(async () => {
-      const mod = await import('/src/sim/config.ts')
-      return Object.fromEntries(mod.CONFIG.colors.map((c) => [c.code, c.recipe]))
-    })
-  )
+  const catalog = await page.evaluate(async () => {
+    const mod = await import('/src/sim/config.ts')
+    return {
+      colors: Object.fromEntries(mod.CONFIG.colors.map((c) => [c.code, c.recipe])),
+      canSizeOunces: mod.CONFIG.canSizeOunces,
+    }
+  })
+  Object.assign(COLORS, catalog.colors)
+  canSizeOunces = catalog.canSizeOunces
+}
+
+/** The binned can's item goes back on the to-do list, so the host makes it again. */
+function restartMakingItem() {
+  if (makingItem) startedItems.delete(makingItem)
+  makingItem = null
 }
 
 /**
@@ -367,6 +384,15 @@ async function dayLoop(host, guest) {
     const f = await frame(host)
     const phase = f?.day.phase
     if (phase) await shotOnce(host, `day${f.day.number}-${phase}`)
+    if (phase === 'results' && f.day.number > resultsDay) {
+      resultsDay = f.day.number
+      const d = f.stats
+      say(
+        `day ${f.day.number} results: cash ${f.cash}, lifetime served ${d.customersServed} lost ${d.customersLost} sold ${d.cansSold} sales ${d.sales} tips ${d.tips}`
+      )
+      if (finished()) stop = true
+    }
+    if (stop) break
     if (phase === 'beforeOpening' || phase === 'results') {
       if (f.day.ticksLeft === null) {
         const step = `${f.day.number}-${phase}`
@@ -426,6 +452,8 @@ async function resilient(loop, page) {
 
 let stop = false
 const startedItems = new Set()
+/** The item (`order/index`) the host's can in hands or in the mixer is for, if any. */
+let makingItem = null
 let hostCans = 0
 let hostWalkedOut = false
 
@@ -467,6 +495,13 @@ async function walkOutTo(page, me, n) {
   return true
 }
 
+/** Takes the carried can to the bin and throws it away. */
+async function throwAway(page, me) {
+  await goTo(page, me, workTile(station('disposalBin')))
+  await act(page, 'Throw the can away', 'KeyE')
+  await act(page, 'Press again to confirm', 'KeyE')
+}
+
 async function hostLoop(page) {
   const me = 'p1'
   const mixer = station('mixer'),
@@ -491,6 +526,34 @@ async function hostLoop(page) {
       const [b] = await page.$$('xpath/.//button[contains(., "Restock")]')
       await b?.click()
       await sleep(200)
+      continue
+    }
+    // 0. Left over from a day that ended mid-job (3.7): a can still in hands goes in the
+    // shaker if it's sealed and the shaker is free, else in the bin; a can left in the mixer
+    // with room (its panel closed at lights out) is taken out with the panel's button and binned.
+    const held = f.cans.find((c) => c.location.kind === 'player' && c.location.playerId === me)
+    if (held) {
+      say(`host: still holding a ${held.state} can from before`)
+      if (held.state === 'sealed' && !inShaker) {
+        await goTo(page, me, workTile(shaker))
+        await act(page, 'Put in the shaker', 'KeyE')
+      } else {
+        await throwAway(page, me)
+        restartMakingItem()
+      }
+      continue
+    }
+    const poured = inMixer ? Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) : 0
+    if (inMixer && poured < canOunces() && f.pours === 0 && !f.players.some((p) => p.lock)) {
+      say('host: clearing a can left in the mixer')
+      await goTo(page, me, workTile(mixer))
+      await act(page, 'Open the mixer panel', 'KeyE')
+      await page.waitForSelector('.mixer-panel', { timeout: 3000 })
+      const [take] = await page.$$('xpath/.//button[contains(., "Take the can")]')
+      await take?.click()
+      await sleep(200)
+      await throwAway(page, me)
+      restartMakingItem()
       continue
     }
     // 1. A shaken can: take it out and set it aside in the pickup area (or, if its customer is
@@ -533,10 +596,7 @@ async function hostLoop(page) {
       if (!ok) {
         // Nobody needs it now (customer left): throw it away.
         say('host: finished can not needed; throwing it away. HUD:', await hud(page))
-        const bin = station('disposalBin')
-        await goTo(page, me, workTile(bin))
-        await act(page, 'Throw the can away', 'KeyE')
-        await act(page, 'Press again to confirm', 'KeyE')
+        await throwAway(page, me)
       }
       hostCans += 1
       continue
@@ -577,6 +637,7 @@ async function hostLoop(page) {
     )[0]
     if (item && !inMixer) {
       startedItems.add(`${item.order}/${item.index}`)
+      makingItem = `${item.order}/${item.index}`
       say(`host: making ${item.color} ${item.sheen} for #${item.order} (item ${item.index + 1})`)
       await goTo(page, me, workTile(canSupply))
       await act(page, 'Take an empty can', 'KeyE')
@@ -599,6 +660,9 @@ async function hostLoop(page) {
       await sleep(250)
       continue
     }
+    // Nothing to do: wait by the shaker, out of the guest's way at the desk (3.7: an idle host
+    // left behind the pickup area kept the guest from handing a bundle over).
+    await goTo(page, me, { x: shaker.x, y: shaker.y + 2 }, 5000).catch(() => false)
     await sleep(150)
   }
 }
@@ -607,6 +671,8 @@ async function hostLoop(page) {
 
 const completed = []
 let multiCanDone = false
+/** True once the orders, a multi-can one and the days to play are all done. */
+const finished = () => completed.length >= target && multiCanDone && resultsDay >= minDays
 
 /**
  * Hands an order's bundle over across the desk: waits behind its pickup slot for the customer to
@@ -618,6 +684,8 @@ async function handOverAcrossDesk(page, me, pickup, readyOrder) {
   say(`guest: waiting behind the desk to hand #${n} their paint`)
   const started = Date.now()
   while (Date.now() - started < 15000) {
+    // The day ended under it (lights out took the customer): nothing to hand over (3.7).
+    if (!(await frame(page)).orders.some((o) => o.number === n)) return false
     for (const tile of [
       { x: pickup.x, y: pickup.y - 1 },
       { x: pickup.x + 1, y: pickup.y - 1 },
@@ -638,7 +706,7 @@ async function handOverAcrossDesk(page, me, pickup, readyOrder) {
       )
       completed.push({ order: n, cans: readyOrder.items.length, way: 'desk' })
       if (readyOrder.items.length > 1) multiCanDone = true
-      if (completed.length >= target && multiCanDone) stop = true
+      if (finished()) stop = true
       return true
     }
     await sleep(200)
@@ -666,6 +734,10 @@ async function guestLoop(page) {
       // Across the desk once the customer has walked up to the pickup area.
       const handed = await handOverAcrossDesk(page, me, pickup, readyOrder)
       if (handed) continue
+      if (!(await frame(page)).orders.some((o) => o.number === n)) {
+        say(`guest: order #${n} is gone (the day ended); leaving its paint`)
+        continue
+      }
       say(
         `guest: picking up #${n}'s bundle (${readyOrder.items.length} can${readyOrder.items.length > 1 ? 's' : ''})`
       )
@@ -708,7 +780,7 @@ async function guestLoop(page) {
       )
       completed.push({ order: n, cans: readyOrder.items.length, way: 'walked out' })
       if (readyOrder.items.length > 1) multiCanDone = true
-      if (completed.length >= target && multiCanDone) stop = true
+      if (finished()) stop = true
       continue
     }
     // 2. Take the next order when there's room for it (at most 2 open orders).
@@ -806,4 +878,4 @@ say(
 )
 if (failure) say('FAILED:', failure.message)
 await browser.close()
-process.exit(failure || !multiCanDone || completed.length < target ? 1 : 0)
+process.exit(failure || !finished() ? 1 : 0)
