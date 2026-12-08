@@ -14,7 +14,7 @@ declare const __APP_BUILD__: string
  * The handshake checks it as well as the build id, so a protocol change is caught even
  * between two dev servers (whose build id is always `dev`).
  */
-export const PROTOCOL_VERSION = 9
+export const PROTOCOL_VERSION = 10
 
 /**
  * This build. The handshake refuses a guest whose build differs from the host's, since two
@@ -140,6 +140,8 @@ export const NET_CONFIG = {
   maxOrderItems: 16,
   /** Most ticks of patience accepted in a snapshot (an hour at 20 Hz). */
   maxPatienceTicks: 72_000,
+  /** Most floating payment amounts accepted in a snapshot. */
+  maxMoneyEvents: 64,
   /**
    * When no guest input has arrived for a tick, the host repeats the guest's last movement for up
    * to this many ticks (a late input usually continues it), then stands the guest still.

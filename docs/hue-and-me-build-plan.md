@@ -12,7 +12,7 @@
 | Task | Goal                                       | Done        |
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
-| 2    | Paint production and customers             | 8/10        |
+| 2    | Paint production and customers             | 9/10        |
 | 3    | Days, finances, inventory and storage      | not planned |
 | 4    | Warehouse, equipment and cooperation       | not planned |
 | 5    | Polish, tutorial, balancing and deployment | not planned |
@@ -164,7 +164,7 @@ Task 2 has no days yet (they come in Task 3): the store is simply open, customer
   - The orders key opens the full ticket list; a compact ticket strip sits at the top of the HUD.
   - **Done when:** tests cover ticket contents and status changes, assignment from both players, highlighting, and tickets staying in sync in networked play.
 
-- [ ] **2.9 Delivery, payment and abandonment**
+- [x] **2.9 Delivery, payment and abandonment**
   - Finished cans can go straight to the customer, or into the pickup area where they're matched to an order item and bundled (the Mixing spec steps 6–7; pickup area holds up to 3 orders' bundles). Interacting with a customer while carrying a can or a bundle validates exact ounces, sheen and state against their undelivered items.
   - Each delivered can is paid at once (shared cash, whole dollars) with a floating amount; tips per the Pricing spec when the order completes; the customer leaves happy. Wrong paint is refused with a clear reason (e.g. "Wrong sheen: Matte needed").
   - Customers whose patience runs out leave angry; their ticket closes and is counted as lost; their paint stays where it is and can be used for an identical order, stored on the shelf or thrown away.
@@ -299,6 +299,10 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 2.8: Item to do / in progress is derived by the sim every tick from the cans: a can counts once it has at least 1 oz (poured or queued in the mixer), has the item's sheen, and can still become the item's color. Each can counts for at most one item (maximum matching; oldest order and earliest item first, older cans preferred); cans in the pickup area don't count. Ready in pickup and delivered are set by 2.9; `Order.status` is `open | complete | lost`.
 - 2.8: "Mine" is a validated sim command that sets or clears one player's claim (non-exclusive, not predicted on the guest). Protocol 9. The selected ticket and its customer highlight (violet ring and arrow) are local UI state. A queued Mine click waits for a tick with no key command, so it never swallows a key press or hold.
 - 2.8: The order list and the color book share the right-side slot (opening one closes the other); Q toggles the list, Esc closes it before the host menu, and it doesn't pause the game. The strip at the top shows one card per order (number, swatch, code, sheen abbreviation and status per item, a status word, patience bar, claims); the list adds customer, names, prices, total, patience seconds and mood, and the Mine button.
+- 2.9: Pickup area: only finished paint goes in. A can put in an empty slot is set aside (`ready`, with an order/item assignment) for the oldest open order that needs it; that order's other matching cans join the same slot, so each slot holds one order's bundle (up to 3). An order whose bundle is being carried counts as having one, and a carried bundle can go back into its own order's slot. Paint no order needs is refused (shelf or counter instead). Picking up takes the whole bundle, or one leftover can.
+- 2.9: Delivering means walking into the customer area through the employee opening and pressing Interact next to a waiting customer with a can or bundle; each can is checked for exact ounces, sheen and finished state and paid at once (shared whole-dollar cash, starting at $150) with a floating "+$N" (1.5 s). The tip is paid once when the order completes, from patience left then (10% at ≥75%, 5% at ≥50%, rounded half up once). Refusals give a reason and change nothing.
+- 2.9: Customers whose patience runs out leave angry; the order closes as lost and its set-aside cans revert to finished paint where they are. Closed orders are removed at once; totals live in `stats` (cans sold, sales, tips, served, lost). Patience runs only while queueing or waiting, not while ordering. Protocol 10.
+- 2.9: Save format 3 (migrates from 2): cash, stats, stock and every can in every station, including carried cans (back to the same player's hands, else shelf, counter, other stations, pickup area, else dropped with a warning) and cans in machines (pending mixer pours are finished at save time, deducting stock; hammer and shake progress kept). Set-aside cans are saved as plain finished paint. Customers and orders still aren't saved.
 
 ## Development spec: development instructions
 

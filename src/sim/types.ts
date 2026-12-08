@@ -224,9 +224,18 @@ export type FocusAction =
   | 'dispose'
   /** Confirm a started disposal (interact again within the confirm window). */
   | 'confirmDispose'
+  /**
+   * Give the carried can (or bundle) to the customer in focus, who pays for it at once (interact).
+   * The focus's `stationId` is the customer's id and `slot` is `null`.
+   */
+  | 'deliver'
 
-/** The nearest thing a player can act on: a station, the slot (if it has slots) and the action. */
+/**
+ * The nearest thing a player can act on: a station (or, for `deliver`, a customer), the slot (if
+ * it has slots) and the action.
+ */
 export interface Focus {
+  /** The station's id, or the customer's id for `deliver` (and an `unavailable` customer). */
   stationId: string
   /** The slot acted on, or `null` for stations without slots (supply, disposal bin). */
   slot: number | null
@@ -324,10 +333,25 @@ export interface CanContents {
 export type CanLocation =
   { kind: 'player'; playerId: PlayerId } | { kind: 'slot'; stationId: string; slot: number }
 
+/** The order item a `ready` can is set aside for (its order's bundle in the pickup area). */
+export interface CanAssignment {
+  /** The order's number. */
+  order: number
+  /** The item's index in the order's `items`. */
+  item: number
+}
+
 export interface Can extends CanContents {
   /** Unique and deterministic (`can-<n>` from `GameState.nextCanId`); never reused. */
   id: string
+  /**
+   * Where the can is. A pickup area slot holds a group of cans (one order's bundle, or the paint
+   * left behind by a customer who gave up), and a player may carry such a group; every other slot
+   * and pair of hands holds at most one can (see `canGroupProblem` in `delivery.ts`).
+   */
   location: CanLocation
+  /** The order item a `ready` can is set aside for; `null` in every other state. */
+  assignment: CanAssignment | null
 }
 
 /** Shared supplies (the Inventory spec): what production uses up. Purchases add to it (v0.3). */
@@ -365,10 +389,14 @@ export interface MixerPour {
  * - `queueing`: walking in and lining up for the register (queue patience runs);
  * - `ordering`: at the head of the queue while a player takes the order (patience paused);
  * - `waiting`: ordered, browsing an aisle or waiting to the side for their paint (production
- *   patience runs).
- * Delivery, payment and leaving come with 2.9.
+ *   patience runs; players deliver to them here);
+ * - `leaving`: walking out, happy (every can delivered) or angry (patience ran out); they're
+ *   gone once they've stepped out of the entrance.
  */
-export type CustomerPhase = 'queueing' | 'ordering' | 'waiting'
+export type CustomerPhase = 'queueing' | 'ordering' | 'waiting' | 'leaving'
+
+/** How a leaving customer goes: served (`happy`) or gave up waiting (`angry`). */
+export type CustomerExit = 'happy' | 'angry'
 
 /** How a customer feels, from the share of patience left (the Customers spec). */
 export type CustomerMood = 'happy' | 'neutral' | 'impatient' | 'angry'
@@ -402,7 +430,7 @@ export interface Customer {
   /** Whether the customer moved this tick. */
   moving: boolean
   phase: CustomerPhase
-  /** Ticks of patience left (never below 0; what happens at 0 comes with 2.9). */
+  /** Ticks of patience left (never below 0; at 0 the customer leaves angry). */
   patience: number
   /** Ticks of patience this stage (queue, then production) started with; at least 1. */
   patienceTotal: number
@@ -412,6 +440,8 @@ export interface Customer {
   orderNumber: number | null
   /** While `waiting`: the tile they browse or wait at; otherwise `null`. */
   waitSpot: TilePoint | null
+  /** While `leaving`: whether they leave happy or angry; otherwise `null`. */
+  exit: CustomerExit | null
 }
 
 /**
@@ -419,14 +449,16 @@ export interface Customer {
  * - `toDo`: no can in the store is on its way to it;
  * - `inProgress`: a can with its sheen whose paint can still become its color (or already is)
  *   counts for it; worked out by the sim every tick (`refreshOrderStatuses` in `orders.ts`);
- * - `ready`: its can waits in the pickup area (set by delivery, 2.9);
- * - `delivered`: the customer has it (2.9).
+ * - `ready`: a can is set aside for it in the pickup area (a `ready` can whose `assignment`
+ *   names it, in the pickup area or carried as a bundle); also worked out every tick;
+ * - `delivered`: the customer has it and paid (set once, by delivery).
  */
 export type OrderItemStatus = 'toDo' | 'inProgress' | 'ready' | 'delivered'
 
 /**
  * Whether an order is still being worked on: `open` until every item is delivered (`complete`)
- * or the customer runs out of patience and leaves (`lost`). Orders only close with 2.9.
+ * or the customer runs out of patience and leaves (`lost`). Closed orders are counted in
+ * `GameState.stats` and dropped from `GameState.orders` in the same tick.
  */
 export type OrderStatus = 'open' | 'complete' | 'lost'
 
@@ -449,6 +481,33 @@ export interface Order {
   status: OrderStatus
   /** Players who marked the order as theirs ("mine"), in player order; any, both or neither. */
   claims: PlayerId[]
+}
+
+/** A payment, shown as a floating amount over the customer for a moment (see `delivery.ts`). */
+export interface MoneyEvent {
+  /** Unique within a game (from `GameState.nextMoneyEventId`), for drawing. */
+  id: number
+  /** The tick it was paid. */
+  tick: number
+  /** Whole dollars, at least 1. */
+  amount: number
+  kind: 'sale' | 'tip'
+  /** Where it floats up from (the customer), in position units. */
+  x: number
+  y: number
+}
+
+/** Running totals kept for results (v0.3) and saved with the campaign. Money in whole dollars. */
+export interface StoreStats {
+  /** Cans delivered and paid for. */
+  cansSold: number
+  /** Money taken for cans, tips not included. */
+  sales: number
+  tips: number
+  /** Customers who got their whole order. */
+  customersServed: number
+  /** Customers who ran out of patience (before or after ordering) and left. */
+  customersLost: number
 }
 
 export interface GameState {
@@ -480,4 +539,11 @@ export interface GameState {
    * happen then (store full, queue full, entrance blocked) is tried again every tick.
    */
   nextArrivalTick: number
+  /** Shared cash, in whole dollars. */
+  cash: number
+  stats: StoreStats
+  /** Recent payments, oldest first, kept for `CONFIG.delivery.moneyFloatSeconds`. */
+  moneyEvents: MoneyEvent[]
+  /** Id for the next money event. */
+  nextMoneyEventId: number
 }

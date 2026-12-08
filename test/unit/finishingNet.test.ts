@@ -33,6 +33,7 @@ function fullCan(location: Can['location'], extra: Partial<CanContents> = {}): C
     shakeTicks: 0,
     cost: materialCost(ounces, 'matte'),
     location,
+    assignment: null,
     ...extra,
   }
 }

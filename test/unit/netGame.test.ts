@@ -23,6 +23,7 @@ function atCounter(
     id: `can-${i + 1}`,
     ...emptyCanContents(),
     location: { kind: 'slot', stationId: 'front-counter', slot },
+    assignment: null,
   }))
   return {
     ...game,
@@ -40,7 +41,14 @@ function holding(id: 'p1' | 'p2'): GameState {
     players: game.players.map((p) =>
       p.id === id ? { ...p, x: 12500, y: 2400 } : { ...p, x: 5500, y: 5500 }
     ),
-    cans: [{ id: 'can-1', ...emptyCanContents(), location: { kind: 'player', playerId: id } }],
+    cans: [
+      {
+        id: 'can-1',
+        ...emptyCanContents(),
+        location: { kind: 'player', playerId: id },
+        assignment: null,
+      },
+    ],
     nextCanId: 2,
   }
 }
@@ -288,6 +296,7 @@ describe('networked play', () => {
           id: 'can-1',
           ...emptyCanContents(),
           location: { kind: 'player' as const, playerId: 'p1' as const },
+          assignment: null,
         },
       ],
       nextCanId: 2,

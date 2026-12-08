@@ -21,6 +21,7 @@ describe('selectPlayerHud', () => {
         action: 'takeCan',
         command: 'interact',
         reason: null,
+        detail: null,
       },
       otherFocus: null,
       mixer: null,
@@ -28,6 +29,7 @@ describe('selectPlayerHud', () => {
       notice: null,
       unlocks: { colors: ['WHT-01', 'BLU-02', 'YLW-02'], sheens: ['matte', 'semiGloss'] },
       tickets: [],
+      cash: 150,
     })
   })
 
@@ -43,6 +45,8 @@ describe('selectPlayerHud', () => {
       sheen: 'matte',
       ounces: { white: 0, yellow: 0, blue: 0, red: 0, black: 0 },
       state: 'empty',
+      count: 1,
+      orderNumber: null,
     })
     expect(hud.focus).toMatchObject({
       stationType: 'shaker',
@@ -63,7 +67,14 @@ describe('playerHudEqual', () => {
     expect(playerHudEqual(base, structuredClone(base))).toBe(true)
     expect(playerHudEqual(base, { ...base, focus: null })).toBe(false)
     expect(playerHudEqual(base, { ...base, playerId: 'p2' })).toBe(false)
-    const can = { id: 'can-1', sheen: null, ounces: { ...ZERO }, state: 'empty' } as const
+    const can = {
+      id: 'can-1',
+      sheen: null,
+      ounces: { ...ZERO },
+      state: 'empty',
+      count: 1,
+      orderNumber: null,
+    } as const
     const carrying: PlayerHud = { ...base, carrying: can }
     expect(playerHudEqual(carrying, structuredClone(carrying))).toBe(true)
     for (const changed of [

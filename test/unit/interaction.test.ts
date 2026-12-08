@@ -119,13 +119,24 @@ describe('picking up and placing', () => {
 
   it.each([
     ['front counter', 'front-counter', 1, { x: 5500, y: 5600 }],
-    ['pickup area', 'pickup-area', 1, { x: 2000, y: 5600 }],
     ['shelf', 'shelf-1', 1, { x: 9500, y: 2400 }],
     ['mixer', 'mixer-1', 0, { x: 4500, y: 2400 }],
   ])('works on the %s', (_name, stationId, slot, at) => {
     const placed = act(game(at, PARKED, [heldBy('p1')]), { p1: 'pickUpPlace' })
     expect(placed.cans).toEqual([inSlot(stationId, slot)])
     expect(act(placed, { p1: 'pickUpPlace' }).cans).toEqual([heldBy('p1')])
+  })
+
+  it('takes only finished paint some order needs in the pickup area (see delivery tests)', () => {
+    const state = game({ x: 2000, y: 5600 }, PARKED, [heldBy('p1')])
+    expect(findFocus(state, 'p1')).toMatchObject({
+      stationId: 'pickup-area',
+      action: 'unavailable',
+    })
+    expect(unavailableReason(state, 'p1', findFocus(state, 'p1'))).toBe(
+      'Only finished paint goes in the pickup area.'
+    )
+    expect(act(state, { p1: 'pickUpPlace' }).cans).toEqual(state.cans)
   })
 
   it('works on the lid station with a full can with a sheen', () => {

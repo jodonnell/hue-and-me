@@ -11,6 +11,17 @@ import {
   takeCanFrom,
 } from './finishing'
 import { registerStatus, registerUnavailableReason, startTakingOrder } from './customers'
+import {
+  BUNDLE_PLACE_REASON,
+  carriedCans,
+  deliver,
+  deliverableOrder,
+  isBundle,
+  pickupPlacement,
+  placeInPickup,
+  planDelivery,
+  takeFromPickup,
+} from './delivery'
 import { canBeMixed, openMixer } from './mixer'
 import type {
   Can,
@@ -52,6 +63,7 @@ export const FOCUS_ACTION_COMMAND: Readonly<Record<FocusAction, KeyCommand>> = {
   unavailable: 'interact',
   dispose: 'interact',
   confirmDispose: 'interact',
+  deliver: 'interact',
 }
 
 /** The commands bound to keys (they act on the player's focus). */
@@ -168,10 +180,17 @@ function actionsAt(
   station: Station,
   config: Config
 ): FocusOption[] {
+  const held = carried ? carriedCans(state, player.id) : []
+  if (station.type === 'pickupArea') return pickupActions(state, held, station, config)
   if (station.slots > 0) {
     const result: FocusOption[] = []
     for (let slot = 0; slot < station.slots; slot++) {
       const inSlot = canInSlot(state, station.id, slot)
+      if (carried && isBundle(held)) {
+        // A bundle only goes back into the pickup area (or to a customer, or in the bin).
+        if (!inSlot) result.push({ slot, action: 'unavailable' })
+        continue
+      }
       if (carried) {
         // A choosy station (lid station, shaker) says why it won't take this can, and a full
         // shaker says it's busy.
@@ -225,10 +244,57 @@ function actionsAt(
 }
 
 /**
- * Everything the player can do at their focus point: the nearest slot or station within
- * `interactionReach` that offers an action with what they're holding (an empty slot when
+ * What a player could do at each pickup area slot: put a bundle down in an empty slot, set a
+ * finished can aside for an order (`pickupPlacement`), or, empty-handed, pick up what's there.
+ */
+function pickupActions(
+  state: GameState,
+  held: readonly Can[],
+  station: Station,
+  config: Config
+): FocusOption[] {
+  const result: FocusOption[] = []
+  for (let slot = 0; slot < station.slots; slot++) {
+    const occupied = canInSlot(state, station.id, slot) !== undefined
+    if (held.length === 0) {
+      if (occupied) result.push({ slot, action: 'pickUp' })
+      continue
+    }
+    const placement = pickupPlacement(state, held, station, slot, config)
+    if (placement.kind === 'none') continue
+    result.push({ slot, action: placement.kind === 'refused' ? 'unavailable' : 'place' })
+  }
+  return result
+}
+
+/**
+ * What a player carrying paint could do for each waiting customer within reach: deliver, or
+ * hear why not. Customers are targets like stations, by distance from the player to them.
+ */
+function customerOptions(
+  state: GameState,
+  player: Readonly<Player>,
+  config: Config
+): { focus: Focus; distance: number }[] {
+  const result: { focus: Focus; distance: number }[] = []
+  for (const customer of state.customers) {
+    if (!deliverableOrder(state, customer)) continue
+    const dx = customer.x - player.x
+    const dy = customer.y - player.y
+    const distance = dx * dx + dy * dy
+    if (distance > config.interactionReach * config.interactionReach) continue
+    const action = planDelivery(state, player.id, customer, config).ok ? 'deliver' : 'unavailable'
+    result.push({ focus: { stationId: customer.id, slot: null, action }, distance })
+  }
+  return result
+}
+
+/**
+ * Everything the player can do at their focus point: the nearest slot, station or customer
+ * within `interactionReach` that offers an action with what they're holding (an empty slot when
  * carrying, an occupied one when not, the can supply when empty-handed, the sheen supply, the
- * mixer, the disposal bin when carrying). The player must stand on the station's working side.
+ * mixer, the disposal bin when carrying, a waiting customer when carrying paint). The player
+ * must stand on a station's working side.
  * A point where something can actually be done wins over a nearer one that only says why not
  * (`unavailable`). Ties go to the earlier station in the layout, then the lower slot. Interact's
  * action comes first. Empty if there's nothing here, and while the player is at the mixer panel.
@@ -265,6 +331,15 @@ export function findFocusOptions(
       const kind = here.every((f) => f.action === 'unavailable') ? 'unavailable' : 'real'
       if (distance < bestDistance[kind]) {
         best[kind] = here
+        bestDistance[kind] = distance
+      }
+    }
+  }
+  if (carried) {
+    for (const { focus, distance } of customerOptions(state, player, config)) {
+      const kind = focus.action === 'unavailable' ? 'unavailable' : 'real'
+      if (distance < bestDistance[kind]) {
+        best[kind] = [focus]
         bestDistance[kind] = distance
       }
     }
@@ -310,8 +385,19 @@ export function unavailableReason(
 ): string | null {
   if (!focus || focus.action !== 'unavailable') return null
   const station = state.layout.stations.find((s) => s.id === focus.stationId)
-  if (!station) return null
+  if (!station) {
+    const customer = state.customers.find((c) => c.id === focus.stationId)
+    if (!customer) return null
+    const plan = planDelivery(state, playerId, customer, config)
+    return plan.ok ? null : plan.reason
+  }
   if (focus.slot !== null) {
+    const held = carriedCans(state, playerId)
+    if (station.type === 'pickupArea' && held.length > 0) {
+      const placement = pickupPlacement(state, held, station, focus.slot, config)
+      return placement.kind === 'refused' ? placement.reason : null
+    }
+    if (isBundle(held) && !canInSlot(state, station.id, focus.slot)) return BUNDLE_PLACE_REASON
     return slotUnavailableReason(state, station, focus.slot, playerId, config)
   }
   switch (station.type) {
@@ -379,6 +465,14 @@ export function applyAction(
     return state
   }
   const player = state.players.find((p) => p.id === playerId)
+  if (player && focus.action === 'deliver') {
+    const result = deliver(state, playerId, focus.stationId, config)
+    if (!result.ok) {
+      reject(playerId, action, result.reason)
+      return state
+    }
+    return result.value
+  }
   const station = state.layout.stations.find((s) => s.id === focus.stationId)
   if (!player || !station) {
     reject(playerId, action, 'unknown player or station')
@@ -454,12 +548,26 @@ export function applyAction(
     case 'hammer':
       // Hammering is done by holding interact (see `advanceHammering`, run by `tick`).
       return state
+    case 'deliver':
+      // Handled above: a customer isn't a station.
+      return state
     case 'pickUp':
     case 'place': {
       const slot = focus.slot
       if (slot === null || !Number.isInteger(slot) || slot < 0 || slot >= station.slots) {
         reject(playerId, action, 'no such slot')
         return state
+      }
+      if (station.type === 'pickupArea') {
+        const result =
+          focus.action === 'pickUp'
+            ? takeFromPickup(state, playerId, station, slot)
+            : placeInPickup(state, playerId, station, slot, config)
+        if (!result.ok) {
+          reject(playerId, action, result.reason)
+          return state
+        }
+        return result.value
       }
       const inSlot = canInSlot(state, station.id, slot)
       if (focus.action === 'pickUp') {
@@ -478,6 +586,10 @@ export function applyAction(
         reject(playerId, action, carried ? 'slot is taken' : 'nothing to place')
         return state
       }
+      if (isBundle(carriedCans(state, playerId))) {
+        reject(playerId, action, BUNDLE_PLACE_REASON)
+        return state
+      }
       const placed = placeCanIn(state, carried, station, slot, config)
       if (!placed.ok) {
         reject(playerId, action, placed.reason)
@@ -492,8 +604,10 @@ export function applyAction(
         return state
       }
       if (disposalArmed(state, player, carried, station)) {
-        log.info('Can thrown away', { playerId, canId: carried.id })
-        const without = { ...state, cans: state.cans.filter((c) => c.id !== carried.id) }
+        // Everything in the player's hands goes: one can, or a whole bundle.
+        const thrown = new Set(carriedCans(state, playerId).map((c) => c.id))
+        log.info('Can thrown away', { playerId, canId: carried.id, cans: thrown.size })
+        const without = { ...state, cans: state.cans.filter((c) => !thrown.has(c.id)) }
         return setDisposalConfirm(without, playerId, null)
       }
       return setDisposalConfirm(state, playerId, {

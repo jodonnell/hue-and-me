@@ -64,6 +64,10 @@ export function gameWithPlayers(
     nextCustomerId: 1,
     nextOrderNumber: 1,
     nextArrivalTick: Number.MAX_SAFE_INTEGER,
+    cash: config.pricing.startingCash,
+    stats: { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 },
+    moneyEvents: [],
+    nextMoneyEventId: 1,
   }
 }
 
@@ -73,7 +77,7 @@ export function testCan(
   location: CanLocation,
   contents: Partial<CanContents> = {}
 ): Can {
-  return { id, ...emptyCanContents(), ...contents, location }
+  return { id, ...emptyCanContents(), ...contents, location, assignment: null }
 }
 
 export function player(state: GameState, id: PlayerId): Player {

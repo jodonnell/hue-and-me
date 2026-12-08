@@ -14,7 +14,7 @@ import { CONFIG, type Config } from './config'
 import { log } from './log'
 import { slotBusyReason } from './mixer'
 import { totalOunces } from './paint'
-import type { Can, Focus, GameState, PlayerId, Station } from './types'
+import type { Can, CanContents, Focus, GameState, PlayerId, Station } from './types'
 
 /*
  * The lid station and the shaker (Mixing spec steps 3 to 6).
@@ -45,7 +45,7 @@ const SHAKEN_OR_SHAKING: ReadonlySet<Can['state']> = new Set([
  */
 export function placeProblem(
   station: Readonly<Station>,
-  can: Readonly<Can>,
+  can: Readonly<CanContents>,
   config: Config = CONFIG
 ): string | null {
   switch (station.type) {

@@ -33,7 +33,7 @@ describe('the Continue screen', () => {
     render(<ContinueScreen saves={saves} onLoad={() => {}} onBack={() => {}} />)
     expect(campaigns()).toEqual(['Mia & Jo', 'Rosa & Theo'])
     expect(screen.getByText(/Copy from your partner/)).toBeInTheDocument()
-    expect(screen.getByText(/1 can on the shelf/)).toBeInTheDocument()
+    expect(screen.getByText(/\$150 · 1 can/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete Mia & Jo' }))
     fireEvent.click(screen.getByRole('button', { name: 'Keep' }))

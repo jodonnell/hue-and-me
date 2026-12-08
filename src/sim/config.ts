@@ -341,6 +341,24 @@ const values = {
     complexityPremiums: [0, 4, 10, 18],
     /** Material cost of one empty can, lid included, in dollars. */
     canCost: 3,
+    /** Shared cash at the start of a campaign, in dollars. */
+    startingCash: 150,
+    /**
+     * Tips paid when an order completes, as whole percents of the order total, by the share of
+     * patience the customer has left then: the first entry whose `minShare` it reaches. None
+     * below the last. Rounded once to whole dollars, half up.
+     */
+    tips: [
+      { minShare: 0.75, percent: 10 },
+      { minShare: 0.5, percent: 5 },
+    ],
+  },
+  /** Delivering paint to customers (the Mixing spec steps 6 and 7). */
+  delivery: {
+    /** Seconds a payment's floating amount stays in state (and on screen). */
+    moneyFloatSeconds: 1.5,
+    /** Most floating amounts held at once; the oldest go first. At most the network's cap. */
+    maxMoneyEvents: 32,
   },
   /** Shared supplies at the start of a campaign (the Inventory spec). Missing entries are 0. */
   startingStock: {
@@ -372,8 +390,8 @@ const values = {
     maxInStore: 6,
     /**
      * Most orders kept in state, counting customers who haven't ordered yet; arrivals wait at the
-     * cap. Closed orders are dropped once delivery exists (2.9). Must not exceed the snapshot
-     * limit (`NET_CONFIG.maxOrders`).
+     * cap. Closed orders are dropped at once. Must not exceed the snapshot limit
+     * (`NET_CONFIG.maxOrders`).
      */
     maxOrders: 200,
     /** Walking speed. */

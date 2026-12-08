@@ -1,0 +1,544 @@
+import { carriedCan, type Outcome } from './cans'
+import { CONFIG, secondsToTicks, type Config } from './config'
+import { log } from './log'
+import { assignedItemKeys, orderItemPrice, orderTotal } from './orders'
+import { colorByCode, matchMix, recipeOunces, roundDollars, sameOunces } from './paint'
+import type {
+  Can,
+  CanAssignment,
+  Customer,
+  CustomerExit,
+  GameState,
+  MoneyEvent,
+  Order,
+  OrderItem,
+  PlayerId,
+  Station,
+  StoreStats,
+} from './types'
+
+/*
+ * Delivery, payment and customers leaving (the Mixing spec steps 6 and 7, the Customers spec).
+ *
+ * Pickup area. Each of its slots holds a group of cans: one order's bundle (`ready` cans, each
+ * set aside for one of that order's items by its `assignment`), or the paint a customer who gave
+ * up left behind (plain `finished` cans with no assignment). Putting a finished can into an empty
+ * slot sets it aside for the oldest open order with an item it matches exactly (same ounces and
+ * sheen) that isn't delivered or set aside yet; an order that already has a bundle takes the can
+ * into that bundle's slot instead. Pick up / place on a bundle takes the whole bundle; on left-
+ * over paint it takes one can.
+ *
+ * Bundles. A player may carry a group of cans only as a bundle from the pickup area (or what's
+ * left of one: if its customer gives up while it's carried, its cans turn back into plain
+ * finished paint in the player's hands). A carried bundle can go back into an empty pickup slot,
+ * be given to a customer, or be thrown away; nothing else. Everywhere else a slot or a pair of
+ * hands holds one can.
+ *
+ * Delivery. Interact on a waiting customer while carrying paint: a bundle set aside for their
+ * order is handed over whole; plain finished paint is checked can by can against their items
+ * that are neither delivered nor set aside (exact ounces, sheen and state), and every can that
+ * matches one is handed over. Each can handed over is paid at once (its item's selling price, to
+ * the shared cash) and its item marked delivered, exactly once, since the can leaves the game in
+ * the same step. When the last item is delivered the order is complete: the tip is paid and the
+ * customer leaves happy. Paint that matches nothing is refused with the reason
+ * (`deliveryRefusal`).
+ *
+ * Giving up. A customer whose patience reaches 0 (queueing or waiting) leaves angry; their order,
+ * if any, is lost, and any cans set aside for it become plain finished paint where they are.
+ *
+ * Closed orders are counted in `stats` and dropped from `orders` straight away, so the order cap
+ * and snapshot limits only ever count open ones.
+ */
+
+function ok<T>(value: T): Outcome<T> {
+  return { ok: true, value }
+}
+
+function refuse<T>(reason: string): Outcome<T> {
+  return { ok: false, reason }
+}
+
+/** Running totals of a new campaign. */
+export function emptyStats(): StoreStats {
+  return { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 }
+}
+
+/** Every can a player is carrying (one, or a bundle), in can order. */
+export function carriedCans(state: Pick<GameState, 'cans'>, playerId: PlayerId): Can[] {
+  return state.cans.filter((c) => c.location.kind === 'player' && c.location.playerId === playerId)
+}
+
+/** Every can in a station slot (several only in a pickup area slot), in can order. */
+export function cansInSlot(state: Pick<GameState, 'cans'>, stationId: string, slot: number): Can[] {
+  return state.cans.filter(
+    (c) =>
+      c.location.kind === 'slot' && c.location.stationId === stationId && c.location.slot === slot
+  )
+}
+
+/**
+ * True if what a player carries counts as a bundle: more than one can, or a can set aside for an
+ * order. A bundle only goes into the pickup area, to a customer or in the bin.
+ */
+export function isBundle(cans: readonly Can[]): boolean {
+  return cans.length > 1 || cans.some((c) => c.state === 'ready')
+}
+
+/**
+ * Why a group of cans can't share one place, or `null` if it can: `pickup` (a pickup area slot)
+ * and `player` (hands) hold one order's bundle (all `ready` for the same order) or plain finished
+ * paint; any other slot holds at most one can. A `ready` can is only ever in the pickup area or
+ * carried, and has an assignment exactly when it's `ready`.
+ */
+export function canGroupProblem(
+  cans: readonly Pick<Can, 'state' | 'assignment'>[],
+  place: 'pickup' | 'player' | 'slot'
+): string | null {
+  for (const can of cans) {
+    if ((can.state === 'ready') !== (can.assignment !== null)) return 'bad assignment'
+    if (can.state === 'ready' && place === 'slot') return 'ready can outside the pickup area'
+  }
+  if (cans.length <= 1) return null
+  if (place === 'slot') return 'two cans in one slot'
+  const order = cans[0].assignment?.order ?? null
+  const sameBundle = order !== null && cans.every((c) => c.assignment?.order === order)
+  const allLeftover = cans.every((c) => c.state === 'finished')
+  return sameBundle || allLeftover ? null : 'mixed group'
+}
+
+/** True if the can is exactly the item's color and sheen (state not checked). */
+export function canMatchesItem(
+  can: Readonly<Pick<Can, 'ounces' | 'sheen'>>,
+  item: Readonly<Pick<OrderItem, 'color' | 'sheen'>>,
+  config: Config = CONFIG
+): boolean {
+  const color = colorByCode(item.color, config)
+  return (
+    color !== undefined && can.sheen === item.sheen && sameOunces(can.ounces, recipeOunces(color))
+  )
+}
+
+/** Indices of an order's items that are neither delivered nor set aside. */
+function freeItems(order: Readonly<Order>, assigned: ReadonlySet<string>): number[] {
+  const free: number[] = []
+  order.items.forEach((item, index) => {
+    if (item.status !== 'delivered' && !assigned.has(`${order.number}/${index}`)) free.push(index)
+  })
+  return free
+}
+
+/** The pickup slot holding (part of) an order's bundle, if any. */
+export function bundleSlotOf(
+  state: Pick<GameState, 'cans' | 'layout'>,
+  orderNumber: number
+): { stationId: string; slot: number } | null {
+  for (const can of state.cans) {
+    if (can.assignment?.order !== orderNumber || can.location.kind !== 'slot') continue
+    return { stationId: can.location.stationId, slot: can.location.slot }
+  }
+  return null
+}
+
+/** True if a player is carrying (part of) an order's bundle. */
+export function bundleIsCarried(state: Pick<GameState, 'cans'>, orderNumber: number): boolean {
+  return state.cans.some((c) => c.assignment?.order === orderNumber && c.location.kind === 'player')
+}
+
+/** What putting the carried can(s) into a pickup area slot would do. */
+export type PickupPlacement =
+  /** Nothing to offer here (e.g. a full slot of left-over paint). */
+  | { kind: 'none' }
+  /** Can't, and why, in words a player can read. */
+  | { kind: 'refused'; reason: string }
+  /** Put the carried bundle (or left-over paint) down here, as it is. */
+  | { kind: 'bundle' }
+  /** Set the carried finished can aside for this order item, here. */
+  | { kind: 'assign'; assignment: CanAssignment }
+
+/** Why a carried bundle can't go into a slot other than the pickup area's. */
+export const BUNDLE_PLACE_REASON = 'Put the cans in the pickup area, or give them to the customer.'
+
+/**
+ * What the carried can(s) would do in a pickup area slot (see the top of the file). `carried`
+ * is everything the player holds (not empty).
+ */
+export function pickupPlacement(
+  state: GameState,
+  carried: readonly Can[],
+  station: Readonly<Station>,
+  slot: number,
+  config: Config = CONFIG
+): PickupPlacement {
+  const here = cansInSlot(state, station.id, slot)
+  if (isBundle(carried)) {
+    // A bundle stays in one slot: it goes back with the rest of its order, or alone if none.
+    const orderNumber = carried[0].assignment?.order ?? null
+    if (orderNumber === null) return here.length === 0 ? { kind: 'bundle' } : { kind: 'none' }
+    const home = bundleSlotOf(state, orderNumber)
+    if (home === null) return here.length === 0 ? { kind: 'bundle' } : { kind: 'none' }
+    if (home.stationId === station.id && home.slot === slot) return { kind: 'bundle' }
+    return here.length === 0
+      ? { kind: 'refused', reason: `Add it to customer #${orderNumber}'s bundle.` }
+      : { kind: 'none' }
+  }
+  const can = carried[0]
+  if (can.state !== 'finished') {
+    return { kind: 'refused', reason: 'Only finished paint goes in the pickup area.' }
+  }
+  const assigned = assignedItemKeys(state)
+  const firstMatch = (order: Order) =>
+    freeItems(order, assigned).find((i) => canMatchesItem(can, order.items[i], config))
+  if (here.length > 0) {
+    const orderNumber = here[0].assignment?.order
+    const order = state.orders.find((o) => o.number === orderNumber && o.status === 'open')
+    if (!order) return { kind: 'none' }
+    const item = firstMatch(order)
+    if (item === undefined) {
+      return { kind: 'refused', reason: `This slot holds customer #${order.number}'s bundle.` }
+    }
+    return { kind: 'assign', assignment: { order: order.number, item } }
+  }
+  // An order's bundle is in one place: a slot elsewhere, or someone's hands.
+  let blocked: string | null = null
+  for (const order of state.orders) {
+    if (order.status !== 'open') continue
+    const item = firstMatch(order)
+    if (item === undefined) continue
+    if (bundleSlotOf(state, order.number) !== null) {
+      blocked ??= `Add it to customer #${order.number}'s bundle.`
+      continue
+    }
+    if (bundleIsCarried(state, order.number)) {
+      blocked ??= `Customer #${order.number}'s bundle is being carried.`
+      continue
+    }
+    return { kind: 'assign', assignment: { order: order.number, item } }
+  }
+  if (blocked !== null) return { kind: 'refused', reason: blocked }
+  if (matchMix(can.ounces, config).kind === 'custom') {
+    return { kind: 'refused', reason: "Custom mixes can't be sold." }
+  }
+  return { kind: 'refused', reason: 'No open order needs this paint.' }
+}
+
+/**
+ * Puts what the player carries into a pickup area slot (the place command at the pickup area):
+ * a bundle goes down as it is; a finished can is set aside (`ready`) for an order item. Refused
+ * with the reason `pickupPlacement` gives.
+ */
+export function placeInPickup(
+  state: GameState,
+  playerId: PlayerId,
+  station: Readonly<Station>,
+  slot: number,
+  config: Config = CONFIG
+): Outcome<GameState> {
+  if (station.type !== 'pickupArea') return refuse('Not the pickup area.')
+  const carried = carriedCans(state, playerId)
+  if (carried.length === 0) return refuse('Nothing to put down.')
+  const placement = pickupPlacement(state, carried, station, slot, config)
+  if (placement.kind === 'none') return refuse('Nothing to do here.')
+  if (placement.kind === 'refused') return refuse(placement.reason)
+  const ids = new Set(carried.map((c) => c.id))
+  const location = { kind: 'slot' as const, stationId: station.id, slot }
+  const cans = state.cans.map((c): Can => {
+    if (!ids.has(c.id)) return c
+    if (placement.kind === 'bundle') return { ...c, location }
+    return { ...c, location, state: 'ready', assignment: placement.assignment }
+  })
+  if (placement.kind === 'assign') {
+    log.info('Can set aside', { playerId, canId: carried[0].id, order: placement.assignment.order })
+  }
+  return ok({ ...state, cans })
+}
+
+/**
+ * Takes from a pickup area slot (the pick-up command there): a bundle comes up whole, still set
+ * aside for its order; of left-over paint, one can (the newest).
+ */
+export function takeFromPickup(
+  state: GameState,
+  playerId: PlayerId,
+  station: Readonly<Station>,
+  slot: number
+): Outcome<GameState> {
+  if (station.type !== 'pickupArea') return refuse('Not the pickup area.')
+  if (carriedCan(state, playerId)) return refuse('Hands full.')
+  const here = cansInSlot(state, station.id, slot)
+  if (here.length === 0) return refuse('The slot is empty.')
+  const bundle = here.some((c) => c.state === 'ready')
+  const taking = new Set(bundle ? here.map((c) => c.id) : [here[here.length - 1].id])
+  const location = { kind: 'player' as const, playerId }
+  return ok({
+    ...state,
+    cans: state.cans.map((c) => (taking.has(c.id) ? { ...c, location } : c)),
+  })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Delivering to customers
+
+/** A can handed over for an item of the customer's order. */
+export interface Delivery {
+  canId: string
+  item: number
+}
+
+function sheenLabel(sheen: OrderItem['sheen'], config: Config): string {
+  return config.sheens.find((s) => s.id === sheen)?.name ?? sheen
+}
+
+function colorLabel(code: string, config: Config): string {
+  return colorByCode(code, config)?.name ?? code
+}
+
+/** The customer a player could deliver to: waiting, with an open order. */
+export function deliverableOrder(
+  state: Pick<GameState, 'orders'>,
+  customer: Readonly<Customer>
+): Order | undefined {
+  if (customer.phase !== 'waiting' || customer.orderNumber === null) return undefined
+  return state.orders.find(
+    (o) => o.number === customer.orderNumber && o.status === 'open' && o.customerId === customer.id
+  )
+}
+
+/**
+ * Why a can isn't what a customer wants (`free` are the order's items neither delivered nor set
+ * aside), as a player reads it: not finished yet, a custom mix, their paint is already waiting
+ * in the pickup area, the wrong sheen for a color they want, or the wrong color.
+ */
+function refusalFor(
+  can: Readonly<Can>,
+  order: Readonly<Order>,
+  free: readonly number[],
+  config: Config
+): string {
+  switch (can.state) {
+    case 'empty':
+      return 'That can is empty.'
+    case 'mixing':
+      return 'Not finished: it still needs a lid, hammering and shaking.'
+    case 'looseLid':
+    case 'hammering':
+      return 'Not finished: hammer the lid shut and shake it first.'
+    case 'sealed':
+    case 'shaking':
+      return 'Not finished: shake it first.'
+    default:
+      break
+  }
+  if (matchMix(can.ounces, config).kind === 'custom') return "Custom mixes can't be sold."
+  if (free.length === 0) return 'Their paint is already waiting in the pickup area.'
+  const items = free.map((i) => order.items[i])
+  const sameColor = items.find((item) => {
+    const color = colorByCode(item.color, config)
+    return color !== undefined && sameOunces(can.ounces, recipeOunces(color))
+  })
+  if (sameColor) return `Wrong sheen: ${sheenLabel(sameColor.sheen, config)} needed.`
+  const names = [...new Set(items.map((item) => colorLabel(item.color, config)))]
+  return `Wrong color: ${names.join(' or ')} needed.`
+}
+
+/**
+ * What handing the player's paint to a customer would do: which cans go to which items, or why
+ * not (see the top of the file). Pure; `deliver` carries it out.
+ */
+export function planDelivery(
+  state: GameState,
+  playerId: PlayerId,
+  customer: Readonly<Customer>,
+  config: Config = CONFIG
+): Outcome<Delivery[]> {
+  const carried = carriedCans(state, playerId)
+  if (carried.length === 0) return refuse('Bring them the paint they ordered.')
+  const order = deliverableOrder(state, customer)
+  if (!order) return refuse('This customer is not waiting for paint.')
+  const bundleOrder = carried.find((c) => c.assignment !== null)?.assignment?.order
+  if (bundleOrder !== undefined) {
+    if (bundleOrder !== order.number) return refuse(`This bundle is for customer #${bundleOrder}.`)
+    const deliveries: Delivery[] = []
+    for (const can of carried) {
+      const item = can.assignment && order.items[can.assignment.item]
+      if (
+        !can.assignment ||
+        can.assignment.order !== order.number ||
+        can.state !== 'ready' ||
+        !item ||
+        item.status === 'delivered' ||
+        !canMatchesItem(can, item, config)
+      ) {
+        return refuse('This bundle is not right for them.')
+      }
+      deliveries.push({ canId: can.id, item: can.assignment.item })
+    }
+    return ok(deliveries)
+  }
+  const free = freeItems(order, assignedItemKeys(state))
+  const left = [...free]
+  const deliveries: Delivery[] = []
+  for (const can of carried) {
+    if (can.state !== 'finished') continue
+    const index = left.findIndex((i) => canMatchesItem(can, order.items[i], config))
+    if (index < 0) continue
+    deliveries.push({ canId: can.id, item: left[index] })
+    left.splice(index, 1)
+  }
+  if (deliveries.length > 0) return ok(deliveries)
+  return refuse(refusalFor(carried[0], order, free, config))
+}
+
+/** Why the player's paint can't go to this customer, or `null` if it can. */
+export function deliveryRefusal(
+  state: GameState,
+  playerId: PlayerId,
+  customer: Readonly<Customer>,
+  config: Config = CONFIG
+): string | null {
+  const plan = planDelivery(state, playerId, customer, config)
+  return plan.ok ? null : plan.reason
+}
+
+/**
+ * The tip for an order (the Pricing spec): a percent of its total by the share of patience the
+ * customer has left, rounded once to whole dollars, half up.
+ */
+export function tipFor(
+  total: number,
+  customer: Readonly<Pick<Customer, 'patience' | 'patienceTotal'>>,
+  config: Config = CONFIG
+): number {
+  const share = customer.patience / Math.max(1, customer.patienceTotal)
+  const tier = config.pricing.tips.find((t) => share >= t.minShare)
+  return tier ? roundDollars((total * tier.percent) / 100) : 0
+}
+
+function addMoneyEvent(
+  state: GameState,
+  amount: number,
+  kind: MoneyEvent['kind'],
+  at: Readonly<Customer>,
+  config: Config
+): GameState {
+  if (amount < 1) return state
+  const event: MoneyEvent = {
+    id: state.nextMoneyEventId,
+    tick: state.tick,
+    amount,
+    kind,
+    x: at.x,
+    y: at.y,
+  }
+  return {
+    ...state,
+    moneyEvents: [...state.moneyEvents, event].slice(-Math.max(1, config.delivery.maxMoneyEvents)),
+    nextMoneyEventId: state.nextMoneyEventId + 1,
+  }
+}
+
+/** The customer stops waiting and walks out, happy or angry. */
+function startLeaving(state: GameState, customerId: string, exit: CustomerExit): GameState {
+  return {
+    ...state,
+    customers: state.customers.map((c) =>
+      c.id === customerId ? { ...c, phase: 'leaving', exit, waitSpot: null, ordering: null } : c
+    ),
+  }
+}
+
+/**
+ * Hands the player's paint to a customer (see `planDelivery`): each can leaves the game, its
+ * item is marked delivered and its price paid into the shared cash with a floating amount. If
+ * that was the last item, the tip is paid, the order closes as complete and the customer leaves
+ * happy.
+ */
+export function deliver(
+  state: GameState,
+  playerId: PlayerId,
+  customerId: string,
+  config: Config = CONFIG
+): Outcome<GameState> {
+  const customer = state.customers.find((c) => c.id === customerId)
+  if (!customer) return refuse('No such customer.')
+  const plan = planDelivery(state, playerId, customer, config)
+  if (!plan.ok) return plan
+  const order = deliverableOrder(state, customer)
+  if (!order) return refuse('This customer is not waiting for paint.')
+  const items = order.items.map((item) => ({ ...item }))
+  const sold = new Set<string>()
+  let next = state
+  let paid = 0
+  for (const { canId, item } of plan.value) {
+    const price = orderItemPrice(items[item], config)
+    items[item].status = 'delivered'
+    sold.add(canId)
+    paid += price
+    next = addMoneyEvent(next, price, 'sale', customer, config)
+    log.info('Can delivered', { playerId, canId, order: order.number, price })
+  }
+  next = {
+    ...next,
+    cans: next.cans.filter((c) => !sold.has(c.id)),
+    cash: next.cash + paid,
+    stats: {
+      ...next.stats,
+      cansSold: next.stats.cansSold + sold.size,
+      sales: next.stats.sales + paid,
+    },
+  }
+  if (!items.every((item) => item.status === 'delivered')) {
+    return ok({
+      ...next,
+      orders: next.orders.map((o) => (o.number === order.number ? { ...o, items } : o)),
+    })
+  }
+  const tip = tipFor(orderTotal(order, config), customer, config)
+  log.info('Order complete', { order: order.number, tip })
+  next = addMoneyEvent(next, tip, 'tip', customer, config)
+  next = {
+    ...next,
+    cash: next.cash + tip,
+    stats: {
+      ...next.stats,
+      tips: next.stats.tips + tip,
+      customersServed: next.stats.customersServed + 1,
+    },
+    orders: next.orders.filter((o) => o.number !== order.number),
+  }
+  return ok(startLeaving(next, customer.id, 'happy'))
+}
+
+/**
+ * Customers whose patience has run out give up (run by `tick` after the customers' step): those
+ * still queueing or waiting for paint leave angry and count as lost. A lost order is dropped, and
+ * the cans set aside for it become plain finished paint wherever they are (pickup area or hands).
+ */
+export function advanceDepartures(state: GameState): GameState {
+  let next = state
+  for (const customer of state.customers) {
+    if (customer.patience > 0) continue
+    if (customer.phase !== 'queueing' && customer.phase !== 'waiting') continue
+    const lost = customer.orderNumber
+    log.info('Customer gave up', { customerId: customer.id, order: lost })
+    next = startLeaving(next, customer.id, 'angry')
+    next = { ...next, stats: { ...next.stats, customersLost: next.stats.customersLost + 1 } }
+    if (lost === null) continue
+    next = {
+      ...next,
+      orders: next.orders.filter((o) => o.number !== lost),
+      cans: next.cans.map((c) =>
+        c.assignment?.order === lost ? { ...c, state: 'finished', assignment: null } : c
+      ),
+    }
+  }
+  return next
+}
+
+/** Drops floating amounts older than `CONFIG.delivery.moneyFloatSeconds`. */
+export function expireMoneyEvents(state: GameState, config: Config = CONFIG): GameState {
+  if (state.moneyEvents.length === 0) return state
+  const keep = secondsToTicks(config.delivery.moneyFloatSeconds, config)
+  // Paid during the step from `e.tick`, so first shown at `e.tick + 1`: kept for `keep` ticks.
+  const events = state.moneyEvents.filter((e) => state.tick - e.tick <= keep)
+  return events.length === state.moneyEvents.length ? state : { ...state, moneyEvents: events }
+}

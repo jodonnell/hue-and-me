@@ -16,10 +16,12 @@ interface ContinueScreenProps {
   onBack: () => void
 }
 
+/** "$212 · 3 cans": the shared cash and how many cans the store holds (anywhere). */
 function canCount(save: CampaignSave): string {
-  const n = save.campaign.storedCans.length
-  if (n === 0) return 'Empty shelf'
-  return n === 1 ? '1 can on the shelf' : `${n} cans on the shelf`
+  const { cash, storedCans, carriedCans } = save.campaign
+  const n = storedCans.length + carriedCans.length
+  const cans = n === 0 ? 'no cans' : n === 1 ? '1 can' : `${n} cans`
+  return `$${cash} · ${cans}`
 }
 
 /**

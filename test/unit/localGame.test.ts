@@ -164,6 +164,8 @@ describe('local game commands and HUD', () => {
       sheen: null,
       ounces: { white: 0, yellow: 0, blue: 0, red: 0, black: 0 },
       state: 'empty',
+      count: 1,
+      orderNumber: null,
     })
     expect(h.game.getHud().focus).toBeNull()
     expect(listener).toHaveBeenCalledTimes(1)

@@ -37,6 +37,7 @@ function storeWithOrders(): GameState {
     ordering: null,
     orderNumber: n,
     waitSpot: { x, y: 8 },
+    exit: null,
   })
   const order = (n: number, color: string): Order => ({
     number: n,
@@ -121,11 +122,7 @@ describe('tickets in the protocol', () => {
       ...rest,
       orders: [
         { ...rest.orders[0], claims: ['p1', 'p2'] },
-        {
-          ...rest.orders[1],
-          status: 'lost',
-          items: [{ ...rest.orders[1].items[0], status: 'inProgress' }],
-        },
+        { ...rest.orders[1], items: [{ ...rest.orders[1].items[0], status: 'inProgress' }] },
       ],
     }
     expect(decodeSnapshotState(json(claimed), layout)).toEqual(claimed)
@@ -145,6 +142,11 @@ describe('tickets in the protocol', () => {
       { ...order, claims: 'p1' },
       { ...order, status: 'closed' },
       { ...order, status: undefined },
+      // Closed orders are dropped at once, so a snapshot never holds one.
+      { ...order, status: 'lost' },
+      { ...order, status: 'complete' },
+      // Ready means a can is set aside for it, and there's none.
+      { ...order, items: [{ ...order.items[0], status: 'ready' }] },
     ]
     for (const bad of broken) {
       const state = { ...rest, orders: [bad, rest.orders[1]] }

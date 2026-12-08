@@ -476,12 +476,12 @@ export function canId(n: number): string {
   return `can-${n}`
 }
 
-/** The can a player is holding, if any. */
+/** The can a player is holding, if any (the first of a carried bundle; see `carriedCans`). */
 export function carriedCan(state: GameState, playerId: PlayerId): Can | undefined {
   return state.cans.find((c) => c.location.kind === 'player' && c.location.playerId === playerId)
 }
 
-/** The can in a station's slot, if any. */
+/** The can in a station's slot, if any (the first of a pickup area group; see `cansInSlot`). */
 export function canInSlot(state: GameState, stationId: string, slot: number): Can | undefined {
   return state.cans.find(
     (c) =>
@@ -525,6 +525,7 @@ export function takeEmptyCan(
     id: canId(state.nextCanId),
     ...emptyCanContents(config),
     location,
+    assignment: null,
   }
   return ok({
     can,

@@ -20,7 +20,8 @@ import type {
 /*
  * Customers (the Customers spec): they come in from outside the entrance, line up on the queue
  * tiles for the register, give their order when a player takes it there, then browse an aisle
- * or wait to the side for their paint.
+ * or wait to the side for their paint. Once served (or out of patience, see `delivery.ts`) they
+ * walk back out of the nearest entrance and are gone a tile beyond it.
  *
  * Movement is on the tile grid: a customer stands on a tile centre, picks the next tile towards
  * its goal and walks there in a straight line at `walkSpeed`, then picks again. The step is a
@@ -320,11 +321,16 @@ export function startTakingOrder(
   )
 }
 
-/** A customer's mood from the share of patience left; at 0 they stay angry (leaving is 2.9). */
+/**
+ * A customer's mood from the share of patience left; a leaving customer is happy (served) or
+ * angry (gave up).
+ */
 export function customerMood(
-  customer: Readonly<Pick<Customer, 'patience' | 'patienceTotal'>>,
+  customer: Readonly<Pick<Customer, 'patience' | 'patienceTotal'> & { exit?: Customer['exit'] }>,
   config: Config = CONFIG
 ): CustomerMood {
+  if (customer.exit === 'happy') return 'happy'
+  if (customer.exit === 'angry') return 'angry'
   const share = customer.patience / Math.max(1, customer.patienceTotal)
   const { happy, neutral, impatient } = customerSettings(config).moods
   if (share >= happy) return 'happy'
@@ -416,6 +422,7 @@ function placeOrder(state: GameState, customer: Customer, config: Config): GameS
     patience,
     patienceTotal: patience,
     waitSpot: { ...waitSpot },
+    exit: null,
   })
   return { ...next, rng, orders: [...state.orders, order], nextOrderNumber: order.number + 1 }
 }
@@ -498,13 +505,60 @@ export function nextStep(
   return best
 }
 
-/** Where a customer is heading: their queue place, their wait spot, or where they stand. */
-function goalOf(customer: Readonly<Customer>, queueIndex: number, spots: readonly TilePoint[]) {
+/**
+ * Where a customer is heading: their queue place, their wait spot, the nearest entrance when
+ * leaving (ties to the first), or where they stand.
+ */
+function goalOf(
+  customer: Readonly<Customer>,
+  queueIndex: number,
+  spots: readonly TilePoint[],
+  exits: readonly TilePoint[]
+) {
   if (customer.phase === 'queueing' && spots.length > 0) {
     return spots[Math.min(queueIndex, spots.length - 1)]
   }
   if (customer.phase === 'waiting' && customer.waitSpot) return customer.waitSpot
+  if (customer.phase === 'leaving' && exits.length > 0) {
+    const distance = (t: TilePoint) =>
+      Math.abs(t.x - customer.tile.x) + Math.abs(t.y - customer.tile.y)
+    return exits.reduce((best, t) => (distance(t) < distance(best) ? t : best))
+  }
   return customer.tile
+}
+
+/**
+ * True if a customer on an entrance tile stands at its centre or beyond it on the way out (not
+ * still stepping onto it from inside the store).
+ */
+function headingOut(
+  customer: Readonly<Customer>,
+  door: { tile: TilePoint; start: { x: number; y: number } },
+  config: Config
+): boolean {
+  const cx = center(door.tile.x, config)
+  const cy = center(door.tile.y, config)
+  const dot = (customer.x - cx) * (door.start.x - cx) + (customer.y - cy) * (door.start.y - cy)
+  return customerSettled(customer, config) || dot > 0
+}
+
+/**
+ * One tick of a leaving customer standing in the entrance: they walk on, out of the store, to
+ * the point a tile beyond it where customers come in. Returns `null` once they're there (gone).
+ */
+function walkOut(customer: Customer, out: { x: number; y: number }, config: Config) {
+  if (customer.x === out.x && customer.y === out.y) return null
+  const speed = customerStepPerTick(config)
+  const dx = Math.max(-speed, Math.min(speed, out.x - customer.x))
+  const dy = Math.max(-speed, Math.min(speed, out.y - customer.y))
+  return {
+    ...customer,
+    x: customer.x + dx,
+    y: customer.y + dy,
+    facingX: sign(dx),
+    facingY: sign(dy),
+    moving: true,
+  }
 }
 
 function sign(value: number): Axis {
@@ -563,13 +617,16 @@ export function freeWaitSpots(state: Pick<GameState, 'customers' | 'layout'>): T
 export function arrivalProblem(state: GameState, config: Config = CONFIG): string | null {
   const settings = customerSettings(config)
   if (state.customers.length >= settings.maxInStore) return 'The store is full.'
-  // Everyone in the store, and the newcomer, must have somewhere to wait after ordering.
+  // Everyone in the store who hasn't been served, and the newcomer, must have somewhere to wait.
   const spots = waitSpots(state.layout)
-  if (spots.browse.length + spots.side.length <= state.customers.length) {
+  const staying = state.customers.filter((c) => c.phase !== 'leaving').length
+  if (spots.browse.length + spots.side.length <= staying) {
     return 'There is nowhere for another customer to wait.'
   }
   // Orders in state (and those still to come from customers inside) stay within the cap.
-  const unordered = state.customers.filter((c) => c.orderNumber === null).length
+  const unordered = state.customers.filter(
+    (c) => c.orderNumber === null && c.phase !== 'leaving'
+  ).length
   if (state.orders.length + unordered >= settings.maxOrders) return 'Too many open orders.'
   const queue = queueSpots(state.layout)
   if (queue.length === 0) return 'There is no queue.'
@@ -610,6 +667,7 @@ export function spawnCustomer(state: GameState, config: Config = CONFIG): Outcom
     ordering: null,
     orderNumber: null,
     waitSpot: null,
+    exit: null,
   }
   log.info('Customer arrived', { customerId: customer.id })
   return ok({
@@ -624,7 +682,8 @@ export function spawnCustomer(state: GameState, config: Config = CONFIG): Outcom
  * One tick of customers, run by `tick` after the players have moved (`state.tick` is the new
  * tick): patience runs down (queueing and waiting; paused while ordering, and never below 0),
  * orders whose taking is done are revealed, a customer arrives if one is due and can come in,
- * and every customer walks one step towards their goal, in arrival order.
+ * and every customer walks one step towards their goal, in arrival order. A leaving customer who
+ * reaches the entrance walks on out and is gone.
  */
 export function advanceCustomers(state: GameState, config: Config = CONFIG): GameState {
   let next = state
@@ -632,7 +691,9 @@ export function advanceCustomers(state: GameState, config: Config = CONFIG): Gam
     next = {
       ...next,
       customers: next.customers.map((c) =>
-        c.phase !== 'ordering' && c.patience > 0 ? { ...c, patience: c.patience - 1 } : c
+        (c.phase === 'queueing' || c.phase === 'waiting') && c.patience > 0
+          ? { ...c, patience: c.patience - 1 }
+          : c
       ),
     }
     for (const customer of next.customers) {
@@ -662,12 +723,23 @@ export function advanceCustomers(state: GameState, config: Config = CONFIG): Gam
 
   if (next.customers.length === 0) return next
   const spots = queueSpots(next.layout)
+  const doors = entrances(next.layout, config)
+  const exits = doors.map((d) => d.tile)
   const players = playerTiles(next, config)
   let queueIndex = 0
   for (const customer of next.customers) {
     const index = customer.phase === 'queueing' || customer.phase === 'ordering' ? queueIndex++ : 0
     if (customer.phase === 'ordering') continue
-    const moved = walk(next, customer, goalOf(customer, index, spots), players, config)
+    const door =
+      customer.phase === 'leaving' ? doors.find((d) => sameTile(d.tile, customer.tile)) : undefined
+    if (door && headingOut(customer, door, config)) {
+      const out = walkOut(customer, door.start, config)
+      next = out
+        ? replaceCustomer(next, out)
+        : { ...next, customers: next.customers.filter((c) => c.id !== customer.id) }
+      continue
+    }
+    const moved = walk(next, customer, goalOf(customer, index, spots, exits), players, config)
     if (moved !== customer) next = replaceCustomer(next, moved)
   }
   return next

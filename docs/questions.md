@@ -6,7 +6,6 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 
 - **Final art (matters from 1.3).** Who supplies final character and equipment art? Default: original placeholder art drawn in code, loaded through one swappable texture module so sprite sheets can replace it later.
 - **After-closing time limit (matters in Task 3, the Days spec).** After the doors close there is no time limit, so players could keep making paint for the next day as long as they have stock and shelf space. Default: no limit; shelf capacity and inventory are the only constraints. Alternative: cap after-closing time (e.g. 60 seconds after the last customer leaves).
-- **Paying for multi-can orders (matters in Task 2, the Mixing and Customers specs).** Default: each can is paid when it's delivered; tips are paid when the whole order completes. Alternative: the customer pays for everything when the last can is delivered.
 - **Order size (matters in Task 2).** Default: 1 can per order on days 1–4, up to 2 from day 5, up to 3 from day 10.
 - **Mixer after confirming (matters in Task 2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
 - **Pickup area size (matters in Task 2).** Default: holds bundles for up to 3 orders at once (configurable).
@@ -58,6 +57,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Queue patience variation (from 2.7).** Default: only production patience varies (±5 s). Alternative: vary queue patience too.
 - **Color book and order list together (from 2.8).** Default: they share the right side, so opening one closes the other. Alternative: the list on the left so both can be open.
 - **Choosing tickets by keyboard (from 2.8).** Default: mouse only (click a ticket card or list entry); Q and Esc open and close the list. Alternative: keys to step through tickets and toggle Mine.
+- **Serving across the desk (from 2.9).** Default: walk out through the employee opening to hand paint to a customer. Alternative: serve customers across the front desk or from the pickup area.
+- **Tip timing (from 2.9).** Default: the tip uses patience left at the last delivery. Alternative: at the first.
+- **Leftover paint in the pickup area (from 2.9).** Default: refused; it goes on the shelf or counter. Alternative: the pickup area accepts it.
 
 ## Defaults to tune in playtesting
 

@@ -260,9 +260,24 @@
   margin-top: 0.35rem;
 }
 
+.player-hud-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .player-hud-name {
   font-weight: 800;
   color: var(--teal-dark);
+}
+
+.player-hud-cash {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 0 0.45rem;
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
 }
 
 .player-hud-carrying {

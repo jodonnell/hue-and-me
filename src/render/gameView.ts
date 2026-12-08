@@ -22,6 +22,7 @@ import { canKey, type ArtKey, type CharacterLook } from './artKeys'
 import { canTags, type CanTag } from './canTags'
 import { fitCamera, storeBounds } from './camera'
 import { createDepthSorter, type DepthSorter, type Footprint } from './depth'
+import { canGroupPlaces, groupOffset, moneyFloats, type MoneyFloatView } from './deliveryViews'
 import { createCustomerBadge, updateCustomerBadge, type CustomerBadge } from './customerBadges'
 import {
   interpolateCustomers,
@@ -102,6 +103,11 @@ const MIXER_ICON_LIFT = FOCUS_MARKER_LIFT + 44
 const TICKET_ARROW_GAP = 46
 /** Gap between the top of a can and the bottom of its code tag, in world pixels. */
 const CAN_TAG_GAP = 3
+/** Floating payment amounts: how far they rise (world pixels) and the gap between stacked ones. */
+const MONEY_RISE = 60
+const MONEY_STACK_GAP = 30
+/** Half the size of the focus ring drawn around a customer, in tiles. */
+const CUSTOMER_FOCUS_HALF = 0.42
 
 export function mountGameView(host: HTMLElement, options: GameViewOptions): GameView {
   const app = new Application()
@@ -202,6 +208,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   const cans = new Map<string, CanSprite>()
   const icons = new Map<string, { key: string; label: Container }>()
   const tags = new Map<string, { key: string; label: Container }>()
+  const floats = new Map<number, Text>()
   // Lid station progress and blows, the shaker's clock and shaking.
   const gauges = createMachineGauges(labelLayer, config)
 
@@ -428,9 +435,51 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     updateCans(frame.current.cans, offsets)
     updateCanTags(canTags(frame.current, config))
     updateMixerIcons(mixerIcons(frame.current, config))
+    updateMoneyFloats(moneyFloats(frame.current, frame.alpha, config))
     const focus =
       frame.focus !== undefined ? frame.focus : findFocus(frame.current, localId, config)
     updateFocus(focus, ticker.deltaMS)
+  }
+
+  /**
+   * The floating "+$26" over a customer who just paid: it rises and fades out (with reduced
+   * motion it stays put and only fades). Amounts paid together stack up.
+   */
+  function updateMoneyFloats(list: readonly MoneyFloatView[]): void {
+    const seen = new Set<number>()
+    for (const view of list) {
+      seen.add(view.id)
+      let text = floats.get(view.id)
+      if (!text) {
+        text = new Text({
+          text: view.text,
+          resolution: 2,
+          style: {
+            fontFamily: 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
+            fontSize: 30,
+            fontWeight: '800',
+            fill: view.kind === 'tip' ? PALETTE.tip : PALETTE.money,
+            stroke: { color: PALETTE.cream, width: 6 },
+          },
+        })
+        text.anchor.set(0.5, 1)
+        labelLayer.addChild(text)
+        floats.set(view.id, text)
+      }
+      const p = worldToScreen(view.x, view.y)
+      const rise = still ? 0 : view.progress * MONEY_RISE
+      text.position.set(
+        p.x,
+        p.y - ART_HEIGHTS.customerBadge - 44 - view.stack * MONEY_STACK_GAP - rise
+      )
+      text.alpha = 1 - Math.max(0, view.progress - 0.6) / 0.4
+      text.zIndex = Number.MAX_SAFE_INTEGER - 2
+    }
+    for (const [id, text] of floats) {
+      if (seen.has(id)) continue
+      text.destroy()
+      floats.delete(id)
+    }
   }
 
   /**
@@ -439,7 +488,9 @@ function startScene(app: Application, options: GameViewOptions): () => void {
    */
   function updateCans(list: readonly Can[], offsets: ReadonlyMap<string, StationOffset>): void {
     const seen = new Set<string>()
+    const places = canGroupPlaces(list)
     for (const can of list) {
+      const place = places.get(can.id) ?? { index: 0, count: 1 }
       seen.add(can.id)
       const key = canKey(can)
       let entry = cans.get(can.id)
@@ -459,8 +510,9 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         sprite.visible = holder?.body.visible ?? false
         if (!holder) continue
         const hold = holder.carryOffset
-        sprite.position.set(holder.body.x + hold.dx, holder.body.y + hold.dy)
-        sprite.zIndex = holder.body.zIndex + (hold.behind ? -0.25 : 0.25)
+        const stack = groupOffset(place, true)
+        sprite.position.set(holder.body.x + hold.dx + stack.dx, holder.body.y + hold.dy + stack.dy)
+        sprite.zIndex = holder.body.zIndex + (hold.behind ? -0.25 : 0.25) + place.index * 0.001
       } else {
         const holder = stationSprites.get(loc.stationId)
         sprite.visible = holder !== undefined
@@ -468,8 +520,9 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         const spot = slotSpot(holder.station, loc.slot)
         const p = worldToScreen(spot.x, spot.y, spot.z)
         const offset = offsets.get(loc.stationId)
-        sprite.position.set(p.x + (offset?.dx ?? 0), p.y + (offset?.dy ?? 0))
-        sprite.zIndex = holder.sprite.zIndex + 0.5 + loc.slot * 0.001
+        const spread = groupOffset(place, false)
+        sprite.position.set(p.x + (offset?.dx ?? 0) + spread.dx, p.y + (offset?.dy ?? 0))
+        sprite.zIndex = holder.sprite.zIndex + 0.5 + loc.slot * 0.001 + place.index * 0.0001
       }
     }
     for (const [id, entry] of cans) {
@@ -544,7 +597,9 @@ function startScene(app: Application, options: GameViewOptions): () => void {
 
   function updateFocus(focus: Focus | null, deltaMs: number): void {
     const target = focus ? stationSprites.get(focus.stationId) : undefined
-    const key = focus && target ? `${focus.stationId}/${focus.slot}/${focus.action}` : ''
+    const customer = focus && !target ? customers.get(focus.stationId) : undefined
+    const key =
+      focus && (target || customer) ? `${focus.stationId}/${focus.slot}/${focus.action}` : ''
     if (key !== focusKey) {
       focusKey = key
       focusOutline.clear()
@@ -574,7 +629,26 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         focusMarker.position.set(p.x, p.y)
         sprite.filters = [focusFilter]
         focusSprite = sprite
+      } else if (focus && customer) {
+        // A customer to deliver to (or who won't take this paint): a ring at their feet and the
+        // arrow over their badge, following them each frame below.
+        const color = focus.action === 'unavailable' ? PALETTE.focusWarning : PALETTE.focus
+        const h = CUSTOMER_FOCUS_HALF
+        focusOutline
+          .poly(isoRoundedRect(-h, -h, h, h, 0, h))
+          .fill({ color, alpha: 0.25 })
+          .stroke({ width: 6, color, join: 'round' })
+        drawFocusMarker(focusMarker, color)
       }
+    }
+    if (customer) {
+      // Customers walk: keep the ring under them and the arrow above their badge.
+      const feet = customer.body.position
+      const floor = worldToScreen(0, 0)
+      focusOutline.position.set(feet.x - floor.x, feet.y - floor.y)
+      focusMarker.position.set(customer.badge.root.x, customer.badge.root.y - TICKET_ARROW_GAP)
+    } else {
+      focusOutline.position.set(0, 0)
     }
     if (!focusKey) return
     focusTime += deltaMs
@@ -588,6 +662,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   return () => {
     app.ticker.remove(update)
     gauges.destroy()
+    floats.clear()
     app.destroy(true, { children: true })
     focusFilter.destroy()
     atlas.destroy()

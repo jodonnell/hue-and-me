@@ -28,6 +28,7 @@ function mixerCan(): Can {
     sheen: 'matte',
     cost: materialCost(toOunces({}), 'matte'),
     location: { kind: 'slot', stationId: 'mixer-1', slot: 0 },
+    assignment: null,
   }
 }
 
@@ -181,7 +182,12 @@ describe('mixer messages', () => {
 describe('the mixer in networked play', () => {
   it('lets the guest choose a sheen through the picker', async () => {
     const state = withPlayers(ASIDE, AT_SHEENS, [
-      { id: 'can-1', ...emptyCanContents(), location: { kind: 'player', playerId: 'p2' } },
+      {
+        id: 'can-1',
+        ...emptyCanContents(),
+        location: { kind: 'player', playerId: 'p2' },
+        assignment: null,
+      },
     ])
     const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 40 } })
     await pair.run(200)

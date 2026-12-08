@@ -22,7 +22,14 @@ function hud(
   return {
     playerId: 'p1',
     carrying: carrying
-      ? { id: 'can-1', sheen: null, ounces: { ...NO_PAINT }, state: 'empty' }
+      ? {
+          id: 'can-1',
+          sheen: null,
+          ounces: { ...NO_PAINT },
+          state: 'empty',
+          count: 1,
+          orderNumber: null,
+        }
       : null,
     focus: focus && { stationId: 'x', slot: null, reason: null, ...focus },
     otherFocus: null,
@@ -31,6 +38,7 @@ function hud(
     notice: null,
     unlocks: { colors: [], sheens: [] },
     tickets: [],
+    cash: 150,
   }
 }
 

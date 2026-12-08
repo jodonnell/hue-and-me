@@ -28,8 +28,11 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
           state: 'stored',
         },
       ],
+      carriedCans: [],
       stock: startingStock(),
       unlocks: startingUnlocks(),
+      cash: 150,
+      stats: { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 },
     },
     ...change,
   }

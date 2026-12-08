@@ -3,11 +3,13 @@ import {
   INGREDIENT_IDS,
   PLAYER_IDS,
   SHEEN_IDS,
+  canGroupProblem,
   isCustomerTile,
   readCanContents,
   readStock,
   type Axis,
   type Can,
+  type CanAssignment,
   type CanLocation,
   type Config,
   type Customer,
@@ -18,6 +20,7 @@ import {
   type IngredientId,
   type MixerLock,
   type MixerPour,
+  type MoneyEvent,
   type Order,
   type OrderItem,
   type OrderItemStatus,
@@ -28,6 +31,7 @@ import {
   type Station,
   type StationType,
   type StoreLayout,
+  type StoreStats,
   type Tile,
   type TilePoint,
   type TileArea,
@@ -106,7 +110,12 @@ const STATION_TYPES = members<StationType>({
   sampleAisle: true,
 })
 const AXES: readonly Axis[] = [-1, 0, 1]
-const CUSTOMER_PHASES = members<CustomerPhase>({ queueing: true, ordering: true, waiting: true })
+const CUSTOMER_PHASES = members<CustomerPhase>({
+  queueing: true,
+  ordering: true,
+  waiting: true,
+  leaving: true,
+})
 const ORDER_ITEM_STATUSES = members<OrderItemStatus>({
   toDo: true,
   inProgress: true,
@@ -289,6 +298,15 @@ function decodeLocation(value: unknown, layout: StoreLayout): CanLocation | null
 
 const CAN_ID = /^can-([1-9][0-9]{0,15})$/
 
+/** `null`, or an order item a can is set aside for: an order number and an item index. */
+function decodeAssignment(value: unknown): CanAssignment | null | undefined {
+  if (value === null) return null
+  if (!isObject(value)) return undefined
+  const order = int(field(value, 'order'), 1, Number.MAX_SAFE_INTEGER)
+  const item = int(field(value, 'item'), 0, NET_CONFIG.maxOrderItems - 1)
+  return order === null || item === null ? undefined : { order, item }
+}
+
 function decodeCan(
   value: unknown,
   layout: StoreLayout,
@@ -299,8 +317,9 @@ function decodeCan(
   const match = canId === null ? null : CAN_ID.exec(canId)
   const contents = readCanContents(value, config)
   const location = decodeLocation(field(value, 'location'), layout)
-  if (canId === null || !match || !contents || !location) return null
-  return { can: { id: canId, ...contents, location }, number: Number(match[1]) }
+  const assignment = decodeAssignment(field(value, 'assignment'))
+  if (canId === null || !match || !contents || !location || assignment === undefined) return null
+  return { can: { id: canId, ...contents, location, assignment }, number: Number(match[1]) }
 }
 
 /** A list of distinct members of `options`, in `options` order (as the sim keeps them). */
@@ -365,6 +384,9 @@ function decodeCustomer(
     rawOrderNumber === null ? null : int(rawOrderNumber, 1, Number.MAX_SAFE_INTEGER)
   const rawWaitSpot = field(value, 'waitSpot')
   const waitSpot = rawWaitSpot === null ? null : decodeTilePoint(rawWaitSpot, layout)
+  const rawExit = field(value, 'exit')
+  const exit = rawExit === null ? null : oneOf(['happy', 'angry'] as const, rawExit)
+  if (exit === undefined) return null
   if (customerId === null || !match || look === null || x === null || y === null || !tile) {
     return null
   }
@@ -391,12 +413,10 @@ function decodeCustomer(
     ordering = { playerId, doneTick }
   }
   if ((phase === 'ordering') !== (ordering !== null)) return null
-  if (
-    (phase === 'waiting') !== (orderNumber !== null) ||
-    (phase === 'waiting') !== (waitSpot !== null)
-  ) {
-    return null
-  }
+  if ((phase === 'leaving') !== (exit !== null)) return null
+  // A leaving customer keeps the number of the order they had (for their badge), if any.
+  if (phase !== 'leaving' && (phase === 'waiting') !== (orderNumber !== null)) return null
+  if ((phase === 'waiting') !== (waitSpot !== null)) return null
   return {
     customer: {
       id: customerId,
@@ -413,6 +433,7 @@ function decodeCustomer(
       ordering,
       orderNumber,
       waitSpot,
+      exit,
     },
     number: Number(match[1]),
   }
@@ -455,8 +476,9 @@ function decodeOrder(value: unknown, tick: number, config: Config): Order | null
 
 /**
  * Customers and orders, checked together: unique customer ids below `nextCustomerId` holding
- * distinct tiles, at most one customer ordering, orders numbered below `nextOrderNumber` in
- * increasing order, and every waiting customer's order number naming an order of theirs.
+ * distinct tiles, at most one customer ordering, open orders numbered below `nextOrderNumber` in
+ * increasing order (closed ones are never kept), and every waiting customer's order number
+ * naming an order of theirs.
  */
 function decodeCustomersAndOrders(
   rawCustomers: unknown,
@@ -485,25 +507,98 @@ function decodeCustomersAndOrders(
   const orders: Order[] = []
   for (const raw of rawOrders as unknown[]) {
     const order = decodeOrder(raw, tick, config)
-    if (!order || order.number >= nextOrderNumber) return null
+    if (!order || order.number >= nextOrderNumber || order.status !== 'open') return null
+    // An open order still has something to deliver (a complete one closes at once).
+    if (order.items.every((item) => item.status === 'delivered')) return null
     const last = orders[orders.length - 1]
     if (last && order.number <= last.number) return null
     orders.push(order)
   }
   for (const customer of customers) {
-    if (customer.orderNumber === null) continue
+    if (customer.phase !== 'waiting' || customer.orderNumber === null) continue
     const order = orders.find((o) => o.number === customer.orderNumber)
     if (!order || order.customerId !== customer.id) return null
   }
+  // Every open order belongs to a customer waiting for it.
+  for (const order of orders) {
+    const owner = customers.find((c) => c.id === order.customerId)
+    if (!owner || owner.phase !== 'waiting' || owner.orderNumber !== order.number) return null
+  }
   return { customers, orders }
+}
+
+function decodeStats(value: unknown): StoreStats | null {
+  if (!isObject(value)) return null
+  const count = (key: string) => int(field(value, key), 0, Number.MAX_SAFE_INTEGER)
+  const cansSold = count('cansSold')
+  const sales = count('sales')
+  const tips = count('tips')
+  const customersServed = count('customersServed')
+  const customersLost = count('customersLost')
+  if (cansSold === null || sales === null || tips === null) return null
+  if (customersServed === null || customersLost === null) return null
+  return { cansSold, sales, tips, customersServed, customersLost }
+}
+
+/**
+ * Floating payment amounts: at most `maxMoneyEvents`, ids increasing and below `nextId`, paid
+ * no later than `tick`, at least $1, floating from near the store (where customers walk).
+ */
+function decodeMoneyEvents(
+  value: unknown,
+  nextId: number,
+  tick: number,
+  layout: StoreLayout,
+  config: Config
+): MoneyEvent[] | null {
+  if (!Array.isArray(value) || value.length > NET_CONFIG.maxMoneyEvents) return null
+  const scale = config.positionScale
+  const events: MoneyEvent[] = []
+  for (const raw of value as unknown[]) {
+    if (!isObject(raw)) return null
+    const eventId = int(field(raw, 'id'), 1, nextId - 1)
+    const at = int(field(raw, 'tick'), 0, tick)
+    const amount = int(field(raw, 'amount'), 1, Number.MAX_SAFE_INTEGER)
+    const kind = oneOf(['sale', 'tip'] as const, field(raw, 'kind'))
+    const x = int(field(raw, 'x'), -scale, (layout.width + 1) * scale)
+    const y = int(field(raw, 'y'), -scale, (layout.height + 1) * scale)
+    if (eventId === null || at === null || amount === null || !kind || x === null || y === null) {
+      return null
+    }
+    const last = events[events.length - 1]
+    if (last && eventId <= last.id) return null
+    events.push({ id: eventId, tick: at, amount, kind, x, y })
+  }
+  return events
+}
+
+/**
+ * Cans set aside for orders, checked against the orders: each names an item of an open order
+ * that shows `ready`, no two name the same item, and every `ready` item has its can.
+ */
+function assignmentsMatchOrders(cans: readonly Can[], orders: readonly Order[]): boolean {
+  const taken = new Set<string>()
+  for (const can of cans) {
+    if (!can.assignment) continue
+    const { order: number, item } = can.assignment
+    const key = `${number}/${item}`
+    const order = orders.find((o) => o.number === number)
+    if (!order || order.items[item]?.status !== 'ready' || taken.has(key)) return false
+    taken.add(key)
+  }
+  return orders.every((o) =>
+    o.items.every((item, i) => item.status !== 'ready' || taken.has(`${o.number}/${i}`))
+  )
 }
 
 /**
  * The snapshot state (everything but the layout), checked against the layout it belongs to:
  * both players in order and inside the store, cans with unique ids below `nextCanId` and contents
  * the sim could have made, every can in a real slot or a player's hands, no slot or pair of hands
- * holding two cans, stock and unlocks within bounds, players held only at a mixer, at most one
- * pour per mixer, into the can in it, and customers and orders the sim could have made.
+ * holding two cans (except a group the sim allows in the pickup area or hands, see
+ * `canGroupProblem`), stock and unlocks within bounds, players held only at a mixer, at most one
+ * pour per mixer, into the can in it, customers and orders the sim could have made, cans set
+ * aside only for items of open orders, and cash, totals and floating amounts within bounds.
  */
 export function decodeSnapshotState(
   value: unknown,
@@ -523,6 +618,10 @@ export function decodeSnapshotState(
   const nextCustomerId = int(field(value, 'nextCustomerId'), 1, Number.MAX_SAFE_INTEGER)
   const nextOrderNumber = int(field(value, 'nextOrderNumber'), 1, Number.MAX_SAFE_INTEGER)
   const nextArrivalTick = int(field(value, 'nextArrivalTick'), 0, Number.MAX_SAFE_INTEGER)
+  const cash = int(field(value, 'cash'), 0, Number.MAX_SAFE_INTEGER)
+  const stats = decodeStats(field(value, 'stats'))
+  const nextMoneyEventId = int(field(value, 'nextMoneyEventId'), 1, Number.MAX_SAFE_INTEGER)
+  if (cash === null || !stats || nextMoneyEventId === null) return null
   if (tick === null || seed === null || nextCanId === null || !stock || !unlocks) return null
   if (nextCustomerId === null || nextOrderNumber === null || nextArrivalTick === null) return null
   if (!Array.isArray(rawPours) || rawPours.length > NET_CONFIG.maxStations) return null
@@ -538,7 +637,7 @@ export function decodeSnapshotState(
 
   const cans: Can[] = []
   const ids = new Set<string>()
-  const places = new Set<string>()
+  const places = new Map<string, { kind: 'pickup' | 'player' | 'slot'; cans: Can[] }>()
   for (const raw of rawCans) {
     const decoded = decodeCan(raw, layout, config)
     if (!decoded || decoded.number >= nextCanId || ids.has(decoded.can.id)) return null
@@ -547,10 +646,19 @@ export function decodeSnapshotState(
       location.kind === 'player'
         ? `player:${location.playerId}`
         : `slot:${location.stationId}:${location.slot}`
-    if (places.has(place)) return null
+    const pickup =
+      location.kind === 'slot' &&
+      layout.stations.some((s) => s.id === location.stationId && s.type === 'pickupArea')
+    const kind = location.kind === 'player' ? 'player' : pickup ? 'pickup' : 'slot'
+    const group = places.get(place) ?? { kind, cans: [] }
+    group.cans.push(decoded.can)
+    places.set(place, group)
     ids.add(decoded.can.id)
-    places.add(place)
     cans.push(decoded.can)
+  }
+  for (const group of places.values()) {
+    if (group.cans.length > NET_CONFIG.maxOrderItems) return null
+    if (canGroupProblem(group.cans, group.kind) !== null) return null
   }
   // At most one pour per mixer slot, each pouring into the can that is in that slot.
   const pours: MixerPour[] = []
@@ -579,7 +687,15 @@ export function decodeSnapshotState(
     layout,
     config
   )
-  if (!visitors) return null
+  if (!visitors || !assignmentsMatchOrders(cans, visitors.orders)) return null
+  const moneyEvents = decodeMoneyEvents(
+    field(value, 'moneyEvents'),
+    nextMoneyEventId,
+    tick,
+    layout,
+    config
+  )
+  if (!moneyEvents) return null
   return {
     tick,
     rng: { seed },
@@ -594,5 +710,9 @@ export function decodeSnapshotState(
     nextCustomerId,
     nextOrderNumber,
     nextArrivalTick,
+    cash,
+    stats,
+    moneyEvents,
+    nextMoneyEventId,
   }
 }

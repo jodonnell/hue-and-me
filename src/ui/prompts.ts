@@ -7,13 +7,15 @@ import {
   type IngredientId,
   type Ounces,
   type SheenId,
-  type StationType,
   type UnlockGroup,
 } from '@/src/sim'
 import {
   QWERTY_LAYOUT,
   type BindingAction,
+  type CarriedCanHud,
+  type FocusDetail,
   type FocusHud,
+  type FocusTargetType,
   type KeyBindings,
   type KeyLayoutMap,
   type PlayerHud,
@@ -25,7 +27,8 @@ import {
  */
 
 /** How stations are named in prompts, and whether cans go "on" or "in" them. */
-const STATION_WORDS: Record<StationType, { name: string; preposition: 'on' | 'in' }> = {
+const STATION_WORDS: Record<FocusTargetType, { name: string; preposition: 'on' | 'in' }> = {
+  customer: { name: 'customer', preposition: 'on' },
   pickupArea: { name: 'pickup area', preposition: 'in' },
   register: { name: 'register', preposition: 'on' },
   frontCounter: { name: 'front counter', preposition: 'on' },
@@ -88,15 +91,54 @@ export function describeCan(can: {
   return `${paint}${sheen ? `, ${sheen}` : ''} (${STATE_NAMES[can.state]})`
 }
 
-export function promptText(action: FocusAction, stationType: StationType): string {
+/** What a carried bundle is, for the HUD: "Bundle for customer #3: 2 cans" (else `null`). */
+export function describeBundle(carrying: CarriedCanHud): string | null {
+  if (carrying.orderNumber !== null) {
+    const cans = carrying.count === 1 ? '1 can' : `${carrying.count} cans`
+    return `Bundle for customer #${carrying.orderNumber}: ${cans}`
+  }
+  return carrying.count > 1 ? `${carrying.count} cans of left-over paint` : null
+}
+
+/** What the player carries, for the HUD's "Carrying:" line. */
+export function describeCarrying(carrying: CarriedCanHud): string {
+  return describeBundle(carrying) ?? describeCan(carrying)
+}
+
+/** "Sky Blue", "2 cans", or "the can": what a prompt hands over. */
+function paintWords(detail: FocusDetail | null | undefined): string {
+  if (!detail) return 'the can'
+  if (detail.cans > 1) return `${detail.cans} cans`
+  const color = detail.color ? CONFIG.colors.find((c) => c.code === detail.color) : undefined
+  return color ? color.name : 'the can'
+}
+
+export function promptText(
+  action: FocusAction,
+  stationType: FocusTargetType,
+  detail?: FocusDetail | null
+): string {
   const { name, preposition } = STATION_WORDS[stationType]
+  const order = detail?.orderNumber ?? null
   switch (action) {
     case 'takeCan':
       return 'Take an empty can'
     case 'pickUp':
+      if (stationType === 'pickupArea' && order !== null) {
+        return `Pick up customer #${order}'s bundle`
+      }
       return `Pick up the can from the ${name}`
     case 'place':
+      if (stationType === 'pickupArea' && order !== null) {
+        return detail && detail.cans > 1
+          ? `Put customer #${order}'s bundle in the pickup area`
+          : `Set ${paintWords(detail)} aside for customer #${order}`
+      }
       return `Put the can ${preposition} the ${name}`
+    case 'deliver':
+      return order !== null
+        ? `Give ${paintWords(detail)} to customer #${order}`
+        : `Give ${paintWords(detail)} to the customer`
     case 'chooseSheen':
       return 'Choose a sheen'
     case 'openMixer':
@@ -239,7 +281,7 @@ function focusPrompt(focus: FocusHud, bindings: KeyBindings, layout: KeyLayoutMa
   const code = bindings[focus.command][0]
   return {
     key: code ? keyLabel(code, layout) : '(unbound)',
-    text: promptText(focus.action, focus.stationType),
+    text: promptText(focus.action, focus.stationType, focus.detail),
   }
 }
 

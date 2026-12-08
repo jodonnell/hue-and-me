@@ -143,9 +143,14 @@ describe('customer arrivals', () => {
   })
 
   it('stops arrivals when the queue is full and never exceeds maxInStore', () => {
-    let s = createGame(9)
+    // Customers who never give up, so the queue fills.
+    const patient: Config = {
+      ...CONFIG,
+      customers: { ...CONFIG.customers, queuePatienceSeconds: 1e4 },
+    }
+    let s = createGame(9, patient)
     for (let i = 0; i < 20 * 400; i++) {
-      s = tick(s, {})
+      s = tick(s, {}, patient)
       expect(s.customers.length).toBeLessThanOrEqual(CONFIG.customers.maxInStore)
       expect(customerQueue(s).length).toBeLessThanOrEqual(queueSpots(s.layout).length)
     }
@@ -333,11 +338,14 @@ describe('patience and mood', () => {
     expect(s.customers[0].patienceTotal).toBe(total)
     s = run(s, 100, NO_ARRIVALS)
     expect(s.customers[0].patience).toBe(total - 100)
-    s = run(s, total, NO_ARRIVALS)
+    s = run(s, total - 100, NO_ARRIVALS)
     expect(s.customers[0].patience).toBe(0)
-    // What happens at zero comes later (2.9): for now they stay, angry.
-    expect(s.customers).toHaveLength(1)
+    // At zero they give up and walk out, angry.
+    expect(s.customers[0].phase).toBe('leaving')
+    expect(s.customers[0].exit).toBe('angry')
     expect(customerMood(s.customers[0])).toBe('angry')
+    s = run(s, 10, NO_ARRIVALS)
+    expect(s.customers[0].patience).toBe(0)
   })
 
   it('goes from happy to neutral, impatient and angry', () => {
@@ -489,7 +497,8 @@ describe('room for customers', () => {
           { x: 2, y: 1 },
         ],
       }),
-      customers: { ...NO_ARRIVALS.customers, maxInStore: 10 },
+      // Nobody gives up waiting, so the wait spots stay taken.
+      customers: { ...NO_ARRIVALS.customers, maxInStore: 10, productionPatienceSeconds: [1e4] },
     }
     const layout = createGame(1, config).layout
     const spots = waitSpots(layout)
@@ -551,6 +560,22 @@ describe('order cap', () => {
     const open: Config = { ...config, customers: { ...config.customers, arrivals: true } }
     s = run({ ...s, nextArrivalTick: s.tick }, 200, open)
     expect(s.customers).toHaveLength(2)
+  })
+
+  it('does not count customers leaving without ordering', () => {
+    const config: Config = {
+      ...NO_ARRIVALS,
+      customers: { ...NO_ARRIVALS.customers, maxOrders: 2 },
+    }
+    const s = settle(spawnSeveral(quietGame(AT_REGISTER), 2), config)
+    expect(spawnCustomer(s, config)).toEqual({ ok: false, reason: 'Too many open orders.' })
+    const gaveUp = {
+      ...s,
+      customers: s.customers.map((c, i) =>
+        i === 0 ? { ...c, phase: 'leaving' as const, exit: 'angry' as const, waitSpot: null } : c
+      ),
+    }
+    expect(spawnCustomer(gaveUp, config).ok).toBe(true)
   })
 })
 

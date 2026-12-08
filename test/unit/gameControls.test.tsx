@@ -110,6 +110,8 @@ describe('the HUD', () => {
         sheen: null,
         ounces: { white: 0, yellow: 0, blue: 0, red: 0, black: 0 },
         state: 'empty' as const,
+        count: 1,
+        orderNumber: null,
       },
       focus: {
         stationId: 'supply',

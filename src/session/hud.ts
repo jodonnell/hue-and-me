@@ -1,7 +1,11 @@
 import {
   CONFIG,
   FOCUS_ACTION_COMMAND,
-  carriedCan,
+  carriedCans,
+  cansInSlot,
+  matchColor,
+  pickupPlacement,
+  planDelivery,
   customerMood,
   orderItemPrice,
   orderTotal,
@@ -32,23 +36,43 @@ import {
  * HUD, when something it shows changes (`playerHudEqual`).
  */
 
-/** What the HUD shows of a carried can. */
+/** What the HUD shows of a carried can (the first, for a bundle). */
 export interface CarriedCanHud {
   id: string
   sheen: SheenId | null
   ounces: Ounces
   state: CanState
+  /** How many cans the player carries (more than one only as a bundle). */
+  count: number
+  /** The order a carried bundle is set aside for, or `null`. */
+  orderNumber: number | null
+}
+
+/** What a focus acts on: a kind of station, or a customer (delivery). */
+export type FocusTargetType = StationType | 'customer'
+
+/** Details for prompts that name what's handed over: "Give Sky Blue to customer #3". */
+export interface FocusDetail {
+  /** The order (and customer) concerned, or `null` (e.g. left-over paint). */
+  orderNumber: number | null
+  /** Catalog color code of the (first) can concerned, or `null`. */
+  color: string | null
+  /** How many cans are concerned. */
+  cans: number
 }
 
 /** One thing a command key would do right now (from the sim's focus). */
 export interface FocusHud {
+  /** The station's id, or the customer's for a delivery. */
   stationId: string
-  stationType: StationType
+  stationType: FocusTargetType
   slot: number | null
   action: FocusAction
   command: KeyCommand
   /** For `unavailable`: why nothing can be done here (e.g. "Out of empty cans."). */
   reason: string | null
+  /** For delivering and the pickup area: what's handed over, set aside or picked up. */
+  detail?: FocusDetail | null
 }
 
 /** The mixer panel this player has open (the sim holds them at the mixer). */
@@ -86,6 +110,8 @@ export interface PlayerHud {
   unlocks: UnlocksHud
   /** The shared order tickets, oldest first (the same for both players but for `mine`). */
   tickets: TicketHud[]
+  /** Shared cash, in whole dollars. */
+  cash: number
 }
 
 /** One item on a ticket. */
@@ -131,21 +157,67 @@ export interface HudOptions {
   notice?: string | null
 }
 
+function colorCode(can: { ounces: Ounces } | undefined, config: Config): string | null {
+  return can ? (matchColor(can.ounces, config)?.code ?? null) : null
+}
+
+/** What a delivery or a pickup area action hands over, for the prompt. */
+function focusDetail(
+  state: GameState,
+  playerId: PlayerId,
+  focus: Focus,
+  config: Config
+): FocusDetail | null {
+  const held = carriedCans(state, playerId)
+  if (focus.action === 'deliver') {
+    const customer = state.customers.find((c) => c.id === focus.stationId)
+    const plan = customer && planDelivery(state, playerId, customer, config)
+    if (!customer || !plan?.ok) return null
+    const first = held.find((c) => c.id === plan.value[0]?.canId)
+    return {
+      orderNumber: customer.orderNumber,
+      color: colorCode(first, config),
+      cans: plan.value.length,
+    }
+  }
+  const station = state.layout.stations.find((s) => s.id === focus.stationId)
+  if (station?.type !== 'pickupArea' || focus.slot === null) return null
+  if (focus.action === 'pickUp') {
+    const here = cansInSlot(state, station.id, focus.slot)
+    const bundle = here.some((c) => c.assignment !== null)
+    return {
+      orderNumber: here[0]?.assignment?.order ?? null,
+      color: colorCode(bundle ? here[0] : here[here.length - 1], config),
+      cans: bundle ? here.length : Math.min(1, here.length),
+    }
+  }
+  if (focus.action !== 'place' || held.length === 0) return null
+  const placement = pickupPlacement(state, held, station, focus.slot, config)
+  const order =
+    placement.kind === 'assign'
+      ? placement.assignment.order
+      : (held.find((c) => c.assignment)?.assignment?.order ?? null)
+  return { orderNumber: order, color: colorCode(held[0], config), cans: held.length }
+}
+
 function focusHud(
   state: GameState,
   playerId: PlayerId,
   focus: Focus | undefined,
   config: Config
 ): FocusHud | null {
-  const station = focus && state.layout.stations.find((s) => s.id === focus.stationId)
-  if (!focus || !station) return null
+  if (!focus) return null
+  const station = state.layout.stations.find((s) => s.id === focus.stationId)
+  const customer = !station && state.customers.some((c) => c.id === focus.stationId)
+  if (!station && !customer) return null
   return {
     stationId: focus.stationId,
-    stationType: station.type,
+    stationType: station ? station.type : 'customer',
     slot: focus.slot,
     action: focus.action,
     command: FOCUS_ACTION_COMMAND[focus.action],
     reason: unavailableReason(state, playerId, focus, config),
+    detail: focusDetail(state, playerId, focus, config),
   }
 }
 
@@ -223,13 +295,21 @@ export function selectPlayerHud(
   config: Config = CONFIG,
   { sheenPickerOpen = false, notice = null }: HudOptions = {}
 ): PlayerHud {
-  const can = carriedCan(state, playerId)
+  const held = carriedCans(state, playerId)
+  const can = held[0]
   const options = findFocusOptions(state, playerId, config)
   const picking = sheenPickerOpen && options.some((f) => f.action === 'chooseSheen')
   return {
     playerId,
     carrying: can
-      ? { id: can.id, sheen: can.sheen, ounces: { ...can.ounces }, state: can.state }
+      ? {
+          id: can.id,
+          sheen: can.sheen,
+          ounces: { ...can.ounces },
+          state: can.state,
+          count: held.length,
+          orderNumber: can.assignment?.order ?? null,
+        }
       : null,
     focus: focusHud(state, playerId, options[0], config),
     otherFocus: focusHud(state, playerId, options[1], config),
@@ -240,6 +320,7 @@ export function selectPlayerHud(
     notice,
     unlocks: { colors: [...state.unlocks.colors], sheens: [...state.unlocks.sheens] },
     tickets: selectTickets(state, playerId, config),
+    cash: state.cash,
   }
 }
 
@@ -251,7 +332,19 @@ function sameFocusHud(a: FocusHud | null, b: FocusHud | null): boolean {
       a.stationId === b.stationId &&
       a.slot === b.slot &&
       a.action === b.action &&
-      a.reason === b.reason)
+      a.reason === b.reason &&
+      sameDetail(a.detail ?? null, b.detail ?? null))
+  )
+}
+
+function sameDetail(a: FocusDetail | null, b: FocusDetail | null): boolean {
+  return (
+    a === b ||
+    (a !== null &&
+      b !== null &&
+      a.orderNumber === b.orderNumber &&
+      a.color === b.color &&
+      a.cans === b.cans)
   )
 }
 
@@ -294,7 +387,9 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
       a.carrying.id === b.carrying.id &&
       a.carrying.sheen === b.carrying.sheen &&
       sameOunces(a.carrying.ounces, b.carrying.ounces) &&
-      a.carrying.state === b.carrying.state)
+      a.carrying.state === b.carrying.state &&
+      a.carrying.count === b.carrying.count &&
+      a.carrying.orderNumber === b.carrying.orderNumber)
   return (
     a.playerId === b.playerId &&
     sameCan &&
@@ -303,6 +398,7 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
     sameMixer(a.mixer, b.mixer) &&
     samePicker(a.sheenPicker, b.sheenPicker) &&
     a.notice === b.notice &&
+    a.cash === b.cash &&
     sameList(a.unlocks.colors, b.unlocks.colors, (x, y) => x === y) &&
     sameList(a.unlocks.sheens, b.unlocks.sheens, (x, y) => x === y) &&
     sameList(a.tickets, b.tickets, sameTicket)

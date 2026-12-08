@@ -516,7 +516,7 @@ export function createHostLobby({
   /** Saves the campaign in this browser and sends the guest a copy. */
   const saveCampaign = (): boolean => {
     if (closed || store.get().phase !== 'started' || !game) return false
-    const captured = captureCampaign(game.state, lobby)
+    const captured = captureCampaign(game.state, lobby, config)
     if (!captured) return false
     // Strictly later than the last save (or the save this room continues), so it always replaces
     // the one before, here and in the guest's list.

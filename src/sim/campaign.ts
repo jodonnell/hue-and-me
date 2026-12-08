@@ -1,17 +1,35 @@
 import { CONFIG, type Config } from './config'
 import { PLAYER_IDS, createGame } from './game'
-import { canId, contentsOf } from './cans'
+import { canId, contentsOf, pourIngredient } from './cans'
+import { canGroupProblem } from './delivery'
+import { placeProblem } from './finishing'
 import type { Apron, LobbyState } from './lobby'
-import type { Can, CanContents, GameState, PlayerId, Stock, Unlocks } from './types'
+import { log } from './log'
+import type {
+  Can,
+  CanContents,
+  GameState,
+  PlayerId,
+  Station,
+  Stock,
+  StoreStats,
+  Unlocks,
+} from './types'
 
 /*
  * Campaign state: what carries over from one play session to the next, and what a save holds.
  *
- * Saves hold campaign state only, never what happens mid-day (player positions, cans in hands
- * or machines, timers). So far that is the two players' names and aprons, the cans kept on the
- * completed-paint shelf, the shared stock and what's unlocked. Later releases add the day number,
- * cash, the equipment layout, unfinished cans and paused machine timers here (and a save-format
- * migration in `src/save/` for older saves).
+ * Saves hold campaign state, never what happens mid-day: no customers or orders, no player
+ * positions or open panels. They do hold every can in the store wherever it is (in a station,
+ * a machine or a player's hands) with its progress, the shared cash and stock, the running
+ * totals, the two players' names and aprons and what's unlocked. Later releases add the day
+ * number and the equipment layout here (and a save-format migration in `src/save/` for older
+ * saves).
+ *
+ * Saving a running game (`captureCampaign`) settles what can't wait for the next session: a mixer
+ * still pouring pours the rest at once (using the stock, as it would have), and cans set aside
+ * for an order become plain finished paint, since orders aren't saved. A shaker's progress and a
+ * half-hammered lid are kept as they are.
  *
  * Pure functions over plain data, like the rest of the sim.
  */
@@ -30,45 +48,119 @@ export interface StoredCan extends CanContents {
   slot: number
 }
 
+/** A can kept between sessions in a player's hands. */
+export interface CarriedCan extends CanContents {
+  playerId: PlayerId
+}
+
 export interface CampaignState {
   /** Both players, in id order (`p1`, `p2`), wearing different aprons. */
   players: CampaignPlayer[]
-  /** Cans on the completed-paint shelves (station type `shelf`), in slot order. */
+  /** Cans in station slots (shelves, counters, the pickup area, machines), in can order. */
   storedCans: StoredCan[]
+  /** Cans in the players' hands, in can order. */
+  carriedCans: CarriedCan[]
   /** Shared supplies. */
   stock: Stock
   unlocks: Unlocks
-}
-
-/** Whether a station keeps its cans between sessions (only the completed-paint shelf, for now). */
-function keepsCans(state: Pick<GameState, 'layout'>, stationId: string): boolean {
-  return state.layout.stations.some((s) => s.id === stationId && s.type === 'shelf')
+  /** Shared cash, in whole dollars. */
+  cash: number
+  /** Running totals (sales, customers served and lost, ...). */
+  stats: StoreStats
 }
 
 /**
- * The campaign as it stands in a running game: names and aprons from the lobby, the cans on the
- * shelves, the stock and the unlocks. Returns `null` unless the lobby has both players, each with an apron.
+ * A running game with its unfinished business settled for saving: every mixer pours what it
+ * still owes at once (each ounce using stock as it would have; an ounce the stock can't cover is
+ * left out), and cans set aside for an order are plain finished paint again.
  */
-export function captureCampaign(game: GameState, lobby: LobbyState): CampaignState | null {
+export function settleForSave(game: GameState, config: Config = CONFIG): GameState {
+  let next: GameState = { ...game, pours: [] }
+  for (const pour of game.pours) {
+    for (const ingredient of pour.queue) {
+      const poured = pourIngredient(next, pour.canId, ingredient, config)
+      if (poured.ok) next = poured.value
+      else log.warn('Pour left out of a save', { canId: pour.canId, reason: poured.reason })
+    }
+  }
+  return {
+    ...next,
+    cans: next.cans.map((c) =>
+      c.state === 'ready' ? { ...c, state: 'finished', assignment: null } : c
+    ),
+  }
+}
+
+/**
+ * The campaign as it stands in a running game (settled with `settleForSave`): names and aprons
+ * from the lobby, every can, the stock, cash, totals and unlocks. Returns `null` unless the lobby
+ * has both players, each with an apron.
+ */
+export function captureCampaign(
+  game: GameState,
+  lobby: LobbyState,
+  config: Config = CONFIG
+): CampaignState | null {
   const players: CampaignPlayer[] = []
   for (const id of PLAYER_IDS) {
     const player = lobby.players.find((p) => p.id === id)
     if (!player?.apron) return null
     players.push({ id, name: player.name, apron: player.apron })
   }
+  const settled = settleForSave(game, config)
   const storedCans: StoredCan[] = []
-  for (const can of game.cans) {
+  const carriedCans: CarriedCan[] = []
+  for (const can of settled.cans) {
     const { location } = can
-    if (location.kind !== 'slot' || !keepsCans(game, location.stationId)) continue
-    storedCans.push({ ...contentsOf(can), stationId: location.stationId, slot: location.slot })
+    if (location.kind === 'slot') {
+      storedCans.push({ ...contentsOf(can), stationId: location.stationId, slot: location.slot })
+    } else {
+      carriedCans.push({ ...contentsOf(can), playerId: location.playerId })
+    }
   }
-  return { players, storedCans, stock: game.stock, unlocks: game.unlocks }
+  return {
+    players,
+    storedCans,
+    carriedCans,
+    stock: settled.stock,
+    unlocks: settled.unlocks,
+    cash: settled.cash,
+    stats: { ...settled.stats },
+  }
 }
 
 /**
- * A new game (fresh spawn positions) with the campaign's stock, unlocks and stored cans. Each
- * stored can goes back into its own shelf slot if that still exists and is free, otherwise into
- * the first free shelf slot; cans with no room left are dropped.
+ * Whether a restored can may go into a slot already holding `others`: a shaking can only into a
+ * shaker (and nothing else into one), the lid station only what it would take, the pickup area a
+ * group of finished paint, any other slot one can.
+ */
+function fitsSlot(
+  station: Readonly<Station>,
+  can: Readonly<CanContents>,
+  others: readonly CanContents[],
+  config: Config
+): boolean {
+  if ((can.state === 'shaking') !== (station.type === 'shaker')) return false
+  if (station.type === 'lidStation' && placeProblem(station, can, config) !== null) return false
+  if (station.type === 'pickupArea') {
+    return can.state === 'finished' && others.every((o) => o.state === 'finished')
+  }
+  return others.length === 0
+}
+
+/** Where a can that lost its place looks for a free slot: shelves, then counters, then the rest. */
+function fallbackRank(station: Readonly<Station>): number {
+  if (station.type === 'pickupArea') return 3
+  if (station.type === 'shelf') return 0
+  return station.type === 'frontCounter' ? 1 : 2
+}
+
+/**
+ * A new game (fresh spawn positions) with the campaign's stock, cash, totals, unlocks and cans.
+ * A stored can goes back into its own slot if that still exists and would take it, otherwise
+ * into the first free slot that would (shelves first, then the front counter, then the rest);
+ * cans with no room left are dropped. Carried cans go back into the same player's hands. A can
+ * saved as set aside for an order (`ready`) comes back as plain finished paint.
  */
 export function createGameFromCampaign(
   seed: number,
@@ -76,36 +168,66 @@ export function createGameFromCampaign(
   config: Config = CONFIG
 ): GameState {
   const game = createGame(seed, config)
-  const shelfSlots: { stationId: string; slot: number }[] = []
-  for (const station of game.layout.stations) {
-    if (station.type !== 'shelf') continue
-    for (let slot = 0; slot < station.slots; slot++)
-      shelfSlots.push({ stationId: station.id, slot })
-  }
-  const taken = new Set<string>()
-  const key = (s: { stationId: string; slot: number }) => `${s.stationId}/${s.slot}`
   const cans: Can[] = []
   let nextCanId = game.nextCanId
-  const place = (stored: StoredCan, where: { stationId: string; slot: number }) => {
-    taken.add(key(where))
-    cans.push({
-      id: canId(nextCanId++),
-      ...contentsOf(stored),
-      location: { kind: 'slot', stationId: where.stationId, slot: where.slot },
-    })
+  const plain = (stored: CanContents): CanContents => {
+    const contents = contentsOf(stored)
+    return contents.state === 'ready' ? { ...contents, state: 'finished' } : contents
   }
-  const unplaced: StoredCan[] = []
+  const occupants = (stationId: string, slot: number) =>
+    cans.filter(
+      (c) =>
+        c.location.kind === 'slot' && c.location.stationId === stationId && c.location.slot === slot
+    )
+  const add = (contents: CanContents, location: Can['location']) => {
+    cans.push({ id: canId(nextCanId++), ...contents, location, assignment: null })
+  }
+  const unplaced: CanContents[] = []
   // Own slots first, so a can that lost its slot never takes one another can still has.
   for (const stored of campaign.storedCans) {
-    const own = shelfSlots.find((s) => s.stationId === stored.stationId && s.slot === stored.slot)
-    if (own && !taken.has(key(own))) place(stored, own)
-    else unplaced.push(stored)
+    const contents = plain(stored)
+    const station = game.layout.stations.find((s) => s.id === stored.stationId)
+    const fits =
+      station !== undefined &&
+      stored.slot < station.slots &&
+      fitsSlot(station, contents, occupants(station.id, stored.slot), config)
+    if (fits) add(contents, { kind: 'slot', stationId: stored.stationId, slot: stored.slot })
+    else unplaced.push(contents)
   }
-  for (const stored of unplaced) {
-    const free = shelfSlots.find((s) => !taken.has(key(s)))
-    if (free) place(stored, free)
+  for (const id of PLAYER_IDS) {
+    const held = campaign.carriedCans.filter((c) => c.playerId === id).map(plain)
+    const group = held.map((c) => ({ state: c.state, assignment: null }))
+    if (canGroupProblem(group, 'player') === null) {
+      for (const contents of held) add(contents, { kind: 'player', playerId: id })
+    } else {
+      unplaced.push(...held)
+    }
   }
-  return { ...game, cans, nextCanId, stock: campaign.stock, unlocks: campaign.unlocks }
+  const fallback = [...game.layout.stations].sort((a, b) => fallbackRank(a) - fallbackRank(b))
+  for (const contents of unplaced) {
+    let placed = false
+    for (const station of fallback) {
+      for (let slot = 0; slot < station.slots && !placed; slot++) {
+        const here = occupants(station.id, slot)
+        // A group in the pickup area only forms where cans were saved together.
+        if (station.type === 'pickupArea' && here.length > 0) continue
+        if (!fitsSlot(station, contents, here, config)) continue
+        add(contents, { kind: 'slot', stationId: station.id, slot })
+        placed = true
+      }
+      if (placed) break
+    }
+    if (!placed) log.warn('Saved can dropped: no room for it', { state: contents.state })
+  }
+  return {
+    ...game,
+    cans,
+    nextCanId,
+    stock: campaign.stock,
+    unlocks: campaign.unlocks,
+    cash: campaign.cash,
+    stats: { ...campaign.stats },
+  }
 }
 
 /** A campaign's players with `selfId`'s player first: who this browser plays, and the partner. */

@@ -26,10 +26,11 @@ import type {
  * the color at any later step (lid, hammer, shaker, shelf); an empty can with only a sheen
  * doesn't count yet. Each can counts for at most one item: cans are
  * shared out by a maximum matching that serves older orders (and earlier items) first and
- * prefers older cans, so it's deterministic and two items never claim the same can. Cans waiting
- * in the pickup area (`ready`) belong to their bundle and are left out.
+ * prefers older cans, so it's deterministic and two items never claim the same can.
  *
- * `ready` and `delivered` are set by pickup and delivery (2.9) and never worked out here.
+ * An item is `ready` while a `ready` can is set aside for it (its `assignment`, see
+ * `delivery.ts`); such cans belong to their bundle and are left out of the matching. `delivered`
+ * is set once by delivery and never worked out here.
  */
 
 function ok<T>(value: T): Outcome<T> {
@@ -144,6 +145,15 @@ export function canCountsForItem(
   return color !== undefined && paint !== null && paintFits(paint, item.sheen, recipeOunces(color))
 }
 
+/** `"order/item"` keys of the items a `ready` can is set aside for. */
+export function assignedItemKeys(state: Pick<GameState, 'cans'>): Set<string> {
+  const keys = new Set<string>()
+  for (const can of state.cans) {
+    if (can.assignment) keys.add(`${can.assignment.order}/${can.assignment.item}`)
+  }
+  return keys
+}
+
 /** An item whose status the sim works out from the cans. */
 interface ItemRef {
   order: number
@@ -171,12 +181,13 @@ export function itemsInProgress(state: GameState, config: Config = CONFIG): Set<
     }
     return recipes.get(code) ?? null
   }
+  const setAside = assignedItemKeys(state)
   const refs: ItemRef[] = []
   const options: number[][] = []
   state.orders.forEach((order, o) => {
     if (order.status !== 'open') return
     order.items.forEach((item, i) => {
-      if (item.status !== 'toDo' && item.status !== 'inProgress') return
+      if (item.status === 'delivered' || setAside.has(`${order.number}/${i}`)) return
       const recipe = recipeOf(item.color)
       if (!recipe) return
       const cans: number[] = []
@@ -212,19 +223,25 @@ export function itemsInProgress(state: GameState, config: Config = CONFIG): Set<
 }
 
 /**
- * Brings every open item's `toDo` / `inProgress` status up to date with the cans (see the top of
- * the file). Returns the same state object when nothing changed.
+ * Brings every open item's `toDo` / `inProgress` / `ready` status up to date with the cans (see
+ * the top of the file). Returns the same state object when nothing changed.
  */
 export function refreshOrderStatuses(state: GameState, config: Config = CONFIG): GameState {
   if (state.orders.length === 0) return state
   const going = itemsInProgress(state, config)
+  const ready = assignedItemKeys(state)
   let changed = false
   const orders = state.orders.map((order) => {
     if (order.status !== 'open') return order
     let orderChanged = false
     const items = order.items.map((item, index) => {
-      if (item.status !== 'toDo' && item.status !== 'inProgress') return item
-      const status: OrderItemStatus = going.has(`${order.number}/${index}`) ? 'inProgress' : 'toDo'
+      if (item.status === 'delivered') return item
+      const key = `${order.number}/${index}`
+      const status: OrderItemStatus = ready.has(key)
+        ? 'ready'
+        : going.has(key)
+          ? 'inProgress'
+          : 'toDo'
       if (status === item.status) return item
       orderChanged = true
       return { ...item, status }

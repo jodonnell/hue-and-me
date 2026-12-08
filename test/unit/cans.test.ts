@@ -308,6 +308,7 @@ describe('stock', () => {
         id: `can-${i + 1}`,
         ...emptyCanContents(),
         location: { kind: 'slot', stationId: 'shelf-1', slot: 0 },
+        assignment: null,
       })
       state = taken.state
     }
@@ -317,7 +318,11 @@ describe('stock', () => {
 
   function withCan(contents: CanContents = emptyCanContents()): GameState {
     const game = createGame(1)
-    return { ...game, cans: [{ id: 'can-1', ...contents, location: HELD }], nextCanId: 2 }
+    return {
+      ...game,
+      cans: [{ id: 'can-1', ...contents, location: HELD, assignment: null }],
+      nextCanId: 2,
+    }
   }
 
   it('choosing a sheen uses one unit and adds its cost', () => {

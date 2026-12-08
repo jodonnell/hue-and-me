@@ -5,6 +5,7 @@ const can = (id: string, location: CanLocation): Can => ({
   id,
   ...emptyCanContents(),
   location,
+  assignment: null,
 })
 const hands = (playerId: 'p1' | 'p2'): CanLocation => ({ kind: 'player', playerId })
 const slot = (n: number): CanLocation => ({ kind: 'slot', stationId: 'front-counter', slot: n })

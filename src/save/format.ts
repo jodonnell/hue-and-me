@@ -7,6 +7,7 @@ import {
   SHEEN_IDS,
   cleanName,
   emptyCanContents,
+  emptyStats,
   log,
   readCanContents,
   readStock,
@@ -14,7 +15,9 @@ import {
   startingUnlocks,
   type CampaignPlayer,
   type CampaignState,
+  type CarriedCan,
   type PlayerId,
+  type StoreStats,
   type StoredCan,
   type Unlocks,
 } from '@/src/sim'
@@ -122,8 +125,28 @@ function migrateV1(save: Fields): Fields {
   }
 }
 
+/**
+ * Format 2 → format 3 (2.9: delivery and payment). Format 2 saved only the shelf's cans, in the
+ * same shape stored cans still have; format 3 adds carried cans (none), shared cash (the starting
+ * cash) and running totals (all zero).
+ */
+function migrateV2(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 3 }
+  return {
+    ...save,
+    version: 3,
+    campaign: {
+      ...campaign,
+      carriedCans: [],
+      cash: CONFIG.pricing.startingCash,
+      stats: emptyStats(),
+    },
+  }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1 }
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1, 2: migrateV2 }
 
 export interface FormatOptions {
   /** The version saves are brought up to. Default `SAVE_FORMAT_VERSION` (tests override it). */
@@ -230,6 +253,36 @@ function decodeStoredCans(value: unknown): StoredCan[] | null {
 }
 
 /**
+ * Cans in the players' hands, read like stored cans: a can that can't be read is left out and
+ * logged.
+ */
+function decodeCarriedCans(value: unknown): CarriedCan[] | null {
+  if (!Array.isArray(value) || value.length > SAVE_CONFIG.maxCarriedCans) return null
+  const cans: CarriedCan[] = []
+  for (const [index, entry] of (value as unknown[]).entries()) {
+    const playerId = isObject(entry) ? PLAYER_IDS.find((p) => p === field(entry, 'playerId')) : null
+    const contents = readCanContents(entry, CONFIG, { fitToConfig: true })
+    if (!playerId || !contents) {
+      log.warn('Carried can left out of a save', { index })
+      continue
+    }
+    cans.push({ playerId, ...contents })
+  }
+  return cans
+}
+
+function decodeStats(value: unknown): StoreStats | null {
+  if (!isObject(value)) return null
+  const stats = emptyStats()
+  for (const key of Object.keys(stats) as (keyof StoreStats)[]) {
+    const amount = int(field(value, key), 0, SAVE_CONFIG.maxMoney)
+    if (amount === null) return null
+    stats[key] = amount
+  }
+  return stats
+}
+
+/**
  * Unlock lists, in config order. Unknown entries are left out (a color retired in tuning just
  * isn't unlocked any more), but each list must be an array of strings.
  */
@@ -255,9 +308,14 @@ function decodeCampaign(value: unknown): CampaignState | null {
   if (!isObject(value)) return null
   const players = decodePlayers(field(value, 'players'))
   const storedCans = decodeStoredCans(field(value, 'storedCans'))
+  const carriedCans = decodeCarriedCans(field(value, 'carriedCans'))
   const stock = readStock(field(value, 'stock'), SAVE_CONFIG.maxStockAmount)
   const unlocks = decodeUnlocks(field(value, 'unlocks'))
-  return players && storedCans && stock && unlocks ? { players, storedCans, stock, unlocks } : null
+  const cash = int(field(value, 'cash'), 0, SAVE_CONFIG.maxMoney)
+  const stats = decodeStats(field(value, 'stats'))
+  if (!players || !storedCans || !carriedCans || !stock || !unlocks) return null
+  if (cash === null || !stats) return null
+  return { players, storedCans, carriedCans, stock, unlocks, cash, stats }
 }
 
 /** Brings a save up to `version` with `migrations`, or says why it can't. */

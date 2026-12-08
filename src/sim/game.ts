@@ -1,6 +1,7 @@
 import { startingStock, startingUnlocks } from './cans'
 import { CONFIG, secondsToTicks, type Config } from './config'
 import { advanceCustomers } from './customers'
+import { advanceDepartures, emptyStats, expireMoneyEvents } from './delivery'
 import { advanceHammering, advanceShakers } from './finishing'
 import {
   applyAction,
@@ -63,6 +64,10 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
     nextCustomerId: 1,
     nextOrderNumber: 1,
     nextArrivalTick: secondsToTicks(config.customers.firstArrivalSeconds, config),
+    cash: config.pricing.startingCash,
+    stats: emptyStats(),
+    moneyEvents: [],
+    nextMoneyEventId: 1,
   }
 }
 
@@ -86,12 +91,15 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  * 5. Mixers pour whatever is due at the new tick, and shakers that were already running shake
  *    one more tick.
  * 6. Customers: patience runs down, taken orders are revealed, a due customer arrives, and
- *    every customer walks a step (around the players' new positions).
+ *    every customer walks a step (around the players' new positions); those who have walked out
+ *    are gone. Customers whose patience ran out give up and leave (their order is lost), and
+ *    floating payment amounts that have had their time are dropped.
  * 7. Started disposals that can no longer be confirmed are dropped, and players whose mixer
  *    panel's can is gone are let go.
  * 8. Order items' to do / in progress statuses are brought up to date with the cans.
  *
- * A `claimOrder` command (a ticket's "mine" button) runs with the other commands in step 2.
+ * A `claimOrder` command (a ticket's "mine" button) runs with the other commands in step 2, as
+ * do deliveries to customers (interact on a customer, paid at once).
  */
 export function tick(state: GameState, inputs: TickInputs, config: Config = CONFIG): GameState {
   // Anything other than a plain object (null, an array, a primitive) counts as no input.
@@ -154,6 +162,7 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
     advancePours({ ...next, tick: state.tick + 1, players }, config),
     config
   )
-  const settled = expireMixerLocks(expireDisposalConfirms(advanceCustomers(moved, config), config))
+  const visited = expireMoneyEvents(advanceDepartures(advanceCustomers(moved, config)), config)
+  const settled = expireMixerLocks(expireDisposalConfirms(visited, config))
   return refreshOrderStatuses(settled, config)
 }

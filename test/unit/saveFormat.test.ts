@@ -171,8 +171,11 @@ describe('parseSave', () => {
             { id: 'p1', name: '🎨', apron: 'teal' },
           ],
           storedCans: [],
+          carriedCans: [],
           stock: stock(),
           unlocks: unlocks(),
+          cash: 150,
+          stats: sampleSave().campaign.stats,
         },
       })
     )
@@ -243,7 +246,7 @@ describe('parseSave', () => {
         },
       },
     })
-    expect(SAVE_FORMAT_VERSION).toBe(2)
+    expect(SAVE_FORMAT_VERSION).toBe(3)
   })
 
   it('refuse a v0.1 save without a campaign or can list, and leave out its bad cans', () => {
@@ -404,5 +407,69 @@ describe('the save store', () => {
 describe('size limits', () => {
   it('match between the save layer and the protocol', () => {
     expect(NET_CONFIG.maxSaveCodeChars).toBe(SAVE_CONFIG.maxCodeChars)
+  })
+})
+
+describe('format 3: cash, totals and carried cans', () => {
+  it('loads a format 2 save with the starting cash, zero totals and nothing carried', () => {
+    const v2Campaign = { ...(raw().campaign as Record<string, unknown>) }
+    delete v2Campaign.carriedCans
+    delete v2Campaign.cash
+    delete v2Campaign.stats
+    const result = parseSave({ ...raw(), version: 2, campaign: v2Campaign })
+    expect(result).toEqual({
+      ok: true,
+      save: {
+        ...sampleSave(),
+        campaign: {
+          ...sampleSave().campaign,
+          carriedCans: [],
+          cash: 150,
+          stats: { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 },
+        },
+      },
+    })
+  })
+
+  it('keeps cash, totals and carried cans, and leaves out a carried can it cannot read', () => {
+    setLogSink(() => {})
+    const stats = { cansSold: 4, sales: 110, tips: 7, customersServed: 3, customersLost: 2 }
+    const result = parseSave(
+      rawCampaign({
+        cash: 321,
+        stats,
+        carriedCans: [
+          { playerId: 'p2', ...emptyCanContents() },
+          { playerId: 'p3', ...emptyCanContents() },
+          { playerId: 'p1', ...emptyCanContents(), state: 'wet' },
+        ],
+      })
+    )
+    setLogSink(null)
+    expect(result.ok && result.save.campaign).toMatchObject({
+      cash: 321,
+      stats,
+      carriedCans: [{ playerId: 'p2', ...emptyCanContents() }],
+    })
+  })
+
+  it.each([
+    ['negative cash', { cash: -5 }],
+    ['fractional cash', { cash: 2.5 }],
+    ['no cash', { cash: undefined }],
+    ['a negative total', { stats: { ...sampleSave().campaign.stats, sales: -1 } }],
+    ['no totals', { stats: null }],
+    ['carried cans that are not a list', { carriedCans: {} }],
+    [
+      'too many carried cans',
+      {
+        carriedCans: Array.from({ length: SAVE_CONFIG.maxCarriedCans + 1 }, () => ({
+          playerId: 'p1',
+          ...emptyCanContents(),
+        })),
+      },
+    ],
+  ])('refuses %s', (_name, change) => {
+    expect(parseSave(rawCampaign(change))).toEqual({ ok: false, error: 'invalid' })
   })
 })

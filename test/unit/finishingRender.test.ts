@@ -35,6 +35,7 @@ function can(location: Can['location'], extra: Partial<CanContents>): Can {
     shakeTicks: 0,
     cost: materialCost(ounces, 'matte'),
     location,
+    assignment: null,
     ...extra,
   }
 }

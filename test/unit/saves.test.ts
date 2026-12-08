@@ -382,6 +382,7 @@ describe('continuing a saved campaign', () => {
         id: 'can-1',
         ...contentsOf(sampleSave().campaign.storedCans[0]),
         location: { kind: 'slot', stationId: 'shelf-1', slot: 1 },
+        assignment: null,
       },
     ])
     expect(guest.getView().game!.getFrame().current.cans).toHaveLength(1)

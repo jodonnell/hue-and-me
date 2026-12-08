@@ -49,6 +49,7 @@ function waitingCustomer(number: number, tileX: number): Customer {
     ordering: null,
     orderNumber: number,
     waitSpot: { x: tileX, y: 8 },
+    exit: null,
   }
 }
 
@@ -240,25 +241,32 @@ describe('item statuses from the cans', () => {
     expect(statuses(refreshOrderStatuses(state))).toEqual([['inProgress'], ['inProgress']])
   })
 
-  it("leaves ready, delivered and closed orders' items alone, and cans in pickup out", () => {
-    const ready = { ...item('WHT-01'), status: 'ready' as const }
+  it("marks items with a can set aside ready, leaves delivered and closed orders' items alone", () => {
     const delivered = { ...item('WHT-01'), status: 'delivered' as const }
+    const inPickup = { kind: 'slot', stationId: 'pickup-area', slot: 0 } as const
     const state = store(
       [
-        order(1, [ready, delivered]),
+        order(1, [item('WHT-01'), delivered]),
         { ...order(2, [item('WHT-01')]), status: 'lost' },
         order(3, [item('WHT-01')]),
       ],
       [
-        testCan('can-1', onShelf(0), {
-          sheen: 'matte',
-          state: 'ready',
-          ounces: toOunces({ white: 4 }),
-        }),
+        {
+          ...testCan('can-1', inPickup, {
+            sheen: 'matte',
+            state: 'ready',
+            ounces: toOunces({ white: 4 }),
+          }),
+          assignment: { order: 1, item: 0 },
+        },
       ]
     )
-    expect(statuses(refreshOrderStatuses(state))).toEqual([
-      ['ready', 'delivered'],
+    // The ready can is order 1's, so it doesn't count for order 3.
+    const refreshed = refreshOrderStatuses(state)
+    expect(statuses(refreshed)).toEqual([['ready', 'delivered'], ['toDo'], ['toDo']])
+    // Without its can (thrown away), the item goes back to to do.
+    expect(statuses(refreshOrderStatuses({ ...refreshed, cans: [] }))).toEqual([
+      ['toDo', 'delivered'],
       ['toDo'],
       ['toDo'],
     ])

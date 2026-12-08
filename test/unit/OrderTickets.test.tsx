@@ -42,6 +42,7 @@ function waiting(n: number, x: number, patience: number): Customer {
     ordering: null,
     orderNumber: n,
     waitSpot: { x, y: 8 },
+    exit: null,
   }
 }
 

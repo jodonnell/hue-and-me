@@ -36,6 +36,7 @@ function stateWithCustomers(): GameState {
     ordering: null,
     orderNumber: null,
     waitSpot: null,
+    exit: null,
   }
   const second: Customer = {
     ...first,
@@ -49,6 +50,7 @@ function stateWithCustomers(): GameState {
     patienceTotal: 1900,
     orderNumber: 1,
     waitSpot: { x: 5, y: 8 },
+    exit: null,
   }
   return {
     ...game,
@@ -77,8 +79,8 @@ function quietGame(): GameState {
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Record<string, unknown>
 
 describe('customers in snapshots', () => {
-  it('uses protocol 9', () => {
-    expect(PROTOCOL_VERSION).toBe(9)
+  it('uses protocol 10', () => {
+    expect(PROTOCOL_VERSION).toBe(10)
   })
 
   it('keeps the sim within the snapshot limits', () => {

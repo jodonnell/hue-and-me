@@ -1,5 +1,5 @@
 import type { KeyBindings, PlayerHud } from '@/src/session'
-import { describeCan, hudPrompts } from './prompts'
+import { describeCarrying, hudPrompts } from './prompts'
 import { useKeyLayout } from './settingsContext'
 
 interface PlayerHudPanelProps {
@@ -8,14 +8,22 @@ interface PlayerHudPanelProps {
   bindings: KeyBindings
 }
 
-/** Bottom-left HUD (the UI spec): the player's name, what they carry and their current prompt. */
+/**
+ * Bottom-left HUD (the UI spec): the player's name, the shared cash, what they carry and their
+ * current prompt.
+ */
 export function PlayerHudPanel({ name, hud, bindings }: PlayerHudPanelProps) {
   const prompts = hudPrompts(hud, bindings, useKeyLayout())
   return (
     <section className="player-hud" aria-label="Player status">
-      <p className="player-hud-name">{name}</p>
+      <p className="player-hud-top">
+        <span className="player-hud-name">{name}</span>
+        <span className="player-hud-cash" aria-label="Shared cash">
+          ${hud.cash}
+        </span>
+      </p>
       <p className="player-hud-carrying">
-        {hud.carrying ? `Carrying: ${describeCan(hud.carrying)}` : 'Hands free'}
+        {hud.carrying ? `Carrying: ${describeCarrying(hud.carrying)}` : 'Hands free'}
       </p>
       <p className="player-hud-prompt" aria-live="polite">
         {hud.mixer ? (

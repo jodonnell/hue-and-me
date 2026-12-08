@@ -23,6 +23,7 @@ function customer(patch: Partial<Customer> = {}): Customer {
     ordering: null,
     orderNumber: null,
     waitSpot: null,
+    exit: null,
     ...patch,
   }
 }
