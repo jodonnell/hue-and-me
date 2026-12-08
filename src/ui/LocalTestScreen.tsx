@@ -25,6 +25,7 @@ import type { CartChangeHandler } from './ShopView'
 import { StockWarnings } from './StockWarnings'
 import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
+import { useGameMusic } from './useGameMusic'
 import { useGameSounds } from './useGameSounds'
 import { useGameOverlays } from './useGameOverlays'
 import { useFocusTrap } from './useFocusTrap'
@@ -129,6 +130,7 @@ export default function LocalTestScreen({
   // The menu is a modal: Tab stays inside it.
   const menuRef = useRef<HTMLElement>(null)
   useFocusTrap(menuRef, menuView === 'menu')
+  useGameMusic(game, menuOpen)
 
   useEffect(() => {
     game.start()

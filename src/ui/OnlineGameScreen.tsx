@@ -30,6 +30,7 @@ import type { CartChangeHandler } from './ShopView'
 import { StockWarnings } from './StockWarnings'
 import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
+import { useGameMusic } from './useGameMusic'
 import { useGameSounds } from './useGameSounds'
 import { useGameMenuKeys, type MenuView } from './useGameMenu'
 import { useGameOverlays } from './useGameOverlays'
@@ -166,6 +167,7 @@ export default function OnlineGameScreen({
   // Anything else worth knowing while playing (e.g. the host lost the matchmaking server).
   const notice = !problem && !paused ? view.notice : null
   const running = view.phase === 'started' && !problem
+  useGameMusic(problem ? null : game, paused)
   const saveNote = autosaveNote(view, game.role, hud.day.number)
   const hasMenu = onOpenMenu !== undefined && onCloseMenu !== undefined
   // This player's menu, as the host's pause has it (the guest's shows once the host has it).

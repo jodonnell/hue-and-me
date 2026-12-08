@@ -127,7 +127,7 @@ export function effectsGain(settings: Pick<Settings, 'masterVolume' | 'effectsVo
   return curve(settings.masterVolume) * curve(settings.effectsVolume)
 }
 
-/** The music's loudness (0..1) from the settings, as `effectsGain` (for the music, 5.2). */
+/** The music's loudness (0..1) from the settings, as `effectsGain` (see `music.ts`). */
 export function musicGain(settings: Pick<Settings, 'masterVolume' | 'musicVolume' | 'muted'>) {
   return effectsGain({ ...settings, effectsVolume: settings.musicVolume })
 }

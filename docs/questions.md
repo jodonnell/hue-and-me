@@ -115,6 +115,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Mute key (from 5.1).** Default: no key; Mute is in Settings → Sound. Alternative: M toggles mute.
 - **Shaker rattle (from 5.1).** Default: a quiet rattle every 3 s while a shaker runs, plus start and done sounds. Alternative: only start and done.
 - **Sound in a background tab (from 5.1).** Default: silent while the tab is hidden. Alternative: keep playing.
+- **Music while paused (from 5.2).** Default: keeps playing at 40% loudness. Alternative: switch to the calm section.
+- **Music tempo and volume (from 5.2).** Default: 112 bpm while open, 124 in the last minute and after hours; quiet under the effects. Listen: `48-music-*.wav` in the session scratchpad. Alternative: same tempo throughout, or louder.
 
 ## Defaults to tune in playtesting
 

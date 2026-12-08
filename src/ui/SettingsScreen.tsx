@@ -356,9 +356,7 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
               onChange={(value) => update({ [key]: value })}
             />
           ))}
-          <p className="form-note">
-            Sound starts after your first click or key press. Music comes later.
-          </p>
+          <p className="form-note">Sound and music start after your first click or key press.</p>
         </section>
 
         <section aria-labelledby="display-title" className="settings-section">

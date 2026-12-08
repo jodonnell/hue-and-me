@@ -12,6 +12,7 @@ import {
   createHostLobby,
   createSeatSession,
   createSettingsStore,
+  musicGain,
   type HostLobby,
   type OnlineLobby,
   type SeatSession,
@@ -26,6 +27,7 @@ import { MainMenu } from './ui/MainMenu'
 import { SeatScreen } from './ui/SeatScreen'
 import { SettingsScreen } from './ui/SettingsScreen'
 import { SettingsContext, useApplyDisplaySettings } from './ui/settingsContext'
+import { pageMusic } from './ui/musicEngine'
 import { pageSoundEngine } from './ui/soundEngine'
 import { SubScreen } from './ui/SubScreen'
 import type { ScreenId } from './ui/menuItems'
@@ -73,6 +75,13 @@ function App({
   useEffect(() => {
     pageSoundEngine()
   }, [])
+  // The music (calm in the menus) at this browser's music volume, changed live from Settings.
+  useEffect(() => {
+    const music = pageMusic()
+    const apply = () => music.setVolume(musicGain(settings.get()))
+    apply()
+    return settings.subscribe(apply)
+  }, [settings])
   // Test shortcuts (`?solo`, `?seat=`), read once.
   const [startMode, setStartMode] = useState<StartMode>(() =>
     startModeFromUrl(window.location.href)

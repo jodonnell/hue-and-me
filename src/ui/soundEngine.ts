@@ -38,9 +38,17 @@ export interface EngineContext {
   createDynamicsCompressor(): DynamicsCompressorNode
 }
 
+/** The page's audio once it exists: the context and the limiter other sounds (music) feed. */
+export interface EngineAudio {
+  ctx: EngineContext
+  bus: AudioNode
+}
+
 export interface SoundEngine extends SoundOutput {
   /** Whether the context is running (after the first gesture). */
   readonly running: boolean
+  /** Calls `listener` once the context exists (at once if it already does). */
+  whenAudio(listener: (audio: EngineAudio) => void): void
   /** Stops listening for gestures (tests). */
   dispose(): void
 }
@@ -69,6 +77,8 @@ export function createSoundEngine({
   let unavailable = false
   /** When each playing voice ends (context seconds). */
   let voices: number[] = []
+  let audio: EngineAudio | null = null
+  const waiting: ((audio: EngineAudio) => void)[] = []
 
   const start = () => {
     if (!ctx && !unavailable) {
@@ -94,6 +104,9 @@ export function createSoundEngine({
       compressor.release.value = release
       master.connect(compressor)
       compressor.connect(ctx.destination)
+      const made: EngineAudio = { ctx, bus: compressor }
+      audio = made
+      for (const listener of waiting.splice(0)) listener(made)
     }
     if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {})
   }
@@ -103,6 +116,10 @@ export function createSoundEngine({
   return {
     get running() {
       return ctx?.state === 'running'
+    },
+    whenAudio(listener) {
+      if (audio) listener(audio)
+      else waiting.push(listener)
     },
     setVolume(gain) {
       volume = Math.max(0, gain)

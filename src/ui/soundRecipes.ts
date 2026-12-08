@@ -61,7 +61,7 @@ function tone(voice: Voice, o: ToneOptions): number {
 const noiseBuffers = new WeakMap<BaseAudioContext, AudioBuffer>()
 
 /** A second of white noise for this context (the same every time: a fixed-seed generator). */
-function noiseBuffer(ctx: BaseAudioContext): AudioBuffer {
+export function noiseBuffer(ctx: BaseAudioContext): AudioBuffer {
   let buffer = noiseBuffers.get(ctx)
   if (!buffer) {
     buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
