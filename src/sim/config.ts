@@ -1071,6 +1071,26 @@ const values = {
       minSatisfactionPercent: number
     }[],
   },
+  /**
+   * The scripted tutorial (5.5, see `tutorial.ts`): White only, in two sheens, then one order
+   * that mixes White and Yellow. Its customers never run out of patience and the clock doesn't
+   * run, so nothing hurries the players.
+   */
+  tutorial: {
+    /** Seconds each player walks for the move step to count. */
+    moveSeconds: 1,
+    /** What the tutorial starts with unlocked (ingredient ids, sheen ids, color codes). */
+    ingredients: ['white'] as IngredientId[],
+    sheens: ['matte', 'semiGloss'] as SheenId[],
+    colors: ['WHT-01'],
+    /** The first customer's order (taken, made and delivered in the first steps). */
+    firstOrder: { color: 'WHT-01', sheen: 'matte' as SheenId },
+    /** A finished can left on the front counter for the storage step (a customer's leftover). */
+    leftover: { color: 'WHT-01', sheen: 'semiGloss' as SheenId },
+    /** The color-mixing step: what it unlocks, and the order its customer places. */
+    mixIngredient: 'yellow' as IngredientId,
+    mixOrder: { color: 'YLW-02', sheen: 'semiGloss' as SheenId },
+  },
   /** Developer switches. Never on in a release. */
   debug: {
     /** The day a new game starts on (dev builds set it with `&day=N`). */

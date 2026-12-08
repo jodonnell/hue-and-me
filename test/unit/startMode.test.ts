@@ -36,6 +36,29 @@ describe('start shortcuts in the address', () => {
     expect(at('?net=peer&seat=2#x')).toEqual({ kind: 'seat', seat: 2, net: 'peer' })
   })
 
+  it('read &tutorial with a seat or solo, and ?tutorial alone as the solo tutorial', () => {
+    expect(at('?tutorial')).toEqual({ kind: 'solo', tutorial: true })
+    expect(at('?solo&tutorial=1')).toEqual({ kind: 'solo', tutorial: true })
+    expect(at('?seat=1&tutorial')).toEqual({ kind: 'seat', seat: 1, net: 'tabs', tutorial: true })
+    expect(at('?seat=2&net=peer&tutorial')).toEqual({
+      kind: 'seat',
+      seat: 2,
+      net: 'peer',
+      tutorial: true,
+    })
+    for (const query of [
+      '?tutorial=no',
+      '?tutorial&tutorial',
+      '?tutorial&net=peer',
+      '?solo&seat=1&tutorial',
+    ]) {
+      expect(at(query)).toEqual({ kind: 'menu' })
+    }
+    expect(withoutStartParams('https://example.com/?seat=1&tutorial&room=X')).toBe(
+      'https://example.com/?room=X'
+    )
+  })
+
   it('fall back to the menu for unknown, repeated or conflicting values', () => {
     for (const query of [
       '?solo=yes',

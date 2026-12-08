@@ -7,6 +7,8 @@ import { CONFIG, type Config } from '@/src/sim'
  * - `?solo`: a one-player game in this browser (one keyboard player, the partner stands still).
  * - `?seat=1` / `?seat=2`: two tabs of one browser play together over `BroadcastChannel`; seat 1
  *   hosts. Add `&net=peer` to go over PeerJS instead.
+ * - `&tutorial` with either plays the tutorial (5.5) instead (only seat 1's counts: it hosts);
+ *   `?tutorial` alone is the solo tutorial.
  *
  * Anything else (unknown values, repeated or conflicting parameters) opens the main menu.
  *
@@ -18,10 +20,12 @@ import { CONFIG, type Config } from '@/src/sim'
  */
 
 export type StartMode =
-  { kind: 'menu' } | { kind: 'solo' } | { kind: 'seat'; seat: Seat; net: SeatNet }
+  | { kind: 'menu' }
+  | { kind: 'solo'; tutorial?: true }
+  | { kind: 'seat'; seat: Seat; net: SeatNet; tutorial?: true }
 
 /** The parameters the shortcuts use. */
-export const START_PARAMS = ['solo', 'seat', 'net'] as const
+export const START_PARAMS = ['solo', 'seat', 'net', 'tutorial'] as const
 
 const MENU: StartMode = { kind: 'menu' }
 
@@ -38,21 +42,23 @@ export function startModeFromUrl(pageUrl: string): StartMode {
   } catch {
     return MENU
   }
-  const [solo, seat, net] = START_PARAMS.map((name) => params.getAll(name))
-  if (solo.length + seat.length + net.length === 0) return MENU
+  const [solo, seat, net, tutorial] = START_PARAMS.map((name) => params.getAll(name))
+  if (solo.length + seat.length + net.length + tutorial.length === 0) return MENU
   // Each at most once.
-  if (solo.length > 1 || seat.length > 1 || net.length > 1) return MENU
+  if (solo.length > 1 || seat.length > 1 || net.length > 1 || tutorial.length > 1) return MENU
+  if (tutorial.length === 1 && !SOLO_VALUES.has(tutorial[0])) return MENU
+  const withTutorial = tutorial.length === 1 ? { tutorial: true as const } : {}
 
-  if (solo.length === 1) {
-    return seat.length === 0 && net.length === 0 && SOLO_VALUES.has(solo[0])
-      ? { kind: 'solo' }
+  if (solo.length === 1 || (tutorial.length === 1 && seat.length === 0 && net.length === 0)) {
+    return seat.length === 0 && net.length === 0 && (solo.length === 0 || SOLO_VALUES.has(solo[0]))
+      ? { kind: 'solo', ...withTutorial }
       : MENU
   }
   if (seat.length === 0) return MENU
   const seatNumber = seat[0] === '1' ? 1 : seat[0] === '2' ? 2 : null
   const seatNet = net.length === 0 ? 'tabs' : Object.hasOwn(NETS, net[0]) ? NETS[net[0]] : null
   if (!seatNumber || !seatNet) return MENU
-  return { kind: 'seat', seat: seatNumber, net: seatNet }
+  return { kind: 'seat', seat: seatNumber, net: seatNet, ...withTutorial }
 }
 
 /** Parameters removed with the shortcuts when leaving a shortcut game. */

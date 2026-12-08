@@ -2,7 +2,10 @@ import { PlaceholderScreen } from './PlaceholderScreen'
 import { MENU_ITEMS, type ScreenId } from './menuItems'
 
 /** Screens with no flow of their own (Host, Join, Continue and Settings have their own screens). */
-export type SimpleScreenId = Exclude<ScreenId, 'menu' | 'host' | 'join' | 'continue' | 'settings'>
+export type SimpleScreenId = Exclude<
+  ScreenId,
+  'menu' | 'host' | 'join' | 'continue' | 'tutorial' | 'settings'
+>
 
 interface SubScreenProps {
   screen: SimpleScreenId

@@ -8,6 +8,7 @@ import {
   type MachineMove,
   type ProductId,
   type QuickMessageId,
+  type TutorialCommand,
 } from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { DayClock, DayPanel, EndDayControl } from './DayPanels'
@@ -30,12 +31,17 @@ import { useGameSounds } from './useGameSounds'
 import { useGameOverlays } from './useGameOverlays'
 import { useFocusTrap } from './useFocusTrap'
 import { useGameMenuKeys, type MenuView } from './useGameMenu'
+import { TutorialCard } from './TutorialCard'
+import { useMarkTutorialSeen, useTutorialBook } from './useTutorialBook'
+import { WarehouseTip } from './WarehouseTip'
 
 interface LocalTestScreenProps {
   /** Default "Local Test" (the dev menu entry); `?solo` calls it "Solo". */
   title?: string
   /** The game's config (`vite dev` can change the order size). Default `CONFIG`. */
   config?: Config
+  /** Play the tutorial (5.5) rather than a campaign day. */
+  tutorial?: boolean
   onBack: () => void
 }
 
@@ -55,13 +61,14 @@ const SHOW_SPAWN_CUSTOMER = import.meta.env.DEV || CONFIG.debug.spawnCustomer
 export default function LocalTestScreen({
   title = 'Local Test',
   config = CONFIG,
+  tutorial = false,
   onBack,
 }: LocalTestScreenProps) {
   // Created once; the effects plug the keyboard in and start and stop the game (twice under
   // StrictMode, which is fine).
   const [{ game, input, options }] = useState(() => {
     const input = createKeyboardInput()
-    const game = createLocalGame({ readInput: input.read, config })
+    const game = createLocalGame({ readInput: input.read, config, tutorial })
     const options: GameViewOptions = {
       source: game,
       playerNames: PLAYER_NAMES,
@@ -107,6 +114,12 @@ export default function LocalTestScreen({
   const confirmDay = useCallback(() => {
     game.confirmDay()
   }, [game])
+  const tutorialCommand = useCallback(
+    (command: TutorialCommand) => game.sendPanel({ kind: 'tutorial', command }),
+    [game]
+  )
+  useTutorialBook(game, hud.tutorial, overlays.bookOpen)
+  useMarkTutorialSeen(hud.tutorial !== null)
   const ping = useCallback(() => game.sendSignal({ kind: 'ping' }), [game])
   const pingOrder = useCallback(
     (orderNumber: number) => game.sendSignal({ kind: 'pingOrder', orderNumber }),
@@ -169,6 +182,7 @@ export default function LocalTestScreen({
         onMoveMachine={moveMachine}
         onConfirm={confirmDay}
         disabled={menuOpen}
+        tutorial={hud.tutorial !== null}
       />
       <GameHud
         topLeft={
@@ -196,7 +210,7 @@ export default function LocalTestScreen({
         }
         topCentre={
           <>
-            <DayClock day={hud.day} />
+            <DayClock day={hud.day} tutorial={hud.tutorial !== null} />
             <TicketStrip
               tickets={hud.tickets}
               selected={overlays.selected}
@@ -254,6 +268,27 @@ export default function LocalTestScreen({
           </ShortcutHints>
         }
       />
+      {hud.tutorial ? (
+        <TutorialCard
+          tutorial={hud.tutorial}
+          bindings={bindings}
+          layout={layout}
+          solo
+          host
+          partnerName={PLAYER_NAMES.p2}
+          onCommand={tutorialCommand}
+          onLeave={onBack}
+          disabled={menuOpen}
+          left={overlays.bookOpen || overlays.ordersOpen}
+        />
+      ) : (
+        <WarehouseTip
+          unlocked={hud.warehouseUnlocked}
+          bindings={bindings}
+          layout={layout}
+          left={overlays.bookOpen || overlays.ordersOpen}
+        />
+      )}
       <ProductionPanels
         hud={hud}
         game={game}

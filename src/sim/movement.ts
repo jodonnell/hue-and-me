@@ -5,6 +5,7 @@ import { INGREDIENT_IDS, SHEEN_IDS } from './paint'
 import { isDirection } from './equipment'
 import { isSolidTile } from './store'
 import { isCartProduct, isPack } from './purchasing'
+import { toTutorialCommand } from './tutorial'
 import type {
   Axis,
   CanReview,
@@ -49,6 +50,7 @@ const ACTIONS: readonly PlayerAction[] = [
   'cartChange',
   'moveMachine',
   'endDay',
+  'tutorial',
 ]
 
 /** An order claim from untrusted input, or `null` if malformed. */
@@ -189,7 +191,8 @@ function toAction(value: unknown): PlayerAction | null {
  * `interact`, `claim` only with `claimOrder`, and `ready` (a boolean) and
  * `readyFor` (a day step) only with `dayReady`, `review` only with `reviewCan`, and `cart` only
  * with `cartChange`; an unknown sheen, a malformed claim, ready mark, review mark, cart change, machine move (`machine`, only with
- * `moveMachine`) or end-day vote (`endDay`, only with `endDay`) drop the command.
+ * `moveMachine`) or end-day vote (`endDay`, only with `endDay`) or tutorial command (`tutorial`,
+ * only with `tutorial`) drop the command.
  */
 export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInput {
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
@@ -274,6 +277,15 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     if (endDay) input.endDay = endDay
     else {
       log.warn('Invalid end-day vote; command ignored', { endDay: typeof raw })
+      input.action = 'none'
+    }
+  }
+  if (input.action === 'tutorial') {
+    const raw = Object.hasOwn(record, 'tutorial') ? record.tutorial : undefined
+    const tutorial = toTutorialCommand(raw)
+    if (tutorial) input.tutorial = tutorial
+    else {
+      log.warn('Invalid tutorial command; command ignored', { tutorial: typeof raw })
       input.action = 'none'
     }
   }

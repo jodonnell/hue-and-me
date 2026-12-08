@@ -34,7 +34,16 @@ import { unlockCondition, unlockIdText, unlockRuleName } from './unlockText'
  */
 
 /** The clock at the top centre. */
-export function DayClock({ day }: { day: DayHud }) {
+export function DayClock({ day, tutorial = false }: { day: DayHud; tutorial?: boolean }) {
+  // The tutorial's clock doesn't run (5.5): say so rather than show a frozen time.
+  if (tutorial) {
+    return (
+      <section className={`day-clock phase-${day.phase}`} aria-label="Tutorial">
+        <p className="day-clock-time">Tutorial</p>
+        <p className="day-clock-hint">No clock: take your time.</p>
+      </section>
+    )
+  }
   const hint =
     day.phase === 'afterHours'
       ? 'Doors closed: finish the orders.'
@@ -130,6 +139,8 @@ interface DayPanelProps {
   saveNote?: string | null
   /** Buttons are disabled (the game is paused). */
   disabled?: boolean
+  /** The tutorial's shop (5.5): no forecast or coming unlocks (it isn't a real day). */
+  tutorial?: boolean
 }
 
 type DayTab =
@@ -166,6 +177,7 @@ function DayPanelContent({
   onMoveMachine,
   saveNote = null,
   disabled = false,
+  tutorial = false,
 }: DayPanelProps) {
   const [chosenTab, setTab] = useState<DayTab>('main')
   const results = day.phase === 'results'
@@ -215,7 +227,7 @@ function DayPanelContent({
               )}
             </>
           ) : (
-            <BeforeOpening day={day} unlocks={unlocks} saveNote={saveNote} />
+            <BeforeOpening day={day} unlocks={unlocks} saveNote={saveNote} tutorial={tutorial} />
           )
         ) : tab === 'storage' && shop ? (
           <StorageTab shop={shop} onChange={onChange} disabled={disabled} />
@@ -233,11 +245,13 @@ function DayPanelContent({
           )
         ) : shop && tab !== 'storage' && tab !== 'equipment' && tab !== 'expansion' ? (
           <>
-            <ForecastView forecast={day.forecast} today={!results} notYet={day.forecastNotYet} />
+            {!tutorial && (
+              <ForecastView forecast={day.forecast} today={!results} notYet={day.forecastNotYet} />
+            )}
             <ShopTab
               kind={tab}
               shop={shop}
-              forecast={day.forecast}
+              forecast={tutorial ? null : day.forecast}
               onChange={onChange}
               disabled={disabled}
             />
@@ -295,10 +309,12 @@ function BeforeOpening({
   day,
   unlocks,
   saveNote,
+  tutorial,
 }: {
   day: DayHud
   unlocks: UnlocksHud
   saveNote: string | null
+  tutorial: boolean
 }) {
   const { stock } = day
   const sheens = unlocks.sheens.map((id) => `${sheenName(id)} ${stock.sheens[id]}`)
@@ -324,13 +340,13 @@ function BeforeOpening({
           </ul>
         </div>
       )}
-      <ForecastView forecast={day.forecast} today />
+      {!tutorial && <ForecastView forecast={day.forecast} today />}
       <p>
         On hand: {stock.emptyCans} empty cans; {sheens.join(', ')};{' '}
         {ingredients.length > 0 ? ingredients.join(', ') : 'no ingredients'}.
       </p>
       <p>Colors: {colors.join(', ')}.</p>
-      {next.length > 0 && (
+      {!tutorial && next.length > 0 && (
         <p className="day-coming">
           Coming up:{' '}
           {next.map((r) => `${unlockRuleName(r)} (${unlockCondition(r, day.number)})`).join('; ')}.

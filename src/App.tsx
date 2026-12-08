@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
 import {
   createBroadcastTransport,
   createPeerTransport,
@@ -71,6 +71,7 @@ function App({
   const [saves] = useState(() => givenSaves ?? createSaveStore())
   const [settings] = useState(() => givenSettings ?? createSettingsStore())
   useApplyDisplaySettings(settings)
+  const { tutorialSeen } = useSyncExternalStore(settings.subscribe, settings.get)
   // Listen for the first click or key press from the start, so sound can begin with the game.
   useEffect(() => {
     pageSoundEngine()
@@ -91,7 +92,7 @@ function App({
   // An invite link (`?room=<CODE>`) opens Join Game with the code filled in.
   const [inviteCode, setInviteCode] = useState(() => roomCodeFromUrl(window.location.href))
   const [screen, setScreen] = useState<AppScreen>(() => {
-    if (startMode.kind === 'solo') return 'localTest'
+    if (startMode.kind === 'solo') return startMode.tutorial ? 'tutorial' : 'localTest'
     if (startMode.kind === 'seat') return 'seat'
     return inviteCode ? 'join' : 'menu'
   })
@@ -112,6 +113,7 @@ function App({
       net: seatMode.net,
       transport: seatMode.net === 'peer' ? createTransport() : createTabTransport(),
       config: gameConfig,
+      tutorial: seatMode.tutorial === true,
       ...seatOptions,
     })
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the session is an external system made on mount
@@ -143,6 +145,8 @@ function App({
   }
 
   const select = (next: Exclude<ScreenId, 'menu'>) => {
+    // Once started, the main menu stops suggesting the tutorial.
+    if (next === 'tutorial') settings.update({ tutorialSeen: true })
     if (next === 'host') {
       setOnline(createHostLobby({ transport: createTransport(), saves, ...remembered() }))
     }
@@ -161,13 +165,16 @@ function App({
     setScreen('host')
   }
 
-  if (screen === 'localTest') {
+  if (screen === 'localTest' || screen === 'tutorial') {
+    const tutorial = screen === 'tutorial'
     return (
       <SettingsContext value={settings}>
         <Suspense fallback={<p className="loading">Loading the store…</p>}>
           <LocalTestScreen
-            title={startMode.kind === 'solo' ? 'Solo' : 'Local Test'}
-            config={gameConfig}
+            title={tutorial ? 'Tutorial' : startMode.kind === 'solo' ? 'Solo' : 'Local Test'}
+            // A tutorial is its own game: `vite dev`'s shortcut settings don't apply to it.
+            config={tutorial ? undefined : gameConfig}
+            tutorial={tutorial}
             onBack={toMenu}
           />
         </Suspense>
@@ -186,6 +193,8 @@ function App({
     content = (
       <MainMenu
         onSelect={select}
+        suggestTutorial={!tutorialSeen}
+        onDismissNudge={() => settings.update({ tutorialSeen: true })}
         onLocalTest={import.meta.env.DEV ? () => setScreen('localTest') : undefined}
       />
     )

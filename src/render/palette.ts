@@ -42,6 +42,8 @@ export const PALETTE = {
   tip: 0xc77a12,
   /** Ring and arrow on the customer of the selected ticket. */
   ticketHighlight: 0x8a4fd8,
+  /** Ring and arrow on what the tutorial's current step is about (5.5). */
+  tutorial: 0x2f9bff,
   plant: 0x5aa469,
 
   teal: 0x1f9e94,

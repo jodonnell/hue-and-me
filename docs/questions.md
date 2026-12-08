@@ -123,6 +123,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Pour speed (from 5.4).** Default: 2 oz/s (3 with the advanced mixer). Alternative: slower for more control, or faster.
 - **Too-far-off cans before delivery (from 5.4).** Default: the tag shows "Custom mix" so players see the problem at once. Alternative: hide it until the customer refuses.
 - **Pouring mistakes and difficulty (from 5.4).** The bots show days 13–25 have little room for pouring errors. Default: unchanged for now; 5.6 retunes with this in mind.
+- **After an online tutorial (from 5.5).** Default: Back to menu. Alternative: offer to start a campaign together straight away.
+- **Tutorial from the main menu (from 5.5).** Default: solo; online through the lobby checkbox. Alternative: the menu entry can also host online.
 
 ## Defaults to tune in playtesting
 

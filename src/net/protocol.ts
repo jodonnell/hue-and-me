@@ -10,6 +10,7 @@ import {
   toCanReview,
   toCartChange,
   toEndDayVote,
+  toTutorialCommand,
   toClaim,
   toDayStep,
   toMachineMove,
@@ -21,6 +22,7 @@ import {
   type Config,
   type DayStep,
   type EndDayVote,
+  type TutorialCommand,
   type Focus,
   type IngredientId,
   type LobbyError,
@@ -104,6 +106,8 @@ export interface GuestInput {
   machine?: MachineMove
   /** With `endDay`: the day, and whether the guest now wants to end it early. */
   endDay?: EndDayVote
+  /** With `tutorial`: the color book opened, or a skip, and the step it was for. */
+  tutorial?: TutorialCommand
 }
 
 /** Guest → host. */
@@ -329,7 +333,10 @@ function decodeLobby(value: unknown, config: Config): LobbyState | null {
     if (apron !== null && players.some((p) => p.apron === apron)) return null
     players.push({ id, name, apron, ready })
   }
-  return { players }
+  // A tutorial room says so (5.5); a campaign room has no such field.
+  const tutorial = field(value, 'tutorial')
+  if (tutorial === undefined) return { players }
+  return tutorial === true ? { players, tutorial: true } : null
 }
 
 function decodeFocus(value: unknown): Focus | null {
@@ -415,6 +422,11 @@ function decodeInputCommand(value: Fields): GuestInput | null {
     const endDay = toEndDayVote(field(value, 'endDay'))
     if (field(value, 'seenFocus') !== null || !endDay || endDay.day > NET_CONFIG.maxDay) return null
     return { seq, moveX, moveY, action: 'endDay', seenFocus: null, endDay }
+  }
+  if (rawAction === 'tutorial') {
+    const tutorial = toTutorialCommand(field(value, 'tutorial'))
+    if (field(value, 'seenFocus') !== null || !tutorial) return null
+    return { seq, moveX, moveY, action: 'tutorial', seenFocus: null, tutorial }
   }
   if (rawAction === 'claimOrder') {
     if (field(value, 'seenFocus') !== null) return null

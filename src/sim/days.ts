@@ -137,6 +137,10 @@ export function confirmDayProblem(state: GameState, config: Config = CONFIG): st
     return day.phase === 'beforeOpening' ? 'The store is about to open.' : 'The day is under way.'
   }
   if (!state.players.every((p) => day.ready.includes(p.id))) return 'Both players must be ready.'
+  // The tutorial's shop step is about buying something.
+  if (state.tutorial?.step === 'shop' && day.cart.length === 0) {
+    return 'Put something in the cart first.'
+  }
   return cartProblem(state, day.cart, config)
 }
 
@@ -186,14 +190,18 @@ export function confirmDay(state: GameState, config: Config = CONFIG): Outcome<G
   }
 }
 
-/** The store opens now: the open timer starts and the day's customers are scheduled. */
+/**
+ * The store opens now: the open timer starts and the day's customers are scheduled (in a
+ * tutorial, none: its script brings them; see `tutorial.ts`).
+ */
 export function openStore(state: GameState, config: Config = CONFIG): GameState {
-  const arrivals = daySchedule(state.day.seed, state.day.number, state.unlocks, config).map(
-    (a) => ({
-      tick: state.tick + a.tick,
-      cans: a.cans,
-    })
-  )
+  const schedule = state.tutorial
+    ? []
+    : daySchedule(state.day.seed, state.day.number, state.unlocks, config)
+  const arrivals = schedule.map((a) => ({
+    tick: state.tick + a.tick,
+    cans: a.cans,
+  }))
   log.info('Store open', { day: state.day.number, customers: arrivals.length })
   return {
     ...state,
@@ -298,6 +306,8 @@ export function advanceDay(state: GameState, config: Config = CONFIG): GameState
     case 'beforeOpening':
       return ticksLeft === 0 ? openStore(counted, config) : counted
     case 'open':
+      // The tutorial's clock doesn't run: nothing hurries the players.
+      if (state.tutorial) return state
       if (ticksLeft > 0) return counted
       log.info('Doors closed', { day: day.number, notArrived: day.arrivals.length })
       return {

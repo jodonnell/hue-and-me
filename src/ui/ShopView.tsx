@@ -125,7 +125,8 @@ function ProductRow({
 }: {
   product: ShopProductHud
   shop: ShopHud
-  forecast: DayForecast
+  /** `null` hides "Needed" (the tutorial's shop has no real day to forecast). */
+  forecast: DayForecast | null
   onChange: CartChangeHandler
   disabled: boolean
 }) {
@@ -133,7 +134,7 @@ function ProductRow({
   // Ingredients in stock may be fractional (5.4): shown to a tenth of an ounce.
   const words = (n: number) =>
     `${product.kind === 'ingredient' ? formatOunces(toUnits(n)) : n} ${unitWord(product.kind, n)}`
-  const needed = forecastFor(forecast, product.id)
+  const needed = forecast ? forecastFor(forecast, product.id) : null
   const pack = words(product.packUnits)
   const label = product.packUnits === 1 ? name : `${name}, ${pack}`
   const discounts = discountText(product)
@@ -215,7 +216,8 @@ export function ShopTab({
 }: {
   kind: ProductKind
   shop: ShopHud
-  forecast: DayForecast
+  /** `null` hides "Needed" (the tutorial's shop has no real day to forecast). */
+  forecast: DayForecast | null
   onChange: CartChangeHandler
   disabled: boolean
 }) {

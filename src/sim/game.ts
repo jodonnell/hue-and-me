@@ -22,6 +22,7 @@ import { reviewCan } from './review'
 import { createRng } from './rng'
 import { advanceCollection, collectFromDesk } from './serving'
 import { createStoreLayout } from './store'
+import { advanceTutorial, applyTutorialCommand, startTutorial } from './tutorial'
 import type { GameState, Player, PlayerId, TickInputs } from './types'
 import { earnDayUnlocks, startingUnlocks } from './unlocks'
 
@@ -81,8 +82,25 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
     closing: noClosingValue(),
     moneyEvents: [],
     nextMoneyEventId: 1,
+    tutorial: null,
   }
   return game.day.number > 1 ? earnDayUnlocks(game, config, true) : game
+}
+
+/**
+ * A new tutorial (5.5, see `tutorial.ts`) for `players` (both online; only the player at the
+ * keyboard solo): the starting store on day 1, open, with only the tutorial's paint unlocked.
+ */
+export function createTutorialGame(
+  seed: number,
+  players: readonly PlayerId[],
+  config: Config = CONFIG
+): GameState {
+  return startTutorial(
+    createGame(seed, { ...config, debug: { ...config.debug, startDay: 1 } }),
+    players,
+    config
+  )
 }
 
 /**
@@ -120,13 +138,15 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
  *
  * 9. The day's clock runs (see `days.ts`): the countdown, open and after-hours timers count
  *    down and move the day on, and lights out ends once everyone has walked out.
+ * 10. In a tutorial, its step and script move on (see `advanceTutorial`).
  *
  * A `claimOrder` command (a ticket's "mine" button) runs with the other commands in step 2, as
  * do deliveries to customers (interact on a customer, paid at once), `dayReady` marks,
  * round-end review marks (`reviewCan`, at the results only; see `review.ts`) and shopping cart
  * changes (`cartChange`, before opening and at the results; see `purchasing.ts`), and so do
  * machine moves (`moveMachine`, at the same times; see `arrange.ts`) and end-day votes (`endDay`,
- * after hours; see `days.ts`).
+ * after hours; see `days.ts`), and tutorial commands (`tutorial`: the color book opened, or a
+ * skip; see `tutorial.ts`).
  *
  * Outside working hours (before opening, lights out, results; see `productionOpen`) nobody can
  * work: key, mixer panel and claim commands are refused (players have no focus then), nobody
@@ -192,6 +212,10 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
       if (input.endDay) next = setEndDayVote(next, id, input.endDay.vote, input.endDay.day)
       return
     }
+    if (action === 'tutorial') {
+      if (input.tutorial) next = applyTutorialCommand(next, id, input.tutorial, config)
+      return
+    }
     if (!working) {
       log.debug('Command rejected', { playerId: id, action, reason: 'store closed' })
       return
@@ -239,5 +263,5 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
     config
   )
   const settled = expireMixerLocks(expireDisposalConfirms(visited, config))
-  return advanceDay(refreshOrderStatuses(settled, config), config)
+  return advanceTutorial(advanceDay(refreshOrderStatuses(settled, config), config), config)
 }

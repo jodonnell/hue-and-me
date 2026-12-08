@@ -2,11 +2,21 @@ import { MENU_ITEMS, type ScreenId } from './menuItems'
 
 interface MainMenuProps {
   onSelect: (screen: Exclude<ScreenId, 'menu'>) => void
+  /**
+   * A first visit (5.5): suggest the tutorial, with a way to say no thanks (`onDismissNudge`).
+   */
+  suggestTutorial?: boolean
+  onDismissNudge?: () => void
   /** Shown only when given (dev builds): opens the local test store. */
   onLocalTest?: () => void
 }
 
-export function MainMenu({ onSelect, onLocalTest }: MainMenuProps) {
+export function MainMenu({
+  onSelect,
+  onLocalTest,
+  suggestTutorial = false,
+  onDismissNudge,
+}: MainMenuProps) {
   return (
     <main className="screen main-menu">
       <header className="title-block">
@@ -30,6 +40,19 @@ export function MainMenu({ onSelect, onLocalTest }: MainMenuProps) {
           ))}
         </ul>
       </nav>
+      {suggestTutorial && (
+        <p className="tutorial-nudge" role="note">
+          New here? The tutorial shows the whole job in a few minutes.
+          <button type="button" className="small-button" onClick={() => onSelect('tutorial')}>
+            Start the tutorial
+          </button>
+          {onDismissNudge && (
+            <button type="button" className="small-button" onClick={onDismissNudge}>
+              No thanks
+            </button>
+          )}
+        </p>
+      )}
       {onLocalTest && (
         <nav aria-label="Developer tools" className="dev-tools">
           <button type="button" className="dev-button" onClick={onLocalTest}>

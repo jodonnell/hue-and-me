@@ -254,6 +254,7 @@ export type PlayerAction =
   | 'cartChange'
   | 'moveMachine'
   | 'endDay'
+  | 'tutorial'
 
 /**
  * With `claimOrder`: mark an order as this player's ("mine", `mine: true`) or drop that mark.
@@ -337,6 +338,19 @@ export interface MachineMove {
 export interface EndDayVote {
   day: number
   vote: boolean
+}
+
+/**
+ * With `tutorial` (5.5, see `tutorial.ts`): something a player did in the tutorial that the sim
+ * can't see for itself, or a skip. `step` is the step it was done at; at any other it's ignored,
+ * so a late press never counts for (or skips) the next step.
+ * - `book`: this player opened their color book (it's local UI, never sim state);
+ * - `skip`: skip this step;
+ * - `skipAll`: end the tutorial for both players.
+ */
+export interface TutorialCommand {
+  kind: 'book' | 'skip' | 'skipAll'
+  step: TutorialStepId
 }
 
 /** The command bound to a key, whose target is the player's focus. */
@@ -437,6 +451,8 @@ export interface PlayerInput {
   machine?: MachineMove
   /** With `endDay`: the day, and whether this player now wants to end it early. */
   endDay?: EndDayVote
+  /** With `tutorial`: what the player did (or skipped) and at which step. */
+  tutorial?: TutorialCommand
   /**
    * The focus the player saw when they pressed the command key (a networked guest sends it, since
    * its view lags the host's). If present, the command runs only if it still equals the sim's own
@@ -797,6 +813,86 @@ export interface GameState {
   moneyEvents: MoneyEvent[]
   /** Id for the next money event. */
   nextMoneyEventId: number
+  /**
+   * The scripted tutorial (5.5, see `tutorial.ts`) when this game is one, else `null`. A tutorial
+   * is a game of its own: never saved, so it never touches a campaign.
+   */
+  tutorial: TutorialState | null
+}
+
+/**
+ * The tutorial's steps, in order (the Tutorial spec): walk; take an order; the color book; a can
+ * and its sheen; pouring at the mixer; lid and hammer; the shaker; delivering; storage (the
+ * shelf); the shop; then one order that mixes two ingredients. `done` once it's over.
+ */
+export type TutorialStepId =
+  | 'move'
+  | 'takeOrder'
+  | 'colorBook'
+  | 'canAndSheen'
+  | 'pour'
+  | 'lid'
+  | 'shake'
+  | 'deliver'
+  | 'storage'
+  | 'shop'
+  | 'mixing'
+  | 'done'
+
+/**
+ * Something the tutorial watches for, noted once the state shows it (and kept, so doing a later
+ * step early counts when the tutorial gets there).
+ */
+export type TutorialMilestone =
+  /** The first scripted customer's order was taken. */
+  | 'ordered'
+  /** A can has a sheen. */
+  | 'sheen'
+  /** A can holds paint that sells as the first order's color, out of the mixer (or lidded). */
+  | 'poured'
+  /** A can was sealed. */
+  | 'sealed'
+  /** A can was shaken and taken out of the shaker. */
+  | 'shaken'
+  /** The first scripted customer was served. */
+  | 'served'
+  /** A can was put on the shelf. */
+  | 'shelved'
+  /** Something was bought in the shop. */
+  | 'bought'
+  /** The color-mixing customer was served. */
+  | 'mixed'
+
+/** A customer the tutorial brought in, and the one can they'll order. */
+export interface TutorialCustomer {
+  customerId: string
+  color: string
+  sheen: SheenId
+}
+
+export interface TutorialState {
+  step: TutorialStepId
+  /** The tick the current step began. */
+  stepTick: number
+  /**
+   * The players taking part, in player order: both online, only the player at the keyboard solo
+   * (the idle partner never counts). Steps for "each of you" wait for all of them.
+   */
+  players: PlayerId[]
+  /** Ticks each player (in `players` order) has spent walking, up to what the move step needs. */
+  moveTicks: number[]
+  /** Players who have opened their color book (at the color book step or later). */
+  booked: PlayerId[]
+  /** Milestones reached, in the order they were. */
+  reached: TutorialMilestone[]
+  /** Steps that were skipped rather than done, in step order. */
+  skipped: TutorialStepId[]
+  /** Whether someone skipped the rest of the tutorial (it's `done` then). */
+  skippedAll: boolean
+  /** The scripted customers brought in so far, in arrival order. */
+  customers: TutorialCustomer[]
+  /** Whether the leftover can for the storage step has been put out. */
+  leftoverPlaced: boolean
 }
 
 /**

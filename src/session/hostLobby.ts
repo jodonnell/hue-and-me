@@ -38,11 +38,13 @@ import {
   createGameFromCampaign,
   createLobby,
   createLobbyAs,
+  createTutorialGame,
   lobbyCanStart,
   pauseForAway,
   pauseForMenu,
   pauseForReturn,
   removeLobbyPlayer,
+  setLobbyTutorial,
   setPauseReady,
   type Apron,
   type LobbyRequest,
@@ -123,6 +125,11 @@ export interface HostLobbyOptions extends LobbyOptions {
   saves?: SaveStore
   /** The time saves are stamped with, in ms since 1970. Default `Date.now`. */
   wallClock?: () => number
+  /**
+   * Start with the tutorial chosen (5.5; the host can change it in the lobby). Ignored with
+   * `resume`: a continued campaign is never a tutorial.
+   */
+  tutorial?: boolean
 }
 
 const cryptoBytes: RandomBytes = (bytes) => {
@@ -150,6 +157,7 @@ export function createHostLobby({
   resume,
   saves = createSaveStore(),
   wallClock = Date.now,
+  tutorial = false,
 }: HostLobbyOptions): HostLobby {
   const timeouts = timers ?? realTimers
   let loop: Timers | null = loopTimers ?? timers ?? null
@@ -171,9 +179,10 @@ export function createHostLobby({
   let lastCode: string | null = null
   let lobby = sides
     ? createLobbyAs(sides.self.name, sides.self.apron, config)
-    : apron
-      ? createLobbyAs(name, apron, config)
-      : createLobby(name, config)
+    : setLobbyTutorial(
+        apron ? createLobbyAs(name, apron, config) : createLobby(name, config),
+        tutorial
+      )
   let listener: Listener | null = null
   /** The guest's open connection, and the heartbeat watching it. */
   let guest: { connection: Connection; heartbeat: Heartbeat } | null = null
@@ -526,9 +535,12 @@ export function createHostLobby({
     )
   }
 
-  /** Saves the campaign in this browser and sends the guest a copy. */
+  /**
+   * Saves the campaign in this browser and sends the guest a copy. A tutorial is never saved
+   * (`captureCampaign` refuses it), so it can't touch a campaign.
+   */
   const saveCampaign = (): boolean => {
-    if (closed || store.get().phase !== 'started' || !game) return false
+    if (closed || store.get().phase !== 'started' || !game || game.state.tutorial) return false
     const captured = captureCampaign(game.state, lobby, config)
     if (!captured) return false
     // Strictly later than the last save (or the save this room continues), so it always replaces
@@ -588,6 +600,10 @@ export function createHostLobby({
     setName: (value) => request({ kind: 'setName', name: value }),
     pickApron: (apron) => request({ kind: 'pickApron', apron }),
     setReady: (ready) => request({ kind: 'setReady', ready }),
+    setTutorial(on) {
+      if (closed || resume || store.get().phase !== 'lobby') return
+      commit(setLobbyTutorial(lobby, on))
+    },
     setResumeReady(ready) {
       if (closed || store.get().phase !== 'started' || !pause) return
       setPause(setPauseReady(pause, 'p1', ready, config))
@@ -602,7 +618,11 @@ export function createHostLobby({
       game = createHostGame({
         connection: guest.connection,
         seed,
-        initialState: resume ? createGameFromCampaign(seed, resume.campaign, config) : undefined,
+        initialState: resume
+          ? createGameFromCampaign(seed, resume.campaign, config)
+          : lobby.tutorial
+            ? createTutorialGame(seed, ['p1', 'p2'], config)
+            : undefined,
         selfId: 'p1',
         timers: loopTimer(),
         now,

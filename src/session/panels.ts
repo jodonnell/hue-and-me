@@ -11,6 +11,7 @@ import {
   type CartProduct,
   type MachineMove,
   type SheenId,
+  type TutorialCommand,
 } from '@/src/sim'
 import type { MixerPanelHud } from './hud'
 
@@ -51,6 +52,8 @@ export type PanelCommand =
   | { kind: 'moveMachine'; move: MachineMove }
   /** After hours, "End day": choose (or unchoose) to end day `day` early (`setEndDayVote`). */
   | { kind: 'endDay'; day: number; vote: boolean }
+  /** The tutorial: this player opened the color book, or skips a step or the whole tutorial. */
+  | { kind: 'tutorial'; command: TutorialCommand }
 
 /** At most this many panel presses wait for the sim. */
 const MAX_QUEUED_PANEL_COMMANDS = 3
@@ -114,6 +117,8 @@ export function panelCommandInput(command: PanelCommand): Omit<PlayerInput, 'mov
       }
     case 'endDay':
       return { action: 'endDay', endDay: { day: command.day, vote: command.vote } }
+    case 'tutorial':
+      return { action: 'tutorial', tutorial: { ...command.command } }
     case 'claimOrder':
       return {
         action: 'claimOrder',
@@ -212,7 +217,8 @@ export function createProductionPanels({
       c?.kind === 'reviewCan' ||
       c?.kind === 'cartChange' ||
       c?.kind === 'moveMachine' ||
-      c?.kind === 'endDay'
+      c?.kind === 'endDay' ||
+      c?.kind === 'tutorial'
     let command = noFocus(queue[0]) && keyPressed ? undefined : queue.shift()
     if (noFocus(command) && command) {
       // Holding interact (hammering) goes on while the claim is sent.

@@ -146,6 +146,11 @@ export interface HostLobby extends OnlineLobby {
   /** Starts the game if both players are ready. Returns whether it started. */
   start(): boolean
   /**
+   * In the lobby: play the tutorial (5.5) rather than a campaign, or not. The guest sees the
+   * choice, and both ready marks clear. Not for a continued campaign.
+   */
+  setTutorial(tutorial: boolean): void
+  /**
    * During the game: saves the campaign in this browser's Continue list and sends the guest a
    * copy. The result shows in the view's `saved`. Returns false if there was nothing to save.
    */

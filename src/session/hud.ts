@@ -1,5 +1,9 @@
 import {
   CONFIG,
+  TUTORIAL_STEPS,
+  tutorialPlayersDone,
+  tutorialStepForEach,
+  tutorialStepIndex,
   carriedCans,
   cansInSlot,
   matchColor,
@@ -95,6 +99,7 @@ import {
   type OrderItemStatus,
   type PlayerId,
   type SheenId,
+  type TutorialStepId,
   type Station,
   type StationType,
   type TicketStatus,
@@ -231,6 +236,56 @@ export interface PlayerHud {
    * follows the player, and the zoom key shows the whole store.
    */
   storeExpanded: boolean
+  /**
+   * The warehouse can be bought (or already is): the one-time warehouse tip shows then (5.5).
+   */
+  warehouseUnlocked: boolean
+  /** The tutorial's step and who has done it (5.5), or `null` outside a tutorial. */
+  tutorial: TutorialHud | null
+}
+
+/** The tutorial as one player sees it (see `tutorial.ts` in the sim). */
+export interface TutorialHud {
+  step: TutorialStepId
+  /** The step's number from 1, and how many steps there are (`done` is past the last). */
+  number: number
+  count: number
+  /** Whether every player must do this step themselves ("each of you"), not either one. */
+  forEach: boolean
+  /** This player takes part (always, but for a stray solo partner). */
+  selfTakesPart: boolean
+  /** Whether a partner takes part too (online), so "each of you" steps wait for them. */
+  partnerTakesPart: boolean
+  /** For "each of you" steps: whether this player, and the partner, have done it. */
+  selfDone: boolean
+  partnerDone: boolean
+  /** How many steps were skipped, and whether someone skipped the rest. */
+  skipped: number
+  skippedAll: boolean
+}
+
+/** The tutorial for `playerId`, or `null` outside one. */
+export function selectTutorialHud(
+  state: GameState,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): TutorialHud | null {
+  const tutorial = state.tutorial
+  if (!tutorial) return null
+  const done = tutorialPlayersDone(tutorial, config)
+  const partner = tutorial.players.find((id) => id !== playerId)
+  return {
+    step: tutorial.step,
+    number: tutorialStepIndex(tutorial.step) + 1,
+    count: TUTORIAL_STEPS.length,
+    forEach: tutorialStepForEach(tutorial.step),
+    selfTakesPart: tutorial.players.includes(playerId),
+    partnerTakesPart: partner !== undefined,
+    selfDone: done.includes(playerId),
+    partnerDone: partner !== undefined && done.includes(partner),
+    skipped: tutorial.skipped.length,
+    skippedAll: tutorial.skippedAll,
+  }
 }
 
 /** What the HUD shows of the business day (the same for both players but for the ready marks). */
@@ -831,6 +886,9 @@ export function selectPlayerHud(
     day: selectDayHud(state, playerId, config),
     stockWarnings: stockWarnings(state, config),
     storeExpanded: expansionsOwned(state.layout, config) > 0,
+    warehouseUnlocked:
+      state.unlocks.expansions.includes('warehouse') || expansionsOwned(state.layout, config) > 0,
+    tutorial: selectTutorialHud(state, playerId, config),
   }
 }
 
@@ -1385,6 +1443,8 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
     a.cash === b.cash &&
     sameData(a.stockWarnings, b.stockWarnings) &&
     a.storeExpanded === b.storeExpanded &&
+    a.warehouseUnlocked === b.warehouseUnlocked &&
+    sameData(a.tutorial, b.tutorial) &&
     sameDay(a.day, b.day) &&
     sameList(a.unlocks.colors, b.unlocks.colors, (x, y) => x === y) &&
     sameList(a.unlocks.sheens, b.unlocks.sheens, (x, y) => x === y) &&

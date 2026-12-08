@@ -26,6 +26,21 @@ export interface LobbyPlayer {
 export interface LobbyState {
   /** The host (`p1`) first, then the guest (`p2`) once one has joined. */
   players: LobbyPlayer[]
+  /**
+   * Present (and true) when the host chose to play the tutorial (5.5) rather than a campaign;
+   * absent otherwise.
+   */
+  tutorial?: true
+}
+
+/**
+ * The host chooses the tutorial (or a campaign) for the room. A change clears both players'
+ * ready marks, so each agrees to what they'll play.
+ */
+export function setLobbyTutorial(state: LobbyState, tutorial: boolean): LobbyState {
+  if ((state.tutorial === true) === tutorial) return state
+  const players = state.players.map((p) => (p.ready ? { ...p, ready: false } : p))
+  return tutorial ? { players, tutorial: true } : { players }
 }
 
 /** A change one player asks for. The host checks it with `applyLobbyRequest`. */
@@ -128,13 +143,13 @@ export function addLobbyPlayer(
   }
   const players = [...state.players.filter((p) => p.id !== id), player]
   players.sort((a, b) => a.id.localeCompare(b.id))
-  return { players }
+  return { ...state, players }
 }
 
 /** Removes a player (e.g. the guest left). Returns the same object if they weren't there. */
 export function removeLobbyPlayer(state: LobbyState, id: PlayerId): LobbyState {
   if (!state.players.some((p) => p.id === id)) return state
-  return { players: state.players.filter((p) => p.id !== id) }
+  return { ...state, players: state.players.filter((p) => p.id !== id) }
 }
 
 function refuse(state: LobbyState, error: LobbyError): LobbyResult {
@@ -147,7 +162,7 @@ function update(state: LobbyState, id: PlayerId, change: Partial<LobbyPlayer>): 
     return { state, error: null }
   }
   return {
-    state: { players: state.players.map((p) => (p.id === id ? { ...p, ...change } : p)) },
+    state: { ...state, players: state.players.map((p) => (p.id === id ? { ...p, ...change } : p)) },
     error: null,
   }
 }

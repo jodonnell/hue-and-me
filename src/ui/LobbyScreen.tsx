@@ -112,6 +112,22 @@ export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
             onReady={lobby.setReady}
           />
         )}
+        {isHost(lobby) && !view.campaign ? (
+          <label className="lobby-mode">
+            <input
+              type="checkbox"
+              checked={view.lobby?.tutorial === true}
+              onChange={(event) => lobby.setTutorial(event.currentTarget.checked)}
+            />{' '}
+            Play the tutorial together (a practice store, not saved)
+          </label>
+        ) : (
+          view.lobby?.tutorial && (
+            <p className="lobby-mode" role="status">
+              The host chose the tutorial: a practice store that isn&apos;t saved.
+            </p>
+          )
+        )}
         {view.notice && (
           <p className="lobby-notice" role="status">
             {view.notice}
@@ -125,7 +141,7 @@ export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
               disabled={!view.canStart}
               onClick={() => lobby.start()}
             >
-              Start game
+              {view.lobby?.tutorial ? 'Start the tutorial' : 'Start game'}
             </button>
             {!view.canStart && (
               <span className="lobby-hint">

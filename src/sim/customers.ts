@@ -435,7 +435,10 @@ function placeOrder(state: GameState, customer: Customer, config: Config): GameS
   const sheens = state.unlocks.sheens.length > 0 ? state.unlocks.sheens : [config.sheens[0].id]
   const size = Math.max(1, customer.orderSize)
   const items: OrderItem[] = []
-  for (let i = 0; i < size; i++) {
+  // A tutorial's customers order what its script says (see `tutorial.ts`).
+  const scripted = state.tutorial?.customers.find((c) => c.customerId === customer.id)
+  if (scripted) items.push({ color: scripted.color, sheen: scripted.sheen, status: 'toDo' })
+  for (let i = items.length; i < size; i++) {
     const color = colors[draw(0, colors.length)]
     const sheen = sheens[draw(0, sheens.length)]
     items.push({ color, sheen, status: 'toDo' })

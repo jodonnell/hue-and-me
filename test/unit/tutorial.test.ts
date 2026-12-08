@@ -1,0 +1,379 @@
+import { describe, expect, it } from 'vitest'
+import {
+  TUTORIAL_STEPS,
+  captureCampaign,
+  confirmDayProblem,
+  createGame,
+  createTutorialGame,
+  openStore,
+  openTicks,
+  sanitizeInput,
+  tick,
+  tutorialMoveTicks,
+  tutorialTargets,
+  type GameState,
+} from '@/src/sim'
+import { createDriver, doTutorialStep, playTutorialUntil } from './tutorialDriver'
+
+/*
+ * The tutorial (5.5): each step's trigger (what it sets up) and completion (what moves it on),
+ * the "each of you" steps waiting for both players, skipping a step or all of it, doing a step
+ * early, and the tutorial staying out of campaigns.
+ */
+
+const step = (state: GameState) => state.tutorial?.step
+
+const playUntil = playTutorialUntil
+const doStep = doTutorialStep
+
+describe('a new tutorial', () => {
+  it('is an open store on day 1 with only White in two sheens and nobody due', () => {
+    const game = createTutorialGame(1, ['p1'])
+    expect(game.tutorial).toMatchObject({ step: 'move', players: ['p1'], moveTicks: [0] })
+    expect(game.unlocks.ingredients).toEqual(['white'])
+    expect(game.unlocks.colors).toEqual(['WHT-01'])
+    expect(game.unlocks.sheens).toEqual(['matte', 'semiGloss'])
+    expect(game.day).toMatchObject({ number: 1, phase: 'open', arrivals: [] })
+    expect(createTutorialGame(1, ['p2', 'p1']).tutorial?.players).toEqual(['p1', 'p2'])
+    // A campaign has none.
+    expect(createGame(1).tutorial).toBeNull()
+  })
+
+  it('stops the clock, keeps customers patient and brings no one but its own', () => {
+    const d = playUntil('colorBook')
+    expect(d.state.customers).toHaveLength(1)
+    for (let i = 0; i < 2000; i++) d.step()
+    expect(d.state.day.ticksLeft).toBe(openTicks())
+    expect(d.state.day.phase).toBe('open')
+    expect(d.state.customers).toHaveLength(1)
+    const customer = d.state.customers[0]
+    expect(customer.phase).toBe('waiting')
+    expect(customer.patience).toBe(customer.patienceTotal)
+  })
+})
+
+describe('each step', () => {
+  it('starts with walking, done once each player has walked a moment', () => {
+    const d = createDriver(createTutorialGame(1, ['p1', 'p2']))
+    d.walk('p1', tutorialMoveTicks() * 2)
+    expect(step(d.state)).toBe('move')
+    expect(d.state.tutorial?.moveTicks).toEqual([tutorialMoveTicks(), 0])
+    d.walk('p2', tutorialMoveTicks() * 2)
+    expect(step(d.state)).toBe('takeOrder')
+  })
+
+  it('takeOrder: brings in a customer for White Matte; taking the order moves on', () => {
+    const d = playUntil('takeOrder')
+    d.step()
+    expect(d.state.customers).toHaveLength(1)
+    expect(d.state.tutorial?.customers[0]).toMatchObject({ color: 'WHT-01', sheen: 'matte' })
+    expect(tutorialTargets(d.state, 'p1').stations).toEqual(
+      d.state.layout.stations.filter((s) => s.type === 'register').map((s) => s.id)
+    )
+    d.takeOrder('p1')
+    expect(d.state.orders[0].items).toEqual([{ color: 'WHT-01', sheen: 'matte', status: 'toDo' }])
+    d.step()
+    expect(step(d.state)).toBe('colorBook')
+  })
+
+  it('colorBook: waits for each player to open their book, at this step only', () => {
+    const d = playUntil('colorBook', ['p1', 'p2'])
+    d.tutorial('p1', { kind: 'book', step: 'colorBook' })
+    expect(d.state.tutorial?.booked).toEqual(['p1'])
+    expect(step(d.state)).toBe('colorBook')
+    // A press made for another step doesn't count.
+    d.tutorial('p2', { kind: 'book', step: 'move' })
+    expect(d.state.tutorial?.booked).toEqual(['p1'])
+    d.tutorial('p2', { kind: 'book', step: 'colorBook' })
+    expect(step(d.state)).toBe('canAndSheen')
+  })
+
+  it('solo: the idle partner never counts, for walking or the book', () => {
+    const d = playUntil('colorBook')
+    d.tutorial('p2', { kind: 'book', step: 'colorBook' })
+    expect(d.state.tutorial?.booked).toEqual([])
+    d.tutorial('p1', { kind: 'book', step: 'colorBook' })
+    expect(step(d.state)).toBe('canAndSheen')
+  })
+
+  it('canAndSheen, pour, lid, shake: each moves on when its can gets there', () => {
+    const d = playUntil('canAndSheen')
+    const targets = (s: GameState) =>
+      tutorialTargets(s, 'p1').stations.map(
+        (id) => s.layout.stations.find((st) => st.id === id)?.type
+      )
+    expect(targets(d.state)).toEqual(['canSupply'])
+    d.standAt('p1', 'canSupply')
+    d.interact('p1', 'takeCan')
+    expect(targets(d.state)).toEqual(['sheenSupply'])
+    expect(step(d.state)).toBe('canAndSheen')
+    d.standAt('p1', 'sheenSupply')
+    d.interact('p1', 'chooseSheen', { sheen: 'matte' })
+    d.step()
+    expect(step(d.state)).toBe('pour')
+    expect(targets(d.state)).toEqual(['mixer'])
+
+    d.standAt('p1', 'mixer')
+    d.interact('p1', 'place')
+    for (let i = 0; i < 40; i++) d.step({ p1: { moveX: 0, moveY: 0, pour: 'white' } })
+    // Poured, but still in the mixer: not yet.
+    expect(step(d.state)).toBe('pour')
+    d.step({ p1: { moveX: 0, moveY: 0, action: 'mixerTake' } })
+    d.step()
+    expect(step(d.state)).toBe('lid')
+    expect(targets(d.state)).toEqual(['lidStation'])
+
+    d.standAt('p1', 'lidStation')
+    d.interact('p1', 'place')
+    for (let i = 0; i < 20; i++) d.step({ p1: { moveX: 0, moveY: 0, hold: true } })
+    expect(step(d.state)).toBe('lid')
+    for (let i = 0; i < 40; i++) d.step({ p1: { moveX: 0, moveY: 0, hold: true } })
+    d.step()
+    expect(step(d.state)).toBe('shake')
+
+    d.interact('p1', 'pickUp')
+    d.standAt('p1', 'shaker')
+    d.interact('p1', 'place')
+    for (let i = 0; i < 302; i++) d.step()
+    expect(step(d.state)).toBe('shake')
+    d.interact('p1', 'pickUp')
+    d.step()
+    expect(step(d.state)).toBe('deliver')
+  })
+
+  it('pour: paint that sells as nothing in hand doesn’t count', () => {
+    const d = playUntil('pour')
+    d.standAt('p1', 'mixer')
+    d.interact('p1', 'place')
+    for (let i = 0; i < 10; i++) d.step({ p1: { moveX: 0, moveY: 0, pour: 'white' } })
+    d.step({ p1: { moveX: 0, moveY: 0, action: 'mixerTake' } })
+    d.step()
+    expect(step(d.state)).toBe('pour')
+  })
+
+  it('deliver: the customer collecting from the counter moves on', () => {
+    const d = playUntil('deliver')
+    expect(tutorialTargets(d.state, 'p1').customers).toEqual([
+      d.state.tutorial?.customers[0].customerId,
+    ])
+    d.setOnCounter('p1')
+    d.until((s) => step(s) === 'storage', 'served')
+    expect(d.state.stats.customersServed).toBe(1)
+  })
+
+  it('storage: puts a leftover can out once; shelving it moves on', () => {
+    const d = playUntil('storage')
+    d.step()
+    const leftovers = d.state.cans.filter((c) => c.sheen === 'semiGloss')
+    expect(leftovers).toHaveLength(1)
+    expect(leftovers[0]).toMatchObject({ state: 'finished', location: { kind: 'slot' } })
+    for (let i = 0; i < 5; i++) d.step()
+    expect(d.state.cans.filter((c) => c.sheen === 'semiGloss')).toHaveLength(1)
+    doStep(d, 'storage', ['p1'])
+    d.step()
+    expect(step(d.state)).toBe('shop')
+  })
+
+  it('shop: closes the store for the shop; needs something in the cart; buying moves on', () => {
+    const d = playUntil('shop')
+    expect(d.state.day).toMatchObject({ phase: 'beforeOpening', ticksLeft: null, cart: [] })
+    expect(d.state.customers).toEqual([])
+    let ready = d.state
+    for (const p of ready.players) {
+      ready = tick(ready, {
+        [p.id]: {
+          moveX: 0,
+          moveY: 0,
+          action: 'dayReady',
+          ready: true,
+          readyFor: { day: 1, step: 'open' },
+        },
+      })
+    }
+    expect(confirmDayProblem(ready)).toBe('Put something in the cart first.')
+    d.shop()
+    expect(d.state.stats.spentOnCans).toBeGreaterThan(0)
+    d.step()
+    expect(step(d.state)).toBe('mixing')
+    // The countdown runs, then the store opens with nobody scheduled.
+    d.until((s) => s.day.phase === 'open', 'opening')
+    expect(d.state.day.arrivals).toEqual([])
+  })
+
+  it('mixing: unlocks Yellow and Butter Up; serving its customer finishes the tutorial', () => {
+    const d = playUntil('mixing')
+    expect(d.state.unlocks.ingredients).toEqual(['white', 'yellow'])
+    expect(d.state.unlocks.colors).toEqual(['WHT-01', 'YLW-02'])
+    d.until((s) => s.customers.length === 1, 'the mixing customer')
+    doStep(d, 'mixing', ['p1'])
+    expect(d.state.tutorial).toMatchObject({ step: 'done', skipped: [], skippedAll: false })
+    // Nothing more comes.
+    for (let i = 0; i < 400; i++) d.step()
+    expect(d.state.customers.filter((c) => c.phase !== 'leaving')).toEqual([])
+  })
+})
+
+describe('the whole tutorial', () => {
+  it('can be played from start to end solo, and the same for two players', () => {
+    for (const players of [['p1'], ['p1', 'p2']] as ('p1' | 'p2')[][]) {
+      const d = playUntil('done', players)
+      expect(d.state.tutorial).toMatchObject({ step: 'done', skipped: [], skippedAll: false })
+      expect(d.state.tutorial?.reached).toEqual(
+        expect.arrayContaining([
+          'ordered',
+          'sheen',
+          'poured',
+          'sealed',
+          'shaken',
+          'served',
+          'shelved',
+          'bought',
+          'mixed',
+        ])
+      )
+    }
+  })
+
+  it('counts a step done early once it gets there, one step a tick', () => {
+    const d = createDriver(createTutorialGame(2, ['p1']))
+    // A can with a sheen while still at the walking step.
+    d.standAt('p1', 'canSupply')
+    d.interact('p1', 'takeCan')
+    d.standAt('p1', 'sheenSupply')
+    d.interact('p1', 'chooseSheen', { sheen: 'matte' })
+    expect(d.state.tutorial?.reached).toContain('sheen')
+    expect(step(d.state)).toBe('move')
+    d.walk('p1', tutorialMoveTicks() * 2)
+    d.takeOrder('p1')
+    d.tutorial('p1', { kind: 'book', step: 'colorBook' })
+    expect(step(d.state)).toBe('canAndSheen')
+    d.step()
+    expect(step(d.state)).toBe('pour')
+  })
+})
+
+describe('skipping', () => {
+  it('skips the step it was pressed at, and only that one', () => {
+    const d = createDriver(createTutorialGame(1, ['p1', 'p2']))
+    d.tutorial('p2', { kind: 'skip', step: 'move' })
+    expect(d.state.tutorial).toMatchObject({ step: 'takeOrder', skipped: ['move'] })
+    // A late press for the step before does nothing.
+    d.tutorial('p1', { kind: 'skip', step: 'move' })
+    expect(step(d.state)).toBe('takeOrder')
+    d.tutorial('p1', { kind: 'skip', step: 'takeOrder' })
+    expect(d.state.tutorial).toMatchObject({ step: 'colorBook', skipped: ['move', 'takeOrder'] })
+  })
+
+  it('every step can be skipped, and the store ends open with the tutorial done', () => {
+    const d = createDriver(createTutorialGame(1, ['p1']))
+    for (const id of TUTORIAL_STEPS) {
+      expect(step(d.state)).toBe(id)
+      d.tutorial('p1', { kind: 'skip', step: id })
+      d.step()
+    }
+    expect(d.state.tutorial).toMatchObject({ step: 'done', skippedAll: false })
+    expect(d.state.tutorial?.skipped).toEqual([...TUTORIAL_STEPS])
+    expect(d.state.day.phase).toBe('open')
+  })
+
+  it('skipping the shop opens the store again', () => {
+    const d = playUntil('shop')
+    d.tutorial('p1', { kind: 'skip', step: 'shop' })
+    expect(d.state.day.phase).toBe('open')
+    expect(step(d.state)).toBe('mixing')
+    d.step()
+    expect(d.state.customers).toHaveLength(1)
+  })
+
+  it('skipping the whole tutorial ends it for everyone, even from the shop', () => {
+    const d = playUntil('shop', ['p1', 'p2'])
+    d.tutorial('p2', { kind: 'skipAll', step: 'shop' })
+    expect(d.state.tutorial).toMatchObject({ step: 'done', skippedAll: true })
+    expect(d.state.day.phase).toBe('open')
+    // Done is done: no more customers, and further commands change nothing.
+    const before = d.state.tutorial
+    d.tutorial('p1', { kind: 'skip', step: 'done' })
+    for (let i = 0; i < 200; i++) d.step()
+    expect(d.state.tutorial).toEqual(before)
+    expect(d.state.customers).toEqual([])
+  })
+
+  it('keeps malformed tutorial commands out', () => {
+    for (const tutorial of [
+      null,
+      {},
+      { kind: 'skip' },
+      { kind: 'jump', step: 'move' },
+      { kind: 'skip', step: 'nap' },
+    ]) {
+      expect(sanitizeInput({ moveX: 0, moveY: 0, action: 'tutorial', tutorial }).action).toBe(
+        'none'
+      )
+    }
+    expect(
+      sanitizeInput({
+        moveX: 0,
+        moveY: 0,
+        action: 'tutorial',
+        tutorial: { kind: 'skipAll', step: 'pour' },
+      })
+    ).toEqual({
+      moveX: 0,
+      moveY: 0,
+      action: 'tutorial',
+      tutorial: { kind: 'skipAll', step: 'pour' },
+    })
+    // Outside a tutorial a command does nothing.
+    const game = createGame(1)
+    expect(
+      tick(game, {
+        p1: { moveX: 0, moveY: 0, action: 'tutorial', tutorial: { kind: 'skip', step: 'move' } },
+      }).tutorial
+    ).toBeNull()
+  })
+})
+
+describe('the tutorial and campaigns', () => {
+  it('is never captured as a campaign', () => {
+    const lobby = {
+      players: [
+        { id: 'p1' as const, name: 'A', apron: 'teal' as const, ready: true },
+        { id: 'p2' as const, name: 'B', apron: 'orange' as const, ready: true },
+      ],
+    }
+    expect(captureCampaign(createTutorialGame(1, ['p1', 'p2']), lobby)).toBeNull()
+    expect(captureCampaign(playUntil('done').state, lobby)).toBeNull()
+    expect(captureCampaign(createGame(1), lobby)).not.toBeNull()
+  })
+
+  it('leaves a campaign day exactly as before: the same arrivals, customers and orders', () => {
+    // Values recorded from the game before the tutorial existed (seed 9, day 1): the tutorial's
+    // hooks in the day, customer and tick code must not change a campaign's draws or schedule.
+    const opened = openStore(createGame(9))
+    expect(opened.tutorial).toBeNull()
+    expect(opened.day.arrivals).toEqual(
+      [60, 740, 1192, 1553, 2040, 2225, 2794, 3269, 3470, 4031].map((at) => ({
+        tick: at,
+        cans: 1,
+      }))
+    )
+    let idle = opened
+    for (let i = 0; i < 1200; i++) idle = tick(idle, {})
+    expect(idle.rng).toEqual({ seed: 2399460295 })
+    expect(idle.day.ticksLeft).toBe(3600)
+    expect(idle.customers.map((c) => [c.id, c.phase])).toEqual([
+      ['customer-2', 'queueing'],
+      ['customer-3', 'queueing'],
+    ])
+
+    const d = createDriver(opened)
+    d.takeOrder('p1')
+    d.takeOrder('p1')
+    expect(d.state.tick).toBe(847)
+    expect(d.state.rng).toEqual({ seed: 503953285 })
+    expect(d.state.orders.map((o) => [o.customerId, o.items])).toEqual([
+      ['customer-1', [{ color: 'WHT-01', sheen: 'semiGloss', status: 'toDo' }]],
+      ['customer-2', [{ color: 'WHT-01', sheen: 'semiGloss', status: 'toDo' }]],
+    ])
+  })
+})

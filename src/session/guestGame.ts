@@ -274,6 +274,10 @@ export function createGuestGame({
         // An end-day vote: needs no focus; the host checks it's after hours of that day.
         sent.action = action
         sent.endDay = { ...read.endDay }
+      } else if (action === 'tutorial' && read.tutorial) {
+        // The tutorial (color book opened, or a skip): needs no focus; the host checks the step.
+        sent.action = action
+        sent.tutorial = { ...read.tutorial }
       } else if (action === 'claimOrder' && read.claim) {
         // A ticket's "mine" button: needs no focus; the host checks the order is still open.
         sent.action = action

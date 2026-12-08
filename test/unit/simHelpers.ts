@@ -92,6 +92,7 @@ export function gameWithPlayers(
     closing: { day: 0, storedValue: 0, workInProgress: 0 },
     moneyEvents: [],
     nextMoneyEventId: 1,
+    tutorial: null,
   }
 }
 

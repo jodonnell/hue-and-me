@@ -2,6 +2,7 @@ import {
   CONFIG,
   confirmDay,
   createGame,
+  createTutorialGame,
   dayAwaitsReady,
   setDayReady,
   setEndDayVote,
@@ -41,6 +42,11 @@ export interface LocalGameOptions {
   seed?: number
   /** Starting state instead of a new game (tests). */
   initialState?: GameState
+  /**
+   * Play the tutorial (5.5) instead of a new campaign day: only the keyboard player takes part
+   * (the idle partner never counts). Ignored with `initialState`.
+   */
+  tutorial?: boolean
   config?: Config
   /** Clock in milliseconds. Default `performance.now`. */
   now?: () => number
@@ -81,6 +87,7 @@ export function createLocalGame({
   playerId = 'p1',
   seed = 1,
   initialState,
+  tutorial = false,
   config = CONFIG,
   now = () => performance.now(),
   scheduleFrame = animationFrame,
@@ -96,7 +103,9 @@ export function createLocalGame({
       : state.day.phase === 'afterHours' && !state.day.endVotes.includes(partnerId)
         ? setEndDayVote(state, partnerId, true, state.day.number)
         : state
-  let current = readyPartner(initialState ?? createGame(seed, config))
+  const fresh = () =>
+    tutorial ? createTutorialGame(seed, [playerId], config) : createGame(seed, config)
+  let current = readyPartner(initialState ?? fresh())
   let previous = current
   let cancelFrame: (() => void) | null = null
   let paused = false

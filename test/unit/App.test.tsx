@@ -8,7 +8,7 @@ function renderApp() {
   return render(<App createTransport={network.transport} />)
 }
 
-const MENU_LABELS = ['Host Game', 'Join Game', 'Continue', 'Settings', 'How to Play']
+const MENU_LABELS = ['Host Game', 'Join Game', 'Continue', 'Tutorial', 'Settings', 'How to Play']
 
 function menuButtons() {
   const nav = screen.getByRole('navigation', { name: 'Main menu' })
@@ -16,7 +16,7 @@ function menuButtons() {
 }
 
 describe('App shell', () => {
-  it('shows the game title and the five main menu options in order', () => {
+  it('shows the game title and the six main menu options in order', () => {
     renderApp()
     expect(screen.getByRole('heading', { level: 1, name: 'Hue And Me' })).toBeInTheDocument()
     const labels = menuButtons().map(
@@ -30,16 +30,20 @@ describe('App shell', () => {
     expect(container).not.toHaveTextContent(/\bvite\b|replace this section|get started/i)
   })
 
-  it.each(MENU_LABELS)('opens the %s screen and returns to the menu', (label) => {
-    renderApp()
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${label}`) }))
+  // The Tutorial opens the game screen (see AppTutorial.test.tsx).
+  it.each(MENU_LABELS.filter((l) => l !== 'Tutorial'))(
+    'opens the %s screen and returns to the menu',
+    (label) => {
+      renderApp()
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${label}`) }))
 
-    expect(screen.getByRole('heading', { level: 1, name: label })).toBeInTheDocument()
-    expect(screen.queryByRole('navigation', { name: 'Main menu' })).not.toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 1, name: label })).toBeInTheDocument()
+      expect(screen.queryByRole('navigation', { name: 'Main menu' })).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /^(Back to menu|Leave room)$/ }))
-    expect(menuButtons()).toHaveLength(MENU_LABELS.length)
-  })
+      fireEvent.click(screen.getByRole('button', { name: /^(Back to menu|Leave room)$/ }))
+      expect(menuButtons()).toHaveLength(MENU_LABELS.length)
+    }
+  )
 
   it('explains the basics on the How to Play screen', () => {
     renderApp()

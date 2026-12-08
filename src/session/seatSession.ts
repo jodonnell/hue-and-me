@@ -185,6 +185,8 @@ export interface SeatSessionOptions {
   config?: Config
   randomBytes?: RandomBytes
   version?: ClientVersion
+  /** Seat 1 hosts the tutorial (5.5, `&tutorial`) rather than a campaign. */
+  tutorial?: boolean
 }
 
 const TAKEN_MESSAGE = (seat: Seat) =>
@@ -209,6 +211,7 @@ export function createSeatSession({
   config = CONFIG,
   randomBytes,
   version,
+  tutorial = false,
 }: SeatSessionOptions): SeatSession {
   const timeouts = timers ?? realTimers
   const other = seat === 1 ? 2 : 1
@@ -387,6 +390,7 @@ export function createSeatSession({
       fixedCodeAttempts: 1,
       randomBytes,
       onPageHide,
+      tutorial,
     })
     follow(lobby, (roomView) =>
       fail(fatal(roomView) ?? roomView.error ?? "Couldn't open the room.")

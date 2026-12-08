@@ -142,7 +142,7 @@ describe('the Settings screen', () => {
 
     // Read back from storage, as after a reload.
     expect(JSON.parse(storage.data.get(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
-      version: 4,
+      version: 5,
       muted: true,
       musicVolume: 25,
       uiScale: 125,

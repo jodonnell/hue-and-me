@@ -20,6 +20,8 @@ import {
   readCanContents,
   readStock,
   reviewProblem,
+  toTutorialMilestone,
+  toTutorialStep,
   zeroStats,
   type Axis,
   type Can,
@@ -54,6 +56,10 @@ import {
   type StoreStats,
   type Tile,
   type TilePoint,
+  type TutorialCustomer,
+  type TutorialMilestone,
+  type TutorialState,
+  type TutorialStepId,
   type TileArea,
   type TileKind,
   type TileZone,
@@ -738,6 +744,100 @@ function decodeMoneyEvents(
   return events
 }
 
+/** A list of distinct player ids, in player order, or `null`. */
+function playerList(value: unknown): PlayerId[] | null {
+  if (!Array.isArray(value) || value.length > PLAYER_IDS.length) return null
+  const ids: PlayerId[] = []
+  for (const raw of value as unknown[]) {
+    const id = oneOf(PLAYER_IDS, raw)
+    if (
+      !id ||
+      (ids.length > 0 && PLAYER_IDS.indexOf(id) <= PLAYER_IDS.indexOf(ids[ids.length - 1]))
+    ) {
+      return null
+    }
+    ids.push(id)
+  }
+  return ids
+}
+
+/** Distinct entries of a small fixed set, or `null`. */
+function distinctList<T>(
+  value: unknown,
+  read: (raw: unknown) => T | null,
+  max: number
+): T[] | null {
+  if (!Array.isArray(value) || value.length > max) return null
+  const items: T[] = []
+  for (const raw of value as unknown[]) {
+    const item = read(raw)
+    if (item === null || items.includes(item)) return null
+    items.push(item)
+  }
+  return items
+}
+
+/**
+ * The tutorial (5.5), or `null` in an ordinary game; `undefined` if malformed. Its players take
+ * part in the game, its customers are at most the two the script brings, and its steps and
+ * milestones are known ones.
+ */
+function decodeTutorial(
+  value: unknown,
+  tick: number,
+  config: Config
+): TutorialState | null | undefined {
+  if (value === null) return null
+  if (!isObject(value)) return undefined
+  const step = toTutorialStep(field(value, 'step'))
+  const stepTick = int(field(value, 'stepTick'), 0, tick)
+  const players = playerList(field(value, 'players'))
+  const booked = playerList(field(value, 'booked'))
+  const rawTicks = field(value, 'moveTicks')
+  const reached = distinctList<TutorialMilestone>(field(value, 'reached'), toTutorialMilestone, 16)
+  const skipped = distinctList<TutorialStepId>(field(value, 'skipped'), toTutorialStep, 16)
+  const skippedAll = field(value, 'skippedAll')
+  const leftoverPlaced = field(value, 'leftoverPlaced')
+  const rawCustomers = field(value, 'customers')
+  if (!step || stepTick === null || !players || !booked || !reached || !skipped) return undefined
+  if (typeof skippedAll !== 'boolean' || typeof leftoverPlaced !== 'boolean') return undefined
+  if (players.length === 0 || booked.some((id) => !players.includes(id))) return undefined
+  if (!Array.isArray(rawTicks) || rawTicks.length !== players.length) return undefined
+  const moveTicks: number[] = []
+  for (const raw of rawTicks as unknown[]) {
+    const ticks = int(raw, 0, NET_CONFIG.maxTutorialMoveTicks)
+    if (ticks === null) return undefined
+    moveTicks.push(ticks)
+  }
+  if (!Array.isArray(rawCustomers) || rawCustomers.length > 2) return undefined
+  const customers: TutorialCustomer[] = []
+  for (const raw of rawCustomers as unknown[]) {
+    if (!isObject(raw)) return undefined
+    const customerId = field(raw, 'customerId')
+    const color = field(raw, 'color')
+    const sheen = oneOf(SHEEN_IDS, field(raw, 'sheen'))
+    if (typeof customerId !== 'string' || !/^customer-[1-9][0-9]{0,15}$/.test(customerId)) {
+      return undefined
+    }
+    if (typeof color !== 'string' || !config.colors.some((c) => c.code === color) || !sheen) {
+      return undefined
+    }
+    customers.push({ customerId, color, sheen })
+  }
+  return {
+    step,
+    stepTick,
+    players,
+    moveTicks,
+    booked,
+    reached,
+    skipped,
+    skippedAll,
+    customers,
+    leftoverPlaced,
+  }
+}
+
 /**
  * Cans set aside for orders, checked against the orders: each names an item of an open order
  * that shows `ready`, no two name the same item, and every `ready` item has its can.
@@ -793,6 +893,9 @@ export function decodeSnapshotState(
   if (cash === null || creditOwed === null || !stats || !closing || nextMoneyEventId === null) {
     return null
   }
+  const tutorial =
+    tick === null ? undefined : decodeTutorial(field(value, 'tutorial'), tick, config)
+  if (tutorial === undefined) return null
   if (tick === null || seed === null || nextCanId === null || !stock || !unlocks) return null
   if (nextCustomerId === null || nextOrderNumber === null || !day) return null
   // The completed-paint shelf has one of the capacities its upgrades give.
@@ -898,5 +1001,6 @@ export function decodeSnapshotState(
     closing,
     moneyEvents,
     nextMoneyEventId,
+    tutorial,
   }
 }

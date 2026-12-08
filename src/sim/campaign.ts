@@ -123,13 +123,15 @@ export function settleForSave(game: GameState, config: Config = CONFIG): GameSta
 /**
  * The campaign as it stands in a running game (settled with `settleForSave`): names and aprons
  * from the lobby, every can, the stock, cash, totals and unlocks. Returns `null` unless the lobby
- * has both players, each with an apron.
+ * has both players, each with an apron, and always for a tutorial (5.5: it's never saved, so it
+ * can't change a campaign).
  */
 export function captureCampaign(
   game: GameState,
   lobby: LobbyState,
   config: Config = CONFIG
 ): CampaignState | null {
+  if (game.tutorial) return null
   const players: CampaignPlayer[] = []
   for (const id of PLAYER_IDS) {
     const player = lobby.players.find((p) => p.id === id)

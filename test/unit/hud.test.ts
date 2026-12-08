@@ -59,6 +59,8 @@ describe('selectPlayerHud', () => {
       },
       stockWarnings: [],
       storeExpanded: false,
+      warehouseUnlocked: false,
+      tutorial: null,
     })
   })
 

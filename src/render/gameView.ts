@@ -12,6 +12,7 @@ import {
   CONFIG,
   createStoreLayout,
   findFocus,
+  tutorialTargets,
   type Can,
   type Config,
   type Focus,
@@ -361,6 +362,9 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   shelfArrow.zIndex = Number.MAX_SAFE_INTEGER - 1
   labelLayer.addChild(shelfArrow)
   const highlightedOrder = options.highlightedOrder ?? (() => null)
+  // The tutorial (5.5): what its current step is about gets a ring and an arrow in its own colour.
+  const tutorialMarks: { ring: Graphics; arrow: Graphics }[] = []
+  let tutorialKey = ''
   let focusKey = ''
   let lastState: GameState | null = null
   let focusSprite: Sprite | null = null
@@ -732,6 +736,95 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     updateMixerIcons(mixerIcons(frame.current, config))
     updateMoneyFloats(moneyFloats(frame.current, frame.alpha, config))
     updateFocus(focus, ticker.deltaMS)
+    updateTutorialMarks(frame.current, focus, ticker)
+  }
+
+  /** The `index`th tutorial mark (made the first time it's needed). */
+  function tutorialMark(index: number) {
+    let mark = tutorialMarks[index]
+    if (!mark) {
+      const ring = new Graphics()
+      focusFloorLayer.addChild(ring)
+      const arrow = new Graphics()
+      drawFocusMarker(arrow, PALETTE.tutorial)
+      arrow.zIndex = Number.MAX_SAFE_INTEGER - 2
+      labelLayer.addChild(arrow)
+      mark = { ring, arrow }
+      tutorialMarks[index] = mark
+    }
+    return mark
+  }
+
+  /**
+   * The tutorial's targets for this player (`tutorialTargets`): a ring round each station or
+   * under each customer, and an arrow over it (none over a station the focus arrow is already
+   * on). Customers walk, so their marks follow them every frame.
+   */
+  function updateTutorialMarks(state: GameState, focus: Focus | null, ticker: Ticker): void {
+    const targets = tutorialTargets(state, localId)
+    const stationsShown = targets.stations.flatMap((id) => {
+      const entry = stationSprites.get(id)
+      return entry ? [entry.station] : []
+    })
+    const people = targets.customers.flatMap((id) => {
+      const entry = customers.get(id)
+      return entry ? [{ id, entry }] : []
+    })
+    const key = [...stationsShown.map((st) => st.id), ...people.map((p) => p.id)].join('|')
+    if (key !== tutorialKey) {
+      tutorialKey = key
+      stationsShown.forEach((station, index) => {
+        const { ring, arrow } = tutorialMark(index)
+        const pad = 0.14
+        ring
+          .clear()
+          .poly(
+            isoRoundedRect(
+              station.x - pad,
+              station.y - pad,
+              station.x + station.width + pad,
+              station.y + station.height + pad,
+              0,
+              0.2
+            )
+          )
+          .fill({ color: PALETTE.tutorial, alpha: 0.18 })
+          .stroke({ width: 5, color: PALETTE.tutorial, join: 'round' })
+        ring.position.set(0, 0)
+        const spot = slotSpot(station, null)
+        const p = worldToScreen(spot.x, spot.y, spot.z + FOCUS_MARKER_LIFT)
+        arrow.position.set(p.x, p.y)
+      })
+      people.forEach((_, i) => {
+        const h = CUSTOMER_FOCUS_HALF + 0.08
+        tutorialMark(stationsShown.length + i)
+          .ring.clear()
+          .poly(isoRoundedRect(-h, -h, h, h, 0, h))
+          .fill({ color: PALETTE.tutorial, alpha: 0.18 })
+          .stroke({ width: 5, color: PALETTE.tutorial, join: 'round' })
+      })
+    }
+    const shown = stationsShown.length + people.length
+    tutorialMarks.forEach((mark, index) => {
+      mark.ring.visible = index < shown
+      mark.arrow.visible = index < shown
+    })
+    stationsShown.forEach((station, index) => {
+      // The focus arrow already points at it.
+      if (focus?.stationId === station.id) tutorialMarks[index].arrow.visible = false
+    })
+    const floor = worldToScreen(0, 0)
+    people.forEach(({ entry }, i) => {
+      const mark = tutorialMarks[stationsShown.length + i]
+      const feet = entry.body.position
+      mark.ring.position.set(feet.x - floor.x, feet.y - floor.y)
+      mark.arrow.position.set(entry.badge.root.x, entry.badge.root.y - TICKET_ARROW_GAP)
+    })
+    const pulse = still ? 1 : (Math.sin(ticker.lastTime * FOCUS_PULSE_SPEED) + 1) / 2
+    for (const mark of tutorialMarks.slice(0, shown)) {
+      mark.ring.alpha = 0.6 + 0.4 * pulse
+      mark.arrow.pivot.y = still ? 0 : pulse * FOCUS_MARKER_BOB
+    }
   }
 
   /** Where a can's tag (or card) stands: just above the can, raised a row if asked. */

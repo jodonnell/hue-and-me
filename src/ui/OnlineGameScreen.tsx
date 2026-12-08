@@ -10,6 +10,7 @@ import {
   type PlayerId,
   type ProductId,
   type QuickMessageId,
+  type TutorialCommand,
 } from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { PausePanel } from './PausePanel'
@@ -34,6 +35,9 @@ import { useGameMusic } from './useGameMusic'
 import { useGameSounds } from './useGameSounds'
 import { useGameMenuKeys, type MenuView } from './useGameMenu'
 import { useGameOverlays } from './useGameOverlays'
+import { TutorialCard } from './TutorialCard'
+import { useMarkTutorialSeen, useTutorialBook } from './useTutorialBook'
+import { WarehouseTip } from './WarehouseTip'
 
 interface OnlineGameScreenProps {
   game: NetGame
@@ -138,6 +142,12 @@ export default function OnlineGameScreen({
   const confirmDay = useCallback(() => {
     game.confirmDay?.()
   }, [game])
+  const tutorialCommand = useCallback(
+    (command: TutorialCommand) => game.sendPanel({ kind: 'tutorial', command }),
+    [game]
+  )
+  useTutorialBook(game, hud.tutorial, bookOpen)
+  useMarkTutorialSeen(hud.tutorial !== null)
   const signal = useCallback((request: SignalRequest) => game.sendSignal(request), [game])
   const ping = useCallback(() => signal({ kind: 'ping' }), [signal])
   const pingOrder = useCallback(
@@ -226,6 +236,7 @@ export default function OnlineGameScreen({
           saveNote={saveNote}
           onConfirm={game.role === 'host' ? confirmDay : null}
           disabled={paused}
+          tutorial={hud.tutorial !== null}
         />
       )}
       <GameHud
@@ -264,7 +275,7 @@ export default function OnlineGameScreen({
         topCentre={
           running && (
             <>
-              <DayClock day={hud.day} />
+              <DayClock day={hud.day} tutorial={hud.tutorial !== null} />
               <TicketStrip
                 tickets={hud.tickets}
                 selected={overlays.selected}
@@ -334,6 +345,28 @@ export default function OnlineGameScreen({
           </ShortcutHints>
         }
       />
+      {running &&
+        (hud.tutorial ? (
+          <TutorialCard
+            tutorial={hud.tutorial}
+            bindings={bindings}
+            layout={layout}
+            solo={false}
+            host={game.role === 'host'}
+            partnerName={partnerName}
+            onCommand={tutorialCommand}
+            onLeave={onLeave}
+            disabled={paused}
+            left={bookOpen || ordersOpen}
+          />
+        ) : (
+          <WarehouseTip
+            unlocked={hud.warehouseUnlocked}
+            bindings={bindings}
+            layout={layout}
+            left={bookOpen || ordersOpen}
+          />
+        ))}
       {running && (
         <ProductionPanels
           hud={hud}
@@ -375,7 +408,7 @@ export default function OnlineGameScreen({
           onLeave={onLeave}
           onCloseMenu={hasMenu ? closeMenu : undefined}
           onOpenSettings={hasMenu ? openSettings : undefined}
-          onSave={onSave}
+          onSave={hud.tutorial ? undefined : onSave}
         />
       )}
       {menuView === 'settings' && <SettingsScreen inGame onBack={openMenu} />}

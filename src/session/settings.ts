@@ -67,6 +67,13 @@ export interface Settings {
    * to a small button.
    */
   infoPanelMinimized: boolean
+  /**
+   * Whether this player has started (or turned down) the tutorial: until then the main menu
+   * suggests it (5.5).
+   */
+  tutorialSeen: boolean
+  /** Whether this player has dismissed the one-time warehouse tip (5.5). */
+  warehouseTipSeen: boolean
 }
 
 export const SETTINGS_CONFIG = {
@@ -76,9 +83,10 @@ export const SETTINGS_CONFIG = {
    * Bump when the stored shape changes, and read the older shape in `parseSettings`. 2: the
    * pick up / place binding is gone (its key becomes Interact's second key, see `parseBindings`).
    * 3: high contrast and screen shake (older settings get their defaults). 4: mute (older
-   * settings aren't muted).
+   * settings aren't muted). 5: the tutorial nudge and warehouse tip markers (older settings
+   * haven't seen either).
    */
-  version: 4,
+  version: 5,
   /** Longest stored value read back, in characters (far above what is written). */
   maxStoredChars: 16 * 1024,
   /** Most keys one action can have (a main key and a second key). */
@@ -104,6 +112,8 @@ export const DEFAULT_SETTINGS: Settings = {
   apron: null,
   pinnedColors: [],
   infoPanelMinimized: false,
+  tutorialSeen: false,
+  warehouseTipSeen: false,
 }
 
 /**
@@ -418,6 +428,8 @@ export function parseSettings(value: unknown): Settings {
     apron: APRONS.find((a) => a === apron) ?? null,
     pinnedColors: parsePinnedColors(get('pinnedColors')),
     infoPanelMinimized: get('infoPanelMinimized') === true,
+    tutorialSeen: get('tutorialSeen') === true,
+    warehouseTipSeen: get('warehouseTipSeen') === true,
   }
 }
 
@@ -520,6 +532,8 @@ export function createSettingsStore(
         apron: settings.apron,
         pinnedColors: settings.pinnedColors,
         infoPanelMinimized: settings.infoPanelMinimized,
+        tutorialSeen: settings.tutorialSeen,
+        warehouseTipSeen: settings.warehouseTipSeen,
       })
     },
   }

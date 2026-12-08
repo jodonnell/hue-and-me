@@ -275,7 +275,7 @@ describe('parseSettings (untrusted stored values)', () => {
     })
     store.update({ highContrast: true })
     expect(JSON.parse(storage.getItem(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
-      version: 4,
+      version: 5,
       highContrast: true,
     })
     // Reset all turns high contrast off again.
@@ -293,13 +293,35 @@ describe('parseSettings (untrusted stored values)', () => {
     expect(store.get()).toMatchObject({ muted: false, masterVolume: 40, effectsVolume: 60 })
     store.update({ muted: true })
     expect(JSON.parse(storage.getItem(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
-      version: 4,
+      version: 5,
       muted: true,
     })
     expect(createSettingsStore(storage).get().muted).toBe(true)
     expect(parseSettings({ muted: 'yes' }).muted).toBe(false)
     store.resetAll()
     expect(store.get().muted).toBe(false)
+  })
+
+  it('remembers the tutorial and the warehouse tip as seen (version 5), through Reset all', () => {
+    const storage = memoryStorage()
+    storage.setItem(SETTINGS_CONFIG.storageKey, JSON.stringify({ version: 4, muted: true }))
+    const store = createSettingsStore(storage)
+    expect(store.get()).toMatchObject({ tutorialSeen: false, warehouseTipSeen: false, muted: true })
+    store.update({ tutorialSeen: true, warehouseTipSeen: true })
+    expect(JSON.parse(storage.getItem(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
+      version: 5,
+      tutorialSeen: true,
+      warehouseTipSeen: true,
+    })
+    store.resetAll()
+    expect(createSettingsStore(storage).get()).toMatchObject({
+      tutorialSeen: true,
+      warehouseTipSeen: true,
+    })
+    expect(parseSettings({ tutorialSeen: 'yes', warehouseTipSeen: 1 })).toMatchObject({
+      tutorialSeen: false,
+      warehouseTipSeen: false,
+    })
   })
 
   it('never shakes the view with reduced motion', () => {

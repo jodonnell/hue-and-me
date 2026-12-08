@@ -40,6 +40,23 @@ describe('Local Test entry', () => {
     expect(window.location.search).toBe('')
   })
 
+  it('opens the tutorial from the main menu, and stops suggesting it', async () => {
+    window.localStorage.clear()
+    render(<App />)
+    expect(screen.getByRole('note')).toHaveTextContent(/tutorial/i)
+    fireEvent.click(screen.getByRole('button', { name: /^Tutorial/ }))
+    expect(await screen.findByRole('heading', { name: 'Tutorial (stub)' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to menu' }))
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    window.localStorage.clear()
+  })
+
+  it('opens straight into the tutorial with ?tutorial', async () => {
+    window.history.replaceState(null, '', '/?tutorial')
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Tutorial (stub)' })).toBeInTheDocument()
+  })
+
   it('ignores an invalid ?solo value', () => {
     window.history.replaceState(null, '', '/?solo=maybe')
     render(<App />)

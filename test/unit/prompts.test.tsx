@@ -104,6 +104,8 @@ function hud(
     },
     stockWarnings: [],
     storeExpanded: false,
+    warehouseUnlocked: false,
+    tutorial: null,
   }
 }
 
