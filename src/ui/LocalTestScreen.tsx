@@ -67,6 +67,11 @@ export default function LocalTestScreen({
     (ready: boolean, readyFor: DayStep) => game.sendPanel({ kind: 'dayReady', ready, readyFor }),
     [game]
   )
+  const reviewCan = useCallback(
+    (canId: string, keep: boolean, day: number) =>
+      game.sendPanel({ kind: 'reviewCan', canId, keep, day }),
+    [game]
+  )
   const confirmDay = useCallback(() => {
     game.confirmDay()
   }, [game])
@@ -130,6 +135,7 @@ export default function LocalTestScreen({
         confirms
         hostName={PLAYER_NAMES.p1}
         onReady={readyForDay}
+        onReview={reviewCan}
         onConfirm={confirmDay}
         disabled={menuOpen}
       />

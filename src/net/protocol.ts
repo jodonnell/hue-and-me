@@ -5,11 +5,13 @@ import {
   PLAYER_IDS,
   SHEEN_IDS,
   cleanName,
+  toCanReview,
   toClaim,
   toDayStep,
   toPours,
   type Apron,
   type Axis,
+  type CanReview,
   type Config,
   type DayStep,
   type Focus,
@@ -81,6 +83,8 @@ export interface GuestInput {
   ready?: boolean
   /** With `dayReady`: the step the mark was made for (ignored by the host at any other). */
   readyFor?: DayStep
+  /** With `reviewCan`: the can, whether it's kept, and the day whose review it was made at. */
+  review?: CanReview
 }
 
 /** Guest → host. */
@@ -331,7 +335,8 @@ function decodeFocus(value: unknown): Focus | null {
  * since the host checks it, so the whole input is refused; choosing a sheen also names the
  * sheen), or a mixer panel command with no focus (Dispense with its pours: one to a can's worth
  * of known ingredients), an order claim with no focus (an order number from 1 and whether
- * it's now the guest's), or a day ready mark with no focus (`ready`, a boolean). `hold` (interact held down, for hammering) is missing, `false` or
+ * it's now the guest's), or a day ready mark with no focus (`ready`, a boolean), or a round-end review mark with no
+ * focus (`review`: a day, a can id and whether it's kept). `hold` (interact held down, for hammering) is missing, `false` or
  * `true`, with any of these; anything else refuses the input.
  */
 function decodeGuestInput(value: unknown): GuestInput | null {
@@ -359,6 +364,11 @@ function decodeInputCommand(value: Fields): GuestInput | null {
     if (field(value, 'seenFocus') !== null || typeof ready !== 'boolean' || !readyFor) return null
     if (readyFor.day > NET_CONFIG.maxDay) return null
     return { seq, moveX, moveY, action: 'dayReady', seenFocus: null, ready, readyFor }
+  }
+  if (rawAction === 'reviewCan') {
+    const review = toCanReview(field(value, 'review'))
+    if (field(value, 'seenFocus') !== null || !review || review.day > NET_CONFIG.maxDay) return null
+    return { seq, moveX, moveY, action: 'reviewCan', seenFocus: null, review }
   }
   if (rawAction === 'claimOrder') {
     if (field(value, 'seenFocus') !== null) return null

@@ -16,12 +16,15 @@ interface ContinueScreenProps {
   onBack: () => void
 }
 
-/** "$212 · 3 cans": the shared cash and how many cans the store holds (anywhere). */
+/**
+ * "Day 3 · $212 · 3 cans": the day Continue starts on, the shared cash and how many cans the store
+ * holds (anywhere).
+ */
 function canCount(save: CampaignSave): string {
-  const { cash, storedCans, carriedCans } = save.campaign
+  const { cash, storedCans, carriedCans, day } = save.campaign
   const n = storedCans.length + carriedCans.length
   const cans = n === 0 ? 'no cans' : n === 1 ? '1 can' : `${n} cans`
-  return `$${cash} · ${cans}`
+  return `Day ${day} · $${cash} · ${cans}`
 }
 
 /**

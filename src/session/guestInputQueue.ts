@@ -92,6 +92,7 @@ export function createGuestInputQueue({
     if (input.claim !== undefined) result.claim = { ...input.claim }
     if (input.ready !== undefined) result.ready = input.ready
     if (input.readyFor !== undefined) result.readyFor = { ...input.readyFor }
+    if (input.review !== undefined) result.review = { ...input.review }
     return result
   }
 
@@ -140,6 +141,7 @@ export function createGuestInputQueue({
               claim: input.claim,
               ready: input.ready,
               readyFor: input.readyFor,
+              review: input.review,
             }
           : after
         if (hold) input = { ...input, hold: true }

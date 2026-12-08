@@ -1,7 +1,7 @@
 import { CONFIG, type Config } from './config'
 import { PLAYER_IDS, createGame } from './game'
 import { canId, contentsOf, pourIngredient } from './cans'
-import { newDay } from './days'
+import { newDay, settleReview } from './days'
 import { canGroupProblem } from './delivery'
 import { placeProblem } from './finishing'
 import type { Apron, LobbyState } from './lobby'
@@ -82,13 +82,16 @@ export function dayToContinue(game: Pick<GameState, 'day'>): number {
 }
 
 /**
- * A running game with its unfinished business settled for saving: every mixer pours what it
- * still owes at once (each ounce using stock as it would have; an ounce the stock can't cover is
- * left out), and cans set aside for an order are plain finished paint again.
+ * A running game with its unfinished business settled for saving: a day that is over (lights out
+ * or results) has its round-end review carried out as it stands (`settleReview`; at lights out,
+ * the review the results would start with), since the save continues at the next day; every
+ * mixer pours what it still owes at once (each ounce using stock as it would have; an ounce the
+ * stock can't cover is left out), and cans set aside for an order are plain finished paint again.
  */
 export function settleForSave(game: GameState, config: Config = CONFIG): GameState {
-  let next: GameState = { ...game, pours: [] }
-  for (const pour of game.pours) {
+  const reviewed = settleReview(game, config)
+  let next: GameState = { ...reviewed, pours: [] }
+  for (const pour of reviewed.pours) {
     for (const ingredient of pour.queue) {
       const poured = pourIngredient(next, pour.canId, ingredient, config)
       if (poured.ok) next = poured.value
@@ -174,7 +177,8 @@ function fallbackRank(station: Readonly<Station>): number {
  * A stored can goes back into its own slot if that still exists and would take it, otherwise
  * into the first free slot that would (shelves first, then the front counter, then the rest);
  * cans with no room left are dropped. Carried cans go back into the same player's hands. A can
- * saved as set aside for an order (`ready`) comes back as plain finished paint.
+ * saved as set aside for an order (`ready`) or put away (`stored`, older saves) comes back as
+ * plain finished paint, so it can be sold.
  */
 export function createGameFromCampaign(
   seed: number,
@@ -186,7 +190,10 @@ export function createGameFromCampaign(
   let nextCanId = game.nextCanId
   const plain = (stored: CanContents): CanContents => {
     const contents = contentsOf(stored)
-    return contents.state === 'ready' ? { ...contents, state: 'finished' } : contents
+    // Set aside or put away (`stored`, only in older saves): plain finished paint, sellable.
+    return contents.state === 'ready' || contents.state === 'stored'
+      ? { ...contents, state: 'finished' }
+      : contents
   }
   const occupants = (stationId: string, slot: number) =>
     cans.filter(

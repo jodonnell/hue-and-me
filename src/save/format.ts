@@ -155,11 +155,30 @@ function migrateV3(save: Fields): Fields {
   return { ...save, version: 4, campaign: { ...campaign, day: 1 } }
 }
 
+/**
+ * Format 4 → format 5 (3.2: end-of-day results). Format 5's running totals add the material cost
+ * of cans sold, waste, fulfilment time and satisfaction, all zero for older campaigns (their days
+ * weren't counted). Its saves are made after the round-end review, but a format 4 save's cans
+ * load as they are (the shelf rule applies from the next day's review).
+ */
+function migrateV4(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 5 }
+  const stats = field(campaign, 'stats')
+  if (!isObject(stats)) return { ...save, version: 5 }
+  return {
+    ...save,
+    version: 5,
+    campaign: { ...campaign, stats: { ...emptyStats(), ...stats } },
+  }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
   2: migrateV2,
   3: migrateV3,
+  4: migrateV4,
 }
 
 export interface FormatOptions {

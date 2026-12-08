@@ -5,6 +5,7 @@ import { INGREDIENT_IDS, SHEEN_IDS } from './paint'
 import { isSolidTile } from './store'
 import type {
   Axis,
+  CanReview,
   Focus,
   IngredientId,
   DayStep,
@@ -41,6 +42,7 @@ const ACTIONS: readonly PlayerAction[] = [
   'mixerTake',
   'claimOrder',
   'dayReady',
+  'reviewCan',
 ]
 
 /** An order claim from untrusted input, or `null` if malformed. */
@@ -65,6 +67,21 @@ export function toDayStep(value: unknown): DayStep | null {
   if (typeof day !== 'number' || !Number.isSafeInteger(day) || day < 1) return null
   if (step !== 'open' && step !== 'next') return null
   return { day, step }
+}
+
+/** Can ids as the sim makes them (`can-<n>`, the number captured). */
+export const CAN_ID = /^can-([1-9][0-9]{0,15})$/
+
+/** A round-end review mark from untrusted input, or `null` if malformed. */
+export function toCanReview(value: unknown): CanReview | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  const day = Object.hasOwn(record, 'day') ? record.day : undefined
+  const canId = Object.hasOwn(record, 'canId') ? record.canId : undefined
+  const keep = Object.hasOwn(record, 'keep') ? record.keep : undefined
+  if (typeof day !== 'number' || !Number.isSafeInteger(day) || day < 1) return null
+  if (typeof canId !== 'string' || !CAN_ID.test(canId) || typeof keep !== 'boolean') return null
+  return { day, canId, keep }
 }
 
 /** Pours from untrusted input: at most `max` known ingredients, or `null`. */
@@ -111,8 +128,9 @@ function toAction(value: unknown): PlayerAction | null {
  * or 1 by sign; anything that isn't a finite number becomes 0. A missing or unknown action
  * becomes `none`. `hold` is kept only when it is exactly `true`. `sheen` is kept only with
  * `interact`, `pours` only with `mixerDispense`, `claim` only with `claimOrder`, and `ready` (a
- * boolean) and `readyFor` (a day step) only with `dayReady`; an unknown sheen, pours that aren't
- * a can's worth of known ingredients, a malformed claim or ready mark drop the command.
+ * boolean) and `readyFor` (a day step) only with `dayReady`, and `review` only with `reviewCan`;
+ * an unknown sheen, pours that aren't a can's worth of known ingredients, a malformed claim, ready
+ * mark or review mark drop the command.
  */
 export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInput {
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
@@ -168,6 +186,14 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
       input.readyFor = readyFor
     } else {
       log.warn('Invalid ready mark; command ignored', { ready: typeof ready })
+      input.action = 'none'
+    }
+  }
+  if (input.action === 'reviewCan') {
+    const review = toCanReview(Object.hasOwn(record, 'review') ? record.review : undefined)
+    if (review) input.review = review
+    else {
+      log.warn('Invalid review mark; command ignored', { review: typeof record.review })
       input.action = 'none'
     }
   }

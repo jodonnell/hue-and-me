@@ -11,7 +11,12 @@ import {
   dayStep,
   sameDayStep,
   dayDemand,
+  dayResults,
   daySecondsLeft,
+  reviewEntries,
+  reviewProblem,
+  shelfCapacity,
+  totalOunces,
   orderItemPrice,
   orderTotal,
   ticketStatus,
@@ -23,6 +28,7 @@ import {
   type Config,
   type CustomerMood,
   type DayPhase,
+  type DayResults,
   type Stock,
   type StoreStats,
   type Focus,
@@ -143,6 +149,46 @@ export interface DayHud {
   totals: StoreStats
   /** The shared supplies on hand. */
   stock: Stock
+  /** At the results: the day's results (see `dayResults`); `null` at other times. */
+  results: DayResults | null
+  /** At the results: the round-end review; `null` at other times. */
+  review: ReviewHud | null
+}
+
+/** Where a can in the review is. */
+export type ReviewPlace = StationType | 'hands'
+
+/** A can in the round-end review. */
+export interface ReviewCanHud {
+  id: string
+  /** Catalog color code, or `null` for a custom mix or an empty can. */
+  color: string | null
+  sheen: SheenId | null
+  state: CanState
+  /** Ounces of paint in it. */
+  ounces: number
+  /** Where it is now: a station type, or someone's hands. */
+  place: ReviewPlace
+  /** Whose hands, for `hands` (this player's or the partner's); otherwise `null`. */
+  heldBy: 'self' | 'partner' | null
+  /** Completed paint: kept only on the shelf. */
+  completed: boolean
+  keep: boolean
+  /** Whether marking it to keep would be accepted now (always true if already kept). */
+  canKeep: boolean
+  /** Material cost, in whole dollars. */
+  cost: number
+}
+
+/** The round-end review: every can, and how full the shelf will be. */
+export interface ReviewHud {
+  /** The day the review is for (sent with each mark). */
+  day: number
+  /** How many cans the shelf holds. */
+  shelfCapacity: number
+  /** Shelf slots the review uses: kept completed paint and kept unfinished cans on the shelf. */
+  shelfUsed: number
+  cans: ReviewCanHud[]
 }
 
 /** One item on a ticket. */
@@ -374,7 +420,72 @@ export function selectDayHud(
     stats: { ...day.stats },
     totals: { ...state.stats },
     stock: state.stock,
+    results: day.phase === 'results' ? dayResults(state, config) : null,
+    review: day.phase === 'results' ? selectReview(state, playerId, config) : null,
   }
+}
+
+/** The round-end review as the HUD shows it (at the results). */
+export function selectReview(
+  state: GameState,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): ReviewHud {
+  const entries = reviewEntries(state, config)
+  const discard = state.day.discard
+  const cans = entries.map(({ can, completed, keep }): ReviewCanHud => {
+    const { location } = can
+    const station =
+      location.kind === 'slot'
+        ? state.layout.stations.find((s) => s.id === location.stationId)
+        : undefined
+    const canKeep =
+      keep ||
+      reviewProblem(
+        state,
+        discard.filter((id) => id !== can.id),
+        config
+      ) === null
+    return {
+      id: can.id,
+      color: colorCode(can, config),
+      sheen: can.sheen,
+      state: can.state,
+      ounces: totalOunces(can.ounces),
+      place: location.kind === 'player' ? 'hands' : (station?.type ?? 'counter'),
+      heldBy:
+        location.kind !== 'player' ? null : location.playerId === playerId ? 'self' : 'partner',
+      completed,
+      keep,
+      canKeep,
+      cost: can.cost,
+    }
+  })
+  return {
+    day: state.day.number,
+    shelfCapacity: shelfCapacity(state.layout),
+    shelfUsed: entries.filter((e) => e.keep && (e.completed || e.onShelf)).length,
+    cans,
+  }
+}
+
+function sameResults(a: DayResults | null, b: DayResults | null): boolean {
+  if (a === b) return true
+  if (a === null || b === null) return false
+  return (Object.keys(a) as (keyof DayResults)[]).every((key) => a[key] === b[key])
+}
+
+function sameReview(a: ReviewHud | null, b: ReviewHud | null): boolean {
+  if (a === b) return true
+  if (a === null || b === null) return false
+  return (
+    a.day === b.day &&
+    a.shelfCapacity === b.shelfCapacity &&
+    a.shelfUsed === b.shelfUsed &&
+    sameList(a.cans, b.cans, (x, y) =>
+      (Object.keys(x) as (keyof ReviewCanHud)[]).every((key) => x[key] === y[key])
+    )
+  )
 }
 
 function sameStats(a: StoreStats, b: StoreStats): boolean {
@@ -406,7 +517,9 @@ function sameDay(a: DayHud, b: DayHud): boolean {
     a.forecast.max === b.forecast.max &&
     sameStats(a.stats, b.stats) &&
     sameStats(a.totals, b.totals) &&
-    sameStock(a.stock, b.stock)
+    sameStock(a.stock, b.stock) &&
+    sameResults(a.results, b.results) &&
+    sameReview(a.review, b.review)
   )
 }
 

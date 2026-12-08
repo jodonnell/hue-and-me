@@ -42,6 +42,8 @@ export type PanelCommand =
    * step the panel showed (`readyFor`, see `dayStep`), so a late press can't count for the next.
    */
   | { kind: 'dayReady'; ready: boolean; readyFor: DayStep }
+  /** The results' review: keep a can or throw it away (see `reviewCan` in the sim). */
+  | { kind: 'reviewCan'; day: number; canId: string; keep: boolean }
 
 /** At most this many panel presses wait for the sim. */
 const MAX_QUEUED_PANEL_COMMANDS = 3
@@ -78,6 +80,11 @@ export function panelCommandInput(command: PanelCommand): Omit<PlayerInput, 'mov
       return { action: 'mixerDispense', pours: [...command.pours] }
     case 'dayReady':
       return { action: 'dayReady', ready: command.ready, readyFor: { ...command.readyFor } }
+    case 'reviewCan':
+      return {
+        action: 'reviewCan',
+        review: { day: command.day, canId: command.canId, keep: command.keep },
+      }
     case 'claimOrder':
       return {
         action: 'claimOrder',
@@ -124,9 +131,10 @@ export function createProductionPanels({
       if (pickerOpen && !canChoose) setPicker(false)
       // A claim ("mine") never swallows a key press: it waits for a tick without one.
       const keyPressed = (read.action ?? 'none') !== 'none'
-      const waits = queue[0]?.kind === 'claimOrder' || queue[0]?.kind === 'dayReady'
-      let command = waits && keyPressed ? undefined : queue.shift()
-      if (command?.kind === 'claimOrder' || command?.kind === 'dayReady') {
+      const noFocus = (c: PanelCommand | undefined) =>
+        c?.kind === 'claimOrder' || c?.kind === 'dayReady' || c?.kind === 'reviewCan'
+      let command = noFocus(queue[0]) && keyPressed ? undefined : queue.shift()
+      if (noFocus(command) && command) {
         // Holding interact (hammering) goes on while the claim is sent.
         const hold = read.hold ? { hold: true } : {}
         return { moveX: read.moveX, moveY: read.moveY, ...panelCommandInput(command), ...hold }

@@ -13,7 +13,7 @@
 | ---- | ------------------------------------------ | ----------- |
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 13/13 ✅    |
-| 3    | Days, finances, inventory and storage      | 1/7         |
+| 3    | Days, finances, inventory and storage      | 2/7         |
 | 4    | Warehouse, equipment and cooperation       | 0/6 (draft) |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
@@ -220,7 +220,7 @@ What Task 2 leaves for this task to build on (read the 2.x "Decisions made" firs
   - Customers mid-collection (2.12) or with a set-aside bundle at lights out leave as lost and their cans revert to finished paint (as for abandoned orders in 2.9).
   - **Done when:** tests cover phase transitions and confirmations from both players, arrivals only while open, end-of-day losses, timers resuming, and a day played through in networked play.
 
-- [ ] **3.2 End-of-day results and saving**
+- [x] **3.2 End-of-day results and saving**
   - Results screen for both players: served/lost customers, sales, tips, material cost, waste, stored value, average fulfilment time, satisfaction, operating profit, cash and lifetime sales; bronze/silver/gold ratings (Pricing spec defaults).
   - Round-end review: completed cans must fit the persistent shelf or be thrown away; other unfinished cans kept or discarded.
   - Autosave at the end of every day (replacing the v0.1 manual Save as the main path); save format bump with a migration.
@@ -452,6 +452,10 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 3.1: Arrivals follow the Days spec demand table, counted in cans and seeded per day (`src/sim/demand.ts`), stratified over the first 87.5% of the opening (one customer per equal slot, first about 4 s in, none in the last 30 s); arrivals not in by closing never come. Order size runs from the config min to the larger of the config max and the row's max (2 cans from day 5, 3 from day 10). The day's schedule is sent in snapshots.
 - 3.1: Production (interact, mixer, claims, hammering, pours, shakers) runs only while open or after hours; players can walk in every phase. Shake and hammer progress freeze overnight and resume next day; held machines look paused ("Paused · N s"). Lights out turns every unserved customer (queueing, waiting, collecting, with a bundle set aside) into a loss: orders dropped, set-aside cans back to plain finished paint, collection spots, mixer locks and disposal confirms cleared.
 - 3.1: A save made during a day continues from that day's before-opening (the per-day seed isn't saved); one made at lights out or results continues at the next day. Dev-only `&day=N` and `&daylen=S` (after hours S/4, 5–60 s). A top-centre clock reads e.g. "Day 1 · Open · 3:42"; a non-modal day panel shows the forecast, stock, colors and ready marks before opening, and a Today / All days table with "Next day" at results.
+- 3.2: Results (one sim function, `dayResults`): a Today / All days table (served, lost, cans sold, sales, tips, material cost, waste) plus stored paint value, average time per order, satisfaction, operating profit, cash and lifetime sales, and a bronze/silver/gold rating (`CONFIG.results.ratings`). Operating profit = sales + tips − material cost of cans sold − waste; stored paint is shown as an asset, not counted in profit. Waste covers cans thrown in the bin, paint poured out at the mixer, and cans thrown away in the review.
+- 3.2: Average time per order runs from the order being revealed to completion, served orders only, whole seconds. Satisfaction is each served customer's patience left at completion averaged over everyone served or lost (lost = 0), stored in basis points and rounded only for display; ratings compare unrounded figures. Old `stored`-state cans load as finished paint.
+- 3.2: Shelf review (`src/sim/review.ts`) at results lists every can with Keep / Throw away for either player (`reviewCan`, host-validated; keeping beyond shelf room is refused; any change clears both ready marks). It starts with finished cans kept while the shelf has room (cans already on the shelf first, then oldest first), the rest marked to throw away, and unfinished cans kept. "Completed paint" is finished cans plus cans done shaking. The shelf holds 2 and accepts any can during the day. On confirm the review runs once: thrown cans removed as waste, kept finished cans move to free shelf slots (a shaken can comes out finished), kept unfinished cans stay put so machines resume.
+- 3.2: The host autosaves when the results appear (with the starting review) and again when it confirms them (final marks win; each save replaces the last); solo doesn't save. The guest gets a copy each time, as with manual saves, and the manual Save stays in the host's menu. A manual save at results applies the review as it stands; one at lights out applies the starting review. Continue lists "Day N · $cash · N cans". Save format 5 (format 4 loads with zero new totals); protocol 16.
 
 ## Development spec: development instructions
 

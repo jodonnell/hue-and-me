@@ -1645,6 +1645,106 @@
   text-align: center;
 }
 
+.day-panel-results {
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 5rem);
+  overflow-y: auto;
+}
+
+.day-rating {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.day-rating.rating-gold strong {
+  color: #9a6b00;
+}
+
+.day-rating.rating-silver strong {
+  color: #5f6670;
+}
+
+.day-rating.rating-bronze strong {
+  color: #8a4b1f;
+}
+
+.day-figures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.15rem 1.25rem;
+  margin: 0 0 0.75rem;
+  text-align: left;
+}
+
+.day-figures div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.day-figures dt {
+  font-weight: 600;
+}
+
+.day-figures dd {
+  margin: 0;
+  font-weight: 800;
+}
+
+.day-review {
+  margin: 0 0 0.75rem;
+  text-align: left;
+}
+
+.day-review h3 {
+  margin: 0 0 0.3rem;
+  font-size: 1.05rem;
+}
+
+.day-review-shelf {
+  font-size: 0.9rem;
+}
+
+.day-review-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day-review-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+  border-top: 1px solid rgb(0 0 0 / 12%);
+}
+
+.day-review-list li.thrown .day-review-name {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.day-review-place {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.day-review-choice {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.3rem;
+}
+
+.day-review-choice button[aria-pressed='true'] {
+  background: var(--orange-dark);
+  color: var(--paper);
+}
+
+.day-save-note {
+  font-weight: 700;
+}
+
 .day-panel h2 {
   margin: 0 0 0.5rem;
   font-size: 1.3rem;

@@ -1,4 +1,5 @@
 import {
+  CAN_ID,
   CONFIG,
   INGREDIENT_IDS,
   PLAYER_IDS,
@@ -8,6 +9,8 @@ import {
   isCustomerTile,
   readCanContents,
   readStock,
+  reviewProblem,
+  zeroStats,
   type Axis,
   type Can,
   type CanAssignment,
@@ -307,8 +310,6 @@ function decodeLocation(value: unknown, layout: StoreLayout): CanLocation | null
   }
 }
 
-const CAN_ID = /^can-([1-9][0-9]{0,15})$/
-
 /** `null`, or an order item a can is set aside for: an order number and an item index. */
 function decodeAssignment(value: unknown): CanAssignment | null | undefined {
   if (value === null) return null
@@ -574,9 +575,19 @@ function decodeDay(value: unknown): DayState | null {
   const rawArrivals = field(value, 'arrivals')
   const stats = decodeStats(field(value, 'stats'))
   const seed = int(field(value, 'seed'), 0, 0xffffffff)
+  const rawDiscard = field(value, 'discard')
   if (number === null || !phase || !ready || !stats || seed === null) {
     return null
   }
+  // The review's throw-aways: distinct can ids, only at the results (checked against the cans
+  // by the caller).
+  if (!Array.isArray(rawDiscard) || rawDiscard.length > NET_CONFIG.maxCans) return null
+  const discard: string[] = []
+  for (const id of rawDiscard as unknown[]) {
+    if (typeof id !== 'string' || !CAN_ID.test(id) || discard.includes(id)) return null
+    discard.push(id)
+  }
+  if (phase !== 'results' && discard.length > 0) return null
   if (rawTicks !== null && ticksLeft === null) return null
   const timed = phase === 'open' || phase === 'afterHours' || phase === 'lightsOut'
   if (timed && ticksLeft === null) return null
@@ -595,20 +606,19 @@ function decodeDay(value: unknown): DayState | null {
     if (last && tick < last.tick) return null
     arrivals.push({ tick, cans })
   }
-  return { number, phase, ticksLeft, ready, arrivals, stats, seed }
+  return { number, phase, ticksLeft, ready, arrivals, stats, seed, discard }
 }
 
+/** Running totals: every total a whole number from 0. */
 function decodeStats(value: unknown): StoreStats | null {
   if (!isObject(value)) return null
-  const count = (key: string) => int(field(value, key), 0, Number.MAX_SAFE_INTEGER)
-  const cansSold = count('cansSold')
-  const sales = count('sales')
-  const tips = count('tips')
-  const customersServed = count('customersServed')
-  const customersLost = count('customersLost')
-  if (cansSold === null || sales === null || tips === null) return null
-  if (customersServed === null || customersLost === null) return null
-  return { cansSold, sales, tips, customersServed, customersLost }
+  const stats = zeroStats()
+  for (const key of Object.keys(stats) as (keyof StoreStats)[]) {
+    const amount = int(field(value, key), 0, Number.MAX_SAFE_INTEGER)
+    if (amount === null) return null
+    stats[key] = amount
+  }
+  return stats
 }
 
 /**
@@ -759,6 +769,12 @@ export function decodeSnapshotState(
     config
   )
   if (!visitors || !assignmentsMatchOrders(cans, visitors.orders)) return null
+  // The review names cans that are there, in can order, and fits the shelf.
+  const canOrder = day.discard.map((id) => cans.findIndex((c) => c.id === id))
+  if (canOrder.some((index, i) => index < 0 || (i > 0 && index <= canOrder[i - 1]))) return null
+  if (day.phase === 'results' && reviewProblem({ cans, layout }, day.discard, config) !== null) {
+    return null
+  }
   // Nobody visits a closed store, and nobody can be at a mixer panel there.
   const closed = day.phase === 'beforeOpening' || day.phase === 'results'
   if (closed && (visitors.customers.length > 0 || visitors.orders.length > 0)) return null

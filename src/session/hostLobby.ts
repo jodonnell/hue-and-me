@@ -85,7 +85,9 @@ import { backgroundTimers, realClock, realTimers, type Timers } from './timers'
  * (Saves hold no rejoin tokens.) The game starts from the campaign (fresh positions, the shelf's
  * cans back on the shelf). During the game either player's menu (the guest asks with `menu`)
  * pauses it for both, and the host's Save stores the campaign in this browser and sends the guest
- * a copy (or sends it when the guest is back, if their link is down).
+ * a copy (or sends it when the guest is back, if their link is down). The same save is made
+ * automatically when a day's results appear and again once the host confirms them (after the
+ * round-end review), so Continue starts the next day either way.
  */
 
 export interface HostLobbyOptions extends LobbyOptions {
@@ -602,6 +604,15 @@ export function createHostLobby({
         timers: loopTimer(),
         now,
         config,
+        // Autosave: when the results appear (the review as it starts, so leaving at the results
+        // keeps the day) and again once the host confirms them (the final review), each time
+        // replacing the last save and sending the guest its copy.
+        onResults: () => {
+          saveCampaign()
+        },
+        onDayEnded: () => {
+          saveCampaign()
+        },
       })
       game.start()
       store.set({ phase: 'started', game })

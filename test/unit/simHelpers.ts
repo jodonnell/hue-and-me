@@ -67,7 +67,17 @@ export function gameWithPlayers(
     nextOrderNumber: 1,
     day: openDay(),
     cash: config.pricing.startingCash,
-    stats: { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 },
+    stats: {
+      cansSold: 0,
+      sales: 0,
+      tips: 0,
+      customersServed: 0,
+      customersLost: 0,
+      materialCost: 0,
+      waste: 0,
+      fulfilmentTicks: 0,
+      satisfaction: 0,
+    },
     moneyEvents: [],
     nextMoneyEventId: 1,
   }

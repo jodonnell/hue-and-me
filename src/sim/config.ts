@@ -475,6 +475,24 @@ const values = {
       { fromDay: 21, cans: { min: 17, max: 24 }, maxOrderSize: 3 },
     ],
   },
+  /**
+   * The end-of-day results (the Pricing spec's starting defaults, to tune in playtesting).
+   * Satisfaction is the average, over every customer of the day, of the patience left when their
+   * order completed (lost customers count 0). A day earns the first rating whose share of
+   * customers served and satisfaction it reaches (thresholds in whole percent, compared with the
+   * exact, unrounded figures); none below.
+   */
+  results: {
+    ratings: [
+      { medal: 'gold', minServedPercent: 100, minSatisfactionPercent: 75 },
+      { medal: 'silver', minServedPercent: 80, minSatisfactionPercent: 60 },
+      { medal: 'bronze', minServedPercent: 60, minSatisfactionPercent: 0 },
+    ] as {
+      medal: 'gold' | 'silver' | 'bronze'
+      minServedPercent: number
+      minSatisfactionPercent: number
+    }[],
+  },
   /** Developer switches. Never on in a release. */
   debug: {
     /** The day a new game starts on (dev builds set it with `&day=N`). */

@@ -181,6 +181,9 @@ export interface Player {
  * or to go on to the next day from the results (see `days.ts`); it needs no focus. It carries the
  * step it was pressed for (`PlayerInput.readyFor`) and is ignored at any other step, so a late
  * press can't mark the player ready for the next one.
+ *
+ * `reviewCan` keeps a can or marks it to be thrown away in the round-end review at the results
+ * (`PlayerInput.review`, see `review.ts`); it needs no focus and is ignored at any other time.
  */
 export type PlayerAction =
   | 'none'
@@ -191,6 +194,7 @@ export type PlayerAction =
   | 'mixerTake'
   | 'claimOrder'
   | 'dayReady'
+  | 'reviewCan'
 
 /**
  * With `claimOrder`: mark an order as this player's ("mine", `mine: true`) or drop that mark.
@@ -200,6 +204,16 @@ export type PlayerAction =
 export interface OrderClaim {
   orderNumber: number
   mine: boolean
+}
+
+/**
+ * With `reviewCan`: keep a can (`keep: true`) or throw it away (`false`) when the day's review is
+ * confirmed. `day` is the day whose results the review was made at; any other day ignores it.
+ */
+export interface CanReview {
+  day: number
+  canId: string
+  keep: boolean
 }
 
 /** The command bound to a key, whose target is the player's focus. */
@@ -288,6 +302,8 @@ export interface PlayerInput {
   ready?: boolean
   /** With `dayReady`: the step the mark is for (it's ignored at any other). */
   readyFor?: DayStep
+  /** With `reviewCan`: which can, and whether it's kept. */
+  review?: CanReview
   /**
    * The focus the player saw when they pressed the command key (a networked guest sends it, since
    * its view lags the host's). If present, the command runs only if it still equals the sim's own
@@ -547,6 +563,24 @@ export interface StoreStats {
   customersServed: number
   /** Customers who ran out of patience (before or after ordering) and left. */
   customersLost: number
+  /**
+   * Cost of goods sold: the material cost (2.1) of the cans delivered and paid for, in whole
+   * dollars. Bought supplies are paid for when bought (3.4); this only matches sales to costs.
+   */
+  materialCost: number
+  /**
+   * Material value thrown away, in whole dollars: cans thrown in the bin or in the round-end
+   * review, and paint poured out at the mixer.
+   */
+  waste: number
+  /** Ticks from each served customer's order being revealed to its completion, added up. */
+  fulfilmentTicks: number
+  /**
+   * Each served customer's patience left when their order completed, in basis points (hundredths
+   * of a percent), added up (lost customers add 0). Divided by everyone served or lost, it's the
+   * day's satisfaction.
+   */
+  satisfaction: number
 }
 
 export interface GameState {
@@ -639,4 +673,9 @@ export interface DayState {
   stats: StoreStats
   /** The game's seed: each day's arrivals are drawn from it and the day number alone. */
   seed: number
+  /**
+   * In the results: the round-end review's cans marked to be thrown away (ids, in can order).
+   * Every other can is kept when the host confirms (see `review.ts`). Empty in every other phase.
+   */
+  discard: string[]
 }

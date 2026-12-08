@@ -431,6 +431,18 @@ export function tipFor(
   return tier ? roundDollars((total * tier.percent) / 100) : 0
 }
 
+/**
+ * A served customer's satisfaction (the Pricing spec): the share of patience they had left when
+ * their order completed, in basis points (hundredths of a percent, 0 to 10000), so the day's
+ * average is rounded only once, when it's shown.
+ */
+export function satisfactionPoints(
+  customer: Readonly<Pick<Customer, 'patience' | 'patienceTotal'>>
+): number {
+  const share = customer.patience / Math.max(1, customer.patienceTotal)
+  return Math.min(10_000, Math.max(0, Math.round(share * 10_000)))
+}
+
 function addMoneyEvent(
   state: GameState,
   amount: number,
@@ -542,9 +554,11 @@ export function handOver(
     next = addMoneyEvent(next, price, 'sale', customer, config)
     log.info('Can delivered', { canId, order: order.number, price })
   }
+  // Cost of goods sold: the material cost of each can handed over (2.1).
+  const materialCost = next.cans.reduce((sum, c) => sum + (sold.has(c.id) ? c.cost : 0), 0)
   next = addStats(
     { ...next, cans: next.cans.filter((c) => !sold.has(c.id)), cash: next.cash + paid },
-    { cansSold: sold.size, sales: paid }
+    { cansSold: sold.size, sales: paid, materialCost }
   )
   if (!items.every((item) => item.status === 'delivered')) {
     return ok({
@@ -565,7 +579,12 @@ export function handOver(
       cash: next.cash + tip + extra,
       orders: next.orders.filter((o) => o.number !== order.number),
     },
-    { tips: tip + extra, customersServed: 1 }
+    {
+      tips: tip + extra,
+      customersServed: 1,
+      fulfilmentTicks: Math.max(0, state.tick - order.placedTick),
+      satisfaction: satisfactionPoints(customer),
+    }
   )
   return ok(startLeaving(next, customer.id, 'happy'))
 }

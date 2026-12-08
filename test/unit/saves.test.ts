@@ -12,10 +12,11 @@ import {
   createHostLobby,
   createRejoinTokens,
   type HostLobby,
+  type HostGame,
   type OnlineLobby,
   type RejoinTokens,
 } from '../../src/session'
-import { CONFIG, contentsOf } from '../../src/sim'
+import { CONFIG, contentsOf, finishedCanContents, type Config } from '../../src/sim'
 import { manualTimers, memoryStorage, scriptedBytes } from './netHelpers'
 import { sampleSave } from './saveHelpers'
 
@@ -49,8 +50,12 @@ function setup() {
   const network = createFakeNetwork()
   const clock = manualTimers()
   let wall = T0
-  const host = (rosa: Browser, options: { resume?: CampaignSave; codes?: string[] } = {}) =>
+  const host = (
+    rosa: Browser,
+    options: { resume?: CampaignSave; codes?: string[]; config?: Config } = {}
+  ) =>
     createHostLobby({
+      config: options.config,
       transport: network.transport(),
       name: 'Rosa',
       randomBytes: codesThenRandom(options.codes ?? [CODE]),
@@ -61,8 +66,14 @@ function setup() {
       wallClock: () => (wall += 1000),
       resume: options.resume,
     })
-  const join = (b: { tokens: RejoinTokens; saves: SaveStore }, name = 'Theo', code = CODE) =>
+  const join = (
+    b: { tokens: RejoinTokens; saves: SaveStore },
+    name = 'Theo',
+    code = CODE,
+    config?: Config
+  ) =>
     createGuestLobby({
+      config,
       transport: network.transport(),
       roomCode: code,
       name,
@@ -198,7 +209,15 @@ describe('saving', () => {
     await ctx.settle()
 
     const [saved] = rosa.saves.list()
-    expect(saved).toEqual({ ...resume, savedAt: T0 + 1000, roomCode: CODE })
+    // The shelf's can was saved put away (`stored`, as older saves have it): it comes back as
+    // plain finished paint, so it can be sold.
+    const shelfCan = { ...resume.campaign.storedCans[0], state: 'finished' as const }
+    expect(saved).toEqual({
+      ...resume,
+      savedAt: T0 + 1000,
+      roomCode: CODE,
+      campaign: { ...resume.campaign, storedCans: [shelfCan] },
+    })
     // No rejoin token in the save, or its code.
     expect(JSON.stringify(saved)).not.toMatch(/token/i)
     expect(host.getView().saved).toMatchObject({ save: saved, outcome: 'stored', delivered: true })
@@ -302,6 +321,163 @@ describe('saving', () => {
   })
 })
 
+describe('autosave at the end of every day', () => {
+  /** A short day with no customers: 2 s open, 1 s after hours. */
+  const SHORT: Config = {
+    ...CONFIG,
+    days: { ...CONFIG.days, openSeconds: 2, afterHoursSeconds: 1, lightsOutSeconds: 1 },
+    customers: { ...CONFIG.customers, arrivals: false },
+  }
+
+  it('saves once the host confirms the results, sends the guest a copy, and continues at the next day', async () => {
+    const ctx = setup()
+    const rosa = browser()
+    const theo = browser()
+    // Sky Blue on the shelf, White on the counter, and a part-mixed can in the mixer.
+    const resume = sampleSave({
+      roomCode: CODE,
+      campaign: {
+        ...sampleSave().campaign,
+        storedCans: [
+          ...sampleSave().campaign.storedCans,
+          { stationId: 'front-counter', slot: 0, ...finishedCanContents('WHT-01', 'matte') },
+          {
+            stationId: 'mixer-1',
+            slot: 0,
+            ...finishedCanContents('WHT-01', 'matte'),
+            state: 'mixing',
+            hammerTicks: 0,
+            shakeTicks: 0,
+            ounces: { white: 2, yellow: 0, blue: 0, red: 0, black: 0 },
+            cost: 7,
+          },
+        ],
+        stats: { ...sampleSave().campaign.stats, sales: 300 },
+      },
+    })
+    const host = ctx.host(rosa, { resume, config: SHORT })
+    await ctx.network.flush()
+    const guest = ctx.join(theo, 'Theo', CODE, SHORT)
+    await start(ctx, host, guest)
+    const hostGame = host.getView().game as HostGame
+    const guestGame = guest.getView().game!
+    const bothReady = async (step: 'open' | 'next') => {
+      const day = hostGame.state.day.number
+      for (const game of [hostGame, guestGame]) {
+        game.sendPanel({ kind: 'dayReady', ready: true, readyFor: { day, step } })
+      }
+      await ctx.run(300)
+    }
+    await bothReady('open')
+    expect(hostGame.confirmDay()).toBeNull()
+    await ctx.run((3 + 2 + 1 + 2) * 1000)
+    expect(hostGame.state.day.phase).toBe('results')
+    // Saved as soon as the results appear, with the review as it starts (the counter's White
+    // moved to the free shelf slot, the mixer's can kept), so leaving here keeps the day.
+    await ctx.settle()
+    const atResults = rosa.saves.list()[0]
+    expect(atResults.campaign.day).toBe(2)
+    expect(atResults.campaign.storedCans.map((c) => [c.stationId, c.slot])).toEqual([
+      ['shelf-1', 1],
+      ['shelf-1', 0],
+      ['mixer-1', 0],
+    ])
+    expect(theo.saves.list()).toHaveLength(1)
+    // ...and nothing changed in the running game.
+    expect(hostGame.state.cans).toHaveLength(3)
+
+    // The guest throws the mixer's can away; the counter's White moves to the free shelf slot.
+    guestGame.sendPanel({ kind: 'reviewCan', day: 1, canId: 'can-3', keep: false })
+    await ctx.run(300)
+    await bothReady('next')
+    expect(hostGame.confirmDay()).toBeNull()
+    await ctx.settle()
+
+    const [saved] = rosa.saves.list()
+    expect(saved.campaign.day).toBe(2)
+    // The confirmed review replaced the first save: one save, the final marks.
+    expect(rosa.saves.list()).toHaveLength(1)
+    expect(saved.savedAt).toBeGreaterThan(atResults.savedAt)
+    expect(saved.campaign.storedCans.map((c) => [c.stationId, c.slot, c.state])).toEqual([
+      ['shelf-1', 1, 'finished'],
+      ['shelf-1', 0, 'finished'],
+    ])
+    // A second confirm is refused (day 2 waits for its own ready marks): no further save.
+    expect(hostGame.confirmDay()).toBe('Both players must be ready.')
+    await ctx.settle()
+    expect(rosa.saves.list()[0].savedAt).toBe(saved.savedAt)
+    expect(saved.campaign.stats).toMatchObject({ sales: 300, waste: 7 })
+    expect(host.getView().saved).toMatchObject({ outcome: 'stored', delivered: true })
+    expect(theo.saves.list()).toEqual([{ ...saved, selfId: 'p2', fromPartner: true }])
+
+    // Continuing loads day 2's before opening with the shelf restored and the totals kept.
+    host.leave()
+    guest.leave()
+    const ctx2 = setup()
+    const again = ctx2.host(rosa, { resume: rosa.saves.list()[0], config: SHORT })
+    await ctx2.network.flush()
+    const back = ctx2.join(theo, 'Theo', CODE, SHORT)
+    await start(ctx2, again, back)
+    const restored = (again.getView().game as HostGame).state
+    expect(restored.day).toMatchObject({ number: 2, phase: 'beforeOpening' })
+    expect(restored.stats).toMatchObject({ sales: 300, waste: 7 })
+    expect(restored.cans.map((c) => c.location)).toEqual([
+      { kind: 'slot', stationId: 'shelf-1', slot: 1 },
+      { kind: 'slot', stationId: 'shelf-1', slot: 0 },
+    ])
+  })
+})
+
+describe('leaving at the results', () => {
+  /** A short day with two one-can customers nobody serves. */
+  const BUSY: Config = {
+    ...CONFIG,
+    days: {
+      ...CONFIG.days,
+      openSeconds: 6,
+      afterHoursSeconds: 1,
+      lightsOutSeconds: 1,
+      firstArrivalSeconds: 1,
+      demand: [{ fromDay: 1, cans: { min: 2, max: 2 }, maxOrderSize: 1 }],
+    },
+  }
+
+  it("keeps the day: Continue resumes at the next day with the day's totals", async () => {
+    const ctx = setup()
+    const rosa = browser()
+    const theo = browser()
+    const host = ctx.host(rosa, { resume: sampleSave({ roomCode: CODE }), config: BUSY })
+    await ctx.network.flush()
+    const guest = ctx.join(theo, 'Theo', CODE, BUSY)
+    await start(ctx, host, guest)
+    const hostGame = host.getView().game as HostGame
+    for (const game of [hostGame, guest.getView().game!]) {
+      game.sendPanel({ kind: 'dayReady', ready: true, readyFor: { day: 1, step: 'open' } })
+    }
+    await ctx.run(300)
+    expect(hostGame.confirmDay()).toBeNull()
+    await ctx.run((3 + 6 + 1 + 2) * 1000)
+    expect(hostGame.state.day.phase).toBe('results')
+    expect(hostGame.state.stats.customersLost).toBe(2)
+    await ctx.settle()
+    // The host leaves without confirming the results.
+    host.leave()
+    guest.leave()
+
+    const [saved] = rosa.saves.list()
+    expect(saved.campaign).toMatchObject({ day: 2, stats: { customersLost: 2 } })
+    expect(theo.saves.list()[0].campaign.day).toBe(2)
+    const ctx2 = setup()
+    const again = ctx2.host(rosa, { resume: saved, config: BUSY })
+    await ctx2.network.flush()
+    await start(ctx2, again, ctx2.join(theo, 'Theo', CODE, BUSY))
+    const restored = (again.getView().game as HostGame).state
+    expect(restored.day).toMatchObject({ number: 2, phase: 'beforeOpening' })
+    expect(restored.stats.customersLost).toBe(2)
+    expect(restored.cans).toHaveLength(1)
+  })
+})
+
 describe("the guest's copies", () => {
   /** A running game, and a way to send the guest anything as the host. */
   async function hostedGame() {
@@ -399,6 +575,8 @@ describe('continuing a saved campaign', () => {
       {
         id: 'can-1',
         ...contentsOf(sampleSave().campaign.storedCans[0]),
+        // Put away in the save (`stored`): back as plain finished paint, sellable.
+        state: 'finished',
         location: { kind: 'slot', stationId: 'shelf-1', slot: 1 },
         assignment: null,
       },

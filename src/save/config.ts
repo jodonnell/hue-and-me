@@ -8,7 +8,7 @@
  * whenever a save changes shape or meaning, and add a migration from the old version in
  * `format.ts`, so older saves still load.
  */
-export const SAVE_FORMAT_VERSION = 4
+export const SAVE_FORMAT_VERSION = 5
 
 /**
  * The version of the save-code wrapper (`HUE<n>.<checksum>.<data>`): how the JSON is packed, not
@@ -39,7 +39,10 @@ export const SAVE_CONFIG = {
   maxStoredCans: 64,
   /** Most cans a save may hold in the players' hands, both players together. */
   maxCarriedCans: 32,
-  /** Largest amount of money (cash, sales, tips) or count (cans sold, customers) a save may hold. */
+  /**
+   * Largest amount of money (cash, sales, tips, costs) or count (cans sold, customers, ticks of
+   * fulfilment, satisfaction points) a save may hold.
+   */
   maxMoney: 1_000_000_000,
   /** Longest station id a stored can may name, in characters. */
   maxStationIdChars: 64,

@@ -1,13 +1,14 @@
 import type { DayHud, UnlocksHud } from '@/src/session'
 import { CONFIG, colorByCode, type DayStep, type IngredientId, type SheenId } from '@/src/sim'
 import { dayClockText } from './dayText'
+import { ResultsTable, ShelfReview } from './DayResultsView'
 
 /*
  * The business day on screen: a clock at the top centre (day number, phase and time left) and,
- * before opening and after the day, a small panel with what players need then: the forecast,
- * stock and colors before opening, the day's totals after it, and the ready flow (both ready,
- * the host confirms). Kept simple on purpose; later subtasks replace the panel with the full
- * results and purchasing screens.
+ * before opening and after the day, a panel with what players need then: the forecast, stock and
+ * colors before opening (and whether the last day was saved), the day's results, rating and the
+ * round-end review after it, and the ready flow (both ready, the host confirms). Purchasing (3.4)
+ * joins it later.
  */
 
 /** The clock at the top centre. */
@@ -48,6 +49,10 @@ interface DayPanelProps {
   onReady: (ready: boolean, readyFor: DayStep) => void
   /** The host's confirmation; `null` for the guest. */
   onConfirm: (() => void) | null
+  /** A review mark: keep a can or throw it away, at the review of day `day`. */
+  onReview?: (canId: string, keep: boolean, day: number) => void
+  /** Before opening: what became of the last day's autosave, or `null`. */
+  saveNote?: string | null
   /** Buttons are disabled (the game is paused). */
   disabled?: boolean
 }
@@ -61,47 +66,38 @@ export function DayPanel({
   hostName,
   onReady,
   onConfirm,
+  onReview,
+  saveNote = null,
   disabled = false,
 }: DayPanelProps) {
   if (day.phase !== 'beforeOpening' && day.phase !== 'results') return null
   const results = day.phase === 'results'
   const counting = day.phase === 'beforeOpening' && day.secondsLeft !== null
   const confirmLabel = results ? 'Next day' : 'Open the store'
-  const { stats, totals, stock } = day
-  const rows: [string, (s: typeof stats) => string][] = [
-    ['Customers served', (s) => String(s.customersServed)],
-    ['Customers lost', (s) => String(s.customersLost)],
-    ['Cans sold', (s) => String(s.cansSold)],
-    ['Sales', (s) => `$${s.sales}`],
-    ['Tips', (s) => `$${s.tips}`],
-  ]
+  const { stock } = day
   const sheens = unlocks.sheens.map((id) => `${sheenName(id)} ${stock.sheens[id]}`)
   const ingredients = (Object.keys(stock.ounces) as IngredientId[])
     .filter((id) => stock.ounces[id] > 0)
     .map((id) => `${ingredientName(id)} ${stock.ounces[id]} oz`)
   const colors = unlocks.colors.map((code) => colorByCode(code)?.name ?? code)
   return (
-    <section className="day-panel" aria-labelledby="day-panel-title">
+    <section
+      className={results ? 'day-panel day-panel-results' : 'day-panel'}
+      aria-labelledby="day-panel-title"
+    >
       <h2 id="day-panel-title">{results ? `Day ${day.number} results` : `Day ${day.number}`}</h2>
-      {results ? (
-        <table className="day-results">
-          <thead>
-            <tr>
-              <td />
-              <th scope="col">Today</th>
-              <th scope="col">All days</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(([label, value]) => (
-              <tr key={label}>
-                <th scope="row">{label}</th>
-                <td>{value(stats)}</td>
-                <td>{value(totals)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {results && day.results ? (
+        <>
+          <ResultsTable day={day} results={day.results} />
+          {day.review && (
+            <ShelfReview
+              review={day.review}
+              partnerName={partnerName}
+              onReview={onReview ?? (() => {})}
+              disabled={disabled}
+            />
+          )}
+        </>
       ) : (
         <div className="day-forecast">
           <p>
@@ -111,6 +107,7 @@ export function DayPanel({
             On hand: {stock.emptyCans} empty cans; {sheens.join(', ')}; {ingredients.join(', ')}.
           </p>
           <p>Colors: {colors.join(', ')}.</p>
+          {saveNote && <p className="day-save-note">{saveNote}</p>}
         </div>
       )}
       {counting ? (

@@ -69,6 +69,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Quiet end of the opening (from 3.1).** Default: no arrivals in the last 30 s of the 4 minutes. Alternative: arrivals right up to closing.
 - **Saving mid-day (from 3.1).** Default: Continue replays that day from before opening, keeping the in-progress sales. Alternative: only allow saving between days (3.2 makes autosave between days the main path).
 - **Day 1–2 demand (from 3.1).** Default: the Days spec table (3–5 cans), much quieter than Task 2's open store (12–16). Alternative: start busier; 3.7 retunes from the bots.
+- **Stored paint in operating profit (from 3.2).** Default: no, shown separately as an asset. Alternative: count it as inventory value.
+- **Unfinished cans on the shelf during the day (from 3.2).** Default: the shelf takes any can; unfinished cans only cost a slot at review. Alternative: refuse unfinished cans on the shelf (3.5).
+- **Starting the shelf review pre-filled (from 3.2).** Default: it starts with a valid choice (oldest finished cans kept), so Next day is never blocked. Alternative: nothing marked, players must choose.
 
 ## Defaults to tune in playtesting
 

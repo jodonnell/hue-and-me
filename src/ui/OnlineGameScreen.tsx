@@ -10,6 +10,7 @@ import {
 } from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { PausePanel } from './PausePanel'
+import { savedTime } from './savedTime'
 import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
 import { SettingsScreen } from './SettingsScreen'
@@ -96,6 +97,11 @@ export default function OnlineGameScreen({
     (ready: boolean, readyFor: DayStep) => game.sendPanel({ kind: 'dayReady', ready, readyFor }),
     [game]
   )
+  const reviewCan = useCallback(
+    (canId: string, keep: boolean, day: number) =>
+      game.sendPanel({ kind: 'reviewCan', canId, keep, day }),
+    [game]
+  )
   const confirmDay = useCallback(() => {
     game.confirmDay?.()
   }, [game])
@@ -112,6 +118,7 @@ export default function OnlineGameScreen({
   // Anything else worth knowing while playing (e.g. the host lost the matchmaking server).
   const notice = !problem && !paused ? view.notice : null
   const running = view.phase === 'started' && !problem
+  const saveNote = autosaveNote(view, game.role, hud.day.number)
   const hasMenu = onOpenMenu !== undefined && onCloseMenu !== undefined
   // This player's menu, as the host's pause has it (the guest's shows once the host has it).
   const menuView: MenuView =
@@ -187,6 +194,8 @@ export default function OnlineGameScreen({
           confirms={game.role === 'host'}
           hostName={game.role === 'host' ? (me?.name ?? 'the host') : partnerName}
           onReady={readyForDay}
+          onReview={reviewCan}
+          saveNote={saveNote}
           onConfirm={game.role === 'host' ? confirmDay : null}
           disabled={paused}
         />
@@ -269,4 +278,23 @@ export default function OnlineGameScreen({
       )}
     </main>
   )
+}
+
+/**
+ * Before a day opens: what became of the autosave made when the last day ended (a save of this
+ * day), or `null` if there isn't one.
+ */
+function autosaveNote(view: LobbyView, role: NetGame['role'], day: number): string | null {
+  const saved = view.saved
+  if (!saved || saved.save.campaign.day !== day) return null
+  const when = savedTime(saved.save.savedAt)
+  const kept = saved.outcome === 'stored' || saved.outcome === 'alreadySaved'
+  if (role === 'host') {
+    return kept
+      ? `Saved (${when}): Continue starts here, at day ${day}.`
+      : `The day couldn't be saved in this browser.`
+  }
+  return kept
+    ? `The host saved the campaign (${when}); a copy is in your Continue list.`
+    : `The host saved the campaign (${when}), but no copy was kept in this browser.`
 }

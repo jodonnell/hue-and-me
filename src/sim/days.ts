@@ -3,6 +3,7 @@ import { CONFIG, secondsToTicks, type Config } from './config'
 import { daySchedule, openTicks } from './demand'
 import { log } from './log'
 import { releaseAllMixerLocks } from './mixer'
+import { applyReview, defaultDiscards } from './review'
 import type { DayState, DayStep, GameState, PlayerId, StoreStats } from './types'
 
 /*
@@ -13,7 +14,9 @@ import type { DayState, DayStep, GameState, PlayerId, StoreStats } from './types
  * production stops, every customer still inside walks out (unserved ones count as lost, their
  * set-aside cans go back to plain finished paint where they are, and collection spots clear),
  * and once they're out (or after `lightsOutSeconds`) the results show. From the results both
- * mark ready again and the host confirms to go on to the next day's before opening.
+ * mark ready again and the host confirms to go on to the next day's before opening. At the
+ * results players also make the round-end review (which cans are kept; see `review.ts`), carried
+ * out once when the host confirms.
  *
  * Production only happens while `open` or `after hours`: in every other phase nobody can
  * interact (players can still walk around), mixers stop pouring and shakers and lids keep their
@@ -26,7 +29,17 @@ import type { DayState, DayStep, GameState, PlayerId, StoreStats } from './types
 
 /** Plain zero totals. */
 export function zeroStats(): StoreStats {
-  return { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 }
+  return {
+    cansSold: 0,
+    sales: 0,
+    tips: 0,
+    customersServed: 0,
+    customersLost: 0,
+    materialCost: 0,
+    waste: 0,
+    fulfilmentTicks: 0,
+    satisfaction: 0,
+  }
 }
 
 /** Adds `delta` to both the lifetime totals and the day's. */
@@ -49,6 +62,7 @@ export function newDay(number: number, seed: number): DayState {
     arrivals: [],
     stats: zeroStats(),
     seed: seed >>> 0,
+    discard: [],
   }
 }
 
@@ -104,17 +118,34 @@ export function confirmDayProblem(state: GameState): string | null {
 }
 
 /**
+ * Carries out the round-end review (see `review.ts`) and records what it threw away as waste in
+ * today's and the lifetime totals, once: the review is empty afterwards. Only at lights out (with
+ * the review the results would start with) or the results; any other time it changes nothing.
+ */
+export function settleReview(state: GameState, config: Config = CONFIG): GameState {
+  const { phase } = state.day
+  if (phase !== 'results' && phase !== 'lightsOut') return state
+  const discard = phase === 'results' ? state.day.discard : defaultDiscards(state, config)
+  const { state: reviewed, wasted } = applyReview(state, discard, config)
+  return wasted > 0 ? addStats(reviewed, { waste: wasted }) : reviewed
+}
+
+/**
  * The host confirms: before opening, the countdown starts (the store opens at once with no
- * countdown configured) and the ready marks are done with; from the results, the next day's
- * before opening. Refused unless
- * every player is ready (see `confirmDayProblem`).
+ * countdown configured) and the ready marks are done with; from the results, the round-end
+ * review is carried out (`settleReview`) and the next day's before opening follows. Refused
+ * unless every player is ready (see `confirmDayProblem`).
  */
 export function confirmDay(state: GameState, config: Config = CONFIG): Outcome<GameState> {
   const problem = confirmDayProblem(state)
   if (problem) return { ok: false, reason: problem }
   if (state.day.phase === 'results') {
     log.info('Next day', { day: state.day.number + 1 })
-    return { ok: true, value: { ...state, day: newDay(state.day.number + 1, state.day.seed) } }
+    const reviewed = settleReview(state, config)
+    return {
+      ok: true,
+      value: { ...reviewed, day: newDay(state.day.number + 1, state.day.seed) },
+    }
   }
   if (config.days.countdownSeconds <= 0) return { ok: true, value: openStore(state, config) }
   const ticksLeft = secondsToTicks(config.days.countdownSeconds, config)
@@ -180,16 +211,22 @@ export function turnLightsOut(state: GameState, config: Config = CONFIG): GameSt
 
 /**
  * The results: anyone still walking out is gone, and nobody is ready yet. Their orders went at
- * lights out; any can still set aside for an order becomes plain finished paint, as there.
+ * lights out; any can still set aside for an order becomes plain finished paint, as there. The
+ * round-end review starts with completed paint kept as far as the shelf has room
+ * (`defaultDiscards`).
  */
-function showResults(state: GameState): GameState {
+function showResults(state: GameState, config: Config): GameState {
   log.info('Day over', { day: state.day.number, ...state.day.stats })
+  const cans = state.cans.map((c): typeof c =>
+    c.assignment ? { ...c, state: 'finished', assignment: null } : c
+  )
+  const discard = defaultDiscards({ cans, layout: state.layout }, config)
   return {
     ...state,
     customers: [],
     orders: [],
-    cans: state.cans.map((c) => (c.assignment ? { ...c, state: 'finished', assignment: null } : c)),
-    day: { ...state.day, phase: 'results', ticksLeft: null, ready: [], arrivals: [] },
+    cans,
+    day: { ...state.day, phase: 'results', ticksLeft: null, ready: [], arrivals: [], discard },
   }
 }
 
@@ -221,7 +258,9 @@ export function advanceDay(state: GameState, config: Config = CONFIG): GameState
     case 'afterHours':
       return ticksLeft === 0 ? turnLightsOut(counted, config) : counted
     case 'lightsOut':
-      return ticksLeft === 0 || state.customers.length === 0 ? showResults(counted) : counted
+      return ticksLeft === 0 || state.customers.length === 0
+        ? showResults(counted, config)
+        : counted
     case 'results':
       return state
   }

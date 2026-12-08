@@ -79,6 +79,16 @@ export interface HostGameOptions {
   timers: Timers
   now?: Clock
   config?: Config
+  /**
+   * Called once the host has confirmed a day's results (the round-end review is carried out and
+   * the next day's before opening has begun), with the new state: the autosave.
+   */
+  onDayEnded?: (state: GameState) => void
+  /**
+   * Called once when a day's results appear (before the review is confirmed), with that state:
+   * the autosave that keeps the day if the host leaves at the results.
+   */
+  onResults?: (state: GameState) => void
 }
 
 export function createHostGame({
@@ -89,6 +99,8 @@ export function createHostGame({
   timers,
   now = realClock,
   config = CONFIG,
+  onDayEnded,
+  onResults,
 }: HostGameOptions): HostGame {
   const guestId: PlayerId = selfId === 'p1' ? 'p2' : 'p1'
   const input = createKeyboardInput()
@@ -137,6 +149,7 @@ export function createHostGame({
       current = tick(current, { [selfId]: own, [guestId]: guestInputs.next() }, config)
       if (current.tick % snapshotEvery === 0) snapshotDue = true
       updateHud()
+      if (previous.day.phase !== 'results' && current.day.phase === 'results') onResults?.(current)
     },
   })
 
@@ -208,11 +221,15 @@ export function createHostGame({
     confirmDay() {
       if (stopped) return 'The game has ended.'
       if (paused) return 'The game is paused.'
+      const ended = current.day.phase === 'results'
       const result = confirmDay(current, config)
       if (!result.ok) return result.reason
       current = result.value
+      // The review moved and threw away cans: draw the new state without easing from the old.
+      if (ended) previous = current
       snapshotDue = true
       updateHud()
+      if (ended) onDayEnded?.(current)
       return null
     },
     receive(guestInput) {

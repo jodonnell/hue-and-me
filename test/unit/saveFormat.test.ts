@@ -9,6 +9,7 @@ import {
   parseSave,
 } from '../../src/save'
 import {
+  emptyStats,
   emptyCanContents,
   hammerTicks,
   setLogSink,
@@ -247,7 +248,7 @@ describe('parseSave', () => {
         },
       },
     })
-    expect(SAVE_FORMAT_VERSION).toBe(4)
+    expect(SAVE_FORMAT_VERSION).toBe(5)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -439,7 +440,7 @@ describe('format 3: cash, totals and carried cans', () => {
           ...sampleSave().campaign,
           carriedCans: [],
           cash: 150,
-          stats: { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 },
+          stats: emptyStats(),
         },
       },
     })
@@ -447,7 +448,14 @@ describe('format 3: cash, totals and carried cans', () => {
 
   it('keeps cash, totals and carried cans, and leaves out a carried can it cannot read', () => {
     setLogSink(() => {})
-    const stats = { cansSold: 4, sales: 110, tips: 7, customersServed: 3, customersLost: 2 }
+    const stats = {
+      ...emptyStats(),
+      cansSold: 4,
+      sales: 110,
+      tips: 7,
+      customersServed: 3,
+      customersLost: 2,
+    }
     const result = parseSave(
       rawCampaign({
         cash: 321,
@@ -485,5 +493,38 @@ describe('format 3: cash, totals and carried cans', () => {
     ],
   ])('refuses %s', (_name, change) => {
     expect(parseSave(rawCampaign(change))).toEqual({ ok: false, error: 'invalid' })
+  })
+})
+
+describe('format 5: end-of-day results', () => {
+  it('loads a format 4 save with zero material cost, waste, fulfilment and satisfaction', () => {
+    const v4Stats = { cansSold: 4, sales: 110, tips: 7, customersServed: 3, customersLost: 2 }
+    const result = parseSave({
+      ...raw(),
+      version: 4,
+      campaign: { ...(raw().campaign as object), stats: v4Stats, day: 6 },
+    })
+    expect(result).toEqual({
+      ok: true,
+      save: {
+        ...sampleSave(),
+        campaign: { ...sampleSave().campaign, stats: { ...emptyStats(), ...v4Stats }, day: 6 },
+      },
+    })
+  })
+
+  it('keeps every total of a format 5 save, and refuses a missing one', () => {
+    const stats = {
+      ...emptyStats(),
+      materialCost: 40,
+      waste: 9,
+      fulfilmentTicks: 3600,
+      satisfaction: 21_000,
+    }
+    const result = parseSave(rawCampaign({ stats }))
+    expect(result.ok && result.save.campaign.stats).toEqual(stats)
+    const missing: Partial<typeof stats> = { ...stats }
+    delete missing.waste
+    expect(parseSave(rawCampaign({ stats: missing }))).toEqual({ ok: false, error: 'invalid' })
   })
 })

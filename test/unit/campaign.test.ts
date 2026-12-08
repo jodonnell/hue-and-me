@@ -37,7 +37,17 @@ describe('captureCampaign', () => {
     const base = createGame(1)
     const stock = { ...base.stock, emptyCans: 3 }
     const unlocks = { ...base.unlocks, colors: ['WHT-01'] }
-    const stats = { cansSold: 2, sales: 52, tips: 3, customersServed: 1, customersLost: 1 }
+    const stats = {
+      cansSold: 2,
+      sales: 52,
+      tips: 3,
+      customersServed: 1,
+      customersLost: 1,
+      materialCost: 0,
+      waste: 0,
+      fulfilmentTicks: 0,
+      satisfaction: 0,
+    }
     const game = withCans({ ...base, stock, unlocks, cash: 205, stats }, [
       shelfCan('can-1', 1),
       { ...shelfCan('can-2', 0), location: { kind: 'player', playerId: 'p1' } },
@@ -267,7 +277,17 @@ describe('saving unfinished business', () => {
   })
 
   it('restores cash and totals', () => {
-    const stats = { cansSold: 3, sales: 80, tips: 4, customersServed: 2, customersLost: 1 }
+    const stats = {
+      cansSold: 3,
+      sales: 80,
+      tips: 4,
+      customersServed: 2,
+      customersLost: 1,
+      materialCost: 0,
+      waste: 0,
+      fulfilmentTicks: 0,
+      satisfaction: 0,
+    }
     const game = createGameFromCampaign(1, {
       players: [
         { id: 'p1', name: 'Rosa', apron: 'teal' },

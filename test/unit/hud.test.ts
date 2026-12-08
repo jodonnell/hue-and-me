@@ -1,6 +1,7 @@
 import { playerHudEqual, selectPlayerHud, type PlayerHud } from '@/src/session/hud'
 import { startingStock, startingUnlocks } from '@/src/sim/cans'
 import { CONFIG } from '@/src/sim/config'
+import { zeroStats } from '@/src/sim/days'
 import type { GameState } from '@/src/sim/types'
 import { gameWithPlayers, testCan } from './simHelpers'
 
@@ -39,9 +40,11 @@ describe('selectPlayerHud', () => {
         partnerReady: false,
         canConfirm: false,
         forecast: { min: 3, max: 5 },
-        stats: { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 },
-        totals: { cansSold: 0, sales: 0, tips: 0, customersServed: 0, customersLost: 0 },
+        stats: zeroStats(),
+        totals: zeroStats(),
         stock: startingStock(CONFIG),
+        results: null,
+        review: null,
       },
     })
   })

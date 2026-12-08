@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { act } from 'react'
-import { createLocalGame, type DayHud } from '@/src/session'
+import { createLocalGame, type DayHud, type ReviewCanHud } from '@/src/session'
 import { CONFIG, createGame, startingStock } from '@/src/sim'
 import { DayClock, DayPanel } from '@/src/ui/DayPanels'
 import { clockText, dayClockText } from '@/src/ui/dayText'
@@ -16,9 +16,31 @@ function day(patch: Partial<DayHud> = {}): DayHud {
     partnerReady: false,
     canConfirm: false,
     forecast: { min: 5, max: 7 },
-    stats: { cansSold: 4, sales: 104, tips: 9, customersServed: 3, customersLost: 1 },
-    totals: { cansSold: 10, sales: 260, tips: 21, customersServed: 8, customersLost: 2 },
+    stats: {
+      cansSold: 4,
+      sales: 104,
+      tips: 9,
+      customersServed: 3,
+      customersLost: 1,
+      materialCost: 0,
+      waste: 0,
+      fulfilmentTicks: 0,
+      satisfaction: 0,
+    },
+    totals: {
+      cansSold: 10,
+      sales: 260,
+      tips: 21,
+      customersServed: 8,
+      customersLost: 2,
+      materialCost: 0,
+      waste: 0,
+      fulfilmentTicks: 0,
+      satisfaction: 0,
+    },
     stock: startingStock(),
+    results: null,
+    review: null,
     ...patch,
   }
 }
@@ -101,17 +123,148 @@ describe('the day panel', () => {
     expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull()
   })
 
-  it("shows the day's results and the next day's ready flow", () => {
-    panel(day({ phase: 'results', readyFor: { day: 3, step: 'next' } }), true)
+  it("shows the day's results, rating and the next day's ready flow", () => {
+    const stats = { ...day().stats, materialCost: 36, waste: 5 }
+    panel(
+      day({
+        phase: 'results',
+        readyFor: { day: 3, step: 'next' },
+        stats,
+        totals: { ...day().totals, materialCost: 90, waste: 5 },
+        results: {
+          day: 3,
+          customersServed: 3,
+          customersLost: 1,
+          cansSold: 4,
+          sales: 104,
+          tips: 9,
+          materialCost: 36,
+          waste: 14,
+          storedValue: 19,
+          averageFulfilmentSeconds: 65,
+          satisfactionPercent: 58,
+          operatingProfit: 63,
+          cash: 213,
+          lifetimeSales: 260,
+          rating: 'bronze',
+        },
+        review: { day: 3, shelfCapacity: 2, shelfUsed: 0, cans: [] },
+      }),
+      true
+    )
     expect(screen.getByRole('heading', { name: 'Day 3 results' })).toBeInTheDocument()
     expect(screen.getByText('Customers served').nextSibling).toHaveTextContent('3')
     expect(screen.getByText('Customers lost').nextSibling).toHaveTextContent('1')
     expect(screen.getByText('Sales').nextSibling).toHaveTextContent('$104')
     expect(screen.getByText('Tips').nextSibling).toHaveTextContent('$9')
+    expect(screen.getByText('Material cost').nextSibling).toHaveTextContent('$36')
+    // Waste counts the review's pending throw-aways ($9 here) in both columns.
+    expect(screen.getByText('Waste').nextSibling).toHaveTextContent('$14')
+    expect(screen.getByText('Waste').nextSibling?.nextSibling).toHaveTextContent('$14')
     // Beside each, the total over every day.
     expect(screen.getByText('Sales').nextSibling?.nextSibling).toHaveTextContent('$260')
     expect(screen.getByRole('columnheader', { name: 'All days' })).toBeInTheDocument()
+    expect(screen.getByText('Stored paint value').nextSibling).toHaveTextContent('$19')
+    expect(screen.getByText('Average time per order').nextSibling).toHaveTextContent('1:05')
+    expect(screen.getByText('Satisfaction').nextSibling).toHaveTextContent('58%')
+    expect(screen.getByText('Operating profit').nextSibling).toHaveTextContent('$63')
+    expect(screen.getByText('Cash').nextSibling).toHaveTextContent('$213')
+    expect(screen.getByText('Lifetime sales').nextSibling).toHaveTextContent('$260')
+    expect(screen.getByText(/Rating:/)).toHaveTextContent('Rating: Bronze')
+    expect(screen.getByText('No cans left in the store.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next day' })).toBeDisabled()
+  })
+
+  it('lists every can for the review; keeping one the shelf has no room for is off', () => {
+    const can = (patch: Partial<ReviewCanHud>): ReviewCanHud => ({
+      id: 'can-1',
+      color: 'BLU-02',
+      sheen: 'matte',
+      state: 'finished',
+      ounces: 4,
+      place: 'shelf',
+      heldBy: null,
+      completed: true,
+      keep: true,
+      canKeep: true,
+      cost: 10,
+      ...patch,
+    })
+    const onReview = vi.fn()
+    render(
+      <DayPanel
+        day={day({
+          phase: 'results',
+          readyFor: { day: 3, step: 'next' },
+          results: {
+            ...day().stats,
+            day: 3,
+            storedValue: 10,
+            averageFulfilmentSeconds: null,
+            satisfactionPercent: null,
+            operatingProfit: 0,
+            cash: 150,
+            lifetimeSales: 0,
+            rating: null,
+          },
+          review: {
+            day: 3,
+            shelfCapacity: 2,
+            shelfUsed: 2,
+            cans: [
+              can({}),
+              can({ id: 'can-2', place: 'hands', heldBy: 'partner' }),
+              can({ id: 'can-3', place: 'pickupArea', keep: false, canKeep: false }),
+              can({
+                id: 'can-4',
+                color: null,
+                ounces: 2,
+                state: 'mixing',
+                place: 'mixer',
+                completed: false,
+              }),
+            ],
+          },
+        })}
+        unlocks={{ colors: [], sheens: [] }}
+        partnerName="Theo"
+        confirms
+        hostName="Rosa"
+        onReady={() => {}}
+        onConfirm={() => {}}
+        onReview={onReview}
+      />
+    )
+    expect(screen.getByText(/Rating:/)).toHaveTextContent('No rating')
+    expect(screen.getByText(/Shelf: 2 of 2 used/)).toBeInTheDocument()
+    expect(screen.getByText(/in Theo's hands/)).toBeInTheDocument()
+    const rows = screen.getAllByRole('listitem').filter((li) => li.closest('.day-review-list'))
+    expect(rows).toHaveLength(4)
+    expect(rows[3]).toHaveTextContent('Custom mix Matte, being mixed (in the mixer, $10)')
+    const third = within(rows[2])
+    expect(third.getByRole('button', { name: 'Keep' })).toBeDisabled()
+    expect(third.getByRole('button', { name: 'Throw away' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'Throw away' }))
+    expect(onReview).toHaveBeenCalledWith('can-1', false, 3)
+  })
+
+  it('says the last day was saved before opening', () => {
+    render(
+      <DayPanel
+        day={day()}
+        unlocks={{ colors: [], sheens: [] }}
+        partnerName="Theo"
+        confirms
+        hostName="Rosa"
+        onReady={() => {}}
+        onConfirm={() => {}}
+        saveNote="Saved: Continue starts here, at day 3."
+      />
+    )
+    expect(screen.getByText('Saved: Continue starts here, at day 3.')).toBeInTheDocument()
   })
 
   it('is hidden while the store is open', () => {

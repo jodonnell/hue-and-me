@@ -152,12 +152,19 @@ describe('delivering a can straight to the customer', () => {
     const extra = 1
     expect(done.cans).toEqual([])
     expect(done.cash).toBe(CONFIG.pricing.startingCash + SKY_BLUE_MATTE + tip + extra)
+    // The can's material cost is the cost of goods sold; 100 ticks since the order was placed;
+    // 1500 of 1900 patience left is 78.95% satisfaction (kept in basis points).
+    expect(start.cans[0].cost).toBe(10)
     expect(done.stats).toEqual({
       cansSold: 1,
       sales: SKY_BLUE_MATTE,
       tips: tip + extra,
       customersServed: 1,
       customersLost: 0,
+      materialCost: 10,
+      waste: 0,
+      fulfilmentTicks: 100,
+      satisfaction: 7895,
     })
     expect(done.orders).toEqual([])
     expect(done.customers[0]).toMatchObject({ phase: 'leaving', exit: 'happy', waitSpot: null })

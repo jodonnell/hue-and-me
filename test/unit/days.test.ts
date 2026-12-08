@@ -20,6 +20,7 @@ import {
   shakeTicks,
   spawnCustomer,
   tick,
+  zeroStats,
   type Config,
   type Customer,
   type DayStep,
@@ -216,13 +217,7 @@ describe('day phases', () => {
     s = { ...s, stats: before }
     s = runUntil(s, 'results')
     expect(s.stats).toEqual(before)
-    expect(s.day.stats).toEqual({
-      cansSold: 0,
-      sales: 0,
-      tips: 0,
-      customersServed: 0,
-      customersLost: 0,
-    })
+    expect(s.day.stats).toEqual(zeroStats())
   })
 
   it('never lets anyone work outside working hours; walking is fine', () => {
