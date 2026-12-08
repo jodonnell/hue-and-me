@@ -48,6 +48,8 @@ export type PanelCommand =
   | { kind: 'reviewCan'; day: number; canId: string; keep: boolean }
   /** The shop: add packages to the shared cart or take them out (see `changeCart` in the sim). */
   | { kind: 'cartChange'; step: DayStep; product: CartProduct; pack: number; delta: number }
+  /** The shop's "Restock": top the shared cart up for the day it buys for (`restockCart`). */
+  | { kind: 'restock'; step: DayStep }
   /** The arrange grid: move or turn a bought machine (see `moveMachine` in the sim). */
   | { kind: 'moveMachine'; move: MachineMove }
   /** After hours, "End day": choose (or unchoose) to end day `day` early (`setEndDayVote`). */
@@ -110,6 +112,8 @@ export function panelCommandInput(command: PanelCommand): Omit<PlayerInput, 'mov
           delta: command.delta,
         },
       }
+    case 'restock':
+      return { action: 'restock', restock: { ...command.step } }
     case 'moveMachine':
       return {
         action: 'moveMachine',
@@ -216,6 +220,7 @@ export function createProductionPanels({
       c?.kind === 'dayReady' ||
       c?.kind === 'reviewCan' ||
       c?.kind === 'cartChange' ||
+      c?.kind === 'restock' ||
       c?.kind === 'moveMachine' ||
       c?.kind === 'endDay' ||
       c?.kind === 'tutorial'

@@ -169,7 +169,7 @@ describe('the shop in networked play', () => {
     })
     // The guest sees the delivery and the cash.
     expect(guest.getHud().cash).toBe(state.cash)
-    expect(guest.getHud().day.stock).toEqual(state.stock)
+    expect(guest.latestState().stock).toEqual(state.stock)
     expect(guest.getHud().day.shop).toMatchObject({ step: { day: 2, step: 'open' }, packages: 0 })
     expect(packPrice('blue')).toBe(16)
   })

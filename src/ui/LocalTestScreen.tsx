@@ -103,6 +103,7 @@ export default function LocalTestScreen({
       game.sendPanel({ kind: 'cartChange', step, product, pack, delta }),
     [game]
   )
+  const restock = useCallback((step: DayStep) => game.sendPanel({ kind: 'restock', step }), [game])
   const moveMachine = useCallback(
     (move: MachineMove) => game.sendPanel({ kind: 'moveMachine', move }),
     [game]
@@ -172,13 +173,13 @@ export default function LocalTestScreen({
       <div ref={hostRef} className="game-host" data-testid="game-host" />
       <DayPanel
         day={hud.day}
-        unlocks={hud.unlocks}
         partnerName={`${PLAYER_NAMES.p2} (stands still)`}
         confirms
         hostName={PLAYER_NAMES.p1}
         onReady={readyForDay}
         onReview={reviewCan}
         onCartChange={changeCart}
+        onRestock={restock}
         onMoveMachine={moveMachine}
         onConfirm={confirmDay}
         disabled={menuOpen}

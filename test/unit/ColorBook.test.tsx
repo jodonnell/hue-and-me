@@ -207,7 +207,12 @@ describe('the color book', () => {
     expect(settings.get().pinnedColors).toHaveLength(6)
     fireEvent.click(screen.getByRole('button', { name: 'Pin GRN-01 Green Light' }))
     expect(settings.get().pinnedColors).toHaveLength(6)
-    expect(screen.getByRole('status')).toHaveTextContent('Up to 6 pins: unpin one first.')
+    // The day panel's cart counts are statuses too: pick the notice out by its text.
+    expect(
+      screen
+        .getAllByRole('status')
+        .filter((s) => s.textContent?.includes('Up to 6 pins: unpin one first.'))
+    ).toHaveLength(1)
   })
 
   it("doesn't pause the game: no menu, movement keys still walk once out of the search box", () => {

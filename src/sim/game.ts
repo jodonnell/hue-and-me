@@ -16,7 +16,7 @@ import { log } from './log'
 import { applyMixerCommand, expireMixerLocks, movementInput, pourAtPanel } from './mixer'
 import { IDLE_INPUT, isPlayerPlacementFree, movePlayer, sanitizeInput } from './movement'
 import { claimOrder, refreshOrderStatuses } from './orders'
-import { changeCart } from './purchasing'
+import { changeCart, restockCart } from './purchasing'
 import { moveMachine } from './arrange'
 import { reviewCan } from './review'
 import { createRng } from './rng'
@@ -143,7 +143,7 @@ export function createTutorialGame(
  * A `claimOrder` command (a ticket's "mine" button) runs with the other commands in step 2, as
  * do deliveries to customers (interact on a customer, paid at once), `dayReady` marks,
  * round-end review marks (`reviewCan`, at the results only; see `review.ts`) and shopping cart
- * changes (`cartChange`, before opening and at the results; see `purchasing.ts`), and so do
+ * changes (`cartChange`, and `restock`, before opening and at the results; see `purchasing.ts`), and so do
  * machine moves (`moveMachine`, at the same times; see `arrange.ts`) and end-day votes (`endDay`,
  * after hours; see `days.ts`), and tutorial commands (`tutorial`: the color book opened, or a
  * skip; see `tutorial.ts`).
@@ -199,6 +199,13 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
       const changed = changeCart(next, id, input.cart, config)
       if (changed.ok) next = changed.value
       else log.debug('Command rejected', { playerId: id, action, reason: changed.reason })
+      return
+    }
+    if (action === 'restock') {
+      if (!input.restock) return
+      const restocked = restockCart(next, id, input.restock, config)
+      if (restocked.ok) next = restocked.value
+      else log.debug('Command rejected', { playerId: id, action, reason: restocked.reason })
       return
     }
     if (action === 'moveMachine') {

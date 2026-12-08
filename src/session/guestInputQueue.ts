@@ -102,6 +102,7 @@ export function createGuestInputQueue({
     if (input.readyFor !== undefined) result.readyFor = { ...input.readyFor }
     if (input.review !== undefined) result.review = { ...input.review }
     if (input.cart !== undefined) result.cart = { ...input.cart, step: { ...input.cart.step } }
+    if (input.restock !== undefined) result.restock = { ...input.restock }
     if (input.machine !== undefined) {
       result.machine = { ...input.machine, step: { ...input.machine.step } }
     }
@@ -164,6 +165,7 @@ export function createGuestInputQueue({
               readyFor: input.readyFor,
               review: input.review,
               cart: input.cart,
+              restock: input.restock,
               machine: input.machine,
               endDay: input.endDay,
               tutorial: input.tutorial,

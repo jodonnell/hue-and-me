@@ -1,10 +1,4 @@
-import type {
-  DayHud,
-  ShopExpansionHud,
-  ShopHud,
-  ShopMachineHud,
-  ShopProductHud,
-} from '@/src/session'
+import type { ShopExpansionHud, ShopHud, ShopMachineHud, ShopProductHud } from '@/src/session'
 import {
   CONFIG,
   formatOunces,
@@ -13,23 +7,22 @@ import {
   toUnits,
   type MachineKind,
   type CartProduct,
-  type DayForecast,
   type DayStep,
-  type ProductId,
+  type IngredientId,
   type ProductKind,
 } from '@/src/sim'
 import { moneyText } from './dayText'
-import { expansionUnlockNote, machineUnlockNote, productUnlockNote } from './unlockText'
+import { IngredientSymbol } from './IngredientSymbol'
+import { expansionUnlockNote } from './unlockText'
 
 /*
- * The shared shop between days (the Inventory spec): a tab per kind of supply (empty cans,
- * sheens, ingredients), one for storage, one for equipment (machines) and one for expansions (the
- * warehouse and the rooms after it), with what's on hand now and once the cart is delivered,
- * each supply's one package (1 can, 1 sheen unit, 8 oz) with a "−" and "+", its price, the bulk
- * discounts that apply by themselves past a quantity and the line's total, the shelf upgrades
- * (bought in order, one at a time), and the cart's total and the cash it leaves. Either player
- * adds packages or takes them out; the sim checks every change (cash, storage room, unlocks) and a
- * change clears both ready marks, so both agree to the final cart. The host's confirm buys it.
+ * The shared shop between days (the Inventory spec, made simpler in 5.8): the everyday restock
+ * ("Restock for tomorrow", and each supply with what's on hand and a "−" and "+"; bulk discounts
+ * apply by themselves past a quantity), and, out of the way under Upgrades, the machines, the
+ * shelf upgrades (bought in order) and the expansions. Under every tab: the supplier credit when
+ * it's offered or owed, and the cart's total and the cash it leaves. Either player adds packages
+ * or takes them out; the sim checks every change (cash, storage room, unlocks) and a change clears
+ * both ready marks, so both agree to the final cart. The host's confirm buys it.
  */
 
 /**
@@ -43,61 +36,11 @@ export type CartChangeHandler = (
   delta: number
 ) => void
 
-/** A product's units: "cans", "units" or "oz". */
+/** A product's units after a number: "cans", "units" or "oz". */
 function unitWord(kind: ProductKind, amount: number): string {
   if (kind === 'ingredient') return 'oz'
   if (kind === 'sheen') return amount === 1 ? 'unit' : 'units'
   return amount === 1 ? 'can' : 'cans'
-}
-
-/** A range, e.g. "3–5" or "4". */
-function rangeText(min: number, max: number): string {
-  return min === max ? String(min) : `${min}–${max}`
-}
-
-/** About how much of a product the forecast day takes, or `null` if it isn't asked for. */
-function forecastFor(forecast: DayForecast, product: ProductId): string | null {
-  if (product === 'emptyCans') {
-    return `about ${rangeText(forecast.cans.min, forecast.cans.max)} cans`
-  }
-  const sheen = forecast.sheens.find((s) => s.id === product)
-  if (sheen) return `about ${rangeText(sheen.min, sheen.max)} cans`
-  const ingredient = forecast.ingredients.find((i) => i.id === product)
-  if (ingredient) return `about ${rangeText(ingredient.min, ingredient.max)} oz`
-  return null
-}
-
-/** The forecast in words: cans, sheens and ingredients, not exact orders. */
-export function ForecastView({
-  forecast,
-  today,
-  notYet = [],
-}: {
-  forecast: DayForecast
-  today: boolean
-  /** Products that unlock on the forecast day: the shop doesn't sell them tonight. */
-  notYet?: readonly ProductId[]
-}) {
-  const when = today ? 'today' : `on day ${forecast.day}`
-  const later = (id: ProductId) =>
-    notYet.includes(id) ? ' (unlocks tomorrow — buy before opening)' : ''
-  const sheens = forecast.sheens
-    .map((s) => `${productName(s.id)} ${rangeText(s.min, s.max)}${later(s.id)}`)
-    .join(', ')
-  const ingredients = forecast.ingredients
-    .map((i) => `${productName(i.id)} ${rangeText(i.min, i.max)} oz${later(i.id)}`)
-    .join(', ')
-  return (
-    <div className="day-forecast-detail">
-      <p>
-        Forecast: about {rangeText(forecast.cans.min, forecast.cans.max)} cans of paint {when}
-        {forecast.maxOrderSize > 1 ? `, in orders of up to ${forecast.maxOrderSize} cans` : ''}.
-      </p>
-      {sheens && <p>Likely sheens (cans): {sheens}.</p>}
-      {ingredients && <p>Likely ingredients: {ingredients}.</p>}
-      <p className="day-forecast-note">A rough guide: customers choose on the day.</p>
-    </div>
-  )
 }
 
 /** The day the shop buys for: today before opening, tomorrow at the results. */
@@ -112,131 +55,165 @@ function discountText(product: ShopProductHud): string {
     .join(', ')
 }
 
+/** A small mark beside a supply's name: an empty can, a sheen's shine, an ingredient's symbol. */
+function SupplyMark({ product }: { product: ShopProductHud }) {
+  if (product.kind === 'ingredient') {
+    return <IngredientSymbol ingredient={product.id as IngredientId} />
+  }
+  if (product.kind === 'sheen') {
+    return (
+      <svg className="shop-mark" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+        <circle cx="10" cy="10" r="7" fill="#d9d2c5" stroke="#2b2620" strokeWidth="1.5" />
+        <path d="M6.5 8.5a4 4 0 0 1 3-3" fill="none" stroke="#fff" strokeWidth="2" />
+      </svg>
+    )
+  }
+  return (
+    <svg className="shop-mark" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+      <path
+        d="M5 5.5h10v10.5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 5 16z"
+        fill="#c9ccd1"
+        stroke="#2b2620"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <ellipse cx="10" cy="5.5" rx="5" ry="1.8" fill="#e6e8eb" stroke="#2b2620" strokeWidth="1.5" />
+    </svg>
+  )
+}
+
 /**
- * A product's row: name, on hand now and after delivery, forecast, its one package's price and
- * bulk discounts, "−" count "+" and the line's total.
+ * A supply's row: its mark and name (with the package for ingredients: "White · 8 oz"), what's on
+ * hand, "−" count "+", and the price: a package's before anything is in the cart, then the line's
+ * total with a small tag once a bulk discount applies.
  */
-function ProductRow({
+function SupplyRow({
   product,
   shop,
-  forecast,
   onChange,
   disabled,
 }: {
   product: ShopProductHud
   shop: ShopHud
-  /** `null` hides "Needed" (the tutorial's shop has no real day to forecast). */
-  forecast: DayForecast | null
   onChange: CartChangeHandler
   disabled: boolean
 }) {
   const name = productName(product.id)
   // Ingredients in stock may be fractional (5.4): shown to a tenth of an ounce.
-  const words = (n: number) =>
-    `${product.kind === 'ingredient' ? formatOunces(toUnits(n)) : n} ${unitWord(product.kind, n)}`
-  const needed = forecast ? forecastFor(forecast, product.id) : null
-  const pack = words(product.packUnits)
+  const amount = (n: number) =>
+    product.kind === 'ingredient' ? `${formatOunces(toUnits(n))} oz` : String(n)
+  const pack = `${product.packUnits} ${unitWord(product.kind, product.packUnits)}`
   const label = product.packUnits === 1 ? name : `${name}, ${pack}`
   const discounts = discountText(product)
-  // Why no more can be added (also the "+" button's tooltip).
-  const refusal = product.unlocked ? product.addProblem : null
   return (
-    <li className={product.unlocked ? 'shop-product' : 'shop-product locked'}>
-      <div className="shop-product-head">
+    <li className="shop-supply">
+      <span className="shop-supply-name">
+        <SupplyMark product={product} />
         <strong>{name}</strong>
-        <span className="shop-onhand">
-          On hand {words(product.stock)}
-          {product.projected !== product.stock && <> → {words(product.projected)}</>}
-        </span>
-        {product.unlocked && needed && <span className="shop-needed">Needed: {needed}</span>}
-      </div>
-      {product.unlocked ? (
-        <>
-          <div className="shop-line" role="group" aria-label={label}>
-            <span className="shop-price">
-              {pack} {moneyText(product.packPrice)}
-              {discounts && <span className="shop-discounts"> · {discounts}</span>}
-            </span>
-            <span className="shop-pack-count">
-              <button
-                type="button"
-                className="small-button"
-                aria-label={`Remove ${label}`}
-                disabled={disabled || product.count === 0}
-                onClick={() => onChange(shop.step, product.id, 0, -1)}
-              >
-                −
-              </button>
-              <output aria-label={`${label} in cart`}>{product.count}</output>
-              <button
-                type="button"
-                className="small-button"
-                aria-label={`Add ${label}`}
-                title={product.addProblem ?? undefined}
-                disabled={disabled || product.addProblem !== null}
-                onClick={() => onChange(shop.step, product.id, 0, 1)}
-              >
-                +
-              </button>
-            </span>
-            <span className="shop-line-total" aria-label={`${name} line total`}>
-              {product.count > 0 ? moneyText(product.lineTotal) : ''}
-              {product.count > 0 && product.discountPercent > 0 && (
-                <span className="shop-discount"> ({product.discountPercent}% off)</span>
-              )}
-            </span>
-          </div>
-          {refusal && <p className="shop-refusal">{refusal}</p>}
-        </>
-      ) : (
-        <p className="shop-locked">Locked: {productUnlockNote(product.id, shopDay(shop))}</p>
-      )}
+        {product.kind === 'sheen' && <span className="shop-supply-kind"> sheen</span>}
+        {product.packUnits !== 1 && <span className="shop-supply-kind"> · {pack}</span>}
+      </span>
+      <span className="shop-have">You have {amount(product.stock)}</span>
+      <span className="shop-pack-count" role="group" aria-label={label}>
+        <button
+          type="button"
+          className="small-button"
+          aria-label={`Remove ${label}`}
+          disabled={disabled || product.count === 0}
+          onClick={() => onChange(shop.step, product.id, 0, -1)}
+        >
+          −
+        </button>
+        <output aria-label={`${label} in cart`}>{product.count}</output>
+        <button
+          type="button"
+          className="small-button"
+          aria-label={`Add ${label}`}
+          title={product.addProblem ?? undefined}
+          disabled={disabled || product.addProblem !== null}
+          onClick={() => onChange(shop.step, product.id, 0, 1)}
+        >
+          +
+        </button>
+      </span>
+      <span
+        className="shop-line-total"
+        aria-label={`${name} price`}
+        title={discounts ? `Bulk discount: ${discounts}` : undefined}
+      >
+        {product.count > 0 ? (
+          <>
+            {moneyText(product.lineTotal)}
+            {product.discountPercent > 0 && (
+              <span className="shop-discount-tag">{product.discountPercent}% off</span>
+            )}
+          </>
+        ) : (
+          <span className="shop-each">{moneyText(product.packPrice)} each</span>
+        )}
+      </span>
     </li>
   )
 }
 
-/** The storage limits for a tab's kind of supply. */
-function roomText(kind: ProductKind, shop: ShopHud): string {
-  const { capacity, sheenUnits } = shop
-  if (kind === 'emptyCans') return `The store keeps up to ${capacity.emptyCans} empty cans.`
-  if (kind === 'sheen') {
-    const after = sheenUnits.projected !== sheenUnits.now ? ` → ${sheenUnits.projected}` : ''
-    return `The store keeps up to ${capacity.sheenUnits} sheen units in all (on hand ${sheenUnits.now}${after}).`
-  }
-  return `The store keeps up to ${capacity.ouncesPerIngredient} oz of each ingredient.`
-}
-
-/** One supply tab: every product of that kind (locked ones marked). */
-export function ShopTab({
-  kind,
+/**
+ * The everyday restock (5.8): "Restock for tomorrow" (or today, before opening), which tops the
+ * cart up for the day the shop buys for, then every supply the shop sells with what's on hand and
+ * a "−" and "+". Locked supplies aren't listed. Storage limits and the cash show only as a short
+ * note when a supply has no room, or no cash, for more.
+ */
+export function SuppliesView({
   shop,
-  forecast,
   onChange,
+  onRestock,
   disabled,
 }: {
-  kind: ProductKind
   shop: ShopHud
-  /** `null` hides "Needed" (the tutorial's shop has no real day to forecast). */
-  forecast: DayForecast | null
   onChange: CartChangeHandler
+  onRestock: (step: DayStep) => void
   disabled: boolean
 }) {
-  const products = shop.products.filter((p) => p.kind === kind)
+  const products = shop.products.filter((p) => p.unlocked)
+  const blocked = (by: 'room' | 'cash') =>
+    products.filter((p) => p.blockedBy === by).map((p) => productName(p.id))
+  const full = blocked('room')
+  const short = blocked('cash')
+  const { restock } = shop
+  const when = shop.step.step === 'next' ? 'tomorrow' : 'today'
   return (
-    <div className="shop-tab">
-      <p className="shop-room">{roomText(kind, shop)}</p>
-      <ul className="shop-products">
+    <div className="shop-supplies-view">
+      <div className="shop-restock">
+        <button
+          type="button"
+          className="action-button"
+          disabled={disabled || restock.packages === 0}
+          onClick={() => onRestock(shop.step)}
+        >
+          Restock for {when}
+        </button>
+        <span className="shop-restock-note">
+          {restock.packages > 0
+            ? `Adds ${restock.packages} ${restock.packages === 1 ? 'item' : 'items'}, ${moneyText(restock.total)}`
+            : restock.stocked
+              ? `Stocked up for ${when}.`
+              : (shop.problem ?? 'No cash or room for more.')}
+        </span>
+      </div>
+      <ul className="shop-supplies" aria-label="Supplies">
         {products.map((product) => (
-          <ProductRow
+          <SupplyRow
             key={product.id}
             product={product}
             shop={shop}
-            forecast={forecast}
             onChange={onChange}
             disabled={disabled}
           />
         ))}
       </ul>
+      {full.length > 0 && <p className="shop-room-note">No room for more {full.join(', ')}.</p>}
+      {short.length > 0 && (
+        <p className="shop-room-note">Not enough cash for more {short.join(', ')}.</p>
+      )}
     </div>
   )
 }
@@ -340,8 +317,8 @@ const MACHINE_BLURBS: Readonly<Record<MachineKind, string>> = {
 }
 
 /**
- * The equipment tab: every machine with what it does, its price, how many the store has and
- * whether one can be added (locked machines say when they unlock). Bought machines are built
+ * The machines (under Upgrades): every unlocked machine with what it does, its price, how many
+ * the store has and whether one can be added (locked ones aren't listed). Bought machines are built
  * behind the front desk, in the first free spot, when the cart is bought.
  */
 export function EquipmentTab({
@@ -366,15 +343,17 @@ export function EquipmentTab({
           : `room for ${room} more ${room === 1 ? 'machine' : 'machines'} (a dual shaker takes two).`}
       </p>
       <ul className="shop-products">
-        {shop.machines.map((machine) => (
-          <MachineRow
-            key={machine.kind}
-            machine={machine}
-            shop={shop}
-            onChange={onChange}
-            disabled={disabled}
-          />
-        ))}
+        {shop.machines
+          .filter((machine) => machine.unlocked)
+          .map((machine) => (
+            <MachineRow
+              key={machine.kind}
+              machine={machine}
+              shop={shop}
+              onChange={onChange}
+              disabled={disabled}
+            />
+          ))}
       </ul>
     </div>
   )
@@ -393,7 +372,7 @@ function MachineRow({
 }) {
   const label = machine.name
   return (
-    <li className={machine.unlocked ? 'shop-product' : 'shop-product locked'}>
+    <li className="shop-product">
       <div className="shop-product-head">
         <strong>{machine.name}</strong>
         <span className="shop-onhand">
@@ -402,43 +381,37 @@ function MachineRow({
         </span>
         <span className="shop-needed">{MACHINE_BLURBS[machine.kind]}</span>
       </div>
-      {machine.unlocked ? (
-        <>
-          <div className="shop-packs">
-            <div className="shop-pack" role="group" aria-label={label}>
-              <span className="shop-pack-size">
-                <strong>{moneyText(machine.price)}</strong>
-              </span>
-              <span className="shop-pack-count">
-                <button
-                  type="button"
-                  className="small-button"
-                  aria-label={`Remove ${label}`}
-                  disabled={disabled || machine.inCart === 0}
-                  onClick={() => onChange(shop.step, 'machine', machine.pack, -1)}
-                >
-                  −
-                </button>
-                <output aria-label={`${label} in cart`}>{machine.inCart}</output>
-                <button
-                  type="button"
-                  className="small-button"
-                  aria-label={`Add ${label}`}
-                  title={machine.addProblem ?? undefined}
-                  disabled={disabled || machine.addProblem !== null}
-                  onClick={() => onChange(shop.step, 'machine', machine.pack, 1)}
-                >
-                  +
-                </button>
-              </span>
-            </div>
-          </div>
-          {machine.addProblem && machine.inCart === 0 && (
-            <p className="shop-refusal">{machine.addProblem}</p>
-          )}
-        </>
-      ) : (
-        <p className="shop-locked">Locked: {machineUnlockNote(machine.kind, shopDay(shop))}</p>
+      <div className="shop-packs">
+        <div className="shop-pack" role="group" aria-label={label}>
+          <span className="shop-pack-size">
+            <strong>{moneyText(machine.price)}</strong>
+          </span>
+          <span className="shop-pack-count">
+            <button
+              type="button"
+              className="small-button"
+              aria-label={`Remove ${label}`}
+              disabled={disabled || machine.inCart === 0}
+              onClick={() => onChange(shop.step, 'machine', machine.pack, -1)}
+            >
+              −
+            </button>
+            <output aria-label={`${label} in cart`}>{machine.inCart}</output>
+            <button
+              type="button"
+              className="small-button"
+              aria-label={`Add ${label}`}
+              title={machine.addProblem ?? undefined}
+              disabled={disabled || machine.addProblem !== null}
+              onClick={() => onChange(shop.step, 'machine', machine.pack, 1)}
+            >
+              +
+            </button>
+          </span>
+        </div>
+      </div>
+      {machine.addProblem && machine.inCart === 0 && (
+        <p className="shop-refusal">{machine.addProblem}</p>
       )}
     </li>
   )
@@ -630,27 +603,19 @@ export function CreditOffer({
 }
 
 /** The cart's total, the cash it leaves and why it can't be bought, under every tab. */
-export function CartSummary({ day, shop }: { day: DayHud; shop: ShopHud }) {
-  const when = day.phase === 'results' ? 'before the next day' : 'before opening'
+export function CartSummary({ shop }: { shop: ShopHud }) {
   return (
     <section className="shop-cart" aria-label="Cart">
       {shop.packages === 0 ? (
-        <p>
-          {shop.credit.inCart
-            ? `Cart: supplier credit only (no cash). Delivered ${when}.`
-            : 'Cart: empty.'}
-        </p>
+        <p>{shop.credit.inCart ? 'Cart: supplier credit only (no cash).' : 'Cart: empty.'}</p>
       ) : (
         <p>
           Cart: {shop.packages} {shop.packages === 1 ? 'item' : 'items'},{' '}
           <strong>{moneyText(shop.total)}</strong>
           {shop.credit.inCart ? ' and the supplier credit' : ''}. Cash after:{' '}
-          {moneyText(shop.cashAfter)}. Delivered {when}.
+          {moneyText(shop.cashAfter)}.
         </p>
       )}
-      <p className="shop-cart-note">
-        Either of you can change the cart; a change clears both ready marks.
-      </p>
       {shop.problem && (
         <p className="shop-problem" role="alert">
           {shop.problem}

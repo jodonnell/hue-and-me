@@ -1,16 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { act } from 'react'
 import { createLocalGame, selectDayHud, type DayHud, type ReviewCanHud } from '@/src/session'
-import {
-  CONFIG,
-  createGame,
-  dayForecast,
-  setDayReady,
-  startingStock,
-  startingUnlocks,
-  withShelfCapacity,
-  type GameState,
-} from '@/src/sim'
+import { CONFIG, createGame, setDayReady, withShelfCapacity, type GameState } from '@/src/sim'
 import { DayClock, DayPanel, EndDayControl } from '@/src/ui/DayPanels'
 import { clockText, dayClockText } from '@/src/ui/dayText'
 import { StockWarnings } from '@/src/ui/StockWarnings'
@@ -25,7 +16,6 @@ function day(patch: Partial<DayHud> = {}): DayHud {
     selfReady: false,
     partnerReady: false,
     canConfirm: false,
-    forecast: dayForecast(3, startingUnlocks()),
     stats: {
       cansSold: 4,
       sales: 104,
@@ -68,21 +58,16 @@ function day(patch: Partial<DayHud> = {}): DayHud {
       perfectMixes: 0,
       mixBonuses: 0,
     },
-    stock: startingStock(),
     results: null,
     review: null,
     shop: null,
     newUnlocks: [],
-    comingUnlocks: [],
     arrange: null,
     endDay: null,
-    forecastNotYet: [],
     today: { revenue: 113, served: 3, lost: 1, satisfactionPercent: 60 },
     ...patch,
   }
 }
-
-const unlocks = { colors: ['WHT-01', 'BLU-02'], sheens: ['matte', 'semiGloss'] as const }
 
 function panel(hud: DayHud, confirms: boolean) {
   const onReady = vi.fn()
@@ -90,7 +75,6 @@ function panel(hud: DayHud, confirms: boolean) {
   render(
     <DayPanel
       day={hud}
-      unlocks={{ colors: unlocks.colors, sheens: [...unlocks.sheens] }}
       partnerName="Theo"
       confirms={confirms}
       hostName="Rosa"
@@ -175,14 +159,10 @@ describe('ending the day early', () => {
 })
 
 describe('the day panel', () => {
-  it('shows the forecast, stock and colors before opening, with the ready flow', () => {
+  it('shows no forecast, stock or color lists before opening (5.8), only the ready flow', () => {
     const { onReady, onConfirm } = panel(day(), true)
     expect(screen.getByRole('heading', { name: 'Day 3' })).toBeInTheDocument()
-    expect(screen.getByText(/about 11–13 cans/)).toBeInTheDocument()
-    expect(
-      screen.getByText(/16 empty cans; Matte 12, Semi-Gloss 12; White 48 oz/)
-    ).toBeInTheDocument()
-    expect(screen.getByText('Colors: White, Sky Blue.')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/Forecast|about 11–13|On hand|Colors:|Coming up/)
     expect(screen.getByText('Theo: not ready')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open the store' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Ready' }))
@@ -215,7 +195,7 @@ describe('the day panel', () => {
     expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull()
   })
 
-  it("shows the day's results, rating and the next day's ready flow", () => {
+  it("shows a short summary of the day's results, the rest behind Details (5.8)", () => {
     const stats = { ...day().stats, materialCost: 36, waste: 5 }
     panel(
       day({
@@ -247,6 +227,18 @@ describe('the day panel', () => {
       true
     )
     expect(screen.getByRole('heading', { name: 'Day 3 results' })).toBeInTheDocument()
+    // Up front: the rating, served, lost, money made (sales and tips) and cash.
+    const summary = within(document.querySelector('.day-summary') as HTMLElement)
+    expect(summary.getByText('Served').nextSibling).toHaveTextContent('3')
+    expect(summary.getByText('Lost').nextSibling).toHaveTextContent('1')
+    expect(summary.getByText('Money made').nextSibling).toHaveTextContent('$113')
+    expect(summary.getByText('Cash').nextSibling).toHaveTextContent('$213')
+    // Everything else is in a collapsed "Details".
+    const details = screen.getByText('Details').closest('details')!
+    expect(details).not.toHaveAttribute('open')
+    for (const label of ['Material cost', 'Waste', 'Stored paint value', 'Operating profit']) {
+      expect(details).toContainElement(screen.getByText(label))
+    }
     expect(screen.getByText('Customers served').nextSibling).toHaveTextContent('3')
     expect(screen.getByText('Customers lost').nextSibling).toHaveTextContent('1')
     expect(screen.getByText('Sales').nextSibling).toHaveTextContent('$104')
@@ -262,10 +254,10 @@ describe('the day panel', () => {
     expect(screen.getByText('Average time per order').nextSibling).toHaveTextContent('1:05')
     expect(screen.getByText('Satisfaction').nextSibling).toHaveTextContent('58%')
     expect(screen.getByText('Operating profit').nextSibling).toHaveTextContent('$63')
-    expect(screen.getByText('Cash').nextSibling).toHaveTextContent('$213')
     expect(screen.getByText('Lifetime sales').nextSibling).toHaveTextContent('$260')
     expect(screen.getByText(/Rating:/)).toHaveTextContent('Rating: Bronze')
-    expect(screen.getByText('No cans left in the store.')).toBeInTheDocument()
+    // No cans left: no review line.
+    expect(screen.queryByText(/Leftover paint/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Next day' })).toBeDisabled()
   })
 
@@ -294,7 +286,6 @@ describe('the day panel', () => {
     const { unmount } = render(
       <DayPanel
         day={results3({})}
-        unlocks={{ colors: [], sheens: [] }}
         partnerName="Theo"
         confirms={false}
         hostName="Rosa"
@@ -312,7 +303,6 @@ describe('the day panel', () => {
           totals: { ...day().totals, spentOnCans: 15, spentOnStorage: 100 },
           results: { ...results, workInProgress: 5 },
         })}
-        unlocks={{ colors: [], sheens: [] }}
         partnerName="Theo"
         confirms={false}
         hostName="Rosa"
@@ -326,7 +316,7 @@ describe('the day panel', () => {
     expect(screen.getByText('Operating profit').nextSibling).toHaveTextContent('$72')
   })
 
-  it('lists every can for the review; keeping one the shelf has no room for is off', () => {
+  it('sums the review up in one line, opening to every can; keeping one the shelf has no room for is off', () => {
     const can = (patch: Partial<ReviewCanHud>): ReviewCanHud => ({
       id: 'can-1',
       color: 'BLU-02',
@@ -381,7 +371,6 @@ describe('the day panel', () => {
             ],
           },
         })}
-        unlocks={{ colors: [], sheens: [] }}
         partnerName="Theo"
         confirms
         hostName="Rosa"
@@ -391,7 +380,11 @@ describe('the day panel', () => {
       />
     )
     expect(screen.getByText(/Rating:/)).toHaveTextContent('No rating')
-    expect(screen.getByText(/Shelf: 2 of 2 used/)).toBeInTheDocument()
+    const review = screen.getByText(/Leftover paint/)
+    expect(review).toHaveTextContent(
+      'Leftover paint: 3 cans kept, 1 can thrown away (shelf 2 of 2). Change'
+    )
+    expect(review.closest('details')).not.toHaveAttribute('open')
     expect(screen.getByText(/in Theo's hands/)).toBeInTheDocument()
     const rows = screen.getAllByRole('listitem').filter((li) => li.closest('.day-review-list'))
     expect(rows).toHaveLength(4)
@@ -410,7 +403,6 @@ describe('the day panel', () => {
     render(
       <DayPanel
         day={day()}
-        unlocks={{ colors: [], sheens: [] }}
         partnerName="Theo"
         confirms
         hostName="Rosa"
@@ -426,7 +418,6 @@ describe('the day panel', () => {
     const { container } = render(
       <DayPanel
         day={day({ phase: 'open', secondsLeft: 100, awaitingReady: false, readyFor: null })}
-        unlocks={{ colors: [], sheens: [] }}
         partnerName="Theo"
         confirms
         hostName="Rosa"
@@ -485,7 +476,6 @@ describe('the shop between days', () => {
     render(
       <DayPanel
         day={hud}
-        unlocks={{ colors: [...state.unlocks.colors], sheens: [...state.unlocks.sheens] }}
         partnerName="Theo"
         confirms={confirms}
         hostName="Rosa"
@@ -497,93 +487,148 @@ describe('the shop between days', () => {
     return { onCartChange, onConfirm }
   }
 
-  it('opens on the results, with tabs for cans, sheens, ingredients, storage, equipment and expansions', () => {
+  /** Opens Upgrades, then one of its tabs. */
+  function upgrades(tab: 'Machines' | 'Shelf' | 'Warehouse' | 'Arrange') {
+    fireEvent.click(screen.getByRole('tab', { name: 'Upgrades' }))
+    fireEvent.click(screen.getByRole('tab', { name: tab }))
+  }
+
+  it('opens on the results, with tabs for supplies and upgrades', () => {
     shopPanel(atResults())
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
-    expect(tabs).toEqual([
-      'Results',
-      'Cans',
-      'Sheens',
-      'Ingredients',
-      'Storage',
-      'Equipment',
-      'Expansion',
-      'Arrange',
-    ])
+    expect(tabs).toEqual(['Results', 'Supplies', 'Upgrades'])
     expect(screen.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText(/Rating:/)).toBeInTheDocument()
     expect(screen.getByText('Cart: empty.')).toBeInTheDocument()
   })
 
-  it('shows stock now and after delivery, one package with a − and +, and sends cart changes', () => {
+  it('lists each supply with what you have and a − and +, and no forecast or projections', () => {
     const { onCartChange } = shopPanel(atResults([{ product: 'emptyCans', pack: 0, count: 4 }]))
-    fireEvent.click(screen.getByRole('tab', { name: 'Cans' }))
-    expect(screen.getByText(/The store keeps up to 20 empty cans/)).toBeInTheDocument()
-    expect(screen.getByText('On hand 16 cans → 20 cans')).toBeInTheDocument()
-    // Tomorrow is day 2: still 10–12 cans.
-    expect(screen.getByText('Needed: about 10–12 cans')).toBeInTheDocument()
-    // One package size, its price and the bulk discounts that apply by themselves.
+    fireEvent.click(screen.getByRole('tab', { name: 'Supplies' }))
+    const rows = within(screen.getByRole('list', { name: 'Supplies' })).getAllByRole('listitem')
+    // Day 2: cans, the two starting sheens and the three starting ingredients; nothing locked.
+    expect(rows.map((r) => r.querySelector('strong')?.textContent)).toEqual([
+      'Empty cans',
+      'Matte',
+      'Semi-Gloss',
+      'White',
+      'Yellow',
+      'Blue',
+    ])
+    expect(rows[0]).toHaveTextContent('You have 16')
+    expect(rows[3]).toHaveTextContent('White · 8 oz')
+    expect(rows[3]).toHaveTextContent('You have 48 oz')
+    expect(rows[3]).toHaveTextContent('$8 each')
+    const panelText = screen.getByRole('tabpanel').textContent
+    expect(panelText).not.toMatch(/Needed|Forecast|Likely|about|→|On hand|Locked|keeps up to/)
     const line = screen.getByRole('group', { name: 'Empty cans' })
-    expect(line).toHaveTextContent('1 can $3 · 5% off from 5, 10% off from 10')
     expect(
       within(line)
         .getAllByRole('button')
         .map((b) => b.textContent)
     ).toEqual(['−', '+'])
     expect(screen.getByRole('status', { name: 'Empty cans in cart' })).toHaveTextContent('4')
-    expect(screen.getByLabelText('Empty cans line total')).toHaveTextContent('$12')
+    // 4 cans: no discount yet, so no tag.
+    expect(screen.getByLabelText('Empty cans price')).toHaveTextContent(/^\$12$/)
     fireEvent.click(screen.getByRole('button', { name: 'Remove Empty cans' }))
     expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'emptyCans', 0, -1)
-    // 20 of 20: no room for more, and it says why.
+    // 20 of 20: no room for more, says why on the button and in one short line.
     const add = screen.getByRole('button', { name: 'Add Empty cans' })
     expect(add).toBeDisabled()
     expect(add).toHaveAttribute('title', 'No room: the store keeps 20 empty cans.')
+    expect(screen.getByText('No room for more Empty cans.')).toBeInTheDocument()
+    expect(
+      selectDayHud(atResults([{ product: 'emptyCans', pack: 0, count: 4 }]), 'p1').shop!.products[0]
+        .blockedBy
+    ).toBe('room')
     expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(
-      'Cart: 4 items, $12. Cash after: $138. Delivered before the next day.'
+      'Cart: 4 items, $12. Cash after: $138.'
     )
   })
 
-  it('shows the bulk discount in the line total once a line passes its threshold', () => {
+  it('tags the bulk discount only once a line passes its threshold', () => {
     const state = atResults([{ product: 'white', pack: 0, count: 2 }])
     const { onCartChange } = shopPanel({
       ...state,
       stock: { ...state.stock, ounces: { ...state.stock.ounces, white: 0 } },
     })
-    fireEvent.click(screen.getByRole('tab', { name: 'Ingredients' }))
-    const line = screen.getByRole('group', { name: 'White, 8 oz' })
-    expect(line).toHaveTextContent('8 oz $8 · 5% off from 16 oz, 10% off from 32 oz')
+    fireEvent.click(screen.getByRole('tab', { name: 'Supplies' }))
     // 16 oz: $16 less 5% is $15.20, so $15.
-    expect(screen.getByLabelText('White line total')).toHaveTextContent('$15 (5% off)')
+    expect(screen.getByLabelText('White price')).toHaveTextContent('$155% off')
+    expect(screen.getByLabelText('Yellow price')).toHaveTextContent('$16 each')
+    expect(screen.getByLabelText('Yellow price')).not.toHaveTextContent('off')
     fireEvent.click(screen.getByRole('button', { name: 'Add White, 8 oz' }))
     expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'white', 0, 1)
   })
 
-  it('marks locked products and lists the shelf upgrades', () => {
-    shopPanel(atResults())
-    fireEvent.click(screen.getByRole('tab', { name: 'Sheens' }))
-    expect(screen.getByText('Locked: Eggshell unlocks on day 3.')).toBeInTheDocument()
+  it('restocks for tomorrow with one button, saying what it adds', () => {
+    const base = atResults()
+    const state = {
+      ...base,
+      stock: { ...base.stock, emptyCans: 2, sheens: { ...base.stock.sheens, matte: 0 } },
+    }
+    const onRestock = vi.fn()
+    render(
+      <DayPanel
+        day={selectDayHud(state, 'p1')}
+        partnerName="Theo"
+        confirms
+        hostName="Rosa"
+        onReady={vi.fn()}
+        onConfirm={vi.fn()}
+        onCartChange={vi.fn()}
+        onRestock={onRestock}
+      />
+    )
+    fireEvent.click(screen.getByRole('tab', { name: 'Supplies' }))
+    const { restock } = selectDayHud(state, 'p1').shop!
+    expect(restock.packages).toBeGreaterThan(0)
     expect(
-      screen.getByText('Locked: Satin unlocks on day 7 once $350 has been spent on supplies.')
+      screen.getByText(`Adds ${restock.packages} items, $${restock.total}`)
     ).toBeInTheDocument()
-    expect(screen.getByText('Locked: High-Gloss unlocks on day 13.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Add Eggshell/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Restock for tomorrow' }))
+    expect(onRestock).toHaveBeenCalledWith({ day: 1, step: 'next' })
+  })
+
+  it('says when the store is stocked up, and restock is off', () => {
+    shopPanel(createGame(2))
+    // Before opening day 1 the starting supplies cover the day.
+    expect(screen.getByRole('button', { name: 'Restock for today' })).toBeDisabled()
+    expect(screen.getByText('Stocked up for today.')).toBeInTheDocument()
+  })
+
+  it("doesn't list locked supplies", () => {
+    shopPanel(atResults())
+    fireEvent.click(screen.getByRole('tab', { name: 'Supplies' }))
+    expect(screen.queryByText('Eggshell')).toBeNull()
+    expect(screen.queryByText('Red')).toBeNull()
+    expect(screen.queryByText(/Locked/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Add Matte' })).toBeEnabled()
-    fireEvent.click(screen.getByRole('tab', { name: 'Ingredients' }))
-    expect(screen.getByText(/64 oz of each ingredient/)).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Yellow, 8 oz' })).toHaveTextContent('$16')
-    fireEvent.click(screen.getByRole('tab', { name: 'Storage' }))
+  })
+
+  it('keeps machines, the shelf, the warehouse and arranging under Upgrades', () => {
+    shopPanel(atResults())
+    fireEvent.click(screen.getByRole('tab', { name: 'Upgrades' }))
+    const sub = within(screen.getByRole('tablist', { name: 'Upgrades' }))
+    expect(sub.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Machines',
+      'Shelf',
+      'Warehouse',
+      'Arrange',
+    ])
+    upgrades('Shelf')
     expect(screen.getByText(/The shelf holds 2 cans/)).toBeInTheDocument()
     expect(
       screen.getByRole('row', { name: new RegExp(`4 cans \\$${FOUR.cost}`) })
     ).toBeInTheDocument()
   })
 
-  it('lists the machines in the equipment tab, adds one, and says when locked ones unlock', () => {
+  it('lists the unlocked machines, adds one, and leaves out locked ones', () => {
     const cash = CONFIG.equipment.shaker + 100
     const { onCartChange } = shopPanel({ ...atResults(), cash })
-    fireEvent.click(screen.getByRole('tab', { name: 'Equipment' }))
+    upgrades('Machines')
     expect(screen.getByText(/room for 4 more machines/)).toBeInTheDocument()
-    expect(screen.getByText(/Express shaker unlocks on day 13/)).toBeInTheDocument()
+    expect(screen.queryByText(/Express shaker/)).toBeNull()
     // The cash covers a shaker but not a mixer.
     expect(CONFIG.equipment.mixer).toBeGreaterThan(cash)
     expect(screen.getByRole('button', { name: 'Add Mixer' })).toBeDisabled()
@@ -596,7 +641,7 @@ describe('the shop between days', () => {
       ...atResults([{ product: 'machine', pack: 0, count: 1 }]),
       cash: 1000,
     })
-    fireEvent.click(screen.getByRole('tab', { name: 'Equipment' }))
+    upgrades('Machines')
     expect(screen.getByText(/room for 3 more machines/)).toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'Shaker in cart' })).toHaveTextContent('1')
     expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(
@@ -608,7 +653,7 @@ describe('the shop between days', () => {
 
   it('adds the next shelf upgrade to the cart; later ones wait for it', () => {
     const { onCartChange } = shopPanel({ ...atResults(), cash: FOUR.cost })
-    fireEvent.click(screen.getByRole('tab', { name: 'Storage' }))
+    upgrades('Shelf')
     expect(screen.getByRole('button', { name: 'Add Shelf for 8 cans' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Add Shelf for 4 cans' }))
     expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'shelf', 0, 1)
@@ -618,7 +663,7 @@ describe('the shop between days', () => {
     const base = atResults([{ product: 'shelf', pack: 1, count: 1 }])
     const state = { ...base, layout: withShelfCapacity(base.layout, 4) }
     const { onCartChange } = shopPanel(state)
-    fireEvent.click(screen.getByRole('tab', { name: 'Storage' }))
+    upgrades('Shelf')
     expect(screen.getByText(/The shelf holds 4 → 8 cans/)).toBeInTheDocument()
     expect(
       screen.getByRole('row', { name: new RegExp(`4 cans \\$${FOUR.cost} Owned`) })
@@ -631,6 +676,38 @@ describe('the shop between days', () => {
     expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'shelf', 1, -1)
   })
 
+  it('says in one line what the cash or the room stops, and why restock is off', () => {
+    const state = { ...atResults(), cash: 5 }
+    const shop = selectDayHud(state, 'p1').shop!
+    const by = (id: string) => shop.products.find((p) => p.id === id)!.blockedBy
+    expect([by('emptyCans'), by('matte'), by('white'), by('yellow'), by('red')]).toEqual([
+      null,
+      null,
+      'cash',
+      'cash',
+      'other',
+    ])
+    shopPanel(state)
+    fireEvent.click(screen.getByRole('tab', { name: 'Supplies' }))
+    expect(screen.getByText('Not enough cash for more White, Yellow, Blue.')).toBeInTheDocument()
+    expect(screen.queryByText(/No room for more/)).toBeNull()
+  })
+
+  it('shows the cart problem as the reason restock adds nothing', () => {
+    const base = atResults([{ product: 'white', pack: 0, count: 2 }])
+    const state = {
+      ...base,
+      cash: 10,
+      stock: { ...base.stock, emptyCans: 0, ounces: { ...base.stock.ounces, white: 0 } },
+    }
+    shopPanel(state)
+    fireEvent.click(screen.getByRole('tab', { name: 'Supplies' }))
+    expect(screen.getByRole('button', { name: 'Restock for tomorrow' })).toBeDisabled()
+    expect(
+      screen.getByText('Not enough cash.', { selector: '.shop-restock-note' })
+    ).toBeInTheDocument()
+  })
+
   it("says when the cart can't be bought, and the host can't confirm", () => {
     const base = atResults([{ product: 'white', pack: 0, count: 2 }])
     const state = { ...base, stock: { ...base.stock, ounces: { ...base.stock.ounces, white: 0 } } }
@@ -641,16 +718,15 @@ describe('the shop between days', () => {
     expect(screen.getByRole('button', { name: 'Next day' })).toBeDisabled()
   })
 
-  it('is part of the panel before opening too, with the forecast first', () => {
-    shopPanel(createGame(2))
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)[0]).toBe('Today')
-    expect(
-      screen.getByText(/Likely sheens \(cans\): Matte 5–6, Semi-Gloss 5–6/)
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/Likely ingredients: White 33–40 oz, Yellow 3–4 oz, Blue 3–4 oz/)
-    ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('tab', { name: 'Cans' }))
+  it('opens on the supplies before opening, with what is new today in one line', () => {
+    const dev = { ...CONFIG, debug: { ...CONFIG.debug, startDay: 5 } }
+    shopPanel(createGame(2, dev))
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Supplies', 'Upgrades'])
+    expect(screen.getByRole('tab', { name: 'Supplies' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('New today:').closest('p')).toHaveTextContent(
+      /^New today: .*Red.*orders of up to 2 cans/
+    )
+    expect(document.body).not.toHaveTextContent(/Forecast|Likely|Coming up|Colors:/)
     expect(screen.getByRole('button', { name: 'Add Empty cans' })).toBeEnabled()
   })
 })

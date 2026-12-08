@@ -102,6 +102,8 @@ export interface GuestInput {
   review?: CanReview
   /** With `cartChange`: packages added to the shared cart (or taken out) and the step it's for. */
   cart?: CartChange
+  /** With `restock`: the step "Restock" was pressed at (ignored by the host at any other). */
+  restock?: DayStep
   /** With `moveMachine`: the machine, where it goes and the step the move is for. */
   machine?: MachineMove
   /** With `endDay`: the day, and whether the guest now wants to end it early. */
@@ -364,7 +366,8 @@ function decodeFocus(value: unknown): Focus | null {
  * or a mixer panel command with no focus, an order claim with no focus (an order number from 1 and whether it's now the
  * guest's), or a day ready mark with no focus (`ready`, a boolean), or a round-end review mark with
  * no focus (`review`: a day, a can id and whether it's kept), or a shopping cart change with no
- * focus (`cart`: a day step, a product, a package size and a number of packages), or a machine move
+ * focus (`cart`: a day step, a product, a package size and a number of packages), or a restock with
+ * no focus (`restock`: a day step), or a machine move
  * with no focus (`machine`: a day step, a station id, a tile inside the largest layout and a side).
  * `hold` (interact held down, for hammering) is missing, `false` or `true`, and `pour` (a canister
  * key held at the mixer panel) is missing or a known ingredient, with any of these; anything else
@@ -410,6 +413,13 @@ function decodeInputCommand(value: Fields): GuestInput | null {
     if (field(value, 'seenFocus') !== null || !cart || cart.step.day > NET_CONFIG.maxDay)
       return null
     return { seq, moveX, moveY, action: 'cartChange', seenFocus: null, cart }
+  }
+  if (rawAction === 'restock') {
+    const restock = toDayStep(field(value, 'restock'))
+    if (field(value, 'seenFocus') !== null || !restock || restock.day > NET_CONFIG.maxDay) {
+      return null
+    }
+    return { seq, moveX, moveY, action: 'restock', seenFocus: null, restock }
   }
   if (rawAction === 'moveMachine') {
     const machine = toMachineMove(field(value, 'machine'), NET_CONFIG.maxLayoutSide - 1)

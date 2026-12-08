@@ -48,6 +48,7 @@ const ACTIONS: readonly PlayerAction[] = [
   'dayReady',
   'reviewCan',
   'cartChange',
+  'restock',
   'moveMachine',
   'endDay',
   'tutorial',
@@ -190,7 +191,7 @@ function toAction(value: unknown): PlayerAction | null {
  * ingredient (anything else there is dropped, pouring nothing). `sheen` is kept only with
  * `interact`, `claim` only with `claimOrder`, and `ready` (a boolean) and
  * `readyFor` (a day step) only with `dayReady`, `review` only with `reviewCan`, and `cart` only
- * with `cartChange`; an unknown sheen, a malformed claim, ready mark, review mark, cart change, machine move (`machine`, only with
+ * with `cartChange`, `restock` (a day step) only with `restock`; an unknown sheen, a malformed claim, ready mark, review mark, cart change, machine move (`machine`, only with
  * `moveMachine`) or end-day vote (`endDay`, only with `endDay`) or tutorial command (`tutorial`,
  * only with `tutorial`) drop the command.
  */
@@ -259,6 +260,15 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     if (cart) input.cart = cart
     else {
       log.warn('Invalid cart change; command ignored', { cart: typeof raw })
+      input.action = 'none'
+    }
+  }
+  if (input.action === 'restock') {
+    const raw = Object.hasOwn(record, 'restock') ? record.restock : undefined
+    const restock = toDayStep(raw)
+    if (restock) input.restock = restock
+    else {
+      log.warn('Invalid restock; command ignored', { restock: typeof raw })
       input.action = 'none'
     }
   }

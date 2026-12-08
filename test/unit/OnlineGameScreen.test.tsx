@@ -63,6 +63,30 @@ const VIEW: LobbyView = {
 const MENU = { away: [], ready: [], countdown: null, menu: ['p1' as const], settings: [] }
 
 describe('the online game screen', () => {
+  it("sends the guest's Restock and + presses from the shop (5.8)", () => {
+    const base = createGame(1)
+    const low = { ...base, stock: { ...base.stock, emptyCans: 0 } }
+    const sendPanel = vi.fn()
+    const hud = selectPlayerHud(low, 'p2')
+    render(
+      <OnlineGameScreen
+        game={{ ...GAME, role: 'guest', selfId: 'p2', getHud: () => hud, sendPanel }}
+        view={{ ...VIEW, role: 'guest', selfId: 'p2' }}
+        onLeave={() => {}}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Restock for today' }))
+    expect(sendPanel).toHaveBeenLastCalledWith({ kind: 'restock', step: { day: 1, step: 'open' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Matte' }))
+    expect(sendPanel).toHaveBeenLastCalledWith({
+      kind: 'cartChange',
+      step: { day: 1, step: 'open' },
+      product: 'matte',
+      pack: 0,
+      delta: 1,
+    })
+  })
+
   it("opens the host's menu with Esc or the Menu button, and closes it with Esc", () => {
     const onOpenMenu = vi.fn()
     const onCloseMenu = vi.fn()
@@ -180,7 +204,12 @@ describe('the info panel (top left)', () => {
     const storage = memoryStorage()
     createSettingsStore(storage).update({ infoPanelMinimized: true })
     renderWith(storage, 'Lost the matchmaking server.')
-    expect(screen.getByRole('status')).toHaveTextContent('Lost the matchmaking server.')
+    // The day panel's cart counts are statuses too: pick the notice out by its text.
+    expect(
+      screen
+        .getAllByRole('status')
+        .filter((s) => s.textContent?.includes('Lost the matchmaking server.'))
+    ).toHaveLength(1)
   })
 
   it('says Interact does everything, with each of its keys and no pick up / place key', () => {

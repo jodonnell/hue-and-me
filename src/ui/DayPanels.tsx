@@ -1,13 +1,6 @@
 import { memo, useState } from 'react'
-import type { DayHud, EndDayHud, UnlocksHud } from '@/src/session'
-import {
-  CONFIG,
-  colorByCode,
-  formatOunces,
-  type DayStep,
-  type IngredientId,
-  type SheenId,
-} from '@/src/sim'
+import type { DayHud, EndDayHud, ShopHud } from '@/src/session'
+import { unlockRule, type DayStep } from '@/src/sim'
 import { ArrangeTab, type MoveMachineHandler } from './ArrangeView'
 import { dayClockText } from './dayText'
 import { ResultsTable, ShelfReview } from './DayResultsView'
@@ -16,21 +9,21 @@ import {
   CreditOffer,
   EquipmentTab,
   ExpansionTab,
-  ForecastView,
-  ShopTab,
   StorageTab,
+  SuppliesView,
   type CartChangeHandler,
 } from './ShopView'
-import { unlockCondition, unlockIdText, unlockRuleName } from './unlockText'
+import { unlockRuleName } from './unlockText'
 
 /*
  * The business day on screen: a clock at the top centre (day number, phase and time left) and,
- * before opening and after the day, a panel with what players need then: the forecast, stock and
- * colors before opening (and whether the last day was saved), the day's results, rating and the
- * round-end review after it, and the ready flow (both ready, the host confirms). Both times the
- * panel also has the shared shop's tabs (cans, sheens, ingredients, storage, equipment) and the
- * cart, which the host's confirm buys, and the arrange tab, where either player moves the machines
- * they bought.
+ * before opening and after the day, a panel with only what players need then (5.8): what's new
+ * today and whether the last day was saved before opening; a short results summary with the rest
+ * behind "Details" and the round-end review in one line after the day; the supplies with
+ * "Restock" (the everyday shop); and, out of the way under "Upgrades", the machines, shelf,
+ * warehouse and the arrange grid, where either player moves the machines they bought. Under every
+ * tab: the cart, which the host's confirm buys, and the ready flow (both ready, the host
+ * confirms).
  */
 
 /** The clock at the top centre. */
@@ -115,17 +108,8 @@ export function EndDayControl({
   )
 }
 
-function sheenName(id: SheenId): string {
-  return CONFIG.sheens.find((s) => s.id === id)?.name ?? id
-}
-
-function ingredientName(id: IngredientId): string {
-  return CONFIG.ingredients.find((i) => i.id === id)?.name ?? id
-}
-
 interface DayPanelProps {
   day: DayHud
-  unlocks: UnlocksHud
   partnerName: string
   /** Who confirms: this player (the host, or solo), or the partner. */
   confirms: boolean
@@ -139,26 +123,26 @@ interface DayPanelProps {
   onReview?: (canId: string, keep: boolean, day: number) => void
   /** A shop button: packages added to the shared cart, or taken out. */
   onCartChange?: CartChangeHandler
+  /** "Restock": the shared cart topped up for the day the shop buys for, at step `step`. */
+  onRestock?: (step: DayStep) => void
   /** The arrange tab: a bought machine moved or turned. */
   onMoveMachine?: MoveMachineHandler
   /** Before opening: what became of the last day's autosave, or `null`. */
   saveNote?: string | null
   /** Buttons are disabled (the game is paused). */
   disabled?: boolean
-  /** The tutorial's shop (5.5): no forecast or coming unlocks (it isn't a real day). */
+  /** The tutorial's shop (5.5): supplies only (no upgrades, nothing new today). */
   tutorial?: boolean
 }
 
-type DayTab =
-  'main' | 'emptyCans' | 'sheen' | 'ingredient' | 'storage' | 'equipment' | 'expansion' | 'arrange'
+type DayTab = 'results' | 'supplies' | 'upgrades'
 
-const SHOP_TABS: [DayTab, string][] = [
-  ['emptyCans', 'Cans'],
-  ['sheen', 'Sheens'],
-  ['ingredient', 'Ingredients'],
-  ['storage', 'Storage'],
-  ['equipment', 'Equipment'],
-  ['expansion', 'Expansion'],
+type UpgradeTab = 'machines' | 'shelf' | 'warehouse' | 'arrange'
+
+const UPGRADE_TABS: [UpgradeTab, string][] = [
+  ['machines', 'Machines'],
+  ['shelf', 'Shelf'],
+  ['warehouse', 'Warehouse'],
   ['arrange', 'Arrange'],
 ]
 
@@ -172,7 +156,6 @@ export function DayPanel(props: DayPanelProps) {
 
 function DayPanelContent({
   day,
-  unlocks,
   partnerName,
   confirms,
   hostName,
@@ -180,22 +163,30 @@ function DayPanelContent({
   onConfirm,
   onReview,
   onCartChange,
+  onRestock,
   onMoveMachine,
   saveNote = null,
   disabled = false,
   tutorial = false,
 }: DayPanelProps) {
-  const [chosenTab, setTab] = useState<DayTab>('main')
   const results = day.phase === 'results'
+  const [chosenTab, setTab] = useState<DayTab>(results ? 'results' : 'supplies')
+  const [upgradeTab, setUpgradeTab] = useState<UpgradeTab>('machines')
   const counting = day.phase === 'beforeOpening' && day.secondsLeft !== null
   const confirmLabel = results ? 'Next day' : 'Open the store'
   const { shop } = day
-  const tab = shop ? chosenTab : 'main'
-  const tabs: [DayTab, string][] = [['main', results ? 'Results' : 'Today'], ...SHOP_TABS]
+  const tabs: [DayTab, string][] = [
+    ...(results ? [['results', 'Results'] as [DayTab, string]] : []),
+    ['supplies', 'Supplies'],
+    ...(tutorial ? [] : [['upgrades', 'Upgrades'] as [DayTab, string]]),
+  ]
+  // With the shop closed (the countdown) there's only what's new today.
+  const tab: DayTab = results && (!shop || chosenTab === 'results') ? 'results' : chosenTab
   const onChange: CartChangeHandler = onCartChange ?? (() => {})
   return (
     <section className="day-panel day-panel-wide" aria-labelledby="day-panel-title">
       <h2 id="day-panel-title">{results ? `Day ${day.number} results` : `Day ${day.number}`}</h2>
+      {!results && <BeforeOpening day={day} saveNote={saveNote} tutorial={tutorial} />}
       {shop && (
         <div className="day-tabs" role="tablist" aria-label="Between days">
           {tabs.map(([id, label]) => (
@@ -214,90 +205,82 @@ function DayPanelContent({
           ))}
         </div>
       )}
-      <div
-        id="day-tab-panel"
-        className="day-tab-panel"
-        {...(shop ? { role: 'tabpanel', 'aria-labelledby': `day-tab-${tab}` } : {})}
-      >
-        {tab === 'main' ? (
-          results && day.results ? (
-            <>
-              <ResultsTable day={day} results={day.results} />
-              {day.review && (
-                <ShelfReview
-                  review={day.review}
-                  partnerName={partnerName}
-                  onReview={onReview ?? (() => {})}
-                  disabled={disabled}
-                />
-              )}
-            </>
-          ) : (
-            <BeforeOpening day={day} unlocks={unlocks} saveNote={saveNote} tutorial={tutorial} />
-          )
-        ) : tab === 'storage' && shop ? (
-          <StorageTab shop={shop} onChange={onChange} disabled={disabled} />
-        ) : tab === 'equipment' && shop ? (
-          <EquipmentTab shop={shop} onChange={onChange} disabled={disabled} />
-        ) : tab === 'expansion' && shop ? (
-          <ExpansionTab shop={shop} onChange={onChange} disabled={disabled} />
-        ) : tab === 'arrange' ? (
-          day.arrange && (
-            <ArrangeTab
-              arrange={day.arrange}
-              onMove={onMoveMachine ?? (() => {})}
-              disabled={disabled}
-            />
-          )
-        ) : shop && tab !== 'storage' && tab !== 'equipment' && tab !== 'expansion' ? (
-          <>
-            {!tutorial && (
-              <ForecastView forecast={day.forecast} today={!results} notYet={day.forecastNotYet} />
-            )}
-            <ShopTab
-              kind={tab}
+      {(shop || (results && day.results)) && (
+        <div
+          id="day-tab-panel"
+          className="day-tab-panel"
+          {...(shop ? { role: 'tabpanel', 'aria-labelledby': `day-tab-${tab}` } : {})}
+        >
+          {tab === 'results' ? (
+            day.results && (
+              <>
+                <ResultsTable day={day} results={day.results} />
+                {day.review && (
+                  <ShelfReview
+                    review={day.review}
+                    partnerName={partnerName}
+                    onReview={onReview ?? (() => {})}
+                    disabled={disabled}
+                  />
+                )}
+              </>
+            )
+          ) : !shop ? null : tab === 'supplies' ? (
+            <SuppliesView
               shop={shop}
-              forecast={tutorial ? null : day.forecast}
               onChange={onChange}
+              onRestock={onRestock ?? (() => {})}
               disabled={disabled}
             />
-          </>
-        ) : null}
-      </div>
+          ) : (
+            <Upgrades
+              day={day}
+              shop={shop}
+              tab={upgradeTab}
+              onTab={setUpgradeTab}
+              onChange={onChange}
+              onMoveMachine={onMoveMachine}
+              disabled={disabled}
+            />
+          )}
+        </div>
+      )}
       {shop && <CreditOffer shop={shop} onChange={onChange} disabled={disabled} />}
-      {shop && <CartSummary day={day} shop={shop} />}
+      {shop && <CartSummary shop={shop} />}
       {counting ? (
         <p className="day-countdown" role="status">
           Opening in {day.secondsLeft}…
         </p>
       ) : (
         <>
-          <ul className="day-ready" aria-label="Ready">
-            <li>You: {day.selfReady ? 'ready' : 'not ready'}</li>
-            <li>
-              {partnerName}: {day.partnerReady ? 'ready' : 'not ready'}
-            </li>
-          </ul>
-          <div className="pause-actions">
-            <button
-              type="button"
-              className="action-button"
-              disabled={disabled}
-              aria-pressed={day.selfReady}
-              onClick={() => day.readyFor && onReady(!day.selfReady, day.readyFor)}
-            >
-              {day.selfReady ? 'Not ready' : 'Ready'}
-            </button>
-            {confirms && onConfirm && (
+          <div className="day-ready-row">
+            <ul className="day-ready" aria-label="Ready">
+              <li>You: {day.selfReady ? 'ready' : 'not ready'}</li>
+              <li>
+                {partnerName}: {day.partnerReady ? 'ready' : 'not ready'}
+              </li>
+            </ul>
+            <div className="pause-actions">
               <button
                 type="button"
                 className="action-button"
-                disabled={disabled || !day.canConfirm}
-                onClick={onConfirm}
+                disabled={disabled}
+                aria-pressed={day.selfReady}
+                onClick={() => day.readyFor && onReady(!day.selfReady, day.readyFor)}
               >
-                {confirmLabel}
+                {day.selfReady ? 'Not ready' : 'Ready'}
               </button>
-            )}
+              {confirms && onConfirm && (
+                <button
+                  type="button"
+                  className="action-button"
+                  disabled={disabled || !day.canConfirm}
+                  onClick={onConfirm}
+                >
+                  {confirmLabel}
+                </button>
+              )}
+            </div>
           </div>
           {!confirms && day.canConfirm && (
             <p className="day-wait" role="status">
@@ -310,52 +293,88 @@ function DayPanelContent({
   )
 }
 
-/** Before opening: the forecast, what's on hand, the colors and the autosave note. */
+/**
+ * The Upgrades tab: out of the way of the everyday restock, the machines, the shelf upgrades, the
+ * warehouse and the rooms after it, and arranging the machines, one at a time.
+ */
+function Upgrades({
+  day,
+  shop,
+  tab,
+  onTab,
+  onChange,
+  onMoveMachine,
+  disabled,
+}: {
+  day: DayHud
+  shop: ShopHud
+  tab: UpgradeTab
+  onTab: (tab: UpgradeTab) => void
+  onChange: CartChangeHandler
+  onMoveMachine?: MoveMachineHandler
+  disabled: boolean
+}) {
+  return (
+    <>
+      <div className="day-subtabs" role="tablist" aria-label="Upgrades">
+        {UPGRADE_TABS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`day-subtab-${id}`}
+            aria-selected={tab === id}
+            aria-controls="day-subtab-panel"
+            className="day-subtab"
+            onClick={() => onTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div id="day-subtab-panel" role="tabpanel" aria-labelledby={`day-subtab-${tab}`}>
+        {tab === 'machines' ? (
+          <EquipmentTab shop={shop} onChange={onChange} disabled={disabled} />
+        ) : tab === 'shelf' ? (
+          <StorageTab shop={shop} onChange={onChange} disabled={disabled} />
+        ) : tab === 'warehouse' ? (
+          <ExpansionTab shop={shop} onChange={onChange} disabled={disabled} />
+        ) : (
+          day.arrange && (
+            <ArrangeTab
+              arrange={day.arrange}
+              onMove={onMoveMachine ?? (() => {})}
+              disabled={disabled}
+            />
+          )
+        )}
+      </div>
+    </>
+  )
+}
+
+/** Before opening, under the title: what's new today, in one line, and the autosave note. */
 function BeforeOpening({
   day,
-  unlocks,
   saveNote,
   tutorial,
 }: {
   day: DayHud
-  unlocks: UnlocksHud
   saveNote: string | null
   tutorial: boolean
 }) {
-  const { stock } = day
-  const sheens = unlocks.sheens.map((id) => `${sheenName(id)} ${stock.sheens[id]}`)
-  const ingredients = (Object.keys(stock.ounces) as IngredientId[])
-    .filter((id) => stock.ounces[id] > 0)
-    .map((id) => `${ingredientName(id)} ${formatOunces(stock.ounces[id])} oz`)
-  const colors = unlocks.colors.map((code) => colorByCode(code)?.name ?? code)
-  // What unlocks next: the pending rules with the earliest day.
-  const coming = day.comingUnlocks.flatMap((id) => CONFIG.unlocks.filter((r) => r.id === id))
-  const soonest = Math.min(...coming.map((r) => Math.max(r.fromDay, day.number)))
-  const next = coming.filter((r) => Math.max(r.fromDay, day.number) === soonest)
+  const news = tutorial
+    ? []
+    : day.newUnlocks.flatMap((id) => {
+        const rule = unlockRule(id)
+        return rule ? [unlockRuleName(rule)] : []
+      })
+  if (news.length === 0 && !saveNote) return null
   return (
-    <div className="day-forecast">
-      {day.newUnlocks.length > 0 && (
-        <div className="day-unlocks" role="status">
-          <p>
-            <strong>New today:</strong>
-          </p>
-          <ul>
-            {day.newUnlocks.map((id) => (
-              <li key={id}>{unlockIdText(id)}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {!tutorial && <ForecastView forecast={day.forecast} today />}
-      <p>
-        On hand: {stock.emptyCans} empty cans; {sheens.join(', ')};{' '}
-        {ingredients.length > 0 ? ingredients.join(', ') : 'no ingredients'}.
-      </p>
-      <p>Colors: {colors.join(', ')}.</p>
-      {!tutorial && next.length > 0 && (
-        <p className="day-coming">
-          Coming up:{' '}
-          {next.map((r) => `${unlockRuleName(r)} (${unlockCondition(r, day.number)})`).join('; ')}.
+    <div className="day-before">
+      {news.length > 0 && (
+        <p className="day-unlocks" role="status">
+          <strong>New today:</strong> {news.join(', ')}.
         </p>
       )}
       {saveNote && <p className="day-save-note">{saveNote}</p>}

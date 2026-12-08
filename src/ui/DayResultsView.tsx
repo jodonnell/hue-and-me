@@ -5,13 +5,18 @@ import { celebrationFor, type Rating } from './celebration'
 import { clockText, moneyText, ratingText, reviewCanName, reviewCanPlace } from './dayText'
 
 /*
- * The end of the day (the Days and Pricing specs): the day's results with its rating, and the
- * round-end review, where both players see every can, keep it or throw it away, and completed
- * paint has to fit on the shelf. The sim checks every mark (`reviewCan`); a change clears both
- * ready marks, so both players agree to the final list.
+ * The end of the day (the Days and Pricing specs, made shorter in 5.8): the rating, customers
+ * served and lost, the money made and the cash, with everything else (today against all days,
+ * costs, stored value, time per order, profit) behind "Details"; and the round-end review in one
+ * line, where either player can open the list and keep a can or throw it away (completed paint has
+ * to fit on the shelf). The sim checks every mark (`reviewCan`); a change clears both ready
+ * marks, so both players agree to the final list.
  */
 
-/** The day's results: today against all days, then the day's single figures and its rating. */
+/**
+ * The day's results: the rating and four figures (served, lost, money made, cash), then the rest
+ * behind "Details", collapsed: today against all days and the day's other figures.
+ */
 export function ResultsTable({ day, results }: { day: DayHud; results: DayResults }) {
   const { stats, totals } = day
   // The review's throw-aways are waste once confirmed: count them in both columns already.
@@ -48,7 +53,6 @@ export function ResultsTable({ day, results }: { day: DayHud; results: DayResult
       results.satisfactionPercent === null ? '–' : `${results.satisfactionPercent}%`,
     ],
     ['Operating profit', moneyText(results.operatingProfit)],
-    ['Cash', moneyText(results.cash)],
     ...(results.creditOwed > 0
       ? [['Supplier credit owed', moneyText(results.creditOwed)] as [string, string]]
       : []),
@@ -60,32 +64,53 @@ export function ResultsTable({ day, results }: { day: DayHud; results: DayResult
       <p className={`day-rating rating-${results.rating ?? 'none'}`} role="status">
         Rating: <strong>{ratingText(results.rating)}</strong>
       </p>
-      <table className="day-results">
-        <thead>
-          <tr>
-            <td />
-            <th scope="col">Today</th>
-            <th scope="col">All days</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([label, value]) => (
-            <tr key={label}>
-              <th scope="row">{label}</th>
-              <td>{value(stats)}</td>
-              <td>{value(totals)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <dl className="day-figures">
-        {figures.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
+      <dl className="day-summary" aria-label="Today">
+        <div>
+          <dt>Served</dt>
+          <dd>{results.customersServed}</dd>
+        </div>
+        <div className={results.customersLost > 0 ? 'day-summary-lost' : undefined}>
+          <dt>Lost</dt>
+          <dd>{results.customersLost}</dd>
+        </div>
+        <div>
+          <dt>Money made</dt>
+          <dd>{moneyText(results.sales + results.tips)}</dd>
+        </div>
+        <div>
+          <dt>Cash</dt>
+          <dd>{moneyText(results.cash)}</dd>
+        </div>
       </dl>
+      <details className="day-details">
+        <summary>Details</summary>
+        <table className="day-results">
+          <thead>
+            <tr>
+              <td />
+              <th scope="col">Today</th>
+              <th scope="col">All days</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([label, value]) => (
+              <tr key={label}>
+                <th scope="row">{label}</th>
+                <td>{value(stats)}</td>
+                <td>{value(totals)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <dl className="day-figures">
+          {figures.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
     </>
   )
 }
@@ -137,52 +162,58 @@ interface ShelfReviewProps {
   disabled: boolean
 }
 
-/** The round-end review: every can, kept or thrown away, and how full the shelf will be. */
+/**
+ * The round-end review in one line (what's kept, what's thrown away, how full the shelf will be),
+ * opening to every can with Keep and Throw away. Nothing when no cans are left in the store.
+ */
 export function ShelfReview({ review, partnerName, onReview, disabled }: ShelfReviewProps) {
+  if (review.cans.length === 0) return null
+  const kept = review.cans.filter((can) => can.keep).length
+  const thrown = review.cans.length - kept
+  const cans = (n: number) => (n === 1 ? '1 can' : `${n} cans`)
   return (
-    <section className="day-review" aria-labelledby="day-review-title">
-      <h3 id="day-review-title">Paint to keep</h3>
+    <details className="day-review">
+      <summary>
+        Leftover paint: {cans(kept)} kept
+        {thrown > 0 && <>, {cans(thrown)} thrown away</>} (shelf {review.shelfUsed} of{' '}
+        {review.shelfCapacity}). <span className="day-review-change">Change</span>
+      </summary>
       <p className="day-review-shelf">
-        Shelf: {review.shelfUsed} of {review.shelfCapacity} used. Finished paint must go on the
-        shelf or be thrown away; anything else stays where it is.
+        Finished paint must go on the shelf or be thrown away; anything else stays where it is.
       </p>
-      {review.cans.length === 0 ? (
-        <p>No cans left in the store.</p>
-      ) : (
-        <ul className="day-review-list">
-          {review.cans.map((can) => (
-            <li key={can.id} className={can.keep ? 'kept' : 'thrown'}>
-              <span className="day-review-name">
-                {reviewCanName(can)}{' '}
-                <span className="day-review-place">
-                  ({reviewCanPlace(can, partnerName)}, {moneyText(can.cost)})
-                </span>
+      <ul className="day-review-list">
+        {review.cans.map((can) => (
+          <li key={can.id} className={can.keep ? 'kept' : 'thrown'}>
+            <span className="day-review-name">
+              {reviewCanName(can)}{' '}
+              <span className="day-review-place">
+                ({reviewCanPlace(can, partnerName)}, {moneyText(can.cost)})
               </span>
-              <span className="day-review-choice" role="group" aria-label={reviewCanName(can)}>
-                <button
-                  type="button"
-                  className="small-button"
-                  aria-pressed={can.keep}
-                  disabled={disabled || (!can.keep && !can.canKeep)}
-                  title={!can.keep && !can.canKeep ? 'The shelf is full.' : undefined}
-                  onClick={() => onReview(can.id, true, review.day)}
-                >
-                  Keep
-                </button>
-                <button
-                  type="button"
-                  className="small-button"
-                  aria-pressed={!can.keep}
-                  disabled={disabled}
-                  onClick={() => onReview(can.id, false, review.day)}
-                >
-                  Throw away
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+            </span>
+            <span className="day-review-choice" role="group" aria-label={reviewCanName(can)}>
+              <button
+                type="button"
+                className="small-button"
+                aria-pressed={can.keep}
+                disabled={disabled || (!can.keep && !can.canKeep)}
+                title={!can.keep && !can.canKeep ? 'The shelf is full.' : undefined}
+                onClick={() => onReview(can.id, true, review.day)}
+              >
+                Keep
+              </button>
+              <button
+                type="button"
+                className="small-button"
+                aria-pressed={!can.keep}
+                disabled={disabled}
+                onClick={() => onReview(can.id, false, review.day)}
+              >
+                Throw away
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }

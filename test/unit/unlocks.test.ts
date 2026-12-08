@@ -16,8 +16,11 @@ import {
   earnUnlocks,
   emptyStock,
   noUnlocks,
+  pendingUnlocks,
   recipeOunces,
+  restockTargets,
   setDayReady,
+  shopForecast,
   spawnCustomer,
   startingUnlocks,
   tick,
@@ -27,7 +30,7 @@ import {
   type OrderItem,
   type StoreStats,
 } from '@/src/sim'
-import { selectDayHud, selectShop } from '@/src/session'
+import { selectShop } from '@/src/session'
 import { openDay } from './simHelpers'
 
 /*
@@ -179,7 +182,7 @@ describe('each unlock trigger', () => {
     expect(at(22).day.newUnlocks).toEqual([])
     expect(at(26).day.newUnlocks).toEqual(['fourCans'])
     // Never "still to come", since it unlocks nothing.
-    expect(selectDayHud(at(20), 'p1').comingUnlocks).not.toContain('harderColors')
+    expect(pendingUnlocks(at(20).unlocks).map((r) => r.id)).not.toContain('harderColors')
     // Started from the dev switch: listed with everything else up to that day.
     const dev: Config = { ...CONFIG, debug: { ...CONFIG.debug, startDay: 21 } }
     expect(createGame(1, dev).day.newUnlocks).toContain('harderColors')
@@ -312,12 +315,14 @@ describe('the forecast', () => {
     expect(dayForecast(10, campaignUnlocks(10, RICH)).maxOrderSize).toBe(3)
     expect(dayForecast(10, noUnlocks()).maxOrderSize).toBe(1)
     const results = atResults(4, totals({ sales: 600 }))
-    expect(selectDayHud(results, 'p1').forecast).toMatchObject({ day: 5, maxOrderSize: 2 })
+    expect(shopForecast(results)).toMatchObject({ day: 5, maxOrderSize: 2 })
     // Red is on tomorrow's list of ingredients.
-    expect(selectDayHud(results, 'p1').forecast.ingredients.map((i) => i.id)).toContain('red')
-    // But the shop doesn't sell it until tomorrow: the forecast marks it.
-    expect(selectDayHud(results, 'p1').forecastNotYet).toEqual(['red'])
+    expect(shopForecast(results).ingredients.map((i) => i.id)).toContain('red')
+    // But the shop doesn't sell it until tomorrow, so restock doesn't buy it tonight.
     expect(selectShop(results)!.products.find((p) => p.id === 'red')!.unlocked).toBe(false)
-    expect(selectDayHud(atResults(4, totals({ sales: 0 })), 'p1').forecastNotYet).toEqual([])
+    expect(restockTargets(results).map((t) => t.product)).not.toContain('red')
+    expect(
+      shopForecast(atResults(4, totals({ sales: 0 }))).ingredients.map((i) => i.id)
+    ).not.toContain('red')
   })
 })

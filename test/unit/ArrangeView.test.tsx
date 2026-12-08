@@ -7,7 +7,7 @@ import { shortStationName } from '@/src/ui/stationNames'
 import { ShortcutHints } from '@/src/ui/ShortcutHints'
 import { DEFAULT_KEY_BINDINGS } from '@/src/session'
 
-/* 4.2: the arrange tab in the day panel. */
+/* 4.2: the arrange tab in the day panel (under Upgrades since 5.8). */
 
 function atResults(kinds: Parameters<typeof withMachines>[1]): GameState {
   const base = createGame(5)
@@ -24,7 +24,6 @@ function renderPanel(state: GameState, onMoveMachine = vi.fn()) {
   render(
     <DayPanel
       day={day}
-      unlocks={{ colors: [], sheens: [] }}
       partnerName="Theo"
       confirms
       hostName="Rosa"
@@ -33,6 +32,7 @@ function renderPanel(state: GameState, onMoveMachine = vi.fn()) {
       onMoveMachine={onMoveMachine}
     />
   )
+  fireEvent.click(screen.getByRole('tab', { name: 'Upgrades' }))
   fireEvent.click(screen.getByRole('tab', { name: 'Arrange' }))
   return onMoveMachine
 }

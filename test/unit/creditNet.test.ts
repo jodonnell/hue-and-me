@@ -70,7 +70,7 @@ describe('supplier credit in networked play', () => {
     expect(state.cash).toBe(0)
     expect(state.stock.emptyCans).toBe(5)
     // The guest sees the kit delivered and the credit taken (the shop is closed: counting down).
-    expect(guest.getHud().day.stock.emptyCans).toBe(5)
+    expect(guest.latestState().stock.emptyCans).toBe(5)
     expect(guest.getHud().day.totals).toMatchObject({ creditTaken: 73, spentOnCans: 14 })
   })
 })

@@ -211,13 +211,12 @@ describe('the main menu', () => {
 })
 
 describe('the shop step', () => {
-  it('shows no forecast or coming unlocks in the tutorial', () => {
+  it('shows only the supplies in the tutorial: no upgrades, nothing new today', () => {
     const state = playTutorialUntil('shop').state
     const panel = (tutorial: boolean) =>
       render(
         <DayPanel
           day={selectDayHud(state, 'p1')}
-          unlocks={state.unlocks}
           partnerName="Theo"
           confirms
           hostName="Rosa"
@@ -227,12 +226,12 @@ describe('the shop step', () => {
         />
       )
     const plain = panel(false)
-    expect(plain.container).toHaveTextContent(/Forecast/)
+    expect(screen.getByRole('tab', { name: 'Upgrades' })).toBeInTheDocument()
     plain.unmount()
     const { container } = panel(true)
-    expect(container).not.toHaveTextContent(/Forecast|Coming up/)
-    fireEvent.click(screen.getByRole('tab', { name: 'Cans' }))
-    expect(container).not.toHaveTextContent(/Forecast|Needed/)
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Supplies'])
+    expect(container).not.toHaveTextContent(/Forecast|Coming up|Needed|New today/)
+    expect(screen.getByRole('button', { name: 'Add Empty cans' })).toBeInTheDocument()
   })
 })
 

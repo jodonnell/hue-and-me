@@ -1,20 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { selectDayHud } from '@/src/session'
-import {
-  CONFIG,
-  campaignUnlocks,
-  createGame,
-  dayForecast,
-  type Config,
-  type GameState,
-} from '@/src/sim'
+import { CONFIG, createGame, type Config, type GameState } from '@/src/sim'
 import { DayPanel } from '@/src/ui/DayPanels'
-import { ForecastView } from '@/src/ui/ShopView'
 import { unlockCondition, unlockGroupNote, unlockRuleGrants } from '@/src/ui/unlockText'
 
 /*
- * 3.6 on screen: the before-opening panel lists what unlocked today and what's coming, and the
- * shop offers the supplier credit (and shows what's owed); the results list it.
+ * 3.6 on screen: the before-opening panel says in one line what unlocked today (5.8: nothing
+ * about what's coming), and the shop offers the supplier credit (and shows what's owed); the
+ * results list it.
  */
 
 function dayPanel(state: GameState) {
@@ -22,7 +15,6 @@ function dayPanel(state: GameState) {
   render(
     <DayPanel
       day={selectDayHud(state, 'p1')}
-      unlocks={{ colors: [...state.unlocks.colors], sheens: [...state.unlocks.sheens] }}
       partnerName="Theo"
       confirms
       hostName="Rosa"
@@ -59,49 +51,28 @@ describe('unlocks in words', () => {
 })
 
 describe('before opening', () => {
-  it("lists what's new today and what comes next", () => {
+  it("says in one line what's new today, and nothing about what comes next", () => {
     const dev: Config = { ...CONFIG, debug: { ...CONFIG.debug, startDay: 5 } }
     dayPanel(createGame(1, dev))
-    const news = screen.getByText('New today:').closest('div') as HTMLElement
-    expect(news).toHaveTextContent('Red, with 7 colors: Red Alert')
+    const news = screen.getByText('New today:').closest('p') as HTMLElement
+    expect(news).toHaveTextContent('Red')
+    expect(news).not.toHaveTextContent('Red Alert')
     expect(news).toHaveTextContent('orders of up to 2 cans')
     expect(news).toHaveTextContent('Eggshell sheen')
-    expect(
-      screen.getByText('Coming up: Satin sheen (on day 7 once $350 has been spent on supplies).')
-    ).toBeInTheDocument()
+    expect(screen.queryByText(/Coming up/)).toBeNull()
   })
 
   it('announces the harder colors on day 21 (5.6)', () => {
     const dev: Config = { ...CONFIG, debug: { ...CONFIG.debug, startDay: 21 } }
     dayPanel(createGame(1, dev))
-    const news = screen.getByText('New today:').closest('div') as HTMLElement
+    const news = screen.getByText('New today:').closest('p') as HTMLElement
     expect(news).toHaveTextContent('Customers want harder colors')
   })
 
   it('lists nothing new on a day with no unlocks', () => {
     dayPanel(createGame(1))
     expect(screen.queryByText('New today:')).toBeNull()
-    expect(
-      screen.getByText('Coming up: 6 more colors (on day 3); Eggshell sheen (on day 3).')
-    ).toBeInTheDocument()
-  })
-})
-
-describe('the forecast at the results', () => {
-  it('marks what unlocks tomorrow, which the shop sells before opening', () => {
-    render(
-      <ForecastView
-        forecast={dayForecast(5, campaignUnlocks(5, { ...createGame(1).stats, sales: 600 }))}
-        today={false}
-        notYet={['red']}
-      />
-    )
-    expect(screen.getByText(/Likely ingredients/)).toHaveTextContent(
-      /Red \d+(–\d+)? oz \(unlocks tomorrow — buy before opening\)/
-    )
-    expect(screen.getByText(/Likely ingredients/)).not.toHaveTextContent(
-      /White [^,]* \(unlocks tomorrow/
-    )
+    expect(screen.queryByText(/Coming up/)).toBeNull()
   })
 })
 
@@ -131,7 +102,7 @@ describe('the supplier credit in the shop', () => {
     )
     // The cart holds only the credit: not "empty".
     expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(
-      'Cart: supplier credit only (no cash). Delivered before opening.'
+      'Cart: supplier credit only (no cash).'
     )
     expect(screen.queryByText('Cart: empty.')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Remove supplier credit' }))

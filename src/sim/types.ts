@@ -236,6 +236,9 @@ export interface Player {
  * see `purchasing.ts`), before opening or at the results; it needs no focus and is ignored at any
  * other step.
  *
+ * `restock` tops the shared cart up for the day the shop buys for (`PlayerInput.restock`, the step
+ * it was pressed at; see `restockCart` in `purchasing.ts`), at the same times as `cartChange`.
+ *
  * `moveMachine` moves or turns a bought machine in the equipment area (`PlayerInput.machine`, see
  * `arrange.ts`), at the same times as the cart; it needs no focus and is ignored at any other step.
  *
@@ -252,6 +255,7 @@ export type PlayerAction =
   | 'dayReady'
   | 'reviewCan'
   | 'cartChange'
+  | 'restock'
   | 'moveMachine'
   | 'endDay'
   | 'tutorial'
@@ -447,6 +451,8 @@ export interface PlayerInput {
   review?: CanReview
   /** With `cartChange`: what to add to the shared cart or take out of it. */
   cart?: CartChange
+  /** With `restock`: the step "Restock" was pressed at (it's ignored at any other). */
+  restock?: DayStep
   /** With `moveMachine`: which machine, and where it goes. */
   machine?: MachineMove
   /** With `endDay`: the day, and whether this player now wants to end it early. */

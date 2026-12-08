@@ -129,6 +129,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **4-can orders (from 5.6).** Default: from day 26. Alternative: day 21 (harder for slow pairs).
 - **Late machines barely used (from 5.6).** An express shaker bought late sits far away and is rarely the nearest free shaker. Default: leave it as something to spend on. Alternative: make late machines save work (see ideas.md).
 - **Checks left to the user (from 5.7).** Firefox and Safari (main menu; `?solo`, open the store, customers walk in; pour at the mixer; a `&daylen=10` day reaching results; sound after the first click; no console errors; on a dev server `?solo&stress=30&daylen=600` stays smooth). For Safari automation, turn on Develop → Allow Remote Automation. A two-network connection test, with and without a TURN server in `VITE_ICE_SERVERS`.
+- **How much Restock buys (from 5.8).** Default: the forecast's top of range (leftovers carry over). Alternative: a margin above it (the bots buy twice the top).
 
 ## Defaults to tune in playtesting
 

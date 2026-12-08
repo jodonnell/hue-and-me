@@ -46,6 +46,7 @@ import type {
   CartLine,
   CartProduct,
   DayState,
+  DayStep,
   GameState,
   IngredientId,
   MachineKind,
@@ -55,7 +56,7 @@ import type {
   Stock,
   Unlocks,
 } from './types'
-import { orderSizes } from './unlocks'
+import { earnUnlocks, orderSizes } from './unlocks'
 
 /*
  * Buying supplies between days (the Inventory spec), and the demand forecast that helps decide
@@ -786,6 +787,128 @@ export function dayForecast(
     sheens,
     ingredients,
   }
+}
+
+/**
+ * The unlocks the forecast day will have as far as is known now: at the results, tomorrow's
+ * (today's totals; tonight's purchases aren't made yet), otherwise today's.
+ */
+export function forecastUnlocks(
+  state: Pick<GameState, 'day' | 'unlocks' | 'stats'>,
+  config: Config = CONFIG
+): Unlocks {
+  const { day } = state
+  if (day.phase !== 'results') return state.unlocks
+  return earnUnlocks(state.unlocks, forecastDayNumber(day), state.stats, config).unlocks
+}
+
+/** The forecast for the day the shop buys for: today before opening, tomorrow at the results. */
+export function shopForecast(
+  state: Pick<GameState, 'day' | 'unlocks' | 'stats'>,
+  config: Config = CONFIG
+): DayForecast {
+  return dayForecast(forecastDayNumber(state.day), forecastUnlocks(state, config), config)
+}
+
+/** How much of a supply "Restock" aims to have on hand. */
+export interface RestockTarget {
+  product: ProductId
+  /** Cans, sheen units or ounces. */
+  units: number
+}
+
+/**
+ * What "Restock" (5.8) aims to have on hand for the day the shop buys for: the forecast's high
+ * estimate (`shopForecast`) of empty cans, of each sheen and of each ingredient, for every supply
+ * the shop sells now (a sheen or ingredient that unlocks tomorrow is bought before opening).
+ */
+export function restockTargets(
+  state: Pick<GameState, 'day' | 'unlocks' | 'stats'>,
+  config: Config = CONFIG
+): RestockTarget[] {
+  const forecast = shopForecast(state, config)
+  const units = (product: ProductId): number => {
+    if (product === 'emptyCans') return forecast.cans.max
+    const line =
+      forecast.sheens.find((s) => s.id === product) ??
+      forecast.ingredients.find((i) => i.id === product)
+    return line?.max ?? 0
+  }
+  return PRODUCT_IDS.filter((id) => productUnlocked(state.unlocks, id))
+    .map((product) => ({ product, units: units(product) }))
+    .filter((target) => target.units > 0)
+}
+
+/**
+ * The cart "Restock" (5.8) makes: the cart as it is, topped up with packages until every supply
+ * reaches its target (`restockTargets`) counting the stock and what the cart already brings. It
+ * never takes anything out. When the cash or the storage room runs short, packages are added one
+ * round at a time across the supplies (empty cans, then sheens, then ingredients), so each gets
+ * its share; a supply with no room or cash for another package stops there.
+ */
+export function restockedCart(state: GameState, config: Config = CONFIG): CartLine[] {
+  let cart = state.day.cart.map((line) => ({ ...line }))
+  const capacity = cartStockCapacity(state, cart, config)
+  const start = projectedStock(state.stock, cart, config)
+  const short = new Map<ProductId, number>()
+  for (const { product, units } of restockTargets(state, config)) {
+    const missing = units - stockAmount(start, product)
+    const pack = packUnits(product, 0, config)
+    if (missing > 0 && pack > 0) short.set(product, Math.ceil(missing / pack))
+  }
+  const fits = (next: readonly CartLine[], product: ProductId) => {
+    const projected = projectedStock(state.stock, next, config)
+    if (product === 'emptyCans') return projected.emptyCans <= capacity.emptyCans
+    if (isSheenProduct(product)) return sheenUnits(projected) <= capacity.sheenUnits
+    const id = product as IngredientId
+    return projected.ounces[id] <= toUnits(capacity.ouncesPerIngredient)
+  }
+  let added = true
+  while (added) {
+    added = false
+    for (const [product, packs] of short) {
+      if (packs <= 0) continue
+      const line = cart.find((l) => l.product === product && l.pack === 0)
+      const next = line
+        ? cart.map((l) => (l === line ? { ...l, count: l.count + 1 } : l))
+        : sortCart([...cart, { product, pack: 0, count: 1 }])
+      if (cartTotal(next, config) > state.cash || !fits(next, product)) {
+        short.set(product, 0)
+        continue
+      }
+      cart = next
+      short.set(product, packs - 1)
+      added = true
+    }
+  }
+  return cart
+}
+
+/**
+ * A player presses "Restock" (5.8): the shared cart becomes `restockedCart`, at the step it was
+ * pressed for (before opening, until the countdown, or the results). Refused when the shop is
+ * closed, when there's nothing to add (stocked up, or no cash or room for any of it), or when the
+ * cart can't be bought (`cartProblem`). Like any cart change, it clears both ready marks.
+ */
+export function restockCart(
+  state: GameState,
+  playerId: PlayerId,
+  step: Readonly<DayStep>,
+  config: Config = CONFIG
+): Outcome<GameState> {
+  if (!state.players.some((p) => p.id === playerId)) return refuse('Unknown player.')
+  if (!sameDayStep(step, dayStep(state.day))) return refuse('The shop is closed now.')
+  const cart = restockedCart(state, config)
+  if (cartPackages(cart) === cartPackages(state.day.cart)) return refuse('Nothing to restock.')
+  const problem = cartProblem(state, cart, config)
+  if (problem) return refuse(problem)
+  log.info('Cart restocked', { playerId, total: cartTotal(cart, config) })
+  return ok({ ...state, day: { ...state.day, cart, ready: [] } })
+}
+
+/** Packages of supplies, shelf upgrades, machines and expansions in `cart` (not the credit). */
+export function cartPackages(cart: readonly Readonly<CartLine>[]): number {
+  return cart.reduce((sum, l) => sum + (l.product === 'credit' ? 0 : l.count), 0)
 }
 
 /** A supply running low (at or below its threshold) or out (none left). */

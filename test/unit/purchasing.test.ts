@@ -21,6 +21,7 @@ import {
   supplyLinePrice,
   sanitizeInput,
   setDayReady,
+  shopForecast,
   startingStock,
   startingUnlocks,
   stockWarnings,
@@ -372,7 +373,7 @@ describe('buying the cart', () => {
     expect(game.getHud().day.canConfirm).toBe(true)
     expect(game.confirmDay()).toBeNull()
     expect(game.getHud().cash).toBe(CONFIG.pricing.startingCash - 3)
-    expect(game.getHud().day.stock.emptyCans).toBe(CONFIG.startingStock.emptyCans + 1)
+    expect(game.latestState().stock.emptyCans).toBe(CONFIG.startingStock.emptyCans + 1)
     game.stop()
   })
 
@@ -485,8 +486,8 @@ describe('the forecast', () => {
   })
 
   it("is for today before opening and tomorrow at the results, and never the seed's schedule", () => {
-    expect(selectDayHud(createGame(1), 'p1').forecast.day).toBe(1)
-    expect(selectDayHud(atResults(2), 'p1').forecast).toMatchObject({
+    expect(shopForecast(createGame(1)).day).toBe(1)
+    expect(shopForecast(atResults(2))).toMatchObject({
       day: 3,
       cans: { min: 11, max: 13 },
     })
@@ -494,7 +495,7 @@ describe('the forecast', () => {
     const a = atResults(4, 1)
     const b = atResults(4, 2)
     expect(daySchedule(a.day.seed, 5, a.unlocks)).not.toEqual(daySchedule(b.day.seed, 5, b.unlocks))
-    expect(selectDayHud(a, 'p1').forecast).toEqual(selectDayHud(b, 'p2').forecast)
+    expect(shopForecast(a)).toEqual(shopForecast(b))
   })
 })
 
@@ -552,6 +553,7 @@ describe('the shop in the HUD', () => {
       discountPercent: 0,
       lineTotal: 12,
       addProblem: 'No room: the store keeps 20 empty cans.',
+      blockedBy: 'room',
     })
     const white = shop.products.find((p) => p.id === 'white')!
     expect(white).toMatchObject({ packUnits: 8, packPrice: 8, count: 1, lineTotal: 8 })
@@ -566,6 +568,7 @@ describe('the shop in the HUD', () => {
     const eggshell = shop.products.find((p) => p.id === 'eggshell')!
     expect(eggshell.unlocked).toBe(false)
     expect(eggshell.addProblem).toBe('Locked')
+    expect(eggshell.blockedBy).toBe('other')
     // Closed while the store is open.
     expect(selectDayHud(createGame(1), 'p1').shop).not.toBeNull()
     const opened = { ...s, day: { ...s.day, phase: 'open' as const, ticksLeft: 10, cart: [] } }

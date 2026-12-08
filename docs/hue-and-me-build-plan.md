@@ -15,7 +15,7 @@
 | 2    | Paint production and customers             | 13/13 ✅ |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅   |
 | 4    | Warehouse, equipment and cooperation       | 7/7 ✅   |
-| 5    | Polish, tutorial, balancing and deployment | 7/8      |
+| 5    | Polish, tutorial, balancing and deployment | 8/8 ✅   |
 
 How this plan is organized:
 
@@ -329,7 +329,7 @@ Revised after Task 4. What changed from the draft: sounds and music are generate
   - 60 FPS with 30 customers in the store; Chrome, Firefox and Safari checked on this Mac (Edge shares Chrome's engine; checked if available); ICE/TURN servers configurable through env vars and documented (no relay service bundled); README and deploy finalised.
   - **Done when:** a performance test with 30 customers holds the target, each browser has been checked with screenshots, and the README covers setup, development, deploy and relay configuration. A two-network connection test is left to the user.
 
-- [ ] **5.8 Simpler between-days screen**
+- [x] **5.8 Simpler between-days screen**
   - From the user (after the 5.7 deploy): "the ui in the in between days is overwhelming. i think it should just be like buy more x and get rid of a ton of all the extra bs like projected cans or whatever". Cut the results and shop down to what a player needs: a short results summary (served, lost, money made, rating) with the rest out of the way; a shop that reads as "buy more X": each supply with what you have and a + / − (bulk discounts still automatic), plus one "Restock for tomorrow" button; no forecasts, projected or "needed" numbers, per-ingredient averages or other analysis on screen. Machines, storage, the warehouse and arranging stay reachable but out of the way of the everyday restock.
   - **Done when:** tests cover the slimmer results and shop (what's shown and what isn't), the restock button's purchase, and that buying, the cart and confirming still work for both players; screenshots before and after.
 
@@ -545,6 +545,8 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 5.7: `&stress=N` (dev builds only, 1–60, `CONFIG.debug.stressCustomers` 0 by default and ignored in production) fills the queue, then adds customers with orders already placed at free wait spots. The frame-rate target is p95 ≤ 18.5 ms over 8–10 s with 30 customers at 1× and 4× CPU throttle (`scripts/perf-stress.mjs`, system Chrome); a sim benchmark requires at least 10× real time (measured ~7,500 ticks/s). Before: 50 fps at 6× throttle; after: 60 fps at 1×, 4× and 6×, guest seat included.
 - 5.7: The hot spot was HUD re-renders (one ticket's patience redrew all 30 tickets): `shareHud` keeps unchanged HUD parts as the same objects and ticket cards are memoized. React has its own build chunk (no size warning); PixiJS still loads only with the game screens.
 - 5.7: `scripts/deploy.sh` refuses uncommitted changes (the build is stamped with the commit), builds, then makes one commit on top of HEAD with a temporary git index (HEAD's tree plus `index.html`, `favicon.svg`, `assets/` and `.nojekyll` from `dist/`) and force-pushes it to origin's `deploy`; it never touches the working tree, index or current branch, so it works from a detached worktree, and a failed build or push changes nothing. No relay is bundled; the README documents TURN options. Chrome checked with screenshots (including the build served from `/hue-and-me/`); Firefox and Safari couldn't be automated here and are left to the user, along with the two-network test.
+- 5.8: From the user ("just be like buy more x"): the between-days panel has Results | Supplies | Upgrades at the results, Supplies | Upgrades before opening (starting on Supplies). Results: the rating plus Served, Lost, Money made (sales + tips) and Cash tiles; everything else behind a "Details" disclosure, closed by default. The shelf review is one summary line ("Leftover paint: 3 cans kept, 1 thrown away. Change") that opens to Keep / Throw away; hidden when there are no cans. This supersedes the panel layout in 3.4, the forecast display in 3.4, and "Coming up" / locked listings in 3.6 (locked supplies and machines are hidden; the forecast still runs internally).
+- 5.8: Supplies: one row per unlocked supply ("You have N", − count +, price; a small discount tag only once one applies; a one-line note when + is blocked by room or cash), a one-line cart summary ("Cart: 6 items, $16. Cash after: $484."), and "Restock for tomorrow" ("for today" before opening): a `restock` command (protocol 28) either player can send; the host tops each unlocked supply up to the forecast day's top-of-range need, counting stock and the cart, never removing anything, and shares packages out round by round when cash or room runs short. Upgrades: Machines | Shelf | Warehouse | Arrange with the existing views. "New today" is one short line before opening.
 
 ## Development spec: development instructions
 

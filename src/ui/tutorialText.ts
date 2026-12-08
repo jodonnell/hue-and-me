@@ -170,7 +170,9 @@ export function tutorialCardText(
       return {
         title: 'The shop',
         lines: [
-          ['Before each day you buy supplies here. Put something in the cart (try + on Cans).'],
+          [
+            'Before each day you buy supplies here. Put something in the cart (try + on Empty cans).',
+          ],
           [
             solo
               ? 'Then press Ready and Open the store.'

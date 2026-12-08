@@ -1,9 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { DEFAULT_KEY_BINDINGS, type PlayerHud } from '@/src/session'
 import {
-  dayForecast,
-  startingStock,
-  startingUnlocks,
   type CanState,
   type FocusAction,
   type Ounces,
@@ -48,7 +45,6 @@ function hud(
       selfReady: false,
       partnerReady: false,
       canConfirm: false,
-      forecast: dayForecast(1, startingUnlocks()),
       stats: {
         cansSold: 0,
         sales: 0,
@@ -91,15 +87,12 @@ function hud(
         perfectMixes: 0,
         mixBonuses: 0,
       },
-      stock: startingStock(),
       results: null,
       review: null,
       shop: null,
       newUnlocks: [],
-      comingUnlocks: [],
       arrange: null,
       endDay: null,
-      forecastNotYet: [],
       today: { revenue: 0, served: 0, lost: 0, satisfactionPercent: null },
     },
     stockWarnings: [],

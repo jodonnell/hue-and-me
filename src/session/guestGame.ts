@@ -266,6 +266,10 @@ export function createGuestGame({
         // A shopping cart change: needs no focus; the host checks the step, cash and room.
         sent.action = action
         sent.cart = { ...read.cart, step: { ...read.cart.step } }
+      } else if (action === 'restock' && read.restock) {
+        // "Restock": needs no focus; the host works out the cart from its own state.
+        sent.action = action
+        sent.restock = { ...read.restock }
       } else if (action === 'moveMachine' && read.machine) {
         // A machine move: needs no focus; the host checks the step and the place.
         sent.action = action

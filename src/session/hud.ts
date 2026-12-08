@@ -14,19 +14,20 @@ import {
   dayAwaitsReady,
   dayStep,
   sameDayStep,
-  dayForecast,
   dayResults,
-  earnUnlocks,
-  pendingUnlocks,
   creditKit,
   creditKitTotal,
   creditRepayment,
-  forecastDayNumber,
   PRODUCT_IDS,
   cartChangeProblem,
   cartMachines,
+  cartPackages,
   cartProblem,
   cartTotal,
+  restockedCart,
+  restockTargets,
+  roomFor,
+  lineTotal,
   MACHINE_KINDS,
   machineCounts,
   machineName,
@@ -56,7 +57,6 @@ import {
   expansionsOwned,
   type ExpansionId,
   type StockCapacityBonus,
-  type DayForecast,
   type ProductId,
   type ProductKind,
   type StockCapacity,
@@ -88,7 +88,6 @@ import {
   type CustomerMood,
   type DayPhase,
   type DayResults,
-  type Stock,
   type StoreStats,
   type Focus,
   type FocusAction,
@@ -304,24 +303,12 @@ export interface DayHud {
   partnerReady: boolean
   /** Whether the host could confirm now (everyone is ready). */
   canConfirm: boolean
-  /**
-   * Roughly what the next day to open will ask for (today before opening, tomorrow from the
-   * results): cans, sheens and ingredients (see `dayForecast`).
-   */
-  forecast: DayForecast
-  /**
-   * Sheens and ingredients in the forecast that aren't unlocked yet (at the results: they unlock
-   * tomorrow, so the shop sells them before opening, not tonight).
-   */
-  forecastNotYet: ProductId[]
   /** The day's totals so far. */
   stats: StoreStats
   /** The top-of-screen figures for today (see `TodayHud`). */
   today: TodayHud
   /** The totals over every day played (the lifetime ones, saved with the campaign). */
   totals: StoreStats
-  /** The shared supplies on hand. */
-  stock: Stock
   /** At the results: the day's results (see `dayResults`); `null` at other times. */
   results: DayResults | null
   /** At the results: the round-end review; `null` at other times. */
@@ -333,8 +320,6 @@ export interface DayHud {
    * ("New today"), in config order.
    */
   newUnlocks: string[]
-  /** The rules still to unlock something, in config order (what's coming). */
-  comingUnlocks: string[]
   /** When the shop is open: the equipment area for arranging machines; else `null`. */
   arrange: ArrangeHud | null
   /** After hours: the "End day" choice (see `EndDayHud`); `null` at other times. */
@@ -448,6 +433,11 @@ export interface ShopProductHud {
   lineTotal: number
   /** Why adding one more package would be refused now, or `null`. */
   addProblem: string | null
+  /**
+   * What stops one more package now: no storage `room` for it, not enough `cash`, or something
+   * else (`other`: locked, the shop closed, ...); `null` when it can be added.
+   */
+  blockedBy: 'room' | 'cash' | 'other' | null
 }
 
 /** The shared shop between days (see `purchasing.ts` in the sim). */
@@ -484,6 +474,12 @@ export interface ShopHud {
   machineRoom: number
   /** The store's expansions (the expansion tab), in the order they're bought. */
   expansions: ShopExpansionHud[]
+  /**
+   * What "Restock" would add to the cart now (`restockedCart`): packages and their cost in whole
+   * dollars (both 0 when the store is stocked for the day, or there's no cash or room), and
+   * whether the stock and cart already cover the day (`restockTargets`).
+   */
+  restock: { packages: number; total: number; stocked: boolean }
 }
 
 /** An expansion in the shop's expansion tab. */
@@ -901,7 +897,6 @@ export function selectDayHud(
   config: Config = CONFIG
 ): DayHud {
   const { day } = state
-  const forecast = dayForecast(forecastDayNumber(day), forecastUnlocks(state, config), config)
   return {
     number: day.number,
     phase: day.phase,
@@ -911,19 +906,13 @@ export function selectDayHud(
     selfReady: day.ready.includes(playerId),
     partnerReady: day.ready.some((id) => id !== playerId),
     canConfirm: confirmDayProblem(state, config) === null,
-    forecast,
-    forecastNotYet: [...forecast.sheens, ...forecast.ingredients]
-      .map((line) => line.id)
-      .filter((id) => !productUnlocked(state.unlocks, id)),
     stats: { ...day.stats },
     today: todayHud(day.stats),
     totals: { ...state.stats },
-    stock: state.stock,
     results: day.phase === 'results' ? dayResults(state, config) : null,
     review: day.phase === 'results' ? selectReview(state, playerId, config) : null,
     shop: selectShop(state, config),
     newUnlocks: [...day.newUnlocks],
-    comingUnlocks: pendingUnlocks(state.unlocks, config).map((rule) => rule.id),
     arrange: selectArrange(state, config),
     endDay:
       day.phase === 'afterHours'
@@ -1033,21 +1022,11 @@ export function selectArrange(state: GameState, config: Config = CONFIG): Arrang
 }
 
 /**
- * The unlocks the forecast day will have as far as is known now: at the results, tomorrow's
- * (today's totals; tonight's purchases aren't made yet), otherwise today's.
- */
-function forecastUnlocks(state: GameState, config: Config) {
-  const { day } = state
-  if (day.phase !== 'results') return state.unlocks
-  return earnUnlocks(state.unlocks, forecastDayNumber(day), state.stats, config).unlocks
-}
-
-/**
  * The last shop worked out, kept while everything it reads stays the same (it checks every
  * machine and expansion against the layout, which takes a while in a big store).
  */
 let shopCache: {
-  state: Pick<GameState, 'layout' | 'stock' | 'unlocks' | 'cash' | 'creditOwed'>
+  state: Pick<GameState, 'layout' | 'stock' | 'unlocks' | 'cash' | 'creditOwed' | 'stats'>
   cart: GameState['day']['cart']
   step: DayStep
   config: Config
@@ -1067,6 +1046,7 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
     cached.state.unlocks === state.unlocks &&
     cached.state.cash === state.cash &&
     cached.state.creditOwed === state.creditOwed &&
+    cached.state.stats === state.stats &&
     sameData(cached.cart, state.day.cart) &&
     sameDayStep(cached.step, step)
   ) {
@@ -1080,6 +1060,7 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
       unlocks: state.unlocks,
       cash: state.cash,
       creditOwed: state.creditOwed,
+      stats: state.stats,
     },
     cart: state.day.cart,
     step,
@@ -1111,6 +1092,7 @@ function buildShop(state: GameState, step: DayStep, config: Config): ShopHud {
       discounts: bulkDiscounts(id, config).map((d) => ({ ...d })),
       discountPercent: bulkDiscountPercent(id, units * count, config),
       lineTotal: supplyLinePrice(id, count, config),
+      blockedBy: blockedBy(state, id, config),
       addProblem: unlocked
         ? cartChangeProblem(state, { step, product: id, pack: 0, delta: 1 }, config)
         : 'Locked',
@@ -1124,7 +1106,7 @@ function buildShop(state: GameState, step: DayStep, config: Config): ShopHud {
     problem: cartProblem(state, cart, config),
     capacity: cartStockCapacity(state, cart, config),
     sheenUnits: { now: sheenUnits(state.stock), projected: sheenUnits(projected) },
-    packages: cart.reduce((sum, l) => sum + (l.product === 'credit' ? 0 : l.count), 0),
+    packages: cartPackages(cart),
     shelfCapacity: capacity,
     projectedShelfCapacity: projectedShelfCapacity(capacity, cart, config),
     upgrades: config.storageUpgrades.map((upgrade, pack): ShopUpgradeHud => {
@@ -1142,7 +1124,42 @@ function buildShop(state: GameState, step: DayStep, config: Config): ShopHud {
     machines: selectMachines(state, step, config),
     machineRoom: machineRoom(state, config),
     expansions: selectExpansions(state, step, config),
+    restock: selectRestock(state, config),
   }
+}
+
+/** What stops one more package of a supply being added to the cart (see `ShopProductHud`). */
+function blockedBy(
+  state: GameState,
+  product: ProductId,
+  config: Config
+): ShopProductHud['blockedBy'] {
+  const step = dayStep(state.day)
+  if (!step) return 'other'
+  const problem = cartChangeProblem(state, { step, product, pack: 0, delta: 1 }, config)
+  if (problem === null) return null
+  if (!productUnlocked(state.unlocks, product)) return 'other'
+  const { cart } = state.day
+  if (roomFor(state, cart, product, config) < packUnits(product, 0, config)) return 'room'
+  const line = cart.find((l) => l.product === product && l.pack === 0)
+  const more =
+    supplyLinePrice(product, (line?.count ?? 0) + 1, config) - (line ? lineTotal(line, config) : 0)
+  return cartTotal(cart, config) + more > state.cash ? 'cash' : 'other'
+}
+
+/** What "Restock" would add to the cart now (see `ShopHud.restock`). */
+function selectRestock(state: GameState, config: Config): ShopHud['restock'] {
+  const { cart } = state.day
+  const projected = projectedStock(state.stock, cart, config)
+  const stocked = restockTargets(state, config).every(
+    ({ product, units }) => stockAmount(projected, product) >= units
+  )
+  const restocked = restockedCart(state, config)
+  const packages = cartPackages(restocked) - cartPackages(cart)
+  if (packages <= 0 || cartProblem(state, restocked, config) !== null) {
+    return { packages: 0, total: 0, stocked }
+  }
+  return { packages, total: cartTotal(restocked, config) - cartTotal(cart, config), stocked }
 }
 
 function selectExpansions(state: GameState, step: DayStep, config: Config): ShopExpansionHud[] {
@@ -1304,22 +1321,9 @@ function sameStats(a: StoreStats, b: StoreStats): boolean {
   return (Object.keys(a) as (keyof StoreStats)[]).every((key) => a[key] === b[key])
 }
 
-function sameStock(a: Stock, b: Stock): boolean {
-  return (
-    a === b ||
-    (a.emptyCans === b.emptyCans &&
-      sameOunces(a.ounces, b.ounces) &&
-      (Object.keys(a.sheens) as (keyof Stock['sheens'])[]).every(
-        (key) => a.sheens[key] === b.sheens[key]
-      ))
-  )
-}
-
 function sameDay(a: DayHud, b: DayHud): boolean {
   return (
     sameList(a.newUnlocks, b.newUnlocks, (x, y) => x === y) &&
-    sameList(a.comingUnlocks, b.comingUnlocks, (x, y) => x === y) &&
-    sameList(a.forecastNotYet, b.forecastNotYet, (x, y) => x === y) &&
     a.number === b.number &&
     a.phase === b.phase &&
     a.secondsLeft === b.secondsLeft &&
@@ -1328,14 +1332,12 @@ function sameDay(a: DayHud, b: DayHud): boolean {
     a.selfReady === b.selfReady &&
     a.partnerReady === b.partnerReady &&
     a.canConfirm === b.canConfirm &&
-    sameData(a.forecast, b.forecast) &&
     sameData(a.shop, b.shop) &&
     sameData(a.arrange, b.arrange) &&
     sameData(a.endDay, b.endDay) &&
     sameStats(a.stats, b.stats) &&
     sameData(a.today, b.today) &&
     sameStats(a.totals, b.totals) &&
-    sameStock(a.stock, b.stock) &&
     sameResults(a.results, b.results) &&
     sameReview(a.review, b.review)
   )

@@ -1,9 +1,7 @@
 import { playerHudEqual, selectPlayerHud, shareHud, type PlayerHud } from '@/src/session/hud'
-import { startingStock } from '@/src/sim/cans'
 import { startingUnlocks } from '@/src/sim/unlocks'
 import { CONFIG } from '@/src/sim/config'
 import { zeroStats } from '@/src/sim/ledger'
-import { dayForecast } from '@/src/sim/purchasing'
 import type { GameState } from '@/src/sim/types'
 import { gameWithPlayers, testCan } from './simHelpers'
 
@@ -42,21 +40,13 @@ describe('selectPlayerHud', () => {
         selfReady: false,
         partnerReady: false,
         canConfirm: false,
-        forecast: dayForecast(1, startingUnlocks(CONFIG)),
-        forecastNotYet: [],
         stats: zeroStats(),
         today: { revenue: 0, served: 0, lost: 0, satisfactionPercent: null },
         totals: zeroStats(),
-        stock: startingStock(CONFIG),
         results: null,
         review: null,
         shop: null,
         newUnlocks: [],
-        // Everything but the starting set is still to come (5.6: notices aren't unlocks).
-        comingUnlocks: CONFIG.unlocks
-          .slice(1)
-          .filter((rule) => !rule.notice)
-          .map((rule) => rule.id),
         arrange: null,
         endDay: null,
       },
