@@ -374,6 +374,9 @@ export function createHostLobby({
       case 'input':
         game?.receive(message.input)
         return
+      case 'signal':
+        if (phase === 'started') game?.receiveSignal(message.signal)
+        return
       case 'resumeReady':
         if (phase === 'started' && pause) {
           setPause(setPauseReady(pause, 'p2', message.ready, config))

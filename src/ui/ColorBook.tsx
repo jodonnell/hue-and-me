@@ -103,8 +103,9 @@ export function ColorBook({
   useEffect(() => {
     if (!escActive) return
     const onKeyDown = (event: KeyboardEvent) => {
+      // One Esc closes one thing: skip it if another overlay already took it.
       if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
-      if (!isCancelKey(event.code, bindings)) return
+      if (event.defaultPrevented || !isCancelKey(event.code, bindings)) return
       if (isTyping(event) && event.code !== 'Escape') return
       event.preventDefault()
       onClose()

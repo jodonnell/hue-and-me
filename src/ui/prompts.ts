@@ -246,6 +246,7 @@ export const ACTION_LABELS: Record<BindingAction, string> = {
   recipeBook: 'Recipe book',
   orders: 'Active orders',
   ping: 'Ping',
+  quickMessage: 'Quick messages',
   zoom: 'Zoom out',
   cancel: 'Cancel / menu',
 }

@@ -112,6 +112,7 @@ export async function netGamePair({
   let newestInput = 0
   hostConnection.onMessage((data) => {
     const message = decodeGuestMessage(data)
+    if (message?.t === 'signal') host.receiveSignal(message.signal)
     if (message?.t !== 'input') return
     newestInput = Math.max(newestInput, message.input.seq)
     host.receive(message.input)
@@ -120,6 +121,7 @@ export async function netGamePair({
   let guest: GuestGame | null = null
   guestEnd.onMessage((data) => {
     const message = decodeHostMessage(data, config, guest?.layout ?? null)
+    if (message?.t === 'signal') guest?.receiveSignal(message.signal)
     if (message?.t !== 'snapshot') return
     if (guest) guest.receive(message)
     else if (message.layout) {

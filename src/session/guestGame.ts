@@ -21,6 +21,7 @@ import {
   type Player,
   type PlayerId,
   type PlayerInput,
+  type Signal,
   type StoreLayout,
 } from '@/src/sim'
 import { createFixedStepClock } from './fixedStep'
@@ -28,6 +29,7 @@ import type { GameFrame, NetGame } from './gameFrame'
 import { playerHudEqual, selectPlayerHud } from './hud'
 import { createKeyboardInput } from './keyboard'
 import { createProductionPanels, refusedDispenseNotice } from './panels'
+import { createSignalChannel } from './signals'
 import { createSnapshotTimeline } from './snapshotTimeline'
 import { realClock, type Clock, type Timers } from './timers'
 
@@ -60,6 +62,8 @@ export interface GuestGame extends NetGame {
   readonly layout: StoreLayout
   /** Takes a snapshot from the host (already decoded against `layout`). */
   receive(snapshot: Snapshot): void
+  /** Takes a ping or quick message from the host (already decoded; the host is trusted). */
+  receiveSignal(signal: Signal): void
   /** Starts ticking. Called once, by the lobby. */
   start(): void
   /**
@@ -176,6 +180,7 @@ export function createGuestGame({
   }
   const panels = createProductionPanels({ selfId, config, onChange: notify })
   let hud = selectHud()
+  const signals = createSignalChannel({ selfId, now, config })
   const timeline = createSnapshotTimeline({
     first: server,
     stepMs,
@@ -396,6 +401,16 @@ export function createGuestGame({
     },
     sendPanel: (command) => panels.send(command),
     closeSheenPicker: () => panels.closeSheenPicker(),
+    signals: signals.board,
+    sendSignal(request) {
+      // Worked out from what this player sees: the newest snapshot with its predicted self.
+      if (stopped || !running) return
+      const signal = signals.send(request, view)
+      if (signal) connection.send(encodeMessage({ t: 'signal', signal }))
+    },
+    receiveSignal(signal) {
+      if (!stopped && running) signals.receive(signal, view, false)
+    },
     receive(snapshot) {
       // A snapshot at the newest tick again is taken too: the host changed the state between
       // ticks (a confirm), maybe with a new layout it sends only once. The timeline keeps its

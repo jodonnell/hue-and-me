@@ -2,6 +2,7 @@ import type { Focus, GameState, PlayerId } from '@/src/sim'
 import type { PlayerHud } from './hud'
 import type { KeyboardInput } from './keyboard'
 import type { PanelCommand } from './panels'
+import type { SignalBoard, SignalRequest } from './signals'
 
 /**
  * What the renderer draws each animation frame: the two latest states and how far (0..1) the
@@ -41,6 +42,13 @@ export interface PlayableGame {
   sendPanel(command: PanelCommand): void
   /** Closes the sheen picker with nothing chosen. */
   closeSheenPicker(): void
+  /** Pings and quick messages, this player's and the partner's (see `signals.ts`). */
+  readonly signals: SignalBoard
+  /**
+   * Pings something or sends a quick message: shown on this player's board at once and sent to
+   * the partner, unless the rate limit refuses it (the board's note says so).
+   */
+  sendSignal(request: SignalRequest): void
   /**
    * The host's confirmation (before opening: start the countdown; from the results: go on to the
    * next day), once both players are ready. Returns why not, or `null`. Only the host's game and

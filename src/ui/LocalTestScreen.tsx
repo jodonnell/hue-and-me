@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { GameViewOptions } from '@/src/render'
 import { createKeyboardInput, createLocalGame } from '@/src/session'
-import { CONFIG, type Config, type DayStep, type MachineMove } from '@/src/sim'
+import {
+  CONFIG,
+  type Config,
+  type DayStep,
+  type MachineMove,
+  type ProductId,
+  type QuickMessageId,
+} from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { DayClock, DayPanel, EndDayControl } from './DayPanels'
 import { ControlsHelp, GameInfoPanel } from './GameInfoPanel'
@@ -12,6 +19,7 @@ import { SettingsScreen } from './SettingsScreen'
 import { OrdersPanel, TicketStrip } from './OrderTickets'
 import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
+import { QuickMessageMenu, SignalFeed } from './Signals'
 import type { CartChangeHandler } from './ShopView'
 import { StockWarnings } from './StockWarnings'
 import { SpawnCustomerButton } from './SpawnCustomerButton'
@@ -51,7 +59,12 @@ export default function LocalTestScreen({
   const [{ game, input, options }] = useState(() => {
     const input = createKeyboardInput()
     const game = createLocalGame({ readInput: input.read, config })
-    const options: GameViewOptions = { source: game, playerNames: PLAYER_NAMES }
+    const options: GameViewOptions = {
+      source: game,
+      playerNames: PLAYER_NAMES,
+      // Solo: your own pings show, as your confirmation (the idle partner sends none).
+      pings: () => game.signals.markers(),
+    }
     return { game, input, options }
   })
   const hud = useSyncExternalStore(game.subscribe, game.getHud)
@@ -90,6 +103,19 @@ export default function LocalTestScreen({
   const confirmDay = useCallback(() => {
     game.confirmDay()
   }, [game])
+  const ping = useCallback(() => game.sendSignal({ kind: 'ping' }), [game])
+  const pingOrder = useCallback(
+    (orderNumber: number) => game.sendSignal({ kind: 'pingOrder', orderNumber }),
+    [game]
+  )
+  const pingShortage = useCallback(
+    (product: ProductId) => game.sendSignal({ kind: 'pingShortage', product }),
+    [game]
+  )
+  const sendMessage = useCallback(
+    (message: QuickMessageId) => game.sendSignal({ kind: 'message', message }),
+    [game]
+  )
   // The game menu (Esc): local state, pausing the game while it's open.
   const [menuView, setMenuView] = useState<MenuView>('closed')
   const menuOpen = menuView !== 'closed'
@@ -114,7 +140,8 @@ export default function LocalTestScreen({
   // or the order list takes it first.
   useGameMenuKeys({
     view: menuView,
-    canOpen: !error && !panelOpen && !overlays.bookOpen && !overlays.ordersOpen,
+    canOpen:
+      !error && !panelOpen && !overlays.bookOpen && !overlays.ordersOpen && !overlays.quickOpen,
     bindings,
     input,
     onOpen: openMenu,
@@ -199,6 +226,7 @@ export default function LocalTestScreen({
           partnerName={PLAYER_NAMES.p2}
           escActive={keysActive}
           claimsEnabled={!error && !menuOpen}
+          onPing={pingOrder}
         />
       )}
       <ShortcutHints
@@ -208,11 +236,27 @@ export default function LocalTestScreen({
         recipeBookOpen={overlays.bookOpen}
         onOrders={overlays.toggleOrders}
         ordersOpen={overlays.ordersOpen}
+        onPing={ping}
+        onQuickMessage={overlays.toggleQuick}
+        quickMessageOpen={overlays.quickOpen}
         tabMovesFocus={hud.day.phase === 'beforeOpening' || hud.day.phase === 'results'}
         onZoom={hud.storeExpanded ? toggleZoom : undefined}
         zoomedOut={zoomedOut}
       >
-        <StockWarnings warnings={hud.stockWarnings} />
+        {overlays.quickOpen && (
+          <QuickMessageMenu
+            bindings={bindings}
+            onSend={sendMessage}
+            onClose={overlays.closeQuick}
+            active={keysActive}
+          />
+        )}
+        <SignalFeed board={game.signals} names={PLAYER_NAMES} />
+        <StockWarnings
+          warnings={hud.stockWarnings}
+          onPing={pingShortage}
+          pingEnabled={keysActive}
+        />
       </ShortcutHints>
       {menuView === 'menu' && (
         <section

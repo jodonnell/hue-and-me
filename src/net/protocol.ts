@@ -3,6 +3,8 @@ import {
   CONFIG,
   FOCUS_ACTIONS,
   PLAYER_IDS,
+  PRODUCT_IDS,
+  QUICK_MESSAGE_IDS,
   SHEEN_IDS,
   cleanName,
   toCanReview,
@@ -29,9 +31,11 @@ import {
   type MenuScreen,
   type PauseState,
   type OrderClaim,
+  type PingTarget,
   type PlayerAction,
   type PlayerId,
   type SheenId,
+  type Signal,
   type StoreLayout,
 } from '@/src/sim'
 import { NET_CONFIG, PROTOCOL_VERSION } from './config'
@@ -117,6 +121,11 @@ export type GuestMessage =
    * closed it (`null`). The host pauses for both while it's open and says why.
    */
   | { t: 'menu'; screen: MenuScreen | null }
+  /**
+   * During the game: the guest pinged something or sent a quick message. The host checks it
+   * (known kind, the target exists, the guest's rate limit) and shows it; nothing is echoed back.
+   */
+  | { t: 'signal'; signal: Signal }
   /** A sign of life, sent every second (see `heartbeat.ts`). */
   | { t: 'ping' }
 
@@ -169,6 +178,8 @@ export type HostMessage =
    * tab or after a link that only looked alive). The connection closes next.
    */
   | { t: 'replaced' }
+  /** During the game: the host's player pinged something or sent a quick message. */
+  | { t: 'signal'; signal: Signal }
   /** A sign of life, sent every second (see `heartbeat.ts`). */
   | { t: 'ping' }
 
@@ -429,6 +440,77 @@ function decodeInputCommand(value: Fields): GuestInput | null {
   return { seq, moveX, moveY, action, seenFocus }
 }
 
+function signalId(value: unknown): string | null {
+  return typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= NET_CONFIG.maxSignalIdChars
+    ? value
+    : null
+}
+
+function wholeNumber(value: unknown, min: number, max: number): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
+    ? value
+    : null
+}
+
+/**
+ * A ping target's shape: a known kind with its fields (ids of bounded length, a slot below
+ * `maxStationSlots` or `null`, an order number from 1, a known supply, a tile inside the largest
+ * layout). Whether it exists is the receiver's check (`pingTargetProblem`).
+ */
+function decodePingTarget(value: unknown): PingTarget | null {
+  if (!isObject(value)) return null
+  switch (field(value, 'kind')) {
+    case 'customer': {
+      const customerId = signalId(field(value, 'customerId'))
+      return customerId === null ? null : { kind: 'customer', customerId }
+    }
+    case 'station': {
+      const stationId = signalId(field(value, 'stationId'))
+      const rawSlot = field(value, 'slot')
+      const slot = rawSlot === null ? null : wholeNumber(rawSlot, 0, NET_CONFIG.maxStationSlots - 1)
+      if (stationId === null || (rawSlot !== null && slot === null)) return null
+      return { kind: 'station', stationId, slot }
+    }
+    case 'order': {
+      const orderNumber = wholeNumber(field(value, 'orderNumber'), 1, Number.MAX_SAFE_INTEGER)
+      return orderNumber === null ? null : { kind: 'order', orderNumber }
+    }
+    case 'shortage': {
+      const product = PRODUCT_IDS.find((p) => p === field(value, 'product'))
+      return product ? { kind: 'shortage', product } : null
+    }
+    case 'location': {
+      const x = wholeNumber(field(value, 'x'), 0, NET_CONFIG.maxLayoutSide - 1)
+      const y = wholeNumber(field(value, 'y'), 0, NET_CONFIG.maxLayoutSide - 1)
+      return x === null || y === null ? null : { kind: 'location', x, y }
+    }
+    default:
+      return null
+  }
+}
+
+/** A ping (with a target) or a quick message (a known one, with a target or `null`). */
+export function decodeSignal(value: unknown): Signal | null {
+  if (!isObject(value)) return null
+  const rawTarget = field(value, 'target')
+  switch (field(value, 'kind')) {
+    case 'ping': {
+      const target = decodePingTarget(rawTarget)
+      return target && { kind: 'ping', target }
+    }
+    case 'message': {
+      const message = QUICK_MESSAGE_IDS.find((m) => m === field(value, 'message'))
+      const target = rawTarget === null ? null : decodePingTarget(rawTarget)
+      if (!message || (rawTarget !== null && target === null)) return null
+      return { kind: 'message', message, target }
+    }
+    default:
+      return null
+  }
+}
+
 /** Decodes a message from the guest, or returns `null` if it isn't a valid one. */
 export function decodeGuestMessage(data: unknown): GuestMessage | null {
   const fields = parseObject(data)
@@ -464,6 +546,10 @@ export function decodeGuestMessage(data: unknown): GuestMessage | null {
       return screen === null || screen === 'menu' || screen === 'settings'
         ? { t: 'menu', screen }
         : null
+    }
+    case 'signal': {
+      const signal = decodeSignal(field(fields, 'signal'))
+      return signal && { t: 'signal', signal }
     }
     case 'ping':
       return { t: 'ping' }
@@ -553,6 +639,10 @@ export function decodeHostMessage(
       return { t: 'closed' }
     case 'replaced':
       return { t: 'replaced' }
+    case 'signal': {
+      const signal = decodeSignal(field(fields, 'signal'))
+      return signal && { t: 'signal', signal }
+    }
     case 'ping':
       return { t: 'ping' }
     default:

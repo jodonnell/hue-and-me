@@ -15,6 +15,12 @@ interface ShortcutHintsProps {
   onOrders?: () => void
   /** Whether the order list is open (its hint shows as pressed). */
   ordersOpen?: boolean
+  /** Pings what this player is focused on or facing (the ping key, or clicking its hint). */
+  onPing?: () => void
+  /** Opens or closes the quick message list (its key, or clicking its hint). */
+  onQuickMessage?: () => void
+  /** Whether the quick message list is open (its hint shows as pressed). */
+  quickMessageOpen?: boolean
   /**
    * Toggles the camera between following this player and showing the whole store (the zoom key,
    * or clicking its hint). Only once the store is bigger than the starting one: without it the
@@ -32,17 +38,24 @@ interface ShortcutHintsProps {
   children?: ReactNode
 }
 
-const SHORTCUTS: readonly ShortcutAction[] = ['recipeBook', 'orders', 'ping', 'zoom']
+const SHORTCUTS: readonly ShortcutAction[] = [
+  'recipeBook',
+  'orders',
+  'ping',
+  'quickMessage',
+  'zoom',
+]
 
 /** How long the "coming soon" note stays up, in ms. */
 export const COMING_SOON_MS = 2000
 
 /**
- * Bottom-right HUD (the UI spec): the recipe book, orders, ping and zoom shortcuts with their bound
- * keys. The recipe-book key (or clicking its hint) opens and closes the color book, the orders key
- * the order list, the zoom key (once the store has grown) the camera's whole-store view; ping
- * doesn't exist yet, so it says "coming soon". While `active`, their keys don't
- * do what the browser would (Tab doesn't move focus), except Tab while `tabMovesFocus`.
+ * Bottom-right HUD (the UI spec): the recipe book, orders, ping, quick message and zoom shortcuts
+ * with their bound keys. The recipe-book key (or clicking its hint) opens and closes the color
+ * book, the orders key the order list, the ping key pings, the quick message key opens the quick
+ * message list, the zoom key (once the store has grown) the camera's whole-store view; a shortcut
+ * given no handler says "coming soon". While `active`, their keys don't do what the browser would
+ * (Tab doesn't move focus), except Tab while `tabMovesFocus`.
  */
 export function ShortcutHints({
   bindings,
@@ -51,6 +64,9 @@ export function ShortcutHints({
   recipeBookOpen = false,
   onOrders,
   ordersOpen = false,
+  onPing,
+  onQuickMessage,
+  quickMessageOpen = false,
   onZoom,
   zoomedOut = false,
   tabMovesFocus = false,
@@ -70,6 +86,14 @@ export function ShortcutHints({
         onOrders()
         return
       }
+      if (action === 'ping' && onPing) {
+        onPing()
+        return
+      }
+      if (action === 'quickMessage' && onQuickMessage) {
+        onQuickMessage()
+        return
+      }
       if (action === 'zoom') {
         onZoom?.()
         return
@@ -78,7 +102,7 @@ export function ShortcutHints({
       if (hideTimer.current) clearTimeout(hideTimer.current)
       hideTimer.current = setTimeout(() => setNote(null), COMING_SOON_MS)
     },
-    [onRecipeBook, onOrders, onZoom]
+    [onRecipeBook, onOrders, onPing, onQuickMessage, onZoom]
   )
   useEffect(
     () => () => {
@@ -121,9 +145,11 @@ export function ShortcutHints({
                   ? recipeBookOpen
                   : action === 'orders' && onOrders
                     ? ordersOpen
-                    : action === 'zoom'
-                      ? zoomedOut
-                      : undefined
+                    : action === 'quickMessage' && onQuickMessage
+                      ? quickMessageOpen
+                      : action === 'zoom'
+                        ? zoomedOut
+                        : undefined
               }
               onClick={(event) => {
                 // Don't keep focus: Space (a second Interact key) would press the button again.

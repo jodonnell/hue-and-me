@@ -131,6 +131,8 @@ interface OrdersPanelProps {
   escActive: boolean
   /** Whether "Mine" can be pressed (not while paused). */
   claimsEnabled: boolean
+  /** Pings an order to the partner ("Ping" on each ticket; also not while paused). */
+  onPing?: (orderNumber: number) => void
 }
 
 /**
@@ -149,6 +151,7 @@ export function OrdersPanel({
   partnerName,
   escActive,
   claimsEnabled,
+  onPing,
 }: OrdersPanelProps) {
   const layout = useKeyLayout()
 
@@ -156,8 +159,9 @@ export function OrdersPanel({
   useEffect(() => {
     if (!escActive) return
     const onKeyDown = (event: KeyboardEvent) => {
+      // One Esc closes one thing: skip it if another overlay already took it.
       if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
-      if (!isCancelKey(event.code, bindings)) return
+      if (event.defaultPrevented || !isCancelKey(event.code, bindings)) return
       event.preventDefault()
       onClose()
     }
@@ -184,8 +188,9 @@ export function OrdersPanel({
         </button>
       </div>
       <p className="color-book-hint">
-        Click a ticket to point out its customer. {ordersKey} or {cancelKey} closes the list; the
-        game doesn&apos;t stop while it&apos;s open.
+        Click a ticket to point out its customer
+        {onPing ? '; Ping points it out to your partner' : ''}. {ordersKey} or {cancelKey} closes
+        the list; the game doesn&apos;t stop while it&apos;s open.
       </p>
       {tickets.length === 0 ? (
         <p className="orders-empty">No orders yet. Take one at the register.</p>
@@ -251,6 +256,20 @@ export function OrdersPanel({
                   >
                     Mine
                   </button>
+                  {onPing && (
+                    <button
+                      type="button"
+                      className="pin-button ping-button"
+                      aria-label={`Ping order ${ticket.orderNumber} to ${partnerName}`}
+                      disabled={!claimsEnabled}
+                      onClick={(event) => {
+                        event.currentTarget.blur()
+                        onPing(ticket.orderNumber)
+                      }}
+                    >
+                      Ping
+                    </button>
+                  )}
                   {ticket.partners && <span className="claim-badge">{partnerName}&apos;s</span>}
                   {!claim && <span className="order-unclaimed">Nobody has claimed it</span>}
                 </div>

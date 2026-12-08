@@ -428,6 +428,9 @@ export function createGuestLobby({
       case 'campaignSaved':
         if (phase === 'started') void keepCopy(message.code)
         return
+      case 'signal':
+        if (phase === 'started') game?.receiveSignal(message.signal)
+        return
       case 'ping':
         return
     }

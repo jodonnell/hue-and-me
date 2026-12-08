@@ -121,22 +121,25 @@ describe('Settings with keyboard layouts', () => {
     ).toHaveTextContent('Interact: E. Move right now uses . instead.')
   })
 
-  it('"Put actions on their letters" moves E, Q and F only, then hides; Reset controls goes back', () => {
+  it('"Put actions on their letters" moves E, Q, F and G only, then hides; Reset controls goes back', () => {
     const store = createSettingsStore(null)
     store.update({ keyboardLayout: 'dvorak' })
     wrap(<SettingsScreen onBack={() => {}} />, store)
-    const button = screen.getByRole('button', { name: 'Put actions on their letters (E, Q, F)' })
+    const button = screen.getByRole('button', { name: 'Put actions on their letters (E, Q, F, G)' })
     fireEvent.click(button)
     expect(store.get().bindings.interact).toEqual(['KeyD', 'Space'])
     expect(store.get().bindings.moveUp).toEqual(['KeyW', 'ArrowUp'])
     expect(screen.getByRole('button', { name: 'Interact key: E. Change' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Active orders key: Q. Change' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Quick messages key: G. Change' })
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Move up key: ,. Change' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Move right key: .. Change' })).toBeInTheDocument()
     expect(
       screen.getAllByRole('status').find((el) => el.classList.contains('settings-message'))
     ).toHaveTextContent(
-      'Interact, Active orders and Ping now use the keys printed E, Q, F. Move right now uses .'
+      'Interact, Active orders, Ping and Quick messages now use the keys printed E, Q, F, G. Move right now uses .'
     )
     // Applied: nothing more to change.
     expect(screen.queryByRole('button', { name: /Put actions on their letters/ })).toBeNull()

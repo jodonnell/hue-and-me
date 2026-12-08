@@ -9,6 +9,7 @@ import {
   type KeyBindings,
   type LobbyView,
   type MixerPanelHud,
+  createSignalChannel,
   type NetGame,
   type SettingsStore,
 } from '../../src/session'
@@ -38,6 +39,8 @@ function makeGame(): NetGame {
     subscribe: () => () => {},
     sendPanel: vi.fn(),
     closeSheenPicker: () => {},
+    signals: createSignalChannel({ selfId: 'p1', now: () => 0 }).board,
+    sendSignal: () => {},
   }
 }
 

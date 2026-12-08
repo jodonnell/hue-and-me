@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { CharacterLook, GameViewOptions } from '@/src/render'
-import type { HostGame, LobbyView, NetGame } from '@/src/session'
+import type { HostGame, LobbyView, NetGame, SignalRequest } from '@/src/session'
 import {
   CONFIG,
   DEFAULT_PLAYER_NAMES,
@@ -8,6 +8,8 @@ import {
   type MachineMove,
   type MenuScreen,
   type PlayerId,
+  type ProductId,
+  type QuickMessageId,
 } from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { PausePanel } from './PausePanel'
@@ -22,6 +24,7 @@ import { OrdersPanel, TicketStrip } from './OrderTickets'
 import { mainKeyLabel } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
 import { ShortcutHints } from './ShortcutHints'
+import { QuickMessageMenu, SignalFeed } from './Signals'
 import type { CartChangeHandler } from './ShopView'
 import { StockWarnings } from './StockWarnings'
 import { SpawnCustomerButton } from './SpawnCustomerButton'
@@ -84,7 +87,13 @@ export default function OnlineGameScreen({
       playerNames[player.id] = player.name
       looks[player.id] = player.apron ?? DEFAULT_LOOKS[player.id]
     }
-    return { source: game, playerNames, looks, localPlayerId: game.selfId }
+    return {
+      source: game,
+      playerNames,
+      looks,
+      localPlayerId: game.selfId,
+      pings: () => game.signals.markers(),
+    }
   }, [game, players])
   // This player's color book (Tab) and order list (Q): local only, and play goes on while
   // they're open. The selected ticket's customer is highlighted in the store.
@@ -125,6 +134,20 @@ export default function OnlineGameScreen({
   const confirmDay = useCallback(() => {
     game.confirmDay?.()
   }, [game])
+  const signal = useCallback((request: SignalRequest) => game.sendSignal(request), [game])
+  const ping = useCallback(() => signal({ kind: 'ping' }), [signal])
+  const pingOrder = useCallback(
+    (orderNumber: number) => signal({ kind: 'pingOrder', orderNumber }),
+    [signal]
+  )
+  const pingShortage = useCallback(
+    (product: ProductId) => signal({ kind: 'pingShortage', product }),
+    [signal]
+  )
+  const sendMessage = useCallback(
+    (message: QuickMessageId) => signal({ kind: 'message', message }),
+    [signal]
+  )
   const onRestock = SHOW_RESTOCK && game.role === 'host' ? () => (game as HostGame).restock() : null
   const onSpawnCustomer =
     SHOW_SPAWN_CUSTOMER && game.role === 'host' ? () => (game as HostGame).spawnCustomer() : null
@@ -132,6 +155,8 @@ export default function OnlineGameScreen({
   const me = players?.find((p) => p.id === game.selfId)
   const partner = players?.find((p) => p.id !== game.selfId)
   const partnerName = partner?.name ?? DEFAULT_PLAYER_NAMES[game.selfId === 'p1' ? 'p2' : 'p1']
+  const feedNames = options.playerNames ?? {}
+  const feedLooks = options.looks ?? {}
   // The room is over: say why. (While paused or getting back in, the pause panel says what's up.)
   const problem = view.phase === 'ended' ? (view.error ?? 'The game has ended.') : null
   const paused = view.pause !== null || view.link !== 'connected'
@@ -152,6 +177,11 @@ export default function OnlineGameScreen({
   const panelOpen = hud.mixer !== null || hud.sheenPicker !== null
   const keysActive = running && !paused && !panelOpen
   const openMenu = useCallback(() => onOpenMenu?.('menu'), [onOpenMenu])
+  // The quick message list goes with the game: closed once the room ends.
+  const { closeQuick } = overlays
+  useEffect(() => {
+    if (!running) closeQuick()
+  }, [running, closeQuick])
   const openSettings = useCallback(() => onOpenMenu?.('settings'), [onOpenMenu])
   const closeMenu = useCallback(() => onCloseMenu?.(), [onCloseMenu])
 
@@ -165,7 +195,8 @@ export default function OnlineGameScreen({
       view.link === 'connected' &&
       !(panelOpen && !paused) &&
       !bookOpen &&
-      !ordersOpen,
+      !ordersOpen &&
+      !overlays.quickOpen,
     bindings,
     input: game.input,
     onOpen: openMenu,
@@ -272,6 +303,7 @@ export default function OnlineGameScreen({
           partnerName={partnerName}
           escActive={running && !panelOpen && !menuOpen}
           claimsEnabled={!paused}
+          onPing={pingOrder}
         />
       )}
       <ShortcutHints
@@ -281,11 +313,30 @@ export default function OnlineGameScreen({
         recipeBookOpen={bookOpen}
         onOrders={overlays.toggleOrders}
         ordersOpen={ordersOpen}
+        onPing={ping}
+        onQuickMessage={overlays.toggleQuick}
+        quickMessageOpen={overlays.quickOpen}
         tabMovesFocus={hud.day.phase === 'beforeOpening' || hud.day.phase === 'results'}
         onZoom={hud.storeExpanded ? toggleZoom : undefined}
         zoomedOut={zoomedOut}
       >
-        {running && <StockWarnings warnings={hud.stockWarnings} />}
+        {running && overlays.quickOpen && (
+          <QuickMessageMenu
+            bindings={bindings}
+            onSend={sendMessage}
+            onClose={overlays.closeQuick}
+            active={keysActive && !menuOpen}
+            escActive={running && !panelOpen && !menuOpen}
+          />
+        )}
+        {running && <SignalFeed board={game.signals} names={feedNames} looks={feedLooks} />}
+        {running && (
+          <StockWarnings
+            warnings={hud.stockWarnings}
+            onPing={pingShortage}
+            pingEnabled={keysActive}
+          />
+        )}
       </ShortcutHints>
       {!problem && !error && menuView !== 'settings' && (
         <PausePanel

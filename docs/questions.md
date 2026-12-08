@@ -102,6 +102,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Pickup bundles collected automatically (from 4.4).** Default: yes, customers take a ready bundle from the pickup area without Interact. Alternative: keep Interact for bundles.
 - **Starting stock (from 4.4).** Default: covers day 1 only (day 2 bought in the shop); covering both would need more storage. Alternative: raise storage and stock.
 - **Rating thresholds (from 4.4).** Default: gold 100% served and 85% satisfaction, silver 80%/65%, bronze 60% served; a customer still happy (75% patience left) counts as fully satisfied. Alternative: more or less strict.
+- **Quick message picker (from 4.5).** Default: G opens a list, 1–8 sends. Alternative: a hold-to-open wheel.
+- **Your own ping markers (from 4.5).** Default: shown on your screen too, as confirmation ("You" in the feed). Alternative: partner only.
+- **Ping rate limit (from 4.5).** Default: 4 per 4 s per player. Tune after a playtest.
 
 ## Defaults to tune in playtesting
 

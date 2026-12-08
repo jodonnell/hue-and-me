@@ -14,7 +14,7 @@
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 13/13 ✅    |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅      |
-| 4    | Warehouse, equipment and cooperation       | 4/7         |
+| 4    | Warehouse, equipment and cooperation       | 5/7         |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
 How this plan is organized:
@@ -283,7 +283,7 @@ Revised after Task 3. What Task 3 leaves for this task (read the 3.x "Decisions 
   - Simpler shop (user: "the ui for purchasing new stuff is way too cramped... remove all the buttons for bulk buying and just leave purchase by 1"): one package size per product — 1 empty can, 1 sheen unit, 8 oz of an ingredient (the smallest package) — with a single "−" and "+" per row; give the rows room. Bulk discounts stay but apply automatically once a line's quantity passes a threshold (user: "there can be bulk discounts still, they just trigger when you have gone above a threshold"), e.g. 5% from 5 units / 16 oz and 10% from 10 units / 32 oz, shown on the row ("10% off from 10") and in the line total. Update the Inventory spec's package sizes and discounts to match.
   - **Done when:** tests cover the new arrival timing and demand, the economy targets, ratings for a fully served day, the single-size shop, the end-day vote (both players, solo, unselecting, warning) in networked play, and customers collecting cans set on the counter (single can, multi-can orders, two matching customers, a can picked back up before they arrive).
 
-- [ ] **4.5 Pings and quick messages**
+- [x] **4.5 Pings and quick messages**
   - Ping customers, machines, orders, storage, shortages and locations; quick messages (UI spec list) shown to the partner with icon and text. Local key bindings and layout-aware labels.
   - **Done when:** tests cover sending each ping/message, display on the partner's screen, rate limiting, and validation of guest messages.
 
@@ -504,6 +504,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 4.4: End day: during after hours an "End day" control at the top right; each player votes (`endDay` input; shown to the partner; either can take theirs back; solo needs one press), and once everyone has voted the lights go out at once. It warns "N customer(s) still waiting will leave and count as lost" (counting everyone not leaving, queue included). Protocol 24.
 - 4.4: Setting paint on the counter: each finished can on a front counter or pickup slot is claimed by the oldest waiting order it matches (in can creation order; a bundle by its own order first); that customer walks to the nearest free collection spot and takes the cans at that station on arrival, paid as across the desk (no walk-out tip). Bundles in the pickup area are collected automatically too (no Interact). A player carrying a matching can behind the desk calls the customer up, who takes it the moment it's set down. Handing a carried can across with Interact and walking out still work.
 - 4.4: Shop: one unit per product (1 can, 1 sheen unit, 8 oz) with a single − and + per row; bulk discounts apply automatically per line (5% from 5 units / 16 oz, 10% from 10 / 32 oz), shown on the row and in the line total; the cart summary counts "items".
+- 4.5: Pings and quick messages bypass the sim: they're separate `signal` messages (protocol 25), never in snapshots or saves; each side keeps its own board. Shared rules (target kinds, the eight UI spec messages, target checks, positions, descriptions) are in `src/sim/pings.ts`; the channel, board and rate limiter in `src/session/signals.ts`. The host checks each guest signal (shape, target exists, rate limit) and doesn't echo it back; the sender's own copy shows at once (solo shows your own).
+- 4.5: Ping (F) picks the interact focus; otherwise, within 1.6 tiles and not behind the player, the nearest customer, then a working station, then a decorative one; otherwise the player's own tile. Orders and stock warnings have small "Ping" buttons. Quick messages: G opens a list, 1–8 (or click) sends and closes, Esc closes it before the game menu; it doesn't pause or block walking. Messages carry a target when it makes sense ("Need help" your ping target or spot; "Out of stock" the focus or the first supply that's out; "Check warehouse" none; the rest the focus only).
+- 4.5: The partner sees a floor ring and pin in the sender's apron colour with icon and name (and the message words) for 6 s, fading over the last 1.5 s, an edge arrow when it's off their camera, and a feed line ("Jacob pinged the shaker", "Rosa: Paint is ready (the shaker)"; latest 6). Rate limit: 4 pings and messages per 4 s per player (sliding window; the host's window for the guest is 1 s shorter); excess shows "Slow down"; reconnecting doesn't reset it. Rate numbers in `NET_CONFIG`, display timings in `SIGNAL_CONFIG` (session). Digits bound to a game action are left to that action while the quick list is open; each Esc closes one overlay.
 
 ## Development spec: development instructions
 

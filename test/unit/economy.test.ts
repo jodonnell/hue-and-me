@@ -28,7 +28,8 @@ function shakersOn(run: EconomyRun, day: number): number {
 describe('the economy simulation', () => {
   beforeAll(() => {
     human = SEEDS.map((seed) => runEconomy({ seed, days: DAYS, speed: 'human' }))
-  })
+    // A long simulation: give it room when the whole suite runs at once.
+  }, 60_000)
 
   it('plays every day of the campaign with supplies bought between days', () => {
     for (const run of human) {

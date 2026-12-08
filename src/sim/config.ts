@@ -568,6 +568,12 @@ const values = {
    * player's centre to a slot (or the station's middle) on the edge of the station's working side.
    */
   interactionReach: 1000,
+  /**
+   * How far the ping key looks for something to ping when nothing is in reach to interact with,
+   * in position units: a customer or station (its nearest edge) this close in front of the player
+   * (or beside them); beyond it the ping marks the player's own spot (see `pings.ts`).
+   */
+  pingReach: 1600,
   /** Time to confirm throwing a can away with a second interact at the disposal bin, in seconds. */
   disposalConfirmSeconds: 1.5,
   /** Longest player name, in characters (Unicode code points), after cleaning. */

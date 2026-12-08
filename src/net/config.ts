@@ -14,7 +14,7 @@ declare const __APP_BUILD__: string
  * The handshake checks it as well as the build id, so a protocol change is caught even
  * between two dev servers (whose build id is always `dev`).
  */
-export const PROTOCOL_VERSION = 24
+export const PROTOCOL_VERSION = 25
 
 /**
  * This build. The handshake refuses a guest whose build differs from the host's, since two
@@ -198,6 +198,21 @@ export const NET_CONFIG = {
   hostMaxCatchUpTicks: 40,
   /** Ticks the guest may run in one go to catch up. */
   guestMaxCatchUpTicks: 5,
+
+  // Pings and quick messages (relayed beside the game, never in snapshots; see
+  // `src/session/signals.ts`, which also holds how long they show).
+
+  /** Most pings and quick messages one player may send within `signalWindowMs` (together). */
+  signalLimit: 4,
+  /** The rate limit's window, in ms: a sliding window over the sender's own sends. */
+  signalWindowMs: 4000,
+  /**
+   * The host counts the guest's signals over a window this much shorter than `signalWindowMs`, so
+   * a burst the guest's own limit allowed, bunched up by the link, isn't refused, in ms.
+   */
+  signalHostSlackMs: 1000,
+  /** Longest customer or station id accepted in a ping, in characters. */
+  maxSignalIdChars: 64,
 
   // Test shortcuts: two tabs of one browser as seat 1 (host) and seat 2 (guest).
 

@@ -18,11 +18,11 @@ export type CommandAction = KeyCommand
 
 /**
  * Keys for the screen's shortcuts (the Controls spec): the recipe book (the color book), active
- * orders, ping, and zoom (once the warehouse makes the store bigger than the screen, the camera
- * follows the player; zoom shows the whole store instead, and back). Ping has no feature behind
- * it yet; the HUD says "coming soon".
+ * orders, ping (points out what the player faces to the partner), quick messages (opens the list
+ * of messages, sent with 1–8), and zoom (once the warehouse makes the store bigger than the
+ * screen, the camera follows the player; zoom shows the whole store instead, and back).
  */
-export type ShortcutAction = 'recipeBook' | 'orders' | 'ping' | 'zoom'
+export type ShortcutAction = 'recipeBook' | 'orders' | 'ping' | 'quickMessage' | 'zoom'
 
 /**
  * Keys handled by the screen rather than the sim: `cancel` (the Controls spec's Esc) opens and closes the
@@ -46,6 +46,7 @@ export const BINDING_ACTIONS: readonly BindingAction[] = [
   'recipeBook',
   'orders',
   'ping',
+  'quickMessage',
   'zoom',
   'cancel',
 ]
@@ -63,11 +64,18 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   recipeBook: ['Tab'],
   orders: ['KeyQ'],
   ping: ['KeyF'],
+  quickMessage: ['KeyG'],
   zoom: ['KeyZ'],
   cancel: ['Escape'],
 }
 
-const SHORTCUT_ACTIONS: readonly ShortcutAction[] = ['recipeBook', 'orders', 'ping', 'zoom']
+const SHORTCUT_ACTIONS: readonly ShortcutAction[] = [
+  'recipeBook',
+  'orders',
+  'ping',
+  'quickMessage',
+  'zoom',
+]
 
 const COMMAND_ACTIONS: readonly CommandAction[] = ['interact']
 
@@ -82,7 +90,7 @@ export function commandForKey(
   return COMMAND_ACTIONS.find((action) => bindings[action].includes(code)) ?? null
 }
 
-/** The shortcut (recipe book, orders, ping, zoom) a key triggers, if any. */
+/** The shortcut (recipe book, orders, ping, quick messages, zoom) a key triggers, if any. */
 export function shortcutForKey(
   code: string,
   bindings: KeyBindings = DEFAULT_KEY_BINDINGS

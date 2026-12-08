@@ -44,6 +44,7 @@ describe('directionFromKeys', () => {
       recipeBook: ['KeyT'],
       orders: ['KeyY'],
       ping: ['KeyG'],
+      quickMessage: ['KeyN'],
       zoom: ['KeyH'],
       cancel: ['KeyP'],
     }
@@ -51,7 +52,7 @@ describe('directionFromKeys', () => {
     expect(directionFromKeys(new Set(['KeyW']), bindings)).toEqual({ x: 0, y: 0 })
   })
 
-  it('binds WASD, the arrow keys, E, Space, Tab, Q, F, Z and Esc by default', () => {
+  it('binds WASD, the arrow keys, E, Space, Tab, Q, F, G, Z and Esc by default', () => {
     expect(Object.values(DEFAULT_KEY_BINDINGS).flat().sort()).toEqual(
       [
         'ArrowDown',
@@ -67,6 +68,7 @@ describe('directionFromKeys', () => {
         'Tab',
         'KeyQ',
         'KeyF',
+        'KeyG',
         'KeyZ',
         'Escape',
       ].sort()

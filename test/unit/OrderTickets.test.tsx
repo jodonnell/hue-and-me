@@ -9,6 +9,7 @@ import {
   type LobbyView,
   type NetGame,
   type PlayerHud,
+  createSignalChannel,
 } from '@/src/session'
 import {
   CONFIG,
@@ -103,6 +104,8 @@ function makeGame(hud: PlayerHud) {
     subscribe: () => () => {},
     sendPanel,
     closeSheenPicker: () => {},
+    signals: createSignalChannel({ selfId: 'p1', now: () => 0 }).board,
+    sendSignal: () => {},
   }
   return Object.assign(game, { sendPanel })
 }

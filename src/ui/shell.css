@@ -778,7 +778,7 @@
   border: 0;
 }
 
-/* Bottom-right HUD: the shortcuts (color book; orders and ping are coming soon) */
+/* Bottom-right HUD: the shortcuts (color book, orders, ping, quick messages, zoom) */
 
 .shortcut-hints {
   position: absolute;
@@ -1887,6 +1887,136 @@
 .day-coming {
   font-size: 0.9rem;
   color: var(--ink-soft);
+}
+
+/* Pings and quick messages: the feed and the quick message list (bottom right) */
+
+.signal-feed ul {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.signal-line {
+  max-width: 22rem;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-left-width: 0.45rem;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.signal-line.apron-teal {
+  border-left-color: var(--teal);
+}
+
+.signal-line.apron-orange {
+  border-left-color: var(--orange);
+}
+
+.signal-self {
+  opacity: 0.85;
+}
+
+.signal-icon {
+  display: inline-block;
+  min-width: 1.1rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.signal-note {
+  margin: 0.25rem 0 0;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: var(--paper);
+  border: 2px solid var(--orange-dark);
+  border-radius: 8px;
+}
+
+.quick-messages {
+  width: 16rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.quick-messages h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+}
+
+.quick-messages ol {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quick-message-button {
+  width: 100%;
+  cursor: pointer;
+  padding: 0.2rem 0.4rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: left;
+  color: var(--ink);
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+}
+
+.quick-message-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.quick-message-button kbd {
+  display: inline-block;
+  min-width: 1.3rem;
+  margin-right: 0.35rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  text-align: center;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+}
+
+.quick-messages-hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.stock-ping {
+  cursor: pointer;
+  margin-left: 0.4rem;
+  padding: 0 0.35rem;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+}
+
+.stock-ping:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 /* Bottom-right stock warnings: words first, color second */

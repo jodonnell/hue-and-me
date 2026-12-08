@@ -18,6 +18,7 @@ import { createFixedStepClock } from './fixedStep'
 import type { GameFrame, PlayableGame } from './gameFrame'
 import { playerHudEqual, selectPlayerHud } from './hud'
 import { createProductionPanels } from './panels'
+import { createSignalChannel } from './signals'
 
 /*
  * Local test play: runs the simulation in this browser, with no networking, for one
@@ -115,6 +116,8 @@ export function createLocalGame({
   }
   const panels = createProductionPanels({ selfId: playerId, config, onChange: updateHud })
   let hud = selectHud()
+  // Solo: your own pings show as on a partner's screen (the idle partner sends none).
+  const signals = createSignalChannel({ selfId: playerId, now, config })
 
   const clock = createFixedStepClock({
     stepMs: tickDurationMs(config),
@@ -147,6 +150,10 @@ export function createLocalGame({
     },
     sendPanel: (command) => panels.send(command),
     closeSheenPicker: () => panels.closeSheenPicker(),
+    signals: signals.board,
+    sendSignal(request) {
+      signals.send(request, current)
+    },
     restock() {
       current = restock(current, config)
       previous = { ...previous, stock: current.stock }

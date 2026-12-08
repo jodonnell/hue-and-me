@@ -248,11 +248,12 @@ describe('detecting the layout', () => {
 })
 
 describe('putting actions on their letters (the optional preset)', () => {
-  it('moves the action letters (E, Q, F), never movement on its own', () => {
+  it('moves the action letters (E, Q, F, G), never movement on its own', () => {
     expect(LETTER_ACTIONS).toEqual([
       { action: 'interact', letter: 'E' },
       { action: 'orders', letter: 'Q' },
       { action: 'ping', letter: 'F' },
+      { action: 'quickMessage', letter: 'G' },
     ])
   })
 
@@ -265,6 +266,8 @@ describe('putting actions on their letters (the optional preset)', () => {
     expect(mainKeyLabel(keys, 'interact', dvorak)).toBe('E')
     expect(mainKeyLabel(keys, 'orders', dvorak)).toBe('Q')
     expect(mainKeyLabel(keys, 'ping', dvorak)).toBe('F')
+    expect(keys.quickMessage).toEqual(['KeyU'])
+    expect(mainKeyLabel(keys, 'quickMessage', dvorak)).toBe('G')
     // Movement stays by position, except the one key E sat on, which takes Interact's old key.
     expect(keys.moveUp).toEqual(['KeyW', 'ArrowUp'])
     expect(keys.moveLeft).toEqual(['KeyA', 'ArrowLeft'])

@@ -4,6 +4,7 @@ import {
   selectPlayerHud,
   type LobbyView,
   type NetGame,
+  createSignalChannel,
 } from '../../src/session'
 import { createSettingsStore, type SettingsStorage } from '../../src/session'
 import { createGame } from '../../src/sim'
@@ -30,6 +31,8 @@ const GAME: NetGame = {
   subscribe: () => () => {},
   sendPanel: () => {},
   closeSheenPicker: () => {},
+  signals: createSignalChannel({ selfId: 'p1', now: () => 0 }).board,
+  sendSignal: () => {},
 }
 
 const VIEW: LobbyView = {

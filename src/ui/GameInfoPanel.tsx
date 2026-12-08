@@ -91,6 +91,8 @@ export function ControlsHelp({
 }) {
   const interactKeys = bindings.interact.map((code) => keyLabel(code, layout))
   const zoomKey = mainKeyLabel(bindings, 'zoom', layout)
+  const pingKey = mainKeyLabel(bindings, 'ping', layout)
+  const quickKey = mainKeyLabel(bindings, 'quickMessage', layout)
   return (
     <details className="hud-help">
       {/* Let go of focus, or Space (a second Interact key) would fold it again. */}
@@ -107,7 +109,8 @@ export function ControlsHelp({
         mixer, lid station and shaker, take orders, hand paint to customers, and throw a can away
         (press twice). Hold it at the lid station to lid and hammer in one go. Once the warehouse
         makes the store bigger than the screen, the view follows you; <kbd>{zoomKey}</kbd> shows the
-        whole store and back.
+        whole store and back. <kbd>{pingKey}</kbd> pings what you face (or your spot) for your
+        partner; <kbd>{quickKey}</kbd> opens quick messages, sent with 1–8.
         {extra ? ` ${extra}` : ''}
       </p>
     </details>

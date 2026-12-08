@@ -13,6 +13,7 @@ import {
   type Config,
   type GameState,
   type PlayerId,
+  type Signal,
   type StoreLayout,
 } from '@/src/sim'
 import { createFixedStepClock } from './fixedStep'
@@ -21,6 +22,7 @@ import { createGuestInputQueue } from './guestInputQueue'
 import { playerHudEqual, selectPlayerHud } from './hud'
 import { createKeyboardInput } from './keyboard'
 import { createProductionPanels } from './panels'
+import { createSignalChannel } from './signals'
 import { realClock, type Clock, type Timers } from './timers'
 
 /*
@@ -40,6 +42,11 @@ export interface HostGame extends NetGame {
   readonly role: 'host'
   /** Takes one input from the guest (already decoded). Ignored while paused or detached. */
   receive(input: GuestInput): void
+  /**
+   * Takes a ping or quick message from the guest (already decoded): shown only if its target
+   * exists and the guest is within its rate limit. Returns whether it was.
+   */
+  receiveSignal(signal: Signal): boolean
   /** Starts ticking. Called once, by the lobby. */
   start(): void
   /**
@@ -139,6 +146,7 @@ export function createHostGame({
   }
   const panels = createProductionPanels({ selfId, config, onChange: updateHud })
   let hud = selectHud()
+  const signals = createSignalChannel({ selfId, now, config })
 
   const clock = createFixedStepClock({
     stepMs,
@@ -203,6 +211,18 @@ export function createHostGame({
     },
     sendPanel: (command) => panels.send(command),
     closeSheenPicker: () => panels.closeSheenPicker(),
+    signals: signals.board,
+    sendSignal(request) {
+      if (stopped) return
+      const signal = signals.send(request, current)
+      if (signal && running && connection?.open) {
+        connection.send(encodeMessage({ t: 'signal', signal }))
+      }
+    },
+    receiveSignal(signal) {
+      if (stopped || !running || !connection) return false
+      return signals.receive(signal, current, true)
+    },
     restock() {
       if (stopped) return
       current = restock(current, config)

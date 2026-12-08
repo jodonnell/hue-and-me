@@ -9,6 +9,7 @@ import {
   type LocalGame,
   type NetGame,
   type SettingsStore,
+  createSignalChannel,
 } from '../../src/session'
 import { createGame, type MenuScreen, type PauseState } from '../../src/sim'
 import LocalTestScreen from '../../src/ui/LocalTestScreen'
@@ -59,6 +60,8 @@ function netGame(role: 'host' | 'guest', input: KeyboardInput = createKeyboardIn
     subscribe: () => () => {},
     sendPanel: () => {},
     closeSheenPicker: () => {},
+    signals: createSignalChannel({ selfId: 'p1', now: () => 0 }).board,
+    sendSignal: () => {},
   }
 }
 

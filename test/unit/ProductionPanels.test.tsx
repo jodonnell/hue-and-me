@@ -7,6 +7,7 @@ import {
   type MixerPanelHud,
   type NetGame,
   type PlayerHud,
+  createSignalChannel,
 } from '../../src/session'
 import { createGame, toOunces } from '../../src/sim'
 import OnlineGameScreen from '../../src/ui/OnlineGameScreen'
@@ -178,6 +179,8 @@ describe('the online game screen with a panel open', () => {
       subscribe: () => () => {},
       sendPanel,
       closeSheenPicker: () => {},
+      signals: createSignalChannel({ selfId: 'p1', now: () => 0 }).board,
+      sendSignal: () => {},
     }
     const view = {
       role: 'host',

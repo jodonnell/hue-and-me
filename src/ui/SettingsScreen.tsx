@@ -42,9 +42,10 @@ interface SettingsScreenProps {
 /** Notes shown under an action's name. */
 const ACTION_NOTES: Partial<Record<BindingAction, string>> = {
   interact: 'Does everything; hold to hammer',
-  recipeBook: 'Coming soon',
-  orders: 'Coming soon',
-  ping: 'Coming soon',
+  recipeBook: 'Opens the color book',
+  orders: 'Opens the order list',
+  ping: 'Points out what you face (or your spot) to your partner',
+  quickMessage: 'Opens the quick messages; 1–8 sends one',
   zoom: 'Show the whole store once it is bigger than the screen',
 }
 
@@ -73,7 +74,7 @@ function automaticLayoutName(detected: KeyLayoutMap | null): string {
   return `Automatic (${named ? LAYOUT_NAMES[named] : 'from your browser'})`
 }
 
-/** The letters "Put actions on their letters" uses: "E, Q, F". */
+/** The letters "Put actions on their letters" uses: "E, Q, F, G". */
 const LETTERS_TEXT = LETTER_ACTIONS.map(({ letter }) => letter).join(', ')
 
 /** Says what "Put actions on their letters" did, including any key it had to swap away. */

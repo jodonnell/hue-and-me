@@ -36,6 +36,8 @@ import { isoCircleRadii, isoRoundedRect } from './isoShapes'
 import { createMachineGauges, type StationOffset } from './machineGauges'
 import { mixerIcons, type MixerIcon } from './machineIcons'
 import { PALETTE, shade } from './palette'
+import type { PingMarker } from './pingPlacement'
+import { createPingViews } from './pingViews'
 import { TICKET_RING_HALF, highlightedCustomer } from './ticketHighlight'
 import { ART_HEIGHTS } from './artHeights'
 import {
@@ -79,6 +81,11 @@ export interface GameViewOptions {
    * than the screen, the camera shows all of it instead of following them. Default: no.
    */
   zoomedOut?: () => boolean
+  /**
+   * The pings to mark (both players', fading out), read every frame: each gets a ring and a pin
+   * in the store, and an arrow at the edge of the view while it's off screen. Default: none.
+   */
+  pings?: () => readonly PingMarker[]
   config?: Config
 }
 
@@ -208,7 +215,18 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   const labelLayer = new Container({ sortableChildren: true })
   world.addChild(floorLayer, focusFloorLayer, objectLayer, labelLayer)
   const localId = options.localPlayerId ?? 'p1'
-  app.stage.addChild(world)
+  // Over the store, outside the camera: the arrows to pings off screen.
+  const screenLayer = new Container()
+  app.stage.addChild(world, screenLayer)
+  const pingMarkers = options.pings ?? (() => [])
+  const pings = createPingViews({
+    floorLayer: focusFloorLayer,
+    labelLayer,
+    screenLayer,
+    names,
+    looks,
+    config,
+  })
 
   let layout: StoreLayout | null = null
   let statics: { sprite: Sprite; footprint: Footprint }[] = []
@@ -489,6 +507,15 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       movers.push(playerFootprint(view.x, view.y, halfSize))
     })
     updateTicketHighlight(highlightedCustomer(customerViews, highlightedOrder()), ticker)
+    pings.update({
+      markers: pingMarkers(),
+      state: frame.current,
+      customers: customerViews,
+      camera,
+      view: { width: app.screen.width, height: app.screen.height },
+      time: ticker.lastTime,
+      still,
+    })
     depthSorter.order(movers).forEach((index, rank) => {
       const sprite =
         index < statics.length ? statics[index].sprite : moverSprites[index - statics.length]
@@ -784,6 +811,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   return () => {
     app.ticker.remove(update)
     gauges.destroy()
+    pings.destroy()
     floats.clear()
     shelfMarks = []
     card = null
