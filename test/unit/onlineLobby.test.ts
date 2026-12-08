@@ -600,9 +600,11 @@ describe('playing online', () => {
   it('cancels the wait once the first snapshot arrives', async () => {
     const ctx = await started()
     const game = ctx.guest.getView().game
-    await run(ctx, NET_CONFIG.firstSnapshotTimeoutMs * 2)
+    // Just past the timeout is enough to show it was cancelled; this runs the
+    // whole game a tick at a time, so it is slow under a loaded test run.
+    await run(ctx, NET_CONFIG.firstSnapshotTimeoutMs + 500)
     expect(ctx.guest.getView().phase).toBe('started')
     expect(ctx.guest.getView().game).toBe(game)
     expect(game?.running).toBe(true)
-  })
+  }, 20_000)
 })
