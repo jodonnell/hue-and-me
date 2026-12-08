@@ -1,6 +1,8 @@
 import type {
   CartProduct,
+  Direction,
   IngredientId,
+  MachineKind,
   Ounces,
   SheenId,
   Station,
@@ -36,9 +38,33 @@ const startingStore: StoreDefinition = {
     // Back wall: supplies and production equipment, worked from the south.
     station({ id: 'can-supply', type: 'canSupply', x: 1, y: 1, facing: 'south' }),
     station({ id: 'sheen-supply', type: 'sheenSupply', x: 2, y: 1, facing: 'south' }),
-    station({ id: 'mixer-1', type: 'mixer', x: 4, y: 1, facing: 'south', slots: 1 }),
-    station({ id: 'lid-station-1', type: 'lidStation', x: 5, y: 1, facing: 'south', slots: 1 }),
-    station({ id: 'shaker-1', type: 'shaker', x: 7, y: 1, facing: 'south', slots: 1 }),
+    station({
+      id: 'mixer-1',
+      type: 'mixer',
+      machine: 'mixer',
+      x: 4,
+      y: 1,
+      facing: 'south',
+      slots: 1,
+    }),
+    station({
+      id: 'lid-station-1',
+      type: 'lidStation',
+      machine: 'lidStation',
+      x: 5,
+      y: 1,
+      facing: 'south',
+      slots: 1,
+    }),
+    station({
+      id: 'shaker-1',
+      type: 'shaker',
+      machine: 'shaker',
+      x: 7,
+      y: 1,
+      facing: 'south',
+      slots: 1,
+    }),
     station({ id: 'shelf-1', type: 'shelf', x: 8, y: 1, width: 2, facing: 'south', slots: 2 }),
     station({ id: 'disposal-bin', type: 'disposalBin', x: 12, y: 1, facing: 'south' }),
     // Front desk, worked from the north (employee) side. The register is at the west end, so
@@ -113,7 +139,10 @@ export type ShelfUnit = Pick<Station, 'id' | 'x' | 'y' | 'width' | 'height' | 'f
 
 type StationSpec = Pick<Station, 'id' | 'type' | 'x' | 'y' | 'facing'> & Partial<Station>
 
-/** A station with the common defaults: 1×1, interactive, no slots, not used by customers. */
+/**
+ * A station with the common defaults: 1×1, interactive, no slots, not used by customers, not a
+ * machine.
+ */
 function station(spec: StationSpec): Station {
   return {
     width: 1,
@@ -121,8 +150,35 @@ function station(spec: StationSpec): Station {
     customerFacing: 'none',
     interactive: true,
     slots: 0,
+    machine: null,
     ...spec,
   }
+}
+
+/**
+ * A piece of equipment (the Warehouse spec's table, see `equipment.ts`): what kind of station it
+ * is, its name, how many tiles long it is along its working side, how many cans it holds, and
+ * how it works. Its price is in `CONFIG.equipment`.
+ */
+export interface MachineSpec {
+  type: 'mixer' | 'lidStation' | 'shaker'
+  name: string
+  /** Tiles along its working side (it's one tile deep). */
+  length: number
+  slots: number
+  /** Shakers: seconds a can takes. */
+  shakeSeconds?: number
+  /** Mixers: ounces poured at each pour (every `pourSeconds`). */
+  ouncesPerPour?: number
+  /** Auto-lid hammer: seconds it takes to lid and seal a can on its own. */
+  sealSeconds?: number
+}
+
+/** Where a bought machine can stand (see `CONFIG.equipmentArea`). */
+export interface MachineSpot {
+  x: number
+  y: number
+  facing: Direction
 }
 
 /** A paint ingredient (the Mixing spec): names, a symbol for colorblind players, cost and price. */
@@ -186,11 +242,13 @@ export interface UnlockRule {
   sheens?: readonly SheenId[]
   /** Customers may order up to this many cans at once from then on. */
   orderSize?: number
+  /** Machines the shop sells from then on. */
+  machines?: readonly MachineKind[]
 }
 
 /** A line of the emergency supplier credit's kit (see `CONFIG.credit`): a supply package. */
 export interface CreditKitLine {
-  product: Exclude<CartProduct, 'shelf' | 'credit'>
+  product: Exclude<CartProduct, 'shelf' | 'credit' | 'machine'>
   /** Package size index (see `CONFIG.purchasing.packs`). */
   pack: number
   count: number
@@ -455,8 +513,8 @@ const values = {
   /**
    * Equipment prices in dollars (the Warehouse spec), retuned in 3.7 from the economy
    * simulation (`test/unit/economySim.ts`): a pair of human-speed bots can afford a second
-   * shaker at the end of day 7 and a third at the end of day 10. Machines are bought in Task 4; until
-   * then only the simulation reads them (the shaker's price).
+   * shaker at the end of day 7 and a third at the end of day 10. Machines (`machines`) are bought
+   * through the shop's equipment tab; the worktable and supply rack come with the warehouse.
    */
   equipment: {
     worktable: 200,
@@ -468,6 +526,60 @@ const values = {
     expressShaker: 2200,
     advancedMixer: 2700,
     dualShaker: 3500,
+  },
+  /**
+   * The machines (the Warehouse spec's table): what each is and how it works (see
+   * `equipment.ts`). The starting store has one mixer, lid station and shaker; more of those, and
+   * the advanced machines, are bought in the shop's equipment tab. The worktable and supply rack
+   * belong to the warehouse (Task 4.3) and aren't sold yet.
+   */
+  machines: {
+    shaker: { type: 'shaker', name: 'Shaker', length: 1, slots: 1, shakeSeconds: 15 },
+    expressShaker: {
+      type: 'shaker',
+      name: 'Express shaker',
+      length: 1,
+      slots: 1,
+      shakeSeconds: 10,
+    },
+    dualShaker: { type: 'shaker', name: 'Dual shaker', length: 2, slots: 2, shakeSeconds: 15 },
+    mixer: { type: 'mixer', name: 'Mixer', length: 1, slots: 1, ouncesPerPour: 1 },
+    advancedMixer: {
+      type: 'mixer',
+      name: 'Advanced mixer',
+      length: 1,
+      slots: 1,
+      ouncesPerPour: 2,
+    },
+    lidStation: { type: 'lidStation', name: 'Lid station', length: 1, slots: 1 },
+    autoLidHammer: {
+      type: 'lidStation',
+      name: 'Auto-lid hammer',
+      length: 1,
+      slots: 1,
+      sealSeconds: 3,
+    },
+  } as Record<MachineKind, MachineSpec>,
+  /**
+   * Where bought machines go until placement comes (Task 4.2): the open equipment area behind the
+   * front desk (the `o` tiles, 3×2). A machine goes to the first of these spots where it fits:
+   * its footprint runs from the spot along its working side (south for one worked from the west
+   * or east, east for one worked from the north or south) over free equipment-area tiles, and it
+   * must leave every station reachable (see `placementProblem` in `equipment.ts`). Each spot's
+   * working tile is one no other station is worked from: the starting shelf is worked from the
+   * tiles north of the area, the desk's storage counter from those south of it and the east-wall
+   * shelf (from the 16-can upgrade) from the column east of it, so the east column's machines are
+   * worked from the walkway down the middle of the area. So the area holds four one-tile
+   * machines, or a dual shaker and two more.
+   */
+  equipmentArea: {
+    spots: [
+      { x: 8, y: 3, facing: 'west' },
+      { x: 8, y: 4, facing: 'west' },
+      { x: 10, y: 3, facing: 'north' },
+      { x: 10, y: 4, facing: 'west' },
+      { x: 10, y: 3, facing: 'west' },
+    ] as MachineSpot[],
   },
   /** Expansion prices in dollars (the Warehouse spec), retuned with the equipment in 3.7. */
   expansions: {
@@ -525,11 +637,20 @@ const values = {
    * `minPurchases` dollars on purchases (every category, see `ledger.ts`). Rules are checked at
    * the start of each day (before opening, see `unlocks.ts`), and what they unlock stays unlocked.
    * Rules with `fromDay` 1 and no other condition are the starting set. Every group and sheen is
-   * unlocked by some rule. The Days spec's Warehouse (days 5–6), automation (13–15) and expansion
-   * (16–20) rows are Task 4's and aren't listed here.
+   * unlocked by some rule, and so is every machine (the starting mixer, lid station and shaker can
+   * be bought again from the start; the Days spec's automation row, days 13–15, brings the
+   * advanced machines). The Days spec's Warehouse (days 5–6) and expansion (16–20) rows come with
+   * the warehouse (Task 4.3) and aren't listed here.
    */
   unlocks: [
-    { id: 'start', fromDay: 1, groups: ['start'], sheens: ['matte', 'semiGloss'], orderSize: 1 },
+    {
+      id: 'start',
+      fromDay: 1,
+      groups: ['start'],
+      sheens: ['matte', 'semiGloss'],
+      orderSize: 1,
+      machines: ['shaker', 'mixer', 'lidStation'],
+    },
     { id: 'early', fromDay: 3, groups: ['early'] },
     { id: 'eggshell', fromDay: 3, sheens: ['eggshell'] },
     { id: 'red', fromDay: 5, minSales: 150, groups: ['red'] },
@@ -538,6 +659,11 @@ const values = {
     { id: 'black', fromDay: 10, minSales: 600, groups: ['black'] },
     { id: 'threeCans', fromDay: 10, orderSize: 3 },
     { id: 'highGloss', fromDay: 13, sheens: ['highGloss'] },
+    {
+      id: 'automation',
+      fromDay: 13,
+      machines: ['expressShaker', 'dualShaker', 'advancedMixer', 'autoLidHammer'],
+    },
     { id: 'late', fromDay: 16, minSales: 1500, groups: ['late'] },
   ] as UnlockRule[],
   /**

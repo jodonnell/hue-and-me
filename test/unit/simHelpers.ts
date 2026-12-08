@@ -82,6 +82,7 @@ export function gameWithPlayers(
       spentOnSheens: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
+      spentOnEquipment: 0,
       creditTaken: 0,
       creditRepaid: 0,
       fulfilmentTicks: 0,
@@ -132,6 +133,7 @@ export function testStation(overrides: Partial<Station> & Pick<Station, 'x' | 'y
     customerFacing: 'none',
     interactive: true,
     slots: 1,
+    machine: null,
     ...overrides,
   }
 }

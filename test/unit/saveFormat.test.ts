@@ -182,6 +182,7 @@ describe('parseSave', () => {
           stats: sampleSave().campaign.stats,
           closing: { day: 0, storedValue: 0, workInProgress: 0 },
           shelfCapacity: 2,
+          machines: [],
           day: 1,
         },
       })
@@ -220,6 +221,7 @@ describe('parseSave', () => {
           sheens: ['satin'],
           colors: ['RED-01', 'OLD-99'],
           orderSize: 2,
+          machines: ['dualShaker', 'shaker', 'hoverShaker'],
         },
       })
     )
@@ -238,6 +240,7 @@ describe('parseSave', () => {
       sheens: ['satin'],
       colors: ['RED-01'],
       orderSize: 2,
+      machines: ['shaker', 'dualShaker'],
     })
   })
 
@@ -257,7 +260,7 @@ describe('parseSave', () => {
         },
       },
     })
-    expect(SAVE_FORMAT_VERSION).toBe(8)
+    expect(SAVE_FORMAT_VERSION).toBe(9)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -698,5 +701,54 @@ describe('format 8: progression and supplier credit', () => {
         error: 'invalid',
       })
     }
+  })
+})
+
+describe('format 9: equipment', () => {
+  /** A format 8 save: no machines, no equipment spending, no machines in the unlocks. */
+  function v8Save(day: number) {
+    const campaign: Record<string, unknown> = {
+      ...(raw().campaign as Record<string, unknown>),
+      day,
+    }
+    delete campaign.machines
+    const { machines: _machines, ...v8Unlocks } = startingUnlocks()
+    void _machines
+    const { spentOnEquipment: _spent, ...v8Stats } = { ...emptyStats(), sales: 900 }
+    void _spent
+    return { ...raw(), version: 8, campaign: { ...campaign, unlocks: v8Unlocks, stats: v8Stats } }
+  }
+
+  it('loads a format 8 save with the starting machines and the machines its day sells', () => {
+    const early = parseSave(v8Save(3))
+    expect(early.ok && early.save.campaign).toMatchObject({
+      machines: [],
+      stats: { ...emptyStats(), sales: 900, spentOnEquipment: 0 },
+      unlocks: { machines: ['shaker', 'mixer', 'lidStation'] },
+    })
+    const late = parseSave(v8Save(13))
+    expect(late.ok && late.save.campaign.unlocks.machines).toEqual([
+      'shaker',
+      'expressShaker',
+      'dualShaker',
+      'mixer',
+      'advancedMixer',
+      'lidStation',
+      'autoLidHammer',
+    ])
+  })
+
+  it('keeps the machines bought, leaves out unknown ones and refuses junk', () => {
+    const kept = parseSave(rawCampaign({ machines: ['dualShaker', 'shaker', 'jetpack'] }))
+    expect(kept.ok && kept.save.campaign.machines).toEqual(['dualShaker', 'shaker'])
+    for (const bad of [undefined, null, 'shaker', [1], Array(65).fill('shaker')]) {
+      expect(parseSave(rawCampaign({ machines: bad })), JSON.stringify(bad)).toEqual({
+        ok: false,
+        error: 'invalid',
+      })
+    }
+    const spent = { ...emptyStats(), spentOnEquipment: 800 }
+    const parsed = parseSave(rawCampaign({ stats: spent }))
+    expect(parsed.ok && parsed.save.campaign.stats).toEqual(spent)
   })
 })

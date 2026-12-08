@@ -78,5 +78,12 @@ export function reviewCanName(can: ReviewCanHud): string {
 export function reviewCanPlace(can: ReviewCanHud, partnerName: string): string {
   if (can.place === 'hands')
     return can.heldBy === 'self' ? 'in your hands' : `in ${partnerName}'s hands`
+  if (can.machine) {
+    // "in shaker 2", "in the express shaker", "at lid station 2", "on the auto-lid hammer".
+    const numbered = /\d$/.test(can.machine)
+    const name = can.machine.toLowerCase()
+    const at = can.machineKind === 'autoLidHammer' ? 'on' : can.place === 'lidStation' ? 'at' : 'in'
+    return numbered ? `${at} ${name}` : `${at} the ${name}`
+  }
   return PLACE_LABELS[can.place] ?? 'on a counter'
 }

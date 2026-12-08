@@ -5,6 +5,7 @@ import {
   type CanState,
   type FocusAction,
   type IngredientId,
+  type MachineKind,
   type Ounces,
   type SheenId,
 } from '@/src/sim'
@@ -111,9 +112,15 @@ function paintWords(detail: FocusDetail | null | undefined): string {
 export function promptText(
   action: FocusAction,
   stationType: FocusTargetType,
-  detail?: FocusDetail | null
+  detail?: FocusDetail | null,
+  machine?: MachineKind | null
 ): string {
-  const { name, preposition } = STATION_WORDS[stationType]
+  const { preposition } = STATION_WORDS[stationType]
+  // A machine goes by its own name ("express shaker"); the standard ones by their station's.
+  const name = machine
+    ? CONFIG.machines[machine].name.toLowerCase()
+    : STATION_WORDS[stationType].name
+  const autoLid = machine === 'autoLidHammer'
   const order = detail?.orderNumber ?? null
   switch (action) {
     case 'takeCan':
@@ -136,9 +143,10 @@ export function promptText(
           ? `Put customer #${order}'s bundle in the pickup area`
           : `Set ${paintWords(detail)} aside for customer #${order}`
       }
-      if (stationType === 'mixer') return 'Put in the mixer'
+      if (stationType === 'mixer') return `Put in the ${name}`
+      if (autoLid) return `Put on the ${name} (it seals it by itself)`
       if (stationType === 'lidStation') return 'Lid it (hold to hammer it shut)'
-      if (stationType === 'shaker') return 'Put in the shaker'
+      if (stationType === 'shaker') return `Put in the ${name}`
       return `Put the can ${preposition} the ${name}`
     case 'deliver':
       return order !== null
@@ -284,12 +292,15 @@ export interface HudPrompt {
 
 function focusPrompt(focus: FocusHud, bindings: KeyBindings, layout: KeyLayoutMap): HudPrompt {
   if (focus.action === 'unavailable') {
-    return { key: null, text: focus.reason ?? promptText(focus.action, focus.stationType) }
+    return {
+      key: null,
+      text: focus.reason ?? promptText(focus.action, focus.stationType, null, focus.machine),
+    }
   }
   const code = bindings.interact[0]
   return {
     key: code ? keyLabel(code, layout) : '(unbound)',
-    text: promptText(focus.action, focus.stationType, focus.detail),
+    text: promptText(focus.action, focus.stationType, focus.detail, focus.machine),
   }
 }
 

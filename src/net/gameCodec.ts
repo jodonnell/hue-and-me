@@ -2,6 +2,7 @@ import {
   CAN_ID,
   CONFIG,
   INGREDIENT_IDS,
+  MACHINE_KINDS,
   PLAYER_IDS,
   CART_PRODUCT_IDS,
   SHEEN_IDS,
@@ -9,6 +10,7 @@ import {
   cartInOrder,
   isCartProduct,
   isPack,
+  machineFitsType,
   isShelfCapacity,
   maxLineCount,
   maxPackSizes,
@@ -35,6 +37,7 @@ import {
   type DisposalConfirm,
   type GameState,
   type IngredientId,
+  type MachineKind,
   type MixerLock,
   type MixerPour,
   type MoneyEvent,
@@ -163,7 +166,16 @@ function decodeTile(value: unknown): Tile | null {
   return kind && zone && area ? { kind, zone, area } : null
 }
 
-function decodeStation(value: unknown, width: number, height: number): Station | null {
+/**
+ * A station: a known type, inside the grid, with a known machine (or none) that is a station of
+ * its type and has its number of slots.
+ */
+function decodeStation(
+  value: unknown,
+  width: number,
+  height: number,
+  config: Config
+): Station | null {
   if (!isObject(value)) return null
   const stationId = id(field(value, 'id'))
   const type = oneOf(STATION_TYPES, field(value, 'type'))
@@ -177,6 +189,11 @@ function decodeStation(value: unknown, width: number, height: number): Station |
     rawCustomerFacing === 'none' ? 'none' : oneOf(DIRECTIONS, rawCustomerFacing)
   const interactive = field(value, 'interactive')
   const slots = int(field(value, 'slots'), 0, NET_CONFIG.maxStationSlots)
+  const rawMachine = field(value, 'machine')
+  const machine = rawMachine === null ? null : oneOf<MachineKind>(MACHINE_KINDS, rawMachine)
+  if (machine === undefined) return null
+  if (machine && (!type || !machineFitsType(machine, type, config))) return null
+  if (machine && slots !== config.machines[machine].slots) return null
   if (
     stationId === null ||
     !type ||
@@ -202,11 +219,12 @@ function decodeStation(value: unknown, width: number, height: number): Station |
     customerFacing,
     interactive,
     slots,
+    machine,
   }
 }
 
 /** A store layout: a grid of at most `maxLayoutSide` tiles a side and stations inside it. */
-export function decodeLayout(value: unknown): StoreLayout | null {
+export function decodeLayout(value: unknown, config: Config = CONFIG): StoreLayout | null {
   if (!isObject(value)) return null
   const width = int(field(value, 'width'), 1, NET_CONFIG.maxLayoutSide)
   const height = int(field(value, 'height'), 1, NET_CONFIG.maxLayoutSide)
@@ -224,7 +242,7 @@ export function decodeLayout(value: unknown): StoreLayout | null {
   const stations: Station[] = []
   const ids = new Set<string>()
   for (const raw of rawStations) {
-    const station = decodeStation(raw, width, height)
+    const station = decodeStation(raw, width, height, config)
     if (!station || ids.has(station.id)) return null
     ids.add(station.id)
     stations.push(station)
@@ -365,8 +383,9 @@ function decodeUnlocks(value: unknown, config: Config): Unlocks | null {
     config.colors.map((c) => c.code)
   )
   const orderSize = int(field(value, 'orderSize'), 1, NET_CONFIG.maxOrderItems)
-  return ingredients && sheens && colors && orderSize !== null
-    ? { ingredients, sheens, colors, orderSize }
+  const machines = orderedSubset<MachineKind>(field(value, 'machines'), MACHINE_KINDS)
+  return ingredients && sheens && colors && orderSize !== null && machines
+    ? { ingredients, sheens, colors, orderSize, machines }
     : null
 }
 

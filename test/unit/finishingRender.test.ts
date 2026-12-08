@@ -59,10 +59,17 @@ describe('lid and shaker gauges', () => {
   it('show a bar for a loose or part-hammered lid only', () => {
     expect(lidGauges(withCans([can(LID_SLOT, {})]))).toEqual([])
     expect(lidGauges(withCans([can(LID_SLOT, { state: 'looseLid' })]))).toEqual([
-      { stationId: 'lid-station-1', canId: 'can-1', ticks: 0, total: HAMMER },
+      { stationId: 'lid-station-1', slot: 0, canId: 'can-1', auto: false, ticks: 0, total: HAMMER },
     ])
     expect(lidGauges(withCans([can(LID_SLOT, { state: 'hammering', hammerTicks: 12 })]))).toEqual([
-      { stationId: 'lid-station-1', canId: 'can-1', ticks: 12, total: HAMMER },
+      {
+        stationId: 'lid-station-1',
+        slot: 0,
+        canId: 'can-1',
+        auto: false,
+        ticks: 12,
+        total: HAMMER,
+      },
     ])
     const sealed = can(LID_SLOT, { state: 'sealed', hammerTicks: HAMMER })
     expect(lidGauges(withCans([sealed]))).toEqual([])
@@ -86,6 +93,7 @@ describe('lid and shaker gauges', () => {
     expect(shakerGauges(withCans([running]))).toEqual([
       {
         stationId: 'shaker-1',
+        slot: 0,
         canId: 'can-1',
         ticks: 100,
         total: SHAKE,

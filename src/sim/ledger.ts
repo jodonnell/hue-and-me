@@ -39,14 +39,15 @@ import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './
  * Every total runs twice, for today (`DayState.stats`) and for the campaign (`GameState.stats`).
  */
 
-/** What a purchase is for (equipment and expansion come in Task 4). */
-export type PurchaseCategory = 'cans' | 'sheens' | 'ingredients' | 'storage'
+/** What a purchase is for (expansions come with the warehouse, Task 4.3). */
+export type PurchaseCategory = 'cans' | 'sheens' | 'ingredients' | 'storage' | 'equipment'
 
 export const PURCHASE_CATEGORIES: readonly PurchaseCategory[] = [
   'cans',
   'sheens',
   'ingredients',
   'storage',
+  'equipment',
 ]
 
 /** The total each purchase category adds to. */
@@ -55,6 +56,7 @@ const PURCHASE_TOTALS: Readonly<Record<PurchaseCategory, keyof StoreStats>> = {
   sheens: 'spentOnSheens',
   ingredients: 'spentOnIngredients',
   storage: 'spentOnStorage',
+  equipment: 'spentOnEquipment',
 }
 
 /** Plain zero totals. */
@@ -72,6 +74,7 @@ export function zeroStats(): StoreStats {
     spentOnSheens: 0,
     spentOnIngredients: 0,
     spentOnStorage: 0,
+    spentOnEquipment: 0,
     creditTaken: 0,
     creditRepaid: 0,
     fulfilmentTicks: 0,

@@ -1,8 +1,10 @@
 import {
   CONFIG,
+  isStartingRule,
   productName,
   unlockRule,
   type CartProduct,
+  type MachineKind,
   type UnlockGroup,
   type UnlockRule,
 } from '@/src/sim'
@@ -29,6 +31,10 @@ export function unlockRuleGrants(rule: Readonly<UnlockRule>): string[] {
     parts.push(`${CONFIG.sheens.find((s) => s.id === sheen)?.name ?? sheen} sheen`)
   }
   if ((rule.orderSize ?? 1) > 1) parts.push(`orders of up to ${rule.orderSize} cans`)
+  const machines = (rule.machines ?? []).map((m) => CONFIG.machines[m].name.toLowerCase())
+  if (machines.length > 0 && !isStartingRule(rule)) {
+    parts.push(`new machines in the shop: ${machines.join(', ')}`)
+  }
   return parts
 }
 
@@ -76,6 +82,15 @@ export function productUnlockNote(product: CartProduct, today?: number): string 
   return rule
     ? `${productName(product)} unlocks ${unlockCondition(rule, today)}.`
     : `${productName(product)} unlocks later in the campaign.`
+}
+
+/** What unlocks a locked machine in the shop, e.g. "Express shaker unlocks on day 13.". */
+export function machineUnlockNote(kind: MachineKind, today?: number): string {
+  const rule = CONFIG.unlocks.find((r) => r.machines?.includes(kind))
+  const name = CONFIG.machines[kind].name
+  return rule
+    ? `${name} unlocks ${unlockCondition(rule, today)}.`
+    : `${name} unlocks later in the campaign.`
 }
 
 /** The rule with this id's grants, or the id itself for an unknown rule. */

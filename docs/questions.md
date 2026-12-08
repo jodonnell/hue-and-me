@@ -90,6 +90,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Credit offer text (from 3.7).** Half of each sale now repays the credit. Default: text unchanged. Alternative: say so in the offer.
 - **Shelf upgrade prices (from 3.7 review).** Raised ×3 with the equipment ($300/$750/$1,500/$2,400) for proportion, not from data: the bots never buy shelves. Default: keep; check against waste in playtests (the bots waste nothing and never use the shelf, so they give no data). Alternative: keep the first upgrade cheap ($100).
 - **Days 21+ (from 3.7 review).** The 21+ demand row (up to 24 cans) sits at a human pair's three-standard-shaker limit and isn't asserted in tests. Default: Task 4's express/dual shakers cover it.
+- **Auto-lid hammer unlock (from 4.1).** Default: day 13 with the other advanced machines. Alternative: earlier, since it saves labour.
+- **Machine build order (from 4.1).** Default: cart (shop) order. Alternative: click order (4.2's placement will let players move them anyway).
+- **Third shaker barely helps a pair (from 4.1).** About 22.7 → 23 cans a day: past two shakers a pair is labour-bound (one mixer, one lid station). Default: leave; a second mixer or the auto-lid is the next step up. Alternative: retune demand or targets.
 
 ## Defaults to tune in playtesting
 

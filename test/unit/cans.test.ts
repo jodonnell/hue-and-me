@@ -391,6 +391,7 @@ describe('unlocks', () => {
       sheens: ['matte', 'semiGloss'],
       colors: ['WHT-01', 'BLU-02', 'YLW-02'],
       orderSize: 1,
+      machines: ['shaker', 'mixer', 'lidStation'],
     })
     expect(createGame(1).unlocks).toEqual(startingUnlocks())
   })

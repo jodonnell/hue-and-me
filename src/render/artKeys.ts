@@ -1,4 +1,7 @@
-import type { CanState, Direction, StationType, TileArea, TileZone } from '@/src/sim'
+import type { CanState, Direction, MachineKind, StationType, TileArea, TileZone } from '@/src/sim'
+
+/** What a station is drawn as: its machine (an express shaker looks different), else its type. */
+export type StationLook = StationType | MachineKind
 
 /*
  * Names of every image the renderer draws. The atlas (`atlas.ts`) turns a key into a texture, so
@@ -18,7 +21,7 @@ export type ArtKey =
   | 'wall/back'
   | 'wall/front'
   | 'door/warehouse'
-  | `station/${StationType}/${number}x${number}/${Direction}`
+  | `station/${StationLook}/${number}x${number}/${Direction}`
   | `player/${CharacterLook}/${CharacterView}`
   /** A customer: one of `CONFIG.customers.looks` placeholder looks, no apron. */
   | `customer/${number}/${CharacterView}`
@@ -34,11 +37,13 @@ export function floorKind(zone: TileZone, area: TileArea, entrance: boolean): Fl
 
 export function stationKey(station: {
   type: StationType
+  machine?: MachineKind | null
   width: number
   height: number
   facing: Direction
 }): ArtKey {
-  return `station/${station.type}/${station.width}x${station.height}/${station.facing}`
+  const look = station.machine ?? station.type
+  return `station/${look}/${station.width}x${station.height}/${station.facing}`
 }
 
 export function playerKey(look: CharacterLook, view: CharacterView): ArtKey {
@@ -57,11 +62,11 @@ export function canKey(can: { state: CanState }): ArtKey {
 /** Parses a station key back into its parts, or `null` if it isn't one. */
 export function parseStationKey(
   key: string
-): { type: StationType; width: number; height: number; facing: Direction } | null {
+): { type: StationLook; width: number; height: number; facing: Direction } | null {
   const match = /^station\/([a-zA-Z]+)\/(\d+)x(\d+)\/(north|south|east|west)$/.exec(key)
   if (!match) return null
   return {
-    type: match[1] as StationType,
+    type: match[1] as StationLook,
     width: Number(match[2]),
     height: Number(match[3]),
     facing: match[4] as Direction,

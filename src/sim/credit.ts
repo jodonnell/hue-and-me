@@ -71,7 +71,8 @@ export function creditKitTotals(
   }
   const totals: Partial<Record<PurchaseCategory, number>> = {}
   for (const line of kit) {
-    if (line.product === 'shelf' || line.product === 'credit') continue
+    if (line.product === 'shelf' || line.product === 'credit' || line.product === 'machine')
+      continue
     const category = categories[productKind(line.product)]
     totals[category] =
       (totals[category] ?? 0) + packPrice(line.product, line.pack, config) * line.count

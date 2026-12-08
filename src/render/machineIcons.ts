@@ -3,7 +3,11 @@ import {
   canBeHammered,
   canInSlot,
   hammerTicks,
+  isAutoLid,
+  machineStatuses,
   matchMix,
+  sealTicks,
+  shakerTicks,
   mixerTargetOunces,
   pourAt,
   productionOpen,
@@ -13,6 +17,7 @@ import {
   totalOunces,
   type Config,
   type GameState,
+  type MachineStatus,
 } from '@/src/sim'
 
 /*
@@ -67,7 +72,10 @@ export function mixerIcons(state: GameState, config: Config = CONFIG): MixerIcon
 /** The lid station's progress bar: a can with a lid not yet hammered shut, and how far along. */
 export interface LidGauge {
   stationId: string
+  slot: number
   canId: string
+  /** An auto-lid hammer sealing the can by itself (no mallet; "Sealing n%"). */
+  auto: boolean
   /** Ticks of hammering done, out of `total`. */
   ticks: number
   total: number
@@ -76,13 +84,42 @@ export interface LidGauge {
 /** The shaker's clock: the can shaking in it, how far along, and whether it's done. */
 export interface ShakerGauge {
   stationId: string
+  slot: number
   canId: string
-  /** Ticks shaken, out of `total`. */
+  /** Ticks shaken, out of `total` (this machine's ticks: an express shaker's are fewer). */
   ticks: number
   total: number
   done: boolean
   /** True while an unfinished shake is held because production has stopped (outside hours). */
   paused: boolean
+}
+
+/** A machine slot's state tag (available, occupied, processing, complete, missing, invalid). */
+export interface MachineLabel {
+  stationId: string
+  slot: number
+  status: MachineStatus
+  /** "Free", "In use", "Working", "Paused", "Done", "Low paint" or "Bad mix". */
+  text: string
+}
+
+const STATUS_TEXT: Readonly<Record<MachineStatus, string>> = {
+  available: 'Free',
+  occupied: 'In use',
+  processing: 'Working',
+  complete: 'Done',
+  missingIngredients: 'Low paint',
+  invalid: 'Bad mix',
+}
+
+/** A state tag for every machine slot in the store (see `machineStatuses` in the sim). */
+export function machineLabels(state: GameState, config: Config = CONFIG): MachineLabel[] {
+  return machineStatuses(state, config).map(({ stationId, slot, status, paused }) => ({
+    stationId,
+    slot,
+    status,
+    text: paused ? 'Paused' : STATUS_TEXT[status],
+  }))
 }
 
 /** Seconds of hammering per blow of the mallet (looks only, so it lives here, not in sim config). */
@@ -98,39 +135,64 @@ export function hammerBlows(ticks: number, config: Config = CONFIG): number {
   return Math.floor(ticks / hammerBlowTicks(config))
 }
 
-/** A progress bar for each lid station holding a can with a loose or part-hammered lid. */
+/**
+ * `progress` (counted in standard-machine ticks, out of `standard`) in a machine's own ticks,
+ * out of `own`: what its gauge counts down.
+ */
+function ownTicks(progress: number, standard: number, own: number): number {
+  return standard === own || standard <= 0 ? progress : Math.round((progress * own) / standard)
+}
+
+/**
+ * A progress bar for each lid station slot holding a can with a loose or part-hammered lid (an
+ * auto-lid hammer's from the moment the can goes on).
+ */
 export function lidGauges(state: GameState, config: Config = CONFIG): LidGauge[] {
   const gauges: LidGauge[] = []
   for (const station of state.layout.stations) {
     if (station.type !== 'lidStation') continue
-    const can = canInSlot(state, station.id, 0)
-    if (!can || !canBeHammered(can)) continue
-    gauges.push({
-      stationId: station.id,
-      canId: can.id,
-      ticks: can.hammerTicks,
-      total: hammerTicks(config),
-    })
+    const auto = isAutoLid(station, config)
+    const total = auto ? sealTicks(station, config) : hammerTicks(config)
+    for (let slot = 0; slot < station.slots; slot++) {
+      const can = canInSlot(state, station.id, slot)
+      if (!can || !canBeHammered(can)) continue
+      gauges.push({
+        stationId: station.id,
+        slot,
+        canId: can.id,
+        auto,
+        ticks: ownTicks(can.hammerTicks, hammerTicks(config), total),
+        total,
+      })
+    }
   }
   return gauges
 }
 
-/** A clock for each shaker with a can in it (running, or done and waiting to be taken out). */
+/**
+ * A clock for each shaker slot with a can in it (running, or done and waiting to be taken out),
+ * counting this machine's time (an express shaker's clock runs out sooner).
+ */
 export function shakerGauges(state: GameState, config: Config = CONFIG): ShakerGauge[] {
   const gauges: ShakerGauge[] = []
   const working = productionOpen(state)
   for (const station of state.layout.stations) {
     if (station.type !== 'shaker') continue
-    const can = canInSlot(state, station.id, 0)
-    if (!can || can.state !== 'shaking') continue
-    gauges.push({
-      stationId: station.id,
-      canId: can.id,
-      ticks: can.shakeTicks,
-      total: shakeTicks(config),
-      done: shakingDone(can, config),
-      paused: !working && !shakingDone(can, config),
-    })
+    const total = shakerTicks(station, config)
+    for (let slot = 0; slot < station.slots; slot++) {
+      const can = canInSlot(state, station.id, slot)
+      if (!can || can.state !== 'shaking') continue
+      const done = shakingDone(can, config)
+      gauges.push({
+        stationId: station.id,
+        slot,
+        canId: can.id,
+        ticks: done ? total : ownTicks(can.shakeTicks, shakeTicks(config), total),
+        total,
+        done,
+        paused: !working && !done,
+      })
+    }
   }
   return gauges
 }

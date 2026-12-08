@@ -1,0 +1,367 @@
+import { describe, expect, it } from 'vitest'
+import { PROTOCOL_VERSION, decodeGuestMessage } from '@/src/net'
+import {
+  CONFIG,
+  MACHINE_KINDS,
+  createGame,
+  hammerTicks,
+  interactionTiles,
+  machineCounts,
+  materialCost,
+  shakingDone,
+  startingUnlocks,
+  toOunces,
+  withMachines,
+  type Can,
+  type GameState,
+  type MachineKind,
+  type Station,
+  type StoreLayout,
+  type TilePoint,
+} from '@/src/sim'
+import { machineLabels } from '@/src/render/machineIcons'
+import { netGamePair } from './netGameHelpers'
+import { openGame } from './simHelpers'
+
+/*
+ * 4.1 in networked play: machines bought from both players' carts, built once on the host's
+ * confirm and drawn by the guest from the layout it's sent, and both players working two shakers
+ * at once.
+ */
+
+const ALL_MACHINES = { ...startingUnlocks(), machines: [...MACHINE_KINDS] }
+const pack = (kind: MachineKind) => MACHINE_KINDS.indexOf(kind)
+const SCALE = CONFIG.positionScale
+const center = (t: number) => t * SCALE + SCALE / 2
+
+function atResults(cash = 5000): GameState {
+  const base = createGame(5)
+  return {
+    ...base,
+    cash,
+    unlocks: ALL_MACHINES,
+    day: { ...base.day, number: 13, phase: 'results', ticksLeft: null },
+  }
+}
+
+function sealedCan(id: string, playerId: 'p1' | 'p2'): Can {
+  const ounces = toOunces({ white: CONFIG.canSizeOunces })
+  return {
+    id,
+    sheen: 'matte',
+    ounces,
+    state: 'sealed',
+    hammerTicks: hammerTicks(CONFIG),
+    shakeTicks: 0,
+    cost: materialCost(ounces, 'matte'),
+    location: { kind: 'player', playerId },
+    assignment: null,
+  }
+}
+
+const slotOf = (stationId: string, slot: number) => ({ kind: 'slot', stationId, slot }) as const
+const held = (playerId: 'p1' | 'p2') => ({ kind: 'player', playerId }) as const
+
+function stationIn(layout: StoreLayout, id: string): Station {
+  const found = layout.stations.find((s) => s.id === id)
+  if (!found) throw new Error(`no ${id}`)
+  return found
+}
+
+/**
+ * An open store with these machines bought and each player on a tile (`tiles`), p1 holding
+ * sealed can-1 and p2 sealed can-2 (or the given cans).
+ */
+function standing(
+  kinds: MachineKind[],
+  tiles: (layout: StoreLayout) => Record<'p1' | 'p2', TilePoint>,
+  cans: Can[] = [sealedCan('can-1', 'p1'), sealedCan('can-2', 'p2')]
+): GameState {
+  const base = openGame(1)
+  const layout = withMachines(base.layout, kinds).layout
+  const at = tiles(layout)
+  return {
+    ...base,
+    layout,
+    unlocks: ALL_MACHINES,
+    players: base.players.map((p) => ({ ...p, x: center(at[p.id].x), y: center(at[p.id].y) })),
+    cans,
+    nextCanId: 3,
+  }
+}
+
+describe('machines in networked play', () => {
+  it('uses protocol 21 or later (machines)', () => {
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(21)
+  })
+
+  it('takes a machine from the guest, and refuses malformed ones', () => {
+    const decode = (cart: unknown) =>
+      decodeGuestMessage(
+        JSON.stringify({
+          t: 'input',
+          input: { seq: 1, moveX: 0, moveY: 0, action: 'cartChange', seenFocus: null, cart },
+        })
+      )
+    const cart = { step: { day: 13, step: 'next' }, product: 'machine', pack: 2, delta: 1 }
+    expect(decode(cart)).toMatchObject({ input: { action: 'cartChange', cart } })
+    for (const bad of [
+      { ...cart, product: 'machines' },
+      { ...cart, pack: MACHINE_KINDS.length },
+      { ...cart, pack: -1 },
+      { ...cart, pack: 'shaker' },
+    ]) {
+      expect(decode(bad), JSON.stringify(bad)).toBeNull()
+    }
+  })
+
+  it("builds both players' machines once on the host's confirm, and the guest draws them", async () => {
+    const pair = await netGamePair({ initialState: atResults(), config: CONFIG })
+    await pair.run(200)
+    const guest = pair.guest
+    const step = { day: 13, step: 'next' as const }
+    guest.sendPanel({
+      kind: 'cartChange',
+      step,
+      product: 'machine',
+      pack: pack('shaker'),
+      delta: 1,
+    })
+    pair.host.sendPanel({
+      kind: 'cartChange',
+      step,
+      product: 'machine',
+      pack: pack('autoLidHammer'),
+      delta: 1,
+    })
+    await pair.run(200)
+    const price = CONFIG.equipment.shaker + CONFIG.equipment.autoLidHammer
+    expect(guest.getHud().day.shop?.total).toBe(price)
+    expect(guest.getHud().day.shop?.machines.find((m) => m.kind === 'shaker')?.inCart).toBe(1)
+    for (const game of [pair.host, guest]) {
+      game.sendPanel({ kind: 'dayReady', ready: true, readyFor: step })
+    }
+    await pair.run(200)
+    expect(pair.host.confirmDay()).toBeNull()
+    await pair.run(300)
+    const state = pair.host.state
+    expect(state.day.number).toBe(14)
+    expect(state.cash).toBe(5000 - price)
+    expect(state.stats.spentOnEquipment).toBe(price)
+    expect(machineCounts(state.layout)).toMatchObject({ shaker: 2, autoLidHammer: 1 })
+    // The guest gets the new layout and draws from it, with the bought machines' state tags.
+    const drawn = guest.getFrame().current
+    expect(drawn.layout).toEqual(state.layout)
+    expect(machineLabels(drawn).map((l) => [l.stationId, l.text])).toEqual([
+      ['mixer-1', 'Free'],
+      ['lid-station-1', 'Free'],
+      ['shaker-1', 'Free'],
+      ['shaker-2', 'Free'],
+      ['auto-lid-1', 'Free'],
+    ])
+    expect(guest.getHud().cash).toBe(5000 - price)
+    await pair.run(500)
+    expect(pair.host.state.cash).toBe(5000 - price)
+  })
+
+  it('lets both players shake a can at once in two shakers', async () => {
+    const base = openGame(1)
+    const layout = withMachines(base.layout, ['shaker']).layout
+    const second = layout.stations.find((s) => s.id === 'shaker-2')!
+    const first = layout.stations.find((s) => s.id === 'shaker-1')!
+    const at = (s: typeof first) => {
+      const [t] = interactionTiles(s)
+      return { x: center(t.x), y: center(t.y) }
+    }
+    const initialState: GameState = {
+      ...base,
+      layout,
+      players: base.players.map((p) => ({ ...p, ...at(p.id === 'p1' ? first : second) })),
+      cans: [sealedCan('can-1', 'p1'), sealedCan('can-2', 'p2')],
+      nextCanId: 3,
+    }
+    const pair = await netGamePair({ initialState, config: CONFIG })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({ stationId: 'shaker-2', action: 'place' })
+    pair.hostKeys.press('interact')
+    pair.guestKeys.press('interact')
+    await pair.run(300)
+    const loaded = pair.host.state
+    expect(loaded.cans.map((c) => [c.id, c.location, c.state])).toEqual([
+      ['can-1', { kind: 'slot', stationId: 'shaker-1', slot: 0 }, 'shaking'],
+      ['can-2', { kind: 'slot', stationId: 'shaker-2', slot: 0 }, 'shaking'],
+    ])
+    await pair.run(300)
+    expect(
+      machineLabels(pair.guest.getFrame().current)
+        .filter((l) => l.stationId.startsWith('shaker'))
+        .map((l) => l.text)
+    ).toEqual(['Working', 'Working'])
+    await pair.run(CONFIG.machines.shaker.shakeSeconds! * 1000)
+    expect(pair.host.state.cans.every((c) => shakingDone(c))).toBe(true)
+    pair.hostKeys.press('interact')
+    pair.guestKeys.press('interact')
+    await pair.run(300)
+    expect(pair.host.state.cans.map((c) => [c.location, c.state])).toEqual([
+      [{ kind: 'player', playerId: 'p1' }, 'finished'],
+      [{ kind: 'player', playerId: 'p2' }, 'finished'],
+    ])
+    expect(pair.guest.getFrame().current.cans.map((c) => c.location.kind)).toEqual([
+      'player',
+      'player',
+    ])
+  })
+
+  it('lets both players load the two slots of one dual shaker', async () => {
+    const pair = await netGamePair({
+      initialState: standing(['dualShaker'], (layout) => {
+        const [a, b] = interactionTiles(stationIn(layout, 'dual-shaker-1'))
+        return { p1: a, p2: b }
+      }),
+      config: CONFIG,
+    })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({
+      stationId: 'dual-shaker-1',
+      slot: 1,
+      action: 'place',
+      machine: 'dualShaker',
+    })
+    pair.hostKeys.press('interact')
+    pair.guestKeys.press('interact')
+    await pair.run(600)
+    expect(pair.host.state.cans.map((c) => [c.id, c.location, c.state])).toEqual([
+      ['can-1', slotOf('dual-shaker-1', 0), 'shaking'],
+      ['can-2', slotOf('dual-shaker-1', 1), 'shaking'],
+    ])
+    expect(
+      machineLabels(pair.guest.getFrame().current)
+        .filter((l) => l.stationId === 'dual-shaker-1')
+        .map((l) => l.text)
+    ).toEqual(['Working', 'Working'])
+    await pair.run(CONFIG.machines.dualShaker.shakeSeconds! * 1000)
+    expect(pair.host.state.cans.every((c) => shakingDone(c))).toBe(true)
+    pair.hostKeys.press('interact')
+    pair.guestKeys.press('interact')
+    await pair.run(400)
+    expect(pair.host.state.cans.map((c) => c.location)).toEqual([held('p1'), held('p2')])
+  })
+
+  it("runs the express shaker's 10 s for the guest, and the guest sees it done", async () => {
+    const pair = await netGamePair({
+      initialState: standing(['expressShaker'], (layout) => ({
+        p1: { x: 4, y: 3 },
+        p2: interactionTiles(stationIn(layout, 'express-shaker-1'))[0],
+      })),
+      config: CONFIG,
+    })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({
+      stationId: 'express-shaker-1',
+      action: 'place',
+      machine: 'expressShaker',
+    })
+    pair.guestKeys.press('interact')
+    await pair.run(300)
+    const started = pair.host.state.tick
+    expect(pair.host.state.cans.find((c) => c.id === 'can-2')?.location).toEqual(
+      slotOf('express-shaker-1', 0)
+    )
+    // Not done a second before its 10 s; done by then, on the host and on the guest's screen.
+    await pair.run(CONFIG.machines.expressShaker.shakeSeconds! * 1000 - 1300)
+    const can = () => pair.host.state.cans.find((c) => c.id === 'can-2')!
+    expect(shakingDone(can())).toBe(false)
+    await pair.run(1500)
+    expect(shakingDone(can())).toBe(true)
+    expect(pair.host.state.tick - started).toBeLessThan(
+      CONFIG.machines.shaker.shakeSeconds! * CONFIG.tickRate
+    )
+    await pair.run(300)
+    const seen = pair.guest.getFrame().current.cans.find((c) => c.id === 'can-2')!
+    expect(shakingDone(seen)).toBe(true)
+    expect(pair.guest.getHud().focus).toMatchObject({ action: 'pickUp' })
+  })
+
+  it('lets the guest pour at the advanced mixer panel, twice as fast', async () => {
+    const empty: Can = {
+      ...sealedCan('can-2', 'p2'),
+      state: 'empty',
+      ounces: toOunces({}),
+      hammerTicks: 0,
+      cost: materialCost(toOunces({}), 'matte'),
+    }
+    const pair = await netGamePair({
+      initialState: standing(
+        ['advancedMixer'],
+        (layout) => ({
+          p1: { x: 4, y: 3 },
+          p2: interactionTiles(stationIn(layout, 'advanced-mixer-1'))[0],
+        }),
+        [empty]
+      ),
+      config: CONFIG,
+    })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({
+      stationId: 'advanced-mixer-1',
+      machine: 'advancedMixer',
+    })
+    // One press puts the can in and opens the panel.
+    pair.guestKeys.press('interact')
+    await pair.run(300)
+    expect(pair.host.state.players.find((p) => p.id === 'p2')?.mixerLock).toMatchObject({
+      stationId: 'advanced-mixer-1',
+    })
+    const white = pair.host.state.stock.ounces.white
+    pair.guest.sendPanel({ kind: 'mixerDispense', pours: ['white', 'white', 'white', 'white'] })
+    // Four ounces in half the standard mixer's time (plus the network's delay).
+    await pair.run(CONFIG.pourSeconds * 1000 * 2 + 300)
+    const can = pair.host.state.cans.find((c) => c.id === 'can-2')!
+    expect(can.location).toEqual(slotOf('advanced-mixer-1', 0))
+    expect(can.ounces).toEqual(toOunces({ white: 4 }))
+    expect(pair.host.state.stock.ounces.white).toBe(white - 4)
+    expect(pair.host.state.pours).toEqual([])
+    await pair.run(200)
+    expect(pair.guest.getFrame().current.cans.find((c) => c.id === 'can-2')?.ounces).toEqual(
+      toOunces({ white: 4 })
+    )
+  })
+
+  it('lets the guest put a can on the auto-lid hammer and take it off sealed', async () => {
+    const full: Can = { ...sealedCan('can-2', 'p2'), state: 'mixing', hammerTicks: 0 }
+    const pair = await netGamePair({
+      initialState: standing(
+        ['autoLidHammer'],
+        (layout) => ({
+          p1: { x: 4, y: 3 },
+          p2: interactionTiles(stationIn(layout, 'auto-lid-1'))[0],
+        }),
+        [full]
+      ),
+      config: CONFIG,
+    })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({
+      stationId: 'auto-lid-1',
+      action: 'place',
+      machine: 'autoLidHammer',
+    })
+    pair.guestKeys.press('interact')
+    await pair.run(300)
+    const can = () => pair.host.state.cans.find((c) => c.id === 'can-2')!
+    expect(can().location).toEqual(slotOf('auto-lid-1', 0))
+    expect(['looseLid', 'hammering']).toContain(can().state)
+    // Pressing again before it's sealed doesn't take it off.
+    pair.guestKeys.press('interact')
+    await pair.run(300)
+    expect(can().location).toEqual(slotOf('auto-lid-1', 0))
+    await pair.run(CONFIG.machines.autoLidHammer.sealSeconds! * 1000)
+    expect(can()).toMatchObject({ state: 'sealed', hammerTicks: hammerTicks(CONFIG) })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({ stationId: 'auto-lid-1', action: 'pickUp' })
+    pair.guestKeys.press('interact')
+    await pair.run(300)
+    expect(can()).toMatchObject({ location: held('p2'), state: 'sealed' })
+    expect(pair.host.state.cans).toHaveLength(1)
+  })
+})

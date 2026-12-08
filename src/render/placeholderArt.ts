@@ -6,6 +6,7 @@ import {
   type CanState,
   type Direction,
   type IngredientDefinition,
+  type MachineKind,
   type StationType,
 } from '@/src/sim'
 import { parseStationKey, type ArtKey, type CharacterLook, type CharacterView } from './artKeys'
@@ -381,7 +382,53 @@ function frontFace(
   return (a, b, z0, z1) => southFace(a * w, b * w, h - inset, z0, z1)
 }
 
-const STATION_ART: Record<StationType, StationArt> = {
+const STATION_ART: Record<StationType | MachineKind, StationArt> = {
+  expressShaker(g) {
+    drawShaker(g, 0, 0, PALETTE.orange)
+    bolt(g, 0.96, 0.5, 28)
+  },
+
+  dualShaker(g, w, h) {
+    // Two shakers side by side along its working side, one per slot.
+    for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) drawShaker(g, u, v, PALETTE.teal)
+  },
+
+  advancedMixer(g) {
+    drawMixer(g, PALETTE.counterBody)
+    bolt(g, 0.92, 0.55, 34)
+  },
+
+  autoLidHammer(g) {
+    drawLidBench(g, PALETTE.metal, PALETTE.metalDark, false)
+    // A press on a post behind the lid spot, its head hanging over the can.
+    block(g, {
+      u0: 0.66,
+      v0: 0.14,
+      u1: 0.86,
+      v1: 0.34,
+      z0: 40,
+      h: 58,
+      r: 0.03,
+      top: PALETTE.shakerBody,
+      side: shade(PALETTE.shakerBody, 0.2),
+      outline: 2,
+    })
+    block(g, {
+      u0: 0.2,
+      v0: 0.22,
+      u1: 0.86,
+      v1: 0.36,
+      z0: 98,
+      h: 10,
+      r: 0.03,
+      top: PALETTE.shakerBody,
+      side: shade(PALETTE.shakerBody, 0.2),
+      outline: 2,
+    })
+    const light = worldToScreen(0.94, 0.6, 30)
+    g.circle(light.x, light.y, 5).fill(PALETTE.plant).stroke({ width: 1.5, color: INK })
+  },
+
   canSupply(g) {
     crate(g, 30)
     const can = {
@@ -414,150 +461,15 @@ const STATION_ART: Record<StationType, StationArt> = {
   },
 
   mixer(g) {
-    shadow(g, 0, 0, 1, 1)
-    block(g, {
-      u0: 0.1,
-      v0: 0.1,
-      u1: 0.9,
-      v1: 0.9,
-      h: ART_HEIGHTS.mixer,
-      top: tint(PALETTE.mixerBody, 0.45),
-      side: PALETTE.mixerBody,
-    })
-    // Dispensing nozzle and a drip of tint on the front.
-    panel(g, southFace(0.36, 0.64, 0.9, 16, 40), 0x2f3550)
-    const drip = worldToScreen(0.5, 0.9, 14)
-    g.circle(drip.x, drip.y, 4).fill(PALETTE.pigments[0]).stroke({ width: 1.5, color: INK })
-    // The ingredient canisters on top, each with its symbol on a label (the Mixing spec: no
-    // ingredient is known by its color alone), in an arc behind the can's spot in the middle.
-    // Labels sit near the tops, and the ones further back stand taller, so every label shows
-    // over a can in the mixer.
-    const spots = [
-      { angle: -225, h: 26 },
-      { angle: -180, h: 37 },
-      { angle: -135, h: 47 },
-      { angle: -90, h: 37 },
-      { angle: -45, h: 26 },
-    ].map(({ angle, h }) => ({
-      u: 0.5 + 0.3 * Math.cos((angle * Math.PI) / 180),
-      v: 0.5 + 0.3 * Math.sin((angle * Math.PI) / 180),
-      h,
-    }))
-    const ring = CONFIG.ingredients.map((ingredient, i) => {
-      const spot = spots[i % spots.length]
-      return {
-        spec: {
-          u: spot.u,
-          v: spot.v,
-          r: 0.1,
-          z0: ART_HEIGHTS.mixer,
-          h: spot.h,
-          body: ingredient.swatch,
-          top: tint(ingredient.swatch, 0.35),
-        },
-        ingredient,
-      }
-    })
-    for (const { spec, ingredient } of ring.sort(
-      (a, b) => a.spec.u + a.spec.v - (b.spec.u + b.spec.v)
-    )) {
-      cylinder(g, spec)
-      const base = worldToScreen(spec.u, spec.v, spec.z0)
-      const { rx } = isoCircleRadii(spec.r)
-      const labelY = base.y - spec.h + LABEL_FROM_TOP
-      // Inset so the canister's outline stays whole.
-      const inset = 1.2
-      g.rect(
-        base.x - rx + inset,
-        labelY - LABEL_HALF_HEIGHT,
-        (rx - inset) * 2,
-        LABEL_HALF_HEIGHT * 2
-      ).fill(PALETTE.cream)
-      ingredientSymbol(g, ingredient.symbol, base.x, labelY, rx * 1.5, ingredient.swatch)
-    }
+    drawMixer(g, PALETTE.mixerBody)
   },
 
   lidStation(g) {
-    shadow(g, 0, 0, 1, 1)
-    block(g, {
-      u0: 0.06,
-      v0: 0.12,
-      u1: 0.94,
-      v1: 0.88,
-      h: 40,
-      r: 0.06,
-      top: PALETTE.woodLight,
-      side: PALETTE.wood,
-    })
-    for (const z of [40, 45, 50]) {
-      cylinder(g, {
-        u: 0.34,
-        v: 0.42,
-        r: 0.17,
-        z0: z,
-        h: 4,
-        body: PALETTE.metal,
-        top: tint(PALETTE.metal, 0.3),
-      })
-    }
-    // Mallet lying on the bench.
-    block(g, {
-      u0: 0.5,
-      v0: 0.58,
-      u1: 0.86,
-      v1: 0.66,
-      z0: 40,
-      h: 5,
-      r: 0.03,
-      top: PALETTE.woodLight,
-      side: PALETTE.wood,
-      outline: 2,
-    })
-    block(g, {
-      u0: 0.76,
-      v0: 0.48,
-      u1: 0.9,
-      v1: 0.76,
-      z0: 40,
-      h: 12,
-      r: 0.04,
-      top: PALETTE.metal,
-      side: PALETTE.metalDark,
-      outline: 2,
-    })
+    drawLidBench(g, PALETTE.woodLight, PALETTE.wood, true)
   },
 
   shaker(g) {
-    shadow(g, 0, 0, 1, 1)
-    block(g, {
-      u0: 0.08,
-      v0: 0.08,
-      u1: 0.92,
-      v1: 0.92,
-      h: ART_HEIGHTS.shaker,
-      top: tint(PALETTE.shakerBody, 0.45),
-      side: PALETTE.shakerBody,
-    })
-    block(g, {
-      u0: 0.26,
-      v0: 0.26,
-      u1: 0.74,
-      v1: 0.74,
-      z0: ART_HEIGHTS.shaker,
-      h: ART_HEIGHTS.shakerClamp - ART_HEIGHTS.shaker,
-      top: PALETTE.metal,
-      side: PALETTE.metalDark,
-      outline: 2,
-    })
-    // Round window on the front, a dial on the side.
-    const win = worldToScreen(0.5, 0.92, 32)
-    g.ellipse(win.x, win.y, 20, 15).fill(0x3a4a5a).stroke({ width: 2.5, color: INK })
-    g.ellipse(win.x - 6, win.y - 5, 6, 3).fill({ color: 0xffffff, alpha: 0.6 })
-    const dial = worldToScreen(0.92, 0.5, 42)
-    g.circle(dial.x, dial.y, 7).fill(PALETTE.cream).stroke({ width: 2, color: INK })
-    g.moveTo(dial.x, dial.y)
-      .lineTo(dial.x + 4, dial.y - 3)
-      .stroke({ width: 2, color: INK })
+    drawShaker(g, 0, 0, PALETTE.shakerBody)
   },
 
   shelf(g, w, h, facing) {
@@ -745,6 +657,173 @@ const STATION_ART: Record<StationType, StationArt> = {
       }
     }
   },
+}
+
+/** The mixer: a body with a nozzle and the ingredient canisters on top. */
+function drawMixer(g: Graphics, body: number): void {
+  shadow(g, 0, 0, 1, 1)
+  block(g, {
+    u0: 0.1,
+    v0: 0.1,
+    u1: 0.9,
+    v1: 0.9,
+    h: ART_HEIGHTS.mixer,
+    top: tint(body, 0.45),
+    side: body,
+  })
+  // Dispensing nozzle and a drip of tint on the front.
+  panel(g, southFace(0.36, 0.64, 0.9, 16, 40), 0x2f3550)
+  const drip = worldToScreen(0.5, 0.9, 14)
+  g.circle(drip.x, drip.y, 4).fill(PALETTE.pigments[0]).stroke({ width: 1.5, color: INK })
+  // The ingredient canisters on top, each with its symbol on a label (the Mixing spec: no
+  // ingredient is known by its color alone), in an arc behind the can's spot in the middle.
+  // Labels sit near the tops, and the ones further back stand taller, so every label shows
+  // over a can in the mixer.
+  const spots = [
+    { angle: -225, h: 26 },
+    { angle: -180, h: 37 },
+    { angle: -135, h: 47 },
+    { angle: -90, h: 37 },
+    { angle: -45, h: 26 },
+  ].map(({ angle, h }) => ({
+    u: 0.5 + 0.3 * Math.cos((angle * Math.PI) / 180),
+    v: 0.5 + 0.3 * Math.sin((angle * Math.PI) / 180),
+    h,
+  }))
+  const ring = CONFIG.ingredients.map((ingredient, i) => {
+    const spot = spots[i % spots.length]
+    return {
+      spec: {
+        u: spot.u,
+        v: spot.v,
+        r: 0.1,
+        z0: ART_HEIGHTS.mixer,
+        h: spot.h,
+        body: ingredient.swatch,
+        top: tint(ingredient.swatch, 0.35),
+      },
+      ingredient,
+    }
+  })
+  for (const { spec, ingredient } of ring.sort(
+    (a, b) => a.spec.u + a.spec.v - (b.spec.u + b.spec.v)
+  )) {
+    cylinder(g, spec)
+    const base = worldToScreen(spec.u, spec.v, spec.z0)
+    const { rx } = isoCircleRadii(spec.r)
+    const labelY = base.y - spec.h + LABEL_FROM_TOP
+    // Inset so the canister's outline stays whole.
+    const inset = 1.2
+    g.rect(
+      base.x - rx + inset,
+      labelY - LABEL_HALF_HEIGHT,
+      (rx - inset) * 2,
+      LABEL_HALF_HEIGHT * 2
+    ).fill(PALETTE.cream)
+    ingredientSymbol(g, ingredient.symbol, base.x, labelY, rx * 1.5, ingredient.swatch)
+  }
+}
+
+/**
+ * One shaker on the tile at (`u`, `v`) of a station's footprint: a body with a clamp plate on
+ * top, a round window on the front and a dial on the side.
+ */
+function drawShaker(g: Graphics, u: number, v: number, body: number): void {
+  shadow(g, u, v, u + 1, v + 1)
+  block(g, {
+    u0: u + 0.08,
+    v0: v + 0.08,
+    u1: u + 0.92,
+    v1: v + 0.92,
+    h: ART_HEIGHTS.shaker,
+    top: tint(body, 0.45),
+    side: body,
+  })
+  block(g, {
+    u0: u + 0.26,
+    v0: v + 0.26,
+    u1: u + 0.74,
+    v1: v + 0.74,
+    z0: ART_HEIGHTS.shaker,
+    h: ART_HEIGHTS.shakerClamp - ART_HEIGHTS.shaker,
+    top: PALETTE.metal,
+    side: PALETTE.metalDark,
+    outline: 2,
+  })
+  // Round window on the front, a dial on the side.
+  const win = worldToScreen(u + 0.5, v + 0.92, 32)
+  g.ellipse(win.x, win.y, 20, 15).fill(0x3a4a5a).stroke({ width: 2.5, color: INK })
+  g.ellipse(win.x - 6, win.y - 5, 6, 3).fill({ color: 0xffffff, alpha: 0.6 })
+  const dial = worldToScreen(u + 0.92, v + 0.5, 42)
+  g.circle(dial.x, dial.y, 7).fill(PALETTE.cream).stroke({ width: 2, color: INK })
+  g.moveTo(dial.x, dial.y)
+    .lineTo(dial.x + 4, dial.y - 3)
+    .stroke({ width: 2, color: INK })
+}
+
+/** A lightning bolt on a machine's east face (the express shaker, the advanced mixer). */
+function bolt(g: Graphics, u: number, v: number, z: number): void {
+  const p = worldToScreen(u, v, z)
+  g.poly([
+    p.x - 3,
+    p.y - 12,
+    p.x + 5,
+    p.y - 12,
+    p.x + 1,
+    p.y - 3,
+    p.x + 6,
+    p.y - 3,
+    p.x - 4,
+    p.y + 12,
+    p.x - 1,
+    p.y + 1,
+    p.x - 6,
+    p.y + 1,
+  ])
+    .fill(PALETTE.doorLock)
+    .stroke({ width: 1.5, color: INK, join: 'round' })
+}
+
+/** The lid station's bench with its stack of lids (and, for the manual one, a mallet). */
+function drawLidBench(g: Graphics, top: number, side: number, mallet: boolean): void {
+  shadow(g, 0, 0, 1, 1)
+  block(g, { u0: 0.06, v0: 0.12, u1: 0.94, v1: 0.88, h: 40, r: 0.06, top, side })
+  for (const z of [40, 45, 50]) {
+    cylinder(g, {
+      u: 0.34,
+      v: 0.42,
+      r: 0.17,
+      z0: z,
+      h: 4,
+      body: PALETTE.metal,
+      top: tint(PALETTE.metal, 0.3),
+    })
+  }
+  if (!mallet) return
+  block(g, {
+    u0: 0.5,
+    v0: 0.58,
+    u1: 0.86,
+    v1: 0.66,
+    z0: 40,
+    h: 5,
+    r: 0.03,
+    top: PALETTE.woodLight,
+    side: PALETTE.wood,
+    outline: 2,
+  })
+  block(g, {
+    u0: 0.76,
+    v0: 0.48,
+    u1: 0.9,
+    v1: 0.76,
+    z0: 40,
+    h: 12,
+    r: 0.04,
+    top: PALETTE.metal,
+    side: PALETTE.metalDark,
+    outline: 2,
+  })
 }
 
 /** A double-sided retail shelf unit. */

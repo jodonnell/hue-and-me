@@ -6,6 +6,7 @@ import { ResultsTable, ShelfReview } from './DayResultsView'
 import {
   CartSummary,
   CreditOffer,
+  EquipmentTab,
   ForecastView,
   ShopTab,
   StorageTab,
@@ -18,7 +19,8 @@ import { unlockCondition, unlockIdText, unlockRuleName } from './unlockText'
  * before opening and after the day, a panel with what players need then: the forecast, stock and
  * colors before opening (and whether the last day was saved), the day's results, rating and the
  * round-end review after it, and the ready flow (both ready, the host confirms). Both times the
- * panel also has the shared shop's tabs (cans, sheens, ingredients, storage) and the cart, which
+ * panel also has the shared shop's tabs (cans, sheens, ingredients, storage, equipment) and the
+ * cart, which
  * the host's confirm buys.
  */
 
@@ -70,13 +72,14 @@ interface DayPanelProps {
   disabled?: boolean
 }
 
-type DayTab = 'main' | 'emptyCans' | 'sheen' | 'ingredient' | 'storage'
+type DayTab = 'main' | 'emptyCans' | 'sheen' | 'ingredient' | 'storage' | 'equipment'
 
 const SHOP_TABS: [DayTab, string][] = [
   ['emptyCans', 'Cans'],
   ['sheen', 'Sheens'],
   ['ingredient', 'Ingredients'],
   ['storage', 'Storage'],
+  ['equipment', 'Equipment'],
 ]
 
 /** The panel before opening and with the day's results; nothing at other times. */
@@ -152,7 +155,9 @@ function DayPanelContent({
           )
         ) : tab === 'storage' && shop ? (
           <StorageTab shop={shop} onChange={onChange} disabled={disabled} />
-        ) : shop && tab !== 'storage' ? (
+        ) : tab === 'equipment' && shop ? (
+          <EquipmentTab shop={shop} onChange={onChange} disabled={disabled} />
+        ) : shop && tab !== 'storage' && tab !== 'equipment' ? (
           <>
             <ForecastView forecast={day.forecast} today={!results} notYet={day.forecastNotYet} />
             <ShopTab

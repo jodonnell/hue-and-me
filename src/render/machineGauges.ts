@@ -1,12 +1,21 @@
 import { Container, Graphics, Text } from 'pixi.js'
-import { CONFIG, tickDurationMs, type Config, type GameState, type Station } from '@/src/sim'
+import {
+  CONFIG,
+  productionOpen,
+  tickDurationMs,
+  type Config,
+  type GameState,
+  type Station,
+} from '@/src/sim'
 import { worldToScreen } from './iso'
 import {
   createProgressSmoother,
   hammerBlowTicks,
   hammerBlows,
   lidGauges,
+  machineLabels,
   shakerGauges,
+  type MachineLabel,
 } from './machineIcons'
 import { PALETTE } from './palette'
 import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
@@ -18,6 +27,8 @@ import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
  *   for every blow, a mallet striking with a burst of impact lines;
  * - shaker: a clock filling clockwise from twelve with the seconds left, the machine and its can
  *   shaking while it runs, and a green "Done" badge once it has finished.
+ * Every machine slot also has a small state tag low on its front (free, in use, working, done,
+ * low paint, bad mix), and an auto-lid hammer shows "Sealing n%" instead of the mallet.
  * With reduced motion the mallet, the bursts and the shaking are left out; the bar, the clock
  * and the badge (static) still say everything.
  */
@@ -67,6 +78,26 @@ interface ShakerEntry {
   drawnKey: string
 }
 
+interface TagEntry {
+  root: Container
+  pill: Graphics
+  label: Text
+  drawnKey: string
+}
+
+/** Tag colours by machine state: fill and text. */
+const TAG_COLORS: Readonly<Record<MachineLabel['status'], { fill: number; text: number }>> = {
+  available: { fill: PALETTE.cream, text: PALETTE.ink },
+  occupied: { fill: PALETTE.doorLock, text: PALETTE.ink },
+  processing: { fill: PALETTE.teal, text: PALETTE.cream },
+  complete: { fill: 0x3fa35b, text: PALETTE.cream },
+  missingIngredients: { fill: PALETTE.orange, text: PALETTE.ink },
+  invalid: { fill: PALETTE.focusWarning, text: PALETTE.cream },
+}
+
+/** Height above the floor of a machine's state tag: low on its front, under the gauges. */
+const TAG_Z = 6
+
 export interface MachineGauges {
   /**
    * Draws the gauges for `state` at frame time `nowMs` and returns the offsets to apply to
@@ -85,8 +116,8 @@ function textStyle(size: number, weight: '400' | '700' = '700') {
   return { fontFamily: FONT, fontSize: size, fontWeight: weight, fill: PALETTE.ink }
 }
 
-function anchorAbove(station: Readonly<Station>, lift: number) {
-  const spot = slotSpot(station, 0)
+function anchorAbove(station: Readonly<Station>, slot: number, lift: number) {
+  const spot = slotSpot(station, slot)
   return worldToScreen(spot.x, spot.y, spot.z + lift)
 }
 
@@ -94,6 +125,51 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
   const smoother = createProgressSmoother(tickDurationMs(config))
   const lids = new Map<string, LidEntry>()
   const shakers = new Map<string, ShakerEntry>()
+  const tags = new Map<string, TagEntry>()
+
+  function tagEntry(key: string): TagEntry {
+    let entry = tags.get(key)
+    if (!entry) {
+      const root = new Container()
+      const pill = new Graphics()
+      const label = new Text({ text: '', resolution: 2, style: textStyle(13) })
+      label.anchor.set(0.5, 0.5)
+      root.addChild(pill, label)
+      layer.addChild(root)
+      entry = { root, pill, label, drawnKey: '' }
+      tags.set(key, entry)
+    }
+    return entry
+  }
+
+  /** The small state tag at the front of each machine slot. */
+  function drawTags(state: GameState, live: Set<string>) {
+    for (const tag of machineLabels(state, config)) {
+      const station = stationById(state, tag.stationId)
+      if (!station) continue
+      const key = `tag/${tag.stationId}/${tag.slot}`
+      live.add(key)
+      const entry = tagEntry(key)
+      const drawnKey = `${tag.status}/${tag.text}`
+      if (entry.drawnKey !== drawnKey) {
+        entry.drawnKey = drawnKey
+        const colors = TAG_COLORS[tag.status]
+        entry.label.text = tag.text
+        entry.label.style.fill = colors.text
+        const w = entry.label.width + 12
+        const h = entry.label.height + 4
+        entry.pill
+          .clear()
+          .roundRect(-w / 2, -h / 2, w, h, h / 2)
+          .fill(colors.fill)
+          .stroke({ width: 2, color: PALETTE.ink })
+      }
+      const spot = slotSpot(station, tag.slot)
+      const p = worldToScreen(spot.x, spot.y, TAG_Z)
+      entry.root.position.set(p.x, p.y)
+      entry.root.zIndex = p.y
+    }
+  }
 
   function lidEntry(stationId: string): LidEntry {
     let entry = lids.get(stationId)
@@ -141,13 +217,14 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
     update(state, nowMs, deltaMs, still) {
       const offsets = new Map<string, StationOffset>()
       const live = new Set<string>()
+      drawTags(state, live)
 
       for (const gauge of lidGauges(state, config)) {
         const station = stationById(state, gauge.stationId)
         if (!station) continue
-        const key = `lid/${gauge.stationId}`
+        const key = `lid/${gauge.stationId}/${gauge.slot}`
         live.add(key)
-        const entry = lidEntry(gauge.stationId)
+        const entry = lidEntry(key)
         const blows = hammerBlows(gauge.ticks, config)
         if (entry.canId !== gauge.canId) {
           entry.canId = gauge.canId
@@ -159,12 +236,22 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
         } else {
           entry.sinceBlow += deltaMs
         }
-        const shown = smoother.sample(key, gauge.canId, gauge.ticks, gauge.total, nowMs, false)
+        // An auto-lid hammer runs by itself (so it's smoothed like the shaker's clock).
+        const running = gauge.auto && productionOpen(state)
+        const shown = smoother.sample(key, gauge.canId, gauge.ticks, gauge.total, nowMs, running)
         const fraction = gauge.total > 0 ? shown / gauge.total : 0
-        const p = anchorAbove(station, GAUGE_LIFT)
+        const p = anchorAbove(station, gauge.slot, GAUGE_LIFT)
         entry.root.position.set(p.x, p.y)
         entry.root.zIndex = p.y
-        setLabel(entry, `Hammer ${Math.floor(fraction * 100)}%`)
+        const percent = Math.floor(fraction * 100)
+        setLabel(
+          entry,
+          !gauge.auto
+            ? `Hammer ${percent}%`
+            : running
+              ? `Sealing ${percent}%`
+              : `Paused · ${percent}%`
+        )
         // A cream pill with the words over the bar.
         const pad = 7
         const pillW = Math.max(BAR_WIDTH, entry.label.width) + pad * 2
@@ -185,18 +272,18 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
             .fill(PALETTE.teal)
         }
         entry.label.position.set(0, barTop - 3)
-        drawBlow(entry, station, p, still, config)
+        drawBlow(entry, station, gauge.slot, p, still || gauge.auto, config)
         // The can dips under each blow.
-        if (!still && entry.sinceBlow < BURST_MS / 2)
+        if (!gauge.auto && !still && entry.sinceBlow < BURST_MS / 2)
           offsets.set(station.id, { dx: 0, dy: 2, moveStation: false })
       }
 
       for (const gauge of shakerGauges(state, config)) {
         const station = stationById(state, gauge.stationId)
         if (!station) continue
-        const key = `shaker/${gauge.stationId}`
+        const key = `shaker/${gauge.stationId}/${gauge.slot}`
         live.add(key)
-        const entry = shakerEntry(gauge.stationId)
+        const entry = shakerEntry(key)
         const shown = smoother.sample(
           key,
           gauge.canId,
@@ -231,7 +318,7 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
             .stroke({ width: 3, color: PALETTE.ink })
         }
         entry.label.position.set(r + 8, -r - CLOCK_PAD)
-        const p = anchorAbove(station, GAUGE_LIFT)
+        const p = anchorAbove(station, gauge.slot, GAUGE_LIFT)
         entry.root.position.set(p.x - (left + right) / 2, p.y)
         entry.root.zIndex = p.y
         // A held shake (outside working hours) stands still.
@@ -246,13 +333,18 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
       }
 
       smoother.keep(live)
+      for (const [id, entry] of tags) {
+        if (live.has(id)) continue
+        entry.root.destroy({ children: true })
+        tags.delete(id)
+      }
       for (const [id, entry] of lids) {
-        if (live.has(`lid/${id}`)) continue
+        if (live.has(id)) continue
         entry.root.destroy({ children: true })
         lids.delete(id)
       }
       for (const [id, entry] of shakers) {
-        if (live.has(`shaker/${id}`)) continue
+        if (live.has(id)) continue
         entry.root.destroy({ children: true })
         shakers.delete(id)
       }
@@ -261,6 +353,8 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
     destroy() {
       for (const entry of lids.values()) entry.root.destroy({ children: true })
       for (const entry of shakers.values()) entry.root.destroy({ children: true })
+      for (const entry of tags.values()) entry.root.destroy({ children: true })
+      tags.clear()
       lids.clear()
       shakers.clear()
     },
@@ -275,6 +369,7 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
 function drawBlow(
   entry: LidEntry,
   station: Readonly<Station>,
+  slot: number,
   gaugeAt: { x: number; y: number },
   still: boolean,
   config: Config
@@ -283,7 +378,7 @@ function drawBlow(
   g.clear()
   const blowGapMs = hammerBlowTicks(config) * tickDurationMs(config)
   if (still || entry.sinceBlow > blowGapMs * 1.5) return
-  const spot = slotSpot(station, 0)
+  const spot = slotSpot(station, slot)
   const top = worldToScreen(spot.x, spot.y, spot.z + 30)
   const cx = top.x - gaugeAt.x
   const cy = top.y - gaugeAt.y

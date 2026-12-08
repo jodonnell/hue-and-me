@@ -3,7 +3,7 @@ import { CONFIG, type Config } from './config'
 import { advanceCustomers } from './customers'
 import { advanceDay, newDay, productionOpen, setDayReady } from './days'
 import { advanceDepartures, emptyStats, expireMoneyEvents } from './delivery'
-import { advanceHammering, advanceShakers } from './finishing'
+import { advanceAutoLids, advanceHammering, advanceShakers } from './finishing'
 import {
   applyAction,
   expireDisposalConfirms,
@@ -211,7 +211,7 @@ export function tick(state: GameState, inputs: TickInputs, config: Config = CONF
   })
   const stepped: GameState = { ...next, tick: state.tick + 1, players }
   const moved = working
-    ? advanceShakers(state, advancePours(stepped, config), config)
+    ? advanceAutoLids(state, advanceShakers(state, advancePours(stepped, config), config), config)
     : holdPours(stepped)
   const visited = expireMoneyEvents(
     advanceDepartures(advanceCustomers(advanceCollection(moved, config), config)),

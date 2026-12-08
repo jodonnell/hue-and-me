@@ -90,6 +90,7 @@ function withBundle(): Omit<GameState, 'layout'> & { layout: GameState['layout']
       spentOnSheens: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
+      spentOnEquipment: 0,
       creditTaken: 0,
       creditRepaid: 0,
       fulfilmentTicks: 0,

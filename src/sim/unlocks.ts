@@ -1,4 +1,5 @@
 import { allUnlocks, noUnlocks, unlockGroup, unlockSheen } from './cans'
+import { MACHINE_KINDS } from './machineKinds'
 import { CONFIG, type Config, type UnlockRule } from './config'
 import { purchasesTotal, zeroStats } from './ledger'
 import { log } from './log'
@@ -8,7 +9,7 @@ import type { GameState, StoreStats, Unlocks } from './types'
  * Progression (the Days spec): what's unlocked grows with the days played, lifetime sales and
  * purchases, following the rule table in `CONFIG.unlocks`. Each rule names the first day it can
  * unlock on and, optionally, the lifetime sales and purchases it needs; when it's met it unlocks
- * its color/ingredient groups, sheens and larger orders.
+ * its color/ingredient groups, sheens, larger orders and machines for the shop.
  *
  * Rules are checked at the start of every day, before opening (`earnDayUnlocks`): when a new game
  * or a loaded campaign starts its day, and when the host confirms the results and the next day
@@ -43,6 +44,7 @@ export function ruleGranted(
     ) &&
     config.colors.every((c) => !groups.has(c.unlockGroup) || unlocks.colors.includes(c.code)) &&
     (rule.sheens ?? []).every((s) => unlocks.sheens.includes(s)) &&
+    (rule.machines ?? []).every((m) => unlocks.machines.includes(m)) &&
     (rule.orderSize ?? 1) <= unlocks.orderSize
   )
 }
@@ -71,6 +73,11 @@ export function grantRule(
   let next: Unlocks = { ...unlocks, orderSize: Math.max(unlocks.orderSize, rule.orderSize ?? 1) }
   for (const group of rule.groups ?? []) next = unlockGroup(next, group, config)
   for (const sheen of rule.sheens ?? []) next = unlockSheen(next, sheen)
+  const machines = new Set([...next.machines, ...(rule.machines ?? [])])
+  next = {
+    ...next,
+    machines: MACHINE_KINDS.filter((m) => machines.has(m)),
+  }
   return next
 }
 

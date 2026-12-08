@@ -1,7 +1,9 @@
-import type { DayHud, ShopHud, ShopPackHud, ShopProductHud } from '@/src/session'
+import type { DayHud, ShopHud, ShopMachineHud, ShopPackHud, ShopProductHud } from '@/src/session'
 import {
+  CONFIG,
   productKind,
   productName,
+  type MachineKind,
   type CartProduct,
   type DayForecast,
   type DayStep,
@@ -9,11 +11,11 @@ import {
   type ProductKind,
 } from '@/src/sim'
 import { moneyText } from './dayText'
-import { productUnlockNote } from './unlockText'
+import { machineUnlockNote, productUnlockNote } from './unlockText'
 
 /*
  * The shared shop between days (the Inventory spec): a tab per kind of supply (empty cans,
- * sheens, ingredients) and one for storage, with what's on hand now and once the cart is
+ * sheens, ingredients), one for storage and one for equipment (machines), with what's on hand now and once the cart is
  * delivered, the package sizes with their prices and discounts, the shelf upgrades (bought in
  * order, one at a time), and the cart's total and the cash it leaves. Either player adds
  * packages or takes them out; the sim checks every change (cash, storage room, unlocks) and a
@@ -328,6 +330,119 @@ export function StorageTab({
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** What each machine does, in a few words (the Warehouse spec's table). */
+const MACHINE_BLURBS: Readonly<Record<MachineKind, string>> = {
+  shaker: `Shakes a sealed can in ${CONFIG.machines.shaker.shakeSeconds} s.`,
+  expressShaker: `Shakes a sealed can in ${CONFIG.machines.expressShaker.shakeSeconds} s.`,
+  dualShaker: `Two cans at once, each on its own ${CONFIG.machines.dualShaker.shakeSeconds} s cycle. Takes two spots.`,
+  mixer: 'Another mixer, so two cans can be mixed at once.',
+  advancedMixer: 'Pours twice as fast. You still enter the formula yourself.',
+  lidStation: 'Another lid station, for hammering two lids at once.',
+  autoLidHammer: `Lids and seals a full can on its own in ${CONFIG.machines.autoLidHammer.sealSeconds} s. Holds one can.`,
+}
+
+/**
+ * The equipment tab: every machine with what it does, its price, how many the store has and
+ * whether one can be added (locked machines say when they unlock). Bought machines are built
+ * behind the front desk, in the first free spot, when the cart is bought.
+ */
+export function EquipmentTab({
+  shop,
+  onChange,
+  disabled,
+}: {
+  shop: ShopHud
+  onChange: CartChangeHandler
+  disabled: boolean
+}) {
+  const room = shop.machineRoom
+  return (
+    <div className="shop-tab">
+      <p className="shop-room">
+        New machines go in the open area behind the front desk:{' '}
+        {room === 0
+          ? 'it is full.'
+          : `room for ${room} more ${room === 1 ? 'machine' : 'machines'} (a dual shaker takes two).`}
+      </p>
+      <ul className="shop-products">
+        {shop.machines.map((machine) => (
+          <MachineRow
+            key={machine.kind}
+            machine={machine}
+            shop={shop}
+            onChange={onChange}
+            disabled={disabled}
+          />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function MachineRow({
+  machine,
+  shop,
+  onChange,
+  disabled,
+}: {
+  machine: ShopMachineHud
+  shop: ShopHud
+  onChange: CartChangeHandler
+  disabled: boolean
+}) {
+  const label = machine.name
+  return (
+    <li className={machine.unlocked ? 'shop-product' : 'shop-product locked'}>
+      <div className="shop-product-head">
+        <strong>{machine.name}</strong>
+        <span className="shop-onhand">
+          Owned {machine.owned}
+          {machine.inCart > 0 && <> → {machine.owned + machine.inCart}</>}
+        </span>
+        <span className="shop-needed">{MACHINE_BLURBS[machine.kind]}</span>
+      </div>
+      {machine.unlocked ? (
+        <>
+          <div className="shop-packs">
+            <div className="shop-pack" role="group" aria-label={label}>
+              <span className="shop-pack-size">
+                <strong>{moneyText(machine.price)}</strong>
+              </span>
+              <span className="shop-pack-count">
+                <button
+                  type="button"
+                  className="small-button"
+                  aria-label={`Remove ${label}`}
+                  disabled={disabled || machine.inCart === 0}
+                  onClick={() => onChange(shop.step, 'machine', machine.pack, -1)}
+                >
+                  −
+                </button>
+                <output aria-label={`${label} in cart`}>{machine.inCart}</output>
+                <button
+                  type="button"
+                  className="small-button"
+                  aria-label={`Add ${label}`}
+                  title={machine.addProblem ?? undefined}
+                  disabled={disabled || machine.addProblem !== null}
+                  onClick={() => onChange(shop.step, 'machine', machine.pack, 1)}
+                >
+                  +
+                </button>
+              </span>
+            </div>
+          </div>
+          {machine.addProblem && machine.inCart === 0 && (
+            <p className="shop-refusal">{machine.addProblem}</p>
+          )}
+        </>
+      ) : (
+        <p className="shop-locked">Locked: {machineUnlockNote(machine.kind, shopDay(shop))}</p>
+      )}
+    </li>
   )
 }
 

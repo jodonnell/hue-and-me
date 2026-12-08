@@ -1,6 +1,11 @@
 import {
   CONFIG,
+  MACHINE_KINDS,
   cartTotal,
+  changeCart,
+  dayStep,
+  machineCounts,
+  withMachines,
   createGame,
   dayDemand,
   daySchedule,
@@ -22,22 +27,18 @@ import { runBots, shopFor, type BotReport } from './playtestBot'
  * - about three shakers' worth of capacity by day 16;
  * - demand never outrunning the equipment the players could have by then.
  *
- * Equipment (Task 4) doesn't exist in the sim yet, so it is modelled here, in the test harness
- * only. Task 4 replaces this with real purchases and machines:
+ * Equipment (4.1) is real: the bots buy shakers and use them.
  *
- * - Purchases: at each day's results, once the bots have filled the cart for tomorrow, the
- *   players buy another shaker (`CONFIG.equipment.shaker`, up to `MODEL_SHAKERS` in all) if the
- *   cash left after the cart still covers it plus `reserve`. The price comes straight off the
- *   cash (no ledger entry: there's no equipment category yet), so the bots' later shopping sees
- *   it gone. Shakers fit in the open equipment area behind the desk (3×2 tiles), so the
- *   warehouse isn't needed for them and isn't bought.
- * - Capacity: the bots only use the store's one shaker station, so `n` shakers are modelled as
- *   one shaker shaking `n` times as fast (`shakeSeconds / n`). Everything else (one mixer, one
- *   lid station, the walking) stays as it is, which is the point: past the shaker, labour limits
- *   a pair. `saturatedCapacity` measures what a pair makes in a day with more customers than they
- *   can serve, for each number of shakers. This is an upper bound: one faster shaker has no
- *   contention for slots and no walking to a second or third machine, so Task 4's real shakers
- *   should come out somewhat lower than these numbers.
+ * - Purchases: at each day's results, once the bots have filled the cart for tomorrow, player p1
+ *   adds another shaker to the cart (`CONFIG.equipment.shaker`, up to `MODEL_SHAKERS` in all) if
+ *   the cash left after the cart still covers it plus `reserve`. The host's confirm buys it with
+ *   the rest of the cart (charged through the ledger as equipment) and builds it in the first free
+ *   spot of the equipment area behind the desk; the warehouse isn't needed for shakers.
+ * - Capacity: the bots use every shaker in the store (see `playtestBot.ts`), walking to each;
+ *   everything else (one mixer, one lid station, the walking) stays as it is, so past the
+ *   shakers, labour limits a pair. `saturatedCapacity` measures what a pair makes in a day with
+ *   more customers than they can serve, for each number of shakers (built as a bought shaker
+ *   would be).
  */
 
 /** Shakers in the modelled store at most: the starting one and the two the targets talk about. */
@@ -66,7 +67,7 @@ export interface EconomyOptions {
   speed: BotSpeed
   /** Cash kept back after tomorrow's supplies when buying equipment. Default `DEFAULT_RESERVE`. */
   reserve?: number
-  /** Model shaker purchases (and their capacity). Default true. */
+  /** Buy shakers between days. Default true. */
   equipment?: boolean
 }
 
@@ -96,11 +97,11 @@ export interface EconomyDay {
   cashAfterSupplies: number
   /** Supplier credit owed after the day. */
   creditOwed: number
-  /** Shakers in use today (modelled). */
+  /** Shakers in the store today. */
   shakers: number
-  /** Shakers bought tonight (modelled). */
+  /** Shakers bought tonight. */
   bought: number
-  /** Spent on equipment so far, tonight's included (modelled). */
+  /** Spent on equipment so far, tonight's included. */
   equipmentSpent: number
   shakerBusy: number
   /** The day's served orders (see `BotReport.served`). */
@@ -114,9 +115,16 @@ export interface EconomyRun {
   state: GameState
 }
 
-/** `config` with `shakers` shakers modelled as one faster one (see the top of the file). */
-export function withShakers(shakers: number, config: Config = CONFIG): Config {
-  return shakers > 1 ? { ...config, shakeSeconds: config.shakeSeconds / shakers } : config
+/** Shakers in the store (the starting one and any bought). */
+function shakersIn(state: GameState): number {
+  return machineCounts(state.layout).shaker
+}
+
+/** `state` with `shakers` shakers in all, the extra ones built as bought shakers would be. */
+export function withShakers(state: GameState, shakers: number): GameState {
+  const extra = Math.max(0, shakers - shakersIn(state))
+  const built = withMachines(state.layout, Array<'shaker'>(extra).fill('shaker'))
+  return { ...state, layout: built.layout }
 }
 
 /** A campaign of `days` days played by a pair of bots (see the top of the file). */
@@ -125,19 +133,21 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
   const modelEquipment = options.equipment ?? true
   const bots: PlayerId[] = ['p1', 'p2']
   let state = createGame(options.seed, config)
-  let shakers = 1
   let equipmentSpent = 0
   const days: EconomyDay[] = []
   const boughtAfter: number[] = []
   for (let d = 0; d < options.days; d++) {
     // From the results (or the first morning) through the next day to its results.
+    // Tonight's shaker (if any) is built when the host confirms the cart, at the start of this run.
+    const shakers = Math.min(MODEL_SHAKERS, shakersIn(state) + (d > 0 ? days[d - 1].bought : 0))
     const report = runBots(
       state,
       DAY_TICKS * 2,
       { bots, buy: true, restock: false, untilResults: true, ...BOT_SPEEDS[options.speed] },
-      withShakers(shakers, config)
+      config
     )
     state = report.state
+    if (shakersIn(state) !== shakers) throw new Error(`Expected ${shakers} shakers on day ${d + 1}`)
     const { day } = state
     const stats = day.stats
     const scheduled = daySchedule(day.seed, day.number, state.unlocks, config)
@@ -151,11 +161,16 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
     const cashAfterSupplies = state.cash - cartTotal(state.day.cart, config)
     let bought = 0
     const price = config.equipment.shaker
-    if (modelEquipment && shakers < MODEL_SHAKERS && cashAfterSupplies - reserve >= price) {
-      state = { ...state, cash: state.cash - price }
-      equipmentSpent += price
-      bought = 1
-      boughtAfter.push(day.number)
+    const step = dayStep(state.day)
+    if (modelEquipment && step && shakers < MODEL_SHAKERS && cashAfterSupplies - reserve >= price) {
+      const pack = MACHINE_KINDS.indexOf('shaker')
+      const added = changeCart(state, 'p1', { step, product: 'machine', pack, delta: 1 }, config)
+      if (added.ok) {
+        state = added.value
+        equipmentSpent += price
+        bought = 1
+        boughtAfter.push(day.number)
+      }
     }
     days.push({
       day: day.number,
@@ -180,7 +195,6 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
       shakerBusy: report.shakerBusy,
       orders: report.served,
     })
-    shakers += bought
   }
   return { days, shakerBoughtAfterDay: boughtAfter, state }
 }
@@ -196,7 +210,7 @@ export interface Capacity {
 }
 
 /**
- * What a pair of bots makes in one day with `shakers` shakers (modelled, see the top of the file)
+ * What a pair of bots makes in one day with `shakers` shakers (built as bought ones would be)
  * when more customers come than they can serve, ordering from day `day`'s unlocks, with every
  * supply in stock and restocked: the most demand that equipment can take. Averaged over `seeds`.
  */
@@ -206,7 +220,7 @@ export function saturatedCapacity(
 ): Capacity {
   const room = config.stockCapacity
   const busy: Config = {
-    ...withShakers(options.shakers, config),
+    ...config,
     days: { ...config.days, demand: [{ fromDay: 1, cans: { min: 40, max: 40 } }] },
     debug: { ...config.debug, startDay: options.day },
     // The debug restock tops supplies up to the starting stock: every unlockable supply.
@@ -221,7 +235,7 @@ export function saturatedCapacity(
   let cans = 0
   for (const seed of options.seeds) {
     const report = runBots(
-      createGame(seed, busy),
+      withShakers(createGame(seed, busy), options.shakers),
       DAY_TICKS,
       { bots: ['p1', 'p2'], untilResults: true, restock: true, ...BOT_SPEEDS[options.speed] },
       busy

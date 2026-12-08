@@ -66,6 +66,9 @@ describe('the unlock table', () => {
     const sheens = new Set(CONFIG.unlocks.flatMap((r) => r.sheens ?? []))
     expect([...groups].sort()).toEqual([...CONFIG.unlockGroups].sort())
     expect(sheens.size).toBe(CONFIG.sheens.length)
+    // Every machine is sold once some rule unlocks it.
+    const machines = new Set(CONFIG.unlocks.flatMap((r) => r.machines ?? []))
+    expect(machines.size).toBe(Object.keys(CONFIG.machines).length)
     expect(new Set(CONFIG.unlocks.map((r) => r.id)).size).toBe(CONFIG.unlocks.length)
     expect(campaignUnlocks(1000, RICH)).toEqual(campaignUnlocks(1000, RICH, CONFIG))
     expect(campaignUnlocks(1000, RICH).colors).toHaveLength(CONFIG.colors.length)
@@ -74,6 +77,7 @@ describe('the unlock table', () => {
       sheens: ['matte', 'semiGloss'],
       colors: ['WHT-01', 'BLU-02', 'YLW-02'],
       orderSize: 1,
+      machines: ['shaker', 'mixer', 'lidStation'],
     })
   })
 
@@ -154,7 +158,16 @@ describe('each unlock trigger', () => {
     expect(day10.unlocks.ingredients).toContain('black')
     expect(day10.unlocks.colors).not.toContain('PUR-05')
     const day13 = nextDay(atResults(12, totals({ sales: 600, spentOnCans: 100 })))
-    expect(day13.day.newUnlocks).toEqual(['highGloss'])
+    expect(day13.day.newUnlocks).toEqual(['highGloss', 'automation'])
+    expect(day13.unlocks.machines).toEqual([
+      'shaker',
+      'expressShaker',
+      'dualShaker',
+      'mixer',
+      'advancedMixer',
+      'lidStation',
+      'autoLidHammer',
+    ])
     const poor16 = nextDay(atResults(15, totals({ sales: 1499, spentOnCans: 100 })))
     expect(poor16.day.newUnlocks).toEqual([])
     const day16 = nextDay(atResults(15, totals({ sales: 1500, spentOnCans: 100 })))

@@ -10,7 +10,8 @@ import {
   startShaking,
 } from './cans'
 import type { Outcome } from './cans'
-import { CONFIG, type Config } from './config'
+import { CONFIG, hammerTicks, shakeTicks, type Config } from './config'
+import { isAutoLid, progressStep, sealTicks, shakerTicks } from './equipment'
 import { log } from './log'
 import { canBeMixed, slotBusyReason } from './mixer'
 import { totalOunces } from './paint'
@@ -32,6 +33,11 @@ import type { Can, CanContents, Focus, GameState, PlayerId, Station } from './ty
  * exactly `shakeTicks(config)` ticks, counted from the tick after the one it was put in, then
  * stays occupied (the can stays `shaking`, at full progress) until someone takes the can out,
  * which makes it finished. The can can't be taken out early.
+ *
+ * Bought machines (see `equipment.ts`) work the same way at their own pace: an express shaker
+ * shakes a can in less time, a dual shaker holds two cans that each run on their own, and an
+ * auto-lid hammer takes a can like a lid station, puts its loose lid on and hammers it shut by
+ * itself (`advanceAutoLids`); nobody can take the can out (or hammer it) until it's sealed.
  */
 
 /** States the shaker refuses as already shaken (`shaking` is only ever in a shaker). */
@@ -82,6 +88,10 @@ export function slotLockedReason(
 ): string | null {
   const busy = slotBusyReason(state, station.id, slot, playerId)
   if (busy) return busy
+  if (isAutoLid(station, config)) {
+    const can = canInSlot(state, station.id, slot)
+    if (can && canBeHammered(can)) return 'The auto-lid hammer is sealing it.'
+  }
   if (station.type === 'shaker') {
     const can = canInSlot(state, station.id, slot)
     if (can && can.state === 'shaking' && !shakingDone(can, config)) return 'Still shaking.'
@@ -215,7 +225,7 @@ export function advanceHammering(
     const player = next.players.find((p) => p.id === playerId)
     if (!player || player.mixerLock || carriedCan(next, playerId)) continue
     const station = next.layout.stations.find((s) => s.id === focus.stationId)
-    if (!station || station.type !== 'lidStation') continue
+    if (!station || station.type !== 'lidStation' || isAutoLid(station, config)) continue
     const can = canInSlot(next, station.id, focus.slot)
     if (!can || !canBeHammered(can) || done.has(can.id)) continue
     const result = hammerLid(can, 1, config)
@@ -227,10 +237,19 @@ export function advanceHammering(
   return next
 }
 
+/** The station a can sits in, if it's in a slot. */
+function stationOfCan(state: GameState, can: Readonly<Can>): Station | undefined {
+  const { location } = can
+  return location.kind === 'slot'
+    ? state.layout.stations.find((s) => s.id === location.stationId)
+    : undefined
+}
+
 /**
  * Advances every shaker by one tick: each can that was already shaking when the tick began
- * (`before`) and isn't done yet gains one tick of shaking. A can put in during this tick starts
- * counting on the next one, so it's done exactly `shakeTicks(config)` ticks after it went in.
+ * (`before`) and isn't done yet is shaken on, by one tick in a standard shaker, or at its own
+ * pace in a faster one (`progressStep`). A can put in during this tick starts counting on the
+ * next one, so it's done exactly its shaker's time (`shakerTicks`) after it went in.
  */
 export function advanceShakers(
   before: GameState,
@@ -244,12 +263,52 @@ export function advanceShakers(
   )
   if (running.size === 0) return state
   let changed = false
+  const standard = shakeTicks(config)
   const cans = state.cans.map((c) => {
     if (!running.has(c.id) || c.state !== 'shaking' || c.location.kind !== 'slot') return c
-    const result = shakeCan(c, 1, config)
+    const station = stationOfCan(state, c)
+    const step = station ? progressStep(before.tick, standard, shakerTicks(station, config)) : 1
+    if (step < 1) return c
+    const result = shakeCan(c, step, config)
     if (!result.ok) return c
     changed = true
     if (shakingDone(result.value, config)) log.info('Shaker done', { canId: c.id })
+    return result.value
+  })
+  return changed ? { ...state, cans } : state
+}
+
+/**
+ * Advances every auto-lid hammer by one tick: each can with a loose lid that was already in one
+ * when the tick began (`before`) is hammered on at the machine's pace (`progressStep`, so it's
+ * sealed about `sealTicks` after it went in), with nobody holding interact.
+ */
+export function advanceAutoLids(
+  before: GameState,
+  state: GameState,
+  config: Config = CONFIG
+): GameState {
+  const running = new Set(
+    before.cans
+      .filter((c) => {
+        const station = stationOfCan(before, c)
+        return station !== undefined && isAutoLid(station, config) && canBeHammered(c)
+      })
+      .map((c) => c.id)
+  )
+  if (running.size === 0) return state
+  let changed = false
+  const standard = hammerTicks(config)
+  const cans = state.cans.map((c) => {
+    if (!running.has(c.id) || !canBeHammered(c)) return c
+    const station = stationOfCan(state, c)
+    if (!station || !isAutoLid(station, config)) return c
+    const step = progressStep(before.tick, standard, sealTicks(station, config))
+    if (step < 1) return c
+    const result = hammerLid(c, step, config)
+    if (!result.ok) return c
+    changed = true
+    if (result.value.state === 'sealed') log.info('Lid sealed', { canId: c.id, by: station.id })
     return result.value
   })
   return changed ? { ...state, cans } : state

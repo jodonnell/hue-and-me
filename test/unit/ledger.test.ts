@@ -212,6 +212,7 @@ const money = (stats: StoreStats) => ({
   spentOnSheens: stats.spentOnSheens,
   spentOnIngredients: stats.spentOnIngredients,
   spentOnStorage: stats.spentOnStorage,
+  spentOnEquipment: stats.spentOnEquipment,
   creditTaken: stats.creditTaken,
   creditRepaid: stats.creditRepaid,
 })
@@ -241,6 +242,7 @@ describe('recordPurchase', () => {
       ...money(zeroStats()),
       spentOnIngredients: 16,
       spentOnStorage: 100,
+      spentOnEquipment: 0,
     })
     expect(purchasesTotal(more.stats)).toBe(116)
     // Nothing about stock or cans changes: the caller adds what was bought.
@@ -531,6 +533,7 @@ describe('the books over several days and saves', () => {
       spentOnSheens: 0,
       spentOnIngredients: 16,
       spentOnStorage: 0,
+      spentOnEquipment: 0,
       creditTaken: 0,
       creditRepaid: 0,
     }

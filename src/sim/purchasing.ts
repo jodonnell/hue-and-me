@@ -9,6 +9,13 @@ import {
   creditRepayment,
 } from './credit'
 import { dayStep, sameDayStep } from './days'
+import {
+  MACHINE_KINDS,
+  machineName,
+  machinePrice,
+  machineUnlocked,
+  withMachines,
+} from './equipment'
 import { dayDemand } from './demand'
 import { recordCredit, recordPurchase, type PurchaseCategory } from './ledger'
 import { log } from './log'
@@ -33,6 +40,7 @@ import type {
   DayState,
   GameState,
   IngredientId,
+  MachineKind,
   PlayerId,
   ProductId,
   SheenId,
@@ -78,6 +86,13 @@ import { orderSizes } from './unlocks'
  * The emergency supplier credit's kit is in the cart too, as the product `credit` (pack 0, once),
  * only while it's offered (see `credit.ts`): its supplies count in the projected stock and the
  * storage room, but it costs the cash nothing; buying it records the credit instead.
+ *
+ * Machines (the shop's equipment tab, see `equipment.ts`) are the product `machine`, whose
+ * package is the machine (its index in `MACHINE_KINDS`) and whose count is how many: each costs
+ * its price, charged once with the rest of the cart (category `equipment`), and is built when the
+ * cart is bought, in the first free spot of the equipment area. Only unlocked machines can be
+ * added, and only as many as there's room for (`cartMachines` must all fit, after any shelf
+ * upgrade in the cart); a player standing where a machine goes steps aside.
  */
 
 function ok<T>(value: T): Outcome<T> {
@@ -94,8 +109,16 @@ const PURCHASE_CATEGORY: Readonly<Record<ProductKind, PurchaseCategory>> = {
   ingredient: 'ingredients',
 }
 
-/** Everything the cart can hold, in shop order: the supplies, shelf upgrades, supplier credit. */
-export const CART_PRODUCT_IDS: readonly CartProduct[] = [...PRODUCT_IDS, 'shelf', 'credit']
+/**
+ * Everything the cart can hold, in shop order: the supplies, shelf upgrades, supplier credit,
+ * machines.
+ */
+export const CART_PRODUCT_IDS: readonly CartProduct[] = [
+  ...PRODUCT_IDS,
+  'shelf',
+  'credit',
+  'machine',
+]
 
 /** True if `value` names something the cart can hold. */
 export function isCartProduct(value: unknown): value is CartProduct {
@@ -104,6 +127,7 @@ export function isCartProduct(value: unknown): value is CartProduct {
 
 /** A product's name: "Empty cans", a sheen's or an ingredient's, or "Shelf upgrade". */
 export function productName(product: CartProduct, config: Config = CONFIG): string {
+  if (product === 'machine') return 'Machine'
   if (product === 'shelf') return 'Shelf upgrade'
   if (product === 'credit') return 'Supplier credit'
   if (product === 'emptyCans') return 'Empty cans'
@@ -115,6 +139,7 @@ export function productName(product: CartProduct, config: Config = CONFIG): stri
 export function maxPackSizes(config: Config = CONFIG): number {
   return Math.max(
     config.storageUpgrades.length,
+    MACHINE_KINDS.length,
     ...Object.values(config.purchasing.packs).map((sizes) => sizes.length)
   )
 }
@@ -129,12 +154,18 @@ export function isPack(product: CartProduct, pack: unknown, config: Config = CON
       ? 1
       : product === 'shelf'
         ? config.storageUpgrades.length
-        : packSizes(product, config).length
+        : product === 'machine'
+          ? MACHINE_KINDS.length
+          : packSizes(product, config).length
   return typeof pack === 'number' && Number.isSafeInteger(pack) && pack >= 0 && pack < sizes
 }
 
-/** Most packages of one size of `product` in the cart: one shelf upgrade or credit kit. */
+/**
+ * Most packages of one size of `product` in the cart: one shelf upgrade or credit kit, as many
+ * machines of a kind as the equipment area has spots.
+ */
 export function maxLineCount(product: CartProduct, config: Config = CONFIG): number {
+  if (product === 'machine') return config.equipmentArea.spots.length
   return product === 'shelf' || product === 'credit' ? 1 : config.purchasing.maxPacksPerLine
 }
 
@@ -144,6 +175,10 @@ export function maxLineCount(product: CartProduct, config: Config = CONFIG): num
  */
 export function lineTotal(line: Readonly<CartLine>, config: Config = CONFIG): number {
   if (line.product === 'credit') return 0
+  if (line.product === 'machine') {
+    const kind = MACHINE_KINDS[line.pack]
+    return kind ? machinePrice(kind, config) * line.count : 0
+  }
   if (line.product === 'shelf') return (config.storageUpgrades[line.pack]?.cost ?? 0) * line.count
   return packPrice(line.product, line.pack, config) * line.count
 }
@@ -162,7 +197,11 @@ export function cartCategoryTotals(
   for (const line of cart) {
     if (line.product === 'credit') continue
     const category =
-      line.product === 'shelf' ? 'storage' : PURCHASE_CATEGORY[productKind(line.product)]
+      line.product === 'shelf'
+        ? 'storage'
+        : line.product === 'machine'
+          ? 'equipment'
+          : PURCHASE_CATEGORY[productKind(line.product)]
     totals[category] = (totals[category] ?? 0) + lineTotal(line, config)
   }
   return totals
@@ -203,6 +242,55 @@ function upgradesProblem(
   }
   if (upgrades.some((u) => u < owned)) return 'The shelf already has that upgrade.'
   if (upgrades.some((u, i) => u !== owned + i)) return 'Shelf upgrades are bought in order.'
+  return null
+}
+
+/** The machines in the cart, in the order they'll be built (shop order, then count). */
+export function cartMachines(cart: readonly Readonly<CartLine>[]): MachineKind[] {
+  return cart.flatMap((line) => {
+    const kind = line.product === 'machine' ? MACHINE_KINDS[line.pack] : undefined
+    return kind ? Array.from({ length: line.count }, () => kind) : []
+  })
+}
+
+/**
+ * The layout once the cart is bought: the shelf built for its upgrades, then its machines in the
+ * first free spots (`dropped` lists any with no room left).
+ */
+export function projectedLayout(
+  state: Pick<GameState, 'layout'>,
+  cart: readonly Readonly<CartLine>[],
+  config: Config = CONFIG
+): { layout: GameState['layout']; dropped: MachineKind[] } {
+  const capacity = shelfCapacity(state.layout)
+  const newCapacity = projectedShelfCapacity(capacity, cart, config)
+  const shelved =
+    newCapacity === capacity ? state.layout : withShelfCapacity(state.layout, newCapacity, config)
+  const machines = cartMachines(cart)
+  if (machines.length === 0) return { layout: shelved, dropped: [] }
+  return withMachines(shelved, machines, config)
+}
+
+/**
+ * Why the cart's machines can't be bought, or `null`: each must be unlocked, and all must fit in
+ * the equipment area (after the cart's shelf upgrades).
+ */
+function machinesProblem(
+  state: Pick<GameState, 'layout' | 'unlocks'>,
+  cart: readonly Readonly<CartLine>[],
+  config: Config
+): string | null {
+  const machines = cartMachines(cart)
+  if (machines.length === 0) return null
+  for (const kind of machines) {
+    if (!machineUnlocked(state.unlocks, kind)) {
+      return `The ${machineName(kind, config).toLowerCase()} isn't unlocked yet.`
+    }
+  }
+  if (cart.some((l) => l.product === 'machine' && !MACHINE_KINDS[l.pack])) return 'Unknown machine.'
+  if (projectedLayout(state, cart, config).dropped.length > 0) {
+    return 'No room for another machine behind the desk.'
+  }
   return null
 }
 
@@ -313,6 +401,8 @@ export function cartProblem(
   }
   const upgrades = upgradesProblem(state, cart, config)
   if (upgrades) return upgrades
+  const machines = machinesProblem(state, cart, config)
+  if (machines) return machines
   if (cartTotal(cart, config) > state.cash) return 'Not enough cash.'
   return null
 }
@@ -352,7 +442,9 @@ function changedCart(
         ? 'That upgrade is in the cart.'
         : product === 'credit'
           ? 'The supplier credit is in the cart.'
-          : `At most ${most} of one package.`
+          : product === 'machine'
+            ? 'No room for another machine behind the desk.'
+            : `At most ${most} of one package.`
     )
   }
   // Taking a shelf upgrade out takes the later ones out too (they're bought in order).
@@ -367,6 +459,10 @@ function changedCart(
   if (delta > 0) {
     if (!productUnlocked(state.unlocks, product)) {
       return refuse(`${productName(product, config)} isn't unlocked yet.`)
+    }
+    const kind = product === 'machine' ? MACHINE_KINDS[pack] : undefined
+    if (kind && !machineUnlocked(state.unlocks, kind)) {
+      return refuse(`The ${machineName(kind, config).toLowerCase()} isn't unlocked yet.`)
     }
     const problem = cartProblem(state, cart, config)
     if (problem) return refuse(problem)
@@ -456,19 +552,18 @@ export function buyCart(state: GameState, config: Config = CONFIG): Outcome<Game
   log.info('Supplies bought', { total: cartTotal(cart, config), lines: cart.length })
   const capacity = shelfCapacity(state.layout)
   const newCapacity = projectedShelfCapacity(capacity, cart, config)
+  const machines = cartMachines(cart)
   const bought: GameState = {
     ...next,
     stock: projectedStock(state.stock, cart, config),
     day: { ...next.day, cart: [] },
   }
-  if (newCapacity === capacity) return ok(bought)
-  log.info('Shelf upgraded', { capacity: newCapacity })
-  return ok(
-    clearPlayersFromStations(
-      { ...bought, layout: withShelfCapacity(bought.layout, newCapacity, config) },
-      config
-    )
-  )
+  if (newCapacity === capacity && machines.length === 0) return ok(bought)
+  if (newCapacity !== capacity) log.info('Shelf upgraded', { capacity: newCapacity })
+  if (machines.length > 0) log.info('Machines bought', { machines: machines.join(' ') })
+  // `cartProblem` checked that every machine fits.
+  const { layout } = projectedLayout(state, cart, config)
+  return ok(clearPlayersFromStations({ ...bought, layout }, config))
 }
 
 /** Roughly what a day's customers will ask for (see the top of the file). */

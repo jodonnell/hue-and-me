@@ -14,7 +14,7 @@
 | 1    | Multiplayer shared store                   | 10/10 ✅    |
 | 2    | Paint production and customers             | 13/13 ✅    |
 | 3    | Days, finances, inventory and storage      | 7/7 ✅      |
-| 4    | Warehouse, equipment and cooperation       | 0/6         |
+| 4    | Warehouse, equipment and cooperation       | 1/6         |
 | 5    | Polish, tutorial, balancing and deployment | 0/6 (draft) |
 
 How this plan is organized:
@@ -261,7 +261,7 @@ Revised after Task 3. What Task 3 leaves for this task (read the 3.x "Decisions 
 - Machines already pause overnight and draw as paused (3.1). Shaker, mixer and lid station logic live in `finishing.ts` and `mixer.ts`.
 - Days 21+ sit at a human pair's three-standard-shaker limit (3.7): express/dual shakers or a second mixer/lid station are what lets demand keep growing.
 
-- [ ] **4.1 Equipment purchases and new machines**
+- [x] **4.1 Equipment purchases and new machines**
   - Equipment tab in purchasing: extra shakers, express/dual shakers, advanced mixer, auto-lid hammer (Warehouse spec table, retuned in 3.7). Each machine's behaviour in sim with states and indicators (available, occupied, processing, complete, missing ingredients, invalid).
   - Until 4.2 adds placement, a bought machine goes into the first free spot of the open area behind the front desk (the 3×2 equipment area); buying is refused when there's no room. The bots buy and use real machines, replacing 3.7's model.
   - **Done when:** tests cover buying each machine once, its timings and states, and both players using it in networked play.
@@ -482,6 +482,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 3.7: Supplier credit retuned: the 3.6 kit made only White and Sky Blue in Matte, and with every sale repaying it a team starting broke sold about one can a day for a week. The kit is now 5 cans, 3 Matte, 2 Semi-Gloss, 16 oz White, 8 oz Yellow, 8 oz Blue ($73, cap $75, $88 owed), and `CONFIG.credit.repayPercent` (50%) of each sale repays it (rounded once per sale, half up), so the same team serves nearly everyone from day 2.
 - 3.7: Bot fixes found by the long runs: shopping goes round the products one package at a time, keeps each sheen to an even share of the 30-unit sheen storage, and uses tomorrow's unlocks at the results (High-Gloss was never bought before); a can left in the mixer by lights out is reused or binned; the second bot gives way when the pair would walk into each other forever; a run started at the results plays the next day. Sim fix: two customers who each want the tile the other stands on (one walking up to collect, the other walking back to wait) pass each other instead of waiting forever (`walk` in `customers.ts`).
 - 3.7: The scripted two-tab run takes `PLAYTEST_DAYS=N` (play until day N's results) and `PLAYTEST_MINUTES`, logs each day's totals, and the host clears a can left in hands or in the mixer when a day ends mid-job, waits by the shaker when idle (it used to stand behind the pickup area, blocking the guest), and the guest drops a bundle whose order went at lights out. Measured with `PLAYTEST_DAYS=3` and 120 s days: 3 days, 6 orders (two multi-can) served, 5 lost (4 on day 3, whose Eggshell orders the script can't make: it never shops).
+- 4.1: Machines keep the existing station types plus a `machine` field (shaker, expressShaker, dualShaker, mixer, advancedMixer, lidStation, autoLidHammer; `CONFIG.machines`, `src/sim/equipment.ts`), with ids like `shaker-2`, `express-shaker-1`. Express shaker 10 s, standard and dual 15 s (dual has two slots); the advanced mixer pours 2 oz per step; the auto-lid hammer holds one can, lids it on placement and seals it by itself in 3 s (locked until sealed). Each machine slot has a state tag: Free / In use / Working / Paused / Done / Low paint / Bad mix.
+- 4.1: Machines are a cart product (`machine`) in a new Equipment tab, charged once under the ledger's `equipment` category and built at the host's confirm in cart (shop) order into the first free equipment spot: (8,3)W, (8,4)W, (10,4)W, (10,3)W (all worked from the walkway at x=9, so no machine shares a working tile with a shelf at any capacity) — room for 4 one-tile machines; a dual shaker takes two tiles. The cart refuses locked machines, too little cash, or no room (checked against the layout the cart would produce, shelves first). Shaker, mixer and lid station are sold from day 1; the four advanced machines from day 13 (new `automation` unlock rule). The worktable and supply rack wait for the warehouse (4.3). Save format 9 (machines bought, rebuilt on load; cans restore to the same machine slot, including sealed cans on lid stations and the auto-lid hammer); protocol 21. Dev-only `&cash=N`.
+- 4.1: The economy simulation buys real shakers through the cart (replacing 3.7's model); the bots use every shaker slot but only the first mixer and lid station. Measured (human-speed, 6 seeds): second shaker at day 7's results, third at day 10–11; lost per day 0.06 (days 10–15), 0.63 (16–20), 1.10 (21–25); flat out a pair makes about 12 / 22.7 / 23 cans a day with 1 / 2 / 3 shakers (labour-bound after two).
 
 ## Development spec: development instructions
 

@@ -535,6 +535,7 @@ describe('room for customers', () => {
             customerFacing: 'south',
             interactive: true,
             slots: 0,
+            machine: null,
           },
         ],
         spawns: [

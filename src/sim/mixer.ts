@@ -1,5 +1,6 @@
 import { canInSlot, pourIngredient, pourOut, type Outcome } from './cans'
 import { CONFIG, pourTicks, type Config } from './config'
+import { ouncesPerPour } from './equipment'
 import { recordWaste } from './ledger'
 import { log } from './log'
 import { INGREDIENT_IDS, toOunces, totalOunces } from './paint'
@@ -344,8 +345,9 @@ export function applyMixerCommand(
 
 /**
  * Pours the next ounce at every mixer whose time has come (`state.tick` is the tick just
- * reached) and drops pours that are done. A pour whose can went missing, or that can't go on
- * (which the checks at Dispense should rule out), stops and is logged.
+ * reached; an advanced mixer pours more than one at a time, see `ouncesPerPour`) and drops pours
+ * that are done. A pour whose can went missing, or that can't go on (which the checks at
+ * Dispense should rule out), stops and is logged.
  */
 export function advancePours(state: GameState, config: Config = CONFIG): GameState {
   if (state.pours.length === 0) return state
@@ -356,20 +358,29 @@ export function advancePours(state: GameState, config: Config = CONFIG): GameSta
       pours.push(pour)
       continue
     }
-    const can = canInSlot(next, pour.stationId, pour.slot)
-    const [ingredient, ...rest] = pour.queue
-    if (!can || can.id !== pour.canId || ingredient === undefined) {
-      log.warn('Mixer pour stopped: can missing', { canId: pour.canId })
-      continue
+    const station = state.layout.stations.find((s) => s.id === pour.stationId)
+    const count = station ? ouncesPerPour(station, config) : 1
+    let queue = pour.queue
+    let stopped = false
+    for (let i = 0; i < count && queue.length > 0 && !stopped; i++) {
+      const can = canInSlot(next, pour.stationId, pour.slot)
+      const [ingredient, ...rest] = queue
+      if (!can || can.id !== pour.canId || ingredient === undefined) {
+        log.warn('Mixer pour stopped: can missing', { canId: pour.canId })
+        stopped = true
+        break
+      }
+      const result = pourIngredient(next, can.id, ingredient, config)
+      if (!result.ok) {
+        log.warn('Mixer pour stopped', { canId: can.id, reason: result.reason })
+        stopped = true
+        break
+      }
+      next = result.value
+      queue = rest
     }
-    const result = pourIngredient(next, can.id, ingredient, config)
-    if (!result.ok) {
-      log.warn('Mixer pour stopped', { canId: can.id, reason: result.reason })
-      continue
-    }
-    next = result.value
-    if (rest.length > 0) {
-      pours.push({ ...pour, queue: rest, nextPourTick: pour.nextPourTick + pourTicks(config) })
+    if (!stopped && queue.length > 0) {
+      pours.push({ ...pour, queue, nextPourTick: pour.nextPourTick + pourTicks(config) })
     }
   }
   return { ...next, pours }

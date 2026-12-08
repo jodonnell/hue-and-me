@@ -8,7 +8,7 @@
  * whenever a save changes shape or meaning, and add a migration from the old version in
  * `format.ts`, so older saves still load.
  */
-export const SAVE_FORMAT_VERSION = 8
+export const SAVE_FORMAT_VERSION = 9
 
 /**
  * The version of the save-code wrapper (`HUE<n>.<checksum>.<data>`): how the JSON is packed, not
@@ -54,6 +54,8 @@ export const SAVE_CONFIG = {
   maxUnlockEntries: 256,
   /** Largest order (in cans) a save's unlocks may allow. */
   maxOrderSize: 16,
+  /** Most machines bought in a saved campaign. */
+  maxMachines: 64,
   /** Campaign ids: this many random bytes, as lowercase hex. */
   campaignIdBytes: 8,
   /** The `localStorage` key holding the saved campaigns. */

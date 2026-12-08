@@ -27,6 +27,8 @@ import {
   productionOpen,
   restock,
   setDayReady,
+  shakeTicks,
+  shakerTicks,
   shakingDone,
   tick,
   type Can,
@@ -56,8 +58,10 @@ import {
  * station it presses and keeps holding (one hold lids and hammers), as a player would.
  *
  * Each idle bot picks the most urgent free job (only one bot per job, since each job uses one
- * machine): take a shaken can out and deliver it, load a sealed can into the shaker, take an
- * order, lid and hammer a poured can, or start a new can for an order item no can is on yet.
+ * machine, except that each shaker slot has its own unload job): take a shaken can out of a
+ * shaker and deliver it, load a sealed can into a free shaker slot, take an order, lid and hammer
+ * a poured can, or start a new can for an order item no can is on yet. The bots use every shaker
+ * in the store (bought ones included), but only the first mixer and lid station.
  * Cans are always delivered straight to the customer (multi-can orders one can at a time):
  * across the desk when the customer is coming up to a collection spot for it (they do as soon as
  * a player behind the desk holds their paint, if a spot is free), which is quicker than walking
@@ -87,7 +91,7 @@ export interface BotOptions {
   restock?: boolean
   /** Buy supplies between days (before opening and at the results, see `shopFor`). Default false. */
   buy?: boolean
-  /** Called with a line about what each bot is doing while the shaker stands idle. */
+  /** Called with a line about what each bot is doing while the first shaker stands idle. */
   trace?: (line: string) => void
   /**
    * Stop as soon as a day's results show (before `ticks` run out); a run that starts at the
@@ -119,7 +123,10 @@ export interface BotReport {
    * left when it completed.
    */
   served: { cans: number; complexity: number; patienceLeft: number }[]
-  /** Share of working ticks (open or after hours) the shaker held a can that was still shaking. */
+  /**
+   * Share of shaker capacity in use over working ticks (open or after hours): each tick, the
+   * share of shaker slots holding a can that was still shaking.
+   */
   shakerBusy: number
   /** The final state, for further checks. */
   state: GameState
@@ -137,6 +144,14 @@ interface Job {
   carried?: boolean
   /** Ticks spent in the mixer panel so far. */
   panelTicks?: number
+  /** For `unload` and `load`: the shaker slot. */
+  target?: SlotRef
+}
+
+/** A slot of a station. */
+interface SlotRef {
+  stationId: string
+  slot: number
 }
 
 interface Bot {
@@ -506,7 +521,6 @@ export function runBots(
 
   const mixer = station(start, 'mixer')
   const lid = station(start, 'lidStation')
-  const shaker = station(start, 'shaker')
   const canSupply = station(start, 'canSupply')
   const sheenSupply = station(start, 'sheenSupply')
   const register = station(start, 'register')
@@ -530,12 +544,45 @@ export function runBots(
   const leaving = new Set<string>()
   const orderPlaced = new Map<number, number>()
 
+  /** Every shaker slot in the store (machines bought during the run included). */
+  function shakerSlots(state: GameState): SlotRef[] {
+    return state.layout.stations
+      .filter((s) => s.type === 'shaker')
+      .flatMap((s) => Array.from({ length: s.slots }, (_, slot) => ({ stationId: s.id, slot })))
+  }
+
+  function stationOf(state: GameState, id: string): Station | undefined {
+    return state.layout.stations.find((s) => s.id === id)
+  }
+
+  const sameSlot = (a: SlotRef | undefined, b: SlotRef) =>
+    a !== undefined && a.stationId === b.stationId && a.slot === b.slot
+
+  /** A shaker slot with no can that no other bot is loading, or `undefined`. */
+  function freeShakerSlot(state: GameState, bot: Bot): SlotRef | undefined {
+    return shakerSlots(state).find(
+      (ref) =>
+        !canInSlot(state, ref.stationId, ref.slot) &&
+        !bots.some((b) => b !== bot && b.job?.kind === 'load' && sameSlot(b.job.target, ref))
+    )
+  }
+
+  /** True if the shaken can in `ref` is done, or done within about the walk there. */
+  function nearlyShaken(state: GameState, ref: SlotRef): boolean {
+    const can = canInSlot(state, ref.stationId, ref.slot)
+    const at = stationOf(state, ref.stationId)
+    if (!can || can.state !== 'shaking' || !at) return false
+    if (shakingDone(can, config)) return true
+    // Progress counts in standard shaker ticks: this machine's ticks left.
+    const standard = shakeTicks(config)
+    return ((standard - can.shakeTicks) * shakerTicks(at, config)) / standard <= 40
+  }
+
   /** The next step of a job, from the current state. */
   function plan(state: GameState, bot: Bot, job: Job): Step {
     const held = carriedCan(state, bot.id)
     const inMixer = canInSlot(state, mixer.id, 0)
     const onLid = canInSlot(state, lid.id, 0)
-    const inShaker = canInSlot(state, shaker.id, 0)
     const pouring = state.pours.some((p) => p.stationId === mixer.id)
     switch (job.kind) {
       case 'takeOrder':
@@ -572,11 +619,12 @@ export function runBots(
             stationId: bin.id,
           }
         }
-        if (held || job.carried) return { kind: 'done' }
-        if (!inShaker || !shakingDone(inShaker, config)) {
-          // Not done yet: wait in front of it.
-          return inShaker ? { kind: 'goto', tile: workTile(shaker) } : { kind: 'done' }
-        }
+        if (held || job.carried || !job.target) return { kind: 'done' }
+        const shaker = stationOf(state, job.target.stationId)
+        const inShaker = canInSlot(state, job.target.stationId, job.target.slot)
+        if (!shaker || inShaker?.state !== 'shaking') return { kind: 'done' }
+        // Not done yet: wait in front of it.
+        if (!shakingDone(inShaker, config)) return { kind: 'goto', tile: workTile(shaker) }
         return {
           kind: 'act',
           tile: workTile(shaker),
@@ -587,7 +635,18 @@ export function runBots(
       }
       case 'load':
         if (held?.state === 'sealed') {
-          if (inShaker) return { kind: 'goto', tile: workTile(shaker) }
+          // The slot it was heading for, while still free, else any free one.
+          const kept =
+            job.target && !canInSlot(state, job.target.stationId, job.target.slot)
+              ? job.target
+              : undefined
+          job.target = kept ?? freeShakerSlot(state, bot)
+          const shaker = job.target
+            ? stationOf(state, job.target.stationId)
+            : state.layout.stations.find((s) => s.type === 'shaker')
+          if (!shaker) return { kind: 'wait' }
+          // Every shaker full: wait in front of one.
+          if (!job.target) return { kind: 'goto', tile: workTile(shaker) }
           return {
             kind: 'act',
             tile: workTile(shaker),
@@ -740,18 +799,23 @@ export function runBots(
     const free = (kind: JobKind) => !taken.has(kind)
     const inMixer = canInSlot(state, mixer.id, 0)
     const onLid = canInSlot(state, lid.id, 0)
-    const inShaker = canInSlot(state, shaker.id, 0)
     const me = state.players.find((p) => p.id === bot.id)
     const pouring = state.pours.some((p) => p.stationId === mixer.id)
-    // Head for the shaker a little before it's done (about the walk there).
-    const almostDone =
-      inShaker !== undefined &&
-      inShaker.state === 'shaking' &&
-      inShaker.shakeTicks >= Math.round(config.shakeSeconds * config.tickRate) - 40
-    if (free('unload') && inShaker && (shakingDone(inShaker, config) || almostDone)) {
-      return { kind: 'unload' }
+    // Head for a shaker a little before it's done (about the walk there): the furthest along
+    // that no other bot is unloading.
+    const unloading = (ref: SlotRef) =>
+      bots.some((b) => b.job?.kind === 'unload' && sameSlot(b.job.target, ref))
+    const ready = shakerSlots(state)
+      .filter((ref) => !unloading(ref) && nearlyShaken(state, ref))
+      .sort(
+        (a, b) =>
+          (canInSlot(state, b.stationId, b.slot)?.shakeTicks ?? 0) -
+          (canInSlot(state, a.stationId, a.slot)?.shakeTicks ?? 0)
+      )
+    if (ready[0]) return { kind: 'unload', target: ready[0] }
+    if (free('load') && onLid?.state === 'sealed' && freeShakerSlot(state, bot)) {
+      return { kind: 'load' }
     }
-    if (free('load') && onLid?.state === 'sealed' && !inShaker) return { kind: 'load' }
     if (free('takeOrder') && registerStatus(state, config).kind === 'ready') {
       return { kind: 'takeOrder' }
     }
@@ -797,7 +861,19 @@ export function runBots(
     return null
   }
 
-  const machineTiles = [mixer, lid, shaker, canSupply, sheenSupply, register].map(workTile)
+  const workedTypes: readonly Station['type'][] = [
+    'mixer',
+    'lidStation',
+    'shaker',
+    'canSupply',
+    'sheenSupply',
+    'register',
+  ]
+
+  /** Where the machines (every one, bought ones included) and the register are worked from. */
+  function machineTiles(state: GameState): TilePoint[] {
+    return state.layout.stations.filter((s) => workedTypes.includes(s.type)).map(workTile)
+  }
 
   /**
    * An idle bot standing where a machine (or the register) is worked steps back a tile (as a
@@ -807,7 +883,7 @@ export function runBots(
     const me = state.players.find((p) => p.id === bot.id)
     if (!me) return IDLE
     const here = tileOf(me, config)
-    if (!machineTiles.some((t) => t.x === here.x && t.y === here.y)) return IDLE
+    if (!machineTiles(state).some((t) => t.x === here.x && t.y === here.y)) return IDLE
     for (const dy of [1, -1]) {
       const next = { x: here.x, y: here.y + dy }
       if (isSolidTile(state.layout, next.x, next.y)) continue
@@ -950,10 +1026,14 @@ export function runBots(
     const sold = state.stats.cansSold - before.stats.cansSold
     if (gone > sold) thrownAway += gone - sold
 
-    const inShaker = canInSlot(state, shaker.id, 0)
-    if (inShaker?.state === 'shaking' && !shakingDone(inShaker, config)) {
-      report.shakerBusyTicks += 1
-    } else if (options.trace && state.tick % 10 === 0) {
+    const slots = shakerSlots(state)
+    const shaking = slots.filter((ref) => {
+      const can = canInSlot(state, ref.stationId, ref.slot)
+      return can?.state === 'shaking' && !shakingDone(can, config)
+    }).length
+    report.shakerBusyTicks += shaking / Math.max(1, slots.length)
+    const inShaker = slots[0] && canInSlot(state, slots[0].stationId, slots[0].slot)
+    if (options.trace && state.tick % 10 === 0 && shaking === 0) {
       options.trace(
         `${state.tick} shaker:${inShaker?.state ?? '-'} ` +
           bots

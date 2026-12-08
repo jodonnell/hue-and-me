@@ -1,4 +1,5 @@
 import { CONFIG, hammerTicks, shakeTicks, type Config } from './config'
+import { MACHINE_KINDS } from './machineKinds'
 import {
   INGREDIENT_IDS,
   SHEEN_IDS,
@@ -425,7 +426,7 @@ export function startingStock(config: Config = CONFIG): Stock {
 
 /** Nothing unlocked yet: no ingredients, sheens or colors, and one-can orders. */
 export function noUnlocks(): Unlocks {
-  return { ingredients: [], sheens: [], colors: [], orderSize: 1 }
+  return { ingredients: [], sheens: [], colors: [], orderSize: 1, machines: [] }
 }
 
 /**
@@ -439,6 +440,7 @@ export function allUnlocks(config: Config = CONFIG): Unlocks {
     sheens: [...SHEEN_IDS],
     colors: config.colors.filter((c) => open.has(c.unlockGroup)).map((c) => c.code),
     orderSize: Math.max(1, ...config.unlocks.map((rule) => rule.orderSize ?? 1)),
+    machines: [...MACHINE_KINDS],
   }
 }
 
@@ -457,6 +459,7 @@ export function unlockGroup(
     sheens: [...unlocks.sheens],
     colors: config.colors.map((c) => c.code).filter((code) => colors.has(code)),
     orderSize: unlocks.orderSize,
+    machines: [...unlocks.machines],
   }
 }
 
@@ -467,6 +470,7 @@ export function unlockSheen(unlocks: Readonly<Unlocks>, sheen: SheenId): Unlocks
     sheens: SHEEN_IDS.filter((s) => s === sheen || unlocks.sheens.includes(s)),
     colors: [...unlocks.colors],
     orderSize: unlocks.orderSize,
+    machines: [...unlocks.machines],
   }
 }
 

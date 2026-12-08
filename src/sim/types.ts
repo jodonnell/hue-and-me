@@ -84,7 +84,27 @@ export interface Station {
   interactive: boolean
   /** How many cans it holds (for the pickup area: order bundles). Used from chunk 1.4. */
   slots: number
+  /**
+   * Which machine it is, for production equipment (mixers, lid stations, shakers and their
+   * bought variants, see `equipment.ts`), or `null` for anything else. `type` says what the
+   * station does; the machine says how (a dual shaker is a shaker with two slots, an express
+   * shaker a faster one, an auto-lid hammer a lid station that seals on its own).
+   */
+  machine: MachineKind | null
 }
+
+/**
+ * A piece of production equipment the store can own (the Warehouse spec's table): the starting
+ * mixer, lid station and shaker, and the machines bought between days (see `equipment.ts`).
+ */
+export type MachineKind =
+  | 'shaker'
+  | 'expressShaker'
+  | 'dualShaker'
+  | 'mixer'
+  | 'advancedMixer'
+  | 'lidStation'
+  | 'autoLidHammer'
 
 /** A tile position. */
 export interface TilePoint {
@@ -230,10 +250,11 @@ export type ProductId = 'emptyCans' | SheenId | IngredientId
 /**
  * Anything the shared cart holds: a supply (`ProductId`), `shelf`, an upgrade of the
  * completed-paint shelf (its `pack` is the upgrade's index in `CONFIG.storageUpgrades`, one of
- * each at most; see `purchasing.ts`), or `credit`, the emergency supplier credit's kit (`pack`
- * 0, once; see `credit.ts`).
+ * each at most; see `purchasing.ts`), `credit`, the emergency supplier credit's kit (`pack`
+ * 0, once; see `credit.ts`), or `machine`, a piece of equipment (its `pack` is the machine's
+ * index in `MACHINE_KINDS`, `count` how many; see `equipment.ts`).
  */
-export type CartProduct = ProductId | 'shelf' | 'credit'
+export type CartProduct = ProductId | 'shelf' | 'credit' | 'machine'
 
 /**
  * A line in the shared shopping cart: `count` packages of `product` in its package size `pack`
@@ -463,6 +484,8 @@ export interface Unlocks {
   colors: string[]
   /** The most cans one customer may order (from 1). */
   orderSize: number
+  /** Machines the shop sells (in `MACHINE_KINDS` order). */
+  machines: MachineKind[]
 }
 
 /**
@@ -634,6 +657,8 @@ export interface StoreStats {
   spentOnSheens: number
   spentOnIngredients: number
   spentOnStorage: number
+  /** Cash spent on equipment (machines, see `equipment.ts`). */
+  spentOnEquipment: number
   /**
    * The emergency supplier credit (see `credit.ts`): the supplies received on credit, in whole
    * dollars (also counted in the purchase totals above, though no cash was paid), and what has

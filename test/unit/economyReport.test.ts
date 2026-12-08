@@ -14,7 +14,7 @@ import {
  * The economy simulation's full report (3.7): `pnpm sim:economy`. Skipped in `pnpm test` (it
  * takes about 45–50 s); `economy.test.ts` asserts the targets on a shorter run. Prints, for
  * both bot speeds over several seeds, each demand row's days (demand, customers, losses, money,
- * cash and the modelled shakers), when the extra shakers become affordable, what one shaker alone
+ * cash and the shakers bought), when the extra shakers become affordable, what one shaker alone
  * would lose, what a pair makes flat out with 1–3 shakers, and how often each complexity earns
  * the top tip. See `economySim.ts` for the equipment model.
  */
@@ -139,7 +139,7 @@ describe.runIf(REPORT)('economy report', () => {
   it('prints the report', () => {
     for (const speed of Object.keys(BOT_SPEEDS) as BotSpeed[]) {
       const runs = SEEDS.map((seed) => runEconomy({ seed, days: DAYS, speed }))
-      print(`== ${speed} bots, ${SEEDS.length} seeds, ${DAYS} days, modelled shakers ==`)
+      print(`== ${speed} bots, ${SEEDS.length} seeds, ${DAYS} days, real shakers ==`)
       table(runs)
       leftovers(runs)
       milestones(runs)

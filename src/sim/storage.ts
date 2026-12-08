@@ -103,6 +103,7 @@ export function withShelfCapacity(
     customerFacing: 'none',
     interactive: true,
     slots,
+    machine: null,
   })
   const placed = new Set<string>()
   const stations: Station[] = []

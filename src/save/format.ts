@@ -3,6 +3,7 @@ import {
   CONFIG,
   DEFAULT_PLAYER_NAMES,
   INGREDIENT_IDS,
+  MACHINE_KINDS,
   PLAYER_IDS,
   SHEEN_IDS,
   campaignUnlocks,
@@ -21,6 +22,7 @@ import {
   type CarriedCan,
   type CanContents,
   type ClosingValue,
+  type MachineKind,
   type PlayerId,
   type StoreStats,
   type StoredCan,
@@ -263,6 +265,39 @@ function migrateV7(save: Fields): Fields {
   }
 }
 
+/**
+ * Format 8 → format 9 (4.1: equipment). Format 9's running totals add cash spent on equipment
+ * (zero: none could be bought), the campaign lists the machines bought (none: it has the starting
+ * mixer, lid station and shaker), and its unlocks list the machines the shop sells, worked out
+ * from the progression rules for its day and lifetime totals (`campaignUnlocks`).
+ */
+function migrateV8(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 9 }
+  const rawStats = field(campaign, 'stats')
+  const stats = isObject(rawStats) ? { ...emptyStats(), ...rawStats } : rawStats
+  const totals = emptyStats()
+  if (isObject(stats)) {
+    for (const key of Object.keys(totals) as (keyof StoreStats)[]) {
+      totals[key] = int(field(stats, key), 0, SAVE_CONFIG.maxMoney) ?? 0
+    }
+  }
+  const day = int(field(campaign, 'day'), 1, SAVE_CONFIG.maxDay) ?? 1
+  const unlocks = field(campaign, 'unlocks')
+  return {
+    ...save,
+    version: 9,
+    campaign: {
+      ...campaign,
+      stats,
+      machines: [],
+      unlocks: isObject(unlocks)
+        ? { ...unlocks, machines: campaignUnlocks(day, totals, CONFIG).machines }
+        : unlocks,
+    },
+  }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -272,6 +307,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   5: migrateV5,
   6: migrateV6,
   7: migrateV7,
+  8: migrateV8,
 }
 
 export interface FormatOptions {
@@ -434,13 +470,33 @@ function decodeUnlocks(value: unknown): Unlocks | null {
   const sheens = list('sheens', SAVE_CONFIG.maxUnlockEntries)
   const colors = list('colors', SAVE_CONFIG.maxUnlockEntries)
   const orderSize = int(field(value, 'orderSize'), 1, SAVE_CONFIG.maxOrderSize)
-  if (!ingredients || !sheens || !colors || orderSize === null) return null
+  const machines = list('machines', SAVE_CONFIG.maxUnlockEntries)
+  if (!ingredients || !sheens || !colors || orderSize === null || !machines) return null
   return {
     ingredients: INGREDIENT_IDS.filter((id) => ingredients.includes(id)),
     sheens: SHEEN_IDS.filter((id) => sheens.includes(id)),
     colors: CONFIG.colors.map((c) => c.code).filter((code) => colors.includes(code)),
     orderSize,
+    machines: MACHINE_KINDS.filter((kind) => machines.includes(kind)),
   }
+}
+
+/**
+ * The machines bought, in the order they were built: a list of at most `SAVE_CONFIG.maxMachines`
+ * strings (anything else refuses the save). A name that isn't a known machine (one since
+ * retired) is left out and logged. Building them is up to the game: one with no room left in the
+ * equipment area is left out then (`withMachines`).
+ */
+function decodeMachines(value: unknown): MachineKind[] | null {
+  if (!Array.isArray(value) || value.length > SAVE_CONFIG.maxMachines) return null
+  const machines: MachineKind[] = []
+  for (const entry of value as unknown[]) {
+    if (typeof entry !== 'string') return null
+    const kind = MACHINE_KINDS.find((k) => k === entry)
+    if (kind) machines.push(kind)
+    else log.warn('Unknown machine left out of a save', { machine: entry.slice(0, 32) })
+  }
+  return machines
 }
 
 function decodeCampaign(value: unknown): CampaignState | null {
@@ -459,7 +515,8 @@ function decodeCampaign(value: unknown): CampaignState | null {
   const closing = decodeClosing(field(value, 'closing'), day)
   // A capacity no upgrade gives any more (the upgrades were retuned) becomes the nearest below.
   const savedCapacity = int(field(value, 'shelfCapacity'), 0, SAVE_CONFIG.maxSlots)
-  if (!closing || savedCapacity === null) return null
+  const machines = decodeMachines(field(value, 'machines'))
+  if (!closing || savedCapacity === null || !machines) return null
   const shelfCapacity = fitShelfCapacity(savedCapacity)
   return {
     players,
@@ -472,6 +529,7 @@ function decodeCampaign(value: unknown): CampaignState | null {
     stats,
     closing,
     shelfCapacity,
+    machines,
     day,
   }
 }

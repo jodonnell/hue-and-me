@@ -20,8 +20,16 @@ import {
   forecastDayNumber,
   PRODUCT_IDS,
   cartChangeProblem,
+  cartMachines,
   cartProblem,
   cartTotal,
+  MACHINE_KINDS,
+  machineCounts,
+  machineName,
+  machinePrice,
+  machineUnlocked,
+  projectedLayout,
+  withMachine,
   packDiscountPercent,
   packPrice,
   packSizes,
@@ -63,10 +71,12 @@ import {
   type FocusAction,
   type GameState,
   type IngredientId,
+  type MachineKind,
   type Ounces,
   type OrderItemStatus,
   type PlayerId,
   type SheenId,
+  type Station,
   type StationType,
   type TicketStatus,
   type DayStep,
@@ -108,6 +118,8 @@ export interface FocusHud {
   /** The station's id, or the customer's for a delivery. */
   stationId: string
   stationType: FocusTargetType
+  /** Which machine the station is (an express shaker, an auto-lid hammer, ...), or `null`. */
+  machine?: MachineKind | null
   slot: number | null
   action: FocusAction
   /** For `unavailable`: why nothing can be done here (e.g. "Out of empty cans."). */
@@ -255,6 +267,30 @@ export interface ShopHud {
   upgrades: ShopUpgradeHud[]
   /** The emergency supplier credit (see `credit.ts` in the sim). */
   credit: ShopCreditHud
+  /** The machines the shop sells (the equipment tab), in shop order. */
+  machines: ShopMachineHud[]
+  /**
+   * One-tile machines there's still room for behind the desk once the cart is bought (a dual
+   * shaker takes two).
+   */
+  machineRoom: number
+}
+
+/** A machine in the shop's equipment tab. */
+export interface ShopMachineHud {
+  kind: MachineKind
+  /** Its index in `MACHINE_KINDS` (sent with a cart change as the `pack`). */
+  pack: number
+  name: string
+  /** Price in whole dollars. */
+  price: number
+  /** How many the store has (the starting ones included). */
+  owned: number
+  /** How many are in the cart. */
+  inCart: number
+  unlocked: boolean
+  /** Why adding one to the cart would be refused now, or `null`. */
+  addProblem: string | null
 }
 
 /** The emergency supplier credit in the shop. */
@@ -303,6 +339,13 @@ export interface ReviewCanHud {
   ounces: number
   /** Where it is now: a station type, or someone's hands. */
   place: ReviewPlace
+  /**
+   * The machine it's in, by name, numbered when the store has more than one of that machine
+   * ("Shaker 2", "Express shaker", "Auto-lid hammer"); `null` when not in a machine.
+   */
+  machine: string | null
+  /** The kind of that machine, or `null`. */
+  machineKind: MachineKind | null
   /** Whose hands, for `hands` (this player's or the partner's); otherwise `null`. */
   heldBy: 'self' | 'partner' | null
   /** Completed paint: kept only on the shelf. */
@@ -435,6 +478,7 @@ function focusHud(
   return {
     stationId: focus.stationId,
     stationType: station ? station.type : 'customer',
+    machine: station?.machine ?? null,
     slot: focus.slot,
     action: focus.action,
     reason: unavailableReason(state, playerId, focus, config),
@@ -646,7 +690,45 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
       }
     }),
     credit: selectCredit(state, step, config),
+    machines: selectMachines(state, step, config),
+    machineRoom: machineRoom(state, config),
   }
+}
+
+function selectMachines(state: GameState, step: DayStep, config: Config): ShopMachineHud[] {
+  const counts = machineCounts(state.layout)
+  const inCart = cartMachines(state.day.cart)
+  return MACHINE_KINDS.map((kind, pack) => {
+    const unlocked = machineUnlocked(state.unlocks, kind)
+    return {
+      kind,
+      pack,
+      name: machineName(kind, config),
+      price: machinePrice(kind, config),
+      owned: counts[kind],
+      inCart: inCart.filter((k) => k === kind).length,
+      unlocked,
+      addProblem: unlocked
+        ? cartChangeProblem(state, { step, product: 'machine', pack, delta: 1 }, config)
+        : 'Locked',
+    }
+  })
+}
+
+/** How many more one-tile machines fit behind the desk once the cart is bought. */
+function machineRoom(state: GameState, config: Config): number {
+  let { layout } = projectedLayout(state, state.day.cart, config)
+  // Counted in machines of one tile (the smallest).
+  const oneTile = MACHINE_KINDS.find((kind) => config.machines[kind].length === 1)
+  if (!oneTile) return 0
+  let room = 0
+  for (let i = 0; i < config.equipmentArea.spots.length; i++) {
+    const next = withMachine(layout, oneTile, config)
+    if (!next) break
+    layout = next
+    room += 1
+  }
+  return room
 }
 
 function selectCredit(state: GameState, step: DayStep, config: Config): ShopCreditHud {
@@ -656,7 +738,7 @@ function selectCredit(state: GameState, step: DayStep, config: Config): ShopCred
     addProblem: cartChangeProblem(state, { step, product: 'credit', pack: 0, delta: 1 }, config),
     inCart: state.day.cart.some((l) => l.product === 'credit'),
     kit: kit.flatMap((line) =>
-      line.product === 'shelf' || line.product === 'credit'
+      line.product === 'shelf' || line.product === 'credit' || line.product === 'machine'
         ? []
         : [
             {
@@ -670,6 +752,16 @@ function selectCredit(state: GameState, step: DayStep, config: Config): ShopCred
     owed: state.creditOwed,
     repayPercent: config.credit.repayPercent,
   }
+}
+
+/** A machine's name, numbered (from its id) when the store has more than one of its kind. */
+function machineLabel(state: GameState, station: Readonly<Station>, config: Config) {
+  const kind = station.machine
+  if (!kind) return null
+  const name = machineName(kind, config)
+  if (machineCounts(state.layout)[kind] < 2) return name
+  const number = /-(\d+)$/.exec(station.id)?.[1]
+  return number ? `${name} ${number}` : name
 }
 
 /** The round-end review as the HUD shows it (at the results). */
@@ -700,6 +792,8 @@ export function selectReview(
       state: can.state,
       ounces: totalOunces(can.ounces),
       place: location.kind === 'player' ? 'hands' : (station?.type ?? 'counter'),
+      machine: station ? machineLabel(state, station, config) : null,
+      machineKind: station?.machine ?? null,
       heldBy:
         location.kind !== 'player' ? null : location.playerId === playerId ? 'self' : 'partner',
       completed,

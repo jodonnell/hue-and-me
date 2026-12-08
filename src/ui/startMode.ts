@@ -56,7 +56,7 @@ export function startModeFromUrl(pageUrl: string): StartMode {
 }
 
 /** Parameters removed with the shortcuts when leaving a shortcut game. */
-const CLEARED_PARAMS = [...START_PARAMS, 'orders', 'day', 'daylen', 'broke']
+const CLEARED_PARAMS = [...START_PARAMS, 'orders', 'day', 'daylen', 'broke', 'cash']
 
 /** The page address without the shortcut parameters (so a reload opens the menu). */
 export function withoutStartParams(pageUrl: string): string {
@@ -121,6 +121,11 @@ export function dayLengthFromUrl(pageUrl: string): number | null {
   return wholeParam(pageUrl, 'daylen', 10, 600)
 }
 
+/** The starting cash from `&cash=N` (1 to 999999 dollars), or `null`. Only `vite dev` reads it. */
+export function startCashFromUrl(pageUrl: string): number | null {
+  return wholeParam(pageUrl, 'cash', 1, 999_999)
+}
+
 /** Whether the page address has `&broke` (once, with no value or `1`). Only `vite dev` reads it. */
 export function brokeFromUrl(pageUrl: string): boolean {
   try {
@@ -134,7 +139,8 @@ export function brokeFromUrl(pageUrl: string): boolean {
 /**
  * The game config for a shortcut game: when `dev` (`import.meta.env.DEV`), `config` with the
  * order size from `&orders=`, the starting day from `&day=`, the open period from `&daylen=`
- * (after hours shortened to match) and a broke start from `&broke`; otherwise `config` unchanged.
+ * (after hours shortened to match), a broke start from `&broke` and the starting cash from
+ * `&cash=` (to try buying machines); otherwise `config` unchanged.
  */
 export function devConfigFromUrl(pageUrl: string, dev: boolean, config: Config = CONFIG): Config {
   if (!dev) return config
@@ -142,8 +148,12 @@ export function devConfigFromUrl(pageUrl: string, dev: boolean, config: Config =
   const startDay = startDayFromUrl(pageUrl)
   const openSeconds = dayLengthFromUrl(pageUrl)
   const broke = brokeFromUrl(pageUrl)
-  if (!orderSize && startDay === null && openSeconds === null && !broke) return config
+  const cash = startCashFromUrl(pageUrl)
+  if (!orderSize && startDay === null && openSeconds === null && !broke && cash === null) {
+    return config
+  }
   let next: Config = config
+  if (cash !== null) next = { ...next, pricing: { ...next.pricing, startingCash: cash } }
   if (broke) next = { ...next, debug: { ...next.debug, startBroke: true } }
   if (orderSize) next = { ...next, customers: { ...next.customers, orderSize } }
   if (startDay !== null) next = { ...next, debug: { ...next.debug, startDay } }

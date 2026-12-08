@@ -39,6 +39,7 @@ function day(patch: Partial<DayHud> = {}): DayHud {
       spentOnSheens: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
+      spentOnEquipment: 0,
       creditTaken: 0,
       creditRepaid: 0,
       fulfilmentTicks: 0,
@@ -57,6 +58,7 @@ function day(patch: Partial<DayHud> = {}): DayHud {
       spentOnSheens: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
+      spentOnEquipment: 0,
       creditTaken: 0,
       creditRepaid: 0,
       fulfilmentTicks: 0,
@@ -270,6 +272,8 @@ describe('the day panel', () => {
       state: 'finished',
       ounces: 4,
       place: 'shelf',
+      machine: null,
+      machineKind: null,
       heldBy: null,
       completed: true,
       keep: true,
@@ -431,10 +435,10 @@ describe('the shop between days', () => {
     return { onCartChange, onConfirm }
   }
 
-  it('opens on the results, with tabs for cans, sheens, ingredients and storage', () => {
+  it('opens on the results, with tabs for cans, sheens, ingredients, storage and equipment', () => {
     shopPanel(atResults())
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
-    expect(tabs).toEqual(['Results', 'Cans', 'Sheens', 'Ingredients', 'Storage'])
+    expect(tabs).toEqual(['Results', 'Cans', 'Sheens', 'Ingredients', 'Storage', 'Equipment'])
     expect(screen.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText(/Rating:/)).toBeInTheDocument()
     expect(screen.getByText('Cart: empty.')).toBeInTheDocument()
@@ -485,6 +489,32 @@ describe('the shop between days', () => {
     expect(
       screen.getByRole('row', { name: new RegExp(`4 cans \\$${FOUR.cost}`) })
     ).toBeInTheDocument()
+  })
+
+  it('lists the machines in the equipment tab, adds one, and says when locked ones unlock', () => {
+    const { onCartChange } = shopPanel({ ...atResults(), cash: 1000 })
+    fireEvent.click(screen.getByRole('tab', { name: 'Equipment' }))
+    expect(screen.getByText(/room for 4 more machines/)).toBeInTheDocument()
+    expect(screen.getByText(/Express shaker unlocks on day 13/)).toBeInTheDocument()
+    // $1000 covers a shaker but not a mixer.
+    expect(screen.getByRole('button', { name: 'Add Mixer' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Shaker' }))
+    expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'machine', 0, 1)
+  })
+
+  it('shows a machine in the cart and lets it be taken out', () => {
+    const { onCartChange } = shopPanel({
+      ...atResults([{ product: 'machine', pack: 0, count: 1 }]),
+      cash: 1000,
+    })
+    fireEvent.click(screen.getByRole('tab', { name: 'Equipment' }))
+    expect(screen.getByText(/room for 3 more machines/)).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'Shaker in cart' })).toHaveTextContent('1')
+    expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(
+      `$${CONFIG.equipment.shaker}`
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Shaker' }))
+    expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'machine', 0, -1)
   })
 
   it('adds the next shelf upgrade to the cart; later ones wait for it', () => {

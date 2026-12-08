@@ -238,6 +238,7 @@ describe('buying the cart', () => {
       spentOnSheens: 10,
       spentOnIngredients: 46,
       spentOnStorage: 0,
+      spentOnEquipment: 0,
     })
     expect(purchasesTotal(next.stats)).toBe(70)
     // The spending counts in the new day's totals, the day the supplies are for.

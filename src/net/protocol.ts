@@ -507,7 +507,8 @@ export function decodeHostMessage(
       const ack = field(fields, 'ack')
       if (typeof ack !== 'number' || !Number.isSafeInteger(ack) || ack < 0) return null
       const rawLayout = field(fields, 'layout')
-      const sent = rawLayout === null || rawLayout === undefined ? null : decodeLayout(rawLayout)
+      const sent =
+        rawLayout === null || rawLayout === undefined ? null : decodeLayout(rawLayout, config)
       if (rawLayout !== null && rawLayout !== undefined && !sent) return null
       const against = sent ?? layout
       if (!against) return null

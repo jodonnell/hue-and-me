@@ -21,6 +21,7 @@ describe('selectPlayerHud', () => {
       focus: {
         stationId: 'can-supply',
         stationType: 'canSupply',
+        machine: null,
         slot: null,
         action: 'takeCan',
         reason: null,

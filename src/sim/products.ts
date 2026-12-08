@@ -64,9 +64,11 @@ export function packPrice(product: ProductId, pack: number, config: Config = CON
 
 /**
  * True if the players may buy `product`: empty cans, shelf upgrades and the supplier credit (when
- * offered) always, sheens and ingredients once unlocked.
+ * offered) always, sheens and ingredients once unlocked, machines once any is (which machine is
+ * checked by the cart, see `machineUnlocked`).
  */
 export function productUnlocked(unlocks: Readonly<Unlocks>, product: CartProduct): boolean {
+  if (product === 'machine') return unlocks.machines.length > 0
   if (product === 'emptyCans' || product === 'shelf' || product === 'credit') return true
   return isSheenProduct(product)
     ? unlocks.sheens.includes(product)
