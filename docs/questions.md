@@ -150,6 +150,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Order bubble contents (from 6.6).** Default: the mood face and "#N" stay in the bubble with the cans; no greeting at the reveal. Alternative: cans and patience ring only, or a brief greeting.
 - **Very crowded store (from 6.6).** With 20+ orders on screen some bubbles still partly overlap. Default: show all, stacked. Alternative: shrink them, or show only the nearest or most urgent.
 - **Highlight for unfinished paint (from 6.6).** Default: only paint Interact would hand over lights a bubble. Alternative: also light for mixed but unfinished cans.
+- **Warehouse door position (from 6.7).** Default: (13,5)–(13,6), so its south tile opens next to the desk's employee opening. Alternative: move or shrink shelf unit 4 to centre the door (changes shelf room).
 
 ## Defaults to tune in playtesting
 

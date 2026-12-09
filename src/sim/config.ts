@@ -22,8 +22,10 @@ export const OUNCE_UNITS = 100
  * `#` wall, `W` locked warehouse door, `,` employee floor, `o` employee floor kept open for
  * equipment, `O` employee opening in the front counter, `.` customer floor, `q` customer queue,
  * `E` entrance. North (row 0) is the back wall; customers come in from the south. The warehouse
- * door is in the east wall, behind the desk: the warehouse and the later expansions are built
- * east of the store (see `expansions`), so the store's tiles keep their coordinates.
+ * door is in the east wall, behind the desk, two tiles wide so both players can pass in it (6.7:
+ * rows 5 and 6, beside the desk's employee opening, since a shelf unit stands west of row 4): the
+ * warehouse and the later expansions are built east of the store (see `expansions`), so the
+ * store's tiles keep their coordinates.
  *
  * Stations stand on floor tiles and are solid. `facing` is the side players work from.
  */
@@ -35,7 +37,7 @@ const startingStore: StoreDefinition = {
     '#,,,,,,,ooo,,#',
     '#,,,,,,,ooo,,#',
     '#,,,,,,,,,,,,W',
-    '#,,,,,,,,,,,O#',
+    '#,,,,,,,,,,,OW',
     '#q...........#',
     '#q...........#',
     '#q...........#',
@@ -149,7 +151,9 @@ const startingStore: StoreDefinition = {
  * sheens, the ingredient cartridge rack) along its back wall and open floor for machines (5.10:
  * part of the store from day 1, `startingExpansions`); the extension opens its south wall into more
  * open floor; the bulk supply room (more bulk storage) is through a door in its east wall, and the
- * production annex (the most open floor) south of that, through a door from the extension.
+ * production annex (the most open floor) south of that, through a door from the extension. Every
+ * doorway is two tiles wide (6.7), on tiles no machine could stand beside before, so no placed
+ * machine is ever in a new doorway's way.
  */
 const expansions: ExpansionDefinition[] = [
   {
@@ -165,7 +169,7 @@ const expansions: ExpansionDefinition[] = [
         ' ,oooo,#',
         ' ,oooo,#',
         'D,,,,,,#',
-        ' ,,,,,,#',
+        'D,,,,,,#',
         ' #######',
       ],
     },
@@ -215,7 +219,7 @@ const expansions: ExpansionDefinition[] = [
     cost: 3800,
     tiles: {
       x: 20,
-      rows: [' #####', ' ,,,,#', ' ,,,,#', 'D,,,,#', ' oo,,#', ' oo,,#', ' #####'],
+      rows: [' #####', ' ,,,,#', 'D,,,,#', 'D,,,,#', ' oo,,#', ' oo,,#', ' #####'],
     },
     stations: [
       decor({ id: 'bulk-storage-3', type: 'bulkStorage', x: 21, y: 1, width: 2, facing: 'south' }),
@@ -248,7 +252,7 @@ const expansions: ExpansionDefinition[] = [
         ' ,,,,#',
         ' ,ooo#',
         'D,ooo#',
-        ' ,ooo#',
+        'D,ooo#',
         ' ,,,,#',
         ' #####',
       ],

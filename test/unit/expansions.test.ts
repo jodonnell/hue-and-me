@@ -67,6 +67,8 @@ const lobby = () => addLobbyPlayer(createLobbyAs('Rosa', 'teal'), 'p2', 'Theo')
 const totals = (patch: Partial<StoreStats> = {}): StoreStats => ({ ...zeroStats(), ...patch })
 const EVERYTHING = campaignUnlocks(100, totals({ sales: 1e6, spentOnCans: 1e6, cansSold: 1000 }))
 const DOOR = { x: 13, y: 5 }
+/** 6.7: the warehouse door is two tiles wide, `DOOR` and the tile south of it. */
+const DOOR_TILES: TilePoint[] = [DOOR, { x: DOOR.x, y: DOOR.y + 1 }]
 const STORE_WIDTH = CONFIG.store.rows[0].length
 
 /** Day `day`'s results with everything unlocked (or these unlocks) and plenty of cash. */
@@ -290,7 +292,7 @@ describe('the store with its expansions', () => {
       // The store's own tiles keep their coordinates.
       for (const [y, row] of CONFIG.store.rows.entries()) {
         for (const [x, char] of [...row].entries()) {
-          if (x === DOOR.x && y === DOOR.y) continue
+          if (DOOR_TILES.some((d) => d.x === x && d.y === y)) continue
           expect(tileAt(layout, x, y)).toEqual(TILE_LEGEND[char])
         }
       }
@@ -384,7 +386,7 @@ describe('the store with its expansions', () => {
       x: DOOR.x + 1,
       y: DOOR.y,
       width: 1,
-      height: 1,
+      height: 2,
       facing: 'north',
       customerFacing: 'none',
       interactive: false,

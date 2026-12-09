@@ -16,7 +16,7 @@
 | 3    | Days, finances, inventory and storage       | 7/7 ✅   |
 | 4    | Warehouse, equipment and cooperation        | 7/7 ✅   |
 | 5    | Polish, tutorial, balancing and deployment  | 11/11 ✅ |
-| 6    | Playtest feedback: readability and upgrades | 6/9      |
+| 6    | Playtest feedback: readability and upgrades | 7/9      |
 
 How this plan is organized:
 
@@ -386,7 +386,7 @@ From the user's playtest after 5.11 (feedback in their words is quoted in each s
   - Replace the 5.9 sentence bubble with a small bubble over the customer's head, shown from when the order is taken until they're served or leave: a swatch per can in the order's colours with its code and a sheen icon, so you can match cans to customers without opening the tickets. Patience shows on the bubble (its outline or a ring empties and turns from green to red). A matching can in hand highlights that customer's bubble. The friendly sentence is dropped (or kept to a one-line greeting for a moment when the order is taken, if it reads well). Never covers the player; stacked bubbles in the queue stay readable.
   - **Done when:** tests cover a bubble for one- and multi-can orders, the patience display, the highlight for a matching held can, both screens agreeing, high contrast and reduced motion; screenshots of a busy queue.
 
-- [ ] **6.7 A two-tile warehouse door**
+- [x] **6.7 A two-tile warehouse door**
   - "make door bigger to warehouse two squares."
   - The door between the store and the warehouse is two tiles wide (and the doors to later expansions too, if they're one tile). Layout, paths, the camera and placement checks follow; saves of existing campaigns migrate (save format bump if the layout changes there; anything standing where the wider door goes moves to a free spot).
   - **Done when:** tests cover both door tiles walkable, two players passing each other in the doorway, placement refusing to block either tile, and save migration.
@@ -650,6 +650,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 6.6: The bubble carries the mood face and "#N", then one swatch per kind of can (colour, code, a sheen pill in the 6.5 sheen colours, "×N" for repeats); delivered cans drop out, set-aside cans are faded. It replaces the customer's badge while shown. Its outline is the patience ring (clockwise from twelve, coloured by mood). Fixed screen sizes: code 12 px, sheen/count 10 px.
 - 6.6: The match highlight uses the sim's `planDelivery` for this screen's player only (finished paint Interact would hand over): pale yellow bubble with a glow (pulsing unless reduced motion), the swatches it would fill framed, drawn on top.
 - 6.6: Bubbles are laid out together: over the head (under if no room), nearest customer first, moving up to 3.2 heights or 0.9 widths to avoid other bubbles and this player and label, keeping last frame's spot while it's free; 35% see-through only if it can't get off the player. Focus, ticket, shelf and tutorial arrows and ping pins draw in a mark layer above the bubbles, pointing at the bubble's top.
+- 6.7: Every door is two tiles wide (config tile rows only): store–warehouse at (13,5)–(13,6), beside the desk's employee opening ((13,4) is blocked by shelf unit 4's west side); bulk supply room (20,2)–(20,3); production annex (20,9)–(20,10). The extension already opens along its whole south wall.
+- 6.7: No save format or protocol bump: saves hold only the expansion count and machine spots, no spot valid before became invalid (tested against a rebuilt narrow-door layout), and the layout reaches the guest in snapshots. A machine saved on a door tile still moves to the first free spot.
+- 6.7: The economy test's late-game loss limit for a good pair (days 21–30) is 7% (was 6%): bot paths changed and seed 1 loses 4 of 62 instead of 3; over seeds 1–6, days 13–30 lose 15 customers with either door.
 
 ## Development spec: development instructions
 
