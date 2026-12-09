@@ -18,6 +18,7 @@
 | 5    | Polish, tutorial, balancing and deployment  | 11/11 ✅ |
 | 6    | Playtest feedback: readability and upgrades | 9/9 ✅   |
 | 7    | Recipes in parts, orders in any size        | 3/3 ✅   |
+| 8    | Paint base preparation                      | 0/5      |
 
 How this plan is organized:
 
@@ -432,6 +433,45 @@ From the user, after Task 6: "paint recipes should no longer be expressed in oun
   - Retune with the economy simulation: bots mix each order's amount, and demand and targets still pass (smaller cans are quicker to pour but earn less, and use a whole can and sheen unit each).
   - Restore the economy targets 7.2 loosened, by retuning demand (not just prices): `economySlow`'s third shaker back to by day 16 (7.2: 17; the slow pair spoils more small cans, whose tolerances are tighter), and `economy.test`'s late-game gold cap back to per seed (7.2: 18 of 20 over both seeds; seed 2 is gold on all 10 late days, as small cans pour faster).
   - **Done when:** tests cover the price at each amount, tips and bonuses on a small can, and the economy simulation targets passing with mixed amounts, with 7.2's loosened targets restored.
+
+### Task 8 — Paint base preparation (specs: Mixing, Warehouse, Pricing, Tutorial)
+
+From the user, after Task 7: "Introduce a paint base preparation station. This is a single machine that dispenses water, liquid resin (binder), and matting powder. Water is unlimited. Resin and matting powder must be purchased and replenished from warehouse inventory. Water and resin use the same pouring mechanic as the existing pigment station. Matting powder is added in discrete scoops by clicking. The number of scoops determines the sheen, with zero scoops producing gloss. Paint base constitutes 50% of the finished paint. For a 4 oz order, use 1 oz of water, 1 oz of resin, and 2 oz of pigments. Matting powder does not count toward volume. Visually, water should be transparent, resin should be milky white, and matting powder should be a fine white powder. Before mixing, the ingredients should appear distinct. After mixing, they should form a uniform, slightly translucent off-white liquid. Increasing matting powder should increase cloudiness and reduce surface reflections. When bringing the prepared base to the pigment station, the container should already visibly contain the base and be 50% full. Adding pigments should increase the fill level, with the existing mixing mechanic blending the ingredients into the final color. The new workflow is: 1. Dispense water and resin. 2. Add matting powder. 3. Mix to create the prepared base. 4. Add pigments. 5. Mix again to create the finished paint. Use the existing mixing machine for both mixing stages. Players should also be able to prepare and stock bases in advance."
+
+Answers from the user: the base goes in the shaker **open (no lid) for a short shake** (default 6 s, config); only the finished paint is lidded and hammered as today. Scoops per sheen: **High-Gloss 0, Semi-Gloss 1, Satin 2, Eggshell 3, Matte 4**, the same for any can size. Save compatibility doesn't matter: bump the format; old saves may be refused or reset as long as loading never crashes.
+
+Defaults (log in questions.md): sheen units, the sheen supply and the sheen case shelf go away (the sheen now comes from the scoops); every rule reads a can of amount `q` as water `q/4`, resin `q/4` and the color's recipe in parts scaled to `q/2` of pigments, each within the sale tolerance (tolerances scaled to keep pouring about as demanding as today, numbers in config, tuned in 8.5); a wrong scoop count is simply the wrong sheen; powder can't be taken back out (Empty pours the whole can away, as today).
+
+- [ ] **8.1 Base ingredients in the sim**
+  - A can's contents gain water and resin (hundredths of an ounce, like pigments), matting scoops (a whole number) and a stage: empty → base poured (unmixed) → base mixed → pigmented → … as today. Its sheen is read from its scoops (config map, above) once the base is mixed; the can no longer takes a sheen unit at a supply.
+  - Matching, sale, perfect mix, amounts and "how it's off" messages read water, resin and pigments together: amount = total volume (powder doesn't count); water and resin each `q/4`; pigments the recipe scaled to `q/2`. Refusal text names base problems too ("Too far off Sky Blue to sell: Resin 1.6 oz (needs 1)").
+  - Stock: resin (by the ounce, warehouse cartridges like pigments) and matting powder (by the scoop, warehouse bags), bought in the shop; water free and unlimited. Material cost counts resin by the ounce and powder by the scoop; sheen material costs go away (sheen price premiums stay). Remove sheen units from stock, purchasing, restocking, unlocks (sheen unlocks still gate which sheens customers order), low-stock warnings and saves.
+  - Host-validated commands for the base station (pour water/resin as a per-tick hold like the mixer's, add a scoop, take the can, empty) and the shaker taking an open, unmixed base can for `baseShakeSeconds` (6). The pigment mixer only accepts a can whose base is mixed ("Mix the base first" / "Prepare a base first"); the base station only accepts an empty can or one whose base isn't mixed yet. A mixed base can be carried, set on shelves and worktables and stocked in advance; finished paint is lidded, hammered and shaken as today.
+  - Save format bump; protocol bump.
+  - **Done when:** tests cover sheen from scoops, matching with base ingredients at 1–4 oz (base off, pigments off, both right), the stage transitions and their refusals (empty can at the mixer, mixed base at the base station, lidded base), resin and powder used and bought, the open-can base shake, a base stored on a shelf and used later, saves and a networked base preparation.
+
+- [ ] **8.2 The base preparation station**
+  - A new front machine (replacing the sheen supply's spot or nearby; layout tests still pass) with two pouring canisters, Water (unlimited, clear) and Resin (milky white, a level from its station canister, refilled by a warehouse cartridge), and a matting powder hopper (fine white powder, its level in scoops, refilled from a warehouse bag).
+  - Its panel follows the simplified mixer panel: canisters poured by holding a key or the mouse, the same eased flow; a powder button (and key) adds one scoop per click, with the scoop count and the sheen it makes ("2 scoops · Satin") shown plainly; the cup shows water clear, resin milky and the powder as a fine white layer on top, distinct until mixed. Target marks for the base of the chosen order's amount (or a full can).
+  - A mixed base looks uniform, slightly translucent off-white; more scoops look cloudier and less reflective (in the panel cup, the carried can and the world).
+  - Colorblind: every ingredient has a name and symbol, like pigments.
+  - **Done when:** tests for the panel (pour keys, scoop clicks, the sheen label, targets) and screenshots of the station, its panel before and after mixing, and bases with 0 and 4 scoops.
+
+- [ ] **8.3 Pigments on a prepared base**
+  - The pigment mixer's cup starts with the base visibly in it, 50% full against the chosen amount's target; pigments raise the fill and the existing blend draws the color, so a correct can looks like its catalog swatch (the base lightens the display only as much as keeps swatches true).
+  - Target marks and recipe lines are for the pigments on top of the base (2 oz of pigments on a 4 oz can's base). The mixer icon and can tags read the whole can.
+  - The shaker's two runs are clear in the world (a short base run, the full paint run).
+  - **Done when:** tests for the cup starting at the base level, the targets on top of it, and screenshots of the mixer panel with a base before and after pigments.
+
+- [ ] **8.4 Restocking resin and powder**
+  - Warehouse shelves for resin cartridges and matting powder bags (replacing the sheen cases), picked up and loaded at the base station like cartridges at the mixer; front capacities in config. Low and out warnings, prompts and world levels for both; the shop sells both.
+  - **Done when:** tests for fetching and loading both, warnings, and buying them.
+
+- [ ] **8.5 Tutorial, economy and docs**
+  - The tutorial teaches the new steps (base, scoops, base shake, pigments, final shake).
+  - Retune with the economy simulation (bots prepare bases, using the two-stage shake; demand, prices, costs, shake times and targets still pass with margin across seeds). Pouring tolerances tuned by feel and the bots.
+  - Update the Mixing spec's production workflow, the Pricing and Warehouse specs and "Decisions made".
+  - **Done when:** the tutorial test walks the new flow, and the economy targets pass.
 
 ### Decisions made
 
@@ -1031,6 +1071,7 @@ Optional scripted cooperative tutorial using only White paint in different sheen
 | Task 5 | Audio, Tutorial, Testing                   | Polish, tutorial, balancing and deployment  |
 | Task 6 | Store, UI, Warehouse, Customers            | Playtest feedback: readability and upgrades |
 | Task 7 | Mixing, Customers, Pricing                 | Recipes in parts, orders in any size        |
+| Task 8 | Mixing, Warehouse, Pricing, Tutorial       | Paint base preparation                      |
 
 ## Design notes
 
