@@ -794,7 +794,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     for (const [id, entry] of players) {
       const visible = views.some((v) => v.id === id)
       entry.body.visible = visible
-      entry.label.visible = visible
+      // The "You" / partner name tags over the players are hidden (playtest: distracting).
+      entry.label.visible = false
     }
 
     // Depth: every solid object and player, sorted back to front by footprint.
@@ -829,14 +830,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       self: () => {
         const sprites = self ? players.get(localId) : undefined
         if (!sprites?.body.visible) return null
-        // Their body and name label together.
-        const body = sprites.body.getBounds()
-        const label = sprites.label.getBounds()
-        const x = Math.min(body.x, label.x)
-        const y = Math.min(body.y, label.y)
-        const right = Math.max(body.x + body.width, label.x + label.width)
-        const bottom = Math.max(body.y + body.height, label.y + label.height)
-        return { x, y, width: right - x, height: bottom - y }
+        const { x, y, width, height } = sprites.body.getBounds()
+        return { x, y, width, height }
       },
       holder: self ? localId : null,
       time: ticker.lastTime,
