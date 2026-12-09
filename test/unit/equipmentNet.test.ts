@@ -19,8 +19,8 @@ import {
   type StoreLayout,
   type TilePoint,
   easedPourUnits,
+  machineStatuses,
 } from '@/src/sim'
-import { machineLabels } from '@/src/render/machineIcons'
 import { netGamePair } from './netGameHelpers'
 import { openGame } from './simHelpers'
 
@@ -150,15 +150,15 @@ describe('machines in networked play', () => {
     expect(state.cash).toBe(5000 - price)
     expect(state.stats.spentOnEquipment).toBe(price)
     expect(machineCounts(state.layout)).toMatchObject({ shaker: 2, autoLidHammer: 1 })
-    // The guest gets the new layout and draws from it, with the bought machines' state tags.
+    // The guest gets the new layout and draws from it, with the bought machines' states.
     const drawn = guest.getFrame().current
     expect(drawn.layout).toEqual(state.layout)
-    expect(machineLabels(drawn).map((l) => [l.stationId, l.text])).toEqual([
-      ['mixer-1', 'Free'],
-      ['lid-station-1', 'Free'],
-      ['shaker-1', 'Free'],
-      ['shaker-2', 'Free'],
-      ['auto-lid-1', 'Free'],
+    expect(machineStatuses(drawn).map((l) => [l.stationId, l.status])).toEqual([
+      ['mixer-1', 'available'],
+      ['lid-station-1', 'available'],
+      ['shaker-1', 'available'],
+      ['shaker-2', 'available'],
+      ['auto-lid-1', 'available'],
     ])
     expect(guest.getHud().cash).toBe(5000 - price)
     await pair.run(500)
@@ -194,10 +194,10 @@ describe('machines in networked play', () => {
     ])
     await pair.run(300)
     expect(
-      machineLabels(pair.guest.getFrame().current)
+      machineStatuses(pair.guest.getFrame().current)
         .filter((l) => l.stationId.startsWith('shaker'))
-        .map((l) => l.text)
-    ).toEqual(['Working', 'Working'])
+        .map((l) => l.status)
+    ).toEqual(['processing', 'processing'])
     await pair.run(CONFIG.machines.shaker.shakeSeconds! * 1000)
     expect(pair.host.state.cans.every((c) => shakingDone(c))).toBe(true)
     pair.hostKeys.press('interact')
@@ -236,10 +236,10 @@ describe('machines in networked play', () => {
       ['can-2', slotOf('dual-shaker-1', 1), 'shaking'],
     ])
     expect(
-      machineLabels(pair.guest.getFrame().current)
+      machineStatuses(pair.guest.getFrame().current)
         .filter((l) => l.stationId === 'dual-shaker-1')
-        .map((l) => l.text)
-    ).toEqual(['Working', 'Working'])
+        .map((l) => l.status)
+    ).toEqual(['processing', 'processing'])
     await pair.run(CONFIG.machines.dualShaker.shakeSeconds! * 1000)
     expect(pair.host.state.cans.every((c) => shakingDone(c))).toBe(true)
     pair.hostKeys.press('interact')

@@ -861,7 +861,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       sprite.zIndex = rank
     })
 
-    const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still, contrastOn)
+    const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still)
     for (const { station, sprite, front, base } of stationSprites.values()) {
       const offset = offsets.get(station.id)
       const moved = offset?.moveStation ? offset : undefined

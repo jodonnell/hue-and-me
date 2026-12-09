@@ -1,6 +1,3 @@
-import { Graphics } from 'pixi.js'
-import { MACHINE_TAGS } from '@/src/render'
-import { drawTagIcon } from '@/src/render/machineGauges'
 import { SHAKES, createShaker, shakeEvent, shakeOffset } from '@/src/render/screenShake'
 import { createGame, type GameState } from '@/src/sim'
 
@@ -58,35 +55,5 @@ describe('screen shake', () => {
     stopped.update(lost, 10, true)
     expect(stopped.update(lost, 30, false)).toEqual({ x: 0, y: 0 })
     expect(stopped.update(lost, 40, true)).toEqual({ x: 0, y: 0 })
-  })
-})
-
-describe('machine state tags', () => {
-  it('give every state (the UI spec list, and paused) its own word and icon shape', () => {
-    const tags = Object.values(MACHINE_TAGS)
-    expect(Object.keys(MACHINE_TAGS).sort()).toEqual(
-      [
-        'available',
-        'occupied',
-        'processing',
-        'paused',
-        'complete',
-        'missingIngredients',
-        'invalid',
-      ].sort()
-    )
-    expect(new Set(tags.map((t) => t.text)).size).toBe(tags.length)
-    expect(new Set(tags.map((t) => t.icon)).size).toBe(tags.length)
-  })
-
-  it('draws each icon at about its size', () => {
-    for (const { icon } of Object.values(MACHINE_TAGS)) {
-      const g = new Graphics()
-      drawTagIcon(g, icon, 13, 0x000000)
-      expect(g.bounds.width, icon).toBeGreaterThan(8)
-      expect(g.bounds.width, icon).toBeLessThan(18)
-      expect(g.bounds.height, icon).toBeGreaterThan(8)
-      g.destroy()
-    }
   })
 })

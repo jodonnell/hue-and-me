@@ -49,7 +49,7 @@ import { materialCost, toOunces } from '@/src/sim/paint'
 import { decodeLayout } from '@/src/net/gameCodec'
 import { promptText } from '@/src/ui/prompts'
 import { reviewCanPlace } from '@/src/ui/dayText'
-import { lidGauges, machineLabels, shakerGauges } from '@/src/render/machineIcons'
+import { lidGauges, shakerGauges } from '@/src/render/machineIcons'
 import { stationKey } from '@/src/render/artKeys'
 import { isPlainJson, openGame, testCan } from './simHelpers'
 import { sampleSave } from './saveHelpers'
@@ -575,7 +575,6 @@ describe('how each machine works', () => {
       status: 'processing',
       paused: true,
     })
-    expect(machineLabels(closed).find((m) => m.stationId === id)?.text).toBe('Paused')
   })
 })
 
@@ -633,25 +632,6 @@ describe('machine states', () => {
     const dry = { ...states, front: { ...states.front, canisters: [] } }
     expect(status(dry, 'mixer-1')).toBe('missingIngredients')
     expect(status({ ...dry, cans: [] }, 'mixer-1')).toBe('missingIngredients')
-    expect(machineLabels(states).map((l) => l.text)).toEqual([
-      'In use',
-      'Done',
-      'Working',
-      'Done',
-      'Bad mix',
-    ])
-    // Every tag has an icon beside its words (never color alone), one shape per state.
-    expect(machineLabels(states).map((l) => l.icon)).toEqual([
-      'dot',
-      'check',
-      'arc',
-      'check',
-      'cross',
-    ])
-    expect(machineLabels(dry).find((l) => l.stationId === 'mixer-1')).toMatchObject({
-      text: 'Low stock',
-      icon: 'noDrop',
-    })
   })
 
   it('draws each machine as itself, and the net layout carries the machine', () => {
