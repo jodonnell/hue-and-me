@@ -16,6 +16,7 @@ import {
   type ArtKey,
   type CharacterLook,
   type CharacterView,
+  type WallRun,
 } from './artKeys'
 import type { Footprint } from './depth'
 
@@ -46,6 +47,12 @@ export function isBackWall(x: number, y: number): boolean {
   return x === 0 || y === 0
 }
 
+/** Which back wall a back wall tile is part of (see `WallRun`). */
+export function backWallRun(x: number, y: number): WallRun {
+  if (x === 0 && y === 0) return 'corner'
+  return y === 0 ? 'north' : 'west'
+}
+
 export function planFloor(layout: StoreLayout): FloorPlan[] {
   const result: FloorPlan[] = []
   for (let y = 0; y < layout.height; y++) {
@@ -70,7 +77,7 @@ export function planObjects(layout: StoreLayout): ObjectPlan[] {
       const tile = tileAt(layout, x, y)
       const footprint = { minX: x, minY: y, maxX: x + 1, maxY: y + 1 }
       if (tile?.kind === 'wall') {
-        const key = isBackWall(x, y) ? 'wall/back' : 'wall/front'
+        const key: ArtKey = isBackWall(x, y) ? `wall/back/${backWallRun(x, y)}` : 'wall/front'
         result.push({ id: `wall-${x}-${y}`, key, footprint })
       } else if (tile?.kind === 'warehouseDoor') {
         const key = isBackWall(x, y) ? 'door/warehouse' : 'door/warehouseLow'

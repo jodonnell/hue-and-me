@@ -1,6 +1,7 @@
 import { canKey, parseStationKey, stationKey } from '@/src/render/artKeys'
 import {
   carriedCanOffset,
+  backWallRun,
   isBackWall,
   planFloor,
   planObjects,
@@ -73,14 +74,19 @@ describe('planObjects', () => {
   })
 
   it('draws every wall tile, tall at the back and low at the front, plus the door', () => {
-    const walls = objects.filter((o) => o.key === 'wall/back' || o.key === 'wall/front')
+    const walls = objects.filter((o) => o.key.startsWith('wall/'))
     const wallTiles = layout.tiles.filter((t) => t.kind === 'wall')
     expect(walls).toHaveLength(wallTiles.length)
     for (const wall of walls) {
       const { minX: x, minY: y } = wall.footprint
-      expect(wall.key).toBe(isBackWall(x, y) ? 'wall/back' : 'wall/front')
+      expect(wall.key).toBe(isBackWall(x, y) ? `wall/back/${backWallRun(x, y)}` : 'wall/front')
     }
-    expect(objects.find((o) => o.key === 'wall/back' && o.footprint.minY === 0)).toBeDefined()
+    expect(objects.find((o) => o.key === 'wall/back/corner')?.footprint).toMatchObject({
+      minX: 0,
+      minY: 0,
+    })
+    expect(objects.find((o) => o.key === 'wall/back/north' && o.footprint.minY === 0)).toBeDefined()
+    expect(objects.find((o) => o.key === 'wall/back/west' && o.footprint.minX === 0)).toBeDefined()
     expect(
       objects.find((o) => o.key === 'wall/front' && o.footprint.minY === layout.height - 1)
     ).toBeDefined()
@@ -107,7 +113,7 @@ describe('station keys', () => {
         facing: station.facing,
       })
     }
-    expect(parseStationKey('wall/back')).toBeNull()
+    expect(parseStationKey('wall/back/north')).toBeNull()
   })
 })
 

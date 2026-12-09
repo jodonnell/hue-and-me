@@ -17,6 +17,7 @@ import {
   type DecorFace,
   type DecorKind,
   type DoorSign,
+  type WallRun,
 } from './artKeys'
 import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
 import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
@@ -67,8 +68,8 @@ export function drawPlaceholder(key: ArtKey): Container {
 
 function drawInto(g: Graphics, key: ArtKey): void {
   if (key.startsWith('floor/')) drawFloor(g, key.slice('floor/'.length))
-  else if (key === 'wall/back') drawWall(g, ART_HEIGHTS.backWall)
-  else if (key === 'wall/front') drawWall(g, ART_HEIGHTS.frontWall)
+  else if (key.startsWith('wall/back/')) drawBackWall(g, key.slice('wall/back/'.length) as WallRun)
+  else if (key === 'wall/front') drawLedge(g, ART_HEIGHTS.frontWall)
   else if (key === 'door/warehouse') drawWarehouseDoor(g)
   else if (key === 'door/warehouseLow') drawLowWarehouseDoor(g)
   else if (key.startsWith('decor/')) {
@@ -287,21 +288,8 @@ function panel(g: Graphics, points: number[], color: number, outline = 2): void 
 function drawFloor(g: Graphics, kind: string): void {
   const employee =
     kind === 'employee' || kind === 'equipment' || kind === 'opening' || kind === 'doorway'
-  const base = employee ? PALETTE.employeeFloor : PALETTE.customerFloor
-  const line = employee ? PALETTE.employeeFloorLine : PALETTE.customerFloorLine
-  g.poly(isoRoundedRect(0, 0, 1, 1, 0, 0)).fill(base)
-  if (employee) {
-    // Floorboards running east-west.
-    for (const v of [0.25, 0.5, 0.75]) {
-      const a = worldToScreen(0, v)
-      const b = worldToScreen(1, v)
-      g.moveTo(a.x, a.y).lineTo(b.x, b.y)
-    }
-    g.stroke({ width: 1.5, color: line })
-  } else {
-    g.poly(isoRoundedRect(0.08, 0.08, 0.92, 0.92, 0, 0.06)).stroke({ width: 1.5, color: line })
-  }
-  g.poly(isoRoundedRect(0, 0, 1, 1, 0, 0)).stroke({ width: 1, color: shade(base, 0.12) })
+  if (employee) woodFloor(g)
+  else stoneFloor(g)
 
   if (kind === 'queue') {
     // Footprints marking where customers line up.
@@ -330,27 +318,215 @@ function drawFloor(g: Graphics, kind: string): void {
   }
 }
 
-function drawWall(g: Graphics, height: number): void {
-  block(g, {
-    u0: 0,
-    v0: 0,
-    u1: 1,
-    v1: 1,
-    h: height,
-    r: 0,
-    top: PALETTE.wallTop,
-    side: PALETTE.wallSide,
-    outline: 1.5,
-  })
-  if (height > 40) {
-    // A teal skirting band on the two faces the viewer sees.
-    g.poly(southFace(0, 1, 1, 12, 24)).fill(PALETTE.wallBand)
-    g.poly(eastFace(1, 0, 1, 12, 24)).fill(shade(PALETTE.wallBand, 0.15))
+/** A flat quad on the floor, from (u0, v0) to (u1, v1) in tiles. */
+function floorQuad(u0: number, v0: number, u1: number, v1: number): number[] {
+  return isoRoundedRect(u0, v0, u1, v1, 0, 0, 0)
+}
+
+/** Where each board's end joint falls, so neighbouring rows of boards don't line up. */
+const PLANK_JOINTS = [0.34, 0.78, 0.12, 0.58]
+
+/**
+ * Warm floorboards running east-west, four to a tile, each a slightly different tone with an end
+ * joint and a little grain. No line round the tile, so the boards run on across the floor.
+ */
+function woodFloor(g: Graphics): void {
+  const tones = PALETTE.floorPlanks
+  const rows = PLANK_JOINTS.length
+  for (let i = 0; i < rows; i++) {
+    const v0 = i / rows
+    const v1 = (i + 1) / rows
+    const joint = PLANK_JOINTS[i]
+    // Two lengths of board meeting at the joint, the second a shade off the first.
+    g.poly(floorQuad(0, v0, joint, v1)).fill(tones[i % tones.length])
+    g.poly(floorQuad(joint, v0, 1, v1)).fill(tones[(i + 2) % tones.length])
+    // Grain: a faint lighter streak along each board.
+    const a = worldToScreen(0.05, v0 + (v1 - v0) * 0.4)
+    const b = worldToScreen(0.95, v0 + (v1 - v0) * 0.4)
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1, color: 0xffffff, alpha: 0.08 })
+    const c = worldToScreen(joint, v0)
+    const d = worldToScreen(joint, v1)
+    g.moveTo(c.x, c.y).lineTo(d.x, d.y).stroke({
+      width: 1.2,
+      color: PALETTE.employeeFloorLine,
+      alpha: 0.6,
+    })
+  }
+  for (let i = 0; i <= rows; i++) {
+    const a = worldToScreen(0, i / rows)
+    const b = worldToScreen(1, i / rows)
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y)
+  }
+  g.stroke({ width: 1.3, color: PALETTE.employeeFloorLine, alpha: 0.55 })
+}
+
+/** Shades of the big stone tiles, so the floor has a gentle variation. */
+const STONE_SHADES = [0, 0.025, 0.04, 0.015]
+
+/** Pale stone tiles, four to a floor tile, with grout and a soft polish towards the light. */
+function stoneFloor(g: Graphics): void {
+  const base = PALETTE.customerFloor
+  for (let i = 0; i < 4; i++) {
+    const u0 = (i % 2) * 0.5
+    const v0 = Math.floor(i / 2) * 0.5
+    g.poly(floorQuad(u0, v0, u0 + 0.5, v0 + 0.5)).fill(shade(base, STONE_SHADES[i]))
+    g.poly(floorQuad(u0 + 0.04, v0 + 0.04, u0 + 0.26, v0 + 0.26)).fill({
+      color: 0xffffff,
+      alpha: 0.22,
+    })
+  }
+  for (const t of [0, 0.5]) {
+    const a = worldToScreen(0, t)
+    const b = worldToScreen(1, t)
+    const c = worldToScreen(t, 0)
+    const d = worldToScreen(t, 1)
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y).moveTo(c.x, c.y).lineTo(d.x, d.y)
+  }
+  g.stroke({ width: 1.4, color: PALETTE.customerFloorLine })
+}
+
+/** How thick the tall back walls are, in tiles: they stand at the inner edge of their tile. */
+const BACK_WALL_THICKNESS = 0.22
+/** Heights on a tall wall's face, in world pixels: skirting, wainscot, rail and top trim. */
+const SKIRTING_TOP = 5
+const WAINSCOT_TOP = 34
+const RAIL_TOP = 38
+const TRIM = 7
+/** Subway tile rows on a tall wall, in pixels, and tiles across one floor tile's width. */
+const SUBWAY_ROW = 8
+const SUBWAY_ACROSS = 5
+
+type WallFace = 'south' | 'east'
+
+/**
+ * A quad on a vertical face: on a south face (constant v = `at`) from u = a0 to a1, on an east
+ * face (constant u = `at`) from v = a0 to a1, between heights z0 and z1.
+ */
+function faceQuad(
+  face: WallFace,
+  at: number,
+  a0: number,
+  a1: number,
+  z0: number,
+  z1: number
+): number[] {
+  return face === 'south' ? southFace(a0, a1, at, z0, z1) : eastFace(at, a0, a1, z0, z1)
+}
+
+/** A point on a vertical face (see `faceQuad`). */
+function facePoint(face: WallFace, at: number, a: number, z: number) {
+  return face === 'south' ? worldToScreen(a, at, z) : worldToScreen(at, a, z)
+}
+
+/**
+ * The inside face of a tall wall, one tile wide: teal wainscot under a cream rail, then cream
+ * subway tiles up to a trim. East faces are a touch darker (the light comes from the south-west).
+ * Joints are laid out per whole tile, so neighbouring wall tiles join without a seam.
+ */
+function wallFace(g: Graphics, face: WallFace, at: number, a0: number, a1: number, h: number) {
+  const dim = face === 'east' ? 0.06 : 0
+  const q = (z0: number, z1: number) => faceQuad(face, at, a0, a1, z0, z1)
+  g.poly(q(0, SKIRTING_TOP)).fill(shade(PALETTE.wainscot, 0.35 + dim))
+  g.poly(q(SKIRTING_TOP, WAINSCOT_TOP)).fill(shade(PALETTE.wainscot, dim))
+  g.poly(q(WAINSCOT_TOP, RAIL_TOP)).fill(shade(PALETTE.wallTile, 0.04 + dim))
+  g.poly(q(RAIL_TOP, h - TRIM)).fill(shade(PALETTE.wallTile, dim))
+  g.poly(q(h - TRIM, h)).fill(shade(PALETTE.wallTop, 0.08 + dim))
+  // Square tiles on the wainscot, two rows.
+  const mid = (SKIRTING_TOP + WAINSCOT_TOP) / 2
+  for (const z of [mid]) {
+    const p0 = facePoint(face, at, a0, z)
+    const p1 = facePoint(face, at, a1, z)
+    g.moveTo(p0.x, p0.y).lineTo(p1.x, p1.y)
+  }
+  for (let k = 0; k <= 8; k++) {
+    const a = k / 8
+    if (a < a0 || a > a1) continue
+    const p0 = facePoint(face, at, a, SKIRTING_TOP)
+    const p1 = facePoint(face, at, a, WAINSCOT_TOP)
+    g.moveTo(p0.x, p0.y).lineTo(p1.x, p1.y)
+  }
+  g.stroke({ width: 1, color: shade(PALETTE.wainscot, 0.3), alpha: 0.7 })
+  // Subway tiles: rows of bricks, every other row offset by half a brick.
+  const grout = shade(PALETTE.wallGrout, dim)
+  let row = 0
+  for (let z = RAIL_TOP; z < h - TRIM; z += SUBWAY_ROW, row++) {
+    const p0 = facePoint(face, at, a0, z)
+    const p1 = facePoint(face, at, a1, z)
+    g.moveTo(p0.x, p0.y).lineTo(p1.x, p1.y)
+    const top = Math.min(z + SUBWAY_ROW, h - TRIM)
+    const offset = row % 2 === 0 ? 0 : 0.5 / SUBWAY_ACROSS
+    for (let k = 0; k <= SUBWAY_ACROSS; k++) {
+      const a = k / SUBWAY_ACROSS + offset
+      if (a <= a0 || a >= a1) continue
+      const b0 = facePoint(face, at, a, z)
+      const b1 = facePoint(face, at, a, top)
+      g.moveTo(b0.x, b0.y).lineTo(b1.x, b1.y)
+    }
+  }
+  g.stroke({ width: 1, color: grout, alpha: 0.9 })
+  // The rail's shadow, and a soft darkening towards the floor.
+  const r0 = facePoint(face, at, a0, RAIL_TOP)
+  const r1 = facePoint(face, at, a1, RAIL_TOP)
+  g.moveTo(r0.x, r0.y).lineTo(r1.x, r1.y).stroke({ width: 1.5, color: INK, alpha: 0.25 })
+  g.poly(q(0, 12)).fill({ color: INK, alpha: 0.12 })
+}
+
+/**
+ * A tall back wall: thin, standing at the edge of its tile next to the floor (south edge for the
+ * north wall, east edge for the west wall), with a pale cap on top. Drawn without an outline so a
+ * run of wall tiles reads as one smooth wall.
+ */
+function drawBackWall(g: Graphics, run: WallRun): void {
+  const h = ART_HEIGHTS.backWall
+  const t = 1 - BACK_WALL_THICKNESS
+  const [u0, v0] = run === 'north' ? [0, t] : run === 'west' ? [t, 0] : [t, t]
+  // Ends of the wall (faces that only show where a run stops) in the cap's colour.
+  g.poly(eastFace(1, v0, 1, 0, h)).fill(shade(PALETTE.wallTop, 0.22))
+  g.poly(southFace(u0, 1, 1, 0, h)).fill(shade(PALETTE.wallTop, 0.16))
+  if (run === 'north') wallFace(g, 'south', 1, 0, 1, h)
+  if (run === 'west') wallFace(g, 'east', 1, 0, 1, h)
+  const cap = isoRoundedRect(u0, v0, 1, 1, h, 0, 0)
+  g.poly(cap).fill(PALETTE.wallTop)
+  // A darker line along the cap's inner edge, where it meets the face.
+  const edge =
+    run === 'north'
+      ? [worldToScreen(0, 1, h), worldToScreen(1, 1, h)]
+      : run === 'west'
+        ? [worldToScreen(1, 0, h), worldToScreen(1, 1, h)]
+        : []
+  if (edge.length) {
+    g.moveTo(edge[0].x, edge[0].y)
+      .lineTo(edge[1].x, edge[1].y)
+      .stroke({ width: 1.5, color: shade(PALETTE.wallTop, 0.3) })
   }
 }
 
+/**
+ * A low front wall: a pale stone ledge, cut away so the store shows. No outline round each tile,
+ * only a faint joint across the top, so the ledge runs on smoothly.
+ */
+function drawLedge(g: Graphics, h: number): void {
+  g.poly(southFace(0, 1, 1, 0, h)).fill(PALETTE.ledgeSide)
+  g.poly(eastFace(1, 0, 1, 0, h)).fill(shade(PALETTE.ledgeSide, 0.12))
+  g.poly(southFace(0, 1, 1, 0, 4)).fill({ color: INK, alpha: 0.18 })
+  g.poly(eastFace(1, 0, 1, 0, 4)).fill({ color: INK, alpha: 0.22 })
+  g.poly(isoRoundedRect(0, 0, 1, 1, h, 0, 0)).fill(PALETTE.ledgeTop)
+  g.poly(isoRoundedRect(0.04, 0.04, 0.5, 0.5, h, 0, 0)).fill({ color: 0xffffff, alpha: 0.25 })
+  const a = worldToScreen(0, 0, h)
+  const b = worldToScreen(0, 1, h)
+  const c = worldToScreen(1, 1, h)
+  const d = worldToScreen(1, 0, h)
+  // The front edges catch the light; the joint to the next stone is a faint line.
+  g.moveTo(b.x, b.y).lineTo(c.x, c.y).lineTo(d.x, d.y).stroke({
+    width: 1.5,
+    color: 0xffffff,
+    alpha: 0.7,
+  })
+  g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1, color: PALETTE.ledgeSide, alpha: 0.9 })
+}
+
 function drawWarehouseDoor(g: Graphics): void {
-  drawWall(g, ART_HEIGHTS.backWall)
+  drawBackWall(g, 'north')
   panel(g, southFace(0.14, 0.86, 1, 0, 86), PALETTE.door)
   for (const u of [0.32, 0.5, 0.68]) {
     const a = worldToScreen(u, 1, 4)
@@ -1496,6 +1672,12 @@ function drawDecor(g: Graphics, kind: DecorKind, face: DecorFace): void {
   const shadowed = (a0: number, a1: number, z0: number, z1: number) =>
     g.poly(quad(a0 + 0.03, a1 + 0.03, z0 - 3, z1 - 3)).fill({ color: PALETTE.shadow, alpha: 0.18 })
   switch (kind) {
+    case 'lamp':
+      drawLamp(g, face)
+      return
+    case 'hangingPlant':
+      drawHangingPlant(g, face)
+      return
     case 'storeSign': {
       shadowed(0.1, 1.9, 58, 104)
       panel(g, quad(0.1, 1.9, 58, 104), PALETTE.woodLight, 2.5)
@@ -1560,6 +1742,123 @@ function drawDecor(g: Graphics, kind: DecorKind, face: DecorFace): void {
       faceText('sticks like gossip', at(0.5, 41), face, 5, PALETTE.cream, '600')
       return
     }
+  }
+}
+
+/**
+ * A point `out` tiles in front of a one-tile decoration's face, `a` tiles from its left edge (as
+ * seen) and `z` pixels up: for things that stand off the wall, like lamps and plants.
+ */
+function offWall(face: DecorFace, a: number, out: number, z: number) {
+  return face === 'south' ? worldToScreen(a, out, z) : worldToScreen(out, 1 - a, z)
+}
+
+/** Heights of a wall lamp: its wall plate, and the rim of its shade; and its size. */
+const LAMP_PLATE = 122
+const LAMP_RIM = 100
+const LAMP_SCALE = 1.6
+
+/** A black dome wall lamp on a short arm, high on the wall, with its bulb glowing under it. */
+function drawLamp(g: Graphics, face: DecorFace): void {
+  const k = LAMP_SCALE
+  const plate = offWall(face, 0.5, 0, LAMP_PLATE)
+  const elbow = offWall(face, 0.5, 0.22, LAMP_PLATE + 2)
+  const rim = offWall(face, 0.5, 0.26, LAMP_RIM)
+  // Glow on the wall around the lamp.
+  g.ellipse(plate.x, plate.y + 10, 22 * k, 16 * k).fill({ color: PALETTE.lampLight, alpha: 0.18 })
+  g.roundRect(plate.x - 4 * k, plate.y - 6 * k, 8 * k, 12 * k, 2 * k).fill(PALETTE.lampShade)
+  g.moveTo(plate.x, plate.y)
+    .quadraticCurveTo(elbow.x, elbow.y - 8 * k, rim.x, rim.y - 13 * k)
+    .stroke({ width: 2.5 * k, color: PALETTE.lampShade, cap: 'round' })
+  // The dome: a rounded cap over a flared rim.
+  g.moveTo(rim.x - 11 * k, rim.y)
+    .bezierCurveTo(
+      rim.x - 10 * k,
+      rim.y - 9 * k,
+      rim.x - 6 * k,
+      rim.y - 14 * k,
+      rim.x,
+      rim.y - 14 * k
+    )
+    .bezierCurveTo(
+      rim.x + 6 * k,
+      rim.y - 14 * k,
+      rim.x + 10 * k,
+      rim.y - 9 * k,
+      rim.x + 11 * k,
+      rim.y
+    )
+    .closePath()
+    .fill(PALETTE.lampShade)
+  g.moveTo(rim.x - 5 * k, rim.y - 11 * k)
+    .quadraticCurveTo(rim.x - 8 * k, rim.y - 6 * k, rim.x - 8 * k, rim.y - 2 * k)
+    .stroke({ width: 1.5 * k, color: 0xffffff, alpha: 0.25, cap: 'round' })
+  g.ellipse(rim.x, rim.y, 11 * k, 3.5 * k).fill(shade(PALETTE.lampShade, 0.3))
+  g.ellipse(rim.x, rim.y + 0.5 * k, 7 * k, 2.4 * k).fill(tint(PALETTE.lampLight, 0.65))
+}
+
+/** Leaves of a hanging plant: around the pot's top, then trailing down, in pot pixels. */
+const PLANT_LEAVES: { x: number; y: number; r: number; angle: number; dark: boolean }[] = [
+  { x: -11, y: -8, r: 7, angle: -0.6, dark: true },
+  { x: 11, y: -8, r: 7, angle: 0.6, dark: true },
+  { x: -4, y: -14, r: 7, angle: -0.2, dark: false },
+  { x: 6, y: -15, r: 6.5, angle: 0.3, dark: false },
+  { x: 0, y: -9, r: 6, angle: 0, dark: false },
+  { x: -15, y: -1, r: 6, angle: -1, dark: false },
+  { x: 15, y: -1, r: 6, angle: 1, dark: false },
+]
+/** Vines trailing from the pot: x offset, length in pixels, and sway. */
+const PLANT_VINES = [
+  { x: -12, length: 34, sway: -5 },
+  { x: -4, length: 50, sway: 3 },
+  { x: 7, length: 42, sway: -3 },
+  { x: 13, length: 26, sway: 4 },
+]
+
+/** A potted plant hung on the wall from a bracket, its vines trailing down the tiles. */
+function drawHangingPlant(g: Graphics, face: DecorFace): void {
+  const hook = offWall(face, 0.5, 0, 120)
+  const pot = offWall(face, 0.5, 0.22, 94)
+  g.moveTo(hook.x, hook.y)
+    .lineTo(pot.x, hook.y + 4)
+    .lineTo(pot.x, pot.y - 16)
+    .stroke({ width: 2, color: PALETTE.lampShade, cap: 'round', join: 'round' })
+  for (const vine of PLANT_VINES) {
+    const x0 = pot.x + vine.x
+    const y0 = pot.y - 2
+    g.moveTo(x0, y0)
+      .quadraticCurveTo(
+        x0 + vine.sway,
+        y0 + vine.length * 0.6,
+        x0 - vine.sway * 0.4,
+        y0 + vine.length
+      )
+      .stroke({ width: 1.5, color: PALETTE.leafDark, cap: 'round' })
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 4.4
+      const x = x0 + vine.sway * Math.sin(t * Math.PI) * 0.9
+      const y = y0 + vine.length * t
+      const side = i % 2 === 0 ? 1 : -1
+      g.ellipse(x + side * 3, y, 3.4, 2.2).fill(i % 2 ? PALETTE.leaf : PALETTE.leafDark)
+    }
+  }
+  // Terracotta pot: a tapered body under a rim.
+  g.moveTo(pot.x - 11, pot.y - 12)
+    .lineTo(pot.x + 11, pot.y - 12)
+    .lineTo(pot.x + 8, pot.y + 2)
+    .quadraticCurveTo(pot.x, pot.y + 5, pot.x - 8, pot.y + 2)
+    .closePath()
+    .fill(PALETTE.pot)
+    .stroke({ width: 1.5, color: shade(PALETTE.pot, 0.4), join: 'round' })
+  g.roundRect(pot.x - 13, pot.y - 15, 26, 5, 2).fill(tint(PALETTE.pot, 0.15))
+  g.rect(pot.x - 7, pot.y - 9, 3, 9).fill({ color: 0xffffff, alpha: 0.2 })
+  for (const leaf of PLANT_LEAVES) {
+    const x = pot.x + leaf.x
+    const y = pot.y - 12 + leaf.y
+    g.ellipse(x, y, leaf.r * 0.62, leaf.r).fill(leaf.dark ? PALETTE.leafDark : PALETTE.leaf)
+    g.moveTo(x, y + leaf.r * 0.7)
+      .lineTo(x + Math.sin(leaf.angle) * leaf.r * 0.6, y - leaf.r * 0.6)
+      .stroke({ width: 1, color: shade(PALETTE.leafDark, 0.2), alpha: 0.6 })
   }
 }
 

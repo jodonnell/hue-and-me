@@ -16,6 +16,8 @@ export const DECOR_WIDTHS: Readonly<Record<DecorKind, number>> = {
   swatchPoster: 1,
   brandPoster: 1,
   primerPoster: 1,
+  hangingPlant: 1,
+  lamp: 1,
 }
 
 /**
@@ -30,7 +32,17 @@ export const DECOR_PLACES: readonly { kind: DecorKind; face: DecorFace; along: n
   { kind: 'brandPoster', face: 'east', along: 2 },
   { kind: 'primerPoster', face: 'east', along: 4 },
   { kind: 'swatchPoster', face: 'east', along: 11 },
+  { kind: 'hangingPlant', face: 'south', along: 8 },
+  { kind: 'hangingPlant', face: 'east', along: 7 },
 ]
+
+/**
+ * Wall lamps hang on every back wall tile `along % LAMP_SPACING === LAMP_PHASE` (high on the wall,
+ * above any poster), so a grown store gets lamps along its new walls too; not where the sign or a
+ * plant hangs (they reach up into the lamp's place).
+ */
+export const LAMP_SPACING = 3
+const LAMP_PHASE = 2
 
 /** Decoration timings (rendering only). */
 export const DOOR_CONFIG = {
@@ -62,26 +74,81 @@ export function planDecor(layout: StoreLayout): ObjectPlan[] {
   const plans: ObjectPlan[] = []
   for (const place of DECOR_PLACES) {
     const width = DECOR_WIDTHS[place.kind]
-    let fits = place.along >= 1
-    for (let i = 0; i < width && fits; i++) {
-      const along = place.along + i
-      const [wx, wy, fx, fy] = place.face === 'south' ? [along, 0, along, 1] : [0, along, 1, along]
-      const wall = tileAt(layout, wx, wy)
-      const floor = tileAt(layout, fx, fy)
-      fits = wall?.kind === 'wall' && floor?.kind === 'floor'
-    }
-    if (!fits) continue
-    const footprint =
-      place.face === 'south'
-        ? { minX: place.along, minY: 1, maxX: place.along + width, maxY: 1 + DECOR_DEPTH }
-        : { minX: 1, minY: place.along, maxX: 1 + DECOR_DEPTH, maxY: place.along + width }
+    if (!fitsOnBackWall(layout, place.face, place.along, width)) continue
     plans.push({
       id: `decor-${place.face}-${place.along}`,
       key: decorKey(place.kind, place.face),
-      footprint,
+      footprint: decorFootprint(place.face, place.along, width),
     })
   }
   return plans
+}
+
+/** A wall lamp: its plan, and the wall it hangs on and the tile along it. */
+export interface LampPlan extends ObjectPlan {
+  face: DecorFace
+  along: number
+}
+
+/** The wall lamps for `layout` (see `LAMP_SPACING`), on the north wall first, then the west. */
+export function planLamps(layout: StoreLayout): LampPlan[] {
+  const lamps: LampPlan[] = []
+  const runs: [DecorFace, number][] = [
+    ['south', layout.width],
+    ['east', layout.height],
+  ]
+  for (const [face, length] of runs) {
+    for (let along = LAMP_PHASE; along < length; along += LAMP_SPACING) {
+      if (!fitsOnBackWall(layout, face, along, 1) || underTallDecor(face, along)) continue
+      lamps.push({
+        id: `lamp-${face}-${along}`,
+        key: decorKey('lamp', face),
+        footprint: decorFootprint(face, along, 1),
+        face,
+        along,
+      })
+    }
+  }
+  return lamps
+}
+
+/** Decorations that reach up to where a lamp would hang. */
+const TALL_DECOR: ReadonlySet<DecorKind> = new Set(['storeSign', 'hangingPlant'])
+
+/** Whether a tall decoration (`TALL_DECOR`) hangs on this wall tile. */
+function underTallDecor(face: DecorFace, along: number): boolean {
+  return DECOR_PLACES.some(
+    (place) =>
+      place.face === face &&
+      TALL_DECOR.has(place.kind) &&
+      along >= place.along &&
+      along < place.along + DECOR_WIDTHS[place.kind]
+  )
+}
+
+/** Whether every tile a decoration covers is back wall with floor in front of it. */
+function fitsOnBackWall(
+  layout: StoreLayout,
+  face: DecorFace,
+  start: number,
+  width: number
+): boolean {
+  if (start < 1) return false
+  for (let i = 0; i < width; i++) {
+    const along = start + i
+    const [wx, wy, fx, fy] = face === 'south' ? [along, 0, along, 1] : [0, along, 1, along]
+    if (tileAt(layout, wx, wy)?.kind !== 'wall' || tileAt(layout, fx, fy)?.kind !== 'floor') {
+      return false
+    }
+  }
+  return true
+}
+
+/** A decoration's footprint: a sliver on the floor against its wall, so it sorts behind anyone. */
+function decorFootprint(face: DecorFace, along: number, width: number) {
+  return face === 'south'
+    ? { minX: along, minY: 1, maxX: along + width, maxY: 1 + DECOR_DEPTH }
+    : { minX: 1, minY: along, maxX: 1 + DECOR_DEPTH, maxY: along + width }
 }
 
 /** A doorway: a run of entrance tiles along a row, closed by two sliding leaves. */

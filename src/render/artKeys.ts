@@ -18,7 +18,15 @@ export type CharacterLook = 'teal' | 'orange'
 export type CharacterView = 'front' | 'back'
 
 /** What hangs on a back wall (see `storeDecor.ts`). */
-export type DecorKind = 'storeSign' | 'swatchPoster' | 'brandPoster' | 'primerPoster'
+export type DecorKind =
+  'storeSign' | 'swatchPoster' | 'brandPoster' | 'primerPoster' | 'hangingPlant' | 'lamp'
+
+/**
+ * Which tall back wall a wall tile belongs to: the north row (its face looks south), the west
+ * column (its face looks east), or the corner where they meet. The art is a thin wall standing at
+ * the floor's edge of its tile, so it needs to know which edge.
+ */
+export type WallRun = 'north' | 'west' | 'corner'
 
 /** Which way a wall decoration faces: south (on the north wall) or east (on the west wall). */
 export type DecorFace = 'south' | 'east'
@@ -28,7 +36,7 @@ export type DoorSign = 'open' | 'closed'
 
 export type ArtKey =
   | `floor/${FloorKind}`
-  | 'wall/back'
+  | `wall/back/${WallRun}`
   | 'wall/front'
   | 'door/warehouse'
   /** The locked warehouse door in a low (cut-away) wall. */

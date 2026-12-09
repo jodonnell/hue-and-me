@@ -43,6 +43,7 @@ import {
   type Footprint,
 } from './depth'
 import { createEffectViews } from './effectViews'
+import { createLighting } from './lightViews'
 import {
   customerInDoorway,
   doorAlpha,
@@ -50,6 +51,7 @@ import {
   doorWanted,
   entranceDoorways,
   planDecor,
+  planLamps,
   slideDoor,
   type Doorway,
 } from './storeDecor'
@@ -295,14 +297,26 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   const focusFloorLayer = new Container()
   const objectLayer = new Container({ sortableChildren: true })
   const labelLayer = new Container({ sortableChildren: true })
-  storeLayer.addChild(floorLayer, focusFloorLayer, objectLayer)
+  // Faked lighting: sunlight and wall shadow on the floor, lamp glows over the store, and a
+  // vignette and leaves over the whole view (under the speech bubbles).
+  const lighting = createLighting(app.renderer)
+  // The wall lamps hang over their own glow (high on the back walls, in front of nothing).
+  const lampLayer = new Container()
+  storeLayer.addChild(
+    floorLayer,
+    lighting.floor,
+    focusFloorLayer,
+    objectLayer,
+    lighting.lights,
+    lampLayer
+  )
   world.addChild(storeLayer, labelLayer)
   const localId = options.localPlayerId ?? 'p1'
   // Over the store, outside the camera: the customers' speech bubbles, then the arrows to pings
   // off screen.
   const bubbleLayer = new Container()
   const screenLayer = new Container()
-  app.stage.addChild(world, bubbleLayer, screenLayer)
+  app.stage.addChild(world, lighting.ambient, bubbleLayer, screenLayer)
   const bubbles = createSpeechBubbleViews(bubbleLayer, config)
   const pingMarkers = options.pings ?? (() => [])
   const pings = createPingViews({
@@ -424,6 +438,12 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     }
     // Walls, stations, and the posters and signs on the back walls.
     const plans = [...planObjects(next), ...planDecor(next)]
+    lighting.build(next)
+    for (const child of lampLayer.removeChildren()) child.destroy()
+    for (const lamp of planLamps(next)) {
+      const p = worldToScreen(lamp.footprint.minX, lamp.footprint.minY)
+      lampLayer.addChild(placeSprite(atlas, lamp.key, p.x, p.y))
+    }
     statics = plans.map((plan) => {
       const p = worldToScreen(plan.footprint.minX, plan.footprint.minY)
       const sprite = placeSprite(atlas, plan.key, p.x, p.y)
@@ -503,6 +523,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     if (on === contrastOn) return
     contrastOn = on
     storeLayer.filters = on ? [contrastFilter] : []
+    lighting.setEnabled(!on)
     app.renderer.background.color = on ? HIGH_CONTRAST_BACKGROUND : PALETTE.background
   }
 
@@ -704,6 +725,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       ticker.deltaMS,
       ticker.lastTime
     )
+    lighting.update(app.screen.width, app.screen.height, ticker.lastTime, still)
     const halfSize = config.playerHalfSize / config.positionScale
     for (const view of views) updatePlayer(view, ticker.deltaMS)
     for (const [id, entry] of players) {
@@ -1176,6 +1198,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     floats.clear()
     shelfMarks = []
     card = null
+    lighting.destroy()
     app.destroy(true, { children: true })
     focusFilter.destroy()
     contrastFilter.destroy()

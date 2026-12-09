@@ -1,30 +1,45 @@
 /** Placeholder art colours. Rendering only; matches the menu's ink, cream, teal and orange. */
 export const PALETTE = {
-  background: 0x3a2f2a,
+  /** Night outside the store (the lit shop reads as a warm diorama against it). */
+  background: 0x262b39,
   ink: 0x2b2420,
   shadow: 0x2b2420,
   cream: 0xfffaf2,
   paper: 0xfbf4e8,
 
-  employeeFloor: 0xe6c39a,
-  employeeFloorLine: 0xcfa577,
-  customerFloor: 0xf3e9d8,
-  customerFloorLine: 0xddcdb4,
+  employeeFloor: 0xc98a52,
+  employeeFloorLine: 0x8f562c,
+  /** Plank tones, cycled across the boards so the floor doesn't read as one flat colour. */
+  floorPlanks: [0xc98a52, 0xbf7f48, 0xd29560, 0xc4844d],
+  customerFloor: 0xeee7dc,
+  customerFloorLine: 0xcdc2b2,
   queueMark: 0x1f9e94,
   equipmentMark: 0xf08a3c,
   openingMat: 0xb8a48a,
   entranceMat: 0x9c4a3a,
 
-  wallTop: 0xf6e7cf,
+  wallTop: 0xf3ece2,
   wallSide: 0xe2c3a1,
   wallBand: 0x1f9e94,
+  /** Subway tiles on the tall walls, their grout, and the teal wainscot under them. */
+  wallTile: 0xf5ecdc,
+  wallGrout: 0xd9c9b0,
+  wainscot: 0x2a7f7a,
+  /** The low front walls: a pale stone ledge. */
+  ledgeTop: 0xf2ece3,
+  ledgeSide: 0xd8cbb9,
+  lampShade: 0x2e2a2c,
+  lampLight: 0xffc879,
+  leaf: 0x4f8f4a,
+  leafDark: 0x2f6a38,
+  pot: 0xc4673f,
   door: 0x8a5a3c,
   doorLock: 0xf2c14e,
 
   wood: 0xd59a62,
   woodLight: 0xeec28c,
   counterTop: 0xfff4e2,
-  counterBody: 0x5d8fa6,
+  counterBody: 0x2f7f79,
   metal: 0xb7c0c7,
   metalDark: 0x7d8890,
   mixerBody: 0x6a7fc1,
