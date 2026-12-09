@@ -73,7 +73,7 @@ export interface LidGauge {
   stationId: string
   slot: number
   canId: string
-  /** An auto-lid hammer sealing the can by itself (no mallet; "Sealing n%"). */
+  /** An auto-lid hammer sealing the can by itself (no mallet; just the bar). */
   auto: boolean
   /** Ticks of hammering done, out of `total`. */
   ticks: number

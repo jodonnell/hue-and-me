@@ -21,11 +21,12 @@ import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
 /*
  * What the lid station and the shaker show above them (Mixing spec steps 4 and 5), drawn from
  * sim state each frame:
- * - lid station: a progress bar with "Hammer n%" while a lid is loose or part hammered, and,
+ * - lid station: a floating progress bar (no words) while a lid is loose or part hammered, and,
  *   for every blow, a mallet striking with a burst of impact lines;
  * - shaker: a clock filling clockwise from twelve with the seconds left, the machine and its can
  *   shaking while it runs, and a green "Done" badge once it has finished.
- * An auto-lid hammer shows "Sealing n%" instead of the mallet. (The small state tags that were
+ * An auto-lid hammer shows the same bar (with "Paused" while production is stopped) instead of
+ * the mallet. (The small state tags that were
  * under every machine, "Free", "In use", "Done" and so on, are gone.)
  * With reduced motion the mallet, the bursts and the shaking are left out; the bar, the clock
  * and the badge (static) still say everything.
@@ -175,19 +176,14 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
         const p = anchorAbove(station, gauge.slot, GAUGE_LIFT)
         entry.root.position.set(p.x, p.y)
         entry.root.zIndex = p.y
-        const percent = Math.floor(fraction * 100)
-        setLabel(
-          entry,
-          !gauge.auto
-            ? `Hammer ${percent}%`
-            : running
-              ? `Sealing ${percent}%`
-              : `Paused · ${percent}%`
-        )
-        // A cream pill with the words over the bar.
-        const pad = 7
-        const pillW = Math.max(BAR_WIDTH, entry.label.width) + pad * 2
-        const pillH = pad * 2 + entry.label.height + 3 + BAR_HEIGHT
+        // Just the bar; only a held auto-lid hammer says so in words.
+        setLabel(entry, gauge.auto && !running ? 'Paused' : '')
+        const words = entry.labelText !== ''
+        entry.label.visible = words
+        // A cream pill round the bar (and the words over it, if any).
+        const pad = words ? 7 : 4
+        const pillW = Math.max(BAR_WIDTH, words ? entry.label.width : 0) + pad * 2
+        const pillH = pad * 2 + (words ? entry.label.height + 3 : 0) + BAR_HEIGHT
         const barTop = -pad - BAR_HEIGHT
         entry.bar
           .clear()
