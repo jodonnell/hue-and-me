@@ -128,12 +128,19 @@ describe('order amounts', () => {
     expect(tolerancesAt(100)).toEqual({ sale: 20, perfect: 8 })
   })
 
-  it('are drawn by the day’s weights: about 3 in 4 cans full, the rest 1–3 oz', () => {
-    expect(amountWeights(1)).toEqual([
+  it('are drawn by the day’s weights: full cans on days 1–2, then 7 in 8 full (7.3)', () => {
+    // 7.3: before the first row (day 3) every can is full.
+    expect(amountWeights(2)).toEqual([
+      { amount: 100, weight: 0 },
+      { amount: 200, weight: 0 },
+      { amount: 300, weight: 0 },
+      { amount: 400, weight: 1 },
+    ])
+    expect(amountWeights(3)).toEqual([
       { amount: 100, weight: 1 },
       { amount: 200, weight: 1 },
       { amount: 300, weight: 2 },
-      { amount: 400, weight: 12 },
+      { amount: 400, weight: 28 },
     ])
     const counts = (day: number) => {
       const seen = new Map<number, number>()
@@ -143,18 +150,18 @@ describe('order amounts', () => {
       }
       return seen
     }
-    const early = counts(1)
-    expect([...early.keys()].sort()).toEqual([100, 200, 300, 400])
-    expect(early.get(400)! / 4000).toBeGreaterThan(0.72)
-    expect(early.get(400)! / 4000).toBeLessThan(0.78)
-    expect(early.get(300)! / 4000).toBeGreaterThan(0.1)
-    expect(early.get(300)! / 4000).toBeLessThan(0.15)
-    // Later in the campaign small cans are a little more common (10 of 16 full).
-    const late = counts(16)
-    expect(late.get(400)! / 4000).toBeGreaterThan(0.59)
-    expect(late.get(400)! / 4000).toBeLessThan(0.66)
-    expect(late.get(100)!).toBeGreaterThan(early.get(100)!)
-    expect(averageAmountShare(1)).toBeCloseTo(57 / 64)
+    expect([...counts(1).entries()]).toEqual([[400, 4000]])
+    expect([...counts(2).entries()]).toEqual([[400, 4000]])
+    const later = counts(3)
+    expect([...later.keys()].sort()).toEqual([100, 200, 300, 400])
+    expect(later.get(400)! / 4000).toBeGreaterThan(0.85)
+    expect(later.get(400)! / 4000).toBeLessThan(0.9)
+    expect(later.get(300)! / 4000).toBeGreaterThan(0.045)
+    expect(later.get(300)! / 4000).toBeLessThan(0.08)
+    // No more common later in the campaign.
+    expect(amountWeights(30)).toEqual(amountWeights(3))
+    expect(averageAmountShare(1)).toBe(1)
+    expect(averageAmountShare(3)).toBeCloseTo(121 / 128)
     // The same seed, order and item always ask for the same amount.
     expect(orderItemAmount(7, 1, 12, 0)).toBe(orderItemAmount(7, 1, 12, 0))
   })

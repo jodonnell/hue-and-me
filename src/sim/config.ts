@@ -728,6 +728,14 @@ const values = {
     basePrice: 20,
     /** Added to the selling price by complexity 1, 2, 3, 4 (number of ingredients), in dollars. */
     complexityPremiums: [0, 4, 10, 18],
+    /**
+     * 7.3: the part of a can's price that doesn't scale with its amount, in dollars (the can, its
+     * sheen and the work, which cost the same for any amount). A can smaller than a full one sells
+     * for this plus the rest of the full can's price × its amount ÷ `canSizeOunces`, rounded once;
+     * a full can sells for its full price. $8 keeps every color and sheen at every amount above
+     * its material cost (purely by the ounce, 1 oz of White Matte would sell for $5 and cost $6).
+     */
+    canBasePrice: 8,
     /** Material cost of one empty can, lid included, in dollars. */
     canCost: 3,
     /** Shared cash at the start of a campaign, in dollars. */
@@ -750,9 +758,11 @@ const values = {
     /**
      * Bonus for a perfect mix (5.4: every ingredient within `mixing.perfectToleranceOunces`):
      * whole percent of that can's price, paid with the sale, rounded to whole dollars, half up,
-     * and at least $1.
+     * and at least `minPerfectMixBonus`.
      */
     perfectMixBonusPercent: 10,
+    /** The least a perfect mix's bonus pays, in whole dollars (7.3: moved here from the code). */
+    minPerfectMixBonus: 1,
   },
   /** Delivering paint to customers (the Mixing spec steps 6 and 7). */
   delivery: {
@@ -847,13 +857,16 @@ const values = {
    * busier early days earn about twice as much): a pair of human-speed bots can afford a second
    * shaker at the end of day 6–7 and a third at the end of day 10–11. Machines (`machines`) are
    * bought through the shop's equipment tab; the worktable and supply rack come with the
-   * warehouse.
+   * warehouse. 7.3: the shaker $1,500 → $1,250. Small cans (from day 3) earn a share of the price
+   * for nearly a full can's work, and a slow pair is labour-bound from about day 7, so they cost
+   * it about a day's savings; at $1,250 its third shaker comes after days 13–16 over seeds 1–12
+   * (at $1,500 with full cans only, 14–17), and a good pair's after day 11–12.
    */
   equipment: {
     worktable: 400,
     supplyRack: 550,
     lidStation: 750,
-    shaker: 1500,
+    shaker: 1250,
     mixer: 2050,
     autoLidHammer: 3000,
     expressShaker: 4150,
@@ -1279,15 +1292,21 @@ const values = {
     /**
      * How often each can in an order asks for each amount (7.2), by its ounces (each one of
      * `orderAmountsOunces`; an amount left out weighs 0), from day `fromDay` on (rows in day
-     * order; before the first row every can is a full one). Weights are relative and whole. From
-     * the start 3 in 4 cans are 4 oz (12 of 16) and the rest spread over 1–3 oz (3 oz a little
-     * more often); from day 16 small cans get a little more common (10 of 16 full). The tutorial's
-     * customers always ask for a full can. See `amountWeights` in `demand.ts`.
+     * order; before the first row every can is a full one). Weights are relative and whole. The
+     * tutorial's customers always ask for a full can. See `amountWeights` in `demand.ts`.
+     *
+     * 7.3: from day 3 (days 1–2 are for learning the recipes), 1 in 8 cans asks for less than a
+     * full can (28 of 32 full; 1, 1 and 2 of 32 for 1, 2 and 3 oz), all campaign. 7.2 had 1 in 4
+     * from day 1, rising to 3 in 8 from day 16. A small can sells for $8 plus its share of the
+     * rest of the price (`pricing.canBasePrice`) but takes nearly a full can's work (shaking, lid,
+     * hammer, hand-over), and a slow pair spoils more of them (tighter tolerances): with 1 in 4,
+     * its third shaker came after days 16–20 over seeds 1–12 (at the old $1,500 shaker). More of
+     * them late make a good pair's late days nearly all gold (they pour faster).
      */
-    amountWeights: [
-      { fromDay: 1, byOunces: { 1: 1, 2: 1, 3: 2, 4: 12 } },
-      { fromDay: 16, byOunces: { 1: 2, 2: 2, 3: 2, 4: 10 } },
-    ] as { fromDay: number; byOunces: Record<number, number> }[],
+    amountWeights: [{ fromDay: 3, byOunces: { 1: 1, 2: 1, 3: 2, 4: 28 } }] as {
+      fromDay: number
+      byOunces: Record<number, number>
+    }[],
     /**
      * Queue patience: from arriving until their order is taken. 5.10: 45 → 50 s, since whoever
      * would take the order is now often in the warehouse fetching a case or a cartridge.
@@ -1364,6 +1383,10 @@ const values = {
      * the extra patience (bench, radio) lifted nearly every late day to gold for human-speed bots;
      * days 21–25 now ask for 15–17 cans and days 26+ for 17–19 (a can or two more, 13–15 and
      * 14–16, still left 8–9 of 10 late days gold).
+     * 7.3: days 21–25 16–17 and days 26+ 18–20 (a can more at the bottom of the first and the
+     * top of the second): with small cans (quicker to pour) and the cheaper shaker a good pair
+     * was gold on 9–10 late days on 5 of 12 seeds; now 4–9 (1 of 12 at 9), losing at most 2 a
+     * day.
      */
     demand: [
       { fromDay: 1, cans: { min: 8, max: 10 } },
@@ -1373,8 +1396,8 @@ const values = {
       { fromDay: 10, cans: { min: 11, max: 13 } },
       { fromDay: 13, cans: { min: 11, max: 13 } },
       { fromDay: 16, cans: { min: 11, max: 13 } },
-      { fromDay: 21, cans: { min: 15, max: 17 } },
-      { fromDay: 26, cans: { min: 17, max: 19 } },
+      { fromDay: 21, cans: { min: 16, max: 17 } },
+      { fromDay: 26, cans: { min: 18, max: 20 } },
     ],
   },
   /**

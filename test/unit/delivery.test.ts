@@ -764,10 +764,60 @@ describe('orders in any size (7.2)', () => {
     expect(done.cans).toEqual([])
     expect(done.orders).toEqual([])
     expect(done.stats).toMatchObject({ cansSold: 1, customersServed: 1 })
-    // 7.2 leaves prices as they are (7.3 scales them): the $26 sale, the $3 tip and $1 walk-out.
-    expect(done.cash).toBe(start.cash + SKY_BLUE_MATTE + 3 + 1)
+    // 7.3: $8 a can plus half the other $18, $17; a 10% tip ($1.70, so $2) and 5% for walking
+    // out ($0.85, so $1), both of the order's $17.
+    expect(SKY_BLUE_MATTE).toBe(26)
+    expect(orderItemPrice(twoOunces)).toBe(17)
+    expect(done.cash).toBe(start.cash + 17 + 2 + 1)
+    expect(done.stats).toMatchObject({ sales: 17, tips: 3, walkOutTips: 1 })
+    expect(done.moneyEvents.map((e) => [e.kind, e.amount])).toEqual([
+      ['sale', 17],
+      ['tip', 2],
+      ['walkOut', 1],
+    ])
     expect(done.customers[0]).toMatchObject({ phase: 'leaving', exit: 'happy' })
     expect(act(done, { p1: 'interact' }).cash).toBe(done.cash)
+  })
+
+  it('pays a small can its own price, with a perfect-mix bonus of 10% of that (7.3)', () => {
+    const oneOunce: OrderItem = { ...twoOunces, amount: 100 }
+    const threeOunces: OrderItem = { ...twoOunces, amount: 300 }
+    // $8 + $18 × ¼ = $12.50, so $13; $8 + $18 × ¾ = $21.50, so $22.
+    expect(orderItemPrice(oneOunce)).toBe(13)
+    expect(orderItemPrice(threeOunces)).toBe(22)
+    const cases: [Can, OrderItem, number, number, number, number][] = [
+      // [can, item, price, patience tip, perfect bonus, walk-out tip]
+      // 1 oz: 10% of $13 is $1.30 for the tip and the bonus; 5% is $0.65, so $1.
+      [small({ white: 0.75, blue: 0.25 }), oneOunce, 13, 1, 1, 1],
+      // 3 oz: 10% of $22 is $2.20, so $2 each; 5% is $1.10, so $1.
+      [small({ white: 2.25, blue: 0.75 }), threeOunces, 22, 2, 2, 1],
+      // 2 oz, sold but not perfect (Blue 0.2 oz off, beyond the ±0.13 oz at 2 oz): no bonus.
+      [small({ white: 1.5, blue: 0.7 }), twoOunces, 17, 2, 0, 1],
+    ]
+    for (const [can, orderItem, price, tip, bonus, walkOut] of cases) {
+      const start = shop({ p1: AT_CUSTOMER_1, cans: [can], orders: [order(1, [orderItem])] })
+      const done = act(start, { p1: 'interact' }, WITH_BONUS)
+      const label = `${orderItem.amount / 100} oz`
+      expect(done.orders, label).toEqual([])
+      expect(done.cash, label).toBe(start.cash + price + tip + bonus + walkOut)
+      expect(done.stats, label).toMatchObject({
+        sales: price,
+        tips: tip + bonus + walkOut,
+        mixBonuses: bonus,
+        walkOutTips: walkOut,
+      })
+    }
+    // The bonus is at least `pricing.minPerfectMixBonus`.
+    const generous: Config = {
+      ...WITH_BONUS,
+      pricing: { ...WITH_BONUS.pricing, minPerfectMixBonus: 5 },
+    }
+    const start = shop({
+      p1: AT_CUSTOMER_1,
+      cans: [small({ white: 0.75, blue: 0.25 })],
+      orders: [order(1, [oneOunce])],
+    })
+    expect(act(start, { p1: 'interact' }, generous).stats.mixBonuses).toBe(5)
   })
 
   it('refuses a full can for a 2 oz order, and a 2 oz can for a full one, saying so', () => {

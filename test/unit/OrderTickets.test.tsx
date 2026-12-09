@@ -233,6 +233,10 @@ describe('the ticket strip', () => {
     press('KeyQ')
     expect(ticket(1)).toHaveTextContent('2 oz Butter Up, Matte')
     expect(ticket(1)).toHaveTextContent('4 oz Butter Up, Matte')
+    // 7.3: each item's price is the price at its amount: $8 plus half the other $18 of $26.
+    const prices = [...ticket(1).querySelectorAll('.color-price')].map((p) => p.textContent)
+    expect(prices).toEqual(['$17', '$26'])
+    expect(ticket(1)).toHaveTextContent('Total $43')
   })
 
   it('is hidden with no orders', () => {

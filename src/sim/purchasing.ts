@@ -883,8 +883,9 @@ export function forecastDayNumber(day: Readonly<Pick<DayState, 'number' | 'phase
 /**
  * The forecast for day `day` with these unlocks: the demand table's range of cans, and an even
  * share of it for each unlocked sheen, and the unlocked colors' average ounces per can of each
- * unlocked ingredient (weighted as customers pick them, see `colorWeight`, and by the amounts they
- * ask for, `averageAmountShare`) times it (rounded outwards). Never uses the seeded schedule.
+ * unlocked ingredient (weighted as customers pick them, see `colorWeight`; the low end also by
+ * the amounts they ask for, `averageAmountShare`, the high end for full cans) times it (rounded
+ * outwards). Never uses the seeded schedule.
  */
 export function dayForecast(
   day: number,
@@ -910,9 +911,12 @@ export function dayForecast(
       0
     )
     if (totalWeight <= 0 || used === 0) return []
-    // 7.2: cans asking for less than a full can use less of everything.
-    const perCan = (used / totalWeight) * averageAmountShare(day, config)
-    return [{ id, min: Math.floor(min * perCan), max: Math.ceil(max * perCan) }]
+    // 7.2: cans asking for less than a full can use less of everything. 7.3: only the low end
+    // counts on them; the high end is for full cans, as a day may bring few small ones (buying
+    // to an average left a fast pair a cartridge of White short on its day 4).
+    const perCan = used / totalWeight
+    const low = perCan * averageAmountShare(day, config)
+    return [{ id, min: Math.floor(min * low), max: Math.ceil(max * perCan) }]
   })
   return {
     day,

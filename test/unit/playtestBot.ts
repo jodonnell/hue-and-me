@@ -216,10 +216,10 @@ export interface BotReport {
   /** Share of patience left when served. */
   patienceLeft: number[]
   /**
-   * Every served order: its cans, the complexity of its hardest color, and the share of patience
-   * left when it completed.
+   * Every served order: its cans, the complexity of its hardest color, the amount each can asked
+   * for (7.3, hundredths of an ounce), and the share of patience left when it completed.
    */
-  served: { cans: number; complexity: number; patienceLeft: number }[]
+  served: { cans: number; complexity: number; amounts: number[]; patienceLeft: number }[]
   /**
    * Share of shaker capacity in use over working ticks (open or after hours): each tick, the
    * share of shaker slots holding a can that was still shaking.
@@ -294,6 +294,14 @@ interface Bot {
   /** Making way for the partner (5.10: in the warehouse doorway): walk to this tile and wait. */
   yieldTo: { tile: TilePoint; ticks: number } | null
   last: { x: number; y: number }
+  /**
+   * 7.3: the tile the bot has been trying to walk out of, for how many ticks, and how often it
+   * has wriggled. Two bots can wedge each other in a corner (one boxed in by walls and its
+   * partner, the partner straightening up into it), where neither the stuck nor the give-way rule
+   * frees them: after `WEDGED_SECONDS` in one tile with a walking input, it wriggles a few steps
+   * in a direction that turns with each try (see `wriggle`).
+   */
+  wedged: { tile: string; ticks: number; tries: number }
   /**
    * Getting nearer the tile it's walking to: the closest it has been (in tiles, Manhattan) and
    * for how many ticks it hasn't got any closer. Two bots walking towards each other can each
@@ -441,6 +449,17 @@ function moveToward(
   if (Math.abs(me.x - cx) >= Math.abs(me.y - cy)) return { moveX: sign(cx - me.x), moveY: 0 }
   return { moveX: 0, moveY: sign(cy - me.y) }
 }
+
+/** 7.3: seconds a bot tries to walk out of one tile before it counts as wedged (see `wriggle`). */
+const WEDGED_SECONDS = 4
+
+/** The directions a wedged bot tries in turn (see `wriggle`). */
+const WRIGGLES: readonly { moveX: -1 | 0 | 1; moveY: -1 | 0 | 1 }[] = [
+  { moveX: -1, moveY: 0 },
+  { moveX: 0, moveY: 1 },
+  { moveX: 1, moveY: 0 },
+  { moveX: 0, moveY: -1 },
+]
 
 /**
  * A way round a partner blocking the path: a few steps to a free side tile (preferring `side`),
@@ -686,6 +705,7 @@ export function runBots(
       sidestep: null,
       yieldTo: null,
       last: { x: p?.x ?? 0, y: p?.y ?? 0 },
+      wedged: { tile: '', ticks: 0, tries: 0 },
       progress: { target: '', best: Infinity, ticks: 0 },
     }
   })
@@ -709,7 +729,7 @@ export function runBots(
     shakerBusyTicks: 0,
   }
   /** Each order's cans and hardest complexity, noted when it's placed. */
-  const orderShape = new Map<number, { cans: number; complexity: number }>()
+  const orderShape = new Map<number, { cans: number; complexity: number; amounts: number[] }>()
   const arrivedAt = new Map<string, number>()
   const leaving = new Set<string>()
   const orderPlaced = new Map<number, number>()
@@ -1393,6 +1413,28 @@ export function runBots(
     )
   }
 
+  /**
+   * 7.3: a bot that has been trying to walk out of the same tile for `WEDGED_SECONDS` (sidesteps
+   * and giving way included) is wedged: it walks a few steps straight in one direction, turning
+   * a quarter with each try (the second bot starting opposite the first), so one of the two
+   * soon frees the other. Never triggers while the bot gets anywhere.
+   */
+  function wriggle(bot: Bot, me: { x: number; y: number }, input: PlayerInput): void {
+    const t = tileOf(me, config)
+    const tile = `${t.x},${t.y}`
+    const walking = input.moveX !== 0 || input.moveY !== 0
+    if (!walking || tile !== bot.wedged.tile) {
+      bot.wedged = { tile, ticks: 0, tries: 0 }
+      return
+    }
+    bot.wedged.ticks += 1
+    if (bot.wedged.ticks < config.tickRate * WEDGED_SECONDS) return
+    const turn = (bot.wedged.tries + (bot === bots[0] ? 0 : 2)) % WRIGGLES.length
+    bot.wedged = { tile, ticks: 0, tries: bot.wedged.tries + 1 }
+    bot.yieldTo = null
+    bot.sidestep = { ...WRIGGLES[turn], ticks: Math.round(config.tickRate * 0.75) }
+  }
+
   function inputFor(state: GameState, bot: Bot): PlayerInput {
     if (bot.yieldTo) {
       bot.yieldTo.ticks -= 1
@@ -1521,6 +1563,7 @@ export function runBots(
           bot.sidestep = sidestep(state, me, input, bot.id === 'p1' ? -1 : 1, config)
         }
       }
+      if (me) wriggle(bot, me, input)
       if (me) bot.last = { x: me.x, y: me.y }
     }
     const before = state
@@ -1617,6 +1660,7 @@ export function runBots(
         orderPlaced.set(o.number, o.placedTick)
         orderShape.set(o.number, {
           cans: o.items.length,
+          amounts: o.items.map((item) => item.amount),
           complexity: Math.max(
             ...o.items.map((item) => {
               const color = colorByCode(item.color, config)

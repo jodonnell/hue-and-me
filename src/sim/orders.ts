@@ -34,13 +34,17 @@ function refuse<T>(reason: string): Outcome<T> {
   return { ok: false, reason }
 }
 
-/** Selling price of an order item, in whole dollars (0 for an unknown color). */
+/**
+ * Selling price of an order item, in whole dollars (0 for an unknown color): 7.3, the price of
+ * its color at the item's amount (`colorPrice`), whatever can fills it (a can fills an item only
+ * when it sells at that amount, 7.2).
+ */
 export function orderItemPrice(
-  item: Readonly<Pick<OrderItem, 'color' | 'sheen'>>,
+  item: Readonly<Pick<OrderItem, 'color' | 'sheen' | 'amount'>>,
   config: Config = CONFIG
 ): number {
   const color = colorByCode(item.color, config)
-  return color ? colorPrice(color, item.sheen, config) : 0
+  return color ? colorPrice(color, item.sheen, config, item.amount) : 0
 }
 
 /** What the whole order sells for, in whole dollars. */

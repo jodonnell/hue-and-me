@@ -146,7 +146,7 @@ export function canMatchesItem(
 
 /**
  * The bonus a can earns on top of its item's price (5.4): `perfectMixBonusPercent` of the price,
- * rounded half up, at least $1, for a perfect mix of the item's color; else 0.
+ * rounded half up, at least `minPerfectMixBonus`, for a perfect mix of the item's color; else 0.
  */
 export function mixBonusFor(
   can: Readonly<Pick<Can, 'ounces'>>,
@@ -159,7 +159,10 @@ export function mixBonusFor(
     ? Math.max(0, config.pricing.perfectMixBonusPercent)
     : 0
   if (percent === 0) return 0
-  return Math.max(1, roundDollars((orderItemPrice(item, config) * percent) / 100))
+  const least = Number.isFinite(config.pricing.minPerfectMixBonus)
+    ? Math.max(0, config.pricing.minPerfectMixBonus)
+    : 0
+  return Math.max(least, roundDollars((orderItemPrice(item, config) * percent) / 100))
 }
 
 /**

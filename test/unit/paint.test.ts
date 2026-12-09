@@ -4,6 +4,7 @@ import {
   canStillBecome,
   closestColor,
   colorByCode,
+  colorPrice,
   complexity,
   formatOunces,
   mixAccuracy,
@@ -11,6 +12,7 @@ import {
   matchColor,
   matchMix,
   noOunces,
+  orderAmounts,
   recipeForAmount,
   recipeOunces,
   recipeParts,
@@ -306,6 +308,69 @@ describe('prices and costs', () => {
         expect(price).toBeGreaterThan(materialCost(recipeOunces(color), sheen.id))
       }
     }
+  })
+
+  it('prices a can by its amount: $8 a can plus the rest by the ounce, rounded once (7.3)', () => {
+    const at = (code: string, sheen: SheenId, ounces: number, config = CONFIG) =>
+      colorPrice(colorByCode(code)!, sheen, config, ounces * 100)
+    expect(CONFIG.pricing.canBasePrice).toBe(8)
+    // [color, sheen, 1 oz, 2 oz, 3 oz, 4 oz]: $8 + (full − $8) × amount ÷ 4.
+    const table: [string, SheenId, number, number, number, number][] = [
+      // $20: 8 + 3, 6, 9.
+      ['WHT-01', 'matte', 11, 14, 17, 20],
+      // $26: 12.50 → 13, 17, 21.50 → 22, half up.
+      ['BLU-02', 'matte', 13, 17, 22, 26],
+      // $31: 13.75 → 14, 19.50 → 20, 25.25 → 25.
+      ['PNK-01', 'semiGloss', 14, 20, 25, 31],
+      // $45: 17.25 → 17, 26.50 → 27, 35.75 → 36.
+      ['PUR-04', 'satin', 17, 27, 36, 45],
+    ]
+    for (const [code, sheen, ...prices] of table) {
+      expect(
+        [1, 2, 3, 4].map((q) => at(code, sheen, q)),
+        code
+      ).toEqual(prices)
+      // A full can is the price as before (the default amount).
+      expect(colorPrice(colorByCode(code)!, sheen)).toBe(prices[3])
+    }
+    // Every amount an order may ask for: whole dollars, never more for less paint, and a full
+    // can at exactly its full-can price.
+    for (const color of CONFIG.colors) {
+      for (const sheen of CONFIG.sheens) {
+        const prices = orderAmounts().map((a) => colorPrice(color, sheen.id, CONFIG, a))
+        for (const price of prices) expect(Number.isInteger(price)).toBe(true)
+        expect([...prices].sort((a, b) => a - b)).toEqual(prices)
+        expect(prices.at(-1)).toBe(sellingPrice(recipeOunces(color), sheen.id))
+      }
+    }
+    // Rounded once, from the unrounded full price: $8 + $12.50 × 3/4 = $17.375 → $17, not the
+    // rounded $21's $8 + $13 × 3/4 = $17.75 → $18.
+    const fractional = { ...CONFIG, pricing: { ...CONFIG.pricing, basePrice: 20.5 } }
+    expect(at('WHT-01', 'matte', 3, fractional)).toBe(17)
+    // With no fixed part, purely by the ounce; a full price under the fixed part isn't scaled.
+    const byOunce = { ...CONFIG, pricing: { ...CONFIG.pricing, canBasePrice: 0 } }
+    expect([1, 2, 3, 4].map((q) => at('BLU-02', 'matte', q, byOunce))).toEqual([7, 13, 20, 26])
+    const cheap = { ...CONFIG, pricing: { ...CONFIG.pricing, basePrice: 1 } }
+    expect(at('WHT-01', 'matte', 1, cheap)).toBe(at('WHT-01', 'matte', 4, cheap))
+  })
+
+  it('sells every color and sheen at every order amount for more than it costs to make (7.3)', () => {
+    // The can and sheen unit cost the same for any amount; the ingredients go by the ounce.
+    let checked = 0
+    for (const color of CONFIG.colors) {
+      for (const sheen of CONFIG.sheens) {
+        for (const amount of orderAmounts()) {
+          const price = colorPrice(color, sheen.id, CONFIG, amount)
+          const cost = materialCost(recipeForAmount(color, amount), sheen.id)
+          expect(price, `${color.code} ${sheen.id} ${amount / 100} oz`).toBeGreaterThan(cost)
+          checked++
+        }
+      }
+    }
+    expect(checked).toBe(CONFIG.colors.length * CONFIG.sheens.length * 4)
+    // 1 oz of White Matte: $11 against $3 + $2 + $1 = $6 (purely by the ounce it'd be $5).
+    expect(colorPrice(colorByCode('WHT-01')!, 'matte', CONFIG, 100)).toBe(11)
+    expect(materialCost(recipeForAmount(colorByCode('WHT-01')!, 100), 'matte')).toBe(6)
   })
 
   it("doesn't price custom mixes or unfinished paint", () => {

@@ -399,12 +399,18 @@ function ingredientDefinition(id: IngredientId, config: Config) {
 /**
  * Selling price of a catalog color, in whole dollars (the Pricing spec): base price + sheen
  * premium + the ingredients' per-ounce prices (non-White) + complexity premium, all from the
- * recipe (a hand-poured can sells at its color's price, however close).
+ * full can's recipe (a hand-poured can sells at its color's price, however close). 7.3: a can of
+ * `amount` hundredths of an ounce (default a full can) sells for a fixed part,
+ * `pricing.canBasePrice` (the can, its sheen and the work), plus the rest of the full can's
+ * price scaled by `amount` ÷ full can, rounded once to the nearest dollar (half up). A full can
+ * is the full price; 2 oz of a $26 color is $8 + $18 × ½ = $17, 1 oz $12.50, so $13. (A full
+ * price under the fixed part isn't scaled at all.)
  */
 export function colorPrice(
   color: Readonly<CatalogColor>,
   sheen: SheenId,
-  config: Config = CONFIG
+  config: Config = CONFIG,
+  amount: number = recipeUnits(config)
 ): number {
   const { pricing } = config
   const recipe = recipeOunces(color, config)
@@ -414,12 +420,15 @@ export function colorPrice(
     (sum, id) => sum + recipe[id] * ingredientDefinition(id, config).pricePerOunce,
     0
   )
-  return roundDollars(
+  const full = recipeUnits(config)
+  const share = full > 0 && Number.isFinite(amount) ? Math.max(0, amount) / full : 1
+  const fullPrice =
     pricing.basePrice +
-      sheenDefinition(sheen, config).pricePremium +
-      perOunce / OUNCE_UNITS +
-      premium
-  )
+    sheenDefinition(sheen, config).pricePremium +
+    perOunce / OUNCE_UNITS +
+    premium
+  const fixed = Math.min(Math.max(0, pricing.canBasePrice), fullPrice)
+  return roundDollars(fixed + (fullPrice - fixed) * share)
 }
 
 /**
