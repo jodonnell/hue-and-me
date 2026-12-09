@@ -55,6 +55,14 @@ export const PALETTE = {
   pigments: [0xe0473c, 0x3b6fd8, 0xf4c63d, 0x3fa35b, 0x2d2d33, 0xd4489b, 0x3cc4d6, 0x8b5a3b],
 } as const
 
+/** A customer's mood as a colour: the patience meter, the order bubble's ring (green to red). */
+export const MOOD_COLORS = {
+  happy: 0x3fa35b,
+  neutral: 0xf4c63d,
+  impatient: 0xf08a3c,
+  angry: 0xe0473c,
+} as const
+
 /** `color` mixed towards black by `amount` (0..1). */
 export function shade(color: number, amount: number): number {
   return mix(color, 0x000000, amount)

@@ -652,9 +652,6 @@ export interface TicketItemHud {
 export interface TicketHud {
   orderNumber: number
   customerId: string
-  /** The game's seed and the day's number (`state.day`): they pick what the customer said. */
-  daySeed: number
-  day: number
   items: TicketItemHud[]
   /** What the order sells for, in whole dollars. */
   total: number
@@ -857,8 +854,6 @@ export function selectTickets(
     return {
       orderNumber: order.number,
       customerId: order.customerId,
-      daySeed: state.day.seed,
-      day: state.day.number,
       items: order.items.map((item, index) => ({
         color: item.color,
         sheen: item.sheen,
@@ -881,8 +876,6 @@ function sameTicket(a: TicketHud, b: TicketHud): boolean {
   return (
     a.orderNumber === b.orderNumber &&
     a.customerId === b.customerId &&
-    a.daySeed === b.daySeed &&
-    a.day === b.day &&
     a.total === b.total &&
     a.status === b.status &&
     a.patienceSeconds === b.patienceSeconds &&

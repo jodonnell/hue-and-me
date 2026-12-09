@@ -1,10 +1,10 @@
 import { decodeGuestMessage } from '@/src/net'
 import {
-  SPEECH_CONFIG,
+  BUBBLE_CONFIG,
+  orderBubbles,
   placeBubble,
-  speechBubbles,
   thinkingBubbles,
-} from '@/src/render/speechBubbles'
+} from '@/src/render/orderBubbles'
 import {
   DEFAULT_KEY_BINDINGS,
   SOUND_CONFIG,
@@ -112,7 +112,7 @@ describe('taking an order: instant feedback', () => {
 
     let s = tick(before, { p1: INTERACT }, NO_ARRIVALS)
     expect(thinkingBubbles(s)).toEqual([{ customerId: 'customer-1', text: '…' }])
-    expect(speechBubbles(s)).toEqual([])
+    expect(orderBubbles(s, 'p1')).toEqual([])
     expect(hudPrompt(selectPlayerHud(s, 'p1', NO_ARRIVALS), DEFAULT_KEY_BINDINGS)).toEqual({
       key: null,
       text: 'Taking the order…',
@@ -132,7 +132,7 @@ describe('taking an order: instant feedback', () => {
     for (let i = 0; i < ORDER_TICKS - 1; i++) s = tick(s, {}, NO_ARRIVALS)
     // Revealed: the order's own bubble takes over.
     expect(thinkingBubbles(s)).toEqual([])
-    expect(speechBubbles(s).map((b) => b.customerId)).toEqual(['customer-1'])
+    expect(orderBubbles(s, 'p1').map((b) => b.customerId)).toEqual(['customer-1'])
   })
 
   it('does nothing harmful, and makes no new sound, when pressed again during the wait', () => {
@@ -191,20 +191,11 @@ describe("a guest's refused prediction", () => {
 describe('the thinking bubble', () => {
   const view = { width: 1280, height: 800 }
   const none = { top: 0, right: 0, bottom: 0, left: 0 }
-  const { width, height } = SPEECH_CONFIG.thinking
-  const { gap, tailHeight } = SPEECH_CONFIG
+  const { width, height } = BUBBLE_CONFIG.thinking
+  const { gap, tailHeight } = BUBBLE_CONFIG
 
   it("goes over the customer's head, its tail pointing down at them", () => {
-    const place = placeBubble(
-      { x: 600, y: 300 },
-      { x: 600, y: 200 },
-      width,
-      height,
-      view,
-      none,
-      [],
-      'above'
-    )!
+    const place = placeBubble({ x: 600, y: 300 }, { x: 600, y: 200 }, width, height, view, none)!
     expect(place.below).toBe(false)
     expect(place.tip).toEqual({ x: 600, y: 200 - gap })
     expect(place.box.y + place.box.height).toBe(200 - gap - tailHeight)
@@ -212,16 +203,7 @@ describe('the thinking bubble', () => {
   })
 
   it('goes under them only when there is no room over them', () => {
-    const high = placeBubble(
-      { x: 600, y: 120 },
-      { x: 600, y: 20 },
-      width,
-      height,
-      view,
-      none,
-      [],
-      'above'
-    )!
+    const high = placeBubble({ x: 600, y: 120 }, { x: 600, y: 20 }, width, height, view, none)!
     expect(high.below).toBe(true)
   })
 })

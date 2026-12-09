@@ -184,8 +184,6 @@ describe('the HUD layout on screen', () => {
         {
           orderNumber: 1,
           customerId: 'customer-1',
-          daySeed: 1,
-          day: 1,
           items: [],
           total: 30,
           status: 'toDo',

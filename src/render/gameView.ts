@@ -28,6 +28,7 @@ import {
   cameraFromPlan,
   easeCamera,
   planCamera,
+  unapplyCamera,
   NO_INSETS,
   type Camera,
   type CameraPlan,
@@ -71,7 +72,7 @@ import { mixerIcons, type MixerIcon } from './machineIcons'
 import { PALETTE, shade } from './palette'
 import type { PingMarker } from './pingPlacement'
 import { createPingViews } from './pingViews'
-import { createSpeechBubbleViews } from './speechBubbleViews'
+import { createOrderBubbleViews } from './orderBubbleViews'
 import { cameraTargets, playArea } from './playArea'
 import { createShaker } from './screenShake'
 import { TICKET_RING_HALF, highlightedCustomer } from './ticketHighlight'
@@ -184,6 +185,8 @@ const ANGRY_ROCK_SPEED = 0.02
 const MIXER_ICON_LIFT = FOCUS_MARKER_LIFT + 44
 /** From the bottom of a customer's badge to the tip of the selected-ticket arrow above it. */
 const TICKET_ARROW_GAP = 46
+/** Canvas pixels between the top of a customer's order bubble and the arrow's tip over it. */
+const BUBBLE_ARROW_GAP = 4
 /** Gap between the top of a can and the bottom of its code tag, in world pixels. */
 const CAN_TAG_GAP = 3
 /** How much higher a raised tag sits (every other slot on a crowded shelf), in world pixels. */
@@ -299,16 +302,20 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   storeLayer.addChild(floorLayer, focusFloorLayer, objectLayer)
   world.addChild(storeLayer, labelLayer)
   const localId = options.localPlayerId ?? 'p1'
-  // Over the store, outside the camera: the customers' speech bubbles, then the arrows to pings
-  // off screen.
+  // Over the store, outside the camera: the customers' order bubbles; over them the arrows and
+  // ping pins (in world pixels: moved with the camera like `world`), so a bubble stacked above a
+  // customer never hides what points at them; then the arrows to pings off screen.
   const bubbleLayer = new Container()
+  const markLayer = new Container()
   const screenLayer = new Container()
-  app.stage.addChild(world, bubbleLayer, screenLayer)
-  const bubbles = createSpeechBubbleViews(bubbleLayer, config)
+  app.stage.addChild(world, bubbleLayer, markLayer, screenLayer)
+  const bubbles = createOrderBubbleViews(bubbleLayer, config)
+  // Each customer's bubble this frame: its top middle on screen (their badge hides meanwhile).
+  let bubbleTops = new Map<string, { x: number; y: number }>()
   const pingMarkers = options.pings ?? (() => [])
   const pings = createPingViews({
     floorLayer: focusFloorLayer,
-    labelLayer,
+    labelLayer: markLayer,
     screenLayer,
     names,
     looks,
@@ -354,7 +361,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   focusFloorLayer.addChild(focusOutline)
   const focusMarker = new Graphics()
   focusMarker.zIndex = Number.MAX_SAFE_INTEGER
-  labelLayer.addChild(focusMarker)
+  markLayer.addChild(focusMarker)
   const focusFilter = new ColorMatrixFilter()
   focusFilter.brightness(1.18, false)
   // The selected ticket's customer: a ring on the floor and an arrow over their badge.
@@ -377,13 +384,13 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   drawFocusMarker(ticketArrow, PALETTE.ticketHighlight)
   ticketArrow.visible = false
   ticketArrow.zIndex = Number.MAX_SAFE_INTEGER - 1
-  labelLayer.addChild(ticketArrow)
+  markLayer.addChild(ticketArrow)
   // The selected ticket's paint kept on the shelf: an arrow over its tag.
   const shelfArrow = new Graphics()
   drawFocusMarker(shelfArrow, PALETTE.ticketHighlight)
   shelfArrow.visible = false
   shelfArrow.zIndex = Number.MAX_SAFE_INTEGER - 1
-  labelLayer.addChild(shelfArrow)
+  markLayer.addChild(shelfArrow)
   const highlightedOrder = options.highlightedOrder ?? (() => null)
   // The tutorial (5.5): what its current step is about gets a ring and an arrow in its own colour.
   const tutorialMarks: { ring: Graphics; arrow: Graphics }[] = []
@@ -554,6 +561,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     const shake = lastState ? shaker.update(lastState, nowMs, shakeOn() && !still) : { x: 0, y: 0 }
     world.scale.set(camera.scale)
     world.position.set(camera.offsetX + shake.x, camera.offsetY + shake.y)
+    markLayer.scale.copyFrom(world.scale)
+    markLayer.position.copyFrom(world.position)
   }
 
   function playerSprites(id: PlayerId): PlayerSprites {
@@ -686,10 +695,34 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     ticketRing.position.set(floor.x, floor.y)
     ticketRing.alpha = view.opacity
     ticketArrow.alpha = view.opacity
-    // Above the mood badge (which bobs with the walk), bouncing gently unless motion is reduced.
-    const badgeY = customers.get(view.id)?.badge.root.y ?? floor.y - ART_HEIGHTS.customerBadge
+    // Above the mood badge or order bubble, bouncing gently unless motion is reduced.
+    const entry = customers.get(view.id)
+    const mark = entry
+      ? markPoint(view.id, entry)
+      : { x: floor.x, y: floor.y - ART_HEIGHTS.customerBadge - TICKET_ARROW_GAP }
     const pulse = still ? 0 : (Math.sin(ticker.lastTime * FOCUS_PULSE_SPEED) + 1) / 2
-    ticketArrow.position.set(floor.x, badgeY - TICKET_ARROW_GAP - pulse * FOCUS_MARKER_BOB)
+    ticketArrow.position.set(mark.x, mark.y - pulse * FOCUS_MARKER_BOB)
+  }
+
+  /**
+   * Where an arrow pointing at a customer goes (its tip, in world pixels): over their order
+   * bubble while it shows (6.6), else over their badge.
+   */
+  function markPoint(id: string, entry: CustomerSprites): { x: number; y: number } {
+    return (
+      bubbleTopWorld(id) ?? {
+        x: entry.badge.root.x,
+        y: entry.badge.root.y - TICKET_ARROW_GAP,
+      }
+    )
+  }
+
+  /** Just over a customer's order bubble, in world pixels, or `null` without one. */
+  function bubbleTopWorld(id: string): { x: number; y: number } | null {
+    const top = bubbleTops.get(id)
+    if (!top || !camera) return null
+    const p = unapplyCamera(camera, top)
+    return { x: p.x, y: p.y - BUBBLE_ARROW_GAP / camera.scale }
   }
 
   function update(ticker: Ticker): void {
@@ -733,19 +766,9 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       moverSprites.push(view.west, view.east)
       movers.push(view.westFootprint, view.eastFootprint)
     }
-    updateTicketHighlight(highlightedCustomer(customerViews, highlightedOrder()), ticker)
-    pings.update({
-      markers: pingMarkers(),
-      state: frame.current,
-      customers: customerViews,
-      camera,
-      view: { width: app.screen.width, height: app.screen.height },
-      time: ticker.lastTime,
-      still,
-    })
     const hud = hudSpace()
     const { previous, current } = frame
-    bubbles.update({
+    bubbleTops = bubbles.update({
       state: current,
       now: frame.ordersTick ?? previous.tick + (current.tick - previous.tick) * frame.alpha,
       customers: customerViews,
@@ -754,14 +777,34 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       insets: hud.insets,
       obstacles: hud.obstacles,
       self: () => {
-        const body = self ? players.get(localId)?.body : undefined
-        if (!body?.visible) return null
-        const { x, y, width, height } = body.getBounds()
-        return { x, y, width, height }
+        const sprites = self ? players.get(localId) : undefined
+        if (!sprites?.body.visible) return null
+        // Their body and name label together.
+        const body = sprites.body.getBounds()
+        const label = sprites.label.getBounds()
+        const x = Math.min(body.x, label.x)
+        const y = Math.min(body.y, label.y)
+        const right = Math.max(body.x + body.width, label.x + label.width)
+        const bottom = Math.max(body.y + body.height, label.y + label.height)
+        return { x, y, width: right - x, height: bottom - y }
       },
+      holder: self ? localId : null,
+      time: ticker.lastTime,
       still,
       highContrast: contrastOn,
     })
+    for (const [id, entry] of customers) entry.badge.root.visible = !bubbleTops.has(id)
+    pings.update({
+      markers: pingMarkers(),
+      state: frame.current,
+      customers: customerViews,
+      camera,
+      view: { width: app.screen.width, height: app.screen.height },
+      time: ticker.lastTime,
+      still,
+      customerTop: bubbleTopWorld,
+    })
+    updateTicketHighlight(highlightedCustomer(customerViews, highlightedOrder()), ticker)
     depthSorter.order(movers).forEach((index, rank) => {
       const sprite =
         index < statics.length ? statics[index].sprite : moverSprites[index - statics.length]
@@ -826,7 +869,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       const arrow = new Graphics()
       drawFocusMarker(arrow, PALETTE.tutorial)
       arrow.zIndex = Number.MAX_SAFE_INTEGER - 2
-      labelLayer.addChild(arrow)
+      markLayer.addChild(arrow)
       mark = { ring, arrow }
       tutorialMarks[index] = mark
     }
@@ -892,11 +935,12 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       if (focus?.stationId === station.id) tutorialMarks[index].arrow.visible = false
     })
     const floor = worldToScreen(0, 0)
-    people.forEach(({ entry }, i) => {
+    people.forEach(({ id, entry }, i) => {
       const mark = tutorialMarks[stationsShown.length + i]
       const feet = entry.body.position
       mark.ring.position.set(feet.x - floor.x, feet.y - floor.y)
-      mark.arrow.position.set(entry.badge.root.x, entry.badge.root.y - TICKET_ARROW_GAP)
+      const point = markPoint(id, entry)
+      mark.arrow.position.set(point.x, point.y)
     })
     const pulse = still ? 1 : (Math.sin(ticker.lastTime * FOCUS_PULSE_SPEED) + 1) / 2
     for (const mark of tutorialMarks.slice(0, shown)) {
@@ -1146,7 +1190,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         focusSprite = sprite
         focusFront = target.front
       } else if (focus && customer) {
-        // A customer to deliver to: a ring at their feet and the arrow over their badge,
+        // A customer to deliver to: a ring at their feet and the arrow over their badge or bubble,
         // following them each frame below.
         const color = PALETTE.focus
         const h = CUSTOMER_FOCUS_HALF
@@ -1158,11 +1202,12 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       }
     }
     if (customer) {
-      // Customers walk: keep the ring under them and the arrow above their badge.
+      // Customers walk: keep the ring under them and the arrow above their badge or bubble.
       const feet = customer.body.position
       const floor = worldToScreen(0, 0)
       focusOutline.position.set(feet.x - floor.x, feet.y - floor.y)
-      focusMarker.position.set(customer.badge.root.x, customer.badge.root.y - TICKET_ARROW_GAP)
+      const point = markPoint(focus?.stationId ?? '', customer)
+      focusMarker.position.set(point.x, point.y)
     } else {
       focusOutline.position.set(0, 0)
     }
