@@ -9,13 +9,14 @@
 
 **Progress** (updated with every subtask commit):
 
-| Task | Goal                                       | Done     |
-| ---- | ------------------------------------------ | -------- |
-| 1    | Multiplayer shared store                   | 11/11 ✅ |
-| 2    | Paint production and customers             | 13/13 ✅ |
-| 3    | Days, finances, inventory and storage      | 7/7 ✅   |
-| 4    | Warehouse, equipment and cooperation       | 7/7 ✅   |
-| 5    | Polish, tutorial, balancing and deployment | 11/11 ✅ |
+| Task | Goal                                        | Done     |
+| ---- | ------------------------------------------- | -------- |
+| 1    | Multiplayer shared store                    | 11/11 ✅ |
+| 2    | Paint production and customers              | 13/13 ✅ |
+| 3    | Days, finances, inventory and storage       | 7/7 ✅   |
+| 4    | Warehouse, equipment and cooperation        | 7/7 ✅   |
+| 5    | Polish, tutorial, balancing and deployment  | 11/11 ✅ |
+| 6    | Playtest feedback: readability and upgrades | 0/8      |
 
 How this plan is organized:
 
@@ -348,6 +349,57 @@ Revised after Task 4. What changed from the draft: sounds and music are generate
   - From the user (after 5.10): "we want for the paint mixing machine to have a slight easing curve to both starting up and turning off. so it pours slower for a second and continues to pour for a little bit after letting go of the button".
   - Holding a canister starts the pour slow and eases up to full rate (default: from about 25% to 100% over about 0.6 s); letting go keeps it pouring briefly while it eases to a stop (default: about 0.35 s). Host-authoritative in the sim, numbers in config; the guest's panel prediction, the 5.4 accuracy bands, canister and can limits (5.10), sounds and the pour effect all follow the eased flow. Bots learn to let go early.
   - **Done when:** tests cover the ease-in and ease-out amounts, taps, the tail stopping at an empty canister or a full can, a networked guest pour landing where the host says, perfect mixes still reachable, and the economy targets passing.
+
+### Task 6 — Playtest feedback: readability, layout and upgrades (specs: Store, UI, Warehouse, Customers)
+
+From the user's playtest after 5.11 (feedback in their words is quoted in each subtask). Their answers to follow-up questions: replace the speech bubbles with glanceable icon bubbles; "arrange" covers everything inside the store except the register, front counter, doors and walls; add more and cheaper upgrades of the capacity, speed and customer kinds, plus machine upgrades; "the tip window" is the warehouse tip card.
+
+- [ ] **6.1 Quick fixes: the register, shelf depth, the focus arrow, the warehouse tip**
+  - "cash register is backwards": turn the register's art so it faces the side the player works it from (customers on the other side of the counter).
+  - "z-index screwy on shelving, sometimes it shows through the shelve above it": fix depth sorting so storage shelves (and the cans on them) never draw through the shelf or object behind/above them, in every direction a shelf can face and at every place a shelf can stand (front store, warehouse, expansions).
+  - "arrow shows for many squares you cannot put paint, like when your near it it shows the arrow but you cant actually place it there": the focus outline and arrow only appear where Interact would actually do something with what the player holds (a free slot that accepts that item, a machine that takes it, a customer it matches, ...). If nothing in reach accepts it, no arrow; one reason the sim and the render share (`findFocus` and the interaction rules agree), so they can't drift apart again.
+  - "remove the tip window": remove the warehouse tip card (`WarehouseTip`), its setting and its tests; anything it explained that a player still needs goes into the tutorial or the prompts.
+  - **Done when:** tests cover the register's facing, depth order of shelves (and stacked cans) at each facing, the focus agreeing with what Interact would do for each held item at a full shelf, a full counter, an empty-handed player, and a machine that refuses the item, and the tip gone; screenshots of the register and shelves.
+
+- [ ] **6.2 The HUD at any window size and zoom**
+  - "in the top left you have to scroll in that window. i think in general there are issues at different screen sizes and zooms."
+  - Nothing in the HUD should need scrolling in normal play: the top-left box (day, cash, revenue and the info panel) fits its content, or what's rarely needed moves into the game menu. Check every HUD box, panel and overlay (tickets, color book, mixer panel, day panels, shop, arrange, pause) at common window sizes (from 1280×720 up to 2560×1440, plus a narrow window) and browser zoom 75–150% / the UI scale setting; fix overflow, clipping, overlap and anything that scrolls when it needn't.
+  - **Done when:** `hudLayout` tests extended to the window sizes and zoom levels above, with no box scrolling at its normal content; screenshots at the smallest and largest size and at 150% zoom.
+
+- [ ] **6.3 One clear Ready**
+  - "i dont love the ready/not ready mechanic, a little confusing. they arent consistent either. ready should be a much more obvious state." "pause screen ready weird."
+  - One shared Ready control used everywhere players vote to go on: the lobby, the pause screen, the between-days panels and the End day vote. The same big button in every place: when not ready it says "Ready" (the action); when ready it is filled, coloured, with a check and says "Ready ✓" (the state), and pressing it again takes it back. Next to it each player's status in the same form (name, check or empty circle), "Waiting for <partner>…" when only you are ready. Solo games skip the vote (one press goes on). The pause screen's version gets the same layout and wording as the rest.
+  - **Done when:** tests cover the shared control's two states and labels, each place using it, solo skipping the wait, and a networked vote (both ready, one unready); screenshots of each place.
+
+- [ ] **6.4 Supplies you can see**
+  - "visualize how low you are on supplies, ideally it shows you 6 cans if you have 6 cans etc. if the paint can be visualized more clearly on top of the machine. in the warehouse. etc."
+  - The front can supply draws one empty can per can it holds (6 cans → 6 cans on it, 2 → 2); the sheen supply draws its units of each sheen the same way. Each mixer shows its canisters on top of the machine as clear tubes in each ingredient's colour, filled to their level, readable from across the store (low ones stand out). Warehouse shelves draw boxes/cases for what's stored (more stock, more boxes, up to the shelf's room), so a glance at the back shows what's running out. Numbers stay in the labels where they help; readability first, high contrast and reduced motion respected.
+  - **Done when:** tests cover the drawn counts following stock (full, partial, empty) on both screens, canister fill levels, and warehouse shelves; screenshots of each at full, low and empty.
+
+- [ ] **6.5 Glanceable order bubbles**
+  - "rework the word bubbles SOMEHOW. right now i just ignore them." User's choice: a glanceable icon bubble.
+  - Replace the 5.9 sentence bubble with a small bubble over the customer's head, shown from when the order is taken until they're served or leave: a swatch per can in the order's colours with its code and a sheen icon, so you can match cans to customers without opening the tickets. Patience shows on the bubble (its outline or a ring empties and turns from green to red). A matching can in hand highlights that customer's bubble. The friendly sentence is dropped (or kept to a one-line greeting for a moment when the order is taken, if it reads well). Never covers the player; stacked bubbles in the queue stay readable.
+  - **Done when:** tests cover a bubble for one- and multi-can orders, the patience display, the highlight for a matching held can, both screens agreeing, high contrast and reduced motion; screenshots of a busy queue.
+
+- [ ] **6.6 A two-tile warehouse door**
+  - "make door bigger to warehouse two squares."
+  - The door between the store and the warehouse is two tiles wide (and the doors to later expansions too, if they're one tile). Layout, paths, the camera and placement checks follow; saves of existing campaigns migrate (save format bump if the layout changes there; anything standing where the wider door goes moves to a free spot).
+  - **Done when:** tests cover both door tiles walkable, two players passing each other in the doorway, placement refusing to block either tile, and save migration.
+
+- [ ] **6.7 Arrange everything inside**
+  - "arrange not working great. i feel like you should be able to rearrange all the devices cause why not." User's choice: everything inside except the register, front counter, doors and walls.
+  - Between days, every machine (the starting mixer, lid station and shaker too), the can and sheen supplies, worktables, supply racks, storage shelves and warehouse racks can be moved and rotated anywhere in the store, warehouse and expansions where it fits. Fix what makes arranging feel bad today (find out in play first: selection, moving, feedback on why a spot is refused, rotating, keyboard and mouse) and make it obvious: pick up with a click or key, a ghost that shows green or red with the reason, put down, undo. Validation still keeps walking paths, the queue, collection spots, doors, the employee opening and every station's working side clear; cans kept on a moved shelf or machine move with it. Both players see the arrangement; saved.
+  - **Done when:** tests cover moving each kind of thing (starting machines, supplies, shelves with cans on them, warehouse racks), refused spots with their reasons, rotating, undo, saves, the bots still working in a rearranged store, and a networked arrangement.
+
+- [ ] **6.8 More upgrades, many cheap**
+  - "generally more upgrades and cheap upgrades." User's choice: capacity, speed and customer upgrades, plus machine upgrades.
+  - A tiered upgrades tab in the shop (each tier a little dearer, cheapest about $100–400), each with a clear one-line effect, for example:
+    - capacity: front can supply 6 → 8 → 10, more of each sheen up front, bigger mixer canisters (8 → 12 → 16 oz), carry two cases at once;
+    - speed: comfy shoes (walk faster), faster pour rate, quicker lid and hammering;
+    - customers: a waiting bench or radio (more patience), better signage (bigger tips), a door bell chime (a cue when someone walks in);
+    - machines: upgrade an existing machine in place (a shaker's time cut a few seconds, a mixer's pour faster, a lid station with a built-in hammer) as a cheaper path than buying a new one.
+  - Numbers in config, unlocks spread across the campaign so there's something affordable to buy most days; saves (format bump), protocol bump if needed, the bots buy upgrades, and the economy simulation is retuned so targets still pass with upgrades bought (demand may rise where upgrades add output).
+  - **Done when:** tests cover buying each upgrade and its effect, tier order and prices, unlocks, saves and migration, a networked purchase, and the economy simulation targets passing with bots that buy upgrades.
 
 ### Decisions made
 
@@ -874,13 +926,14 @@ Optional scripted cooperative tutorial using only White paint in different sheen
 
 ## Playable milestones
 
-| Task   | Spec sections                              | Objective                                  |
-| ------ | ------------------------------------------ | ------------------------------------------ |
-| Task 1 | Development, Architecture, Store, Controls | Multiplayer shared store                   |
-| Task 2 | Mixing, Customers                          | Full paint production and customers        |
-| Task 3 | Days, Pricing, Inventory, Leftover paint   | Days, finances, inventory and storage      |
-| Task 4 | Warehouse, UI                              | Warehouse, equipment and cooperation       |
-| Task 5 | Audio, Tutorial, Testing                   | Polish, tutorial, balancing and deployment |
+| Task   | Spec sections                              | Objective                                   |
+| ------ | ------------------------------------------ | ------------------------------------------- |
+| Task 1 | Development, Architecture, Store, Controls | Multiplayer shared store                    |
+| Task 2 | Mixing, Customers                          | Full paint production and customers         |
+| Task 3 | Days, Pricing, Inventory, Leftover paint   | Days, finances, inventory and storage       |
+| Task 4 | Warehouse, UI                              | Warehouse, equipment and cooperation        |
+| Task 5 | Audio, Tutorial, Testing                   | Polish, tutorial, balancing and deployment  |
+| Task 6 | Store, UI, Warehouse, Customers            | Playtest feedback: readability and upgrades |
 
 ## Design notes
 
