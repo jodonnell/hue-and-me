@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react'
+import { hudFitRoom } from './hudLayout'
 import {
   createKeyLayoutDetector,
   createSettingsStore,
@@ -62,7 +63,8 @@ export function useScreenShake(): boolean {
 
 /**
  * Applies the display settings to the page: the UI scale as `--ui-scale` on `<html>` (the overlay
- * is sized in rem, so it all scales; the game canvas doesn't), reduced motion as
+ * is sized in rem, so it all scales; the game canvas doesn't) with the room the HUD needs
+ * (`--ui-fit-width` and `--ui-fit-height`, in rem, so a smaller window gets a smaller rem), reduced motion as
  * `data-reduced-motion`, which turns CSS transitions off, and high contrast as
  * `data-high-contrast`, which switches the overlay's colors (see `index.css`).
  */
@@ -72,6 +74,10 @@ export function useApplyDisplaySettings(store: SettingsStore): void {
   useEffect(() => {
     const root = document.documentElement
     root.style.setProperty('--ui-scale', String(uiScale / 100))
+    // Too small a window for the HUD at this scale gets a smaller rem (see `fittedRem`).
+    const fit = hudFitRoom()
+    root.style.setProperty('--ui-fit-width', String(fit.width))
+    root.style.setProperty('--ui-fit-height', String(fit.height))
     root.dataset.reducedMotion = String(reduce)
     root.dataset.highContrast = String(highContrast)
   }, [uiScale, reduce, highContrast])

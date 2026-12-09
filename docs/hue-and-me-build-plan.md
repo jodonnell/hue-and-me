@@ -16,7 +16,7 @@
 | 3    | Days, finances, inventory and storage       | 7/7 ✅   |
 | 4    | Warehouse, equipment and cooperation        | 7/7 ✅   |
 | 5    | Polish, tutorial, balancing and deployment  | 11/11 ✅ |
-| 6    | Playtest feedback: readability and upgrades | 1/8      |
+| 6    | Playtest feedback: readability and upgrades | 2/8      |
 
 How this plan is organized:
 
@@ -361,7 +361,7 @@ From the user's playtest after 5.11 (feedback in their words is quoted in each s
   - "remove the tip window": remove the warehouse tip card (`WarehouseTip`), its setting and its tests; anything it explained that a player still needs goes into the tutorial or the prompts.
   - **Done when:** tests cover the register's facing, depth order of shelves (and stacked cans) at each facing, the focus agreeing with what Interact would do for each held item at a full shelf, a full counter, an empty-handed player, and a machine that refuses the item, and the tip gone; screenshots of the register and shelves.
 
-- [ ] **6.2 The HUD at any window size and zoom**
+- [x] **6.2 The HUD at any window size and zoom**
   - "in the top left you have to scroll in that window. i think in general there are issues at different screen sizes and zooms."
   - Nothing in the HUD should need scrolling in normal play: the top-left box (day, cash, revenue and the info panel) fits its content, or what's rarely needed moves into the game menu. Check every HUD box, panel and overlay (tickets, color book, mixer panel, day panels, shop, arrange, pause) at common window sizes (from 1280×720 up to 2560×1440, plus a narrow window) and browser zoom 75–150% / the UI scale setting; fix overflow, clipping, overlap and anything that scrolls when it needn't.
   - **Done when:** `hudLayout` tests extended to the window sizes and zoom levels above, with no box scrolling at its normal content; screenshots at the smallest and largest size and at 150% zoom.
@@ -625,6 +625,12 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 6.1: A storage shelf is drawn as two images; its top board and front posts (`stationFront/...`, `shelfArt.ts`) draw at the shelf's rank + 0.6, over its cans (+0.5) and slot marks (+0.4). Ordering between separate objects was already correct.
 - 6.1: `focusActs` (`interaction.ts`) is the one "can act here" rule, shared by `applyAction`, the guest's command sending and the renderer (`markedFocus`). An `unavailable` focus gets no world mark (no outline, arrow or customer warning ring); the HUD still shows its reason without a key.
 - 6.1: The warehouse tip, its `warehouseTipSeen` setting and the HUD's `warehouseUnlocked` are removed; a stored `warehouseTipSeen` is ignored (settings version stays 5). The tutorial's shop card now says bought stock lands on the warehouse shelves and Arrange can move machines onto the warehouse floor.
+- 6.2: The controls help, Back to menu / Leave game and the dev Restock / Spawn customer buttons live in the game menu; the top-left box keeps day, cash, revenue, the partner line and the Menu button (online, Leave game stays there only while the menu can't be reached).
+- 6.2: In a game screen (`html:has(main.local-test)`), a window smaller than 37.5 × 26 rem at the chosen UI scale gets a smaller rem (`fittedRem`, `hudFitRoom`) so the HUD never overlaps; menus, lobby and settings keep the normal size.
+- 6.2: Stock warnings: short lines, out before low, at most 2 shown or 1 plus "+N more: <products>"; a front "buy more" line replaces the matching warehouse line and keeps its Ping.
+- 6.2: The day panel is 44rem wide; title, tabs, cart and Ready stay put and only the tab's list scrolls. The game menu and in-game Settings draw over it.
+- 6.2: On a short game screen (under 40rem) the mixer's canisters lie on their side and the cup is shorter; under 30rem the pour hint hides. The color book and order list keep at least 24rem of height.
+- 6.2: The top-left box may grow 2.5rem past its modelled 13rem for a long online notice (`noticeGrowth`); the narrowed bottom-left box is modelled at 11rem (`narrowHeight`). Checked in Chrome at 7 window sizes × 75–150% zoom and UI scale 80/150%.
 
 ## Development spec: development instructions
 

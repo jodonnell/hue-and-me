@@ -96,12 +96,6 @@ describe('remapped keys in a networked game', () => {
     await s.run(NET_CONFIG.seatRetryMs)
     const guestHud = await two.findByRole('region', { name: 'Player status' })
     await one.findByRole('region', { name: 'Player status' })
-    expect(two.getByText(/Walk with/)).toHaveTextContent(
-      /Walk with I J K L\. Interact \(R\) does everything/
-    )
-    // The controls help starts folded, so the panel doesn't cover the pickup area.
-    expect(two.getByText('Controls').closest('details')).not.toHaveAttribute('open')
-
     // Day 1 before opening: both mark ready, the host opens the store, and it counts down.
     expect(one.getByRole('timer')).toHaveTextContent('Before opening')
     act(() => two.getByRole('button', { name: 'Ready' }).click())
@@ -135,5 +129,9 @@ describe('remapped keys in a networked game', () => {
     key('keydown', 'KeyP')
     await s.run(100)
     expect(await one.findByRole('heading', { name: 'Game menu' })).toBeInTheDocument()
+    // The controls help is in the game menu (6.2), folded, with this player's keys.
+    const help = one.getByText('Controls').closest('details')
+    expect(help).not.toHaveAttribute('open')
+    expect(help).toHaveTextContent(/Interact \(E or Space\) does everything/)
   })
 })

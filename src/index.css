@@ -28,6 +28,18 @@ html {
   font-size: calc(100% * var(--ui-scale, 1));
 }
 
+/* In a game only (6.2): a window too small for the HUD at that scale (narrower or shorter than
+   `--ui-fit-width` × `--ui-fit-height` rem, from `hudFitRoom` in hudLayout.ts) gets a smaller rem,
+   so the HUD's boxes still fit without overlapping. Menus, the lobby and Settings outside a game
+   keep growing with the browser's zoom. */
+html:has(main.local-test) {
+  font-size: min(
+    calc(100% * var(--ui-scale, 1)),
+    calc(100vw / var(--ui-fit-width)),
+    calc(100vh / var(--ui-fit-height))
+  );
+}
+
 /* Reduced motion (Settings, following the system by default): no transitions or animations. */
 html[data-reduced-motion='true'] *,
 html[data-reduced-motion='true'] *::before,

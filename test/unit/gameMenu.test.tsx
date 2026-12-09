@@ -1,3 +1,4 @@
+import { hudFitRoom } from '@/src/ui/hudLayout'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import {
@@ -231,12 +232,13 @@ describe("the guest's game menu", () => {
     expect(input.read().action).toBe('none')
 
     press('Escape')
+    // Back in the menu: its controls help (6.2) shows the new key.
+    expect(screen.getByText(/does everything/)).toHaveTextContent(/Interact \(R or Space\)/)
     press('Escape')
     expect(ui.onCloseMenu).toHaveBeenCalledTimes(1)
-    // Back in the game: the new key works at once, and the help shows it.
+    // Back in the game: the new key works at once.
     press('KeyR')
     expect(input.read().action).toBe('interact')
-    expect(screen.getByText(/does everything/)).toHaveTextContent(/Interact \(R or Space\)/)
   })
 
   it('applies the UI scale, reduced motion and keyboard layout without leaving the game', () => {
@@ -245,14 +247,18 @@ describe("the guest's game menu", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     fireEvent.change(screen.getByLabelText('UI scale'), { target: { value: '125' } })
     expect(document.documentElement.style.getPropertyValue('--ui-scale')).toBe('1.25')
+    // With the room the HUD needs, for a smaller rem in a smaller window (6.2).
+    const fit = hudFitRoom()
+    expect(document.documentElement.style.getPropertyValue('--ui-fit-width')).toBe(`${fit.width}`)
+    expect(document.documentElement.style.getPropertyValue('--ui-fit-height')).toBe(`${fit.height}`)
     fireEvent.change(screen.getByLabelText('Reduced motion'), { target: { value: 'on' } })
     expect(document.documentElement.dataset.reducedMotion).toBe('true')
     fireEvent.change(screen.getByLabelText('Keyboard layout'), { target: { value: 'dvorak' } })
     expect(ui.store.get().keyboardLayout).toBe('dvorak')
     press('Escape')
-    press('Escape')
-    // Dvorak prints "." where QWERTY's E sits.
+    // Dvorak prints "." where QWERTY's E sits (the game menu's controls help, 6.2).
     expect(screen.getByText(/does everything/)).toHaveTextContent(/Interact \(\. or Space\)/)
+    press('Escape')
     document.documentElement.style.removeProperty('--ui-scale')
     delete document.documentElement.dataset.reducedMotion
   })
@@ -306,7 +312,8 @@ describe('the menu and Settings are modal', () => {
     press('Escape')
     const menu = screen.getByRole('dialog', { name: 'Game menu' })
     tab(true)
-    expect(within(menu).getByRole('button', { name: 'Back to menu' })).toHaveFocus()
+    // Last in the menu: the debug buttons (in vite dev) under the controls help (6.2).
+    expect(within(menu).getByRole('button', { name: 'Spawn customer (debug)' })).toHaveFocus()
     tab()
     expect(within(menu).getByRole('button', { name: 'Resume' })).toHaveFocus()
   })

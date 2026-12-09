@@ -6,8 +6,9 @@ import {
   type NetGame,
   createSignalChannel,
 } from '../../src/session'
-import { createSettingsStore, type SettingsStorage } from '../../src/session'
+import { DEFAULT_KEY_BINDINGS, createSettingsStore, type SettingsStorage } from '../../src/session'
 import { createGame } from '../../src/sim'
+import { ControlsHelp } from '../../src/ui/GameInfoPanel'
 import OnlineGameScreen from '../../src/ui/OnlineGameScreen'
 import { SettingsContext } from '../../src/ui/settingsContext'
 
@@ -182,11 +183,12 @@ describe('the info panel (top left)', () => {
     const storage = memoryStorage()
     const first = renderWith(storage)
     expect(screen.getByRole('heading', { name: 'Room ABC234' })).toBeInTheDocument()
-    expect(screen.getByText('Controls')).toBeInTheDocument()
+    // Without a game menu to reach it from, Leave game is in the panel (the controls help is in
+    // the game menu, 6.2).
+    expect(screen.queryByText('Controls')).toBeNull()
     expect(screen.getByRole('button', { name: 'Leave game' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Minimize the info panel' }))
     expect(first.store.get().infoPanelMinimized).toBe(true)
-    expect(screen.queryByText('Controls')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Leave game' })).toBeNull()
     const restore = screen.getByRole('button', { name: /Room ABC234/ })
     expect(restore).toHaveAttribute('aria-expanded', 'false')
@@ -194,10 +196,9 @@ describe('the info panel (top left)', () => {
 
     // A new page (a new settings store on the same storage): still minimized.
     const second = renderWith(storage)
-    expect(screen.queryByText('Controls')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Leave game' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Room ABC234/ }))
     expect(second.store.get().infoPanelMinimized).toBe(false)
-    expect(screen.getByText('Controls')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Leave game' })).toBeInTheDocument()
   })
 
@@ -214,7 +215,8 @@ describe('the info panel (top left)', () => {
   })
 
   it('says Interact does everything, with each of its keys and no pick up / place key', () => {
-    renderWith(memoryStorage())
+    // In the game menu since 6.2 (see gameMenu.test.tsx); the help itself here.
+    render(<ControlsHelp bindings={DEFAULT_KEY_BINDINGS} layout={new Map()} />)
     const help = screen.getByText(/does everything/)
     expect(help).toHaveTextContent(/Interact \(E or Space\) does everything/)
     expect(help).not.toHaveTextContent(/pick up and put down|picks up and puts down/)

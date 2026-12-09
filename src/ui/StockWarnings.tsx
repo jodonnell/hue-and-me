@@ -1,4 +1,6 @@
 import { memo } from 'react'
+import { HUD_LAYOUT } from './hudLayout'
+import { stockWarningOrder } from './stockWarningOrder'
 import {
   formatOunces,
   isIngredientProduct,
@@ -15,9 +17,13 @@ import {
  * color ("Out", "Low"), so no warning relies on color alone. 5.10: first the front supplies (the
  * can supply, the sheen supply, mixer canisters), pointing at the warehouse to fetch a case or a
  * cartridge (or saying it has none), then the warehouse's own (buy more between days).
+ *
+ * 6.2: they fit their corner without scrolling: short lines, a warehouse warning left out when the
+ * front one already says to buy more (that line gets its Ping), out before low, and only the
+ * first `HUD_LAYOUT.bottomRight.alertsShown` in full, the rest named on one line.
  */
 
-/** A front warning's line: "Cans low up front — fetch a case from the warehouse". */
+/** A front warning's line: "Cans low up front: fetch a case" (from the warehouse). */
 function frontWarningText(warning: FrontWarning, mixers = 1): string {
   const name = productName(warning.product)
   const level = warning.level === 'out' ? 'out' : 'low'
@@ -27,25 +33,9 @@ function frontWarningText(warning: FrontWarning, mixers = 1): string {
       : isSheenProduct(warning.product)
         ? `${name} ${level} up front`
         : `${name} canister ${warning.level === 'out' ? 'empty' : 'low'}${mixers > 1 ? ` (${mixers} mixers)` : ''}`
-  if (warning.inWarehouse <= 0) return `${what} — none in the warehouse, buy more`
+  if (warning.inWarehouse <= 0) return `${what}: buy more`
   const fetch = isIngredientProduct(warning.product) ? 'a cartridge' : 'a case'
-  return `${what} — fetch ${fetch} from the warehouse`
-}
-
-/** Canister warnings of one ingredient on several mixers as one (the worst, with the count). */
-function groupFront(
-  warnings: readonly FrontWarning[]
-): { warning: FrontWarning; mixers: number }[] {
-  const groups: { warning: FrontWarning; mixers: number }[] = []
-  for (const w of warnings) {
-    const same = groups.find((g) => g.warning.product === w.product)
-    if (!same) groups.push({ warning: w, mixers: 1 })
-    else {
-      same.mixers++
-      if (w.level === 'out') same.warning = w
-    }
-  }
-  return groups
+  return `${what}: fetch ${fetch}`
 }
 
 function amountText(warning: StockWarning): string {
@@ -71,42 +61,62 @@ export const StockWarnings = memo(function StockWarnings({
   pingEnabled = true,
 }: StockWarningsProps) {
   if (warnings.length === 0 && front.length === 0) return null
+  const entries = stockWarningOrder(warnings, front)
+  const { alertsShown } = HUD_LAYOUT.bottomRight
+  // All of them if they fit, else one fewer and a line naming the rest.
+  const shown = entries.length <= alertsShown ? entries.length : alertsShown - 1
+  const rest = entries.slice(shown)
+  const ping = (product: ProductId) =>
+    onPing && (
+      <button
+        type="button"
+        className="stock-ping"
+        tabIndex={-1}
+        aria-label={`Ping the ${productName(product)} shortage to your partner`}
+        title="Ping it to your partner"
+        disabled={!pingEnabled}
+        onClick={(event) => {
+          // Don't keep focus: Space (a second Interact key) would press it again.
+          event.currentTarget.blur()
+          onPing(product)
+        }}
+      >
+        Ping
+      </button>
+    )
   return (
     <section className="stock-warnings" aria-label="Stock warnings">
       <ul>
-        {groupFront(front).map(({ warning, mixers }) => (
-          <li
-            key={`front/${warning.product}`}
-            className={`stock-warning stock-front stock-${warning.level}`}
-          >
-            {frontWarningText(warning, mixers)}
+        {entries.slice(0, shown).map((entry) =>
+          entry.kind === 'front' ? (
+            <li
+              key={`front/${entry.warning.product}`}
+              className={`stock-warning stock-front stock-${entry.warning.level}`}
+            >
+              {frontWarningText(entry.warning, entry.mixers)}
+              {/* None in the warehouse either: the shortage to ping. */}
+              {entry.warning.inWarehouse <= 0 && ping(entry.warning.product)}
+            </li>
+          ) : (
+            <li
+              key={entry.warning.product}
+              className={`stock-warning stock-${entry.warning.level}`}
+            >
+              <span className="stock-level">{entry.warning.level === 'out' ? 'Out' : 'Low'}</span>{' '}
+              {productName(entry.warning.product)}
+              {entry.warning.level === 'low' && (
+                <span className="stock-amount"> ({amountText(entry.warning)})</span>
+              )}
+              <span className="stock-where"> in the warehouse</span>
+              {ping(entry.warning.product)}
+            </li>
+          )
+        )}
+        {rest.length > 0 && (
+          <li className="stock-warning stock-more">
+            +{rest.length} more: {rest.map((e) => productName(e.warning.product)).join(', ')}
           </li>
-        ))}
-        {warnings.map((w) => (
-          <li key={w.product} className={`stock-warning stock-${w.level}`}>
-            <span className="stock-level">{w.level === 'out' ? 'Out' : 'Low'}</span>{' '}
-            {productName(w.product)}
-            {w.level === 'low' && <span className="stock-amount"> ({amountText(w)})</span>}
-            <span className="stock-where"> in the warehouse</span>
-            {onPing && (
-              <button
-                type="button"
-                className="stock-ping"
-                tabIndex={-1}
-                aria-label={`Ping the ${productName(w.product)} shortage to your partner`}
-                title="Ping it to your partner"
-                disabled={!pingEnabled}
-                onClick={(event) => {
-                  // Don't keep focus: Space (a second Interact key) would press it again.
-                  event.currentTarget.blur()
-                  onPing(w.product)
-                }}
-              >
-                Ping
-              </button>
-            )}
-          </li>
-        ))}
+        )}
       </ul>
     </section>
   )

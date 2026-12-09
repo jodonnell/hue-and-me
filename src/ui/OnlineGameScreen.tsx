@@ -20,7 +20,7 @@ import { ProductionPanels } from './ProductionPanels'
 import { SettingsScreen } from './SettingsScreen'
 import { ConnectionDetails } from './ConnectionDetails'
 import { DayClock, DayPanel, EndDayControl } from './DayPanels'
-import { ControlsHelp, GameInfoPanel } from './GameInfoPanel'
+import { ControlsHelp, GameInfoPanel, GameMenuExtras } from './GameInfoPanel'
 import { DayStats, GameHud, ServiceStats } from './HudStats'
 import { OrdersPanel, TicketStrip } from './OrderTickets'
 import { mainKeyLabel } from './prompts'
@@ -29,7 +29,6 @@ import { ShortcutHints } from './ShortcutHints'
 import { QuickMessageMenu, SignalFeed } from './Signals'
 import type { CartChangeHandler } from './ShopView'
 import { StockWarnings } from './StockWarnings'
-import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
 import { useGameMusic } from './useGameMusic'
 import { useGameSounds } from './useGameSounds'
@@ -188,6 +187,8 @@ export default function OnlineGameScreen({
         ? 'settings'
         : 'menu'
   const menuOpen = menuView !== 'closed'
+  // The Menu button works (else the info panel offers Leave game itself).
+  const menuReachable = hasMenu && running && view.link === 'connected'
   // A production panel is open: Esc closes it instead of opening the menu.
   const panelOpen = hud.mixer !== null || hud.sheenPicker !== null || hud.supplyPicker !== null
   const keysActive = running && !paused && !panelOpen
@@ -248,27 +249,24 @@ export default function OnlineGameScreen({
             header={running && <DayStats day={hud.day} cash={hud.cash} />}
           >
             <p className="hud-partner">With {partner?.name ?? 'your partner'}.</p>
-            <ControlsHelp bindings={bindings} layout={layout} />
+            {/* The controls and the debug buttons are in the game menu (6.2); so is Leave game,
+                kept here only while there's no menu to reach it from. */}
             <div className="hud-buttons">
-              {hasMenu && running && (
+              {menuReachable && (
                 <button
                   type="button"
                   className="small-button"
-                  disabled={menuOpen || view.link !== 'connected'}
+                  disabled={menuOpen}
                   onClick={openMenu}
                 >
                   Menu ({mainKeyLabel(bindings, 'cancel', layout)})
                 </button>
               )}
-              {onRestock && running && (
-                <button type="button" className="small-button" onClick={onRestock}>
-                  Restock (debug)
+              {!menuReachable && (
+                <button type="button" className="back-button" onClick={onLeave}>
+                  Leave game
                 </button>
               )}
-              {onSpawnCustomer && running && <SpawnCustomerButton onSpawn={onSpawnCustomer} />}
-              <button type="button" className="back-button" onClick={onLeave}>
-                Leave game
-              </button>
             </div>
           </GameInfoPanel>
         }
@@ -402,7 +400,13 @@ export default function OnlineGameScreen({
           onCloseMenu={hasMenu ? closeMenu : undefined}
           onOpenSettings={hasMenu ? openSettings : undefined}
           onSave={hud.tutorial ? undefined : onSave}
-        />
+        >
+          <GameMenuExtras
+            controls={<ControlsHelp bindings={bindings} layout={layout} />}
+            onRestock={onRestock ?? undefined}
+            onSpawnCustomer={onSpawnCustomer ?? undefined}
+          />
+        </PausePanel>
       )}
       {menuView === 'settings' && <SettingsScreen inGame onBack={openMenu} />}
       {(problem || error) && (

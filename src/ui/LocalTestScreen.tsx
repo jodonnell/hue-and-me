@@ -12,7 +12,7 @@ import {
 } from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { DayClock, DayPanel, EndDayControl } from './DayPanels'
-import { ControlsHelp, GameInfoPanel } from './GameInfoPanel'
+import { ControlsHelp, GameInfoPanel, GameMenuExtras } from './GameInfoPanel'
 import { DayStats, GameHud, ServiceStats } from './HudStats'
 import { mainKeyLabel } from './prompts'
 import { PlayerHudPanel } from './PlayerHudPanel'
@@ -24,7 +24,6 @@ import { ShortcutHints } from './ShortcutHints'
 import { QuickMessageMenu, SignalFeed } from './Signals'
 import type { CartChangeHandler } from './ShopView'
 import { StockWarnings } from './StockWarnings'
-import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { useGameCanvas } from './useGameCanvas'
 import { useGameMusic } from './useGameMusic'
 import { useGameSounds } from './useGameSounds'
@@ -191,19 +190,10 @@ export default function LocalTestScreen({
             titleId="local-test-title"
             header={<DayStats day={hud.day} cash={hud.cash} />}
           >
-            <ControlsHelp bindings={bindings} layout={layout} extra="Your partner stands still." />
+            {/* The controls, the debug buttons and Back to menu are in the game menu (6.2). */}
             <div className="hud-buttons">
               <button type="button" className="small-button" disabled={menuOpen} onClick={openMenu}>
                 Menu ({mainKeyLabel(bindings, 'cancel', layout)})
-              </button>
-              {SHOW_RESTOCK && (
-                <button type="button" className="small-button" onClick={game.restock}>
-                  Restock (debug)
-                </button>
-              )}
-              {SHOW_SPAWN_CUSTOMER && <SpawnCustomerButton onSpawn={game.spawnCustomer} />}
-              <button type="button" className="back-button" onClick={onBack}>
-                Back to menu
               </button>
             </div>
           </GameInfoPanel>
@@ -335,6 +325,17 @@ export default function LocalTestScreen({
               Back to menu
             </button>
           </div>
+          <GameMenuExtras
+            controls={
+              <ControlsHelp
+                bindings={bindings}
+                layout={layout}
+                extra="Your partner stands still."
+              />
+            }
+            onRestock={SHOW_RESTOCK ? game.restock : undefined}
+            onSpawnCustomer={SHOW_SPAWN_CUSTOMER ? game.spawnCustomer : undefined}
+          />
         </section>
       )}
       {menuView === 'settings' && <SettingsScreen inGame onBack={openMenu} />}

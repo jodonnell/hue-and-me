@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, type ReactNode } from 'react'
 import type { LobbyView } from '@/src/session'
 import { DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
 import { SaveExport } from './SaveExport'
@@ -19,6 +19,8 @@ interface PausePanelProps {
   onOpenSettings?: () => void
   /** The host's game menu: save the campaign. */
   onSave?: () => void
+  /** More for this player's own menu, under its buttons (the controls help, debug buttons). */
+  children?: ReactNode
 }
 
 /** What the last save in this room means for this player, or `null` if there was none. */
@@ -75,6 +77,7 @@ export function PausePanel({
   onCloseMenu,
   onOpenSettings,
   onSave,
+  children,
 }: PausePanelProps) {
   const { pause, link } = view
   // This player's own menu is a modal: Tab stays inside it.
@@ -196,6 +199,7 @@ export function PausePanel({
           </button>
         </div>
       )}
+      {myMenu && children}
       {onResumeReady && !anyMenu && away.length === 0 && connected && (
         <button
           type="button"

@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react'
 import type { KeyBindings, KeyLayoutMap } from '@/src/session'
 import { MovementKeys } from './MovementKeys'
+import { SpawnCustomerButton } from './SpawnCustomerButton'
 import { keyLabel, mainKeyLabel, movementKeyGroups } from './prompts'
 import { useSettings, useSettingsStore } from './settingsContext'
 
@@ -17,8 +18,9 @@ interface GameInfoPanelProps {
 }
 
 /**
- * The in-game info panel, top left under the day, cash and revenue (`header`): room code,
- * controls and buttons. It can be minimized to a small button showing just its title, and
+ * The in-game info panel, top left under the day, cash and revenue (`header`): room code and
+ * the Menu button (6.2: the controls help, Back to menu and the debug buttons are in the game
+ * menu, `GameMenuExtras`, so the panel fits its box without scrolling). It can be minimized to a small button showing just its title, and
  * restored; the choice is kept in this browser's settings (`infoPanelMinimized`). Its buttons let go of focus when clicked, since Space (a
  * second Interact key) would otherwise press them again.
  */
@@ -127,3 +129,34 @@ export const ControlsHelp = memo(function ControlsHelp({
     </details>
   )
 })
+
+/**
+ * What the game menu holds besides Resume, Settings, Save and Leave (6.2: moved out of the
+ * top-left info panel so it fits its box): the controls help, and in `vite dev` (or with the
+ * debug flags) the debug buttons.
+ */
+export function GameMenuExtras({
+  controls,
+  onRestock,
+  onSpawnCustomer,
+}: {
+  controls: ReactNode
+  onRestock?: () => void
+  onSpawnCustomer?: () => string | null
+}) {
+  return (
+    <div className="game-menu-extras">
+      {controls}
+      {(onRestock || onSpawnCustomer) && (
+        <div className="hud-buttons game-menu-debug">
+          {onRestock && (
+            <button type="button" className="small-button" onClick={onRestock}>
+              Restock (debug)
+            </button>
+          )}
+          {onSpawnCustomer && <SpawnCustomerButton onSpawn={onSpawnCustomer} />}
+        </div>
+      )}
+    </div>
+  )
+}

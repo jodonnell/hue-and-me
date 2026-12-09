@@ -4,7 +4,9 @@ import { createLocalGame, selectDayHud, type DayHud, type ReviewCanHud } from '@
 import { CONFIG, createGame, setDayReady, withShelfCapacity, type GameState } from '@/src/sim'
 import { DayClock, DayPanel, EndDayControl } from '@/src/ui/DayPanels'
 import { clockText, dayClockText } from '@/src/ui/dayText'
+import { HUD_LAYOUT } from '@/src/ui/hudLayout'
 import { StockWarnings } from '@/src/ui/StockWarnings'
+import { stockWarningOrder } from '@/src/ui/stockWarningOrder'
 
 function day(patch: Partial<DayHud> = {}): DayHud {
   return {
@@ -738,7 +740,6 @@ describe('stock warnings', () => {
       <StockWarnings
         warnings={[
           { product: 'emptyCans', amount: 3, level: 'low' },
-          { product: 'blue', amount: 0, level: 'out' },
           { product: 'white', amount: 6, level: 'low' },
         ]}
       />
@@ -748,30 +749,106 @@ describe('stock warnings', () => {
       .map((li) => li.textContent)
     expect(items).toEqual([
       'Low Empty cans (3 left) in the warehouse',
-      'Out Blue in the warehouse',
       'Low White (6 oz) in the warehouse',
     ])
   })
 
   it('put the front first, pointing at the warehouse or saying to buy more (5.10)', () => {
-    render(
+    const items = () =>
+      within(screen.getByRole('region', { name: 'Stock warnings' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent)
+    const { rerender } = render(
+      <StockWarnings
+        warnings={[{ product: 'blue', amount: 0, level: 'out' }]}
+        front={[
+          { product: 'emptyCans', stationId: null, amount: 1, level: 'low', inWarehouse: 10 },
+        ]}
+      />
+    )
+    // Out before low (6.2): the empty warehouse's Blue before the cans running low up front.
+    expect(items()).toEqual(['Out Blue in the warehouse', 'Cans low up front: fetch a case'])
+    rerender(
       <StockWarnings
         warnings={[]}
         front={[
-          { product: 'emptyCans', stationId: null, amount: 1, level: 'low', inWarehouse: 10 },
           { product: 'matte', stationId: null, amount: 0, level: 'out', inWarehouse: 0 },
           { product: 'white', stationId: 'mixer-1', amount: 0, level: 'out', inWarehouse: 40 },
           { product: 'white', stationId: 'mixer-2', amount: 100, level: 'low', inWarehouse: 40 },
         ]}
       />
     )
-    const items = within(screen.getByRole('region', { name: 'Stock warnings' }))
-      .getAllByRole('listitem')
-      .map((li) => li.textContent)
-    expect(items).toEqual([
-      'Cans low up front — fetch a case from the warehouse',
-      'Matte out up front — none in the warehouse, buy more',
-      'White canister empty (2 mixers) — fetch a cartridge from the warehouse',
+    expect(items()).toEqual([
+      'Matte out up front: buy more',
+      'White canister empty (2 mixers): fetch a cartridge',
+    ])
+  })
+
+  it('fit their corner (6.2): no repeat of "buy more", and a count past the first few', () => {
+    const { rerender } = render(
+      <StockWarnings
+        warnings={[
+          { product: 'matte', amount: 0, level: 'out' },
+          { product: 'blue', amount: 0, level: 'out' },
+        ]}
+        front={[{ product: 'matte', stationId: null, amount: 0, level: 'out', inWarehouse: 0 }]}
+      />
+    )
+    const items = () =>
+      within(screen.getByRole('region', { name: 'Stock warnings' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent)
+    // The warehouse's Matte goes without saying: the front one says to buy more.
+    expect(items()).toEqual(['Matte out up front: buy more', 'Out Blue in the warehouse'])
+    rerender(
+      <StockWarnings
+        warnings={[
+          { product: 'blue', amount: 0, level: 'out' },
+          { product: 'white', amount: 6, level: 'low' },
+          { product: 'yellow', amount: 0, level: 'out' },
+        ]}
+        front={[{ product: 'emptyCans', stationId: null, amount: 1, level: 'low', inWarehouse: 4 }]}
+      />
+    )
+    // Out before low (the front first at the same level); two at most: past that, the first and
+    // the rest by name, so none is hidden.
+    expect(HUD_LAYOUT.bottomRight.alertsShown).toBe(2)
+    expect(items()).toEqual(['Out Blue in the warehouse', '+3 more: Yellow, Empty cans, White'])
+  })
+
+  it('keep a Ping for a front shortage the warehouse has none of (6.2)', () => {
+    const onPing = vi.fn()
+    render(
+      <StockWarnings
+        warnings={[{ product: 'matte', amount: 0, level: 'out' }]}
+        front={[{ product: 'matte', stationId: null, amount: 0, level: 'out', inWarehouse: 0 }]}
+        onPing={onPing}
+      />
+    )
+    const item = within(screen.getByRole('region', { name: 'Stock warnings' })).getByRole(
+      'listitem'
+    )
+    expect(item).toHaveTextContent('Matte out up front: buy more')
+    fireEvent.click(screen.getByRole('button', { name: 'Ping the Matte shortage to your partner' }))
+    expect(onPing).toHaveBeenCalledWith('matte')
+  })
+
+  it('show what is out before what is low, front first at the same level', () => {
+    const order = stockWarningOrder(
+      [
+        { product: 'white', amount: 6, level: 'low' },
+        { product: 'blue', amount: 0, level: 'out' },
+      ],
+      [
+        { product: 'emptyCans', stationId: null, amount: 1, level: 'low', inWarehouse: 4 },
+        { product: 'yellow', stationId: 'mixer-1', amount: 0, level: 'out', inWarehouse: 16 },
+      ]
+    )
+    expect(order.map((e) => `${e.kind}:${e.warning.product}`)).toEqual([
+      'front:yellow',
+      'stored:blue',
+      'front:emptyCans',
+      'stored:white',
     ])
   })
 

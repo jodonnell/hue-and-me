@@ -139,6 +139,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Switching canisters during a tail (from 5.11).** Default: the new pour waits for the tail to stop. Alternative: cut the tail.
 - **Refusal reasons without an arrow (from 6.1).** When nothing in reach accepts what you hold, there's no arrow, but the HUD still says why (e.g. "Seal the can first."). This also drops the red ring around a customer who won't take the paint. Default: as described. Alternative: hide the reason too, or keep the red ring.
 - **Register look (from 6.1).** Default: the screen leans towards the cashier; customers see its back with an amber price display. Alternative: turn the whole till so the screen is easier to see from the camera.
+- **Debug buttons (from 6.2).** Restock (debug) and Spawn customer (debug) are in the game menu, so using them pauses the game. Default: in the menu. Alternative: a dev-only row back in the top-left box.
+- **Small windows shrink the game HUD (from 6.2).** A window too small for the HUD at your UI scale (e.g. 1024×600 at 150% zoom) gets a slightly smaller HUD and store instead of overlapping boxes. Default: shrink. Alternative: keep the size and accept overlap.
 
 ## Defaults to tune in playtesting
 
