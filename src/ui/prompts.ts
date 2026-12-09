@@ -50,6 +50,7 @@ const STATION_WORDS: Record<FocusTargetType, { name: string; preposition: 'on' |
   bulkStorage: { name: 'bulk storage', preposition: 'in' },
   canCases: { name: 'can case shelf', preposition: 'on' },
   cartridgeRack: { name: 'cartridge rack', preposition: 'on' },
+  baseShelf: { name: 'base supply shelf', preposition: 'on' },
 }
 
 const STATE_NAMES: Record<CanState, string> = {
@@ -193,10 +194,15 @@ export function promptText(
       return 'Press again to confirm: throw the can away'
     case 'takeSupply':
       if (stationType === 'canCases') return 'Take a case of empty cans'
+      if (stationType === 'baseShelf') return 'Take resin or powder…'
       return 'Take a cartridge…'
     case 'unloadCase':
+      if (stationType === 'baseStation') return 'Empty the bag into the powder hopper'
       return 'Unload the case (fills the can supply)'
     case 'installCartridge':
+      if (stationType === 'baseStation') {
+        return 'Install the resin cartridge (whatever is left in the canister is lost)'
+      }
       return 'Install the cartridge (whatever is left in the canister is lost)'
     case 'returnSupply':
       return 'Put it back on the shelf'

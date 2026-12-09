@@ -80,7 +80,9 @@ export function ProductionPanels({
 }
 
 /**
- * The warehouse shelf's picker (5.10): which cartridge to carry to the front. Numbered keys or the mouse; Cancel closes it.
+ * The warehouse shelf's picker (5.10): which cartridge to carry to the front (8.4: at the base
+ * shelf, a resin cartridge or a bag of matting powder). Numbered keys or the mouse; Cancel closes
+ * it.
  */
 function SupplyPicker({
   picker,
@@ -117,7 +119,12 @@ function SupplyPicker({
     return () => window.removeEventListener('keydown', onKeyDown)
   })
 
-  const title = 'Take a cartridge'
+  const base = picker.kind === 'baseShelf'
+  const title = base ? 'Take resin or powder' : 'Take a cartridge'
+  const fills = (id: ProductId) => picker.options.find((o) => o.id === id)?.fillsTo ?? 0
+  const hint = base
+    ? `A resin cartridge fills the base station's canister to ${formatOunces(fills('resin'))} oz (whatever was left is lost); a bag tops its powder hopper up to ${fills('powder')} scoops.`
+    : `A cartridge fills one mixer canister to ${formatOunces(picker.options[0]?.fillsTo ?? 0)} oz; whatever was left in it is lost.`
   return (
     <section
       ref={ref}
@@ -127,9 +134,7 @@ function SupplyPicker({
       aria-label={title}
     >
       <h2>{title}</h2>
-      <p className="panel-hint">
-        {`A cartridge fills one mixer canister to ${formatOunces(picker.fillsTo)} oz; whatever was left in it is lost.`}
-      </p>
+      <p className="panel-hint">{hint}</p>
       <div className="panel-choices">
         {picker.options.map((option, index) => (
           <button
@@ -140,13 +145,13 @@ function SupplyPicker({
             onClick={() => take(option.id)}
           >
             <kbd>{choiceKeyLabel(index, layout)}</kbd>
-            <span className="panel-choice-name">
-              {isIngredientProduct(option.id) ? ingredientName(option.id) : 'Empty cans'}
-            </span>
+            <span className="panel-choice-name">{supplyChoiceName(option.id)}</span>
             <span className="panel-choice-detail">
               {option.stock < 1
                 ? 'None in the warehouse'
-                : `${formatOunces(option.stock)} oz in stock`}
+                : option.id === 'powder'
+                  ? `${option.stock} ${option.stock === 1 ? 'scoop' : 'scoops'} in stock`
+                  : `${formatOunces(option.stock)} oz in stock`}
             </span>
           </button>
         ))}
@@ -163,4 +168,12 @@ function SupplyPicker({
       </div>
     </section>
   )
+}
+
+/** A picker choice's name: an ingredient's, "Resin cartridge", "Matting powder" (8.4). */
+function supplyChoiceName(id: ProductId): string {
+  if (isIngredientProduct(id)) return ingredientName(id)
+  if (id === 'resin') return 'Resin cartridge'
+  if (id === 'powder') return 'Matting powder'
+  return 'Empty cans'
 }

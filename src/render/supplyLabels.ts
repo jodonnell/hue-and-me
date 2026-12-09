@@ -1,13 +1,14 @@
 import {
   CONFIG,
-  isCartridge,
   productName,
+  supplyForm,
   type Config,
   type GameState,
   type PlayerId,
   type ProductId,
   upgradedConfig,
 } from '@/src/sim'
+import { BASE_CAPS } from './baseLook'
 import { PALETTE } from './palette'
 
 /*
@@ -21,9 +22,11 @@ import { PALETTE } from './palette'
 export interface CarriedSupply {
   playerId: PlayerId
   product: ProductId
-  cartridge: boolean
-  /** What it is, short: "Cans", "Matte", "White". */
+  /** 8.4: a case (empty cans), a cartridge (an ingredient's or resin's) or a bag (powder). */
+  form: 'case' | 'cartridge' | 'bag'
+  /** What it is, short: "Cans", "White", "Resin", "Powder". */
   text: string
+  /** The case's colour, a cartridge's cap or a bag's band. */
   swatch: number
 }
 
@@ -39,14 +42,23 @@ export function supplyLabels(state: GameState, base: Config = CONFIG): SupplyLab
   for (const player of state.players) {
     const product = player.carrying
     if (!product) continue
-    const cartridge = isCartridge(product)
     const ingredient = config.ingredients.find((i) => i.id === product)
     carried.push({
       playerId: player.id,
       product,
-      cartridge,
-      text: product === 'emptyCans' ? 'Cans' : productName(product, config),
-      swatch: cartridge ? (ingredient?.swatch ?? PALETTE.metal) : PALETTE.can,
+      form: supplyForm(product),
+      text:
+        product === 'emptyCans'
+          ? 'Cans'
+          : product === 'powder'
+            ? 'Powder'
+            : productName(product, config),
+      swatch:
+        product === 'emptyCans'
+          ? PALETTE.can
+          : product === 'resin' || product === 'powder'
+            ? BASE_CAPS[product]
+            : (ingredient?.swatch ?? PALETTE.metal),
     })
   }
   return { carried }

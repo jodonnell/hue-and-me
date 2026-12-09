@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { SAVE_FORMAT_VERSION, parseSave } from '../../src/save'
 import {
+  CONFIG,
   addLobbyPlayer,
   captureCampaign,
   createGame,
   createGameFromCampaign,
   createLobby,
   noUpgrades,
+  toUnits,
   type GameState,
 } from '../../src/sim'
 import { sampleSave } from './saveHelpers'
@@ -82,8 +84,21 @@ describe('format 15: store upgrades (6.9)', () => {
     if (!parsed.ok) return
     expect(parsed.save.version).toBe(SAVE_FORMAT_VERSION)
     expect(parsed.save.campaign.upgrades).toEqual(noUpgrades())
-    // 8.1 (format 18): the kept cans are dropped, and the stock gets the starting resin and powder.
-    expect(parsed.save.campaign).toEqual({ ...sampleSave().campaign, storedCans: [] })
+    // 8.1 (format 18): the kept cans are dropped, and the stock gets the starting resin and powder;
+    // 8.4 (format 19): the base station's resin canister and powder hopper are filled from it.
+    const resin = toUnits(CONFIG.front.resinOunces)
+    const powder = CONFIG.front.powderScoops
+    const sample = sampleSave().campaign
+    expect(parsed.save.campaign).toEqual({
+      ...sample,
+      storedCans: [],
+      stock: {
+        ...sample.stock,
+        resin: sample.stock.resin - resin,
+        powder: sample.stock.powder - powder,
+      },
+      front: { ...sample.front, resin, powder },
+    })
   })
 
   it('keeps a format 15 save’s upgrades, and refuses malformed ones', () => {

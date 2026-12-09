@@ -219,6 +219,32 @@ describe('production prompts', () => {
     expect(promptText('openMixer', 'mixer')).toBe('Open the mixer panel')
   })
 
+  it('names fetching and loading resin and powder for the base station (8.4)', () => {
+    expect(promptText('takeSupply', 'baseShelf')).toBe('Take resin or powder…')
+    expect(promptText('installCartridge', 'baseStation')).toBe(
+      'Install the resin cartridge (whatever is left in the canister is lost)'
+    )
+    expect(promptText('unloadCase', 'baseStation')).toBe('Empty the bag into the powder hopper')
+    expect(promptText('returnSupply', 'baseShelf')).toBe('Put it back on the shelf')
+  })
+
+  it('says what is carried: a resin cartridge or a bag of powder (8.4)', () => {
+    for (const [supply, text] of [
+      ['resin', 'Carrying: Resin cartridge'],
+      ['powder', 'Carrying: Bag of matting powder'],
+    ] as const) {
+      const { unmount } = render(
+        <PlayerHudPanel
+          name="You"
+          bindings={DEFAULT_KEY_BINDINGS}
+          hud={{ ...hud(null), carryingSupply: supply }}
+        />
+      )
+      expect(screen.getByText(text)).toBeInTheDocument()
+      unmount()
+    }
+  })
+
   it('shows why nothing can be done, with no key, and one prompt at the mixer', () => {
     const base = hud(null)
     const out: PlayerHud = {

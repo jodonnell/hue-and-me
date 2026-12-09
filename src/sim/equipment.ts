@@ -412,6 +412,7 @@ const STATION_NAMES: Readonly<Record<StationType, string>> = {
   bulkStorage: 'bulk storage',
   canCases: 'can case shelf',
   cartridgeRack: 'cartridge rack',
+  baseShelf: 'base supply shelf',
 }
 
 /** What players call a kind of station, in lower case: "pickup area", "bin". */

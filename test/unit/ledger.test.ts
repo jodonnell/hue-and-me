@@ -389,13 +389,11 @@ describe('consumption', () => {
     expect(made.day.stats).toEqual(start.day.stats)
     // The stock's value moved into the can, dollar for dollar.
     expect(made.cans[0].cost).toBe(WHITE)
-    // 5.10: the can and the White from the front (the can supply and the mixer's canister); 8.1:
-    // the resin and powder straight from the warehouse.
-    expect(made.stock).toEqual({
-      ...start.stock,
-      resin: start.stock.resin - amountParts(recipeUnits()).resin,
-      powder: start.stock.powder - scoopsForSheen('matte'),
-    })
+    // 5.10: the can and the White from the front (the can supply and the mixer's canister); 8.4:
+    // the resin and powder from the base station's canister and hopper. The warehouse is untouched.
+    expect(made.stock).toEqual(start.stock)
+    expect(made.front.resin).toBe(start.front.resin - amountParts(recipeUnits()).resin)
+    expect(made.front.powder).toBe(start.front.powder - scoopsForSheen('matte'))
     expect(stockValue(suppliesOnHand(start)) - stockValue(suppliesOnHand(made))).toBe(WHITE)
   })
 

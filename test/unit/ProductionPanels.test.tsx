@@ -32,10 +32,12 @@ const MIXER: MixerPanelHud = {
   resin: 100,
   scoops: 4,
   scoopSheen: 'matte',
-  resinInStock: 2400,
-  powderInStock: 60,
-  resinCapacity: 3200,
-  powderCapacity: 60,
+  resinLeft: 800,
+  powderLeft: 24,
+  resinCapacity: 800,
+  powderCapacity: 24,
+  resinLow: false,
+  powderLow: false,
   ingredients: [
     { id: 'white', available: 3200, capacity: 3200, low: false, inWarehouse: 0 },
     { id: 'yellow', available: 600, capacity: 3200, low: true, inWarehouse: 0 },
@@ -362,11 +364,13 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
     expect(screen.queryByRole('dialog', { name: 'Mixer' })).toBeNull()
   })
 
-  it('shows water, resin and the powder hopper with their symbols and levels (8.2)', () => {
-    setup({ ...BASE, mixer: { ...BASE_PANEL, resinInStock: 800, powderInStock: 15 } })
+  it('shows water, resin and the powder hopper with their symbols and levels (8.2, 8.4)', () => {
+    setup({ ...BASE, mixer: { ...BASE_PANEL, resinLeft: 200, powderLeft: 6 } })
     const water = screen.getByRole('button', { name: /^Water: free, always full/ })
-    const resin = screen.getByRole('button', { name: /^Resin: 8 oz of 32/ })
-    const powder = screen.getByRole('button', { name: /^Matting powder: 15 scoops of 60/ })
+    const resin = screen.getByRole('button', { name: /^Resin: 2 oz of 8 in the canister\./ })
+    const powder = screen.getByRole('button', {
+      name: /^Matting powder: 6 scoops of 24 in the hopper\./,
+    })
     const symbol = (el: HTMLElement) =>
       el.querySelector('.base-symbol')?.getAttribute('data-symbol')
     expect([water, resin, powder].map(symbol)).toEqual(['wave', 'hexagon', 'grains'])
@@ -378,8 +382,17 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
     expect(dialog()).not.toHaveTextContent(/Empty$|in stock/)
   })
 
+  it('says the station’s resin or powder is low like the mixer does (8.4)', () => {
+    setup({ ...BASE, mixer: { ...BASE_PANEL, resinLeft: 150, resinLow: true, powderLow: true } })
+    expect(screen.getByRole('button', { name: /^Resin: .*, low\./ })).toHaveTextContent('Low')
+    expect(screen.getByRole('button', { name: /^Matting powder: .*, low\./ })).toHaveTextContent(
+      'Low'
+    )
+    expect(screen.getByRole('button', { name: /^Water/ })).not.toHaveTextContent('Low')
+  })
+
   it('says a container is empty like the mixer does', () => {
-    setup({ ...BASE, mixer: { ...BASE_PANEL, resinInStock: 0, powderInStock: 0 } })
+    setup({ ...BASE, mixer: { ...BASE_PANEL, resinLeft: 0, powderLeft: 0 } })
     expect(screen.getByRole('button', { name: /^Resin: .*empty/ })).toHaveTextContent('Empty')
     expect(screen.getByRole('button', { name: /^Matting powder: .*empty/ })).toHaveTextContent(
       'Empty'
@@ -447,7 +460,7 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
         { ...BASE_PANEL, state: 'base' as const, scoops: 4, scoopSheen: 'matte' as const },
         'No more than 4 scoops in a base.',
       ],
-      [{ ...BASE_PANEL, powderInStock: 0 }, 'Out of matting powder.'],
+      [{ ...BASE_PANEL, powderLeft: 0 }, 'The powder hopper is empty.'],
     ] as const) {
       const other = setup({ ...BASE, mixer })
       const button = screen.getByRole('button', { name: /^Matting powder/ })
@@ -554,8 +567,8 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
     expect(gloss.opacity).toBeLessThan(1)
   })
 
-  it('cannot pour resin with none in stock', () => {
-    setup({ ...BASE, mixer: { ...BASE_PANEL, resinInStock: 0 } })
+  it('cannot pour resin with the canister empty', () => {
+    setup({ ...BASE, mixer: { ...BASE_PANEL, resinLeft: 0 } })
     expect(screen.getByRole('button', { name: /^Resin/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: /^Water/ })).toBeEnabled()
   })
@@ -581,11 +594,10 @@ describe('the warehouse shelf picker (5.10)', () => {
     stationId: 'cartridge-rack',
     kind: 'cartridgeRack' as const,
     options: [
-      { id: 'white' as const, stock: 4000, front: null },
-      { id: 'yellow' as const, stock: 0, front: null },
-      { id: 'blue' as const, stock: 250, front: null },
+      { id: 'white' as const, stock: 4000, fillsTo: 800 },
+      { id: 'yellow' as const, stock: 0, fillsTo: 800 },
+      { id: 'blue' as const, stock: 250, fillsTo: 800 },
     ],
-    fillsTo: 800,
   }
 
   it('lists the cartridges with the warehouse stock and takes one by key or click', () => {
@@ -607,8 +619,36 @@ describe('the warehouse shelf picker (5.10)', () => {
   })
 
   it('says what a cartridge fills a canister to, with bigger canisters (6.9)', () => {
-    setup({ ...BASE, supplyPicker: { ...picker, fillsTo: 1200 } })
+    const options = picker.options.map((o) => ({ ...o, fillsTo: 1200 }))
+    setup({ ...BASE, supplyPicker: { ...picker, options } })
     expect(screen.getByText(/A cartridge fills/)).toHaveTextContent('to 12 oz')
+  })
+
+  it('offers a resin cartridge or a bag of powder at the base shelf (8.4)', () => {
+    const { game } = setup({
+      ...BASE,
+      supplyPicker: {
+        stationId: 'base-shelf',
+        kind: 'baseShelf',
+        options: [
+          { id: 'resin', stock: 2400, fillsTo: 800 },
+          { id: 'powder', stock: 0, fillsTo: 24 },
+        ],
+      },
+    })
+    expect(screen.getByRole('dialog', { name: 'Take resin or powder' })).toBeInTheDocument()
+    expect(screen.getByText(/resin cartridge fills/)).toHaveTextContent('to 8 oz')
+    expect(screen.getByText(/resin cartridge fills/)).toHaveTextContent('up to 24 scoops')
+    expect(screen.getByRole('button', { name: /Resin cartridge/ })).toHaveTextContent(
+      '24 oz in stock'
+    )
+    const powder = screen.getByRole('button', { name: /Matting powder/ })
+    expect(powder).toBeDisabled()
+    expect(powder).toHaveTextContent('None in the warehouse')
+    press('Digit2')
+    expect(game.sendPanel).not.toHaveBeenCalled()
+    press('Digit1')
+    expect(game.sendPanel).toHaveBeenCalledWith({ kind: 'takeSupply', supply: 'resin' })
   })
 })
 

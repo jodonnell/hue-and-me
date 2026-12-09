@@ -3,11 +3,8 @@ import {
   canistersOf,
   canisterUnits,
   frontLimit,
-  isCartridge,
-  toUnits,
-  stockAmount,
   shelfProducts,
-  stockCapacity,
+  stockUnits,
   type Config,
   type FrontStock,
   type GameState,
@@ -29,7 +26,7 @@ import {
   baseTankSpots,
   mixerCanisterSpots,
 } from './artHeights'
-import type { BaseIngredientId } from './baseLook'
+import { BASE_CAPS, type BaseIngredientId } from './baseLook'
 import { PALETTE } from './palette'
 
 /*
@@ -42,15 +39,15 @@ import { PALETTE } from './palette'
  *   holds (the front ones first, so a low supply still shows them); the rest are bare spots.
  * - The base station (8.2): its water tank (always full: water is free), resin canister and
  *   matting powder hopper in a row along its back (`BASE_RACK`), the same size and evenly spread,
- *   each filled to its level. Until 8.4 gives the station its own stock, resin and powder come
- *   straight from the warehouse, so their levels are the warehouse's share of its storage room.
+ *   each filled to its level: the station's own resin and powder (8.4) against what they hold.
  * - Each mixer: a canister per unlocked ingredient in a row along the back of its top, all the
  *   same size and evenly spread (`MIXER_RACK`), each filled to its level in the ingredient's
  *   colour under a cap in that colour. The fill says it all (playtest: no warning colours).
  * - The warehouse shelves: a case (or cartridge) per case's worth of stock (rounded up, so any
  *   stock shows at least one, and none shows none), up to the shelf's room, less the cases players
- *   are carrying. Cases fill the lower level first. A shelf with several products (ingredients)
- *   gives each the same number of spots of its own.
+ *   are carrying. Cases fill the lower level first. A shelf with several products (ingredients;
+ *   8.4: the base shelf's resin cartridges and powder bags) gives each the same number of spots
+ *   of its own.
  *
  * Positions are in tiles from the station's north corner (`u` east, `v` south) with `z` the
  * height they stand at in world pixels, like the placeholder art's.
@@ -93,7 +90,8 @@ export interface BaseTank {
   fraction: number
 }
 
-export type StockKind = 'canSupply' | 'baseStation' | 'mixer' | 'canCases' | 'cartridgeRack'
+export type StockKind =
+  'canSupply' | 'baseStation' | 'mixer' | 'canCases' | 'cartridgeRack' | 'baseShelf'
 
 export interface StationStock {
   stationId: string
@@ -125,6 +123,8 @@ export const SHEEN_BANDS: Record<SheenId, number> = {
 const CRATE_INSET = 0.08
 /** How much of a grid cell a can or tub fills across. */
 const CELL_FILL = 0.84
+/** Resin cartridges (or powder bags) side by side on each level of the base shelf (8.4). */
+const BASE_SHELF_PER_LEVEL = 2
 /** Cartridges per ingredient in the rack: two along the shelf, two deep. */
 const RACK_CLUSTER = [
   { along: -0.12, across: 0.13 },
@@ -192,21 +192,15 @@ function canSupplyStock(station: Station, front: FrontStock, config: Config): St
 }
 
 /**
- * The base station (8.2): water always full, resin and powder at the warehouse's share of its
- * storage room (see the module comment).
+ * The base station (8.2): water always full, resin and powder at their share of what the
+ * station's canister and hopper hold (8.4, see the module comment).
  */
-function baseStationStock(
-  station: Station,
-  stock: Readonly<Stock>,
-  layout: Pick<GameState, 'layout'>,
-  config: Config
-): StationStock {
-  const room = stockCapacity(layout, config)
+function baseStationStock(station: Station, front: FrontStock, config: Config): StationStock {
   const share = (amount: number, of: number) => (of > 0 ? Math.max(0, Math.min(1, amount / of)) : 0)
   const fractions: Record<BaseIngredientId, number> = {
     water: 1,
-    resin: share(stock.resin, toUnits(room.resinOunces)),
-    powder: share(stock.powder, room.powderScoops),
+    resin: share(front.resin, frontLimit('resin', config)),
+    powder: share(front.powder, frontLimit('powder', config)),
   }
   const spots = baseTankSpots(station.width, station.height, station.facing)
   const tanks = (['water', 'resin', 'powder'] as const).map((id, i) => ({
@@ -241,17 +235,16 @@ function mixerStock(
 }
 
 /**
- * How many cases (or cartridges) of `product` the warehouse's stock makes, rounded up: a case is
- * what fills its front supply (`frontLimit`), a cartridge a whole canister.
+ * How many cases (or cartridges, or bags) of `product` the warehouse's stock makes, rounded up: a
+ * case or bag is what fills its front supply (`frontLimit`), a cartridge a whole canister.
  */
 export function casesInStock(
   stock: Readonly<Stock>,
   product: ProductId,
   config: Config = CONFIG
 ): number {
-  // Ingredients in hundredths of an ounce, like `frontLimit`'s canister.
-  const amount = isCartridge(product) ? stock.ounces[product] : stockAmount(stock, product)
-  return Math.ceil(amount / Math.max(1, frontLimit(product, config)))
+  // In stock units (hundredths of an ounce for liquids), like `frontLimit`.
+  return Math.ceil(stockUnits(stock, product) / Math.max(1, frontLimit(product, config)))
 }
 
 /** Tiles along a shelf's long side, and where along/across put a point in it. */
@@ -320,6 +313,36 @@ function rackStock(
   return finish(station, 'cartridgeRack', 0.075, [], spots.sort(byDepth))
 }
 
+/**
+ * The base shelf (8.4): resin cartridges along its first tile and bags of matting powder along
+ * its second, two of each per level, lower level first (four of each at most).
+ */
+function baseShelfStock(station: Station, cases: ReadonlyMap<ProductId, number>): StationStock {
+  const { along, across, at } = shelfAxes(station)
+  const products = ['resin', 'powder'] as const
+  const column = along / products.length
+  const spots: StockSpot[] = []
+  products.forEach((product, i) => {
+    const count = cases.get(product) ?? 0
+    let k = 0
+    WAREHOUSE_SHELF.boards.forEach((_, level) => {
+      for (let j = 0; j < BASE_SHELF_PER_LEVEL; j++) {
+        const a = i * column + ((j + 0.5) * column) / BASE_SHELF_PER_LEVEL
+        spots.push({
+          ...at(a, across / 2),
+          product,
+          level,
+          z: WAREHOUSE_SHELF.boards[level] + WAREHOUSE_SHELF.board,
+          filled: k++ < count,
+          color: BASE_CAPS[product],
+        })
+      }
+    })
+  })
+  const half = Math.min(0.2, (column / BASE_SHELF_PER_LEVEL / 2) * 0.8)
+  return finish(station, 'baseShelf', half, [], spots.sort(byDepth))
+}
+
 function finish(
   station: Station,
   kind: StockKind,
@@ -368,7 +391,7 @@ export function supplyStock(
   }
   // Each warehouse product's cases, used up by its shelves in layout order (one of each today).
   const left = new Map<ProductId, number>()
-  const take = (type: 'canCases' | 'cartridgeRack', station: Station) => {
+  const take = (type: 'canCases' | 'cartridgeRack' | 'baseShelf', station: Station) => {
     const products = shelfProducts(type, unlocks)
     for (const p of products) {
       if (!left.has(p))
@@ -378,7 +401,9 @@ export function supplyStock(
     const result =
       type === 'cartridgeRack'
         ? rackStock(station, cases, unlocks, config)
-        : canShelfStock(station, cases.get('emptyCans') ?? 0)
+        : type === 'baseShelf'
+          ? baseShelfStock(station, cases)
+          : canShelfStock(station, cases.get('emptyCans') ?? 0)
     for (const p of products) {
       const shown = result.spots.filter((s) => s.product === p && s.filled).length
       left.set(p, Math.max(0, (left.get(p) ?? 0) - shown))
@@ -392,13 +417,14 @@ export function supplyStock(
         result.push(canSupplyStock(station, front, config))
         break
       case 'baseStation':
-        result.push(baseStationStock(station, stock, state, config))
+        result.push(baseStationStock(station, front, config))
         break
       case 'mixer':
         result.push(mixerStock(station, front, unlocks, config))
         break
       case 'canCases':
       case 'cartridgeRack':
+      case 'baseShelf':
         result.push(take(station.type, station))
         break
     }

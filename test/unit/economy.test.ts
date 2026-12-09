@@ -24,7 +24,9 @@ const SEEDS = [1, 2]
  * shaker, and the halved pouring tolerances (the pigments are half the can) make the human-speed
  * bots pour a mix again a few times a day, so the economy falls well short of its targets until
  * 8.5 retunes it. These are the 8.1 bounds, near what seeds 1 and 2 measure, so the run still
- * catches a stuck day or a broken loop; 8.5 restores the targets in the comments.
+ * catches a stuck day or a broken loop; 8.5 restores the targets in the comments. 8.4 adds the
+ * trips for resin cartridges and powder bags (about two of each a day), which moved the late lost
+ * share (`lateLostShare`).
  */
 const RETUNE_8_1 = {
   /** Target: days 6–9. Measured 11 and 16. */
@@ -36,8 +38,11 @@ const RETUNE_8_1 = {
   lostDayShare: 1,
   /** Target: 3% on days 13–20. Measured 41–56%. */
   middleLostShare: 0.62,
-  /** Target: 7%, at most 2 a day, every day rated, 4–8 golds of 10. Measured about 48%. */
-  lateLostShare: 0.55,
+  /**
+   * Target: 7%, at most 2 a day, every day rated, 4–8 golds of 10. Measured about 48% (8.4, with
+   * the base station restocked from the warehouse: 60%).
+   */
+  lateLostShare: 0.65,
   lateLostPerDay: 6,
   /** Target: 12 tiers by day 30. Measured 7 and 8. */
   upgradeTiers: 6,

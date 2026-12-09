@@ -7,7 +7,7 @@ import {
   type Config,
   type Mix,
 } from '@/src/sim'
-import { mix } from './palette'
+import { PALETTE, mix } from './palette'
 
 /*
  * How a paint base looks (8.2, from the user: "water should be transparent, resin should be milky
@@ -46,6 +46,17 @@ export const BASE_INGREDIENTS: readonly BaseIngredientLook[] = [
   // A fine white powder.
   { id: 'powder', name: 'Matting powder', symbol: 'grains', color: 0xfdfdfb, opacity: 1 },
 ]
+
+/**
+ * The colour of each base container's cap (8.2), so the three tell apart at a glance; the symbol
+ * on its label says which it is without colour. 8.4: the resin cartridges and powder bags carried
+ * from the warehouse wear the same colours as where they go.
+ */
+export const BASE_CAPS: Record<BaseIngredientId, number> = {
+  water: 0x4f9fc8,
+  resin: 0xd9a441,
+  powder: PALETTE.metal,
+}
 
 /** A base ingredient's look. */
 export function baseIngredient(id: BaseIngredientId): BaseIngredientLook {

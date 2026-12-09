@@ -502,4 +502,77 @@ describe('restocking online (5.10)', () => {
     }
     expect(pair.host.state.stats.waste).toBe(waste + 3 * 2)
   })
+
+  it('lets the guest fetch resin and powder for the base station, once each (8.4)', async () => {
+    const AT_BASE_SHELF = { x: 16500, y: 2400 }
+    const AT_BASE = { x: 2500, y: 2400 }
+    const game = openGame(1)
+    const start = placed(
+      { ...game, front: { ...game.front, resin: 200, powder: 5 } },
+      AT_BASE_SHELF
+    )
+    const warehouse = start.stock
+    const waste = start.stats.waste
+    const resinFull = toUnits(CONFIG.front.resinOunces)
+    const hopperFull = CONFIG.front.powderScoops
+
+    // A resin cartridge from the base shelf's picker, installed at the base station.
+    let pair = await netGamePair({ initialState: start, conditions: { latencyMs: 50 } })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({ action: 'takeSupply' })
+    pair.guestKeys.press('interact')
+    await pair.run(100)
+    expect(pair.guest.getHud().supplyPicker).toMatchObject({
+      kind: 'baseShelf',
+      options: [
+        { id: 'resin', stock: warehouse.resin, fillsTo: resinFull },
+        { id: 'powder', stock: warehouse.powder, fillsTo: hopperFull },
+      ],
+    })
+    pair.guest.sendPanel({ kind: 'takeSupply', supply: 'resin' })
+    await pair.run(400)
+    expect(carrying(pair.host.state)).toBe('resin')
+    pair = await netGamePair({
+      initialState: placed(pair.host.state, AT_BASE),
+      conditions: { latencyMs: 50 },
+    })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({ action: 'installCartridge' })
+    pair.guestKeys.press('interact')
+    pair.guestKeys.press('interact')
+    await pair.run(400)
+    for (const state of [pair.host.state, pair.guest.getFrame().current]) {
+      expect(carrying(state)).toBeNull()
+      expect(state.front.resin).toBe(resinFull)
+      expect(state.stock.resin).toBe(warehouse.resin - resinFull)
+    }
+    // The 2 oz left in the canister lost, once.
+    expect(pair.host.state.stats.waste).toBe(waste + 2 * CONFIG.pricing.resinCostPerOunce)
+
+    // A bag of powder: only what the hopper is missing leaves the warehouse.
+    pair = await netGamePair({
+      initialState: placed(pair.host.state, AT_BASE_SHELF),
+      conditions: { latencyMs: 50 },
+    })
+    await pair.run(200)
+    pair.guestKeys.press('interact')
+    await pair.run(100)
+    pair.guest.sendPanel({ kind: 'takeSupply', supply: 'powder' })
+    await pair.run(400)
+    expect(carrying(pair.host.state)).toBe('powder')
+    pair = await netGamePair({
+      initialState: placed(pair.host.state, AT_BASE),
+      conditions: { latencyMs: 50 },
+    })
+    await pair.run(200)
+    expect(pair.guest.getHud().focus).toMatchObject({ action: 'unloadCase' })
+    pair.guestKeys.press('interact')
+    pair.guestKeys.press('interact')
+    await pair.run(400)
+    for (const state of [pair.host.state, pair.guest.getFrame().current]) {
+      expect(carrying(state)).toBeNull()
+      expect(state.front.powder).toBe(hopperFull)
+      expect(state.stock.powder).toBe(warehouse.powder - (hopperFull - 5))
+    }
+  })
 })

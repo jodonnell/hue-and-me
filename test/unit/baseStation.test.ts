@@ -1,5 +1,5 @@
 import { selectPlayerHud } from '@/src/session'
-import { CONFIG, stockCapacity, toUnits, type Can, type GameState, type Order } from '@/src/sim'
+import { CONFIG, toUnits, type Can, type GameState, type Order } from '@/src/sim'
 import { emptyCanContents } from '@/src/sim/cans'
 import { BASE_TANK_TOP, baseTankSpots } from '@/src/render/artHeights'
 import { canKey } from '@/src/render/artKeys'
@@ -223,12 +223,23 @@ describe('the base station panel’s data', () => {
     ])
   })
 
-  it('gives the store’s room for resin and powder, for the containers’ levels', () => {
+  it('gives the station’s own resin and powder and what they hold, for the levels (8.4)', () => {
     const state = atBase()
-    const room = stockCapacity(state)
     const hud = selectPlayerHud(state, 'p1').mixer
-    expect(hud?.resinCapacity).toBe(toUnits(room.resinOunces))
-    expect(hud?.powderCapacity).toBe(room.powderScoops)
-    expect(hud?.resinInStock).toBe(state.stock.resin)
+    expect(hud?.resinCapacity).toBe(toUnits(CONFIG.front.resinOunces))
+    expect(hud?.powderCapacity).toBe(CONFIG.front.powderScoops)
+    expect(hud?.resinLeft).toBe(state.front.resin)
+    expect(hud?.powderLeft).toBe(state.front.powder)
+    expect([hud?.resinLow, hud?.powderLow]).toEqual([false, false])
+    const low = selectPlayerHud(
+      {
+        ...state,
+        front: { ...state.front, resin: toUnits(CONFIG.front.low.resinOunces), powder: 1 },
+      },
+      'p1'
+    ).mixer
+    expect([low?.resinLow, low?.powderLow]).toEqual([true, true])
+    const out = selectPlayerHud({ ...state, front: { ...state.front, resin: 0, powder: 0 } }, 'p1')
+    expect([out.mixer?.resinLow, out.mixer?.powderLow]).toEqual([false, false])
   })
 })

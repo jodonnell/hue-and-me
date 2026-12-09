@@ -346,15 +346,20 @@ export function readFront(
   maxMixers: number,
   maxIdChars: number,
   config: Config = CONFIG,
-  limits: { emptyCans: number; canisterUnits: number } = {
+  limits: { emptyCans: number; canisterUnits: number; resinUnits: number; powderScoops: number } = {
     emptyCans: config.front.emptyCans,
     canisterUnits: toUnits(config.front.canisterOunces),
+    resinUnits: toUnits(config.front.resinOunces),
+    powderScoops: config.front.powderScoops,
   }
 ): FrontStock | null {
   if (!isFields(value)) return null
   const emptyCans = wholeNumber(ownField(value, 'emptyCans'), limits.emptyCans)
+  const resin = wholeNumber(ownField(value, 'resin'), limits.resinUnits)
+  const powder = wholeNumber(ownField(value, 'powder'), limits.powderScoops)
   const rawCanisters = ownField(value, 'canisters')
-  if (emptyCans === null || !Array.isArray(rawCanisters)) return null
+  if (emptyCans === null || resin === null || powder === null) return null
+  if (!Array.isArray(rawCanisters)) return null
   if (rawCanisters.length > maxMixers) return null
   const canisters: MixerCanisters[] = []
   for (const entry of rawCanisters as unknown[]) {
@@ -366,7 +371,7 @@ export function readFront(
     if (canisters.some((c) => c.stationId === stationId)) return null
     canisters.push({ stationId, ounces })
   }
-  return { emptyCans, canisters }
+  return { emptyCans, canisters, resin, powder }
 }
 
 /**
@@ -455,18 +460,18 @@ export function addScoop<T extends CanContents>(can: T, config: Config = CONFIG)
 
 /**
  * Why a scoop of matting powder can't go into a can at the base station (8.1), or `null` if it
- * can: its base is shaking, mixed or lidded, it has the most scoops a sheen uses, or the store is
- * out of powder. The base station's panel shows the same reason.
+ * can: its base is shaking, mixed or lidded, it has the most scoops a sheen uses, or the base
+ * station's hopper is empty (8.4). The base station's panel shows the same reason.
  */
 export function scoopProblem(
   can: Readonly<Pick<CanContents, 'state' | 'scoops'>>,
-  powderInStock: number,
+  powderInHopper: number,
   config: Config = CONFIG
 ): string | null {
   const problem = baseProblem(can)
   if (problem) return problem
   if (can.scoops >= maxScoops(config)) return `No more than ${maxScoops(config)} scoops in a base.`
-  if (powderInStock < 1) return 'Out of matting powder.'
+  if (powderInHopper < 1) return 'The powder hopper is empty.'
   return null
 }
 
@@ -802,8 +807,8 @@ function baseStationOf(state: GameState, can: Readonly<Can>) {
 
 /**
  * Pours up to `units` hundredths of an ounce of water or resin into a can at the base station
- * (8.1): water without limit, resin from the warehouse's stock (8.4 brings it up front), as much
- * as that and the can's room allow (`poured`). Refused when nothing can go in.
+ * (8.1): water without limit, resin from the station's own canister (8.4, `FrontStock.resin`), as
+ * much as that and the can's room allow (`poured`). Refused when nothing can go in.
  */
 export function pourBaseLiquid(
   state: GameState,
@@ -815,19 +820,19 @@ export function pourBaseLiquid(
   const can = findCan(state, canId)
   if (!can) return refuse('No such can.')
   if (!baseStationOf(state, can)) return refuse('Put the can in the base station first.')
-  const left = liquid === 'resin' ? state.stock.resin : Number.MAX_SAFE_INTEGER
-  if (left < 1) return refuse('Out of resin.')
+  const left = liquid === 'resin' ? state.front.resin : Number.MAX_SAFE_INTEGER
+  if (left < 1) return refuse('The resin canister is empty.')
   const result = pourBaseInto(can, liquid, Math.min(units, left), config)
   if (!result.ok) return result
   const poured = result.value[liquid] - can[liquid]
   const next = replaceCan(state, result.value)
   return ok({
     poured,
-    state: liquid === 'resin' ? { ...next, stock: { ...next.stock, resin: left - poured } } : next,
+    state: liquid === 'resin' ? { ...next, front: { ...next.front, resin: left - poured } } : next,
   })
 }
 
-/** Adds a scoop of matting powder to a can at the base station (8.1), from the warehouse's stock. */
+/** Adds a scoop of matting powder to a can at the base station (8.1), from its hopper (8.4). */
 export function scoopPowder(
   state: GameState,
   canId: string,
@@ -836,12 +841,12 @@ export function scoopPowder(
   const can = findCan(state, canId)
   if (!can) return refuse('No such can.')
   if (!baseStationOf(state, can)) return refuse('Put the can in the base station first.')
-  const problem = scoopProblem(can, state.stock.powder, config)
+  const problem = scoopProblem(can, state.front.powder, config)
   if (problem) return refuse(problem)
   const result = addScoop(can, config)
   if (!result.ok) return result
   const next = replaceCan(state, result.value)
-  return ok({ ...next, stock: { ...next.stock, powder: next.stock.powder - 1 } })
+  return ok({ ...next, front: { ...next.front, powder: next.front.powder - 1 } })
 }
 
 /**

@@ -437,16 +437,17 @@ describe('stock', () => {
       powder: 60, // scoops
     })
     // 5.10: the front starts full from it (6 cans, 8 oz in each of the mixer's canisters), the
-    // rest in the warehouse. 8.1: resin and powder stay in the warehouse (the base station draws
-    // from there).
+    // rest in the warehouse. 8.4: and the base station's resin canister (8 oz) and powder hopper
+    // (24 scoops).
     const game = createGame(1)
     expect(game.stock).toEqual({
       emptyCans: 10,
       ounces: { white: 4000, yellow: 1600, blue: 1600, red: 0, black: 0 },
-      resin: 2400,
-      powder: 60,
+      resin: 1600,
+      powder: 36,
     })
     expect(game.front.emptyCans).toBe(6)
+    expect([game.front.resin, game.front.powder]).toEqual([800, 24])
     expect(game.front.canisters).toEqual([
       { stationId: 'mixer-1', ounces: { white: 800, yellow: 800, blue: 800, red: 0, black: 0 } },
     ])
@@ -485,24 +486,30 @@ describe('stock', () => {
     }
   }
 
-  it('at the base station, water is free, resin comes from the warehouse and adds its cost', () => {
+  it('at the base station, water is free, resin comes from its canister and adds its cost', () => {
     let state = withCan(emptyCanContents(), AT_BASE)
-    const start = state.stock
+    const start = state.front
+    const warehouse = state.stock
     let poured = value(pourBaseLiquid(state, 'can-1', 'water', 100))
     expect(poured.poured).toBe(100)
     state = poured.state
-    expect(state.stock).toEqual(start)
+    expect(state.front).toEqual(start)
     expect(state.cans[0]).toMatchObject({ state: 'base', water: 100, cost: 3 })
     poured = value(pourBaseLiquid(state, 'can-1', 'resin', 100))
     state = poured.state
-    expect(state.stock).toEqual({ ...start, resin: start.resin - 100 })
+    // 8.4: from the station's own canister; the warehouse is untouched.
+    expect(state.front).toEqual({ ...start, resin: start.resin - 100 })
+    expect(state.stock).toBe(warehouse)
     expect(state.cans[0]).toMatchObject({ resin: 100, cost: 3 + 1 })
-    // Never more resin than the warehouse has: then it's out.
-    const low = { ...state, stock: { ...state.stock, resin: 30 } }
+    // Never more resin than the canister has: then it's empty, though the warehouse has some.
+    const low = { ...state, front: { ...state.front, resin: 30 } }
     poured = value(pourBaseLiquid(low, 'can-1', 'resin', 50))
     expect(poured.poured).toBe(30)
-    expect(poured.state.stock.resin).toBe(0)
-    expect(reason(pourBaseLiquid(poured.state, 'can-1', 'resin', 10))).toBe('Out of resin.')
+    expect(poured.state.front.resin).toBe(0)
+    expect(poured.state.stock.resin).toBeGreaterThan(0)
+    expect(reason(pourBaseLiquid(poured.state, 'can-1', 'resin', 10))).toBe(
+      'The resin canister is empty.'
+    )
     // Water has no stock to run out of.
     expect(value(pourBaseLiquid(poured.state, 'can-1', 'water', 10)).poured).toBe(10)
     expect(reason(pourBaseLiquid(withCan(), 'can-1', 'water', 10))).toBe(
@@ -511,19 +518,22 @@ describe('stock', () => {
     expect(reason(pourBaseLiquid(state, 'can-9', 'water', 10))).toBe('No such can.')
   })
 
-  it('a scoop of matting powder comes from the warehouse, one at a time, up to 4', () => {
+  it('a scoop of matting powder comes from the station’s hopper, one at a time, up to 4', () => {
     let state = withCan(emptyCanContents(), AT_BASE)
-    const start = state.stock
+    const start = state.front
+    const warehouse = state.stock
     for (let i = 1; i <= 4; i++) {
       state = value(scoopPowder(state, 'can-1'))
-      expect(state.stock).toEqual({ ...start, powder: start.powder - i })
+      expect(state.front).toEqual({ ...start, powder: start.powder - i })
       expect(state.cans[0]).toMatchObject({ state: 'base', scoops: i, cost: 3 + i })
     }
+    expect(state.stock).toBe(warehouse)
     expect(reason(scoopPowder(state, 'can-1'))).toBe('No more than 4 scoops in a base.')
-    expect(state.stock.powder).toBe(start.powder - 4)
+    expect(state.front.powder).toBe(start.powder - 4)
+    // 8.4: an empty hopper scoops nothing, though the warehouse has powder.
     const out = withCan(emptyCanContents(), AT_BASE)
-    expect(reason(scoopPowder({ ...out, stock: { ...out.stock, powder: 0 } }, 'can-1'))).toBe(
-      'Out of matting powder.'
+    expect(reason(scoopPowder({ ...out, front: { ...out.front, powder: 0 } }, 'can-1'))).toBe(
+      'The powder hopper is empty.'
     )
     expect(reason(scoopPowder(withCan(), 'can-1'))).toBe('Put the can in the base station first.')
   })
@@ -534,7 +544,7 @@ describe('stock', () => {
     expect(scoopProblem({ ...sample('base'), scoops: 4 }, 5)).toBe(
       'No more than 4 scoops in a base.'
     )
-    expect(scoopProblem(sample('base'), 0)).toBe('Out of matting powder.')
+    expect(scoopProblem(sample('base'), 0)).toBe('The powder hopper is empty.')
     expect(scoopProblem(sample('baseShaking'), 5)).toBe('The base is in the shaker.')
     expect(scoopProblem(sample('baseMixed'), 5)).toBe('The base is already mixed.')
     expect(scoopProblem(sample('mixing'), 5)).toBe('The base is already mixed.')
@@ -615,7 +625,8 @@ describe('stock', () => {
     state = value(pourIngredient(state, id, 'white', 150)).state
     state = value(pourIngredient(state, id, 'blue', 50)).state
     state = value(updateCan(state, id, putLid))
-    expect(state.stock).toEqual({ ...createGame(1).stock, resin: 2300, powder: 56 })
+    expect(state.stock).toEqual(createGame(1).stock)
+    expect([state.front.resin, state.front.powder]).toEqual([700, 20])
     expect(state.front.emptyCans).toBe(5)
     expect(state.front.canisters[0].ounces).toEqual(toOunces({ white: 6.5, yellow: 8, blue: 7.5 }))
     expect(contentsOf(state.cans[0])).toEqual({

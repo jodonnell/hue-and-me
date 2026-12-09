@@ -152,7 +152,8 @@ const startingStore: StoreDefinition = {
 /**
  * The expansions (see `CONFIG.expansions`): the warehouse east of the store, through the door in
  * the east wall behind the desk, with the shelves the stock is kept on (cases of cans, the
- * ingredient cartridge rack; 8.1 took the sheen case shelf away) along its back wall and open floor for machines (5.10:
+ * base shelf of resin cartridges and powder bags (8.4, where the sheen cases stood), the ingredient
+ * cartridge rack) along its back wall and open floor for machines (5.10:
  * part of the store from day 1, `startingExpansions`); the extension opens its south wall into more
  * open floor; the bulk supply room (more bulk storage) is through a door in its east wall, and the
  * production annex (the most open floor) south of that, through a door from the extension. Every
@@ -180,6 +181,8 @@ const expansions: ExpansionDefinition[] = [
     // 5.10: the shelves the bought stock is kept on, where players fetch cases and cartridges.
     stations: [
       station({ id: 'can-cases', type: 'canCases', x: 14, y: 1, width: 2, facing: 'south' }),
+      // 8.4: resin cartridges and bags of matting powder, where the sheen cases stood until 8.1.
+      station({ id: 'base-shelf', type: 'baseShelf', x: 16, y: 1, width: 2, facing: 'south' }),
       station({
         id: 'cartridge-rack',
         type: 'cartridgeRack',
@@ -861,17 +864,22 @@ const values = {
    * The supplies up front (5.10, from the user: "you can only have 6 empty cans up front … the
    * paint machine can't hold much of the base colors"; see `restocking.ts`). Bought stock is kept
    * in the warehouse; the can supply holds at most `emptyCans` empty cans, and a case carried from
-   * the warehouse fills it up (taking just what's missing from the warehouse). 8.1: resin and
-   * matting powder are used at the base station straight from the warehouse (8.4 brings them up
-   * front). Each mixer has a canister per ingredient
-   * holding `canisterOunces`: a cartridge from the warehouse fills it to that, and whatever was
-   * left in it is lost (waste). The front counts as low at or below `low`'s amounts (a canister
-   * at or below `low.canisterOunces` reads "Low" in the mixer panel), and out at 0.
+   * the warehouse fills it up (taking just what's missing from the warehouse). Each mixer has a
+   * canister per ingredient holding `canisterOunces`: a cartridge from the warehouse fills it to
+   * that, and whatever was left in it is lost (waste). 8.4: the base station has its own resin
+   * canister (`resinOunces`, refilled by a resin cartridge the same way, the remainder lost) and
+   * matting powder hopper (`powderScoops`, topped up by a bag, taking just what's missing, like a
+   * case). The front counts as low at or below `low`'s amounts (a canister at or below
+   * `low.canisterOunces` reads "Low" in the mixer panel), and out at 0.
    */
   front: {
     emptyCans: 6,
     canisterOunces: 8,
-    low: { emptyCans: 2, canisterOunces: 2 },
+    /** 8.4: the base station's resin canister (a full can's base takes 1 oz). */
+    resinOunces: 8,
+    /** 8.4: the base station's powder hopper (a Matte base takes 4 scoops). */
+    powderScoops: 24,
+    low: { emptyCans: 2, canisterOunces: 2, resinOunces: 2, powderScoops: 4 },
   },
   /**
    * How many of the expansions (`expansions`, in order) a new store has (5.10: the warehouse is

@@ -1,6 +1,7 @@
 import { Container, Graphics, Text } from 'pixi.js'
 import { CONFIG, type Config, type GameState, type PlayerId } from '@/src/sim'
 import type { ScreenPoint } from './iso'
+import { baseIngredient } from './baseLook'
 import { PALETTE } from './palette'
 import { supplyLabels } from './supplyLabels'
 
@@ -68,16 +69,32 @@ export function createSupplyViews(layer: Container, config: Config = CONFIG): Su
         if (e.drawn !== drawn) {
           e.drawn = drawn
           e.g.clear()
-          if (carried.cartridge) {
-            // A tall cartridge with a colored cap.
+          if (carried.form === 'cartridge') {
+            // A tall cartridge with a colored cap (8.4: resin's milky white under its amber cap).
+            const resin = carried.product === 'resin'
             e.g
               .roundRect(-9, -34, 18, 34, 4)
-              .fill(PALETTE.can)
+              .fill(resin ? baseIngredient('resin').color : PALETTE.can)
               .stroke({ width: 2, color: PALETTE.ink })
             e.g
               .roundRect(-9, -40, 18, 10, 3)
               .fill(carried.swatch)
               .stroke({ width: 2, color: PALETTE.ink })
+          } else if (carried.form === 'bag') {
+            // 8.4: a white sack of matting powder, tied at the neck, banded in the hopper's grey.
+            e.g
+              .moveTo(-16, 0)
+              .lineTo(-18, -20)
+              .quadraticCurveTo(-14, -30, -5, -32)
+              .lineTo(5, -32)
+              .quadraticCurveTo(14, -30, 18, -20)
+              .lineTo(16, 0)
+              .closePath()
+              .fill(0xf4f2ea)
+              .stroke({ width: 2, color: PALETTE.ink })
+            e.g.rect(-17, -14, 34, 6).fill(carried.swatch)
+            e.g.roundRect(-5, -39, 10, 8, 2).fill(0xf4f2ea).stroke({ width: 2, color: PALETTE.ink })
+            e.g.rect(-6, -33, 12, 3).fill(carried.swatch)
           } else {
             // A case: a box with a stripe.
             e.g.rect(-20, -26, 40, 26).fill(carried.swatch).stroke({ width: 2, color: PALETTE.ink })

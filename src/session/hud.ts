@@ -9,7 +9,7 @@ import {
   cansInSlot,
   matchColor,
   sheenForScoops,
-  stockCapacity,
+  stockUnits,
   pickupPlacement,
   planDelivery,
   customerMood,
@@ -74,7 +74,7 @@ import {
   suppliesOnHand,
   canisterUnits,
   shelfProducts,
-  isIngredientProduct,
+  frontLimit,
   type FrontWarning,
   cartStockCapacity,
   expansionUnlocked,
@@ -202,16 +202,17 @@ export interface MixerPanelHud {
   scoops: number
   /** 8.1: the sheen the scoops make once the base is mixed (`sheenForScoops`), or `null`. */
   scoopSheen: SheenId | null
-  /** 8.1: resin (hundredths of an ounce) and powder (scoops) in the warehouse. */
-  resinInStock: number
-  powderInStock: number
   /**
-   * 8.2: the store's room for resin (hundredths of an ounce) and powder (scoops), so the base
-   * station's resin canister and powder hopper show how full they are (until 8.4 gives the station
-   * its own stock).
+   * 8.4: resin (hundredths of an ounce) in the base station's canister and powder (scoops) in its
+   * hopper, what they hold full (`CONFIG.front`), and whether each is low (`CONFIG.front.low`,
+   * not empty).
    */
+  resinLeft: number
+  powderLeft: number
   resinCapacity: number
   powderCapacity: number
+  resinLow: boolean
+  powderLow: boolean
   /**
    * The unlocked ingredients, in display order: the hundredths of an ounce left in this mixer's
    * canister (5.10), how much a full one holds (for the canister's level) and whether it's low
@@ -271,17 +272,19 @@ export interface MixerTargetHud {
 /** Most order items the mixer panel offers as targets. */
 export const MAX_MIXER_TARGETS = 4
 
-/** The picker this player has open at a warehouse shelf (5.10): which cartridge to take. */
+/**
+ * The picker this player has open at a warehouse shelf (5.10): which cartridge to take (8.4: or,
+ * at the base shelf, a resin cartridge or a bag of matting powder).
+ */
 export interface SupplyPickerHud {
   stationId: string
-  kind: 'cartridgeRack'
+  kind: 'cartridgeRack' | 'baseShelf'
   /**
-   * What the shelf offers, in shop order: each with how much the warehouse has (hundredths of an
-   * ounce) and `front` (always `null` now: 8.1 took out the sheen cases).
+   * What the shelf offers, in shop order: each with how much the warehouse has, in stock units
+   * (hundredths of an ounce, or scoops of powder), and what one fills up front (6.9: as the
+   * store's upgrades make it; a canister's hundredths of an ounce, or the hopper's scoops).
    */
-  options: { id: ProductId; stock: number; front: number | null }[]
-  /** What one fills up front (6.9: as the store's upgrades make it): a canister's hundredths of an ounce. */
-  fillsTo: number
+  options: { id: ProductId; stock: number; fillsTo: number }[]
 }
 
 export interface PlayerHud {
@@ -898,7 +901,8 @@ function mixerHud(state: GameState, playerId: PlayerId, config: Config): MixerPa
   const base = state.layout.stations.some(
     (s) => s.id === lock.stationId && s.type === 'baseStation'
   )
-  const room = stockCapacity(state, config)
+  const resinLeft = state.front.resin
+  const powderLeft = state.front.powder
   return {
     kind: base ? 'base' : 'mixer',
     stationId: lock.stationId,
@@ -910,10 +914,12 @@ function mixerHud(state: GameState, playerId: PlayerId, config: Config): MixerPa
     resin: can.resin,
     scoops: can.scoops,
     scoopSheen: sheenForScoops(can.scoops, config),
-    resinInStock: state.stock.resin,
-    powderInStock: state.stock.powder,
-    resinCapacity: toUnits(room.resinOunces),
-    powderCapacity: room.powderScoops,
+    resinLeft,
+    powderLeft,
+    resinCapacity: Math.max(resinLeft, frontLimit('resin', config)),
+    powderCapacity: Math.max(powderLeft, frontLimit('powder', config)),
+    resinLow: resinLeft > 0 && resinLeft <= toUnits(config.front.low.resinOunces),
+    powderLow: powderLeft > 0 && powderLeft <= config.front.low.powderScoops,
     ingredients: (base ? [] : limits.ingredients).map((i) => ({
       id: i.id,
       available: i.available,
@@ -1104,18 +1110,15 @@ export function selectPlayerHud(
     focus: focusHud(state, playerId, focus, config),
     mixer: mixerHud(state, playerId, config),
     supplyPicker:
-      pickShelf && pickShelf.type === 'cartridgeRack'
+      pickShelf && (pickShelf.type === 'cartridgeRack' || pickShelf.type === 'baseShelf')
         ? {
             stationId: pickShelf.id,
             kind: pickShelf.type,
             options: shelfProducts(pickShelf.type, state.unlocks).map((id) => ({
               id,
-              stock: isIngredientProduct(id)
-                ? state.stock.ounces[id]
-                : stockAmount(state.stock, id),
-              front: null,
+              stock: stockUnits(state.stock, id),
+              fillsTo: frontLimit(id, config),
             })),
-            fillsTo: canisterUnits(config),
           }
         : null,
     notice,
@@ -1766,8 +1769,12 @@ function sameMixer(a: MixerPanelHud | null, b: MixerPanelHud | null): boolean {
       a.resin === b.resin &&
       a.scoops === b.scoops &&
       a.scoopSheen === b.scoopSheen &&
-      a.resinInStock === b.resinInStock &&
-      a.powderInStock === b.powderInStock &&
+      a.resinLeft === b.resinLeft &&
+      a.powderLeft === b.powderLeft &&
+      a.resinCapacity === b.resinCapacity &&
+      a.powderCapacity === b.powderCapacity &&
+      a.resinLow === b.resinLow &&
+      a.powderLow === b.powderLow &&
       a.pouring === b.pouring &&
       a.flow === b.flow &&
       sameList(

@@ -65,6 +65,7 @@ import {
   isAutoLid,
   canistersOf,
   isCartridge,
+  supplyForm,
   shelfTypeFor,
   supplyDestination,
   upgradedConfig,
@@ -552,10 +553,15 @@ function customerFor(state: GameState, can: Can, config: Config) {
 function canMake(state: GameState, color: string, sheen: SheenId, config: Config): boolean {
   const catalog = colorByCode(color, config)
   if (!catalog) return false
-  // 8.1: the base's resin and the sheen's scoops, from the warehouse.
+  // 8.1: the base's resin and the sheen's scoops; 8.4: from the base station's canister and
+  // hopper, or a resin cartridge (the canister's worth at most) and a bag from the warehouse.
   const full = recipeUnits(config)
-  if (state.stock.resin < amountParts(full, config).resin + 50) return false
-  if (state.stock.powder < scoopsForSheen(sheen, config)) return false
+  const resin = Math.max(
+    state.front.resin,
+    Math.min(state.stock.resin, toUnits(config.front.resinOunces))
+  )
+  if (resin < amountParts(full, config).resin + 50) return false
+  if (state.front.powder + state.stock.powder < scoopsForSheen(sheen, config)) return false
   if (state.front.emptyCans + state.stock.emptyCans <= 0) return false
   const recipe = paintTarget(catalog, full, config).ounces
   return (Object.keys(recipe) as IngredientId[]).every((id) => {
@@ -965,7 +971,7 @@ export function runBots(
       return { kind: 'input', input: { ...IDLE, action: 'mixerEmpty' } }
     }
     const short = (['water', 'resin'] as const).filter(
-      (id) => can[id] < parts[id] - perfect && (id === 'water' || state.stock.resin > 0)
+      (id) => can[id] < parts[id] - perfect && (id === 'water' || state.front.resin > 0)
     )
     if (short.length > 0 && (job.baseFixes ?? 0) < 2) {
       job.baseFixes = (job.baseFixes ?? 0) + 1
@@ -979,7 +985,7 @@ export function runBots(
       }))
       return { kind: 'wait' }
     }
-    if (can.scoops < want && state.stock.powder > 0) {
+    if (can.scoops < want && state.front.powder > 0) {
       job.paused = 0
       return { kind: 'input', input: { ...IDLE, action: 'baseScoop' } }
     }
@@ -1060,17 +1066,26 @@ export function runBots(
   /**
    * What has to be fetched before a can of `color` can be made at `mixer` (5.10): a case of
    * cans, a cartridge of an ingredient its canister is short of (the recipe and half an ounce to
-   * spare). 8.1: the base's resin and powder come straight from the warehouse. `null` if nothing is missing; `'wait'` if something
-   * is but it can't be fetched now (another bot is on it).
+   * spare), or (8.4) a resin cartridge or bag of powder for the base station (a full can's resin
+   * and half an ounce, the sheen's scoops; `sheen` `null` for a can whose base is made already).
+   * `null` if nothing is missing; `'wait'` if something is but it can't be fetched now (another
+   * bot is on it).
    */
   function missingFor(
     state: GameState,
     bot: Bot,
     color: string,
+    sheen: SheenId | null,
     mixer: Station
   ): Job | 'wait' | null {
     const need: ProductId[] = []
     if (state.front.emptyCans < 1) need.push('emptyCans')
+    if (sheen !== null) {
+      if (state.front.resin < amountParts(recipeUnits(config), config).resin + 50) {
+        need.push('resin')
+      }
+      if (state.front.powder < scoopsForSheen(sheen, config)) need.push('powder')
+    }
     const catalog = colorByCode(color, config)
     const recipe = catalog ? paintTarget(catalog, recipeUnits(config), config).ounces : undefined
     const canisters = canistersOf(state.front, mixer.id)
@@ -1093,6 +1108,16 @@ export function runBots(
   function topUpJob(state: GameState, bot: Bot): Job | null {
     if (state.front.emptyCans <= config.front.emptyCans / 2) {
       const job = fetchJob(state, bot, 'emptyCans')
+      if (job) return job
+    }
+    // 8.4: the base station's resin canister at its low mark (a cartridge wastes little), and
+    // its powder hopper at half (a bag wastes nothing), so a rush doesn't wait on them.
+    if (state.front.resin <= toUnits(config.front.low.resinOunces)) {
+      const job = fetchJob(state, bot, 'resin')
+      if (job) return job
+    }
+    if (state.front.powder <= config.front.powderScoops / 2) {
+      const job = fetchJob(state, bot, 'powder')
       if (job) return job
     }
     for (const m of stationsOf(state, 'mixer')) {
@@ -1137,7 +1162,7 @@ export function runBots(
           const shelf = type ? stationsOf(state, type)[0] : undefined
           return shelf ? press(shelf, 'returnSupply') : { kind: 'done' }
         }
-        return press(to, isCartridge(product) ? 'installCartridge' : 'unloadCase')
+        return press(to, supplyForm(product) === 'cartridge' ? 'installCartridge' : 'unloadCase')
       }
       case 'takeOrder':
         if (held || registerStatus(state, config).kind !== 'ready') return { kind: 'done' }
@@ -1451,7 +1476,7 @@ export function runBots(
         continue
       }
       const item = freeItems(state, claimed, config).find((i) => i.sheen === inMixer.sheen)
-      const missing = item && missingFor(state, bot, item.color, m)
+      const missing = item && missingFor(state, bot, item.color, null, m)
       if (pouredOunces(inMixer) === 0 && missing === 'wait') continue
       if (pouredOunces(inMixer) === 0 && item && missing && missing !== 'wait') return missing
       if (pouredOunces(inMixer) === 0 && item && !missing) {
@@ -1508,7 +1533,7 @@ export function runBots(
       // oldest one is missing.
       let fetch: Job | null = null
       for (const item of freeItems(state, claimed, config).slice(0, 3)) {
-        const missing = missingFor(state, bot, item.color, mixer)
+        const missing = missingFor(state, bot, item.color, item.sheen, mixer)
         if (missing === null) {
           return { kind: 'start', item: { order: item.order, index: item.index } }
         }

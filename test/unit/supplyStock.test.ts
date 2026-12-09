@@ -4,7 +4,6 @@ import {
   INGREDIENT_IDS,
   createGame,
   noUpgrades,
-  stockCapacity,
   toUnits,
   withCanisters,
   type GameState,
@@ -47,6 +46,9 @@ function withSupplies(
     stockResin?: number
     /** Scoops of matting powder in the warehouse (8.1). */
     stockPowder?: number
+    /** 8.4: resin in the base station's canister (hundredths of an ounce) and powder in its hopper. */
+    frontResin?: number
+    frontPowder?: number
     ingredients?: IngredientId[]
   } = {}
 ): GameState {
@@ -61,7 +63,12 @@ function withSupplies(
     ounces[id] = options.ounces?.[id] ?? 0
     stockOunces[id] = options.stockOunces?.[id] ?? 0
   }
-  let front = { emptyCans: options.cans ?? 0, canisters: base.front.canisters.slice(0, 0) }
+  let front = {
+    emptyCans: options.cans ?? 0,
+    canisters: base.front.canisters.slice(0, 0),
+    resin: options.frontResin ?? 0,
+    powder: options.frontPowder ?? 0,
+  }
   for (const s of base.layout.stations) {
     if (s.type === 'mixer') front = withCanisters(front, base.layout, s.id, ounces)
   }
@@ -133,23 +140,28 @@ describe('the can supply', () => {
 })
 
 describe('the base station', () => {
-  it('shows its water tank full, and its resin and powder at the warehouse’s share of its room (8.2)', () => {
-    const room = stockCapacity(createGame(1))
-    const stockOf = (stockResin: number, stockPowder: number) =>
-      one(withSupplies({ stockResin, stockPowder }), 'baseStation')
+  it('shows its water tank full, and its own resin and powder against what they hold (8.4)', () => {
+    const resinFull = toUnits(CONFIG.front.resinOunces)
+    const powderFull = CONFIG.front.powderScoops
+    const stockOf = (frontResin: number, frontPowder: number) =>
+      // The warehouse's resin and powder don't show on the station.
+      one(
+        withSupplies({ frontResin, frontPowder, stockResin: 9999, stockPowder: 999 }),
+        'baseStation'
+      )
     const level = (stock: StationStock) => stock.tanks.map((t) => [t.id, t.fraction])
     expect(level(stockOf(0, 0))).toEqual([
       ['water', 1],
       ['resin', 0],
       ['powder', 0],
     ])
-    expect(level(stockOf(toUnits(room.resinOunces) / 2, room.powderScoops / 4))).toEqual([
+    expect(level(stockOf(resinFull / 2, powderFull / 4))).toEqual([
       ['water', 1],
       ['resin', 0.5],
       ['powder', 0.25],
     ])
     // Never over full; no jugs or tubs any more.
-    const plenty = stockOf(toUnits(room.resinOunces) * 3, room.powderScoops * 3)
+    const plenty = stockOf(resinFull * 3, powderFull * 3)
     expect(plenty.tanks.map((t) => t.fraction)).toEqual([1, 1, 1])
     expect(plenty.spots).toEqual([])
   })
@@ -324,6 +336,61 @@ describe('warehouse shelves', () => {
     expect(rack.spots.filter((s) => s.product === 'blue')).toHaveLength(4)
     expect(rack.spots.some((s) => s.product === 'red')).toBe(false)
   })
+
+  it('draws up to four resin cartridges and four powder bags on the base shelf (8.4)', () => {
+    const resinCartridge = toUnits(CONFIG.front.resinOunces)
+    const bag = CONFIG.front.powderScoops
+    const shelfOf = (stockResin: number, stockPowder: number) =>
+      one(withSupplies({ stockResin, stockPowder }), 'baseShelf')
+    const empty = shelfOf(0, 0)
+    // Four spots each, the resin along its first tile and the powder along its second.
+    expect(empty.spots.filter((s) => s.product === 'resin')).toHaveLength(4)
+    expect(empty.spots.filter((s) => s.product === 'powder')).toHaveLength(4)
+    expect(drawnCount(empty)).toBe(0)
+    const along = (p: 'resin' | 'powder') =>
+      empty.spots.filter((s) => s.product === p).map((s) => s.u)
+    expect(Math.max(...along('resin'))).toBeLessThan(1)
+    expect(Math.min(...along('powder'))).toBeGreaterThan(1)
+    // A cartridge per canister's worth and a bag per hopperful, rounded up, lower level first.
+    const some = shelfOf(resinCartridge + 1, bag)
+    expect(drawnCount(some, 'resin')).toBe(2)
+    expect(drawnCount(some, 'powder')).toBe(1)
+    expect(some.spots.find((s) => s.filled && s.product === 'powder')?.level).toBe(0)
+    const plenty = shelfOf(resinCartridge * 9, bag * 9)
+    expect([drawnCount(plenty, 'resin'), drawnCount(plenty, 'powder')]).toEqual([4, 4])
+    expect(casesInStock(withSupplies({ stockPowder: bag * 2 + 1 }).stock, 'powder')).toBe(3)
+    // One a player carries comes off the shelf.
+    const state = withSupplies({ stockResin: resinCartridge * 2, stockPowder: bag * 2 })
+    const carrying = {
+      ...state,
+      players: state.players.map((p, i) => ({
+        ...p,
+        carrying: i === 0 ? ('resin' as const) : ('powder' as const),
+      })),
+    }
+    expect(drawnCount(one(carrying, 'baseShelf'), 'resin')).toBe(1)
+    expect(drawnCount(one(carrying, 'baseShelf'), 'powder')).toBe(1)
+  })
+
+  it('shows a carried resin cartridge and a bag of powder by name and shape (8.4)', () => {
+    const state = withSupplies({ stockResin: 800, stockPowder: 16 })
+    const carrying = {
+      ...state,
+      players: state.players.map((p, i) => ({
+        ...p,
+        carrying: i === 0 ? ('resin' as const) : ('powder' as const),
+      })),
+    }
+    expect(supplyLabels(carrying).carried.map((c) => [c.text, c.form])).toEqual([
+      ['Resin', 'cartridge'],
+      ['Powder', 'bag'],
+    ])
+    const cans = {
+      ...state,
+      players: state.players.map((p) => ({ ...p, carrying: 'emptyCans' as const })),
+    }
+    expect(supplyLabels(cans).carried[0]).toMatchObject({ text: 'Cans', form: 'case' })
+  })
 })
 
 describe('redrawing', () => {
@@ -337,10 +404,15 @@ describe('redrawing', () => {
     expect(key(c, 'canSupply')).not.toBe(key(a, 'canSupply'))
     expect(key(c, 'canCases')).not.toBe(key(a, 'canCases'))
     expect(key(c, 'mixer')).toBe(key(a, 'mixer'))
-    // 8.2: the base station's resin canister follows the warehouse's resin.
-    const d = supplyStock(withSupplies({ cans: 3, stockCans: 10, stockResin: toUnits(8) }))
+    // 8.4: the base station's resin canister follows its own resin, the base shelf the
+    // warehouse's.
+    const d = supplyStock(withSupplies({ cans: 3, stockCans: 10, frontResin: toUnits(2) }))
     expect(key(d, 'baseStation')).not.toBe(key(a, 'baseStation'))
+    expect(key(d, 'baseShelf')).toBe(key(a, 'baseShelf'))
     expect(key(d, 'canSupply')).toBe(key(a, 'canSupply'))
+    const e = supplyStock(withSupplies({ cans: 3, stockCans: 10, stockResin: toUnits(8) }))
+    expect(key(e, 'baseShelf')).not.toBe(key(a, 'baseShelf'))
+    expect(key(e, 'baseStation')).toBe(key(a, 'baseStation'))
   })
 })
 

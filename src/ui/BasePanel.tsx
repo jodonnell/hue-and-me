@@ -75,8 +75,8 @@ export function BasePanel({
   const targets = baseTargets(panel)
   const target = targets.find((t) => t.key === choice) ?? targets[0]
   const inCan = mixTotal(panel)
-  const problemFor = (id: BaseLiquidId) => basePourProblem(panel, id, panel.resinInStock)
-  const scoopRefusal = scoopProblem(panel, panel.powderInStock)
+  const problemFor = (id: BaseLiquidId) => basePourProblem(panel, id, panel.resinLeft)
+  const scoopRefusal = scoopProblem(panel, panel.powderLeft)
   const scoopKey = choiceKeyLabel(LIQUIDS.length, layout)
 
   const pour = (id: BaseLiquidId | null) => {
@@ -165,8 +165,8 @@ export function BasePanel({
   }
   const release = () => pour(null)
   const share = (have: number, of: number) => (of > 0 ? Math.max(0, Math.min(1, have / of)) : 0)
-  const resinOut = panel.resinInStock < 1
-  const powderOut = panel.powderInStock < 1
+  const resinOut = panel.resinLeft < 1
+  const powderOut = panel.powderLeft < 1
   const pouring = panel.pouring === 'water' || panel.pouring === 'resin' ? panel.pouring : null
 
   return (
@@ -183,20 +183,21 @@ export function BasePanel({
           const key = choiceKeyLabel(index, layout)
           const name = baseIngredient(id).name
           const water = id === 'water'
-          const level = water ? 1 : share(panel.resinInStock, panel.resinCapacity)
+          const level = water ? 1 : share(panel.resinLeft, panel.resinCapacity)
           const out = !water && resinOut
+          const low = !water && panel.resinLow
           return (
             <button
               key={id}
               type="button"
-              className={`canister base-canister${pouring === id ? ' pouring' : ''}${out ? ' out' : ''}`}
+              className={`canister base-canister${pouring === id ? ' pouring' : ''}${low ? ' low' : ''}${out ? ' out' : ''}`}
               disabled={disabled || problem !== null}
               title={problem ?? `Hold ${key} to pour ${name}`}
               aria-pressed={pouring === id}
               aria-label={`${name}: ${
                 water
                   ? 'free, always full'
-                  : `${formatOunces(panel.resinInStock)} oz of ${formatOunces(panel.resinCapacity)}${out ? ', empty' : ''}`
+                  : `${formatOunces(panel.resinLeft)} oz of ${formatOunces(panel.resinCapacity)} in the canister${low ? ', low' : ''}${out ? ', empty' : ''}`
               }. Hold ${key} to pour.`}
               onPointerDown={press(id)}
               onPointerUp={release}
@@ -211,31 +212,39 @@ export function BasePanel({
               <span className="canister-stock">
                 {water
                   ? '∞'
-                  : `${formatOunces(panel.resinInStock)}/${formatOunces(panel.resinCapacity)} oz`}
+                  : `${formatOunces(panel.resinLeft)}/${formatOunces(panel.resinCapacity)} oz`}
               </span>
-              {out ? <span className="canister-warning">Empty</span> : null}
+              {out ? (
+                <span className="canister-warning">Empty</span>
+              ) : low ? (
+                <span className="canister-warning">Low</span>
+              ) : null}
             </button>
           )
         })}
         <button
           type="button"
-          className={`canister base-canister${powderOut ? ' out' : ''}`}
+          className={`canister base-canister${panel.powderLow ? ' low' : ''}${powderOut ? ' out' : ''}`}
           disabled={disabled || scoopRefusal !== null}
           title={scoopRefusal ?? `Press ${scoopKey} to add a scoop of matting powder`}
-          aria-label={`Matting powder: ${panel.powderInStock} scoops of ${panel.powderCapacity}${powderOut ? ', empty' : ''}. Press ${scoopKey} to add a scoop.`}
+          aria-label={`Matting powder: ${panel.powderLeft} scoops of ${panel.powderCapacity} in the hopper${panel.powderLow ? ', low' : ''}${powderOut ? ', empty' : ''}. Press ${scoopKey} to add a scoop.`}
           onClick={scoop}
         >
           <kbd>{scoopKey}</kbd>
           <ContainerLevel
             ingredient="powder"
-            level={share(panel.powderInStock, panel.powderCapacity)}
+            level={share(panel.powderLeft, panel.powderCapacity)}
           />
           <BaseSymbol ingredient="powder" />
           <span className="canister-name">Powder</span>
           <span className="canister-stock">
-            {panel.powderInStock}/{panel.powderCapacity}
+            {panel.powderLeft}/{panel.powderCapacity}
           </span>
-          {powderOut ? <span className="canister-warning">Empty</span> : null}
+          {powderOut ? (
+            <span className="canister-warning">Empty</span>
+          ) : panel.powderLow ? (
+            <span className="canister-warning">Low</span>
+          ) : null}
         </button>
       </div>
       <div className="dispenser-body">

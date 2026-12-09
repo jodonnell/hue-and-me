@@ -64,7 +64,7 @@ export function PlayerHudPanel({ name, apron = 'teal', hud, bindings }: PlayerHu
             hud.supplyPicker.kind === 'cartridgeRack' ? (
               'Choosing a cartridge'
             ) : (
-              'Choosing a case'
+              'Choosing resin or powder'
             )
           ) : prompt ? (
             <span className="player-hud-prompt-line">

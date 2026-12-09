@@ -39,7 +39,7 @@ import type {
  *
  * The base station (8.1) works the same way through the same lock: an empty can (or a base not
  * yet mixed) put in it opens its panel, where `water` and `resin` pour like canisters (water
- * without limit, resin from the warehouse's stock) and `baseScoop` adds a scoop of matting
+ * without limit, resin from the station's canister, 8.4) and `baseScoop` adds a scoop of matting
  * powder. The mixer only takes a can whose base is mixed ("Prepare a base first", "Mix the base
  * first").
  * nobody else can use or empty that mixer, or take its can, meanwhile.
@@ -508,18 +508,18 @@ export function scoopAtPanel(
 
 /**
  * Why holding a base liquid's key at the base station's panel would pour nothing now (8.1: the
- * base already mixed, the can full, out of resin), or `null` if it would pour. Shared by the sim
- * and the panel.
+ * base already mixed, the can full, the station's resin canister empty), or `null` if it would
+ * pour. Shared by the sim and the panel.
  */
 export function basePourProblem(
   can: Readonly<Pick<CanContents, 'state' | 'ounces' | 'water' | 'resin'>>,
   liquid: BaseLiquidId,
-  resinInStock: number,
+  resinInCanister: number,
   config: Config = CONFIG
 ): string | null {
   if (!baseOpen(can)) return panelProblem({ type: 'baseStation' }, can)
   if (mixTotal(can) >= canCapacityUnits(config)) return 'The can is full.'
-  if (liquid === 'resin' && resinInStock < 1) return 'Out of resin. Buy more between days.'
+  if (liquid === 'resin' && resinInCanister < 1) return 'The resin canister is empty.'
   return null
 }
 

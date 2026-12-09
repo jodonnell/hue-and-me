@@ -992,6 +992,11 @@ const STATION_ART: Record<StationLook, StationArt> = {
     warehouseShelf(g, w, h)
   },
 
+  // 8.4: resin cartridges and bags of matting powder, the same shelf as the can cases.
+  baseShelf(g, w, h) {
+    warehouseShelf(g, w, h)
+  },
+
   cartridgeRack(g, w, h) {
     shadow(g, 0, 0, w, h)
     for (let level = 0; level < CARTRIDGE_RACK.boards.length; level++) {

@@ -149,6 +149,7 @@ const STATION_TYPES = members<StationType>({
   bulkStorage: true,
   canCases: true,
   cartridgeRack: true,
+  baseShelf: true,
 })
 const AXES: readonly Axis[] = [-1, 0, 1]
 const CUSTOMER_PHASES = members<CustomerPhase>({

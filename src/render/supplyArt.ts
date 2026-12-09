@@ -1,6 +1,6 @@
 import type { Graphics } from 'pixi.js'
 import { BASE_RACK, CARTRIDGE_RACK, MIXER_RACK, WAREHOUSE_SHELF } from './artHeights'
-import { POWDER_SPECK, baseIngredient, type BaseIngredientId } from './baseLook'
+import { BASE_CAPS, POWDER_SPECK, baseIngredient, type BaseIngredientId } from './baseLook'
 import { worldToScreen } from './iso'
 import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
 import { PALETTE, shade, tint } from './palette'
@@ -51,6 +51,16 @@ export function drawStationStock(g: Graphics, stock: Readonly<StationStock>): vo
         WAREHOUSE_SHELF.boards.length,
         warehouseShelfBoard,
         (s) => drawCase(g, s, stock),
+        () => warehouseShelfPosts(g, stock.width, stock.height)
+      )
+      break
+    case 'baseShelf':
+      drawShelf(
+        g,
+        stock,
+        WAREHOUSE_SHELF.boards.length,
+        warehouseShelfBoard,
+        (s) => drawBaseSupply(g, s, stock.size),
         () => warehouseShelfPosts(g, stock.width, stock.height)
       )
       break
@@ -179,6 +189,80 @@ function drawCartridge(g: Graphics, spot: StockSpot, r: number): void {
 }
 
 /**
+ * A resin cartridge or a bag of matting powder on the base shelf (8.4), or a faint outline where
+ * one would stand. The cartridge is a milky-white bottle under the resin canister's amber cap; the
+ * bag a white sack tied at the top, banded in the powder hopper's grey. Each carries its symbol
+ * on a round label (never by colour alone).
+ */
+function drawBaseSupply(g: Graphics, spot: StockSpot, size: number): void {
+  const resin = spot.product === 'resin'
+  if (!spot.filled) {
+    const { rx, ry } = isoCircleRadii(size * (resin ? 0.7 : 0.9))
+    const p = worldToScreen(spot.u, spot.v, spot.z)
+    g.ellipse(p.x, p.y, rx, ry).stroke(BARE)
+    return
+  }
+  const id = resin ? 'resin' : 'powder'
+  if (resin) {
+    const r = size * 0.7
+    const h = 30
+    cylinder(g, {
+      u: spot.u,
+      v: spot.v,
+      r,
+      z0: spot.z,
+      h,
+      body: baseIngredient('resin').color,
+      top: spot.color,
+      band: spot.color,
+    })
+    const p = worldToScreen(spot.u, spot.v, spot.z + h * 0.45)
+    const { rx } = isoCircleRadii(r)
+    capLabel(g, id, p.x, p.y, Math.min(5, rx * 0.55))
+    return
+  }
+  // A sack: a soft block narrowing to a tied neck.
+  const half = size * 0.9
+  const depth = size * 0.7
+  const h = 24
+  block(g, {
+    u0: spot.u - half,
+    v0: spot.v - depth,
+    u1: spot.u + half,
+    v1: spot.v + depth,
+    z0: spot.z,
+    h,
+    r: 0.08,
+    top: tint(baseIngredient('powder').color, 0.1),
+    side: 0xeceae2,
+    outline: 2,
+  })
+  g.poly(
+    southFace(spot.u - half, spot.u + half, spot.v + depth, spot.z + h * 0.15, spot.z + h * 0.35)
+  )
+    .fill(spot.color)
+    .stroke({ width: 1, color: shade(spot.color, 0.4) })
+  const neck = worldToScreen(spot.u, spot.v, spot.z + h)
+  g.poly([
+    neck.x - 5,
+    neck.y + 2,
+    neck.x + 5,
+    neck.y + 2,
+    neck.x + 3,
+    neck.y - 5,
+    neck.x - 3,
+    neck.y - 5,
+  ])
+    .fill(0xeceae2)
+    .stroke({ width: 1.5, color: INK })
+  g.moveTo(neck.x - 4, neck.y - 1)
+    .lineTo(neck.x + 4, neck.y - 1)
+    .stroke({ width: 2, color: spot.color })
+  const label = worldToScreen(spot.u, spot.v + depth, spot.z + h * 0.68)
+  capLabel(g, id, label.x, label.y, 4.5)
+}
+
+/**
  * A mixer canister (playtest: every one the same size, its level readable at a glance): a glass
  * tube on the mixer's rack, its empty part frosted and hatched the same on every canister, its
  * paint a solid column in the ingredient's colour outlined in ink up to its level, with level
@@ -259,16 +343,6 @@ function drawTube(g: Graphics, tube: CanisterTube): void {
   const labelR = Math.min(capRx - 1, cap / 2)
   g.circle(base.x, labelY, labelR).fill(PALETTE.cream).stroke({ width: 1, color: INK })
   ingredientSymbol(g, tube.symbol, base.x, labelY, labelR * 1.9, tube.swatch)
-}
-
-/**
- * The colour of each base container's cap (8.2), so the three tell apart at a glance; the symbol
- * on its label says which it is without colour.
- */
-const BASE_CAPS: Record<BaseIngredientId, number> = {
-  water: 0x4f9fc8,
-  resin: 0xd9a441,
-  powder: PALETTE.metal,
 }
 
 /**

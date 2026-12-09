@@ -107,11 +107,14 @@ describe('the offer', () => {
     expect(creditOfferProblem({ ...s, cash: 0 })).toMatch(/make paint/)
     // 5.10: the warehouse and the front count together; with nothing up front, the warehouse's.
     const bare = { ...s, front: emptyFront() }
-    // 8.1: resin and powder are only in the warehouse (the base station draws from there), so the
-    // front's cans and canisters alone make no paint, but with the warehouse's base supplies they do.
+    // 8.4: the base station's resin and powder up front count too: with the front full, an empty
+    // warehouse still makes paint; without the station's resin and powder, the warehouse's do.
     const empty = emptyStock()
-    expect(canMakePaint({ ...s, stock: empty })).toBe(false)
-    expect(canMakePaint({ ...s, stock: { ...empty, resin: 100, powder: 1 } })).toBe(true)
+    expect(canMakePaint({ ...s, stock: empty })).toBe(true)
+    const noBase = { ...s, front: { ...s.front, resin: 0, powder: 0 } }
+    expect(canMakePaint({ ...noBase, stock: empty })).toBe(false)
+    expect(canMakePaint({ ...noBase, stock: { ...empty, resin: 100, powder: 1 } })).toBe(true)
+    expect(canMakePaint({ ...noBase, stock: { ...empty, resin: 100 } })).toBe(false)
     // 8.1: one can, 1 oz of resin, a scoop of powder (Semi-Gloss), 1.5 oz White and 0.5 oz Blue
     // make a full can of Sky Blue (hundredths of an ounce).
     const one = {

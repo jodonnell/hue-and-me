@@ -567,6 +567,34 @@ function migrateV17(save: Fields): Fields {
   return { ...save, version: 18, campaign: next }
 }
 
+/**
+ * Format 18 → format 19 (8.4: the base station's own resin and powder). The front gains the base
+ * station's resin canister and powder hopper, filled from the warehouse's stock (as much as it has,
+ * up to today's limits), so a migrated campaign starts with them full like a new one. Anything
+ * malformed is passed on for the decoder to refuse.
+ */
+function migrateV18(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 19 }
+  const stock = field(campaign, 'stock')
+  const front = field(campaign, 'front')
+  if (!isObject(stock) || !isObject(front)) return { ...save, version: 19 }
+  const have = (key: string) => {
+    const value = field(stock, key)
+    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0
+  }
+  const resin = Math.min(have('resin'), CONFIG.front.resinOunces * OUNCE_UNITS)
+  const powder = Math.min(have('powder'), CONFIG.front.powderScoops)
+  const left: Fields = { ...stock }
+  if (resin > 0) left.resin = have('resin') - resin
+  if (powder > 0) left.powder = have('powder') - powder
+  return {
+    ...save,
+    version: 19,
+    campaign: { ...campaign, stock: left, front: { ...front, resin, powder } },
+  }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -586,6 +614,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   15: migrateV15,
   16: migrateV16,
   17: migrateV17,
+  18: migrateV18,
 }
 
 export interface FormatOptions {
@@ -874,6 +903,8 @@ function decodeCampaign(value: unknown): CampaignState | null {
     {
       emptyCans: SAVE_CONFIG.maxStockAmount,
       canisterUnits: SAVE_CONFIG.maxStockAmount,
+      resinUnits: SAVE_CONFIG.maxStockAmount,
+      powderScoops: SAVE_CONFIG.maxStockAmount,
     }
   )
   const unlocks = decodeUnlocks(field(value, 'unlocks'))

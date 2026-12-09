@@ -198,7 +198,7 @@ describe('base station (8.1)', () => {
     expect(step(withLid, { p1: { action: 'interact' } }).cans).toEqual(withLid.cans)
   })
 
-  it('pours water for free and resin from the warehouse while their keys are held', () => {
+  it('pours water for free and resin from the station’s canister while their keys are held', () => {
     const open = opened()
     let state = pourFor(open, 'water', 30)
     state = steps(state, TAIL_TICKS)
@@ -212,40 +212,44 @@ describe('base station (8.1)', () => {
     state = steps(state, TAIL_TICKS)
     const resin = easedPourUnits(10, pourUnitsPerTick())
     expect(canOf(state)).toMatchObject({ water, resin, cost: materialCost(canOf(state)) })
-    expect(state.stock).toEqual({ ...open.stock, resin: open.stock.resin - resin })
+    // 8.4: from the base station's own canister; the warehouse is untouched.
+    expect(state.front).toEqual({ ...open.front, resin: open.front.resin - resin })
+    expect(state.stock).toEqual(open.stock)
     // Pigments don't pour here.
     const white = pourFor(state, 'white', 5)
     expect(canOf(white)).toEqual(canOf(state))
     expect(white.front).toEqual(state.front)
   })
 
-  it('stops pouring resin when the warehouse runs out, while water still pours', () => {
+  it('stops pouring resin when the canister runs dry, while water still pours', () => {
     const open = opened()
-    const low = { ...open, stock: { ...open.stock, resin: 15 } }
+    const low = { ...open, front: { ...open.front, resin: 15 } }
     let state = pourFor(low, 'resin', 10)
     expect(canOf(state).resin).toBe(15)
-    expect(state.stock.resin).toBe(0)
+    expect(state.front.resin).toBe(0)
+    expect(state.stock.resin).toBe(open.stock.resin)
     expect(mixerLockOf(state, 'p1')).toMatchObject({ pouring: null, flow: null })
     state = steps(pourFor(state, 'water', 3), TAIL_TICKS)
     expect(canOf(state).water).toBe(easedPourUnits(3, pourUnitsPerTick()))
   })
 
-  it('adds a scoop of powder from the warehouse per press, up to 4, and none when out', () => {
+  it('adds a scoop of powder from the hopper per press, up to 4, and none when empty', () => {
     let state = opened()
-    const powder = state.stock.powder
+    const powder = state.front.powder
     for (let i = 1; i <= 4; i++) {
       state = step(state, { p1: { action: 'baseScoop' } })
       expect(canOf(state)).toMatchObject({ state: 'base', scoops: i })
-      expect(state.stock.powder).toBe(powder - i)
+      expect(state.front.powder).toBe(powder - i)
     }
     const fifth = step(state, { p1: { action: 'baseScoop' } })
     expect(canOf(fifth).scoops).toBe(4)
-    expect(fifth.stock).toEqual(state.stock)
+    expect(fifth.front).toEqual(state.front)
     const out = opened()
-    const noPowder = { ...out, stock: { ...out.stock, powder: 0 } }
+    const noPowder = { ...out, front: { ...out.front, powder: 0 } }
     const refused = step(noPowder, { p1: { action: 'baseScoop' } })
     expect(canOf(refused)).toEqual(canOf(noPowder))
-    expect(refused.stock.powder).toBe(0)
+    expect(refused.front.powder).toBe(0)
+    expect(refused.stock.powder).toBe(out.stock.powder)
     // A scoop only goes in at the base station's panel, not the mixer's.
     const atMixer = openAtMixer(game(AT_MIXER, PARKED, [mixerCan()]))
     expect(step(atMixer, { p1: { action: 'baseScoop' } })).toEqual(step(atMixer))

@@ -669,11 +669,11 @@ describe('the shop between days', () => {
     expect(rows[3]).toHaveTextContent('White · 8 oz')
     expect(rows[3]).toHaveTextContent('You have 40 oz in the warehouse, 8 oz up front')
     expect(rows[3]).toHaveTextContent('$8 each')
-    // 8.1: resin and powder are only in the warehouse (the base station draws from there).
+    // 8.4: resin and powder in the warehouse and up front (the base station's canister and hopper).
     expect(rows[1]).toHaveTextContent('Resin for bases · 8 oz')
-    expect(rows[1]).toHaveTextContent('You have 24 oz in the warehouse')
+    expect(rows[1]).toHaveTextContent('You have 16 oz in the warehouse, 8 oz up front')
     expect(rows[1]).toHaveTextContent('$8 each')
-    expect(rows[2]).toHaveTextContent('You have 60 in the warehouse')
+    expect(rows[2]).toHaveTextContent('You have 36 in the warehouse, 24 up front')
     expect(rows[2]).toHaveTextContent('$8 each')
     const panelText = screen.getByRole('tabpanel').textContent
     expect(panelText).not.toMatch(/Needed|Forecast|Likely|about|→|On hand|Locked|keeps up to/)
@@ -1055,6 +1055,36 @@ describe('stock warnings', () => {
     expect(items).toEqual([
       'Out Matting powder in the warehouse',
       'Low Resin (3.5 oz) in the warehouse',
+    ])
+  })
+
+  it('point at a resin cartridge or a bag of powder for the base station (8.4)', () => {
+    const base = 'base-station'
+    const { unmount } = render(
+      <StockWarnings
+        warnings={[]}
+        front={[{ product: 'powder', stationId: base, amount: 3, level: 'low', inWarehouse: 30 }]}
+      />
+    )
+    expect(screen.getByRole('listitem')).toHaveTextContent('Powder hopper low: fetch a bag')
+    unmount()
+    render(
+      <StockWarnings
+        warnings={[{ product: 'powder', amount: 0, level: 'out' }]}
+        front={[
+          { product: 'resin', stationId: base, amount: 150, level: 'low', inWarehouse: 16 },
+          { product: 'powder', stationId: base, amount: 0, level: 'out', inWarehouse: 0 },
+        ]}
+      />
+    )
+    const items = within(screen.getByRole('region', { name: 'Stock warnings' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent)
+    // The empty hopper with none in the warehouse says to buy more (and carries the Ping-less
+    // warehouse line's place), before the resin running low.
+    expect(items).toEqual([
+      'Powder hopper empty: buy more',
+      'Resin canister low: fetch a cartridge',
     ])
   })
 

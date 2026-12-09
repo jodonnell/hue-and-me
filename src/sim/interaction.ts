@@ -37,12 +37,12 @@ import { slotPlace } from './shelfTiers'
 import {
   deliverSupply,
   deliverSupplyProblem,
-  isCartridge,
   isWarehouseShelf,
   returnSupply,
   shelfProducts,
   shelfTypeFor,
   supplyDestination,
+  supplyForm,
   takeSupply,
   takeSupplyProblem,
 } from './restocking'
@@ -304,7 +304,7 @@ function supplyActionsAt(
   if (station.type === shelfTypeFor(carrying)) return [{ slot: null, action: 'returnSupply' }]
   if (station.type === supplyDestination(carrying)) {
     const refused = deliverSupplyProblem(state, carrying, station, config) !== null
-    const action = isCartridge(carrying) ? 'installCartridge' : 'unloadCase'
+    const action = supplyForm(carrying) === 'cartridge' ? 'installCartridge' : 'unloadCase'
     return [{ slot: null, action: refused ? 'unavailable' : action }]
   }
   if (station.type === 'register') {

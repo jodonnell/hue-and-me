@@ -26,6 +26,7 @@ import {
   emptyFront,
   fillFront,
   startingStock,
+  toUnits,
   startingUnlocks,
 } from '../../src/sim'
 import { memoryStorage } from './netHelpers'
@@ -35,7 +36,9 @@ import { legacy, sampleSave } from './saveHelpers'
  * What loading a save from before format 13 makes of it (5.10, `migrateV12`): the warehouse built
  * and unlocked, and the front filled from its stock (the can supply and the canisters of mixer-1
  * and the bought mixers), the rest staying in the warehouse. Format 18 (8.1, `migrateV17`) then
- * leaves out every kept can (its paint has no base) and gives it the starting resin and powder.
+ * leaves out every kept can (its paint has no base) and gives it the starting resin and powder,
+ * and format 19 (8.4, `migrateV18`) fills the base station's resin canister and powder hopper
+ * from them.
  */
 function migrated(save: CampaignSave): CampaignSave {
   const c = save.campaign
@@ -60,11 +63,37 @@ function migrated(save: CampaignSave): CampaignSave {
       carriedCans: [],
       stock: {
         ...filled.stock,
-        resin: startingStock().resin,
-        powder: startingStock().powder,
+        resin: startingStock().resin - baseFront().resin,
+        powder: startingStock().powder - baseFront().powder,
       },
-      front: filled.front,
+      front: { ...filled.front, ...baseFront() },
     },
+  }
+}
+
+/**
+ * A campaign as format 19 loads it from an older save with an empty front (8.4, `migrateV18`):
+ * the base station's resin canister and powder hopper filled from its stock.
+ */
+function baseFilled(campaign: CampaignSave['campaign']): CampaignSave['campaign'] {
+  const resin = Math.min(campaign.stock.resin, toUnits(CONFIG.front.resinOunces))
+  const powder = Math.min(campaign.stock.powder, CONFIG.front.powderScoops)
+  return {
+    ...campaign,
+    stock: {
+      ...campaign.stock,
+      resin: campaign.stock.resin - resin,
+      powder: campaign.stock.powder - powder,
+    },
+    front: { ...campaign.front, resin, powder },
+  }
+}
+
+/** The base station's resin and powder a migrated save starts with (8.4, from the starting stock). */
+function baseFront(): { resin: number; powder: number } {
+  return {
+    resin: Math.min(startingStock().resin, toUnits(CONFIG.front.resinOunces)),
+    powder: Math.min(startingStock().powder, CONFIG.front.powderScoops),
   }
 }
 
@@ -328,7 +357,7 @@ describe('parseSave', () => {
         },
       }),
     })
-    expect(SAVE_FORMAT_VERSION).toBe(18)
+    expect(SAVE_FORMAT_VERSION).toBe(19)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -1013,8 +1042,13 @@ describe('format 13: the warehouse from the start (5.10)', () => {
     expect(campaign.unlocks.expansions).toEqual(['warehouse'])
     // Up front: all 4 cans (6 would fit), and both mixers' canisters filled in turn: 8 oz each
     // while the warehouse has it (Red is locked, so it stays in the warehouse). Sheen units
-    // are gone (format 18): the warehouse has the starting resin and powder instead.
-    expect(campaign.front).toEqual({ emptyCans: 4, canisters: campaign.front.canisters })
+    // are gone (format 18): the warehouse has the starting resin and powder instead, and the base
+    // station's canister and hopper are filled from them (format 19).
+    expect(campaign.front).toEqual({
+      emptyCans: 4,
+      canisters: campaign.front.canisters,
+      ...baseFront(),
+    })
     expect(campaign.front.canisters).toEqual([
       { stationId: 'mixer-1', ounces: { white: 800, yellow: 800, blue: 350, red: 0, black: 0 } },
       { stationId: 'mixer-2', ounces: { white: 800, yellow: 200, blue: 0, red: 0, black: 0 } },
@@ -1022,8 +1056,8 @@ describe('format 13: the warehouse from the start (5.10)', () => {
     expect(campaign.stock).toEqual({
       emptyCans: 0,
       ounces: { white: 400, yellow: 0, blue: 0, red: 900, black: 0 },
-      resin: startingStock().resin,
-      powder: startingStock().powder,
+      resin: startingStock().resin - baseFront().resin,
+      powder: startingStock().powder - baseFront().powder,
     })
   })
 
@@ -1053,8 +1087,8 @@ describe('format 14: arranging everything inside (6.8)', () => {
     if (!parsed.ok) return
     expect(parsed.save.version).toBe(SAVE_FORMAT_VERSION)
     expect(parsed.save.campaign.arranged).toEqual([])
-    // Its shelf's can is left out (format 18).
-    expect(parsed.save.campaign).toEqual({ ...sampleSave().campaign, storedCans: [] })
+    // Its shelf's can is left out (format 18); the base station is filled (format 19).
+    expect(parsed.save.campaign).toEqual(baseFilled({ ...sampleSave().campaign, storedCans: [] }))
     const kept = parseSave(rawCampaign({ arranged }))
     expect(kept.ok && kept.save.campaign.arranged).toEqual(arranged)
   })
@@ -1105,9 +1139,57 @@ describe('format 17: orders in any size (7.2)', () => {
   })
 })
 
+describe('format 19: the base station’s own resin and powder (8.4)', () => {
+  it('keeps the base station’s resin and powder, and refuses bad amounts', () => {
+    const save = sampleSave({
+      campaign: { ...sampleSave().campaign, front: { ...emptyFront(), resin: 350, powder: 7 } },
+    })
+    expect(parseSave(JSON.parse(JSON.stringify(save)))).toEqual({ ok: true, save })
+    for (const change of [
+      { resin: -1 },
+      { resin: 2.5 },
+      { powder: 'lots' },
+      { powder: undefined },
+    ]) {
+      const front = { ...JSON.parse(JSON.stringify(emptyFront())), ...change }
+      expect(parseSave(rawCampaign({ front })), JSON.stringify(change)).toEqual({
+        ok: false,
+        error: 'invalid',
+      })
+    }
+  })
+
+  it('loads a format 18 save with the base station filled from the warehouse', () => {
+    const old = raw().campaign as Record<string, Record<string, unknown>>
+    const { resin: _r, powder: _p, ...front18 } = old.front
+    void _r
+    void _p
+    const v18 = (stock: Record<string, unknown>) =>
+      legacy({ ...raw(), version: 18, campaign: { ...old, front: front18, stock } })
+    const parsed = parseSave(v18({ ...old.stock, resin: 1000, powder: 30 }))
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.save.campaign.front).toMatchObject({
+      resin: toUnits(CONFIG.front.resinOunces),
+      powder: CONFIG.front.powderScoops,
+    })
+    expect(parsed.save.campaign.stock).toMatchObject({
+      resin: 1000 - toUnits(CONFIG.front.resinOunces),
+      powder: 30 - CONFIG.front.powderScoops,
+    })
+    // A warehouse with less than a canister or hopper's worth gives all it has.
+    const short = parseSave(v18({ ...old.stock, resin: 120, powder: 3 }))
+    expect(short.ok && short.save.campaign.front).toMatchObject({ resin: 120, powder: 3 })
+    expect(short.ok && short.save.campaign.stock).toMatchObject({ resin: 0, powder: 0 })
+    // A malformed stock is refused, never a crash.
+    expect(() => parseSave(v18({ ...old.stock, resin: 'lots' }))).not.toThrow()
+    expect(parseSave(v18({ ...old.stock, resin: 'lots' }))).toEqual({ ok: false, error: 'invalid' })
+  })
+})
+
 describe('format 18: paint bases (8.1)', () => {
   it('keeps resin, powder, a mixed base on a shelf and a finished can carried', () => {
-    expect(SAVE_FORMAT_VERSION).toBe(18)
+    expect(SAVE_FORMAT_VERSION).toBe(19)
     const base = { stationId: 'shelf-1', slot: 0, ...mixedBaseContents('satin') }
     const finished = { playerId: 'p2' as const, ...finishedCanContents('BLU-02', 'eggshell') }
     expect(finished).toMatchObject({ water: 100, resin: 100, scoops: 3, sheen: 'eggshell' })
@@ -1145,19 +1227,19 @@ describe('format 18: paint bases (8.1)', () => {
     expect(parseSave(v17)).toEqual({
       ok: true,
       save: sampleSave({
-        campaign: {
+        campaign: baseFilled({
           ...sampleSave().campaign,
           storedCans: [],
           carriedCans: [],
           stock: startingStock(),
           stats: v17Stats,
-        },
+        }),
       }),
     })
     // A format 16 save loads the same way.
     expect(parseSave(legacy({ ...raw(), version: 16 }))).toEqual({
       ok: true,
-      save: sampleSave({ campaign: { ...sampleSave().campaign, storedCans: [] } }),
+      save: sampleSave({ campaign: baseFilled({ ...sampleSave().campaign, storedCans: [] }) }),
     })
   })
 

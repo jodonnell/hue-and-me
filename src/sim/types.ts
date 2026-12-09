@@ -82,11 +82,13 @@ export type StationType =
   | 'bulkStorage'
   /**
    * Warehouse shelves (5.10) where the bought stock is kept: a player takes a case of empty cans
-   * (`canCases`) or a cartridge of one ingredient (`cartridgeRack`, chosen in a picker) from
-   * them, to restock the front (see `restocking.ts`).
+   * (`canCases`), a cartridge of one ingredient (`cartridgeRack`, chosen in a picker), or (8.4)
+   * a resin cartridge or a bag of matting powder (`baseShelf`, chosen in a picker) from them, to
+   * restock the front (see `restocking.ts`).
    */
   | 'canCases'
   | 'cartridgeRack'
+  | 'baseShelf'
 
 /** A piece of equipment or furniture. Its footprint is solid. */
 export interface Station {
@@ -681,12 +683,9 @@ export interface Stock {
   emptyCans: number
   /** Hundredths of an ounce of each ingredient. */
   ounces: Ounces
-  /**
-   * Hundredths of an ounce of resin (8.1). The base station pours it straight from here (8.4
-   * brings it up front).
-   */
+  /** Hundredths of an ounce of resin (8.1), fetched to the base station by the cartridge (8.4). */
   resin: number
-  /** Scoops of matting powder (8.1), used straight from here at the base station. */
+  /** Scoops of matting powder (8.1), fetched to the base station by the bag (8.4). */
   powder: number
 }
 
@@ -699,8 +698,10 @@ export interface MixerCanisters {
 
 /**
  * The supplies up front (5.10, see `restocking.ts`), what production uses: empty cans at the can
- * supply (up to a small limit, `CONFIG.front`), and each mixer's canisters (up to `CONFIG.front.canisterOunces` of each ingredient). Players refill them
- * from the warehouse's stock (`Stock`) by carrying cases and cartridges.
+ * supply (up to a small limit, `CONFIG.front`), each mixer's canisters (up to
+ * `CONFIG.front.canisterOunces` of each ingredient), and (8.4) the base station's resin canister
+ * and matting powder hopper. Players refill them from the warehouse's stock (`Stock`) by carrying
+ * cases, cartridges and bags.
  */
 export interface FrontStock {
   emptyCans: number
@@ -709,6 +710,13 @@ export interface FrontStock {
    * has empty canisters.
    */
   canisters: MixerCanisters[]
+  /**
+   * Hundredths of an ounce of resin in the base station's canister (8.4, up to
+   * `CONFIG.front.resinOunces`; the store has one base station).
+   */
+  resin: number
+  /** Scoops of matting powder in the base station's hopper (8.4, up to `CONFIG.front.powderScoops`). */
+  powder: number
 }
 
 /**

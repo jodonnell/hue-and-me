@@ -5,6 +5,7 @@ import {
   formatOunces,
   isIngredientProduct,
   productName,
+  supplyForm,
   toUnits,
   type FrontWarning,
   type ProductId,
@@ -14,8 +15,9 @@ import {
 /*
  * Bottom-right stock warnings (the UI spec): supplies running low or out, in words as well as
  * color ("Out", "Low"), so no warning relies on color alone. 5.10: first the front supplies (the
- * can supply, mixer canisters), pointing at the warehouse to fetch a case or a
- * cartridge (or saying it has none), then the warehouse's own (buy more between days).
+ * can supply, mixer canisters; 8.4: the base station's resin canister and powder hopper), pointing
+ * at the warehouse to fetch a case, a cartridge or a bag (or saying it has none), then the
+ * warehouse's own (buy more between days).
  *
  * 6.2: they fit their corner without scrolling: short lines, a warehouse warning left out when the
  * front one already says to buy more (that line gets its Ping), out before low, and only the
@@ -26,13 +28,16 @@ import {
 function frontWarningText(warning: FrontWarning, mixers = 1): string {
   const name = productName(warning.product)
   const level = warning.level === 'out' ? 'out' : 'low'
+  const empty = warning.level === 'out' ? 'empty' : 'low'
   const what =
     warning.product === 'emptyCans'
       ? `Cans ${level} up front`
-      : `${name} canister ${warning.level === 'out' ? 'empty' : 'low'}${mixers > 1 ? ` (${mixers} mixers)` : ''}`
+      : warning.product === 'powder'
+        ? `Powder hopper ${empty}`
+        : `${name} canister ${empty}${mixers > 1 ? ` (${mixers} mixers)` : ''}`
   if (warning.inWarehouse <= 0) return `${what}: buy more`
-  const fetch = isIngredientProduct(warning.product) ? 'a cartridge' : 'a case'
-  return `${what}: fetch ${fetch}`
+  const form = supplyForm(warning.product)
+  return `${what}: fetch a ${form}`
 }
 
 function amountText(warning: StockWarning): string {

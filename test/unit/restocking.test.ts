@@ -8,7 +8,10 @@ import {
   emptyFront,
   fillFront,
   findFocus,
+  frontWarnings,
+  restock,
   returnSupply,
+  suppliesOnHand,
   takeSupply,
   toOunces,
   toUnits,
@@ -52,15 +55,17 @@ const carrying = (state: GameState, id: PlayerId = 'p1') =>
 describe('the warehouse from day 1', () => {
   it('is part of a new store, with its shelves, and holds the stock not up front', () => {
     const game = openGame(1)
-    for (const type of ['canCases', 'cartridgeRack'] as const) {
+    for (const type of ['canCases', 'cartridgeRack', 'baseShelf'] as const) {
       expect(stationOf(game, type)).toBeDefined()
     }
     expect(game.unlocks.expansions).toContain('warehouse')
     // The front starts full from the starting stock; the rest is in the warehouse.
     expect(game.front.emptyCans + game.stock.emptyCans).toBe(CONFIG.startingStock.emptyCans)
-    // 8.1: resin and powder are all in the warehouse (the base station draws from there).
-    expect(game.stock.resin).toBe(toUnits(CONFIG.startingStock.resin))
-    expect(game.stock.powder).toBe(CONFIG.startingStock.powder)
+    // 8.4: the base station's resin canister and powder hopper start full too.
+    expect(game.front.resin).toBe(toUnits(CONFIG.front.resinOunces))
+    expect(game.front.powder).toBe(CONFIG.front.powderScoops)
+    expect(game.front.resin + game.stock.resin).toBe(toUnits(CONFIG.startingStock.resin))
+    expect(game.front.powder + game.stock.powder).toBe(CONFIG.startingStock.powder)
   })
 })
 
@@ -76,9 +81,11 @@ describe('front limits', () => {
     const filled = fillFront(plenty, emptyFront(), game.layout, game.unlocks)
     expect(filled.front.emptyCans).toBe(CONFIG.front.emptyCans)
     expect(filled.stock.emptyCans).toBe(100 - CONFIG.front.emptyCans)
-    // 8.1: resin and powder stay in the warehouse.
-    expect(filled.stock.resin).toBe(toUnits(50))
-    expect(filled.stock.powder).toBe(50)
+    // 8.4: the base station's resin canister and powder hopper too.
+    expect(filled.front.resin).toBe(toUnits(CONFIG.front.resinOunces))
+    expect(filled.stock.resin).toBe(toUnits(50 - CONFIG.front.resinOunces))
+    expect(filled.front.powder).toBe(CONFIG.front.powderScoops)
+    expect(filled.stock.powder).toBe(50 - CONFIG.front.powderScoops)
     const mixers = game.layout.stations.filter((s) => s.type === 'mixer')
     for (const mixer of mixers) {
       expect(canistersOf(filled.front, mixer.id).white).toBe(FULL_CANISTER)
@@ -326,6 +333,172 @@ describe('pouring from the canister', () => {
     expect(canistersOf(d.state.front, mixer.id).blue).toBe(0)
     expect(d.state.stock.ounces.blue).toBeGreaterThan(0)
     expect(d.state.players[0].mixerLock?.pouring ?? null).toBeNull()
+  })
+})
+
+describe('the base station’s resin and powder (8.4)', () => {
+  const RESIN_FULL = toUnits(CONFIG.front.resinOunces)
+  const HOPPER_FULL = CONFIG.front.powderScoops
+  const withBase = (resin: number, powder: number) => (s: GameState) => ({
+    ...s,
+    front: { ...s.front, resin, powder },
+  })
+
+  it('keeps resin cartridges and powder bags on the base shelf, chosen in its picker', () => {
+    const d = driver(withBase(toUnits(3), 5))
+    d.standAt('p1', 'baseShelf')
+    expect(findFocus(d.state, 'p1')?.action).toBe('takeSupply')
+    // Interact without a choice takes nothing (the picker asks which).
+    d.step({ p1: { moveX: 0, moveY: 0, action: 'interact' } })
+    expect(carrying(d.state)).toBeNull()
+    // Nothing else is kept here.
+    const shelf = stationOf(d.state, 'baseShelf')
+    expect(reason(takeSupply(d.state, 'p1', shelf, 'white'))).toBe('That is not kept here.')
+    expect(reason(takeSupply(d.state, 'p1', stationOf(d.state, 'cartridgeRack'), 'resin'))).toBe(
+      'That is not kept here.'
+    )
+    d.interact('p1', 'takeSupply', { supply: 'resin' })
+    expect(carrying(d.state)).toBe('resin')
+    // Nothing leaves the warehouse until it's installed, and it can be put back.
+    expect(d.state.stock.resin).toBe(toUnits(CONFIG.startingStock.resin) - RESIN_FULL)
+    d.interact('p1', 'returnSupply')
+    expect(carrying(d.state)).toBeNull()
+    d.interact('p1', 'takeSupply', { supply: 'powder' })
+    expect(carrying(d.state)).toBe('powder')
+  })
+
+  it('installs a resin cartridge at the base station: the canister full, the rest lost', () => {
+    const d = driver(withBase(toUnits(3), HOPPER_FULL))
+    const warehouse = d.state.stock.resin
+    const waste = d.state.stats.waste
+    d.standAt('p1', 'baseShelf')
+    d.interact('p1', 'takeSupply', { supply: 'resin' })
+    // Not at a mixer or the can supply.
+    d.standAt('p1', 'mixer')
+    expect(findFocus(d.state, 'p1')?.action).toBe('unavailable')
+    expect(unavailableReason(d.state, 'p1', findFocus(d.state, 'p1'))).toBe(
+      'This goes in the base station.'
+    )
+    d.standAt('p1', 'baseStation')
+    expect(findFocus(d.state, 'p1')?.action).toBe('installCartridge')
+    d.interact('p1', 'installCartridge')
+    expect(carrying(d.state)).toBeNull()
+    expect(d.state.front.resin).toBe(RESIN_FULL)
+    expect(d.state.stock.resin).toBe(warehouse - RESIN_FULL)
+    // The 3 oz left in the canister are thrown away, at resin's cost.
+    const lost = 3 * CONFIG.pricing.resinCostPerOunce
+    expect(d.state.stats.waste).toBe(waste + lost)
+    expect(d.state.day.stats.waste).toBe(lost)
+  })
+
+  it('empties a bag of powder into the hopper, taking only what is missing', () => {
+    const d = driver(withBase(RESIN_FULL, 5))
+    const warehouse = d.state.stock.powder
+    d.standAt('p1', 'baseShelf')
+    d.interact('p1', 'takeSupply', { supply: 'powder' })
+    d.standAt('p1', 'baseStation')
+    expect(findFocus(d.state, 'p1')?.action).toBe('unloadCase')
+    d.interact('p1', 'unloadCase')
+    expect(carrying(d.state)).toBeNull()
+    expect(d.state.front.powder).toBe(HOPPER_FULL)
+    expect(d.state.stock.powder).toBe(warehouse - (HOPPER_FULL - 5))
+    expect(d.state.stats.waste).toBe(0)
+    // A warehouse short of a hopperful gives all it has.
+    const short = driver((s) => ({
+      ...withBase(RESIN_FULL, 2)(s),
+      stock: { ...s.stock, powder: 3 },
+    }))
+    short.standAt('p1', 'baseShelf')
+    short.interact('p1', 'takeSupply', { supply: 'powder' })
+    short.standAt('p1', 'baseStation')
+    short.interact('p1', 'unloadCase')
+    expect([short.state.front.powder, short.state.stock.powder]).toEqual([5, 0])
+  })
+
+  it('refuses a full canister or hopper, an empty warehouse and a short cartridge', () => {
+    const d = driver()
+    const base = stationOf(d.state, 'baseStation')
+    d.standAt('p1', 'baseShelf')
+    d.interact('p1', 'takeSupply', { supply: 'resin' })
+    d.standAt('p1', 'baseStation')
+    expect(findFocus(d.state, 'p1')?.action).toBe('unavailable')
+    expect(unavailableReason(d.state, 'p1', findFocus(d.state, 'p1'))).toBe(
+      'The resin canister is already full.'
+    )
+    const bag = { ...d.state, players: d.state.players.map((p) => ({ ...p, carrying: null })) }
+    const holding = {
+      ...bag,
+      players: bag.players.map((p) => (p.id === 'p1' ? { ...p, carrying: 'powder' as const } : p)),
+    }
+    expect(reason(deliverSupply(holding, 'p1', base))).toBe('The powder hopper is already full.')
+    const noWarehouse = {
+      ...holding,
+      front: { ...holding.front, powder: 0 },
+      stock: { ...holding.stock, powder: 0 },
+    }
+    expect(reason(deliverSupply(noWarehouse, 'p1', base))).toBe(
+      'The warehouse is out of matting powder. Buy more between days.'
+    )
+    // A 1 oz cartridge (all the warehouse has) won't go on a canister holding 2 oz.
+    const resin = {
+      ...d.state,
+      front: { ...d.state.front, resin: toUnits(2) },
+      stock: { ...d.state.stock, resin: toUnits(1) },
+    }
+    expect(reason(deliverSupply(resin, 'p1', base))).toBe(
+      'The cartridge holds less than the canister.'
+    )
+    // An empty warehouse has nothing to take.
+    const empty = driver((s) => ({ ...s, stock: { ...s.stock, resin: 0 } }))
+    expect(
+      reason(takeSupply(empty.state, 'p1', stationOf(empty.state, 'baseShelf'), 'resin'))
+    ).toBe('The warehouse is out of resin. Buy more between days.')
+  })
+
+  it('warns when the base station runs low or out, saying what to fetch', () => {
+    const game = openGame(1)
+    expect(frontWarnings(game).filter((w) => w.stationId === 'base-station')).toEqual([])
+    const low = withBase(toUnits(CONFIG.front.low.resinOunces), CONFIG.front.low.powderScoops)(game)
+    expect(frontWarnings(low).filter((w) => w.stationId === 'base-station')).toEqual([
+      {
+        product: 'resin',
+        stationId: 'base-station',
+        amount: toUnits(CONFIG.front.low.resinOunces),
+        level: 'low',
+        inWarehouse: game.stock.resin / 100,
+      },
+      {
+        product: 'powder',
+        stationId: 'base-station',
+        amount: CONFIG.front.low.powderScoops,
+        level: 'low',
+        inWarehouse: game.stock.powder,
+      },
+    ])
+    // Just above the low marks: no warning.
+    const fine = withBase(
+      toUnits(CONFIG.front.low.resinOunces) + 1,
+      CONFIG.front.low.powderScoops + 1
+    )(game)
+    expect(frontWarnings(fine).filter((w) => w.stationId === 'base-station')).toEqual([])
+    const out = withBase(0, 0)(game)
+    expect(
+      frontWarnings(out)
+        .filter((w) => w.stationId === 'base-station')
+        .map((w) => [w.product, w.level])
+    ).toEqual([
+      ['resin', 'out'],
+      ['powder', 'out'],
+    ])
+  })
+
+  it('counts the base station’s resin and powder as on hand, and fills it in the debug restock', () => {
+    const game = openGame(1)
+    const onHand = suppliesOnHand(game)
+    expect(onHand.resin).toBe(game.stock.resin + game.front.resin)
+    expect(onHand.powder).toBe(game.stock.powder + game.front.powder)
+    const restocked = restock(withBase(0, 0)(game))
+    expect([restocked.front.resin, restocked.front.powder]).toEqual([RESIN_FULL, HOPPER_FULL])
   })
 })
 

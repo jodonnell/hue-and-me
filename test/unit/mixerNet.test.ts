@@ -422,12 +422,14 @@ describe('the mixer in networked play', () => {
     expect(can).toMatchObject({ state: 'base', scoops: 2, sheen: null })
     expect(holds).toContain(can.water)
     expect(holds).toContain(can.resin)
-    // Resin and powder from the warehouse; water is free.
-    expect(pair.host.state.stock).toEqual({
-      ...state.stock,
-      resin: state.stock.resin - can.resin,
-      powder: state.stock.powder - 2,
+    // Resin and powder from the base station's canister and hopper (8.4); water is free.
+    expect(pair.host.state.stock).toEqual(state.stock)
+    expect(pair.host.state.front).toEqual({
+      ...state.front,
+      resin: state.front.resin - can.resin,
+      powder: state.front.powder - 2,
     })
+    expect(pair.guest.getFrame().current.front).toEqual(pair.host.state.front)
     expect(pair.guest.getHud().mixer).toMatchObject({
       water: can.water,
       resin: can.resin,
