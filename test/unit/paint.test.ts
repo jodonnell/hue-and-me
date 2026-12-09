@@ -606,6 +606,27 @@ describe('8.1 bases', () => {
     for (const n of [5, 6, -1, 1.5, Number.NaN]) expect(sheenForScoops(n)).toBeNull()
   })
 
+  it('keeps every catalog color apart at every amount, and never sells one missing a part (8.5)', () => {
+    for (const amount of orderAmounts()) {
+      for (const color of CONFIG.colors) {
+        const target = paintTarget(color, amount)
+        // A color's exact recipe sells as itself and as no other color.
+        for (const other of CONFIG.colors) {
+          const label = `${color.code} as ${other.code} at ${amount}`
+          expect(sellsAs(target, other, CONFIG, amount), label).toBe(other === color)
+        }
+        // Leaving out any one ingredient (water, resin or a pigment) never sells as the color.
+        expect(sellsAs({ ...target, water: 0 }, color, CONFIG, amount)).toBe(false)
+        expect(sellsAs({ ...target, resin: 0 }, color, CONFIG, amount)).toBe(false)
+        for (const id of INGREDIENT_IDS) {
+          if (target.ounces[id] === 0) continue
+          const missing = { ...target, ounces: { ...target.ounces, [id]: 0 } }
+          expect(sellsAs(missing, color, CONFIG, amount), `${color.code} without ${id}`).toBe(false)
+        }
+      }
+    }
+  })
+
   const butterUp = colorByCode('YLW-02')!
 
   describe.each(orderAmounts())('at %i hundredths of an ounce', (amount) => {

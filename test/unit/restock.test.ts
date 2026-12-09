@@ -102,10 +102,14 @@ describe('what restock aims for', () => {
   })
 
   it('counts what is up front as on hand (5.10)', () => {
-    const bare = { ...usedUp(), cash: 1000 }
+    // 8.5: no cans in the warehouse (from 3), so the 6 up front still leave some to buy now that
+    // day 2 forecasts at most 8 cans (from 10).
+    const used = usedUp()
+    const bare = { ...used, stock: { ...used.stock, emptyCans: 0 }, cash: 1000 }
     const withFront = { ...bare, front: { ...emptyFront(), emptyCans: 6 } }
     const cans = (state: GameState) =>
       restockedCart(state).find((l) => l.product === 'emptyCans')?.count ?? 0
+    expect(cans(withFront)).toBeGreaterThan(0)
     expect(cans(withFront)).toBe(cans(bare) - 6)
   })
 

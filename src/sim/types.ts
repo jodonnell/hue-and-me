@@ -1001,7 +1001,8 @@ export type TutorialStepId =
   | 'move'
   | 'takeOrder'
   | 'colorBook'
-  | 'canAndSheen'
+  | 'base'
+  | 'baseShake'
   | 'pour'
   | 'lid'
   | 'shake'
@@ -1009,6 +1010,7 @@ export type TutorialStepId =
   | 'storage'
   | 'shop'
   | 'case'
+  | 'bag'
   | 'cartridge'
   | 'mixing'
   | 'done'
@@ -1020,6 +1022,8 @@ export type TutorialStepId =
 export type TutorialMilestone =
   /** The first scripted customer's order was taken. */
   | 'ordered'
+  /** A can's base was poured and put in the shaker (8.5). */
+  | 'based'
   /** A can has a sheen: its base was mixed (8.1). */
   | 'sheen'
   /** A can holds paint that sells as the first order's color, out of the mixer (or lidded). */
@@ -1036,6 +1040,8 @@ export type TutorialMilestone =
   | 'bought'
   /** The can supply was refilled with a case from the warehouse (5.10). */
   | 'restocked'
+  /** The base station's powder hopper was topped up with a bag from the warehouse (8.5). */
+  | 'powder'
   /** A cartridge of the mixing step's ingredient was installed in a mixer (5.10). */
   | 'cartridge'
   /** The color-mixing customer was served. */

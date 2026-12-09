@@ -1166,7 +1166,9 @@ describe('format 19: the base station’s own resin and powder (8.4)', () => {
     void _p
     const v18 = (stock: Record<string, unknown>) =>
       legacy({ ...raw(), version: 18, campaign: { ...old, front: front18, stock } })
-    const parsed = parseSave(v18({ ...old.stock, resin: 1000, powder: 30 }))
+    // 8.5: 20 oz and 60 scoops (from 10 oz and 30), more than the bigger canister and hopper hold
+    // (16 oz and 48 scoops, from 8 and 24).
+    const parsed = parseSave(v18({ ...old.stock, resin: 2000, powder: 60 }))
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
     expect(parsed.save.campaign.front).toMatchObject({
@@ -1174,8 +1176,8 @@ describe('format 19: the base station’s own resin and powder (8.4)', () => {
       powder: CONFIG.front.powderScoops,
     })
     expect(parsed.save.campaign.stock).toMatchObject({
-      resin: 1000 - toUnits(CONFIG.front.resinOunces),
-      powder: 30 - CONFIG.front.powderScoops,
+      resin: 2000 - toUnits(CONFIG.front.resinOunces),
+      powder: 60 - CONFIG.front.powderScoops,
     })
     // A warehouse with less than a canister or hopper's worth gives all it has.
     const short = parseSave(v18({ ...old.stock, resin: 120, powder: 3 }))

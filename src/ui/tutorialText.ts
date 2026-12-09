@@ -2,9 +2,13 @@ import type { KeyBindings, KeyLayoutMap } from '@/src/session'
 import {
   CONFIG,
   INGREDIENT_IDS,
+  amountParts,
+  baseShakeTicks,
   colorByCode,
   formatOunces,
-  recipeOunces,
+  paintTarget,
+  recipeUnits,
+  scoopsForSheen,
   type CatalogColor,
   type Config,
   type IngredientId,
@@ -67,6 +71,12 @@ export function tutorialCardText(
   const mixUnlocked = [...t.ingredients, t.mixIngredient]
   const can = config.canSizeOunces
   const shakeSeconds = Math.round(shakeTicks(config) / config.tickRate)
+  const baseSeconds = Math.round(baseShakeTicks(config) / config.tickRate)
+  const parts = amountParts(recipeUnits(config), config)
+  const baseOunces = formatOunces(parts.water + parts.resin)
+  const firstScoops = scoopsForSheen(t.firstOrder.sheen, config)
+  /** The base station's keys (8.2): water, resin, then a scoop of powder. */
+  const baseKey = (i: number) => ({ key: choiceKeyLabel(i, layout) })
   switch (step) {
     case 'move':
       return {
@@ -96,27 +106,48 @@ export function tutorialCardText(
           solo ? [] : ['Each of you opens your own book.'],
         ],
       }
-    case 'canAndSheen':
+    case 'base':
       return {
-        title: 'A can and its sheen',
+        title: 'Start with a base',
         lines: [
-          ['Take an empty can from the can supply (', interact, ').'],
           [
-            'Then press ',
+            'Take an empty can from the can supply (',
             interact,
-            ` at the sheen supply and choose ${firstSheen}, as the ticket says.`,
+            ') and put it in the base station.',
           ],
+          [
+            'Hold ',
+            baseKey(0),
+            ' for water and ',
+            baseKey(1),
+            ` for resin, each up to its mark (${baseOunces} oz together in a full can).`,
+          ],
+          [
+            'The sheen comes from matting powder: press ',
+            baseKey(2),
+            ` ${firstScoops} time${firstScoops === 1 ? '' : 's'} for ${firstSheen}, as the ticket says.`,
+          ],
+          ['Take the can (', { key: 'Enter' }, ') and put it in the shaker.'],
+        ],
+      }
+    case 'baseShake':
+      return {
+        title: 'Mix the base',
+        lines: [
+          [`The base only needs a short shake: ${baseSeconds} s.`],
+          ['Take it out with ', interact, ' once it says Done. Now it has its sheen.'],
+          ['More powder makes it more matte; Empty pours a wrong base away.'],
         ],
       }
     case 'pour':
       return {
         title: 'Pour the paint',
         lines: [
-          ['Put the can in the mixer (', interact, ').'],
+          ['Put the mixed base in the mixer (', interact, ').'],
           [
             'Hold ',
             canisterKey(firstIngredient, t.ingredients),
-            ` (${ingredientName(firstIngredient)}) to pour up to the ${can} oz line, and let go.`,
+            ` (${ingredientName(firstIngredient)}) to pour on top of the base up to the ${can} oz line, and let go.`,
           ],
           [
             'Then Take the can (',
@@ -203,7 +234,24 @@ export function tutorialCardText(
             interact,
             ').',
           ],
-          ['A case fills the front supply; sheens come in cases the same way.'],
+          ['A case fills the front supply.'],
+        ],
+      }
+    case 'bag':
+      return {
+        title: 'Top up the powder',
+        lines: [
+          [
+            `The base station's powder hopper holds ${config.front.powderScoops} scoops, and it's low.`,
+          ],
+          [
+            'Press ',
+            interact,
+            ' at the base shelf in the warehouse, choose a bag of matting powder, and empty it into the base station (',
+            interact,
+            ').',
+          ],
+          ['Resin cartridges come from the same shelf and go in the base station the same way.'],
         ],
       }
     case 'cartridge': {
@@ -262,7 +310,7 @@ export function tutorialCardText(
             title: 'Tutorial complete!',
             lines: [
               [
-                "That's the whole job: orders, mixing, lids, shaking, delivering, the shelf, the shop and the warehouse.",
+                "That's the whole job: orders, bases, mixing, lids, shaking, delivering, the shelf, the shop and the warehouse.",
               ],
               [
                 solo
@@ -275,12 +323,13 @@ export function tutorialCardText(
 }
 
 /**
- * Where each ingredient of a recipe reaches in a full can, poured in ingredient order: "White up
- * to the 3 oz line, then Yellow up to 4".
+ * Where each ingredient of a recipe reaches in a full can, poured in ingredient order on top of
+ * the base (8.1: water and resin, half the can): "White up to the 3½ oz line, then Yellow up to 4".
  */
 function fillLines(color: Readonly<CatalogColor>, config: Config): string {
-  const ounces = recipeOunces(color, config)
-  let reached = 0
+  const target = paintTarget(color, recipeUnits(config), config)
+  const ounces = target.ounces
+  let reached = target.water + target.resin
   return INGREDIENT_IDS.filter((id) => ounces[id] > 0)
     .map((id, i) => {
       reached += ounces[id]

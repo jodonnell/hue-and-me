@@ -42,6 +42,8 @@ import {
   restock,
   setDayReady,
   shakeTicks,
+  baseShakeTicks,
+  interactionPoint,
   shakerTicks,
   shakingDone,
   tick,
@@ -80,7 +82,11 @@ import {
  * "reaction time" after each press, and spends a few ticks per key in the mixer panel. At the lid
  * station it presses and keeps holding (one hold lids and hammers), as a player would. At the
  * base station (8.1) it pours the base's water and resin the same way and adds the sheen's scoops,
- * then mixes the base in a free shaker slot (waiting there for it). At the
+ * then mixes the base in a free shaker slot. 8.5: it waits there only for a short shake; for a
+ * longer one it does something else and whichever bot is free collects the base once mixed. With
+ * no shaker slot free for a base (or a sealed can waiting for one, which goes first) it leaves the
+ * base in the base station for later, and only one bot at a time has a base not yet in a shaker,
+ * so the shaker, the mixer and the lid stations can't all be held up by bases. At the
  * mixer (5.4) it holds each canister's key for as long as the recipe's ounces take to pour, and
  * lets go a little early or late as a person would (`PourAim`, from a seeded random source), so
  * some cans come out perfect and most sell. Then it looks at the READY light, as a player would:
@@ -91,10 +97,11 @@ import {
  * never work the same machine slot): take a shaken can out of a shaker and deliver it, load a
  * sealed can into a free shaker slot, take an order, lid and hammer a poured can, or start a new
  * can for an order item no can is on yet. The bots use every machine in the store, bought ones
- * included (4.7): every shaker slot (the nearest free one), every mixer (the free one nearest the
- * base station) and every lid station (the one that costs the least time: an auto-lid hammer
- * seals the can by itself, so the bot puts the can in and goes on to something else, but someone
- * walks back for it later).
+ * included (4.7): every shaker slot (the nearest free one), every mixer (the free one used least
+ * so far, then the nearest to the base station, 8.5) and every lid station (the one that costs the
+ * least time, plus half a second for each can it has had, 8.5: an auto-lid hammer seals the can by
+ * itself, so the bot puts the can in and goes on to something else, but someone walks back for it
+ * later). 8.5: a sealed can goes to a shaker whose can is done or nearly, not only a free one.
  * Cans are always delivered straight to the customer (multi-can orders one can at a time):
  * across the desk when the customer is coming up to a collection spot for it (they do as soon as
  * a player behind the desk holds their paint, if a spot is free), which is quicker than walking
@@ -142,6 +149,13 @@ export interface BotOptions {
    * results stops at the next day's. Default false.
    */
   untilResults?: boolean
+  /**
+   * 8.5: with a bot free and nothing better to do, make full-can bases ahead (for the sheens
+   * customers have asked for) and stand them on the front shelf for later orders. Measured worse
+   * on busy days (the shelf and the shaker time they take cost more than they save), so off by
+   * default; kept for trying it again.
+   */
+  stockBases?: boolean
 }
 
 /**
@@ -160,6 +174,15 @@ export interface PourAim {
 
 /** How long a bot with a mix done waits at the panel for a lid station before leaving it (2 s). */
 const LID_WAIT_TICKS = 40
+
+/** 8.5: how long a bot waits out of the way with a base in hands before giving up on it (20 s). */
+const BASE_WAIT_TICKS = 400
+
+/**
+ * 8.5: a bot that put a base in a shaker waits there for it if it's mixed within this long (5 s),
+ * so the shaker is free again at once; a longer shake it leaves to do something else meanwhile.
+ */
+const BASE_STAY_TICKS = 100
 
 /**
  * Pouring skill for the bot speeds (5.4), per canister: `human` lets go within 0.2 oz of the
@@ -289,6 +312,17 @@ interface Job {
   product?: ProductId
   /** For `fetch`: it couldn't go in, so it's going back on its shelf. */
   returning?: boolean
+  /** For `start` (8.5): collecting its base from the shaker (wait there for it, don't leave). */
+  collecting?: boolean
+  /** For `start` (8.5): taking its poured base from the base station to a shaker. */
+  fromStation?: boolean
+  /** For `start` (8.5): its base was left in the base station for later (the job ends). */
+  parked?: boolean
+  /**
+   * For `start` (8.5) with no `item`: a full can's base of this sheen made ahead and kept on the
+   * front shelf (see `stockJob`), for an order item of that sheen later.
+   */
+  stock?: SheenId
 }
 
 /** A slot of a station. */
@@ -321,6 +355,13 @@ interface Bot {
    * step round the other the same way at once, forever; the second bot then gives way.
    */
   progress: { target: string; best: number; ticks: number }
+  /**
+   * 8.5: ticks spent waiting out of the way with a base in hands. A base waits for a shaker slot or
+   * a mixer, and those can wait on each other (a poured can for a lid station, a sealed can for the
+   * shaker); a player stuck like that sets the base aside, so after `BASE_WAIT_TICKS` the bot
+   * throws it away.
+   */
+  asideWithBase: number
 }
 
 /** What a bot does this tick. */
@@ -333,9 +374,13 @@ type Step =
       expect: FocusAction
       stationId: string
       supply?: ProductId
+      /** A particular slot (8.5: on a shelf). */
+      slot?: number
     }
   | { kind: 'hold'; tile: TilePoint }
   | { kind: 'input'; input: PlayerInput }
+  /** 8.5: a key in a panel (a scoop), paced like the pouring keys (no reaction pause after it). */
+  | { kind: 'key'; input: PlayerInput }
   /** Hold a canister's key at the mixer panel this tick (no reaction pause after it). */
   | { kind: 'pour'; ingredient: PourId }
   | { kind: 'wait' }
@@ -728,8 +773,16 @@ export function runBots(
       last: { x: p?.x ?? 0, y: p?.y ?? 0 },
       wedged: { tile: '', ticks: 0, tries: 0 },
       progress: { target: '', best: Infinity, ticks: 0 },
+      asideWithBase: 0,
     }
   })
+  /**
+   * 8.5: bases mixing in a shaker for an order item while the bot that made them does something
+   * else (by can id); taken out again once mixed, by whichever bot is free (`chooseJob`).
+   */
+  const pendingBases = new Map<string, { order: number; index: number } | { stock: SheenId }>()
+  /** 8.5: the sheen of every order item seen so far (for the bases made ahead, `stockJob`). */
+  const sheensOrdered = new Map<SheenId, number>()
 
   // Where they stand now (6.8: players move them between days; refreshed each tick).
   let canSupply = station(start, 'canSupply')
@@ -855,6 +908,9 @@ export function runBots(
       job.basePours = undefined
       job.baseFixes = undefined
       job.target = undefined
+      job.fromStation = undefined
+      job.collecting = undefined
+      job.parked = undefined
       return { kind: 'input', input: { ...IDLE, action: 'mixerEmpty' } }
     }
     const rate = pourRate(mixer, config)
@@ -948,13 +1004,19 @@ export function runBots(
     state: GameState,
     lock: NonNullable<GameState['players'][number]['mixerLock']>,
     item: { amount: number; sheen: SheenId } | undefined,
-    job: Job
+    job: Job,
+    bot: Bot
   ): Step {
     const can = canInSlot(state, lock.stationId, lock.slot)
     const at = stationOf(state, lock.stationId)
     if (!item || !can || !at || (can.state !== 'empty' && can.state !== 'base')) {
       return { kind: 'input', input: { ...IDLE, action: 'mixerTake' } }
     }
+    // 8.5: back for a base left here (see below): straight to the shaker with it.
+    if (job.fromStation && can.state === 'base') {
+      return { kind: 'input', input: { ...IDLE, action: 'mixerTake' } }
+    }
+    job.fromStation = undefined
     job.basePours ??= plannedBasePours(item.amount, at)
     const pour = nextPour(job.basePours, lock.flow !== null, job)
     if (pour) return pour
@@ -986,23 +1048,204 @@ export function runBots(
       return { kind: 'wait' }
     }
     if (can.scoops < want && state.front.powder > 0) {
+      // 8.5: one click per scoop, a key's time apart (like finding the next canister's key).
+      if ((job.paused ?? 0) < perKey) {
+        job.paused = (job.paused ?? 0) + 1
+        return { kind: 'wait' }
+      }
       job.paused = 0
-      return { kind: 'input', input: { ...IDLE, action: 'baseScoop' } }
+      return { kind: 'key', input: { ...IDLE, action: 'baseScoop' } }
+    }
+    // 8.5: no shaker slot for it now (or a sealed can waiting for one, which goes first): leave it
+    // in the base station (Esc) and do something else; it's taken to a shaker once one is free.
+    if ((job.item || job.stock) && !shakerFreeForBase(state, bot)) {
+      pendingBases.set(can.id, job.item ?? { stock: job.stock as SheenId })
+      job.parked = true
+      return { kind: 'input', input: { ...IDLE, action: 'mixerCancel' } }
     }
     return { kind: 'input', input: { ...IDLE, action: 'mixerTake' } }
+  }
+
+  /**
+   * 8.5: true if a base can go into a shaker now: a slot is free for it, and once mixed it can
+   * leave again, so it won't hold the shaker up: a mixer is free for it, or a lid station is free
+   * (so the paint in the mixers can move on). Otherwise the paint goes first: a base waiting for
+   * a mixer whose paint waits for a lid station whose sealed can waits for the shaker would wait
+   * for ever. Bases go first otherwise (they're short, and the paint after them is ready sooner).
+   */
+  function shakerFreeForBase(state: GameState, bot: Bot): boolean {
+    if (freeShakerSlot(state, bot, hereOf(state, bot)) === undefined) return false
+    const lidFree = stationsOf(state, 'lidStation').some((s) => !canInSlot(state, s.id, 0))
+    return lidFree || freeMixer(state, bot) !== undefined
+  }
+
+  /** 8.5: the shelf bases made ahead are kept on: the front one nearest the base station. */
+  function stockShelf(state: GameState): Station | undefined {
+    const from = workTile(baseStation)
+    return stationsOf(state, 'shelf').sort(
+      (a, b) => distance(from, workTile(a)) - distance(from, workTile(b))
+    )[0]
+  }
+
+  /** The tile in front of one slot of a station (8.5: a shelf has two, a tile each). */
+  function slotTile(at: Station, slot: number): TilePoint {
+    const point = interactionPoint(at, slot, config)
+    const tile = tileOf(point, config)
+    switch (at.facing) {
+      case 'north':
+        return { x: tile.x, y: at.y - 1 }
+      case 'south':
+        return { x: tile.x, y: at.y + at.height }
+      case 'west':
+        return { x: at.x - 1, y: tile.y }
+      case 'east':
+        return { x: at.x + at.width, y: tile.y }
+    }
+  }
+
+  /** A press at one slot of a station. */
+  function pressSlot(at: Station, slot: number, expect: FocusAction): Step {
+    return {
+      kind: 'act',
+      tile: slotTile(at, slot),
+      command: 'interact',
+      expect,
+      stationId: at.id,
+      slot,
+    }
+  }
+
+  /**
+   * 8.5: mixed bases made ahead waiting on the stock shelf, with the sheen and the base of
+   * `amount` (water within a tenth of an ounce), that no bot is taking.
+   */
+  function stockedBases(state: GameState, sheen?: SheenId, amount?: number): Can[] {
+    const shelf = stockShelf(state)
+    if (!shelf) return []
+    const water = amount === undefined ? undefined : amountParts(amount, config).water
+    return state.cans.filter(
+      (c) =>
+        c.location.kind === 'slot' &&
+        c.location.stationId === shelf.id &&
+        c.state === 'baseMixed' &&
+        (sheen === undefined || c.sheen === sheen) &&
+        (water === undefined || Math.abs(c.water - water) <= 10) &&
+        !bots.some((b) => b.job?.canId === c.id)
+    )
+  }
+
+  /**
+   * 8.5: the rest of a base made ahead once it's in hands: an empty can to the base station, the
+   * base to a shaker, the mixed base to a free slot of the stock shelf.
+   */
+  function stockStep(state: GameState, bot: Bot, job: Job, held: Can | undefined): Step {
+    if (!held) {
+      const mine = job.canId ? state.cans.find((c) => c.id === job.canId) : undefined
+      if (job.canId && mine?.location.kind !== 'slot') return { kind: 'done' }
+      if (mine && mine.location.kind === 'slot') {
+        const at = stationOf(state, mine.location.stationId)
+        if (at?.type === 'shaker') {
+          if (!shakingDone(mine, config)) {
+            if (!job.collecting && !nearlyMixed(state, mine, BASE_STAY_TICKS)) {
+              pendingBases.set(mine.id, { stock: job.stock as SheenId })
+              return { kind: 'done' }
+            }
+            return { kind: 'goto', tile: workTile(at) }
+          }
+          return press(at, 'pickUp')
+        }
+        if (job.parked || !at || at.type !== 'baseStation' || mixerWorking(state, at.id)) {
+          return { kind: 'done' }
+        }
+        return press(at, 'openMixer')
+      }
+      if (state.front.emptyCans < 1) return { kind: 'done' }
+      return press(canSupply, 'takeCan')
+    }
+    job.canId = held.id
+    if (held.state === 'empty') {
+      if (canInSlot(state, baseStation.id, 0) || mixerWorking(state, baseStation.id)) {
+        return { kind: 'aside' }
+      }
+      return press(baseStation, 'place')
+    }
+    if (held.state === 'base') {
+      const kept =
+        job.target && !canInSlot(state, job.target.stationId, job.target.slot)
+          ? job.target
+          : undefined
+      job.target = kept ?? freeShakerSlot(state, bot, hereOf(state, bot))
+      const shaker = job.target && stationOf(state, job.target.stationId)
+      if (!shaker) return { kind: 'aside' }
+      return press(shaker, 'place')
+    }
+    if (held.state !== 'baseMixed') {
+      job.kind = 'bin'
+      return { kind: 'wait' }
+    }
+    const shelf = stockShelf(state)
+    const slot = shelf
+      ? Array.from({ length: shelf.slots }, (_, i) => i).find((i) => !canInSlot(state, shelf.id, i))
+      : undefined
+    if (!shelf || slot === undefined) return { kind: 'aside' }
+    return pressSlot(shelf, slot, 'place')
+  }
+
+  /**
+   * 8.5: a full can's base to make ahead while there's nothing more urgent (as a player would
+   * prepare and stock bases in advance): the shaker free for it, the base station free, and a
+   * free slot on the stock shelf for each base made ahead or on its way. Its sheen is the one
+   * ordered most so far, less the bases already made ahead of it.
+   */
+  function stockJob(state: GameState, bot: Bot): Job | null {
+    if (!options.stockBases || !productionOpen(state) || state.day.phase !== 'open') return null
+    const shelf = stockShelf(state)
+    if (!shelf || canInSlot(state, baseStation.id, 0) || mixerWorking(state, baseStation.id)) {
+      return null
+    }
+    if (!shakerFreeForBase(state, bot) || state.front.emptyCans < 1) return null
+    const freeSlots = Array.from({ length: shelf.slots }, (_, i) => i).filter(
+      (i) => !canInSlot(state, shelf.id, i)
+    ).length
+    const coming =
+      [...pendingBases.values()].filter((p) => 'stock' in p).length +
+      bots.filter((b) => b !== bot && b.job?.kind === 'start' && b.job.stock).length
+    if (coming >= freeSlots) return null
+    const kept = new Map<SheenId, number>()
+    for (const c of stockedBases(state))
+      if (c.sheen) kept.set(c.sheen, (kept.get(c.sheen) ?? 0) + 1)
+    for (const p of pendingBases.values())
+      if ('stock' in p) kept.set(p.stock, (kept.get(p.stock) ?? 0) + 1)
+    for (const b of bots) {
+      if (b !== bot && b.job?.stock) kept.set(b.job.stock, (kept.get(b.job.stock) ?? 0) + 1)
+    }
+    const score = (sheen: SheenId) => (sheensOrdered.get(sheen) ?? 0) - 4 * (kept.get(sheen) ?? 0)
+    const sheen = [...state.unlocks.sheens].sort((a, b) => score(b) - score(a))[0]
+    if (!sheen) return null
+    if (state.front.resin < amountParts(recipeUnits(config), config).resin + 50) return null
+    if (state.front.powder < scoopsForSheen(sheen, config)) return null
+    return { kind: 'start', stock: sheen }
   }
 
   /** A mixer with no can and no other bot heading for it, nearest the base station. */
   function freeMixer(state: GameState, bot: Bot): Station | undefined {
     const from = workTile(baseStation)
-    return stationsOf(state, 'mixer')
-      .filter(
-        (m) =>
-          !canInSlot(state, m.id, 0) &&
-          !mixerWorking(state, m.id) &&
-          !claimedBy(bot, 'mixer', m.id, ['start', 'clearMixer'])
-      )
-      .sort((a, b) => distance(from, workTile(a)) - distance(from, workTile(b)))[0]
+    return (
+      stationsOf(state, 'mixer')
+        .filter(
+          (m) =>
+            !canInSlot(state, m.id, 0) &&
+            !mixerWorking(state, m.id) &&
+            !claimedBy(bot, 'mixer', m.id, ['start', 'clearMixer'])
+        )
+        // 8.5: the least used first, then the nearest, so a second mixer takes its share of the
+        // cans as players would (one free mixer is enough for most cans now).
+        .sort(
+          (a, b) =>
+            (stationUses[a.id] ?? 0) - (stationUses[b.id] ?? 0) ||
+            distance(from, workTile(a)) - distance(from, workTile(b))
+        )[0]
+    )
   }
 
   /**
@@ -1015,10 +1258,12 @@ export function runBots(
   function freeLid(state: GameState, bot: Bot, from: TilePoint): Station | undefined {
     const pause = reaction / config.tickRate
     const walk = (s: Station) => distance(from, workTile(s)) / config.movementSpeed
+    // 8.5: plus half a second for each can it has had, so the lid stations take turns.
     const cost = (s: Station) =>
-      isAutoLid(s, config)
+      (isAutoLid(s, config)
         ? walk(s) * 2 + pause * 2
-        : walk(s) + handHammerTicks(s, config) / config.tickRate + pause
+        : walk(s) + handHammerTicks(s, config) / config.tickRate + pause) +
+      (stationUses[s.id] ?? 0) * 0.5
     return stationsOf(state, 'lidStation')
       .filter((s) => !canInSlot(state, s.id, 0) && !claimedBy(bot, 'lid', s.id, ['lid']))
       .sort((a, b) => cost(a) - cost(b))[0]
@@ -1033,6 +1278,19 @@ export function runBots(
     // Progress counts in standard shaker ticks: this machine's ticks left.
     const standard = shakeTicks(config)
     return ((standard - can.shakeTicks) * shakerTicks(at, config)) / standard <= 40
+  }
+
+  /**
+   * 8.5: true if a base in a shaker is mixed, or will be within about the walk to it (the shaker's
+   * own ticks, like `nearlyShaken`).
+   */
+  function nearlyMixed(state: GameState, can: Can, within = 40): boolean {
+    if (can.state !== 'baseShaking' && can.state !== 'baseMixed') return false
+    if (shakingDone(can, config)) return true
+    const at = can.location.kind === 'slot' ? stationOf(state, can.location.stationId) : undefined
+    if (!at) return false
+    const standard = baseShakeTicks(config)
+    return ((standard - can.shakeTicks) * shakerTicks(at, config)) / shakeTicks(config) <= within
   }
 
   /** A press at a station (interact), expecting `expect` as the focus there. */
@@ -1287,8 +1545,10 @@ export function runBots(
         const item = job.item && order?.items[job.item.index]
         const me = state.players.find((p) => p.id === bot.id)
         const lockAt = me?.mixerLock ? stationOf(state, me.mixerLock.stationId) : undefined
+        // 8.5: a base made ahead is for a full can of its sheen.
+        const stocking = job.stock ? { amount: recipeUnits(config), sheen: job.stock } : undefined
         if (me?.mixerLock && lockAt?.type === 'baseStation') {
-          return baseStep(state, me.mixerLock, item, job)
+          return baseStep(state, me.mixerLock, item ?? stocking, job, bot)
         }
         if (me?.mixerLock) {
           job.panelTicks = (job.panelTicks ?? 0) + 1
@@ -1323,6 +1583,7 @@ export function runBots(
           }
         }
         if (job.panelTicks !== undefined) return { kind: 'done' }
+        if (stocking) return stockStep(state, bot, job, held)
         if (!item) {
           // The customer gave up: throw the can away.
           if (held) job.kind = 'bin'
@@ -1335,10 +1596,20 @@ export function runBots(
           if (mine && mine.location.kind === 'slot') {
             const at = stationOf(state, mine.location.stationId)
             if (at?.type === 'shaker') {
-              // 8.1: its base mixing: wait in front of the shaker, then take it out.
-              if (!shakingDone(mine, config)) return { kind: 'goto', tile: workTile(at) }
+              // 8.5: its base mixing: on to something else meanwhile (it's taken out once mixed,
+              // by whichever bot is free then, see `chooseJob`), unless it's nearly done.
+              if (!shakingDone(mine, config)) {
+                if (job.item && !job.collecting && !nearlyMixed(state, mine, BASE_STAY_TICKS)) {
+                  pendingBases.set(mine.id, job.item)
+                  return { kind: 'done' }
+                }
+                return { kind: 'goto', tile: workTile(at) }
+              }
               return press(at, 'pickUp')
             }
+            if (job.parked) return { kind: 'done' }
+            // 8.5: a base made ahead, on the shelf.
+            if (at?.type === 'shelf') return pressSlot(at, mine.location.slot, 'pickUp')
             if (at && (at.type === 'mixer' || at.type === 'baseStation')) {
               if (mixerWorking(state, at.id)) return { kind: 'done' }
               return press(at, canTakeMorePaint(mine, config, at) ? 'openMixer' : 'pickUp')
@@ -1422,13 +1693,70 @@ export function runBots(
       )
     if (ready[0]) return { kind: 'unload', target: ready[0] }
     const lids = stationsOf(state, 'lidStation')
-    // A sealed can on a lid station, and a shaker slot free for it.
+    // 8.5: a base mixed (or nearly) in a shaker for an order item, nobody collecting it: take it
+    // to a free mixer, or out of the way of a sealed can waiting for the shaker.
+    const sealedWaiting = lids.some((s) => canInSlot(state, s.id, 0)?.state === 'sealed')
+    for (const [canId, pending] of pendingBases) {
+      const can = state.cans.find((c) => c.id === canId)
+      if (!can || can.location.kind !== 'slot') {
+        pendingBases.delete(canId)
+        continue
+      }
+      const stock = 'stock' in pending ? pending.stock : undefined
+      const item = 'stock' in pending ? undefined : pending
+      if (can.state === 'base' && can.location.stationId === baseStation.id) {
+        // Left in the base station: to a shaker once one is free for it.
+        if (mixerWorking(state, baseStation.id) || !shakerFreeForBase(state, bot)) continue
+        pendingBases.delete(canId)
+        return { kind: 'start', canId, fromStation: true, ...(item ? { item } : { stock }) }
+      }
+      if (!['baseShaking', 'baseMixed'].includes(can.state)) {
+        pendingBases.delete(canId)
+        continue
+      }
+      if (!nearlyMixed(state, can)) continue
+      const mixer = freeMixer(state, bot)
+      if (stock) {
+        // Made ahead: for a waiting item of its sheen (a full can) if a mixer is free, else to
+        // the shelf.
+        const claimedNow = new Set(
+          bots.flatMap((b) => (b.job?.item ? [`${b.job.item.order}/${b.job.item.index}`] : []))
+        )
+        for (const p of pendingBases.values())
+          if (!('stock' in p)) claimedNow.add(`${p.order}/${p.index}`)
+        const wanted = mixer
+          ? freeItems(state, claimedNow, config).find(
+              (i) => i.sheen === stock && orderItem(state, i)?.amount === recipeUnits(config)
+            )
+          : undefined
+        pendingBases.delete(canId)
+        return wanted && mixer
+          ? {
+              kind: 'start',
+              item: { order: wanted.order, index: wanted.index },
+              canId,
+              collecting: true,
+              mixer: mixer.id,
+            }
+          : { kind: 'start', stock, canId, collecting: true }
+      }
+      const blocking = sealedWaiting && !freeShakerSlot(state, bot, here)
+      if (!mixer && !blocking) continue
+      pendingBases.delete(canId)
+      return { kind: 'start', item, canId, collecting: true, ...(mixer ? { mixer: mixer.id } : {}) }
+    }
+    // A sealed can on a lid station, and a shaker slot free for it (8.5: or about to be, a can in
+    // it done or nearly, so the shaker doesn't stand idle while the paint is fetched).
+    const soonFree = shakerSlots(state).some((ref) => {
+      const can = canInSlot(state, ref.stationId, ref.slot)
+      return can !== undefined && (nearlyShaken(state, ref) || nearlyMixed(state, can))
+    })
     const sealed = lids
       .filter(
         (s) =>
           canInSlot(state, s.id, 0)?.state === 'sealed' &&
           !claimedBy(bot, 'lid', s.id, ['load']) &&
-          freeShakerSlot(state, bot, workTile(s))
+          (freeShakerSlot(state, bot, workTile(s)) || soonFree)
       )
       .sort((a, b) => distance(here, workTile(a)) - distance(here, workTile(b)))[0]
     if (sealed) return { kind: 'load', lid: sealed.id }
@@ -1459,9 +1787,10 @@ export function runBots(
     })
     const lidFor = full && freeLid(state, bot, workTile(full))
     if (full && lidFor) return { kind: 'lid', mixer: full.id, lid: lidFor.id }
-    const claimed = new Set(
-      bots.flatMap((b) => (b.job?.item ? [`${b.job.item.order}/${b.job.item.index}`] : []))
-    )
+    const claimed = new Set([
+      ...bots.flatMap((b) => (b.job?.item ? [`${b.job.item.order}/${b.job.item.index}`] : [])),
+      ...[...pendingBases.values()].flatMap((p) => ('stock' in p ? [] : [`${p.order}/${p.index}`])),
+    ])
     // A can left in a mixer, not a color, that nobody is working on (its panel was closed by
     // lights out): pour it for a waiting item of its sheen if it's still empty, else clear it out.
     for (const m of mixers) {
@@ -1491,7 +1820,7 @@ export function runBots(
     }
     // 8.1: a base left at the base station or in a shaker (lights out mid-job) that no bot's job
     // is on: take it out (and throw it away).
-    const onIt = (can: Can) => bots.some((b) => b.job?.canId === can.id)
+    const onIt = (can: Can) => bots.some((b) => b.job?.canId === can.id) || pendingBases.has(can.id)
     for (const at of [...stationsOf(state, 'baseStation'), ...stationsOf(state, 'shaker')]) {
       for (let slot = 0; slot < at.slots; slot++) {
         const left = canInSlot(state, at.id, slot)
@@ -1501,23 +1830,47 @@ export function runBots(
         return { kind: 'clearMixer', mixer: at.id, target: { stationId: at.id, slot } }
       }
     }
-    // 8.1: a new can starts at the base station while few enough other bots have a base on the
-    // way (see `inFlight`, so bases never wait on each other for the shaker); its mixer is chosen once the base is mixed (a free one then), so the mixers aren't held
-    // through the base's shake.
-    const preparing = bots.filter((b) => {
+    // 8.1: a new can starts at the base station while few enough other bases are on the way; its
+    // mixer is chosen once the base is mixed (a free one then), so the mixers aren't held through
+    // the base's shake. 8.5: one more than the shaker slots (bases mixing for an item while their
+    // bot does something else included), so the next base is ready to go in as one comes out, but
+    // only one bot at a time with a base not yet in a shaker: two bots each holding a base could
+    // wait on each other for ever (the shaker holding paint nobody has a free hand to take out).
+    const before = (b: Bot) => {
       if (b === bot || b.job?.kind !== 'start') return false
       const can = b.job.canId ? state.cans.find((c) => c.id === b.job?.canId) : undefined
-      // A mixed base counts until it's in a mixer (held, it waits for one).
-      return (
-        !can ||
-        ['empty', 'base', 'baseShaking'].includes(can.state) ||
-        (can.state === 'baseMixed' && can.location.kind === 'player')
-      )
-    }).length
-    // As many as leave a shaker slot over (at least one), so bases never block the shaker.
-    const inFlight = Math.max(1, shakerSlots(state).length - 1)
+      return !can || can.state === 'empty' || can.state === 'base'
+    }
+    const preparing =
+      bots.filter((b) => {
+        if (b === bot || b.job?.kind !== 'start') return false
+        const can = b.job.canId ? state.cans.find((c) => c.id === b.job?.canId) : undefined
+        // A mixed base counts until it's in a mixer (held, it waits for one).
+        return (
+          !can ||
+          ['empty', 'base', 'baseShaking'].includes(can.state) ||
+          (can.state === 'baseMixed' && can.location.kind === 'player')
+        )
+      }).length + pendingBases.size
+    const inFlight = shakerSlots(state).length + 1
+    // 8.5: a base made ahead on the shelf, of an item's sheen and amount: straight to a free mixer.
+    const readyMixer = freeMixer(state, bot)
+    if (readyMixer) {
+      for (const item of freeItems(state, claimed, config).slice(0, 3)) {
+        const amount = orderItem(state, item)?.amount ?? recipeUnits(config)
+        const [stocked] = stockedBases(state, item.sheen, amount)
+        if (!stocked || missingFor(state, bot, item.color, null, readyMixer) !== null) continue
+        return {
+          kind: 'start',
+          item: { order: item.order, index: item.index },
+          canId: stocked.id,
+          mixer: readyMixer.id,
+        }
+      }
+    }
     const baseFree =
       preparing < inFlight &&
+      !bots.some(before) &&
       !canInSlot(state, baseStation.id, 0) &&
       !mixerWorking(state, baseStation.id) &&
       !me?.mixerLock
@@ -1541,7 +1894,12 @@ export function runBots(
       }
       if (fetch) return fetch
     }
-    return topUpJob(state, bot)
+    return stockJob(state, bot) ?? topUpJob(state, bot)
+  }
+
+  /** The order item a free item (`freeItems`) stands for. */
+  function orderItem(state: GameState, item: { order: number; index: number }) {
+    return state.orders.find((o) => o.number === item.order)?.items[item.index]
   }
 
   const workedTypes: readonly Station['type'][] = [
@@ -1680,6 +2038,21 @@ export function runBots(
       }
       if (step.kind === 'wait') return IDLE
       if (step.kind === 'pour') return { ...IDLE, pour: step.ingredient }
+      if (step.kind === 'key') return step.input
+      const holding = carriedCan(state, bot.id)
+      if (
+        step.kind === 'aside' &&
+        holding &&
+        (holding.state === 'base' || holding.state === 'baseMixed')
+      ) {
+        // 8.5: stuck holding a base (see `asideWithBase`): give up on it.
+        bot.asideWithBase += 1
+        if (bot.asideWithBase > BASE_WAIT_TICKS) {
+          bot.asideWithBase = 0
+          bot.job = { kind: 'bin' }
+          return IDLE
+        }
+      } else bot.asideWithBase = 0
       if (step.kind === 'aside') return stepAside(state, bot)
       if (step.kind === 'input') {
         bot.wait = reaction
@@ -1690,14 +2063,21 @@ export function runBots(
         step.kind === 'act' && step.expect !== 'place'
           ? findFocus(state, bot.id, config)
           : undefined
+      const slotOk = (focus: { slot: number | null } | null | undefined) =>
+        step.kind !== 'act' || step.slot === undefined || focus?.slot === step.slot
       const reached =
-        step.kind === 'act' && early?.action === step.expect && early.stationId === step.stationId
+        step.kind === 'act' &&
+        early?.action === step.expect &&
+        early.stationId === step.stationId &&
+        slotOk(early)
       const move = reached ? null : moveToward(state, bot, step.tile, config)
       if (move) return giveWay(state, bot, step.tile) ? IDLE : move
       if (step.kind === 'goto') return IDLE
       if (step.kind === 'hold') return { ...IDLE, hold: true }
       const focus = findFocus(state, bot.id, config)
-      if (focus?.action !== step.expect || focus.stationId !== step.stationId) return IDLE
+      if (focus?.action !== step.expect || focus.stationId !== step.stationId || !slotOk(focus)) {
+        return IDLE
+      }
       // One hold at the lid station: the press puts the can down and lids it, and the key stays
       // down to hammer from the next tick.
       const lidAt = step.expect === 'place' ? stationOf(state, step.stationId) : undefined
@@ -1841,7 +2221,7 @@ export function runBots(
             .map((l) => canInSlot(state, l.id, 0)?.state ?? '-')
             .join(
               '/'
-            )} reg:${registerStatus(state, config).kind} todo:${freeItems(state, new Set()).length}`
+            )} reg:${registerStatus(state, config).kind} todo:${freeItems(state, new Set()).length} shelf:${[0, 1].map((i) => canInSlot(state, 'shelf-1', i)?.sheen ?? '-').join('/')} pending:${pendingBases.size}`
       )
     }
     for (const c of state.customers) {
@@ -1877,6 +2257,8 @@ export function runBots(
     for (const o of state.orders) {
       if (!orderPlaced.has(o.number)) {
         orderPlaced.set(o.number, o.placedTick)
+        for (const item of o.items)
+          sheensOrdered.set(item.sheen, (sheensOrdered.get(item.sheen) ?? 0) + 1)
         orderShape.set(o.number, {
           cans: o.items.length,
           amounts: o.items.map((item) => item.amount),

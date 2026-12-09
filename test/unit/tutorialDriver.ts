@@ -61,6 +61,8 @@ export interface Driver {
    * mixed in the shaker), ending with the mixed base in `id`'s hands.
    */
   prepareBase(id: PlayerId, sheen: SheenId): void
+  /** The first half of `prepareBase` (8.5): the base poured and put in the shaker. */
+  pourBase(id: PlayerId, sheen: SheenId): void
   /**
    * Makes a can with `ounces` of pigments on a base for `sheen` and shakes it, ending with it in
    * `id`'s hands.
@@ -162,6 +164,16 @@ export function createDriver(start: GameState, config: Config = CONFIG): Driver 
     prepareBase(id, sheen) {
       const held = () =>
         driver.state.cans.find((c) => c.location.kind === 'player' && c.location.playerId === id)
+      driver.pourBase(id, sheen)
+      for (let i = 0; i < baseShakeTicks(config) + 2; i++) driver.step()
+      driver.interact(id, 'pickUp')
+      if (held()?.state !== 'baseMixed' || held()?.sheen !== sheen) {
+        throw new Error(`Base not mixed: ${held()?.state} ${held()?.sheen}`)
+      }
+    },
+    pourBase(id, sheen) {
+      const held = () =>
+        driver.state.cans.find((c) => c.location.kind === 'player' && c.location.playerId === id)
       const me = () => driver.state.players.find((p) => p.id === id)
       driver.standAt(id, 'baseStation')
       driver.interact(id, 'place')
@@ -179,11 +191,6 @@ export function createDriver(start: GameState, config: Config = CONFIG): Driver 
       if (held()?.state !== 'base') throw new Error(`No base: ${held()?.state}`)
       driver.standAt(id, 'shaker')
       driver.interact(id, 'place')
-      for (let i = 0; i < baseShakeTicks(config) + 2; i++) driver.step()
-      driver.interact(id, 'pickUp')
-      if (held()?.state !== 'baseMixed' || held()?.sheen !== sheen) {
-        throw new Error(`Base not mixed: ${held()?.state} ${held()?.sheen}`)
-      }
     },
     makePaint(id, sheen, ounces) {
       const held = () =>
@@ -270,10 +277,15 @@ export function doTutorialStep(d: Driver, id: TutorialStepId, players: ('p1' | '
     case 'colorBook':
       for (const p of players) d.tutorial(p, { kind: 'book', step: 'colorBook' })
       return
-    case 'canAndSheen':
+    case 'base':
       d.standAt('p1', 'canSupply')
       d.interact('p1', 'takeCan')
-      d.prepareBase('p1', c.firstOrder.sheen)
+      d.pourBase('p1', c.firstOrder.sheen)
+      return
+    case 'baseShake':
+      for (let i = 0; i < baseShakeTicks() + 2; i++) d.step()
+      d.standAt('p1', 'shaker')
+      d.interact('p1', 'pickUp')
       return
     case 'pour':
       d.standAt('p1', 'mixer')
@@ -321,6 +333,14 @@ export function doTutorialStep(d: Driver, id: TutorialStepId, players: ('p1' | '
       d.standAt('p1', 'canCases')
       d.interact('p1', 'takeSupply')
       d.standAt('p1', 'canSupply')
+      d.interact('p1', 'unloadCase')
+      return
+    case 'bag':
+      // 8.5: a bag of matting powder from the base shelf tops up the base station's hopper.
+      d.until((s) => s.day.phase === 'open', 'the store open again')
+      d.standAt('p1', 'baseShelf')
+      d.interact('p1', 'takeSupply', { supply: 'powder' })
+      d.standAt('p1', 'baseStation')
       d.interact('p1', 'unloadCase')
       return
     case 'cartridge':

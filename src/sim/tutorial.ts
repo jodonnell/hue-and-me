@@ -32,13 +32,15 @@ import type {
  * color book) and wait for every player taking part; the rest are shared, and whoever does them
  * moves the tutorial on. Either player can skip a step or the whole tutorial.
  *
- * The steps: walk; take the first customer's order (White, Matte); open the color book; take a
- * can and prepare its base (8.1: water, resin and the scoops for Matte at the base station, then
- * a short shake in the shaker; 8.5 teaches it properly); pour White to the line; lid and hammer; shake; set it on the counter
- * (or hand it over); put a leftover can on the shelf; buy something in the shop (the store closes
- * for it, as before a day, and opens again when the host confirms); fetch a case of empty cans from
- * the warehouse for the short can supply, and a Yellow cartridge for the mixer (5.10); then a
- * customer who wants Butter Up, which mixes White and Yellow.
+ * The steps: walk; take the first customer's order (White, Matte); open the color book; take an
+ * empty can to the base station and pour its base (8.5: water and resin to their marks, and the
+ * scoops of matting powder for Matte), and put it in the shaker; take the mixed base out after its
+ * short shake; pour White to the line; lid and hammer; shake; set it on the counter (or hand it
+ * over); put a leftover can on the shelf; buy something in the shop (the store closes for it, as
+ * before a day, and opens again when the host confirms); fetch a case of empty cans from the
+ * warehouse for the short can supply, a bag of matting powder for the low powder hopper (8.5), and
+ * a Yellow cartridge for the mixer (5.10); then a customer who wants Butter Up, which mixes White
+ * and Yellow.
  */
 
 /** The steps in order (`done` comes after the last). */
@@ -46,7 +48,8 @@ export const TUTORIAL_STEPS: readonly Exclude<TutorialStepId, 'done'>[] = [
   'move',
   'takeOrder',
   'colorBook',
-  'canAndSheen',
+  'base',
+  'baseShake',
   'pour',
   'lid',
   'shake',
@@ -54,6 +57,7 @@ export const TUTORIAL_STEPS: readonly Exclude<TutorialStepId, 'done'>[] = [
   'storage',
   'shop',
   'case',
+  'bag',
   'cartridge',
   'mixing',
 ]
@@ -71,7 +75,8 @@ export function tutorialStepForEach(step: TutorialStepId): boolean {
 /** What each step waits for, if it's a milestone. */
 const STEP_MILESTONES: Partial<Record<TutorialStepId, TutorialMilestone>> = {
   takeOrder: 'ordered',
-  canAndSheen: 'sheen',
+  base: 'based',
+  baseShake: 'sheen',
   pour: 'poured',
   lid: 'sealed',
   shake: 'shaken',
@@ -79,12 +84,14 @@ const STEP_MILESTONES: Partial<Record<TutorialStepId, TutorialMilestone>> = {
   storage: 'shelved',
   shop: 'bought',
   case: 'restocked',
+  bag: 'powder',
   cartridge: 'cartridge',
   mixing: 'mixed',
 }
 
 const MILESTONES: readonly TutorialMilestone[] = [
   'ordered',
+  'based',
   'sheen',
   'poured',
   'sealed',
@@ -93,6 +100,7 @@ const MILESTONES: readonly TutorialMilestone[] = [
   'shelved',
   'bought',
   'restocked',
+  'powder',
   'cartridge',
   'mixed',
 ]
@@ -172,7 +180,10 @@ export function startTutorial(
     }
     return { stationId: c.stationId, ounces }
   })
-  const front = { ...game.front, emptyCans: cans, canisters }
+  // 8.5: and a low powder hopper (the bag step tops it up).
+  const powder = Math.min(game.front.powder, t.frontPowder)
+  back.powder += game.front.powder - powder
+  const front = { ...game.front, emptyCans: cans, canisters, powder }
   log.info('Tutorial started', { players: taking.length })
   return openStore({ ...game, unlocks, tutorial, stock: back, front }, config)
 }
@@ -235,6 +246,14 @@ function milestoneShows(
   switch (milestone) {
     case 'ordered':
       return customerOrdered(state, tutorial, 0) || customerServed(state, tutorial, 0)
+    case 'based':
+      // 8.5: a base poured and in the shaker (or further on).
+      return (
+        sold ||
+        state.cans.some(
+          (c) => c.state === 'baseShaking' || c.sheen !== null || CAN_PROGRESS[c.state] > 0
+        )
+      )
     case 'sheen':
       return state.cans.some((c) => c.sheen !== null) || sold
     case 'poured':
@@ -264,6 +283,9 @@ function milestoneShows(
     case 'restocked':
       // The can supply starts short (`tutorial.frontCans`), so a full one was refilled.
       return state.front.emptyCans >= config.front.emptyCans
+    case 'powder':
+      // The hopper starts low (`tutorial.frontPowder`), so a full one was topped up.
+      return state.front.powder >= config.front.powderScoops
     case 'cartridge':
       return state.front.canisters.some((c) => c.ounces[config.tutorial.mixIngredient] > 0)
     case 'mixed':
@@ -547,23 +569,24 @@ export function tutorialTargets(state: GameState, playerId: PlayerId): TutorialT
   switch (tutorial.step) {
     case 'case':
       return { stations: carrying ? of('canSupply') : of('canCases'), customers: [] }
+    case 'bag':
+      return { stations: carrying ? of('baseStation') : of('baseShelf'), customers: [] }
     case 'cartridge':
       return { stations: carrying ? of('mixer') : of('cartridgeRack'), customers: [] }
     case 'takeOrder':
       return { stations: of('register'), customers: scripted(0) }
-    case 'canAndSheen': {
-      // 8.1: the can's base: the base station, then the shaker to mix it.
-      const inShaker = state.cans.some((c) => c.state === 'baseShaking')
+    case 'base': {
+      // 8.5: an empty can to the base station, then the poured base to the shaker.
+      const atStation = state.cans.some(
+        (c) =>
+          c.location.kind === 'slot' && stationType(state, c.location.stationId) === 'baseStation'
+      )
       const station =
-        held?.state === 'empty'
-          ? 'baseStation'
-          : held?.state === 'base' || inShaker
-            ? 'shaker'
-            : held
-              ? 'baseStation'
-              : 'canSupply'
+        held?.state === 'base' ? 'shaker' : held || atStation ? 'baseStation' : 'canSupply'
       return { stations: of(station), customers: [] }
     }
+    case 'baseShake':
+      return { stations: of('shaker'), customers: [] }
     case 'pour':
       return { stations: of('mixer'), customers: [] }
     case 'lid':

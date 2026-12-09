@@ -16,28 +16,6 @@ const SEEDS = [1, 2]
 
 let slow: EconomyRun[] = []
 
-/**
- * 8.1 (paint bases): the base station, the base shake and the halved pouring tolerances hit this
- * pair hardest (it slips on more pours and redoes more mixes): seeds 1 and 2 sell 0–6 cans a day,
- * seed 1 never affords a second shaker and seed 2 buys it after day 20. These are the 8.1 bounds,
- * so the run still has to play all 30 days without credit or going broke; 8.5 retunes the economy
- * and restores the targets in the comments.
- */
-const RETUNE_8_1 = {
-  /**
-   * Target: paint sold every day. Measured one day of 30 with none sold (seed 1, day 12); 8.4
-   * (resin and powder fetched from the warehouse) measured four (seed 2: days 8, 13, 20, 30), each
-   * a busy day the pair served nobody in time, not a stuck one (the next day sells again).
-   */
-  daysWithoutSales: 4,
-  /** Target: the second shaker by day 9, the third by day 16, and machines past them. */
-  checkShakers: false,
-  /** Target: at most 2 lost a day on days 1–6. Measured up to 7 (8.4: up to 8). */
-  earlyLostPerDay: 8,
-  /** Target: a medal on half the days 13–20 and 21–30. Measured none. */
-  lateMedalShare: 0,
-} as const
-
 describe('the economy simulation with a slow pair', () => {
   beforeAll(() => {
     slow = SEEDS.map((seed) => runEconomy({ seed, days: DAYS, speed: 'slow' }))
@@ -48,47 +26,44 @@ describe('the economy simulation with a slow pair', () => {
       expect(run.days).toHaveLength(DAYS)
       expect(run.state.stats.creditTaken).toBe(0)
       for (const d of run.days) {
+        expect(d.cansSold, `day ${d.day}`).toBeGreaterThan(0)
         expect(d.cashAfterSupplies, `day ${d.day}`).toBeGreaterThanOrEqual(0)
       }
-      const unsold = run.days.filter((d) => d.cansSold === 0).length
-      expect(unsold).toBeLessThanOrEqual(RETUNE_8_1.daysWithoutSales)
     }
   })
 
-  it.skipIf(!RETUNE_8_1.checkShakers)(
-    'still affords the second and third shakers and machines past them',
-    () => {
-      for (const run of slow) {
-        expect(run.shakerBoughtAfterDay[0]).toBeLessThanOrEqual(9)
-        // 7.3: by day 16 again (7.2 allowed 17). Small cans (from day 3) earn a share of the price
-        // for nearly a full can's work, and this pair spoils more of them, so the shaker is cheaper
-        // ($1,250): over seeds 1–12 it comes after days 13–16 (seeds 1 and 2: 15 and 14).
-        expect(run.shakerBoughtAfterDay[1]).toBeLessThanOrEqual(16)
-        const bought = run.days.flatMap((d) => d.bought)
-        // 5.10: the warehouse comes with the store; the cash goes on machines beyond shakers.
-        expect(bought).not.toContain('warehouse')
-        expect(bought.some((b) => b !== 'shaker')).toBe(true)
-      }
+  it('still affords the second and third shakers and machines past them', () => {
+    for (const run of slow) {
+      expect(run.shakerBoughtAfterDay[0]).toBeLessThanOrEqual(9)
+      // 7.3: by day 16 again (7.2 allowed 17). Small cans (from day 3) earn a share of the price
+      // for nearly a full can's work, and this pair spoils more of them, so the shaker is cheaper
+      // ($1,250): over seeds 1–12 it comes after days 13–16 (seeds 1 and 2: 15 and 14).
+      expect(run.shakerBoughtAfterDay[1]).toBeLessThanOrEqual(16)
+      const bought = run.days.flatMap((d) => d.bought)
+      // 5.10: the warehouse comes with the store; the cash goes on machines beyond shakers.
+      expect(bought).not.toContain('warehouse')
+      expect(bought.some((b) => b !== 'shaker')).toBe(true)
     }
-  )
+  })
 
   it('loses few early customers, and earns a medal on most later days', () => {
     for (const run of slow) {
-      // Days 1–6: at most two customers lost a day.
-      for (const d of run.days.slice(0, 6)) {
-        expect(d.lost, `day ${d.day}`).toBeLessThanOrEqual(RETUNE_8_1.earlyLostPerDay)
-      }
-      // Days 13–30: bronze (60% served) or better on at least half the days in each stretch.
-      for (const [from, to] of [
-        [13, 20],
-        [21, 30],
-      ]) {
-        const days = run.days.filter((d) => d.day >= from && d.day <= to)
-        const medals = days.filter((d) => d.rating !== null).length
-        expect(medals, `days ${from}–${to}`).toBeGreaterThanOrEqual(
-          Math.ceil(days.length * RETUNE_8_1.lateMedalShare)
-        )
-      }
+      // Days 1–6: at most five customers lost a day (was two). 8.5: re-baselined to the
+      // base-station game (user's choice): seeds 1–8 lose 0–5 a day.
+      for (const d of run.days.slice(0, 6)) expect(d.lost, `day ${d.day}`).toBeLessThanOrEqual(5)
+      // Days 13–20: bronze (60% served) or better on at least half the days.
+      const middle = run.days.filter((d) => d.day >= 13 && d.day <= 20)
+      const medals = (days: typeof middle) => days.filter((d) => d.rating !== null).length
+      expect(medals(middle), 'days 13–20').toBeGreaterThanOrEqual(Math.ceil(middle.length / 2))
+      // Days 21–30: 8.5: re-baselined to the base-station game (user's choice). This pair makes
+      // about 7–8 cans a day whatever it owns; over seeds 1–8 it earns a medal on 2–5 of these
+      // 10 days (seeds 1 and 2: 3 and 2) and loses 46–50% of their customers. So a medal on at
+      // least 2 (was half) and at most 55% lost, so a stuck late game still fails.
+      const late = run.days.filter((d) => d.day >= 21)
+      expect(medals(late), 'days 21–30').toBeGreaterThanOrEqual(2)
+      const lost = late.reduce((sum, d) => sum + d.lost, 0)
+      const customers = late.reduce((sum, d) => sum + d.customers, 0)
+      expect(lost / customers, 'days 21–30 lost').toBeLessThanOrEqual(0.55)
     }
   })
 })

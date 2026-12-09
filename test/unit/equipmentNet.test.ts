@@ -323,7 +323,8 @@ describe('machines in networked play', () => {
       pair.host.state.front.canisters.find((c) => c.stationId === 'advanced-mixer-1')!.ounces
     const white = canister().white
     const warehouse = pair.host.state.stock
-    // Holding White: 3 oz a second at the advanced mixer (15 hundredths a tick).
+    // Holding White: 1.5 oz a second at the advanced mixer (8 hundredths a tick, 7.5 rounded).
+    // 8.5: from 3 oz a second (15 hundredths a tick), half as fast.
     pair.guest.setPour('white')
     await pair.run(1000)
     pair.guest.setPour(null)
@@ -331,9 +332,10 @@ describe('machines in networked play', () => {
     const can = pair.host.state.cans.find((c) => c.id === 'can-2')!
     expect(can.location).toEqual(slotOf('advanced-mixer-1', 0))
     // Every held tick poured once, easing in and out (5.11).
-    const holds = Array.from({ length: 40 }, (_, n) => easedPourUnits(n + 1, 15))
+    const holds = Array.from({ length: 40 }, (_, n) => easedPourUnits(n + 1, 8))
     expect(holds).toContain(can.ounces.white)
-    expect(can.ounces.white).toBeGreaterThanOrEqual(toOunces({ white: 2.3 }).white)
+    // 8.5: at least 1.2 oz (from 2.3), at the slower rate.
+    expect(can.ounces.white).toBeGreaterThanOrEqual(toOunces({ white: 1.2 }).white)
     // From the mixer's canister; the warehouse is untouched.
     expect(canister().white).toBe(white - can.ounces.white)
     expect(pair.host.state.stock).toEqual(warehouse)

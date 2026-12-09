@@ -255,10 +255,16 @@ describe('the config as upgrades make it', () => {
     ['canSupply', (c: typeof CONFIG) => c.front.emptyCans, [6, 8, 10]],
     ['canisters', (c: typeof CONFIG) => c.front.canisterOunces, [8, 12, 16]],
     ['shoes', (c: typeof CONFIG) => c.movementSpeed, [4, 4.4, 4.8]],
-    ['nozzles', (c: typeof CONFIG) => c.machines.mixer.pourOuncesPerSecond, [2, 2.4, 2.8]],
-    ['nozzles', (c: typeof CONFIG) => c.machines.advancedMixer.pourOuncesPerSecond, [3, 3.4, 3.8]],
+    // 8.5: mixers pour half as fast (from 2 and 3 oz/s), and the nozzles add half as much.
+    ['nozzles', (c: typeof CONFIG) => c.machines.mixer.pourOuncesPerSecond, [1, 1.2, 1.4]],
+    [
+      'nozzles',
+      (c: typeof CONFIG) => c.machines.advancedMixer.pourOuncesPerSecond,
+      [1.5, 1.7, 1.9],
+    ],
     ['bench', (c: typeof CONFIG) => c.customers.queuePatienceSeconds, [50, 60, 70]],
-    ['radio', (c: typeof CONFIG) => c.customers.productionPatienceSeconds[0], [120, 130, 140]],
+    // 8.5: from 120 s for one can.
+    ['radio', (c: typeof CONFIG) => c.customers.productionPatienceSeconds[0], [180, 190, 200]],
     [
       'signage',
       (c: typeof CONFIG) => c.pricing.tips.map((t) => t.percent).join(),
@@ -344,14 +350,16 @@ describe('each upgrade in play', () => {
     expect(next.players[0].x - start.players[0].x).toBe(220)
   })
 
-  it('quick-pour nozzles: every mixer pours 0.4 oz a second faster per tier', () => {
+  it('quick-pour nozzles: every mixer pours 0.2 oz a second faster per tier', () => {
+    // 8.5: from 0.4 oz a second per tier, as mixers pour half as fast (1 oz a second, from 2).
     const game = createGame(1)
     const mixer = station(game, 'mixer')
-    expect(pourRate(mixer)).toBe(10)
-    expect(pourRate(mixer, upgradedConfig(CONFIG, owning('nozzles')))).toBe(12)
-    expect(pourRate(mixer, upgradedConfig(CONFIG, owning('nozzles', 2)))).toBe(14)
+    expect(pourRate(mixer)).toBe(5)
+    expect(pourRate(mixer, upgradedConfig(CONFIG, owning('nozzles')))).toBe(6)
+    expect(pourRate(mixer, upgradedConfig(CONFIG, owning('nozzles', 2)))).toBe(7)
     const advanced = { ...mixer, machine: 'advancedMixer' as const }
-    expect(pourRate(advanced, upgradedConfig(CONFIG, owning('nozzles')))).toBe(17)
+    // 1.7 oz a second: 8.5 hundredths a tick, rounded to 9.
+    expect(pourRate(advanced, upgradedConfig(CONFIG, owning('nozzles')))).toBe(9)
   })
 
   it('waiting bench: customers queue 10 s longer', () => {
@@ -415,11 +423,12 @@ describe('each upgrade in play', () => {
 
   it('shaker tune-up: an open base shakes for less time, in proportion (8.1)', () => {
     const shaker = station(createGame(1), 'shaker')
-    // 6 s of a 15 s shake; tuned up to 13 s, the base takes 6 × 13 / 15 = 5.2 s.
+    // 3 s of a 15 s shake; tuned up to 13 s, the base takes 3 × 13 / 15 = 2.6 s. 8.5: 3 s (from
+    // 6 s), so 60 and 52 ticks (from 120 and 104).
     const base = baseShakeTicks()
-    expect(base).toBe(120)
+    expect(base).toBe(60)
     const tuned = Math.round((base * 260) / shakeTicks())
-    expect(tuned).toBe(104)
+    expect(tuned).toBe(52)
     const unmixed = testCan(
       'can-1',
       { kind: 'slot', stationId: shaker.id, slot: 0 },
@@ -435,7 +444,7 @@ describe('each upgrade in play', () => {
     for (let i = 0; i < tuned - 1; i++) state = tick(state, {})
     expect(canInSlot(state, shaker.id, 0)?.shakeTicks).toBeLessThan(base)
     state = tick(state, {})
-    // Its progress counts toward the standard 6 s: done after 104 ticks, not 120.
+    // Its progress counts toward the standard 3 s: done after 52 ticks, not 60.
     expect(canInSlot(state, shaker.id, 0)).toMatchObject({ state: 'baseShaking', shakeTicks: base })
   })
 
@@ -504,9 +513,11 @@ describe("the shop's effect lines", () => {
       ['canSupply', 2, null, 'Can supply holds 10 cans.'],
       ['canisters', 0, 0, 'Canisters hold 8 oz → 12 oz.'],
       ['shoes', 1, 1, 'Walk 4.4 tiles/s → 4.8 tiles/s.'],
-      ['nozzles', 0, 0, 'Mixers pour 2 oz/s → 2.4 oz/s.'],
+      // 8.5: from 2 oz/s → 2.4 oz/s.
+      ['nozzles', 0, 0, 'Mixers pour 1 oz/s → 1.2 oz/s.'],
       ['bench', 1, 1, 'Line patience 60 s → 70 s.'],
-      ['radio', 0, 0, 'Paint patience (1 can) 120 s → 130 s.'],
+      // 8.5: from 120 s → 130 s.
+      ['radio', 0, 0, 'Paint patience (1 can) 180 s → 190 s.'],
       ['signage', 0, 0, 'Top tip 10% → 12%.'],
       ['shakerTuneUp', 1, 1, 'Shakers take 13 s → 11 s.'],
       ['lidHammer', 0, 0, 'Hand hammering takes 2.5 s → 2 s.'],

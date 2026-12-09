@@ -137,6 +137,45 @@ describe('the offer', () => {
     expect(canMakePaint({ ...matteOnly, stock: { ...one, powder: 4 } })).toBe(true)
   })
 
+  it("counts resin and pigments only as a canister can hold them, and what's up front (8.5)", () => {
+    const s = createGame(4)
+    const bare = { ...s, front: emptyFront() }
+    const one = {
+      ...emptyStock(),
+      emptyCans: 1,
+      resin: 100,
+      powder: 1,
+      ounces: { ...emptyStock().ounces, white: 150, blue: 50 },
+    }
+    // Half an ounce of resin in the base station and half in the warehouse: a cartridge replaces
+    // what's left in the canister, so no base can have a whole ounce.
+    const split = { ...bare, front: { ...bare.front, resin: 50 }, stock: { ...one, resin: 50 } }
+    expect(canMakePaint(split)).toBe(false)
+    // Buying the missing half ounce (one 8 oz pack, $8) makes it a whole cartridge.
+    expect(basicsCost(split)).toBe(8)
+    // The same for a pigment: White split between a mixer's canister and the warehouse.
+    const mixer = s.front.canisters[0]
+    const whiteSplit = {
+      ...bare,
+      front: {
+        ...bare.front,
+        canisters: [{ ...mixer, ounces: { ...emptyStock().ounces, white: 100 } }],
+      },
+      stock: { ...one, ounces: { ...one.ounces, white: 100 } },
+    }
+    expect(canMakePaint(whiteSplit)).toBe(false)
+    // Empty cans and powder up front count with the warehouse's (a case or a bag tops them up).
+    const upFront = {
+      ...bare,
+      front: { ...bare.front, emptyCans: 1, powder: 1, resin: 100 },
+      stock: { ...one, emptyCans: 0, powder: 0, resin: 0 },
+    }
+    expect(canMakePaint(upFront)).toBe(true)
+    // basicsCost counts what's up front too: nothing to buy here.
+    expect(basicsCost(upFront)).toBe(0)
+    expect(basicsCost({ ...upFront, front: { ...upFront.front, resin: 0 } })).toBe(8)
+  })
+
   it('shows in the shop with the kit, its price and the repayment', () => {
     const shop = selectShop(broke())!
     expect(shop.credit).toEqual({

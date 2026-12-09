@@ -437,17 +437,18 @@ describe('stock', () => {
       powder: 60, // scoops
     })
     // 5.10: the front starts full from it (6 cans, 8 oz in each of the mixer's canisters), the
-    // rest in the warehouse. 8.4: and the base station's resin canister (8 oz) and powder hopper
-    // (24 scoops).
+    // rest in the warehouse. 8.4: and the base station's resin canister (16 oz) and powder hopper
+    // (48 scoops). 8.5: from 8 oz and 24 scoops, leaving 8 oz and 12 scoops in the warehouse
+    // (from 16 oz and 36).
     const game = createGame(1)
     expect(game.stock).toEqual({
       emptyCans: 10,
       ounces: { white: 4000, yellow: 1600, blue: 1600, red: 0, black: 0 },
-      resin: 1600,
-      powder: 36,
+      resin: 800,
+      powder: 12,
     })
     expect(game.front.emptyCans).toBe(6)
-    expect([game.front.resin, game.front.powder]).toEqual([800, 24])
+    expect([game.front.resin, game.front.powder]).toEqual([1600, 48])
     expect(game.front.canisters).toEqual([
       { stationId: 'mixer-1', ounces: { white: 800, yellow: 800, blue: 800, red: 0, black: 0 } },
     ])
@@ -626,7 +627,8 @@ describe('stock', () => {
     state = value(pourIngredient(state, id, 'blue', 50)).state
     state = value(updateCan(state, id, putLid))
     expect(state.stock).toEqual(createGame(1).stock)
-    expect([state.front.resin, state.front.powder]).toEqual([700, 20])
+    // 8.5: from a fuller canister and hopper (16 oz and 48 scoops, from 8 oz and 24).
+    expect([state.front.resin, state.front.powder]).toEqual([1500, 44])
     expect(state.front.emptyCans).toBe(5)
     expect(state.front.canisters[0].ounces).toEqual(toOunces({ white: 6.5, yellow: 8, blue: 7.5 }))
     expect(contentsOf(state.cans[0])).toEqual({

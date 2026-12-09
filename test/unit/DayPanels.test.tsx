@@ -670,10 +670,12 @@ describe('the shop between days', () => {
     expect(rows[3]).toHaveTextContent('You have 40 oz in the warehouse, 8 oz up front')
     expect(rows[3]).toHaveTextContent('$8 each')
     // 8.4: resin and powder in the warehouse and up front (the base station's canister and hopper).
+    // 8.5: the canister holds 16 oz and the hopper 48 scoops (from 8 and 24), so more of the same
+    // starting stock is up front (from 16 oz and 36 scoops in the warehouse).
     expect(rows[1]).toHaveTextContent('Resin for bases · 8 oz')
-    expect(rows[1]).toHaveTextContent('You have 16 oz in the warehouse, 8 oz up front')
+    expect(rows[1]).toHaveTextContent('You have 8 oz in the warehouse, 16 oz up front')
     expect(rows[1]).toHaveTextContent('$8 each')
-    expect(rows[2]).toHaveTextContent('You have 36 in the warehouse, 24 up front')
+    expect(rows[2]).toHaveTextContent('You have 12 in the warehouse, 48 up front')
     expect(rows[2]).toHaveTextContent('$8 each')
     const panelText = screen.getByRole('tabpanel').textContent
     expect(panelText).not.toMatch(/Needed|Forecast|Likely|about|→|On hand|Locked|keeps up to/)
@@ -716,8 +718,10 @@ describe('the shop between days', () => {
 
   it('restocks for tomorrow with one button, saying what it adds', () => {
     const base = atResults()
+    // 8.5: the hopper emptied too, since a full one (48 scoops, from 24) covers tomorrow's powder.
     const state = {
       ...base,
+      front: { ...base.front, powder: 0 },
       stock: { ...base.stock, emptyCans: 2, powder: 0 },
     }
     const onRestock = vi.fn()

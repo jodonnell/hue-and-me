@@ -9,6 +9,7 @@ import {
   createLobbyAs,
   finishedCanContents,
   mixedBaseContents,
+  pourUnitsPerTick,
   changeCart,
   confirmDay,
   createGame,
@@ -23,7 +24,6 @@ import {
   machinePlacement,
   machineStatuses,
   machinesFit,
-  toUnits,
   queueSpots,
   collectionSpots,
   reachProblem,
@@ -493,7 +493,8 @@ describe('how each machine works', () => {
     ])
   })
 
-  it('pours faster in the advanced mixer (3 oz a second to 2)', () => {
+  it('pours faster in the advanced mixer (1.5 oz a second to 1)', () => {
+    // 8.5: from 3 and 2 oz a second, half as fast now that a can's pigments are half the can.
     const poured: number[] = []
     for (const kind of ['mixer', 'advancedMixer'] as const) {
       const opened = openWith([kind])
@@ -521,11 +522,15 @@ describe('how each machine works', () => {
       expect(s.stock).toEqual(state.stock)
       poured.push(canOf(s, 'can-1').ounces.white - upToSpeed)
     }
+    // A tick pours whole hundredths: 1.5 oz a second is 7.5 a tick, rounded to 8 (0.8 oz in half
+    // a second where 1.5 oz a second would make 0.75).
     expect(poured).toEqual([
-      toUnits(CONFIG.machines.mixer.pourOuncesPerSecond ?? 0) / 2,
-      toUnits(CONFIG.machines.advancedMixer.pourOuncesPerSecond ?? 0) / 2,
+      (pourUnitsPerTick(CONFIG, CONFIG.machines.mixer.pourOuncesPerSecond) * CONFIG.tickRate) / 2,
+      (pourUnitsPerTick(CONFIG, CONFIG.machines.advancedMixer.pourOuncesPerSecond) *
+        CONFIG.tickRate) /
+        2,
     ])
-    expect(poured).toEqual([100, 150])
+    expect(poured).toEqual([50, 80])
   })
 
   it('lids and seals a can by itself on the auto-lid hammer', () => {

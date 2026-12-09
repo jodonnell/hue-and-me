@@ -82,10 +82,11 @@ function shakerCan(state: GameState): Can | undefined {
 }
 
 describe('the lid station', () => {
-  it('takes 2.5 s (50 ticks) of hammering, the shaker 15 s (300 ticks), 6 s for a base', () => {
+  it('takes 2.5 s (50 ticks) of hammering, the shaker 15 s (300 ticks), 3 s for a base', () => {
     expect(HAMMER).toBe(50)
     expect(SHAKE).toBe(300)
-    expect(BASE_SHAKE).toBe(120)
+    // 8.5: a base shakes for 3 s (from 6 s, 120 ticks).
+    expect(BASE_SHAKE).toBe(60)
   })
 
   it.each([

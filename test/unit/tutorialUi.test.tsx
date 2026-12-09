@@ -110,7 +110,12 @@ describe('the tutorial card text', () => {
     expect(text('colorBook')).toContain('4 oz can')
     expect(text('mixing')).toContain('3 parts White + 1 part Yellow')
     expect(text('mixing')).not.toMatch(/\d oz White|\d oz Yellow/)
-    expect(text('mixing')).toContain('White up to the 3 oz line, then Yellow up to 4')
+    // 8.1: the pigments go on a 2 oz base (water and resin), so their lines start there.
+    expect(text('mixing')).toContain('White up to the 3.5 oz line, then Yellow up to 4')
+    // 8.5: the base card names the scoops for the first order's sheen (Matte: 4).
+    expect(text('base')).toContain('4 times for Matte')
+    expect(text('base')).toContain('2 oz together in a full can')
+    expect(text('baseShake')).toMatch(/\d+ s\./)
   })
 })
 
@@ -126,6 +131,8 @@ describe('the canister keys on the cards', () => {
       .map((part) => part.key)
 
   it('names the number-row keys the mixer answers to, in the player’s layout', () => {
+    // 8.5: the base station's water, resin and powder keys.
+    expect(keysOf('base', QWERTY_LAYOUT)).toEqual(expect.arrayContaining(['1', '2', '3']))
     expect(keysOf('pour', QWERTY_LAYOUT)).toContain('1')
     expect(keysOf('mixing', QWERTY_LAYOUT)).toEqual(expect.arrayContaining(['1', '2']))
     // AZERTY: the keys the mixer panel shows for its first two canisters (by position).
@@ -140,7 +147,7 @@ describe('the canister keys on the cards', () => {
 describe('the tutorial card', () => {
   it('shows the step, and who has done an “each of you” step', () => {
     card(hud('colorBook', { partnerDone: true }))
-    expect(screen.getByText('Tutorial 3/13')).toBeInTheDocument()
+    expect(screen.getByText('Tutorial 3/15')).toBeInTheDocument()
     expect(screen.getByText(/Theo ✓ done/)).toBeInTheDocument()
     expect(screen.getByText(/You …/)).toBeInTheDocument()
   })

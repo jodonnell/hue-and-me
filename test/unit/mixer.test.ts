@@ -519,20 +519,25 @@ describe('hold to pour (5.4)', () => {
 
   it('a tap pours a few hundredths of an ounce (fine control)', () => {
     const state = steps(step(opened(), { p1: { pour: 'yellow' } }), TAIL_TICKS)
-    expect(canOf(state).ounces).toEqual({ ...toOunces({}), yellow: easedPourUnits(1, 10) })
-    expect(canOf(state).ounces.yellow).toBe(6)
+    expect(canOf(state).ounces).toEqual({
+      ...toOunces({}),
+      yellow: easedPourUnits(1, pourUnitsPerTick()),
+    })
+    // 8.5: 0.04 oz (from 0.06), since the mixer pours half as fast.
+    expect(canOf(state).ounces.yellow).toBe(4)
   })
 
   it('stops dead when the canister runs empty, pouring only what is left', () => {
-    const low = withCanister(opened(), 'blue', 15)
-    // 3 + 4 + 4 hundredths as it speeds up, then the last 4 of a tick that would pour 5.
+    // 8.5: 7 hundredths left (from 15), since the mixer pours half as fast.
+    const low = withCanister(opened(), 'blue', 7)
+    // 2 + 2 + 2 hundredths as it speeds up, then the last 1 of a tick that would pour 2.
     const state = pourFor(low, 'blue', 5)
-    expect(canOf(state).ounces.blue).toBe(15)
+    expect(canOf(state).ounces.blue).toBe(7)
     expect(canister(state, 'blue')).toBe(0)
     // The warehouse still has Blue: only a cartridge brings it to the mixer.
     expect(state.stock.ounces.blue).toBe(low.stock.ounces.blue)
     const dry = pourFor(state, 'blue', 1)
-    expect(canOf(dry).ounces.blue).toBe(15)
+    expect(canOf(dry).ounces.blue).toBe(7)
     expect(mixerLockOf(dry, 'p1')).toMatchObject({ pouring: null, flow: null })
   })
 
@@ -550,24 +555,26 @@ describe('hold to pour (5.4)', () => {
   it('stops when the can is full (its capacity, not the recipe size), tail or not', () => {
     // At the panel already (put back in to top up: interact would pick this can up).
     const can = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ white: 2.9 }), state: 'mixing' }),
+      mixerCan({ ounces: toOunces({ white: 2.91 }), state: 'mixing' }),
     ])
     const lock = { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: null, flow: null }
     const start = {
       ...can,
       players: can.players.map((p) => (p.id === 'p1' ? { ...p, mixerLock: lock } : p)),
     }
-    // A tap: 0.03 oz, then 0.03 oz of tail; two ticks more fill it to the brim (3 + 1 of 4).
+    // A tap: 0.02 oz, then 0.02 oz of tail; three ticks more fill it to the brim (2 + 2 + 1 of
+    // 2). 8.5: 2.91 oz to start (from 2.9) and three ticks (from two), since the mixer pours half
+    // as fast; the last tick still pours only part of what it would.
     let state = steps(step(start, { p1: { pour: 'white' } }), TAIL_TICKS)
-    expect(canOf(state).ounces.white).toBe(296)
-    state = pourFor(state, 'white', 2)
+    expect(canOf(state).ounces.white).toBe(295)
+    state = pourFor(state, 'white', 3)
     expect(mixTotal(canOf(state))).toBe(toUnits(CONFIG.mixing.canCapacityOunces))
-    expect(canister(state, 'white')).toBe(canister(start, 'white') - 10)
+    expect(canister(state, 'white')).toBe(canister(start, 'white') - 9)
     expect(mixerLockOf(state, 'p1')?.flow).not.toBeNull()
     // The tail has nowhere to go: it stops at once.
     state = step(state)
     expect(mixerLockOf(state, 'p1')).toMatchObject({ pouring: null, flow: null })
-    expect(canister(state, 'white')).toBe(canister(start, 'white') - 10)
+    expect(canister(state, 'white')).toBe(canister(start, 'white') - 9)
   })
 
   it('never pours a locked ingredient, or outside working hours', () => {
@@ -625,7 +632,7 @@ describe('eased pouring (5.11)', () => {
     expect(pourEase()).toEqual({ start: 300, up: 59, down: 143 })
   })
 
-  it('eases in: slow at first, at full rate after the ramp, 0.75 oz over its 0.6 s', () => {
+  it('eases in: slow at first, at full rate after the ramp, 0.38 oz over its 0.6 s', () => {
     const perTick: number[] = []
     let state = opened()
     for (let i = 0; i < easeInTicks + 2; i++) {
@@ -638,11 +645,12 @@ describe('eased pouring (5.11)', () => {
       expect(perTick[i]).toBeGreaterThanOrEqual(perTick[i - 1])
     expect(perTick.slice(easeInTicks)).toEqual([rate, rate])
     expect(mixerLockOf(state, 'p1')?.flow).toEqual({ ingredient: 'white', level: POUR_FLOW_FULL })
-    // The ramp's total: 0.75 oz where a full-rate pour would have made 1.2 oz.
-    expect(heldUnits(easeInTicks)).toBe(75)
+    // The ramp's total: 0.38 oz where a full-rate pour would have made 0.6 oz (8.5: from 0.75
+    // and 1.2 oz, since the mixer pours half as fast).
+    expect(heldUnits(easeInTicks)).toBe(38)
   })
 
-  it('eases out: slows to zero over 0.35 s after letting go (paint on 6 of its 7 ticks), 0.30 oz', () => {
+  it('eases out: slows to zero over 0.35 s after letting go (paint on 6 of its 7 ticks), 0.15 oz', () => {
     let state = pourFor(opened(), 'white', 30)
     const perTick: number[] = []
     for (let i = 0; i < TAIL_TICKS; i++) {
@@ -650,18 +658,20 @@ describe('eased pouring (5.11)', () => {
       state = step(state)
       perTick.push(canOf(state).ounces.white - before)
     }
-    expect(perTick).toEqual([9, 7, 6, 4, 3, 1, 0, 0, 0])
-    expect(perTick.reduce((a, b) => a + b)).toBe(30)
+    // 8.5: about half of what it was (9, 7, 6, 4, 3, 1: 0.30 oz), as the mixer pours half as fast.
+    expect(perTick).toEqual([4, 4, 3, 2, 1, 1, 0, 0, 0])
+    expect(perTick.reduce((a, b) => a + b)).toBe(15)
     // Stopped on the tail's 7th tick (0.35 s).
     expect(Math.round(CONFIG.mixing.pourEaseOutSeconds * CONFIG.tickRate)).toBe(7)
     // In all: held n ticks from still, ramp + full rate + tail.
-    expect(easedPourUnits(30, rate)).toBe(75 + (30 - easeInTicks) * rate + 30)
-    // A tap: 0.03 oz the tick it's pressed, 0.03 oz of tail.
-    expect(easedPourUnits(1, rate)).toBe(6)
+    expect(easedPourUnits(30, rate)).toBe(38 + (30 - easeInTicks) * rate + 15)
+    // A tap: 0.02 oz the tick it's pressed, 0.02 oz of tail (8.5: from 0.03 and 0.03).
+    expect(easedPourUnits(1, rate)).toBe(4)
   })
 
   it('picks the hold that comes closest, tail included, on every machine rate', () => {
-    for (const r of [rate, pourUnitsPerTick(CONFIG, 3)]) {
+    // 8.5: the advanced mixer pours 1.5 oz a second (from 3).
+    for (const r of [rate, pourUnitsPerTick(CONFIG, 1.5)]) {
       for (const target of [25, 50, 100, 150, 200, 250, 300, 400]) {
         const ticks = holdTicksFor(target, r)
         const off = Math.abs(easedPourUnits(ticks, r) - target)
@@ -691,7 +701,8 @@ describe('eased pouring (5.11)', () => {
     const white = canOf(state).ounces.white
     state = pourFor(state, 'blue', 6)
     // The tail's first 6 ticks were White's; on its 7th (0.35 s) White is down to zero.
-    expect(canOf(state).ounces).toEqual({ ...toOunces({}), white: white + 30 })
+    // 8.5: 0.15 oz of tail (from 0.30), as the mixer pours half as fast.
+    expect(canOf(state).ounces).toEqual({ ...toOunces({}), white: white + 15 })
     state = pourFor(state, 'blue', 1)
     expect(canOf(state).ounces.blue).toBe(flowUnits(rate, pourEase().start))
     expect(mixerLockOf(state, 'p1')?.flow).toEqual({ ingredient: 'blue', level: pourEase().start })
@@ -787,8 +798,9 @@ describe('mixer icon', () => {
     expect(mixerIcons(state)).toEqual([
       {
         stationId: 'mixer-1',
-        // 8.3: the whole can, its 2 oz base and the White on it.
-        text: '2.7 oz',
+        // 8.3: the whole can, its 2 oz base and the White on it. 8.5: 2.3 oz (from 2.7), as the
+        // mixer pours half as fast.
+        text: '2.3 oz',
         swatch: expect.any(Number),
         pouring: true,
         paused: false,

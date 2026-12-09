@@ -15,6 +15,7 @@ import {
   tutorialMoveTicks,
   tutorialTargets,
   type GameState,
+  baseShakeTicks,
 } from '@/src/sim'
 import { createDriver, doTutorialStep, playTutorialUntil } from './tutorialDriver'
 
@@ -90,7 +91,7 @@ describe('each step', () => {
     d.tutorial('p2', { kind: 'book', step: 'move' })
     expect(d.state.tutorial?.booked).toEqual(['p1'])
     d.tutorial('p2', { kind: 'book', step: 'colorBook' })
-    expect(step(d.state)).toBe('canAndSheen')
+    expect(step(d.state)).toBe('base')
   })
 
   it('solo: the idle partner never counts, for walking or the book', () => {
@@ -98,11 +99,11 @@ describe('each step', () => {
     d.tutorial('p2', { kind: 'book', step: 'colorBook' })
     expect(d.state.tutorial?.booked).toEqual([])
     d.tutorial('p1', { kind: 'book', step: 'colorBook' })
-    expect(step(d.state)).toBe('canAndSheen')
+    expect(step(d.state)).toBe('base')
   })
 
-  it('canAndSheen, pour, lid, shake: each moves on when its can gets there', () => {
-    const d = playUntil('canAndSheen')
+  it('base, baseShake, pour, lid, shake: each moves on when its can gets there', () => {
+    const d = playUntil('base')
     const targets = (s: GameState) =>
       tutorialTargets(s, 'p1').stations.map(
         (id) => s.layout.stations.find((st) => st.id === id)?.type
@@ -112,15 +113,23 @@ describe('each step', () => {
     d.interact('p1', 'takeCan')
     // 8.1: the base station, then the shaker to mix the base, then the mixer.
     expect(targets(d.state)).toEqual(['baseStation'])
-    expect(step(d.state)).toBe('canAndSheen')
+    expect(step(d.state)).toBe('base')
     d.standAt('p1', 'baseStation')
     d.interact('p1', 'place')
     d.step({ p1: { moveX: 0, moveY: 0, pour: 'water' } })
     d.step({ p1: { moveX: 0, moveY: 0, action: 'mixerTake' } })
     expect(targets(d.state)).toEqual(['shaker'])
-    expect(step(d.state)).toBe('canAndSheen')
+    // 8.5: a base in hand isn't enough: it moves on once the base is in the shaker.
+    expect(step(d.state)).toBe('base')
     d.step({ p1: { moveX: 0, moveY: 0, action: 'mixerEmpty' } })
-    d.prepareBase('p1', 'matte')
+    d.pourBase('p1', 'matte')
+    d.step()
+    expect(step(d.state)).toBe('baseShake')
+    expect(targets(d.state)).toEqual(['shaker'])
+    for (let i = 0; i < baseShakeTicks(); i++) d.step()
+    // Shaken, but not taken out yet: the sheen comes with taking it out.
+    expect(step(d.state)).toBe('baseShake')
+    d.interact('p1', 'pickUp')
     d.step()
     expect(step(d.state)).toBe('pour')
     expect(targets(d.state)).toEqual(['mixer'])
@@ -237,6 +246,28 @@ describe('each step', () => {
     expect(d.state.front.emptyCans).toBe(CONFIG.front.emptyCans)
     expect(d.state.stock.emptyCans).toBe(warehouse - missing)
     d.step()
+    expect(step(d.state)).toBe('bag')
+  })
+
+  it('bag: the powder hopper is low; a bag from the base shelf tops it up (8.5)', () => {
+    const d = playUntil('bag')
+    const types = (s: GameState) =>
+      tutorialTargets(s, 'p1').stations.map(
+        (id) => s.layout.stations.find((st) => st.id === id)?.type
+      )
+    d.until((s) => s.day.phase === 'open', 'the store open again')
+    // Two bases' scoops (Matte's 4) came out of the tutorial's short hopper.
+    expect(d.state.front.powder).toBeLessThan(CONFIG.front.powderScoops)
+    expect(types(d.state)).toEqual(['baseShelf'])
+    d.standAt('p1', 'baseShelf')
+    d.interact('p1', 'takeSupply', { supply: 'powder' })
+    expect(d.state.players[0].carrying).toBe('powder')
+    expect(types(d.state)).toEqual(['baseStation'])
+    expect(step(d.state)).toBe('bag')
+    d.standAt('p1', 'baseStation')
+    d.interact('p1', 'unloadCase')
+    expect(d.state.front.powder).toBe(CONFIG.front.powderScoops)
+    d.step()
     expect(step(d.state)).toBe('cartridge')
   })
 
@@ -278,6 +309,7 @@ describe('the whole tutorial', () => {
       expect(d.state.tutorial?.reached).toEqual(
         expect.arrayContaining([
           'ordered',
+          'based',
           'sheen',
           'poured',
           'sealed',
@@ -286,6 +318,7 @@ describe('the whole tutorial', () => {
           'shelved',
           'bought',
           'restocked',
+          'powder',
           'cartridge',
           'mixed',
         ])
@@ -304,7 +337,9 @@ describe('the whole tutorial', () => {
     d.walk('p1', tutorialMoveTicks() * 2)
     d.takeOrder('p1')
     d.tutorial('p1', { kind: 'book', step: 'colorBook' })
-    expect(step(d.state)).toBe('canAndSheen')
+    expect(step(d.state)).toBe('base')
+    d.step()
+    expect(step(d.state)).toBe('baseShake')
     d.step()
     expect(step(d.state)).toBe('pour')
   })
@@ -340,6 +375,7 @@ describe('skipping', () => {
     expect(d.state.day.phase).toBe('open')
     expect(step(d.state)).toBe('case')
     d.tutorial('p1', { kind: 'skip', step: 'case' })
+    d.tutorial('p1', { kind: 'skip', step: 'bag' })
     d.tutorial('p1', { kind: 'skip', step: 'cartridge' })
     expect(step(d.state)).toBe('mixing')
     d.step()
@@ -409,12 +445,13 @@ describe('the tutorial and campaigns', () => {
 
   it('leaves a campaign day exactly as before: the same arrivals, customers and orders', () => {
     // Values recorded from the game before the tutorial existed (seed 9, day 1), recorded again
-    // for 5.10's day 1 demand (8–10 cans): the tutorial's hooks in the day, customer and tick
-    // code must not change a campaign's draws or schedule.
+    // for 5.10's day 1 demand (8–10 cans), and 8.5 re-recorded them for day 1's demand of 7–8
+    // cans: the tutorial's hooks in the day, customer and tick code must not change a campaign's
+    // draws or schedule.
     const opened = openStore(createGame(9))
     expect(opened.tutorial).toBeNull()
     expect(opened.day.arrivals).toEqual(
-      [60, 969, 1468, 1945, 2510, 2962, 3570, 3801].map((at) => ({
+      [60, 878, 1690, 2260, 2806, 3451, 3967].map((at) => ({
         tick: at,
         cans: 1,
       }))
@@ -428,8 +465,9 @@ describe('the tutorial and campaigns', () => {
     const d = createDriver(opened)
     d.takeOrder('p1')
     d.takeOrder('p1')
-    // 6.4: 13 ticks sooner than 1076 with the shorter order reveal (0.35 s, was 1 s).
-    expect(d.state.tick).toBe(1063)
+    // 6.4: 13 ticks sooner than 1076 with the shorter order reveal (0.35 s, was 1 s). 8.5: 972
+    // (from 1063), the second customer arriving 91 ticks sooner.
+    expect(d.state.tick).toBe(972)
     expect(d.state.rng).toEqual({ seed: 503953285 })
     expect(d.state.orders.map((o) => [o.customerId, o.items])).toEqual([
       ['customer-1', [{ color: 'WHT-01', sheen: 'semiGloss', amount: 400, status: 'toDo' }]],

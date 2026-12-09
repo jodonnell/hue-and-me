@@ -507,14 +507,27 @@ describe('restocking online (5.10)', () => {
     const AT_BASE_SHELF = { x: 16500, y: 2400 }
     const AT_BASE = { x: 2500, y: 2400 }
     const game = openGame(1)
+    // 8.5: the warehouse given a full starting stock of resin and powder (24 oz and 60 scoops),
+    // since the bigger canister and hopper (16 oz and 48 scoops, from 8 and 24) need more than
+    // the 8 oz and 12 scoops a new game leaves there.
     const start = placed(
-      { ...game, front: { ...game.front, resin: 200, powder: 5 } },
+      {
+        ...game,
+        front: { ...game.front, resin: 200, powder: 5 },
+        stock: {
+          ...game.stock,
+          resin: toUnits(CONFIG.startingStock.resin),
+          powder: CONFIG.startingStock.powder,
+        },
+      },
       AT_BASE_SHELF
     )
     const warehouse = start.stock
     const waste = start.stats.waste
     const resinFull = toUnits(CONFIG.front.resinOunces)
     const hopperFull = CONFIG.front.powderScoops
+    expect(warehouse.resin).toBeGreaterThan(resinFull)
+    expect(warehouse.powder).toBeGreaterThan(hopperFull - 5)
 
     // A resin cartridge from the base shelf's picker, installed at the base station.
     let pair = await netGamePair({ initialState: start, conditions: { latencyMs: 50 } })

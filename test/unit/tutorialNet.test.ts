@@ -32,8 +32,8 @@ const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Record<str
 const step = (state: GameState) => state.tutorial?.step
 
 describe('the tutorial on the wire', () => {
-  it('uses protocol 27 or later', () => {
-    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(27)
+  it('uses protocol 38 or later (8.5: the base and bag steps)', () => {
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(38)
   })
 
   it('carries the tutorial in snapshots, and refuses a broken one without throwing', () => {
@@ -149,9 +149,9 @@ describe('the tutorial played online', () => {
     expect(pair.host.getHud().tutorial).toMatchObject({ selfDone: false, partnerDone: true })
     pair.host.sendPanel({ kind: 'tutorial', command: { kind: 'book', step: 'colorBook' } })
     await pair.run(200)
-    expect(step(pair.guest.latestState())).toBe('canAndSheen')
+    expect(step(pair.guest.latestState())).toBe('base')
 
-    for (const id of ['canAndSheen', 'pour', 'lid', 'shake', 'deliver', 'storage'] as const) {
+    for (const id of ['base', 'baseShake', 'pour', 'lid', 'shake', 'deliver', 'storage'] as const) {
       const game = id === 'pour' || id === 'shake' ? pair.host : pair.guest
       game.sendPanel({ kind: 'tutorial', command: { kind: 'skip', step: id } })
       await pair.run(150)
@@ -180,9 +180,12 @@ describe('the tutorial played online', () => {
     await pair.run(200)
     expect(pair.host.confirmDay()).toBeNull()
     await pair.run(200)
-    // 5.10: then a case and a cartridge from the warehouse (skipped here, either can).
+    // 5.10: then a case, a bag of powder (8.5) and a cartridge from the warehouse (skipped
+    // here, either can).
     expect(step(pair.host.state)).toBe('case')
     pair.guest.sendPanel({ kind: 'tutorial', command: { kind: 'skip', step: 'case' } })
+    await pair.run(200)
+    pair.guest.sendPanel({ kind: 'tutorial', command: { kind: 'skip', step: 'bag' } })
     await pair.run(200)
     pair.host.sendPanel({ kind: 'tutorial', command: { kind: 'skip', step: 'cartridge' } })
     await pair.run(200)
@@ -295,7 +298,15 @@ describe('choosing the tutorial in the lobby', () => {
     expect(guestGame.getHud().tutorial?.step).toBe('move')
 
     // Skip to the shop, buy something, open: cash changes in the tutorial only.
-    for (const id of ['move', 'takeOrder', 'colorBook', 'canAndSheen', 'pour', 'lid'] as const) {
+    for (const id of [
+      'move',
+      'takeOrder',
+      'colorBook',
+      'base',
+      'baseShake',
+      'pour',
+      'lid',
+    ] as const) {
       hostGame.sendPanel({ kind: 'tutorial', command: { kind: 'skip', step: id } })
       await run(100)
     }
@@ -355,7 +366,8 @@ describe('a whole tutorial by the scripted players', () => {
       'move',
       'takeOrder',
       'colorBook',
-      'canAndSheen',
+      'base',
+      'baseShake',
       'pour',
       'lid',
       'shake',
@@ -363,6 +375,7 @@ describe('a whole tutorial by the scripted players', () => {
       'storage',
       'shop',
       'case',
+      'bag',
       'cartridge',
       'mixing',
     ] as const) {

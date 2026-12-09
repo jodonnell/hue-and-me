@@ -368,8 +368,14 @@ describe('the base station’s resin and powder (8.4)', () => {
   })
 
   it('installs a resin cartridge at the base station: the canister full, the rest lost', () => {
-    const d = driver(withBase(toUnits(3), HOPPER_FULL))
+    // 8.5: the warehouse given a full starting stock's resin (24 oz), since the bigger canister
+    // (16 oz, from 8) is more than the 8 oz a new game leaves there.
+    const d = driver((s) => ({
+      ...withBase(toUnits(3), HOPPER_FULL)(s),
+      stock: { ...s.stock, resin: toUnits(CONFIG.startingStock.resin) },
+    }))
     const warehouse = d.state.stock.resin
+    expect(warehouse).toBeGreaterThan(RESIN_FULL)
     const waste = d.state.stats.waste
     d.standAt('p1', 'baseShelf')
     d.interact('p1', 'takeSupply', { supply: 'resin' })
@@ -392,8 +398,14 @@ describe('the base station’s resin and powder (8.4)', () => {
   })
 
   it('empties a bag of powder into the hopper, taking only what is missing', () => {
-    const d = driver(withBase(RESIN_FULL, 5))
+    // 8.5: the warehouse given a full starting stock's powder (60 scoops), since the bigger
+    // hopper (48 scoops, from 24) needs more than the 12 a new game leaves there.
+    const d = driver((s) => ({
+      ...withBase(RESIN_FULL, 5)(s),
+      stock: { ...s.stock, powder: CONFIG.startingStock.powder },
+    }))
     const warehouse = d.state.stock.powder
+    expect(warehouse).toBeGreaterThan(HOPPER_FULL - 5)
     d.standAt('p1', 'baseShelf')
     d.interact('p1', 'takeSupply', { supply: 'powder' })
     d.standAt('p1', 'baseStation')

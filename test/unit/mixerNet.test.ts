@@ -312,8 +312,9 @@ describe('mixer messages', () => {
     const emptied = run([pour, pour, { moveX: 0, moveY: 0, action: 'mixerEmpty' }])
     expect(emptied.cans[0].ounces.white).toBe(0)
     // Poured from the mixer's canister (5.10), easing in (5.11); Empty cuts the flow.
-    // Two held ticks from still: 0.03 + 0.04 oz.
-    const twoTicks = 7
+    // Two held ticks from still: 0.02 + 0.02 oz (8.5: from 0.03 + 0.04, as the mixer pours half
+    // as fast).
+    const twoTicks = 4
     expect(emptied.front.canisters[0].ounces.white).toBe(
       start.front.canisters[0].ounces.white - twoTicks
     )
@@ -488,7 +489,8 @@ describe('the mixer in networked play', () => {
     const holds = Array.from({ length: 80 }, (_, n) => easedPourUnits(n + 1, pourUnitsPerTick()))
     expect(holds).toContain(poured.white)
     expect(holds).toContain(poured.yellow)
-    expect(poured.white).toBeGreaterThanOrEqual(toOunces({ white: 1.5 }).white)
+    // 8.5: at least 0.75 oz (from 1.5), as the mixer pours half as fast.
+    expect(poured.white).toBeGreaterThanOrEqual(toOunces({ white: 0.75 }).white)
     expect(pair.guest.getFrame().current.cans[0].ounces).toEqual(poured)
     expect(pair.guest.getHud().mixer?.ounces).toEqual(poured)
     expect(pair.guest.getHud().mixer?.pouring).toBeNull()

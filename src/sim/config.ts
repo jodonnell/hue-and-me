@@ -693,11 +693,15 @@ const values = {
     baseParts: { water: 1, resin: 1, pigments: 2 },
     /**
      * Ounces a mixer pours per second while a canister's key is held (a machine may differ,
-     * `MachineSpec.pourOuncesPerSecond`). 2 oz/s is 0.1 oz a tick at 20 ticks a second, once
-     * the pour is up to speed: with the ease (5.11) a 4 oz pour is held about 2 s, and a tap (one
-     * tick) adds about 0.06 oz.
+     * `MachineSpec.pourOuncesPerSecond`). 1 oz/s is 0.05 oz a tick at 20 ticks a second, once
+     * the pour is up to speed: with the ease (5.11) a full can's 2 oz of pigments is held about
+     * 2 s, and a tap (one tick) adds a few hundredths of an ounce. 8.5: halved from 2 oz/s. Since
+     * 8.1 the pigments are half the can, so the pour takes as long as before Task 8, and a
+     * moment's slip of the finger pours half as much: the tolerances (halved in 8.1) are as
+     * forgiving in time as they were (the sale tolerance about ±0.4 s of holding, perfect ±0.1 s).
+     * The base station pours its water and resin at this rate too.
      */
-    pourOuncesPerSecond: 2,
+    pourOuncesPerSecond: 1,
     /**
      * Eased pouring (5.11, from the user): holding a canister starts the pour at this share of the
      * full rate (percent) and speeds it up evenly to the full rate over `pourEaseInSeconds`. 30
@@ -709,16 +713,20 @@ const values = {
     pourEaseInSeconds: 0.6,
     /**
      * Seconds the pour keeps running after the key is let go, slowing evenly to a stop (from the
-     * full rate it reaches zero on the 7th tick, so paint goes in on the 6 before it: 0.30 oz at the
-     * standard mixer). Taking the can, closing the panel,
+     * full rate it reaches zero on the 7th tick, so paint goes in on the 6 before it: 0.15 oz at the
+     * standard mixer, 8.5). Taking the can, closing the panel,
      * emptying the can or production stopping cut it at once.
      */
     pourEaseOutSeconds: 0.35,
     /**
      * Every ingredient (water, resin and each pigment, 8.1) within this many ounces of the recipe
      * is a perfect mix: the customer pays the bonus (`pricing.perfectMixBonusPercent`). 8.1: halved
-     * from 0.25 with the pigments (half the can now), so a color is as demanding to pour as
-     * before; 8.5 tunes it by feel.
+     * from 0.25 with the pigments (half the can now). 8.5: kept, and the pour speed halved
+     * (`pourOuncesPerSecond`) instead, so the band is as wide in time as before Task 8. Judging
+     * each ingredient against a share of its own amount was tried too: any share that lets
+     * water and resin off by much more also lets a color's exact recipe sell as a neighbour's
+     * (Sky Blue as Baby Blue at 1 and 2 oz from a half on), and the floor can't rise past about
+     * 0.45 oz a full can without paint missing a pigment selling at 1 oz.
      */
     perfectToleranceOunces: 0.125,
     /**
@@ -729,7 +737,7 @@ const values = {
     /**
      * 7.2: both tolerances are for a full can and scale with the amount (`amount / canSizeOunces`
      * of each), but never below these: at 2 oz, ±0.19 oz to sell and ±0.08 oz perfect (the floor).
-     * The perfect band stays a little wider than one tap of a canister (about 0.06 oz). The sale
+     * The perfect band stays wider than one tap of a canister (8.5: about 0.03 oz). The sale
      * band must stay under one part of the pigments at 1 oz (8.1: 0.125 oz), or paint missing an
      * ingredient altogether would sell.
      */
@@ -742,9 +750,10 @@ const values = {
   shakeSeconds: 15,
   /**
    * 8.1 (from the user): seconds an open base spends in the shaker to mix it (a short shake; a
-   * faster shaker shortens it in proportion).
+   * faster shaker shortens it in proportion). 8.5: 6 → 3, so a base holds the one shaker of the
+   * early days for less of its time.
    */
-  baseShakeSeconds: 6,
+  baseShakeSeconds: 3,
   ingredients,
   sheens,
   colors,
@@ -875,10 +884,13 @@ const values = {
   front: {
     emptyCans: 6,
     canisterOunces: 8,
-    /** 8.4: the base station's resin canister (a full can's base takes 1 oz). */
-    resinOunces: 8,
-    /** 8.4: the base station's powder hopper (a Matte base takes 4 scoops). */
-    powderScoops: 24,
+    /**
+     * 8.4: the base station's resin canister (a full can's base takes 1 oz). 8.5: 8 → 16, so a
+     * cartridge lasts most of a day and the trips for it cost fewer customers.
+     */
+    resinOunces: 16,
+    /** 8.4: the base station's powder hopper (a Matte base takes 4 scoops). 8.5: 24 → 48. */
+    powderScoops: 48,
     low: { emptyCans: 2, canisterOunces: 2, resinOunces: 2, powderScoops: 4 },
   },
   /**
@@ -909,13 +921,15 @@ const values = {
    * warehouse. 7.3: the shaker $1,500 → $1,250. Small cans (from day 3) earn a share of the price
    * for nearly a full can's work, and a slow pair is labour-bound from about day 7, so they cost
    * it about a day's savings; at $1,250 its third shaker comes after days 13–16 over seeds 1–12
-   * (at $1,500 with full cans only, 14–17), and a good pair's after day 11–12.
+   * (at $1,500 with full cans only, 14–17), and a good pair's after day 11–12. 8.5: $1,100, with
+   * the lower demand (`days.demand`): a good pair's second shaker comes after days 5–7 over seeds
+   * 1–8, the third after days 11–12; the slow pair's after days 8–9 and 14–17.
    */
   equipment: {
     worktable: 400,
     supplyRack: 550,
     lidStation: 750,
-    shaker: 1250,
+    shaker: 1100,
     mixer: 2050,
     autoLidHammer: 3000,
     expressShaker: 4150,
@@ -942,15 +956,17 @@ const values = {
     dualShaker: { type: 'shaker', name: 'Dual shaker', length: 2, slots: 2, shakeSeconds: 15 },
     // Playtest: mixers are two tiles long, so the canisters on top have room to stand apart (and
     // room for more ingredients later); still one can.
-    mixer: { type: 'mixer', name: 'Mixer', length: 2, slots: 1, pourOuncesPerSecond: 2 },
-    // 5.4: pours half as fast again (a can in about 1.3 s), so it saves time at the panel but
-    // takes a steadier hand (0.15 oz a tick).
+    // 8.5: 1 oz a second (was 2), see `mixing.pourOuncesPerSecond`.
+    mixer: { type: 'mixer', name: 'Mixer', length: 2, slots: 1, pourOuncesPerSecond: 1 },
+    // 5.4: pours half as fast again (a can's pigments in about 1.3 s), so it saves time at the
+    // panel but takes a steadier hand (0.075 oz a tick).
     advancedMixer: {
       type: 'mixer',
       name: 'Advanced mixer',
       length: 2,
       slots: 1,
-      pourOuncesPerSecond: 3,
+      // 8.5: halved with the standard mixer (was 3).
+      pourOuncesPerSecond: 1.5,
     },
     lidStation: { type: 'lidStation', name: 'Lid station', length: 1, slots: 1 },
     autoLidHammer: {
@@ -1150,7 +1166,8 @@ const values = {
    * - `canSupply`: empty cans the can supply holds (`front.emptyCans`, 6);
    * - `canisters`: ounces each mixer canister holds (`front.canisterOunces`, 8);
    * - `shoes`: the players' walking speed (`movementSpeed`, 4 tiles a second);
-   * - `nozzles`: ounces a second added to every mixer's pour (standard 2, advanced 3);
+   * - `nozzles`: ounces a second added to every mixer's pour (standard 1, advanced 1.5; 8.5: the
+   *   tiers halved with them, from 0.4 and 0.8);
    * - `bench`: seconds added to queue patience (`customers.queuePatienceSeconds`, 50);
    * - `radio`: seconds added to production patience (`customers.productionPatienceSeconds`);
    * - `signage`: whole percent added to each tip band (`pricing.tips`, 10% and 5%);
@@ -1197,8 +1214,8 @@ const values = {
       group: 'speed',
       name: 'Quick-pour nozzles',
       tiers: [
-        { cost: 250, fromDay: 8, value: 0.4 },
-        { cost: 500, fromDay: 16, value: 0.8 },
+        { cost: 250, fromDay: 8, value: 0.2 },
+        { cost: 500, fromDay: 16, value: 0.4 },
       ],
     },
     {
@@ -1360,15 +1377,19 @@ const values = {
      * it 38% of the time at human speed (77% for quick bots), so it's left as it is. 5.10: +5 s
      * each (from 110/125/140/155): an item now often waits on a trip to the warehouse first.
      * 5.11: +5 s each again (from 115/130/145/160): the eased pour takes a moment longer at the
-     * panel, and the slow pair fell just short of its targets.
+     * panel, and the slow pair fell just short of its targets. 8.5: +60 s each (from
+     * 120/135/150/165): the base station and the base's shake add about 10–15 s to a can's best
+     * time (about 40 s now), so only a patience of 160 s or more leaves a customer served at once
+     * still happy (three quarters left); at 180 s the human-speed pair is gold on 5–6 of days 1–6
+     * again.
      */
-    productionPatienceSeconds: [120, 135, 150, 165],
+    productionPatienceSeconds: [180, 195, 210, 225],
     /**
      * Added to production patience for each can after the first. 5.10: 30 → 40 s, since a
      * bigger order more often needs a case or a cartridge fetched part way through. 5.11: 45 s
-     * (eased pouring, as above).
+     * (eased pouring, as above). 8.5: 55 s (each can has its base to make too).
      */
-    extraCanPatienceSeconds: 45,
+    extraCanPatienceSeconds: 55,
     /** Production patience varies by up to this many whole seconds either way. */
     patienceVariationSeconds: 5,
     /** Share of patience left at or above which a customer is happy, neutral or impatient. */
@@ -1427,17 +1448,23 @@ const values = {
      * top of the second): with small cans (quicker to pour) and the cheaper shaker a good pair
      * was gold on 9–10 late days on 5 of 12 seeds; now 4–9 (1 of 12 at 9), losing at most 2 a
      * day.
+     * 8.5: every can also takes the base station and the base's shake (8.1), so a pair makes
+     * fewer: a human-speed pair with one shaker about 8.5 cans flat out (it was about 10), with
+     * three about 15. The rows were cut to about that, 1–2 cans below 7.3's early on and 2–5 late
+     * (days 1–2 7–8, 3–4 8–9, 5–6 7–8 with two-can orders, 7–9 8–9, 10–12 9–10, 13–15 10–12,
+     * 16–20 10–11, 21–25 12–13, 26+ 14–16), keeping the 7.3 targets: over seeds 1–8 a good pair
+     * loses 1.6–5.3% of its customers and is gold on 4–9 of days 21–30.
      */
     demand: [
-      { fromDay: 1, cans: { min: 8, max: 10 } },
-      { fromDay: 3, cans: { min: 9, max: 10 } },
-      { fromDay: 5, cans: { min: 9, max: 11 } },
-      { fromDay: 7, cans: { min: 10, max: 12 } },
-      { fromDay: 10, cans: { min: 11, max: 13 } },
-      { fromDay: 13, cans: { min: 11, max: 13 } },
-      { fromDay: 16, cans: { min: 11, max: 13 } },
-      { fromDay: 21, cans: { min: 16, max: 17 } },
-      { fromDay: 26, cans: { min: 18, max: 20 } },
+      { fromDay: 1, cans: { min: 7, max: 8 } },
+      { fromDay: 3, cans: { min: 8, max: 9 } },
+      { fromDay: 5, cans: { min: 7, max: 8 } },
+      { fromDay: 7, cans: { min: 8, max: 9 } },
+      { fromDay: 10, cans: { min: 9, max: 10 } },
+      { fromDay: 13, cans: { min: 10, max: 12 } },
+      { fromDay: 16, cans: { min: 10, max: 11 } },
+      { fromDay: 21, cans: { min: 12, max: 13 } },
+      { fromDay: 26, cans: { min: 14, max: 16 } },
     ],
   },
   /**
@@ -1486,6 +1513,11 @@ const values = {
      * supply to refill (the rest wait in the warehouse).
      */
     frontCans: 2,
+    /**
+     * 8.5: scoops in the base station's powder hopper when the tutorial starts: enough for its
+     * two bases (Matte and Semi-Gloss) but low, so the bag step has a hopper to top up.
+     */
+    frontPowder: 6,
     /** A finished can left on the front counter for the storage step (a customer's leftover). */
     leftover: { color: 'WHT-01', sheen: 'semiGloss' as SheenId },
     /** The color-mixing step: what it unlocks, and the order its customer places. */

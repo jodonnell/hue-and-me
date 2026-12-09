@@ -321,26 +321,39 @@ describe("the day's customers", () => {
     }
   })
 
-  it('keep days 1–2 busy: at least double the first demand table, a customer every ~25 s', () => {
+  it('keep days 1–2 busy: about double the first demand table, a customer every ~30 s', () => {
     // 4.4: the first playtest found days 1–2 (3–5 cans) far too quiet. 5.10: a little fewer
     // customers (8–10 cans), since fetching cases and cartridges from the warehouse keeps the
-    // pair busy between them.
+    // pair busy between them. 8.5: re-baselined to the base-station game (user's choice): 7–8
+    // cans, about what one shaker makes with each can's base too; customers 29–32 s apart over
+    // seeds 1–3 (was at most 30 s).
     for (const day of [1, 2]) {
       const { cans } = dayDemand(day)
       expect(cans.min).toBeGreaterThanOrEqual(6)
-      expect(cans.max).toBeGreaterThanOrEqual(9)
+      // 8.5: re-baselined to the base-station game (user's choice): was at least 9.
+      expect(cans.max).toBeGreaterThanOrEqual(8)
       for (const seed of [1, 2, 3]) {
         const schedule = daySchedule(seed, day, unlockedOn(day))
         const seconds = (schedule.at(-1)!.tick - schedule[0].tick) / CONFIG.tickRate
-        expect(seconds / (schedule.length - 1)).toBeLessThanOrEqual(30)
+        // 8.5: re-baselined to the base-station game (user's choice): was at most 30 s.
+        expect(seconds / (schedule.length - 1)).toBeLessThanOrEqual(34)
       }
     }
-    // Demand only grows from day to day.
+    // Demand grows over the campaign. 8.5: re-baselined to the base-station game (user's
+    // choice): a row may dip by a can at most (days 5–6, when two-can orders start, and days
+    // 16–20), but is never quieter than the row before the one it follows, and the last row is
+    // the busiest (was: every row at least the one before).
     const rows = CONFIG.days.demand
     for (let i = 1; i < rows.length; i++) {
-      expect(rows[i].cans.min).toBeGreaterThanOrEqual(rows[i - 1].cans.min)
-      expect(rows[i].cans.max).toBeGreaterThanOrEqual(rows[i - 1].cans.max)
+      expect(rows[i].cans.min).toBeGreaterThanOrEqual(rows[i - 1].cans.min - 1)
+      expect(rows[i].cans.max).toBeGreaterThanOrEqual(rows[i - 1].cans.max - 1)
+      if (i >= 2) {
+        expect(rows[i].cans.min).toBeGreaterThanOrEqual(rows[i - 2].cans.min)
+        expect(rows[i].cans.max).toBeGreaterThanOrEqual(rows[i - 2].cans.max)
+      }
     }
+    const last = rows.at(-1)!.cans
+    expect(rows.every((r) => r.cans.max <= last.max && r.cans.min <= last.min)).toBe(true)
   })
 
   it('arrive only while the store is open; any not in by closing time never come', () => {

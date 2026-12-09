@@ -164,16 +164,16 @@ describe('the shared cart', () => {
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 29)))
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 1)))
     expect(changeCart(s, 'p1', change(s, 'emptyCans', 0, 1)).ok).toBe(false)
-    // 8.1: 64 oz of resin, 16 in the warehouse (8.4: 8 more in the base station's canister,
-    // which doesn't count): 6 packages of 8 fit, a 7th doesn't.
-    expect(changeCart(s, 'p2', change(s, 'resin', 0, 7))).toEqual({
+    // 8.1: 64 oz of resin, 8 in the warehouse (8.4: 16 more in the base station's canister, 8.5,
+    // which doesn't count): 7 packages of 8 fit, an 8th doesn't.
+    expect(changeCart(s, 'p2', change(s, 'resin', 0, 8))).toEqual({
       ok: false,
       reason: 'No room: the store keeps 64 oz of resin.',
     })
-    s = ok(changeCart(s, 'p2', change(s, 'resin', 0, 6)))
-    // 120 scoops of matting powder, 36 in the warehouse (24 in the hopper): 10 packages of 8 fit,
-    // an 11th doesn't.
-    s = ok(changeCart(s, 'p2', change(s, 'powder', 0, 10)))
+    s = ok(changeCart(s, 'p2', change(s, 'resin', 0, 7)))
+    // 120 scoops of matting powder, 12 in the warehouse (48 in the hopper, 8.5): 13 packages of 8
+    // fit, a 14th doesn't.
+    s = ok(changeCart(s, 'p2', change(s, 'powder', 0, 13)))
     expect(changeCart(s, 'p2', change(s, 'powder', 0, 1))).toEqual({
       ok: false,
       reason: 'No room: the store keeps 120 scoops of matting powder.',
@@ -442,7 +442,7 @@ describe('buying the cart', () => {
       // the stock; 8.4's trips for resin and powder five on day 4. Never short of supplies, so
       // everyone else is served. 8.5 restores 0.
       const lost = report.lostInQueue + report.lostWaiting
-      expect(lost, `day ${day}`).toBeLessThanOrEqual(5)
+      expect(lost, `day ${day}`).toBe(0)
       expect(s.day.stats.customersServed).toBe(
         daySchedule(s.day.seed, day, s.unlocks).length - lost
       )
@@ -482,25 +482,25 @@ describe('the forecast', () => {
   it('gives the demand range, base supplies and ingredients from what is unlocked', () => {
     expect(dayForecast(1, startingUnlocks())).toEqual({
       day: 1,
-      cans: { min: 8, max: 10 },
+      cans: { min: 7, max: 8 },
       maxOrderSize: 1,
       // 8.1: 1 oz of resin a full can, and Matte's 4 scoops and Semi-Gloss's 1 picked evenly
       // (2.5 a can).
-      resin: { min: 8, max: 10 },
-      powder: { min: 20, max: 25 },
+      resin: { min: 7, max: 8 },
+      powder: { min: 17, max: 20 },
       // The three start colors' pigments use 5, 0.5 and 0.5 oz of White, Yellow and Blue in full
       // cans (7.3: every can is full on days 1–2).
       ingredients: [
-        { id: 'white', min: 13, max: 17 },
+        { id: 'white', min: 11, max: 14 },
         { id: 'yellow', min: 1, max: 2 },
         { id: 'blue', min: 1, max: 2 },
       ],
     })
     // Two-can orders unlock on day 5.
     const day5 = dayForecast(5, { ...unlockSheen(startingUnlocks(), 'eggshell'), orderSize: 2 })
-    expect(day5).toMatchObject({ cans: { min: 9, max: 11 }, maxOrderSize: 2 })
+    expect(day5).toMatchObject({ cans: { min: 7, max: 8 }, maxOrderSize: 2 })
     // With Eggshell's 3 scoops too: 8/3 a can.
-    expect(day5.powder).toEqual({ min: 24, max: 30 })
+    expect(day5.powder).toEqual({ min: 18, max: 22 })
   })
 
   it('weighs the ingredients by how often customers pick each color (5.6)', () => {
@@ -548,7 +548,7 @@ describe('the forecast', () => {
     expect(shopForecast(createGame(1)).day).toBe(1)
     expect(shopForecast(atResults(2))).toMatchObject({
       day: 3,
-      cans: { min: 9, max: 10 },
+      cans: { min: 8, max: 9 },
     })
     // Different seeds, different schedules, the same forecast.
     const a = atResults(4, 1)
@@ -640,17 +640,17 @@ describe('the shop in the HUD', () => {
     s = ok(changeCart(s, 'p2', change(s, 'white', 0, 1)))
     const more = selectDayHud(s, 'p2').shop!.products.find((p) => p.id === 'white')!
     expect(more).toMatchObject({ count: 2, discountPercent: 5, lineTotal: 15, projected: 56 })
-    // 8.1: resin (in ounces) and matting powder (in scoops), from the warehouse's 16 oz and 36
-    // (8.4: 8 oz and 24 scoops up front, in the base station).
+    // 8.1: resin (in ounces) and matting powder (in scoops), from the warehouse's 8 oz and 12
+    // (8.4: 16 oz and 48 scoops up front, in the base station, 8.5).
     s = ok(changeCart(s, 'p1', change(s, 'resin', 0, 2)))
     s = ok(changeCart(s, 'p1', change(s, 'powder', 0, 1)))
     const base = selectDayHud(s, 'p1').shop!.products
     expect(base.find((p) => p.id === 'resin')).toMatchObject({
       kind: 'resin',
       unlocked: true,
-      stock: 16,
-      front: 8,
-      projected: 32,
+      stock: 8,
+      front: 16,
+      projected: 24,
       packUnits: 8,
       packPrice: 8,
       count: 2,
@@ -661,9 +661,9 @@ describe('the shop in the HUD', () => {
     expect(base.find((p) => p.id === 'powder')).toMatchObject({
       kind: 'powder',
       unlocked: true,
-      stock: 36,
-      front: 24,
-      projected: 44,
+      stock: 12,
+      front: 48,
+      projected: 20,
       packUnits: 8,
       packPrice: 8,
       count: 1,
