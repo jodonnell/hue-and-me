@@ -1726,19 +1726,19 @@ function drawDecor(g: Graphics, kind: DecorKind, face: DecorFace): void {
       drawHangingPlant(g, face)
       return
     case 'storeSign': {
-      shadowed(0.1, 1.9, 58, 104)
-      panel(g, quad(0.1, 1.9, 58, 104), PALETTE.woodLight, 2.5)
-      g.poly(quad(0.18, 1.82, 63, 99)).stroke({ width: 1.5, color: shade(PALETTE.wood, 0.25) })
-      // Paint dripping off the bottom edge.
-      PALETTE.pigments.slice(0, 4).forEach((color, i) => {
-        const a = 0.35 + i * 0.42
-        const length = 8 + ((i * 5) % 9)
-        const top = at(a, 59)
-        g.roundRect(top.x - 2.5, top.y - 2, 5, length, 2.5).fill(color)
-        g.circle(top.x, top.y + length - 1, 3.4).fill(color)
+      // Lettering painted straight on the tiles, over a swoosh of brush strokes in paint colours.
+      const strokes = [PALETTE.teal, PALETTE.pigments[2], PALETTE.orange, PALETTE.pigments[0]]
+      strokes.forEach((color, i) => {
+        const z = 50 - i * 5
+        const a0 = 0.35 + i * 0.05
+        const a1 = 1.55 - i * 0.12
+        g.poly(quad(a0, a1, z, z + 6)).fill({ color, alpha: 0.92 })
+        // A drip off the end of each stroke.
+        const drip = at(a0 + 0.06 + i * 0.03, z)
+        g.roundRect(drip.x - 1.5, drip.y - 1, 3, 6 + i * 2, 1.5).fill(color)
       })
-      faceText('HUE & ME', at(1, 87), face, 19, PALETTE.ink)
-      faceText('PAINT CO.', at(1, 70), face, 9, PALETTE.teal)
+      faceText('HUE & ME', at(1, 88), face, 26, PALETTE.ink)
+      faceText('PAINT CO.', at(1, 66), face, 13, shade(PALETTE.teal, 0.2))
       return
     }
     case 'swatchPoster': {

@@ -66,6 +66,29 @@ export function ledgePlant(layout: StoreLayout, x: number, y: number): boolean {
   )
 }
 
+/**
+ * The outer edges of the building's floor slab, shown below floor level like the base of a model
+ * (the Store spec's miniature diorama): the south and east sides of every tile of the building
+ * with nothing south or east of it. `face` says which side.
+ */
+export function planSlabEdges(
+  layout: StoreLayout
+): { face: 'south' | 'east'; x: number; y: number }[] {
+  const built = (x: number, y: number) => {
+    const kind = tileAt(layout, x, y)?.kind
+    return kind !== undefined && kind !== 'void'
+  }
+  const edges: { face: 'south' | 'east'; x: number; y: number }[] = []
+  for (let y = 0; y < layout.height; y++) {
+    for (let x = 0; x < layout.width; x++) {
+      if (!built(x, y)) continue
+      if (!built(x, y + 1)) edges.push({ face: 'south', x, y })
+      if (!built(x + 1, y)) edges.push({ face: 'east', x, y })
+    }
+  }
+  return edges
+}
+
 export function planFloor(layout: StoreLayout): FloorPlan[] {
   const result: FloorPlan[] = []
   for (let y = 0; y < layout.height; y++) {

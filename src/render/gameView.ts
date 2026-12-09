@@ -83,6 +83,7 @@ import {
   customerPose,
   planFloor,
   planObjects,
+  planSlabEdges,
   markedFocus,
   planStationFronts,
   playerFootprint,
@@ -423,6 +424,12 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   const contrastFilter = new ColorMatrixFilter()
   contrastFilter.contrast(0.35, false)
   contrastFilter.saturate(0.25, true)
+  // Normally a warm grade over the store: whites turn cream and the colours richer, as if lit by
+  // the warm lamps (high contrast turns it off).
+  const warmFilter = new ColorMatrixFilter()
+  warmFilter.matrix = [1.03, 0, 0, 0, 0, 0, 0.95, 0, 0, 0, 0, 0, 0.83, 0, 0, 0, 0, 0, 1, 0]
+  warmFilter.saturate(0.12, true)
+  storeLayer.filters = [warmFilter]
   let contrastOn = false
   const shakeOn = options.screenShake ?? (() => false)
   const shaker = createShaker()
@@ -432,6 +439,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     for (const child of floorLayer.removeChildren()) child.destroy()
     for (const { sprite } of statics) sprite.destroy()
     for (const { front } of stationSprites.values()) front?.destroy()
+    floorLayer.addChild(drawSlabEdges(next))
     for (const plan of planFloor(next)) {
       const p = worldToScreen(plan.x, plan.y)
       floorLayer.addChild(placeSprite(atlas, plan.key, p.x, p.y))
@@ -522,7 +530,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   function updateContrast(on: boolean): void {
     if (on === contrastOn) return
     contrastOn = on
-    storeLayer.filters = on ? [contrastFilter] : []
+    storeLayer.filters = on ? [contrastFilter] : [warmFilter]
     lighting.setEnabled(!on)
     app.renderer.background.color = on ? HIGH_CONTRAST_BACKGROUND : PALETTE.background
   }
@@ -1202,8 +1210,42 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     app.destroy(true, { children: true })
     focusFilter.destroy()
     contrastFilter.destroy()
+    warmFilter.destroy()
     atlas.destroy()
   }
+}
+
+/** Depth of the floor slab's edge below the floor, in world pixels. */
+const SLAB_DEPTH = 18
+
+/** The sides of the building's floor slab (`planSlabEdges`), under the floor tiles. */
+function drawSlabEdges(layout: StoreLayout): Graphics {
+  const g = new Graphics()
+  for (const edge of planSlabEdges(layout)) {
+    const { x, y } = edge
+    const [a, b] =
+      edge.face === 'south'
+        ? [
+            { x, y: y + 1 },
+            { x: x + 1, y: y + 1 },
+          ]
+        : [
+            { x: x + 1, y },
+            { x: x + 1, y: y + 1 },
+          ]
+    const corners = [
+      worldToScreen(a.x, a.y),
+      worldToScreen(b.x, b.y),
+      worldToScreen(b.x, b.y, -SLAB_DEPTH),
+      worldToScreen(a.x, a.y, -SLAB_DEPTH),
+    ]
+    const color = edge.face === 'south' ? PALETTE.slab : shade(PALETTE.slab, 0.18)
+    g.poly(corners.flatMap((c) => [c.x, c.y])).fill(color)
+    g.moveTo(corners[0].x, corners[0].y)
+      .lineTo(corners[1].x, corners[1].y)
+      .stroke({ width: 2, color: PALETTE.ledgeTop, alpha: 0.8 })
+  }
+  return g
 }
 
 function placeSprite(atlas: ArtAtlas, key: ArtKey, x: number, y: number): Sprite {

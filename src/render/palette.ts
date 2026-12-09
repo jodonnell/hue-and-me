@@ -13,8 +13,8 @@ export const PALETTE = {
   employeeFloorLine: 0x8f562c,
   /** Plank tones, cycled across the boards so the floor doesn't read as one flat colour. */
   floorPlanks: [0xc98a52, 0xbf7f48, 0xd29560, 0xc4844d],
-  customerFloor: 0xeee7dc,
-  customerFloorLine: 0xcdc2b2,
+  customerFloor: 0xeadfcf,
+  customerFloorLine: 0xc9baa5,
   queueMark: 0x1f9e94,
   equipmentMark: 0xf08a3c,
   openingMat: 0xb8a48a,
@@ -30,6 +30,8 @@ export const PALETTE = {
   /** The low front walls: a pale stone ledge. */
   ledgeTop: 0xf2ece3,
   ledgeSide: 0xd8cbb9,
+  /** The side of the building's floor slab, below floor level. */
+  slab: 0xb59a80,
   lampShade: 0x2e2a2c,
   lampLight: 0xffc879,
   leaf: 0x4f8f4a,

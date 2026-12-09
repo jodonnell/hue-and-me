@@ -6,6 +6,7 @@ import {
   ledgePlant,
   planFloor,
   planObjects,
+  planSlabEdges,
   playerFootprint,
   playerPose,
   slotSpot,
@@ -187,5 +188,18 @@ describe('cans in the scene', () => {
     expect(carriedCanOffset('front', false)).toMatchObject({ behind: false })
     expect(carriedCanOffset('back', false).behind).toBe(true)
     expect(carriedCanOffset('front', true).dx).toBe(-carriedCanOffset('front', false).dx)
+  })
+})
+
+describe('planSlabEdges', () => {
+  it('lines the south and east sides of the building with the floor slab', () => {
+    const layout = createStoreLayout(CONFIG.store)
+    const edges = planSlabEdges(layout)
+    const south = edges.filter((e) => e.face === 'south')
+    const east = edges.filter((e) => e.face === 'east')
+    expect(south).toHaveLength(layout.width)
+    expect(south.every((e) => e.y === layout.height - 1)).toBe(true)
+    expect(east).toHaveLength(layout.height)
+    expect(east.every((e) => e.x === layout.width - 1)).toBe(true)
   })
 })

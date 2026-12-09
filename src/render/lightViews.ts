@@ -15,12 +15,12 @@ import { PALETTE } from './palette'
 const FACE_SKEW = Math.atan2(TILE_HEIGHT, TILE_WIDTH)
 
 /** Sizes (world pixels) and strengths of the lamp glows. */
-const WALL_GLOW = { width: 200, height: 190, alpha: 0.5 }
-const FLOOR_POOL = { width: 340, height: 170, alpha: 0.26 }
-const SUN_ALPHA = 0.14
+const WALL_GLOW = { width: 220, height: 210, alpha: 0.62 }
+const FLOOR_POOL = { width: 380, height: 190, alpha: 0.3 }
+const SUN_ALPHA = 0.24
 const VIGNETTE_ALPHA = 0.6
 /** Leaves in the top corners: how big (screen pixels), how dark, and how slowly they sway. */
-const FOLIAGE_SIZE = 520
+const FOLIAGE_SIZE = 600
 const FOLIAGE_ALPHA = 0.85
 const FOLIAGE_SWAY = { radians: 0.025, speed: 0.0006 }
 
@@ -183,6 +183,10 @@ const LEAVES: { x: number; y: number; length: number; angle: number; lit: boolea
   { x: 0.38, y: 0.0, length: 0.18, angle: 0.25, lit: false },
   { x: 0.0, y: 0.48, length: 0.18, angle: 1.25, lit: true },
   { x: 0.45, y: 0.08, length: 0.14, angle: 0.5, lit: true },
+  { x: 0.24, y: 0.3, length: 0.16, angle: 0.9, lit: true },
+  { x: 0.52, y: 0.02, length: 0.13, angle: 0.3, lit: false },
+  { x: 0.08, y: 0.4, length: 0.17, angle: 1.1, lit: false },
+  { x: 0.34, y: 0.22, length: 0.12, angle: 0.7, lit: false },
 ]
 
 /** Out-of-focus leaves for a top corner, drawn once, blurred, into a texture. */
@@ -203,7 +207,7 @@ function drawFoliage(renderer: Renderer): Texture {
     g.moveTo(x, y)
       .quadraticCurveTo(mx + nx, my + ny, tipX, tipY)
       .quadraticCurveTo(mx - nx, my - ny, x, y)
-      .fill(leaf.lit ? 0x56602c : 0x161d1a)
+      .fill(leaf.lit ? 0x6f7a2e : 0x161d1a)
   }
   // Stems joining the leaves back to the corner.
   for (const leaf of LEAVES) {
