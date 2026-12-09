@@ -11,11 +11,12 @@
 
 /**
  * What's drawn between a station and the next object in the order (6.1). Depth ranks are whole
- * numbers, so a station's slot marks, the cans in its slots and the part of it in front of those
- * cans (a storage shelf's top board and front posts) go at fractions above its rank, all before
- * anything ranked after it.
+ * numbers, so a station's slot marks, the stock standing on it (6.5: a supply's cans, a mixer's
+ * canisters, a warehouse shelf's cases), the cans in its slots and the part of it in front of
+ * those cans (a storage shelf's top board and front posts) go at fractions above its rank, all
+ * before anything ranked after it.
  */
-export const IN_STATION_DEPTH = { marks: 0.4, cans: 0.5, front: 0.6 } as const
+export const IN_STATION_DEPTH = { marks: 0.4, stock: 0.45, cans: 0.5, front: 0.6 } as const
 
 /**
  * The depth of the `index`th can (of a group spread over one spot) in `slot` of a station ranked

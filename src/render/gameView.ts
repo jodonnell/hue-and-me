@@ -65,6 +65,7 @@ import {
 import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
 import { isoCircleRadii, isoRoundedRect } from './isoShapes'
 import { createSupplyViews } from './supplyViews'
+import { createSupplyStockViews } from './supplyStockViews'
 import { createMachineGauges, type StationOffset } from './machineGauges'
 import { mixerIcons, type MixerIcon } from './machineIcons'
 import { PALETTE, shade } from './palette'
@@ -340,6 +341,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   // Lid station progress and blows, the shaker's clock and shaking.
   const gauges = createMachineGauges(labelLayer, config)
   const supplies = createSupplyViews(labelLayer, config)
+  // 6.5: the cans, tubs, canisters and cases standing on the supplies, following their stock.
+  const stockViews = createSupplyStockViews(objectLayer, config)
   // Sparks, checkmarks, bouncing cans and paint pouring.
   const effects = createEffectViews(labelLayer, config)
   // The front door's sliding glass leaves.
@@ -781,6 +784,10 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       marks.zIndex = (stationSprites.get(stationId)?.sprite.zIndex ?? 0) + IN_STATION_DEPTH.marks
     }
     updateCans(frame.current.cans, offsets)
+    stockViews.update(frame.current, (id) => {
+      const sprite = stationSprites.get(id)?.sprite
+      return sprite ? { x: sprite.x, y: sprite.y, zIndex: sprite.zIndex } : undefined
+    })
     supplies.update(
       frame.current,
       (id) => {
@@ -1109,6 +1116,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       focusMarker.clear()
       if (focusSprite) focusSprite.filters = []
       if (focusFront) focusFront.filters = []
+      stockViews.highlight(null, focusFilter)
       focusSprite = null
       focusFront = null
       if (focus && target) {
@@ -1134,6 +1142,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         focusMarker.position.set(p.x, p.y)
         sprite.filters = [focusFilter]
         if (target.front) target.front.filters = [focusFilter]
+        stockViews.highlight(station.id, focusFilter)
         focusSprite = sprite
         focusFront = target.front
       } else if (focus && customer) {
@@ -1170,6 +1179,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     app.ticker.remove(update)
     gauges.destroy()
     supplies.destroy()
+    stockViews.destroy()
     effects.destroy()
     pings.destroy()
     bubbles.destroy()

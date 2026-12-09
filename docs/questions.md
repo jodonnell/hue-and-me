@@ -145,6 +145,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Host confirm after both ready (from 6.3).** Default: the host still presses "Open the store" / "Next day" once both are ready. Alternative: go on automatically as soon as both are ready.
 - **Order reveal time (from 6.4).** Default: 0.35 s after pressing Interact. Alternative: 0.45 s (also passes the economy targets).
 - **Thinking bubble (from 6.4).** Default: a small static "…" bubble. Alternative: bigger or with bouncing dots (6.6 reworks the bubbles).
+- **Cartridge rack cap (from 6.5).** The rack shows at most 4 cartridges per ingredient, so 32 oz and 64 oz look the same; it starts showing a drop from 3 down. Default: cap at 4. Alternative: scale to storage capacity.
+- **Small sheen tubs (from 6.5).** With 4–5 sheens unlocked the tubs up front are small; the tag carries the numbers. Default: one row per sheen. Alternative: bigger tubs, showing only the low sheens.
 
 ## Defaults to tune in playtesting
 

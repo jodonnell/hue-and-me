@@ -2,7 +2,6 @@ import {
   CONFIG,
   INGREDIENT_IDS,
   canistersOf,
-  canisterUnits,
   isCartridge,
   isSheenProduct,
   productName,
@@ -30,7 +29,6 @@ export interface SupplyTag {
 
 export interface CanisterGauge {
   stationId: string
-  bars: { short: string; swatch: number; fraction: number }[]
   /** "Empty" if a canister is empty, else "Low" if one is low, else `null`. */
   word: 'Empty' | 'Low' | null
   /** The words under the row: "Empty: Y", "Low: W R", or `null`. */
@@ -64,7 +62,6 @@ export function supplyLabels(state: GameState, config: Config = CONFIG): SupplyL
   const tags: SupplyTag[] = []
   const gauges: CanisterGauge[] = []
   const lowCanister = toUnits(config.front.low.canisterOunces)
-  const full = canisterUnits(config)
   for (const station of state.layout.stations) {
     if (station.type === 'canSupply') {
       tags.push({
@@ -88,14 +85,6 @@ export function supplyLabels(state: GameState, config: Config = CONFIG): SupplyL
     } else if (station.type === 'mixer') {
       const ounces = canistersOf(front, station.id)
       const unlocked = INGREDIENT_IDS.filter((id) => state.unlocks.ingredients.includes(id))
-      const bars = unlocked.map((id) => {
-        const ingredient = config.ingredients.find((i) => i.id === id)
-        return {
-          short: ingredient?.shortId ?? id,
-          swatch: ingredient?.swatch ?? PALETTE.metal,
-          fraction: Math.max(0, Math.min(1, ounces[id] / full)),
-        }
-      })
       const short = (id: string) => config.ingredients.find((i) => i.id === id)?.shortId ?? id
       const empty = unlocked.filter((id) => ounces[id] <= 0)
       const low = unlocked.filter((id) => ounces[id] > 0 && ounces[id] <= lowCanister)
@@ -103,7 +92,6 @@ export function supplyLabels(state: GameState, config: Config = CONFIG): SupplyL
       const which = empty.length > 0 ? empty : low
       gauges.push({
         stationId: station.id,
-        bars,
         word,
         text: word ? `${word}: ${which.map(short).join(' ')}` : null,
       })

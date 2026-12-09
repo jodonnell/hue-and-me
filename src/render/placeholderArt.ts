@@ -21,7 +21,7 @@ import {
 import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
 import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
 import { PALETTE, mix, shade, tint } from './palette'
-import { ART_HEIGHTS, MIXER_CANISTERS } from './artHeights'
+import { ART_HEIGHTS, CARTRIDGE_RACK, WAREHOUSE_SHELF } from './artHeights'
 import { shelfParts, type ShelfPart } from './shelfArt'
 import {
   registerLayout,
@@ -34,7 +34,8 @@ import {
  * Placeholder art drawn in code: rounded, outlined, softly shaded shapes in the spirit of the Store spec.
  * Each image is drawn around its anchor at (0, 0): floor tiles, walls and stations around the
  * north corner of their footprint on the floor, characters around their feet. Only `atlas.ts`
- * uses this; swap the atlas for sprite sheets and this file can go.
+ * uses this, and `supplyArt.ts` its building blocks (the stock drawn on the supplies, 6.5); swap
+ * the atlas for sprite sheets and this file can go.
  */
 
 const INK = PALETTE.ink
@@ -96,7 +97,7 @@ function drawInto(g: Graphics, key: ArtKey): void {
 // ---------------------------------------------------------------------------------------------
 // Building blocks
 
-interface BlockSpec {
+export interface BlockSpec {
   u0: number
   v0: number
   u1: number
@@ -116,7 +117,7 @@ interface BlockSpec {
  * an ink outline around the whole silhouette. The outline is drawn as thick strokes under every
  * slice, which the slice fills then cover, so only the outer edge stays visible.
  */
-function block(g: Graphics, spec: BlockSpec): void {
+export function block(g: Graphics, spec: BlockSpec): void {
   const { u0, v0, u1, v1, h, top, side } = spec
   const z0 = spec.z0 ?? 0
   const r = spec.r ?? 0.1
@@ -174,7 +175,7 @@ function shadow(g: Graphics, u0: number, v0: number, u1: number, v1: number, alp
   })
 }
 
-interface CylinderSpec {
+export interface CylinderSpec {
   u: number
   v: number
   /** Radius in tiles. */
@@ -187,7 +188,7 @@ interface CylinderSpec {
 }
 
 /** An upright cylinder (cans, tubs, bins), outlined, with a highlight stripe. */
-function cylinder(g: Graphics, spec: CylinderSpec): void {
+export function cylinder(g: Graphics, spec: CylinderSpec): void {
   const { rx, ry } = isoCircleRadii(spec.r)
   const base = worldToScreen(spec.u, spec.v, spec.z0)
   const topY = base.y - spec.h
@@ -209,15 +210,11 @@ function cylinder(g: Graphics, spec: CylinderSpec): void {
     .stroke({ width: OUTLINE * 0.8, color: INK })
 }
 
-/** Where a mixer canister's label is centred below its top, and its half height, in pixels. */
-const LABEL_FROM_TOP = 10
-const LABEL_HALF_HEIGHT = 7
-
 /**
  * An ingredient's symbol (the same shapes as the HTML panels' `IngredientSymbol`), `size` pixels
  * across, centred on (x, y), filled with `fill` and outlined in ink.
  */
-function ingredientSymbol(
+export function ingredientSymbol(
   g: Graphics,
   symbol: IngredientDefinition['symbol'],
   x: number,
@@ -552,34 +549,13 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
   },
 
   canSupply(g) {
-    crate(g, 30, BRANDS.cans)
-    const can = {
-      r: 0.15,
-      z0: 30,
-      h: 30,
-      body: PALETTE.can,
-      top: PALETTE.canLid,
-      band: PALETTE.teal,
-    }
-    cylinders(g, [
-      { u: 0.32, v: 0.32, ...can },
-      { u: 0.68, v: 0.32, ...can },
-      { u: 0.32, v: 0.68, ...can },
-      { u: 0.68, v: 0.68, ...can },
-    ])
+    // 6.5: the empty cans on top follow the supply's stock (`supplyArt.ts`).
+    crate(g, ART_HEIGHTS.supplyCrate, BRANDS.cans)
   },
 
   sheenSupply(g) {
-    crate(g, 30, BRANDS.sheens)
-    const tub = { r: 0.14, z0: 30, h: 20, top: PALETTE.cream }
-    cylinders(g, [
-      { u: 0.3, v: 0.35, body: 0xe6e0d4, band: PALETTE.metalDark, ...tub },
-      { u: 0.7, v: 0.35, body: PALETTE.can, band: PALETTE.orange, ...tub },
-      { u: 0.48, v: 0.7, body: PALETTE.can, band: PALETTE.teal, ...tub },
-    ])
-    // A sparkle for "gloss".
-    const s = worldToScreen(0.75, 0.75, 62)
-    g.star(s.x, s.y, 4, 9, 3).fill(0xffffff).stroke({ width: 1.5, color: INK })
+    // 6.5: the tubs on top follow the supply's stock (`supplyArt.ts`).
+    crate(g, ART_HEIGHTS.supplyCrate, BRANDS.sheens)
   },
 
   mixer(g) {
@@ -815,55 +791,22 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
     post(w - 0.14, h - 0.2)
   },
 
+  // 6.5: the cases and cartridges on the warehouse shelves follow the stock (`supplyArt.ts`);
+  // the shelves themselves are drawn empty here.
   canCases(g, w, h) {
-    // 5.10: a metal shelf of shrink-wrapped cases of empty cans, taken one case at a time.
-    warehouseShelf(g, w, h, (u, v, z) => drawCanCase(g, u, v, z))
+    warehouseShelf(g, w, h)
   },
 
   sheenCases(g, w, h) {
-    // Cases of sheen tubs, one band color per sheen.
-    const bands = [PALETTE.metalDark, PALETTE.orange, PALETTE.teal, PALETTE.cream]
-    let i = 0
-    warehouseShelf(g, w, h, (u, v, z) => drawSheenCase(g, u, v, z, bands[i++ % bands.length]))
+    warehouseShelf(g, w, h)
   },
 
   cartridgeRack(g, w, h) {
-    // Cartridges of every ingredient stood in a rack, their caps the ingredient's color.
     shadow(g, 0, 0, w, h)
-    const metal = { top: PALETTE.metal, side: PALETTE.metalDark, outline: 2 }
-    const along = Math.max(w, h)
-    for (const z of [4, 50]) {
-      block(g, { u0: 0.06, v0: 0.2, u1: w - 0.06, v1: h - 0.2, z0: z, h: 5, r: 0.02, ...metal })
+    for (let level = 0; level < CARTRIDGE_RACK.boards.length; level++) {
+      cartridgeRackBoard(g, w, h, level)
     }
-    const specs: CylinderSpec[] = []
-    const perRow = Math.ceil(CONFIG.ingredients.length / 2)
-    for (const [row, z] of [
-      [0, 9],
-      [1, 55],
-    ] as const) {
-      for (let i = 0; i < perRow; i++) {
-        const ingredient = CONFIG.ingredients[row * perRow + i]
-        if (!ingredient) continue
-        const t = ((i + 0.5) / perRow) * along
-        specs.push({
-          u: w >= h ? t : w / 2,
-          v: w >= h ? h / 2 : t,
-          r: 0.1,
-          z0: z,
-          h: 34,
-          body: PALETTE.can,
-          top: ingredient.swatch,
-          band: ingredient.swatch,
-        })
-      }
-    }
-    cylinders(g, specs)
-    for (const [u, v] of [
-      [0.06, 0.2],
-      [w - 0.14, 0.2],
-    ]) {
-      block(g, { u0: u, v0: v, u1: u + 0.08, v1: v + 0.08, h: 92, r: 0.02, ...metal })
-    }
+    cartridgeRackPosts(g, w)
   },
 
   bulkStorage(g, w, h) {
@@ -929,74 +872,84 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
   },
 }
 
-/** A low metal shelf in the warehouse (5.10) with `item` drawn at each tile, two levels high. */
-function warehouseShelf(
-  g: Graphics,
-  w: number,
-  h: number,
-  item: (u: number, v: number, z: number) => void
-): void {
+const SHELF_METAL = { top: PALETTE.metal, side: PALETTE.metalDark, outline: 2 }
+
+/** A low metal shelf in the warehouse (5.10), two levels high, empty (6.5: see `supplyArt.ts`). */
+function warehouseShelf(g: Graphics, w: number, h: number): void {
   shadow(g, 0, 0, w, h)
-  const metal = { top: PALETTE.metal, side: PALETTE.metalDark, outline: 2 }
-  for (const z of [0, 44]) {
-    block(g, { u0: 0.05, v0: 0.12, u1: w - 0.05, v1: h - 0.12, z0: z, h: 6, r: 0.02, ...metal })
-    for (let u = 0; u < w; u++) for (let v = 0; v < h; v++) item(u, v, z + 6)
+  for (let level = 0; level < WAREHOUSE_SHELF.boards.length; level++) {
+    warehouseShelfBoard(g, w, h, level)
   }
+  warehouseShelfPosts(g, w, h)
+}
+
+/** One board (`level` 0 the lower) of a warehouse case shelf. */
+export function warehouseShelfBoard(g: Graphics, w: number, h: number, level: number): void {
+  const z = WAREHOUSE_SHELF.boards[level]
+  block(g, {
+    u0: 0.05,
+    v0: 0.12,
+    u1: w - 0.05,
+    v1: h - 0.12,
+    z0: z,
+    h: WAREHOUSE_SHELF.board,
+    r: 0.02,
+    ...SHELF_METAL,
+  })
+}
+
+/** The front posts of a warehouse case shelf. */
+export function warehouseShelfPosts(g: Graphics, w: number, h: number): void {
   for (const [u, v] of [
     [0.05, h - 0.2],
     [w - 0.13, h - 0.2],
   ]) {
-    block(g, { u0: u, v0: v, u1: u + 0.08, v1: v + 0.08, h: 86, r: 0.02, ...metal })
+    block(g, {
+      u0: u,
+      v0: v,
+      u1: u + 0.08,
+      v1: v + 0.08,
+      h: WAREHOUSE_SHELF.post,
+      r: 0.02,
+      ...SHELF_METAL,
+    })
   }
 }
 
-/** A shrink-wrapped case of empty cans, its tops showing through the plastic. */
-function drawCanCase(g: Graphics, u: number, v: number, z: number): void {
+/** One board of the cartridge rack. */
+export function cartridgeRackBoard(g: Graphics, w: number, h: number, level: number): void {
+  const z = CARTRIDGE_RACK.boards[level]
   block(g, {
-    u0: u + 0.12,
-    v0: v + 0.2,
-    u1: u + 0.88,
-    v1: v + 0.8,
+    u0: 0.06,
+    v0: 0.2,
+    u1: w - 0.06,
+    v1: h - 0.2,
     z0: z,
-    h: 30,
-    r: 0.04,
-    top: tint(PALETTE.can, 0.2),
-    side: PALETTE.can,
-    outline: 2,
+    h: CARTRIDGE_RACK.board,
+    r: 0.02,
+    ...SHELF_METAL,
   })
-  const { rx, ry } = isoCircleRadii(0.11)
-  for (const [a, b] of [
-    [0.32, 0.36],
-    [0.68, 0.36],
-    [0.32, 0.64],
-    [0.68, 0.64],
+}
+
+/** The cartridge rack's posts (at its back). */
+export function cartridgeRackPosts(g: Graphics, w: number): void {
+  for (const [u, v] of [
+    [0.06, 0.2],
+    [w - 0.14, 0.2],
   ]) {
-    const p = worldToScreen(u + a, v + b, z + 30)
-    g.ellipse(p.x, p.y, rx, ry).fill(PALETTE.canLid).stroke({ width: 1.5, color: INK })
+    block(g, {
+      u0: u,
+      v0: v,
+      u1: u + 0.08,
+      v1: v + 0.08,
+      h: CARTRIDGE_RACK.post,
+      r: 0.02,
+      ...SHELF_METAL,
+    })
   }
-  g.poly(southFace(u + 0.12, u + 0.88, v + 0.8, z + 8, z + 14)).fill(PALETTE.teal)
 }
 
-/** A cardboard case of sheen tubs, banded in the sheen's color. */
-function drawSheenCase(g: Graphics, u: number, v: number, z: number, band: number): void {
-  block(g, {
-    u0: u + 0.14,
-    v0: v + 0.22,
-    u1: u + 0.86,
-    v1: v + 0.78,
-    z0: z,
-    h: 26,
-    r: 0.04,
-    top: tint(PALETTE.woodLight, 0.3),
-    side: PALETTE.woodLight,
-    outline: 2,
-  })
-  g.poly(southFace(u + 0.14, u + 0.86, v + 0.78, z + 9, z + 17)).fill(band)
-  const p = worldToScreen(u + 0.7, v + 0.78, z + 22)
-  g.star(p.x, p.y, 4, 5, 2).fill(0xffffff).stroke({ width: 1, color: INK })
-}
-
-/** The mixer: a body with a nozzle and the ingredient canisters on top. */
+/** The mixer: a body with a nozzle (its canisters are drawn by `supplyArt.ts`). */
 function drawMixer(g: Graphics, body: number): void {
   shadow(g, 0, 0, 1, 1)
   block(g, {
@@ -1012,43 +965,8 @@ function drawMixer(g: Graphics, body: number): void {
   panel(g, southFace(0.36, 0.64, 0.9, 16, 40), 0x2f3550)
   const drip = worldToScreen(0.5, 0.9, 14)
   g.circle(drip.x, drip.y, 4).fill(PALETTE.pigments[0]).stroke({ width: 1.5, color: INK })
-  // The ingredient canisters on top, each with its symbol on a label (the Mixing spec: no
-  // ingredient is known by its color alone), in an arc behind the can's spot in the middle.
-  // Labels sit near the tops, and the ones further back stand taller, so every label shows
-  // over a can in the mixer.
-  const spots = MIXER_CANISTERS
-  const ring = CONFIG.ingredients.map((ingredient, i) => {
-    const spot = spots[i % spots.length]
-    return {
-      spec: {
-        u: spot.u,
-        v: spot.v,
-        r: 0.1,
-        z0: ART_HEIGHTS.mixer,
-        h: spot.h,
-        body: ingredient.swatch,
-        top: tint(ingredient.swatch, 0.35),
-      },
-      ingredient,
-    }
-  })
-  for (const { spec, ingredient } of ring.sort(
-    (a, b) => a.spec.u + a.spec.v - (b.spec.u + b.spec.v)
-  )) {
-    cylinder(g, spec)
-    const base = worldToScreen(spec.u, spec.v, spec.z0)
-    const { rx } = isoCircleRadii(spec.r)
-    const labelY = base.y - spec.h + LABEL_FROM_TOP
-    // Inset so the canister's outline stays whole.
-    const inset = 1.2
-    g.rect(
-      base.x - rx + inset,
-      labelY - LABEL_HALF_HEIGHT,
-      (rx - inset) * 2,
-      LABEL_HALF_HEIGHT * 2
-    ).fill(PALETTE.cream)
-    ingredientSymbol(g, ingredient.symbol, base.x, labelY, rx * 1.5, ingredient.swatch)
-  }
+  // 6.5: the ingredient canisters on top show their levels, so they're drawn with them
+  // (`supplyArt.ts`).
 }
 
 /**

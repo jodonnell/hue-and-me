@@ -16,7 +16,7 @@
 | 3    | Days, finances, inventory and storage       | 7/7 ✅   |
 | 4    | Warehouse, equipment and cooperation        | 7/7 ✅   |
 | 5    | Polish, tutorial, balancing and deployment  | 11/11 ✅ |
-| 6    | Playtest feedback: readability and upgrades | 4/9      |
+| 6    | Playtest feedback: readability and upgrades | 5/9      |
 
 How this plan is organized:
 
@@ -376,7 +376,7 @@ From the user's playtest after 5.11 (feedback in their words is quoted in each s
   - Today pressing Interact at the register starts a silent 1 s wait (`customers.orderSeconds`) before the order, its sound and its bubble appear, and since 6.1 the register loses its focus mark during that wait, so it looks like nothing happened. The moment the order is started: a short register sound, the customer shows a "thinking" bubble ("…") over their head until the order is revealed, and the player's HUD prompt says the order is being taken. Cut the wait to about 0.4 s (config; re-run the economy simulation). Pressing again while the order is being taken does nothing harmful and gets no new sound. Both players see and hear it; an online guest's own press gets its sound at once (predicted locally), not after the round trip. Keep the thinking bubble simple: 6.6 reworks the order bubbles and should build on it.
   - **Done when:** tests cover the immediate sound, thinking bubble and prompt when an order starts, the shorter reveal, repeated presses during the wait, the guest's predicted sound with no duplicate when the host's state arrives, and the economy targets passing.
 
-- [ ] **6.5 Supplies you can see**
+- [x] **6.5 Supplies you can see**
   - "visualize how low you are on supplies, ideally it shows you 6 cans if you have 6 cans etc. if the paint can be visualized more clearly on top of the machine. in the warehouse. etc."
   - The front can supply draws one empty can per can it holds (6 cans → 6 cans on it, 2 → 2); the sheen supply draws its units of each sheen the same way. Each mixer shows its canisters on top of the machine as clear tubes in each ingredient's colour, filled to their level, readable from across the store (low ones stand out). Warehouse shelves draw boxes/cases for what's stored (more stock, more boxes, up to the shelf's room), so a glance at the back shows what's running out. Numbers stay in the labels where they help; readability first, high contrast and reduced motion respected.
   - **Done when:** tests cover the drawn counts following stock (full, partial, empty) on both screens, canister fill levels, and warehouse shelves; screenshots of each at full, low and empty.
@@ -643,6 +643,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 6.4: The order is revealed 0.35 s after Interact (`customers.orderSeconds`, was 1 s): 0.4 s failed an economy target on seed 2's day 21 (noise; 0.35 and 0.45 pass). Economy results otherwise unchanged within noise.
 - 6.4: Starting an order plays a new `orderStarted` sound (key click and soft chime; the presser full, the partner quieter), and the customer shows a small fixed "…" bubble over their head (`thinkingBubbles`, from state alone) until the reveal; the HUD says "Taking the order…" / "Your partner is taking this order." No protocol change.
 - 6.4: The online guest predicts its own register press (sound, prompt, bubble) until the host acks the input; a refused prediction is dropped and its sound key forgotten so the real start still sounds. The prediction uses `orderTakenBy` (no log line).
+- 6.5: Stock is drawn from state on each station (`supplyStock.ts`, `supplyArt.ts`, `supplyStockViews.ts`), redrawn only when what a station shows changes, at depth rank + 0.45 (`IN_STATION_DEPTH.stock`, between slot marks and cans). Can supply: one can per can on a 3×2 grid, front spots first, faint rings for empty spots. Sheen supply: one row per unlocked sheen, one tub per unit, coloured bands (Matte grey, Semi-Gloss orange, Eggshell teal, Satin magenta, High-Gloss gold).
+- 6.5: Mixers show a clear tube per unlocked ingredient filled to its level with the ingredient's symbol; low tubes get an orange outline, empty a thicker red one. The old row of level bars is gone; the "Low:/Empty:" word stays under the mixer's tag.
+- 6.5: Warehouse shelves draw one case per case's worth of stock, rounded up (case = what refills the front, via `frontLimit`), minus cases players are carrying, capped at the shelf's room, lower level first. Can shelf 4 spots; sheen shelf one equal column per unlocked sheen (4 spots each for 1–2 sheens, 2 each for 3–5); cartridge rack up to 4 per unlocked ingredient. Locked products aren't drawn.
 
 ## Development spec: development instructions
 
