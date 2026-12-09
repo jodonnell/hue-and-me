@@ -16,7 +16,7 @@
 | 3    | Days, finances, inventory and storage       | 7/7 ✅   |
 | 4    | Warehouse, equipment and cooperation        | 7/7 ✅   |
 | 5    | Polish, tutorial, balancing and deployment  | 11/11 ✅ |
-| 6    | Playtest feedback: readability and upgrades | 7/9      |
+| 6    | Playtest feedback: readability and upgrades | 8/9      |
 
 How this plan is organized:
 
@@ -391,7 +391,7 @@ From the user's playtest after 5.11 (feedback in their words is quoted in each s
   - The door between the store and the warehouse is two tiles wide (and the doors to later expansions too, if they're one tile). Layout, paths, the camera and placement checks follow; saves of existing campaigns migrate (save format bump if the layout changes there; anything standing where the wider door goes moves to a free spot).
   - **Done when:** tests cover both door tiles walkable, two players passing each other in the doorway, placement refusing to block either tile, and save migration.
 
-- [ ] **6.8 Arrange everything inside**
+- [x] **6.8 Arrange everything inside**
   - "arrange not working great. i feel like you should be able to rearrange all the devices cause why not." User's choice: everything inside except the register, front counter, doors and walls.
   - Between days, every machine (the starting mixer, lid station and shaker too), the can and sheen supplies, worktables, supply racks, storage shelves and warehouse racks can be moved and rotated anywhere in the store, warehouse and expansions where it fits. Fix what makes arranging feel bad today (find out in play first: selection, moving, feedback on why a spot is refused, rotating, keyboard and mouse) and make it obvious: pick up with a click or key, a ghost that shows green or red with the reason, put down, undo. Validation still keeps walking paths, the queue, collection spots, doors, the employee opening and every station's working side clear; cans kept on a moved shelf or machine move with it. Both players see the arrangement; saved.
   - **Done when:** tests cover moving each kind of thing (starting machines, supplies, shelves with cans on them, warehouse racks), refused spots with their reasons, rotating, undo, saves, the bots still working in a rearranged store, and a networked arrangement.
@@ -653,6 +653,12 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 6.7: Every door is two tiles wide (config tile rows only): store–warehouse at (13,5)–(13,6), beside the desk's employee opening ((13,4) is blocked by shelf unit 4's west side); bulk supply room (20,2)–(20,3); production annex (20,9)–(20,10). The extension already opens along its whole south wall.
 - 6.7: No save format or protocol bump: saves hold only the expansion count and machine spots, no spot valid before became invalid (tested against a rebuilt narrow-door layout), and the layout reaches the guest in snapshots. A machine saved on a door tile still moves to the first free spot.
 - 6.7: The economy test's late-game loss limit for a good pair (days 21–30) is 7% (was 6%): bot paths changed and seed 1 loses 4 of 62 instead of 3; over seeds 1–6, days 13–30 lose 15 customers with either door.
+- 6.8: Everything inside moves between days except `CONFIG.arrange.fixedStations`: register, pickup area, front counter, the desk end and shelf-2 (the desk's storage counter), and the two retail aisles. Things may stand on any staff floor (behind the desk, warehouse, expansions), never the customer floor, the employee opening, a spawn tile, or a doorway or the tiles beside one (including rooms not bought yet); no "against a wall" rule.
+- 6.8: Spots (and working tiles) of shelf units not built yet stay reserved ("That's kept clear for a shelf upgrade."); a moved, built unit keeps its place through later upgrades. A move that would newly cut any player off from the spawns is refused ("It would shut someone in."); players pushed aside go to the nearest reachable free tile.
+- 6.8: New machines go first to the `o` equipment area, then any valid staff-floor tile (`machineRoomFor`), so the shop's room grows from 10 to 21 at the start; the default economy is unchanged.
+- 6.8: Saves store moved starting stations in `arranged: {id,x,y,facing}[]` (format 14, `migrateV13` adds `[]`; `SAVE_CONFIG.maxArranged` 64; a saved spot that no longer fits leaves the station at its config place; swaps restore). Bought machines are saved as before. `moveMachine` keeps its name and shape for any station; protocol 31. Moves are refused during the tutorial.
+- 6.8: Arrange is a top-level day-panel tab: a top-down plan of the staff floor plus a one-tile border (back wall at the top). Click or arrows + Enter picks up; a ghost shows green, or red with the reason; click/Enter puts down; R / Shift+R turn; Esc puts back; Ctrl/Cmd+Z or Undo undoes (a per-player list of your own moves, sent as ordinary moves the host checks). Fixed stations are hatched. While your move is on its way, pickups, drops and undo wait ("Just a moment…"); host refusals are reported to the sender and leave Undo. Short windows (under 40rem) get a compact layout.
+- 6.8: The playtest bots re-read the can supply, sheen supply, register and bin positions each tick.
 
 ## Development spec: development instructions
 

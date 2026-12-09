@@ -7,12 +7,21 @@ import {
   type Config,
   type MachineSpec,
   type MachineSpot,
+  type ShelfUnit,
 } from './config'
-import { expansionsOwned } from './expansions'
+import { expansionRows, expansionsOwned } from './expansions'
 import { log } from './log'
 import { canistersOf } from './restocking'
 import { matchMix, recipeUnits, totalOunces } from './paint'
-import { footprintTiles, interactionTiles, isSolidTile, tileAt, tilesAlongSide } from './store'
+import {
+  TILE_LEGEND,
+  footprintTiles,
+  interactionTiles,
+  isSolidTile,
+  reachableTiles,
+  tileAt,
+  tilesAlongSide,
+} from './store'
 import type {
   Can,
   Direction,
@@ -53,11 +62,11 @@ import type {
  * Placing. A bought machine goes to the first spot of the open equipment area behind the front
  * desk (the layout's `equipment` tiles) where it fits: the area's preferred spots first
  * (`CONFIG.equipmentArea.spots`), then any tile and working side; buying one is refused when none
- * is left. Between days the players move and turn the machines they bought (`arrange.ts`); the
- * starting mixer, lid station and shaker stay on the back wall. Wherever a machine goes, it must
- * stand on free equipment floor, be worked from open employee floor no other station is worked
- * from, and leave every station, the employee opening and the warehouse door reachable, with
- * every shelf upgrade built (`placementProblem`). A save keeps each bought machine's place
+ * is left. Between days the players move and turn any machine, the starting ones too, and
+ * everything else inside but the desk (6.8, `arrange.ts`). Wherever a station goes, it must stand
+ * on free staff floor, be worked from open employee floor no other station is worked from, and
+ * leave every station, the employee opening and every door reachable, with every shelf upgrade
+ * built (`placementProblem`). A save keeps each bought machine's place
  * (`placedMachines`) and builds them there again (`withPlacedMachines`).
  *
  * States. Every machine slot has a state players can read (`machineStatuses`, the UI spec's
@@ -187,15 +196,24 @@ function startingIds(config: Config): Set<string> {
   return new Set(config.store.stations.map((s) => s.id))
 }
 
-/**
- * True for a machine the players may move between days: one they bought. The starting mixer, lid
- * station and shaker stay on the back wall with the supplies.
- */
-export function isMovableMachine(
+/** True for a machine the players bought (not one the starting store came with). */
+export function isBoughtMachine(
   station: Readonly<Pick<Station, 'id' | 'machine'>>,
   config: Config = CONFIG
 ): boolean {
   return station.machine !== null && !startingIds(config).has(station.id)
+}
+
+/**
+ * True for a station the players may pick up, move and turn between days (6.8, `arrange.ts`):
+ * everything inside except the front desk and the retail aisles (`CONFIG.arrange.fixedStations`)
+ * and anything customers use. Walls and doors are tiles, so they never move.
+ */
+export function isMovableStation(
+  station: Readonly<Pick<Station, 'id' | 'customerFacing'>>,
+  config: Config = CONFIG
+): boolean {
+  return station.customerFacing === 'none' && !config.arrange.fixedStations.includes(station.id)
 }
 
 /**
@@ -219,7 +237,7 @@ export function placedMachines(
   config: Config = CONFIG
 ): PlacedMachine[] {
   return layout.stations.flatMap((s) =>
-    s.machine && isMovableMachine(s, config)
+    s.machine && isBoughtMachine(s, config)
       ? [{ kind: s.machine, id: s.id, x: s.x, y: s.y, facing: s.facing }]
       : []
   )
@@ -264,32 +282,34 @@ export function machineFootprint(
   }
 }
 
+/**
+ * The tiles a station covers moved to a spot and turned to be worked from its side: it keeps its
+ * length along its working side and its depth, so a 2-wide shelf worked from the south is 2 tall
+ * once worked from the east or west.
+ */
+export function turnedFootprint(
+  station: Readonly<Pick<Station, 'width' | 'height' | 'facing'>>,
+  spot: Readonly<MachineSpot>
+): Pick<Station, 'x' | 'y' | 'width' | 'height' | 'facing'> {
+  const along = station.facing === 'north' || station.facing === 'south'
+  const length = along ? station.width : station.height
+  const depth = along ? station.height : station.width
+  const across = spot.facing === 'west' || spot.facing === 'east'
+  return {
+    x: spot.x,
+    y: spot.y,
+    width: across ? depth : length,
+    height: across ? length : depth,
+    facing: spot.facing,
+  }
+}
+
 const STEPS: readonly TilePoint[] = [
   { x: 0, y: -1 },
   { x: -1, y: 0 },
   { x: 1, y: 0 },
   { x: 0, y: 1 },
 ]
-
-/** Tiles players can walk to from the first spawn tile. */
-function reachable(layout: Readonly<StoreLayout>, config: Config): Set<string> {
-  const start = config.store.spawns[0]
-  const seen = new Set<string>()
-  if (!start || isSolidTile(layout, start.x, start.y)) return seen
-  seen.add(`${start.x},${start.y}`)
-  const queue: TilePoint[] = [start]
-  for (let i = 0; i < queue.length; i++) {
-    const t = queue[i]
-    for (const step of STEPS) {
-      const n = { x: t.x + step.x, y: t.y + step.y }
-      const key = `${n.x},${n.y}`
-      if (seen.has(key) || isSolidTile(layout, n.x, n.y)) continue
-      seen.add(key)
-      queue.push(n)
-    }
-  }
-  return seen
-}
 
 /**
  * The doors players must always be able to get through: the floor in front of the locked
@@ -317,6 +337,39 @@ function nextToDoorway(layout: Readonly<StoreLayout>, t: TilePoint): boolean {
   return [{ x: 0, y: 0 }, ...STEPS].some(
     (step) => tileAt(layout, t.x + step.x, t.y + step.y)?.area === 'doorway'
   )
+}
+
+/**
+ * The doorways of the expansions not built yet, as tiles of the store with every expansion built
+ * (cached per config): the floor beside them is kept clear now, so buying one never finds its
+ * doorway blocked (6.8: things can stand anywhere on the staff floor).
+ */
+const laterDoorwayCache = new WeakMap<Config, TilePoint[]>()
+
+function allDoorways(config: Config): TilePoint[] {
+  const cached = laterDoorwayCache.get(config)
+  if (cached) return cached
+  const tiles: TilePoint[] = []
+  expansionRows(config.expansions.length, config).forEach((row, y) => {
+    for (const [x, char] of [...row].entries()) {
+      if (TILE_LEGEND[char]?.area === 'doorway') tiles.push({ x, y })
+    }
+  })
+  laterDoorwayCache.set(config, tiles)
+  return tiles
+}
+
+/** Floor tiles of the layout beside a doorway a later expansion opens (see `allDoorways`). */
+function laterDoorSides(layout: Readonly<StoreLayout>, config: Config): TilePoint[] {
+  const tiles: TilePoint[] = []
+  for (const door of allDoorways(config)) {
+    if (tileAt(layout, door.x, door.y)?.area === 'doorway') continue
+    for (const step of STEPS) {
+      const n = { x: door.x + step.x, y: door.y + step.y }
+      if (tileAt(layout, n.x, n.y)?.kind === 'floor') tiles.push(n)
+    }
+  }
+  return tiles
 }
 
 /** What players call each kind of station, for messages. */
@@ -363,7 +416,7 @@ export function stationLabel(
  * expansion with the floor on both sides of it.
  */
 export function reachProblem(layout: Readonly<StoreLayout>, config: Config = CONFIG) {
-  const open = reachable(layout, config)
+  const open = reachableTiles(layout, config)
   const has = (t: TilePoint) => open.has(`${t.x},${t.y}`)
   if (!config.store.spawns.every(has)) return 'It would block a way through.'
   for (const station of layout.stations) {
@@ -384,6 +437,9 @@ export function reachProblem(layout: Readonly<StoreLayout>, config: Config = CON
       ? 'It would block a doorway.'
       : 'It would block the warehouse door.'
   }
+  if (!laterDoorSides(layout, config).every(has)) {
+    return 'It would block the way to a room you can add later.'
+  }
   return null
 }
 
@@ -395,15 +451,34 @@ function overlapsBox(
 }
 
 /**
- * The layout with every unit of the completed-paint shelf built (`CONFIG.storage.shelves`), as
- * the largest upgrade builds it (a unit replaces any decorative station it stands on): what a
- * machine is checked against, so no shelf bought later is ever blocked by one.
+ * The shelf units (`CONFIG.storage.shelves`) the layout doesn't have yet, where a shelf upgrade
+ * builds them, leaving out `except` (a unit being moved).
  */
-function withEveryShelfUnit(layout: Readonly<StoreLayout>, config: Config): StoreLayout {
-  const units = config.storage.shelves
+function unbuiltShelfUnits(
+  layout: Readonly<StoreLayout>,
+  config: Config,
+  except?: string
+): readonly ShelfUnit[] {
+  return config.storage.shelves.filter(
+    (u) => u.id !== except && !layout.stations.some((s) => s.id === u.id)
+  )
+}
+
+/**
+ * The layout with every unit of the completed-paint shelf built: the units it has where they
+ * stand (6.8: players move them), the others where a shelf upgrade builds them, as the largest
+ * upgrade builds them (a unit replaces any decorative station it stands on). What a station is
+ * checked against, so no shelf bought later is ever blocked by one. `except` is left out (the unit
+ * being placed).
+ */
+function withEveryShelfUnit(
+  layout: Readonly<StoreLayout>,
+  config: Config,
+  except?: string
+): StoreLayout {
+  const units = unbuiltShelfUnits(layout, config, except)
   const stations = layout.stations.filter(
-    (s) =>
-      !units.some((u) => u.id === s.id) && (s.interactive || !units.some((u) => overlapsBox(s, u)))
+    (s) => s.interactive || !units.some((u) => overlapsBox(s, u))
   )
   for (const unit of units) {
     stations.push({
@@ -418,15 +493,21 @@ function withEveryShelfUnit(layout: Readonly<StoreLayout>, config: Config): Stor
   return { ...layout, stations }
 }
 
+/** Where things may stand, for messages. */
+const STAFF_FLOOR = 'Only on the staff floor: behind the desk or in the back rooms.'
+
 /**
  * Why `station` can't stand in `layout` (which doesn't hold it yet), or `null` if it can (the
- * Warehouse spec's checks for collisions, doors, pathways and machine access):
+ * Warehouse spec's checks for collisions, doors, pathways and machine access; 6.8: for anything
+ * players arrange, not just machines):
  *
- * - its footprint is on free floor of the equipment area, not on or next to a doorway;
- * - it's worked from open employee floor that no other station is worked from (shelf units the
- *   shelf upgrades will build included), so every station has its own working spot;
- * - every station (and every shelf unit a later upgrade builds), the employee opening, the
- *   warehouse door and both spawn tiles can still be walked to (`reachProblem`).
+ * - its footprint is on free staff floor (behind the desk, the warehouse and the expansions; not
+ *   the customer floor, the employee opening, a spawn tile, a doorway or next to one, a later
+ *   expansion's doorway included) and off the place of any shelf unit an upgrade will build;
+ * - if it's worked, it's worked from open staff floor that no other station is worked from (shelf
+ *   units the shelf upgrades will build included), so every station has its own working spot;
+ * - every station (and every shelf unit a later upgrade builds), the employee opening, every door
+ *   and both spawn tiles can still be walked to (`reachProblem`).
  *
  * Customers never come behind the desk, so their paths, the queue and the collection spots are
  * never in the way.
@@ -436,27 +517,43 @@ export function placementProblem(
   station: Readonly<Station>,
   config: Config = CONFIG
 ): string | null {
+  const laterDoors = allDoorways(config)
+  const unbuilt = unbuiltShelfUnits(layout, config, station.id)
+  const kept = (t: TilePoint) =>
+    unbuilt.some(
+      (u) =>
+        footprintTiles(u).some((f) => f.x === t.x && f.y === t.y) ||
+        tilesAlongSide(u, u.facing).some((w) => w.x === t.x && w.y === t.y)
+    )
   for (const t of footprintTiles(station)) {
     const tile = tileAt(layout, t.x, t.y)
-    if (tile?.kind !== 'floor' || tile.area !== 'equipment') {
-      return expansionsOwned(layout, config) > 0
-        ? 'Machines go on the open equipment floor.'
-        : 'Machines go on the open floor behind the desk.'
+    if (tile?.kind !== 'floor' || tile.zone !== 'employee') return STAFF_FLOOR
+    if (tile.area === 'employeeOpening') return 'It would block the employee opening.'
+    if (config.store.spawns.some((p) => p.x === t.x && p.y === t.y)) {
+      return "That's where you start the day."
     }
     if (isSolidTile(layout, t.x, t.y)) return 'Something is already there.'
-    if (nextToDoorway(layout, t)) return 'It would block a doorway.'
+    const nearLaterDoor = laterDoors.some((d) => Math.abs(d.x - t.x) + Math.abs(d.y - t.y) <= 1)
+    if (nextToDoorway(layout, t) || nearLaterDoor) return 'It would block a doorway.'
+    if (kept(t)) return "That's kept clear for a shelf upgrade."
   }
-  const full = withEveryShelfUnit(layout, config)
-  for (const t of tilesAlongSide(station, station.facing)) {
-    const tile = tileAt(layout, t.x, t.y)
-    if (tile?.kind !== 'floor' || tile.zone !== 'employee' || isSolidTile(full, t.x, t.y)) {
-      return "It couldn't be worked from there."
+  const full = withEveryShelfUnit(layout, config, station.id)
+  if (station.interactive) {
+    for (const t of tilesAlongSide(station, station.facing)) {
+      const tile = tileAt(layout, t.x, t.y)
+      if (tile?.kind !== 'floor' || tile.zone !== 'employee' || isSolidTile(full, t.x, t.y)) {
+        return "It couldn't be worked from there."
+      }
+      // Decorative stations (the warehouse's bulk storage) aren't worked, so their side is free.
+      const other = full.stations.find(
+        (s) => s.interactive && interactionTiles(s).some((w) => w.x === t.x && w.y === t.y)
+      )
+      if (other) {
+        return unbuilt.some((u) => u.id === other.id)
+          ? "That's kept clear for a shelf upgrade."
+          : `That's where ${stationLabel(other, config)} is worked from.`
+      }
     }
-    // Decorative stations (the warehouse's bulk storage) aren't worked, so their side is free.
-    const other = full.stations.find(
-      (s) => s.interactive && interactionTiles(s).some((w) => w.x === t.x && w.y === t.y)
-    )
-    if (other) return `That's where ${stationLabel(other, config)} is worked from.`
   }
   if (layout.stations.some((s) => s.id === station.id)) return 'That id is taken.'
   return reachProblem({ ...full, stations: [...full.stations, station] }, config)
@@ -484,13 +581,22 @@ function machineStation(
 /**
  * Where a new machine may go, in the order tried: the equipment area's spots
  * (`CONFIG.equipmentArea.spots`, which pack the starting area best), then every tile of the
- * equipment area, row by row, with each working side.
+ * equipment area, row by row, with each working side, then (6.8: players may have filled it by
+ * moving things in) every other tile of the staff floor the same way.
  */
 function candidateSpots(layout: Readonly<StoreLayout>, config: Config): MachineSpot[] {
   const spots: MachineSpot[] = [...config.equipmentArea.spots]
   for (let y = 0; y < layout.height; y++) {
     for (let x = 0; x < layout.width; x++) {
       if (tileAt(layout, x, y)?.area !== 'equipment') continue
+      for (const facing of ['west', 'north', 'east', 'south'] as const) spots.push({ x, y, facing })
+    }
+  }
+  // Players may have filled the equipment area with other things (6.8): any staff floor will do.
+  for (let y = 0; y < layout.height; y++) {
+    for (let x = 0; x < layout.width; x++) {
+      const tile = tileAt(layout, x, y)
+      if (tile?.kind !== 'floor' || tile.zone !== 'employee' || tile.area === 'equipment') continue
       for (const facing of ['west', 'north', 'east', 'south'] as const) spots.push({ x, y, facing })
     }
   }
@@ -513,7 +619,7 @@ function firstFit(
 
 /**
  * Where a machine of this kind would go: a new station (with the next free id) at the first spot
- * of the equipment area where it fits (`candidateSpots`), or `null` when there's no room.
+ * where it fits (`candidateSpots`: the equipment area first), or `null` when there's no room.
  */
 export function machinePlacement(
   layout: Readonly<StoreLayout>,
@@ -522,6 +628,31 @@ export function machinePlacement(
 ): Station | null {
   const id = nextMachineId(new Set(layout.stations.map((s) => s.id)), kind)
   return firstFit(layout, kind, id, config)
+}
+
+/**
+ * How many machines of this kind could be built one after another (each in the first spot it
+ * fits, like `withMachine`), up to `limit`. One pass over the spots: a spot one doesn't fit in
+ * stays unfit once more are built.
+ */
+export function machineRoomFor(
+  layout: Readonly<StoreLayout>,
+  kind: MachineKind,
+  limit: number,
+  config: Config = CONFIG
+): number {
+  const spots = candidateSpots(layout, config)
+  const taken = new Set(layout.stations.map((s) => s.id))
+  let current = layout
+  let room = 0
+  for (let i = 0; i < spots.length && room < limit; i++) {
+    const station = machineStation(nextMachineId(taken, kind), kind, spots[i], config)
+    if (placementProblem(current, station, config) !== null) continue
+    taken.add(station.id)
+    current = { ...current, stations: [...current.stations, station] }
+    room += 1
+  }
+  return room
 }
 
 /** The layout with a machine of this kind built in the first spot it fits, or `null` if none. */
@@ -609,6 +740,126 @@ export function withPlacedMachines(
   // In the order bought, as they were.
   const stations = built.filter((s): s is Station => s !== null)
   return { layout: { ...layout, stations: [...layout.stations, ...stations] }, dropped }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Arranged stations (6.8)
+
+/**
+ * A station the store came with (the starting store's, an expansion's or a shelf unit) and where
+ * players moved it: its footprint's top-left tile and its working side. Bought machines are kept
+ * apart (`PlacedMachine`), with their kinds.
+ */
+export interface ArrangedStation extends MachineSpot {
+  id: string
+}
+
+function stationOf(layout: Readonly<StoreLayout>, id: string): Station {
+  const found = layout.stations.find((s) => s.id === id)
+  if (!found) throw new Error(`No station "${id}"`)
+  return found
+}
+
+const defaultSpotCache = new WeakMap<Config, Map<string, MachineSpot>>()
+
+/**
+ * Where each station the store comes with stands until it's moved: the starting store's, the
+ * expansions' and the shelf units' places in config (cached per config).
+ */
+function defaultSpots(config: Config): Map<string, MachineSpot> {
+  const cached = defaultSpotCache.get(config)
+  if (cached) return cached
+  const spots = new Map<string, MachineSpot>()
+  const stations = [
+    ...config.store.stations,
+    ...config.expansions.flatMap((e) => e.stations),
+    ...config.storage.shelves,
+  ]
+  for (const { id, x, y, facing } of stations) spots.set(id, { x, y, facing })
+  defaultSpotCache.set(config, spots)
+  return spots
+}
+
+/** True if `id` names a station the store comes with (see `defaultSpots`). */
+export function isConfigStationId(id: string, config: Config = CONFIG): boolean {
+  return defaultSpots(config).has(id)
+}
+
+/**
+ * The stations the store came with that players have moved or turned (6.8), in layout order:
+ * what a save keeps besides the bought machines. Stations still where config puts them aren't
+ * listed, so a retuned config moves them with it.
+ */
+export function arrangedStations(
+  layout: Readonly<StoreLayout>,
+  config: Config = CONFIG
+): ArrangedStation[] {
+  const spots = defaultSpots(config)
+  return layout.stations.flatMap((s) => {
+    const spot = spots.get(s.id)
+    if (!spot || isBoughtMachine(s, config) || !isMovableStation(s, config)) return []
+    if (spot.x === s.x && spot.y === s.y && spot.facing === s.facing) return []
+    return [{ id: s.id, x: s.x, y: s.y, facing: s.facing }]
+  })
+}
+
+/**
+ * The layout with the stations it came with moved where a save says players put them: each goes
+ * there if it fits (`placementProblem`, against everything else as it stands; tried again after
+ * the others have moved, and the ones left all at once, so stations can trade places), and stays
+ * where it is otherwise (logged). Unknown ids, fixed stations and bought machines are skipped.
+ */
+export function withArrangedStations(
+  layout: StoreLayout,
+  arranged: readonly Readonly<ArrangedStation>[],
+  config: Config = CONFIG
+): StoreLayout {
+  let current = layout
+  let pending = arranged.filter((a) => {
+    const station = layout.stations.find((s) => s.id === a.id)
+    return (
+      station !== undefined &&
+      isDirection(a.facing) &&
+      isMovableStation(station, config) &&
+      !isBoughtMachine(station, config)
+    )
+  })
+  for (let progress = true; progress && pending.length > 0;) {
+    progress = false
+    pending = pending.filter((a) => {
+      const station = current.stations.find((s) => s.id === a.id)
+      if (!station) return false
+      const moved = { ...station, ...turnedFootprint(station, a) }
+      const others = { ...current, stations: current.stations.filter((s) => s !== station) }
+      if (placementProblem(others, moved, config) !== null) return true
+      current = {
+        ...current,
+        stations: current.stations.map((s) => (s === station ? moved : s)),
+      }
+      progress = true
+      return false
+    })
+  }
+  if (pending.length > 1) {
+    // Stations that traded places: each waits for the other, so try them all at once.
+    const targets = new Map(pending.map((a) => [a.id, a]))
+    const together = {
+      ...current,
+      stations: current.stations.map((s) => {
+        const a = targets.get(s.id)
+        return a ? { ...s, ...turnedFootprint(s, a) } : s
+      }),
+    }
+    const fits = pending.every((a) => {
+      const station = stationOf(together, a.id)
+      const others = { ...together, stations: together.stations.filter((s) => s !== station) }
+      return placementProblem(others, station, config) === null
+    })
+    if (fits) return together
+  }
+  for (const a of pending)
+    log.warn('Station kept in its place: the saved one is taken', { id: a.id })
+  return current
 }
 
 // ---------------------------------------------------------------------------------------------

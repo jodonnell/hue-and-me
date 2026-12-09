@@ -628,15 +628,15 @@ describe('the shop between days', () => {
   }
 
   /** Opens Upgrades, then one of its tabs. */
-  function upgrades(tab: 'Machines' | 'Shelf' | 'Warehouse' | 'Arrange') {
+  function upgrades(tab: 'Machines' | 'Shelf' | 'Warehouse') {
     fireEvent.click(screen.getByRole('tab', { name: 'Upgrades' }))
     fireEvent.click(screen.getByRole('tab', { name: tab }))
   }
 
-  it('opens on the results, with tabs for supplies and upgrades', () => {
+  it('opens on the results, with tabs for supplies, upgrades and arranging', () => {
     shopPanel(atResults())
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
-    expect(tabs).toEqual(['Results', 'Supplies', 'Upgrades'])
+    expect(tabs).toEqual(['Results', 'Supplies', 'Upgrades', 'Arrange'])
     expect(screen.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText(/Rating:/)).toBeInTheDocument()
     expect(screen.getByText('Cart: empty.')).toBeInTheDocument()
@@ -746,7 +746,7 @@ describe('the shop between days', () => {
     expect(screen.getByRole('button', { name: 'Add Matte' })).toBeEnabled()
   })
 
-  it('keeps machines, the shelf, the warehouse and arranging under Upgrades', () => {
+  it('keeps machines, the shelf and the warehouse under Upgrades (6.8: Arrange has its own tab)', () => {
     shopPanel(atResults())
     fireEvent.click(screen.getByRole('tab', { name: 'Upgrades' }))
     const sub = within(screen.getByRole('tablist', { name: 'Upgrades' }))
@@ -754,7 +754,6 @@ describe('the shop between days', () => {
       'Machines',
       'Shelf',
       'Warehouse',
-      'Arrange',
     ])
     upgrades('Shelf')
     expect(screen.getByText(/The shelf holds 2 cans/)).toBeInTheDocument()
@@ -768,7 +767,7 @@ describe('the shop between days', () => {
     const { onCartChange } = shopPanel({ ...atResults(), cash })
     upgrades('Machines')
     // 5.10: the warehouse's floor is there from day 1.
-    expect(screen.getByText(/room for 10 more machines/)).toBeInTheDocument()
+    expect(screen.getByText(/room for 21 more machines/)).toBeInTheDocument()
     expect(screen.queryByText(/Express shaker/)).toBeNull()
     // The cash covers a shaker but not a mixer.
     expect(CONFIG.equipment.mixer).toBeGreaterThan(cash)
@@ -783,7 +782,7 @@ describe('the shop between days', () => {
       cash: 1000,
     })
     upgrades('Machines')
-    expect(screen.getByText(/room for 9 more machines/)).toBeInTheDocument()
+    expect(screen.getByText(/room for 20 more machines/)).toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'Shaker in cart' })).toHaveTextContent('1')
     expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(
       `$${CONFIG.equipment.shaker}`
@@ -862,7 +861,11 @@ describe('the shop between days', () => {
   it('opens on the supplies before opening, with what is new today in one line', () => {
     const dev = { ...CONFIG, debug: { ...CONFIG.debug, startDay: 5 } }
     shopPanel(createGame(2, dev))
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Supplies', 'Upgrades'])
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Supplies',
+      'Upgrades',
+      'Arrange',
+    ])
     expect(screen.getByRole('tab', { name: 'Supplies' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('New today:').closest('p')).toHaveTextContent(
       /^New today: .*Red.*orders of up to 2 cans/

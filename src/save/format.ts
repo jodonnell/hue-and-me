@@ -13,6 +13,7 @@ import {
   emptyCanContents,
   emptyStats,
   fitShelfCapacity,
+  isConfigStationId,
   isDirection,
   isMachineId,
   keptValue,
@@ -33,6 +34,7 @@ import {
   type CanContents,
   type ClosingValue,
   type MachineKind,
+  type ArrangedStation,
   type PlacedMachine,
   type PlayerId,
   type Stock,
@@ -474,6 +476,17 @@ function migrateV12(save: Fields): Fields {
   return { ...save, version: 13, campaign: { ...next, stock: filled.stock, front: filled.front } }
 }
 
+/**
+ * Format 13 → format 14 (6.8: arranging everything inside). Format 14 lists the stations the
+ * store came with that players moved (`arranged`); older campaigns never moved any, so their
+ * stores stand as config builds them, with the bought machines where they were.
+ */
+function migrateV13(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 14 }
+  return { ...save, version: 14, campaign: { ...campaign, arranged: [] } }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -488,6 +501,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   10: migrateV10,
   11: migrateV11,
   12: migrateV12,
+  13: migrateV13,
 }
 
 export interface FormatOptions {
@@ -700,6 +714,37 @@ function decodeMachines(value: unknown): PlacedMachine[] | null {
   return machines
 }
 
+/**
+ * The stations the store came with that players moved (6.8): a list of at most
+ * `SAVE_CONFIG.maxArranged` entries `{ id, x, y, facing }`, each a different id with a tile inside
+ * the largest store (anything else refuses the save). An id the game doesn't know (a station
+ * since retired) is left out. Whether each still fits there is up to the game: one that doesn't
+ * stays where config puts it (`withArrangedStations`).
+ */
+function decodeArranged(value: unknown): ArrangedStation[] | null {
+  if (!Array.isArray(value) || value.length > SAVE_CONFIG.maxArranged) return null
+  const arranged: ArrangedStation[] = []
+  const ids = new Set<string>()
+  for (const entry of value as unknown[]) {
+    if (!isObject(entry)) return null
+    const id = field(entry, 'id')
+    const x = int(field(entry, 'x'), 0, SAVE_CONFIG.maxTile)
+    const y = int(field(entry, 'y'), 0, SAVE_CONFIG.maxTile)
+    const facing = field(entry, 'facing')
+    if (x === null || y === null || !isDirection(facing)) return null
+    if (typeof id !== 'string' || id.length > SAVE_CONFIG.maxStationIdChars || ids.has(id)) {
+      return null
+    }
+    ids.add(id)
+    if (!isConfigStationId(id, CONFIG)) {
+      log.warn('Unknown station left out of a save', { id: id.slice(0, 32) })
+      continue
+    }
+    arranged.push({ id, x, y, facing })
+  }
+  return arranged
+}
+
 function decodeCampaign(value: unknown): CampaignState | null {
   if (!isObject(value)) return null
   const players = decodePlayers(field(value, 'players'))
@@ -731,7 +776,9 @@ function decodeCampaign(value: unknown): CampaignState | null {
   const machines = decodeMachines(field(value, 'machines'))
   // More expansions than the game has (some retired in tuning): all it has.
   const savedExpansions = int(field(value, 'expansions'), 0, SAVE_CONFIG.maxUnlockEntries)
+  const arranged = decodeArranged(field(value, 'arranged'))
   if (!closing || savedCapacity === null || !machines || savedExpansions === null) return null
+  if (!arranged) return null
   const shelfCapacity = fitShelfCapacity(savedCapacity)
   const expansions = Math.min(savedExpansions, CONFIG.expansions.length)
   return {
@@ -748,6 +795,7 @@ function decodeCampaign(value: unknown): CampaignState | null {
     shelfCapacity,
     expansions,
     machines,
+    arranged,
     day,
   }
 }

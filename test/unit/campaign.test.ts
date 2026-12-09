@@ -86,6 +86,7 @@ describe('captureCampaign', () => {
       // 5.10: the warehouse is part of every store.
       expansions: 1,
       machines: [],
+      arranged: [],
       day: 1,
     })
   })
@@ -114,6 +115,7 @@ describe('createGameFromCampaign', () => {
     shelfCapacity: 2,
     expansions: 1,
     machines: [],
+    arranged: [],
     day: 1,
   }
 
@@ -349,6 +351,7 @@ describe('saving unfinished business', () => {
       shelfCapacity: 2,
       expansions: 0,
       machines: [],
+      arranged: [],
       day: 1,
     })
     expect(game.cash).toBe(234)

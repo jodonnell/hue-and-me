@@ -16,6 +16,7 @@ import {
   placementProblem,
   reachProblem,
   tick,
+  footprintTiles,
   tileAt,
   withExpansions,
   withPlacedMachines,
@@ -276,7 +277,11 @@ describe('two-tile doors (6.7)', () => {
         for (const kind of MACHINE_KINDS) {
           for (const facing of ['north', 'south', 'east', 'west'] as const) {
             const station = machine(kind, { x, y, facing }, 'shaker-9')
-            if (placementProblem(before, station, narrow) !== null) continue
+            // Machines only stood on equipment floor before 6.8 (saves from then hold no more).
+            const onEquipment = footprintTiles(station).every(
+              (t) => tileAt(before, t.x, t.y)?.area === 'equipment'
+            )
+            if (!onEquipment || placementProblem(before, station, narrow) !== null) continue
             checked++
             expect(placementProblem(after, station), `${kind} ${x},${y} ${facing}`).toBeNull()
           }

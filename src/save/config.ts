@@ -8,7 +8,7 @@
  * whenever a save changes shape or meaning, and add a migration from the old version in
  * `format.ts`, so older saves still load.
  */
-export const SAVE_FORMAT_VERSION = 13
+export const SAVE_FORMAT_VERSION = 14
 
 /**
  * The version of the save-code wrapper (`HUE<n>.<checksum>.<data>`): how the JSON is packed, not
@@ -56,6 +56,8 @@ export const SAVE_CONFIG = {
   maxOrderSize: 16,
   /** Most machines bought in a saved campaign. */
   maxMachines: 64,
+  /** Most stations the store came with that a saved campaign lists as moved (6.8). */
+  maxArranged: 64,
   /** Largest tile coordinate a saved machine may stand at. */
   maxTile: 255,
   /** Campaign ids: this many random bytes, as lowercase hex. */

@@ -221,6 +221,7 @@ describe('parseSave', () => {
           shelfCapacity: 2,
           expansions: 0,
           machines: [],
+          arranged: [],
           day: 1,
         },
       })
@@ -300,7 +301,7 @@ describe('parseSave', () => {
         },
       }),
     })
-    expect(SAVE_FORMAT_VERSION).toBe(13)
+    expect(SAVE_FORMAT_VERSION).toBe(14)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -924,7 +925,7 @@ describe('format 13: the warehouse from the start (5.10)', () => {
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
     const campaign = parsed.save.campaign
-    expect(parsed.save.version).toBe(13)
+    expect(parsed.save.version).toBe(SAVE_FORMAT_VERSION)
     expect(campaign.expansions).toBe(1)
     expect(campaign.unlocks.expansions).toEqual(['warehouse'])
     // Up front: all 4 cans (6 would fit), 4 of each unlocked sheen or what there is (Eggshell
@@ -955,6 +956,58 @@ describe('format 13: the warehouse from the start (5.10)', () => {
     expect(parsed.ok && parsed.save.campaign.expansions).toBe(2)
     for (const front of [undefined, null, { ...emptyFront(), emptyCans: -1 }]) {
       expect(parseSave(rawCampaign({ front }))).toEqual({ ok: false, error: 'invalid' })
+    }
+  })
+})
+
+describe('format 14: arranging everything inside (6.8)', () => {
+  const arranged = [
+    { id: 'mixer-1', x: 3, y: 3, facing: 'south' },
+    { id: 'shelf-1', x: 9, y: 3, facing: 'west' },
+    { id: 'can-cases', x: 16, y: 5, facing: 'north' },
+  ]
+
+  it('loads a format 13 save with nothing moved, and keeps a format 14 save’s moves', () => {
+    const { arranged: _arranged, ...old } = raw().campaign as Record<string, unknown>
+    void _arranged
+    const v13 = { ...raw(), version: 13, campaign: old }
+    const parsed = parseSave(v13)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.save.version).toBe(14)
+    expect(parsed.save.campaign.arranged).toEqual([])
+    expect(parsed.save.campaign).toEqual(sampleSave().campaign)
+    const kept = parseSave(rawCampaign({ arranged }))
+    expect(kept.ok && kept.save.campaign.arranged).toEqual(arranged)
+  })
+
+  it('leaves out stations the game no longer has, and refuses malformed moves', () => {
+    const parsed = parseSave(
+      rawCampaign({ arranged: [...arranged, { id: 'retired-thing', x: 1, y: 1, facing: 'east' }] })
+    )
+    expect(parsed.ok && parsed.save.campaign.arranged).toEqual(arranged)
+    const bad: unknown[] = [
+      undefined,
+      null,
+      'mixer-1',
+      [{ id: 'mixer-1', x: 3, y: 3, facing: 'up' }],
+      [{ id: 'mixer-1', x: -1, y: 3, facing: 'south' }],
+      [{ id: 'mixer-1', x: SAVE_CONFIG.maxTile + 1, y: 3, facing: 'south' }],
+      [{ id: 7, x: 3, y: 3, facing: 'south' }],
+      [{ id: 'x'.repeat(SAVE_CONFIG.maxStationIdChars + 1), x: 3, y: 3, facing: 'south' }],
+      [arranged[0], arranged[0]],
+      Array.from({ length: SAVE_CONFIG.maxArranged + 1 }, (_, i) => ({
+        id: `shelf-${i}`,
+        x: 1,
+        y: 1,
+        facing: 'south',
+      })),
+    ]
+    for (const value of bad) {
+      expect(parseSave(rawCampaign({ arranged: value })), JSON.stringify(value)).toEqual({
+        ok: false,
+        error: 'invalid',
+      })
     }
   })
 })

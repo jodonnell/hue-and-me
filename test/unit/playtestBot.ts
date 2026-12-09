@@ -680,10 +680,11 @@ export function runBots(
     }
   })
 
-  const canSupply = station(start, 'canSupply')
-  const sheenSupply = station(start, 'sheenSupply')
-  const register = station(start, 'register')
-  const bin = station(start, 'disposalBin')
+  // Where they stand now (6.8: players move them between days; refreshed each tick).
+  let canSupply = station(start, 'canSupply')
+  let sheenSupply = station(start, 'sheenSupply')
+  let register = station(start, 'register')
+  let bin = station(start, 'disposalBin')
 
   const report = {
     customersArrived: 0,
@@ -1455,6 +1456,10 @@ export function runBots(
       break
     }
     ran += 1
+    canSupply = station(state, 'canSupply')
+    sheenSupply = station(state, 'sheenSupply')
+    register = station(state, 'register')
+    bin = station(state, 'disposalBin')
     if (doRestock && stockLow(state)) state = restock(state, config)
     const inputs: TickInputs = {}
     if (dayAwaitsReady(state.day)) {

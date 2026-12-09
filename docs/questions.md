@@ -93,7 +93,6 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Auto-lid hammer unlock (from 4.1).** Default: day 13 with the other advanced machines. Alternative: earlier, since it saves labour.
 - **Machine build order (from 4.1).** Default: cart (shop) order. Alternative: click order (4.2's placement will let players move them anyway).
 - **Third shaker barely helps a pair (from 4.1).** About 22.7 → 23 cans a day: past two shakers a pair is labour-bound (one mixer, one lid station). Default: leave; a second mixer or the auto-lid is the next step up. Alternative: retune demand or targets.
-- **Moving the starting machines (from 4.2).** Default: no, the starting mixer, lid station and shaker stay by the supplies. Alternative: make them movable too.
 - **Placeable floor before the warehouse (from 4.2).** The 3×2 area holds about 4 one-tile machines. Default: unchanged until the warehouse (4.3). Alternative: open more floor now.
 - **Arranging covers the store (from 4.2).** The Arrange grid sits in the day panel over most of the store. Default: keep. Alternative: an in-world overlay later.
 - **Later expansion conditions (from 4.3).** Default: extension day 13, bulk supply room day 16, annex day 18, each with 18 cans sold. Alternative: cash or rating thresholds.
@@ -151,6 +150,12 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Very crowded store (from 6.6).** With 20+ orders on screen some bubbles still partly overlap. Default: show all, stacked. Alternative: shrink them, or show only the nearest or most urgent.
 - **Highlight for unfinished paint (from 6.6).** Default: only paint Interact would hand over lights a bubble. Alternative: also light for mixed but unfinished cans.
 - **Warehouse door position (from 6.7).** Default: (13,5)–(13,6), so its south tile opens next to the desk's employee opening. Alternative: move or shrink shelf unit 4 to centre the door (changes shelf room).
+- **Arrange in the store itself (from 6.8).** Default: a top-down plan in the day panel. Alternative: an in-world isometric arrange mode with a ghost in the store.
+- **Reserved shelf-upgrade spots (from 6.8).** Default: floor for shelf units not bought yet stays clear. Alternative: build a new unit at the first free spot when bought (frees floor, less predictable).
+- **The desk's storage counter (from 6.8).** Default: fixed, as part of the desk. Alternative: movable, leaving a gap in the desk.
+- **Shared undo (from 6.8).** Default: each player undoes only their own moves. Alternative: one shared undo list.
+- **Rotation keys (from 6.8).** Default: R / Shift+R, not remappable. Alternative: remappable in Settings.
+- **More room for machines (from 6.8).** New machines may go on any free staff floor once the equipment area is full (room for 21 at the start instead of 10). Default: allowed. Alternative: keep the old cap of the equipment area.
 
 ## Defaults to tune in playtesting
 
@@ -160,6 +165,8 @@ These were left to judgment; the starting values are in the plan.
 - Demand table, lowered for 3-minute openings and counted in cans; second shaker affordable around rounds 7–9 (the Days spec). 2.10 measured one shaker at about 3.2 cans a minute for two good players (about 12–13 cans in a 4-minute opening) and about 2 for one player; Task 3 can rerun `runBots` per day's demand.
 
 ## Answered
+
+- Moving the starting machines (from 4.2): yes, everything inside except the register, front counter, doors and walls can be arranged (user, Task 6; built in 6.8).
 
 - **Eased pouring (user, after 5.10; became 5.11).** The mixer eases in (pours slower for about a second) and keeps pouring briefly after the button is released.
 

@@ -1,7 +1,8 @@
 import { memo, useState } from 'react'
 import type { DayHud, EndDayHud, ShopHud } from '@/src/session'
 import { unlockRule, type DayStep } from '@/src/sim'
-import { ArrangeTab, type MoveMachineHandler } from './ArrangeView'
+import { ArrangeTab, type ArrangeOptionsSource, type MoveMachineHandler } from './ArrangeView'
+import { withoutRefused, type ArrangeRecord } from './arrangeUndo'
 import { dayClockText } from './dayText'
 import { ResultsTable, ShelfReview } from './DayResultsView'
 import { ReadyControl, type ReadyMark } from './ReadyControl'
@@ -21,10 +22,10 @@ import { unlockRuleName } from './unlockText'
  * before opening and after the day, a panel with only what players need then (5.8): what's new
  * today and whether the last day was saved before opening; a short results summary with the rest
  * behind "Details" and the round-end review in one line after the day; the supplies with
- * "Restock" (the everyday shop); and, out of the way under "Upgrades", the machines, shelf,
- * warehouse and the arrange grid, where either player moves the machines they bought. Under every
- * tab: the cart, which the host's confirm buys, and the ready flow (both ready, the host
- * confirms).
+ * "Restock" (the everyday shop); out of the way under "Upgrades", the machines, shelf and
+ * warehouse; and "Arrange" (6.8), the store plan where either player moves and turns anything
+ * inside but the desk. Under every tab: the cart (not while arranging, to leave the plan room),
+ * which the host's confirm buys, and the ready flow (both ready, the host confirms).
  */
 
 /** The clock at the top centre. */
@@ -142,8 +143,10 @@ interface DayPanelProps {
   onCartChange?: CartChangeHandler
   /** "Restock": the shared cart topped up for the day the shop buys for, at step `step`. */
   onRestock?: (step: DayStep) => void
-  /** The arrange tab: a bought machine moved or turned. */
+  /** The arrange tab: a station moved or turned. */
   onMoveMachine?: MoveMachineHandler
+  /** The arrange tab: where a station picked up may go (see `selectArrangeOptions`). */
+  arrangeOptions?: ArrangeOptionsSource
   /** Before opening: what became of the last day's autosave, or `null`. */
   saveNote?: string | null
   /** Buttons are disabled (the game is paused). */
@@ -152,15 +155,14 @@ interface DayPanelProps {
   tutorial?: boolean
 }
 
-type DayTab = 'results' | 'supplies' | 'upgrades'
+type DayTab = 'results' | 'supplies' | 'upgrades' | 'arrange'
 
-type UpgradeTab = 'machines' | 'shelf' | 'warehouse' | 'arrange'
+type UpgradeTab = 'machines' | 'shelf' | 'warehouse'
 
 const UPGRADE_TABS: [UpgradeTab, string][] = [
   ['machines', 'Machines'],
   ['shelf', 'Shelf'],
   ['warehouse', 'Warehouse'],
-  ['arrange', 'Arrange'],
 ]
 
 /** The panel before opening and with the day's results; nothing at other times. */
@@ -184,6 +186,7 @@ function DayPanelContent({
   onCartChange,
   onRestock,
   onMoveMachine,
+  arrangeOptions,
   saveNote = null,
   disabled = false,
   tutorial = false,
@@ -191,6 +194,15 @@ function DayPanelContent({
   const results = day.phase === 'results'
   const [chosenTab, setTab] = useState<DayTab>(results ? 'results' : 'supplies')
   const [upgradeTab, setUpgradeTab] = useState<UpgradeTab>('machines')
+  // This player's moves in the Arrange tab, for Undo: a fresh list each step (6.8).
+  const [arrangeHistory, setArrangeHistory] = useState<readonly ArrangeRecord[]>([])
+  // A move the host refused never happened: it leaves the history (whatever tab is open).
+  const refusedMove = day.arrange?.refused ?? null
+  const [seenRefusal, setSeenRefusal] = useState(refusedMove?.id ?? null)
+  if (refusedMove && refusedMove.id !== seenRefusal) {
+    setSeenRefusal(refusedMove.id)
+    setArrangeHistory(withoutRefused(arrangeHistory, refusedMove))
+  }
   /**
    * Why the last solo press didn't go on (e.g. the cart can't be bought), with the shop it was
    * refused for: any change to the shop (the cart fixed) clears it.
@@ -205,14 +217,26 @@ function DayPanelContent({
     ...(results ? [['results', 'Results'] as [DayTab, string]] : []),
     ['supplies', 'Supplies'],
     ...(tutorial ? [] : [['upgrades', 'Upgrades'] as [DayTab, string]]),
+    ...(tutorial || !day.arrange ? [] : [['arrange', 'Arrange'] as [DayTab, string]]),
   ]
   // With the shop closed (the countdown) there's only what's new today.
-  const tab: DayTab = results && (!shop || chosenTab === 'results') ? 'results' : chosenTab
+  const tab: DayTab =
+    results && (!shop || chosenTab === 'results')
+      ? 'results'
+      : chosenTab === 'arrange' && !day.arrange
+        ? 'supplies'
+        : chosenTab
+  const arranging = shop !== null && tab === 'arrange'
   const onChange: CartChangeHandler = onCartChange ?? (() => {})
   return (
-    <section className="day-panel day-panel-wide" aria-labelledby="day-panel-title">
+    <section
+      className={`day-panel day-panel-wide${arranging ? ' day-panel-arranging' : ''}`}
+      aria-labelledby="day-panel-title"
+    >
       <h2 id="day-panel-title">{results ? `Day ${day.number} results` : `Day ${day.number}`}</h2>
-      {!results && <BeforeOpening day={day} saveNote={saveNote} tutorial={tutorial} />}
+      {!results && !arranging && (
+        <BeforeOpening day={day} saveNote={saveNote} tutorial={tutorial} />
+      )}
       {shop && (
         <div className="day-tabs" role="tablist" aria-label="Between days">
           {tabs.map(([id, label]) => (
@@ -258,21 +282,28 @@ function DayPanelContent({
               onRestock={onRestock ?? (() => {})}
               disabled={disabled}
             />
+          ) : tab === 'arrange' && day.arrange ? (
+            <ArrangeTab
+              arrange={day.arrange}
+              optionsFor={arrangeOptions ?? (() => [])}
+              onMove={onMoveMachine ?? (() => {})}
+              history={arrangeHistory}
+              onHistory={setArrangeHistory}
+              disabled={disabled}
+            />
           ) : (
             <Upgrades
-              day={day}
               shop={shop}
               tab={upgradeTab}
               onTab={setUpgradeTab}
               onChange={onChange}
-              onMoveMachine={onMoveMachine}
               disabled={disabled}
             />
           )}
         </div>
       )}
-      {shop && <CreditOffer shop={shop} onChange={onChange} disabled={disabled} />}
-      {shop && <CartSummary shop={shop} />}
+      {shop && !arranging && <CreditOffer shop={shop} onChange={onChange} disabled={disabled} />}
+      {shop && !arranging && <CartSummary shop={shop} />}
       {counting ? (
         <p className="day-countdown" role="status">
           Opening in {day.secondsLeft}…
@@ -322,24 +353,20 @@ function DayPanelContent({
 }
 
 /**
- * The Upgrades tab: out of the way of the everyday restock, the machines, the shelf upgrades, the
- * warehouse and the rooms after it, and arranging the machines, one at a time.
+ * The Upgrades tab: out of the way of the everyday restock, the machines, the shelf upgrades, and
+ * the warehouse and the rooms after it, one at a time.
  */
 function Upgrades({
-  day,
   shop,
   tab,
   onTab,
   onChange,
-  onMoveMachine,
   disabled,
 }: {
-  day: DayHud
   shop: ShopHud
   tab: UpgradeTab
   onTab: (tab: UpgradeTab) => void
   onChange: CartChangeHandler
-  onMoveMachine?: MoveMachineHandler
   disabled: boolean
 }) {
   return (
@@ -365,16 +392,8 @@ function Upgrades({
           <EquipmentTab shop={shop} onChange={onChange} disabled={disabled} />
         ) : tab === 'shelf' ? (
           <StorageTab shop={shop} onChange={onChange} disabled={disabled} />
-        ) : tab === 'warehouse' ? (
-          <ExpansionTab shop={shop} onChange={onChange} disabled={disabled} />
         ) : (
-          day.arrange && (
-            <ArrangeTab
-              arrange={day.arrange}
-              onMove={onMoveMachine ?? (() => {})}
-              disabled={disabled}
-            />
-          )
+          <ExpansionTab shop={shop} onChange={onChange} disabled={disabled} />
         )}
       </div>
     </>

@@ -19,6 +19,7 @@ import {
   type Config,
   type GameState,
   type IngredientId,
+  type MachineMove,
   type Player,
   type PlayerId,
   type PlayerInput,
@@ -157,6 +158,8 @@ export function createGuestGame({
   let server: GameState = { ...first.state, layout }
   let ack = first.ack
   let seq = first.ack
+  /** Station moves sent (6.8) the host hasn't acknowledged yet, with their inputs' numbers. */
+  let movesSent: { seq: number; move: MachineMove }[] = []
   let pending: SentInput[] = []
   const selfOf = (state: GameState): Player => {
     const self = state.players.find((p) => p.id === selfId)
@@ -173,6 +176,8 @@ export function createGuestGame({
       sheenPickerOpen: panels.sheenPickerOpen,
       supplyPickerFor: panels.supplyPickerFor,
       notice: panels.notice,
+      moveWaiting: panels.moveWaiting,
+      moveRefusal: panels.moveRefusal,
     })
   const notify = () => {
     const next = shareHud(hud, selectHud())
@@ -318,6 +323,7 @@ export function createGuestGame({
         sent.action = action
       }
       connection.send(encodeMessage({ t: 'input', input: sent }))
+      if (sent.machine) movesSent.push({ seq, move: sent.machine })
       const unlocks = sent.action === 'mixerCancel' || sent.action === 'mixerTake'
       const takesOrder = sent.seenFocus?.action === 'takeOrder'
       pending.push({ seq, move, unlocks, pour: sent.pour ?? null, takesOrder })
@@ -435,6 +441,10 @@ export function createGuestGame({
       timeline.add(server)
       ack = Math.max(ack, snapshot.ack)
       pending = pending.filter((sent) => sent.seq > ack)
+      // The host has had these station moves (6.8): made, or refused.
+      const settled = movesSent.filter((sent) => sent.seq <= ack)
+      movesSent = movesSent.filter((sent) => sent.seq > ack)
+      for (const sent of settled) panels.settleMove(sent.move, server)
       selfCurrent = reconcile()
       refresh()
     },

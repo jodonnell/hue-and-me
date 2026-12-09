@@ -268,8 +268,9 @@ export interface Player {
  * `restock` tops the shared cart up for the day the shop buys for (`PlayerInput.restock`, the step
  * it was pressed at; see `restockCart` in `purchasing.ts`), at the same times as `cartChange`.
  *
- * `moveMachine` moves or turns a bought machine in the equipment area (`PlayerInput.machine`, see
- * `arrange.ts`), at the same times as the cart; it needs no focus and is ignored at any other step.
+ * `moveMachine` moves or turns a station (6.8: anything inside but the desk; `PlayerInput.machine`,
+ * see `arrange.ts`), at the same times as the cart; it needs no focus and is ignored at any other
+ * step.
  *
  * `endDay` chooses (or unchooses) to end the day early (`PlayerInput.endDay`, see `days.ts`):
  * only after hours of the day it names; once every player has chosen it, lights out comes at once.
@@ -351,8 +352,9 @@ export interface CartChange {
 }
 
 /**
- * With `moveMachine`: put the bought machine `stationId` with its footprint's top-left tile at
- * (`x`, `y`), worked from `facing` (turning it is a move to the same tile with another facing).
+ * With `moveMachine`: put the station `stationId` (6.8: any that moves, not just a bought machine)
+ * with its footprint's top-left tile at (`x`, `y`), worked from `facing` (turning it is a move to
+ * the same tile with another facing).
  * `step` is the step the move was made at (before opening or the results of a day); at any other
  * it's ignored.
  */

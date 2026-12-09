@@ -3,7 +3,15 @@ import { PLAYER_IDS, createGame } from './game'
 import { canBeHammered, canId, contentsOf } from './cans'
 import { newDay, settleReview } from './days'
 import { canGroupProblem } from './delivery'
-import { isAutoLid, placedMachines, withPlacedMachines, type PlacedMachine } from './equipment'
+import {
+  arrangedStations,
+  isAutoLid,
+  placedMachines,
+  withArrangedStations,
+  withPlacedMachines,
+  type ArrangedStation,
+  type PlacedMachine,
+} from './equipment'
 import { expansionsOwned, withExpansions } from './expansions'
 import { placeProblem } from './finishing'
 import type { Apron, LobbyState } from './lobby'
@@ -34,8 +42,9 @@ import { earnDayUnlocks } from './unlocks'
  * a machine or a player's hands) with its progress, the shared cash and stock, the running
  * totals, the two players' names and aprons, what's unlocked, the day to play next and how big
  * the completed-paint shelf is (its upgrades, see `storage.ts`), the expansions bought (see
- * `expansions.ts`) and the machines bought (in the
- * order bought, see `equipment.ts`: built again in that order, they stand where they stood).
+ * `expansions.ts`), the machines bought (in the order bought, see `equipment.ts`: built again in
+ * that order, they stand where they stood) and where players moved the stations the store came
+ * with (6.8, `arranged`).
  *
  * Saving a running game (`captureCampaign`) settles what can't wait for the next session: cans
  * set aside for an order become plain finished paint, since orders aren't saved (a can in the
@@ -96,6 +105,11 @@ export interface CampaignState {
    * stands (moved there between days, see `arrange.ts`).
    */
   machines: PlacedMachine[]
+  /**
+   * The stations the store came with that players moved or turned (6.8, see `arrange.ts`), each
+   * with where it stands; the rest stand where config puts them.
+   */
+  arranged: ArrangedStation[]
   /**
    * The day a continued game starts on (before opening): the day after the one saved, if it was
    * over (lights out or results), otherwise the day saved, played again from the start.
@@ -170,6 +184,7 @@ export function captureCampaign(
     shelfCapacity: shelfCapacity(settled.layout),
     expansions: expansionsOwned(settled.layout, config),
     machines: placedMachines(settled.layout, config),
+    arranged: arrangedStations(settled.layout, config),
     day: dayToContinue(settled),
   }
 }
@@ -230,10 +245,16 @@ export function createGameFromCampaign(
     shelfCapacity(expanded) === campaign.shelfCapacity
       ? expanded
       : withShelfCapacity(expanded, campaign.shelfCapacity, config)
+  // Moved stations first (they were where they are before any machine bought since), then the
+  // bought machines where they stood.
+  const arranged =
+    campaign.arranged.length === 0
+      ? shelved
+      : withArrangedStations(shelved, campaign.arranged, config)
   const game: GameState =
-    campaign.machines.length === 0 && shelved === fresh.layout
+    campaign.machines.length === 0 && arranged === fresh.layout
       ? fresh
-      : { ...fresh, layout: withPlacedMachines(shelved, campaign.machines, config).layout }
+      : { ...fresh, layout: withPlacedMachines(arranged, campaign.machines, config).layout }
   const cans: Can[] = []
   let nextCanId = game.nextCanId
   const plain = (stored: CanContents): CanContents => {

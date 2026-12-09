@@ -1,7 +1,9 @@
 import {
   CONFIG,
   findFocus,
+  moveMachine,
   pourProblem,
+  stationLabel,
   type Config,
   type DayStep,
   type GameState,
@@ -14,7 +16,7 @@ import {
   type SheenId,
   type TutorialCommand,
 } from '@/src/sim'
-import type { MixerPanelHud } from './hud'
+import type { MixerPanelHud, MoveRefusal } from './hud'
 
 /*
  * The production panels on this player's machine: the sheen picker and the mixer panel.
@@ -31,6 +33,12 @@ import type { MixerPanelHud } from './hud'
  *
  * Panel commands wait in a small queue and go to the sim one per tick, like key presses, through
  * the game loop's input (`next`).
+ *
+ * A station move from the arrange plan (6.8) is waited for: from the press until the game loop
+ * says the sim made or refused it (`settleMove`: at once for the host and local play, at the
+ * snapshot that acknowledges it for a guest), `moveWaiting` holds the plan back, so the next move
+ * is checked against the layout this one makes. A refused one says why (`moveRefusal`, and the
+ * HUD's notice).
  */
 
 /** A button pressed in a production panel (or on an order ticket). */
@@ -55,7 +63,7 @@ export type PanelCommand =
   | { kind: 'cartChange'; step: DayStep; product: CartProduct; pack: number; delta: number }
   /** The shop's "Restock": top the shared cart up for the day it buys for (`restockCart`). */
   | { kind: 'restock'; step: DayStep }
-  /** The arrange grid: move or turn a bought machine (see `moveMachine` in the sim). */
+  /** The arrange plan: move or turn a station (see `moveMachine` in the sim). */
   | { kind: 'moveMachine'; move: MachineMove }
   /** After hours, "End day": choose (or unchoose) to end day `day` early (`setEndDayVote`). */
   | { kind: 'endDay'; day: number; vote: boolean }
@@ -97,6 +105,16 @@ export interface ProductionPanels {
   notify(message: string): void
   /** The message showing now, or `null`. */
   readonly notice: string | null
+  /** A station move of this player's is queued or on its way to the sim (see the top). */
+  readonly moveWaiting: boolean
+  /** This player's latest station move the sim refused, or `null`. */
+  readonly moveRefusal: MoveRefusal | null
+  /**
+   * The sim has had a station move this player sent (`next` gave it out): made, or refused if
+   * the station isn't where it was sent in `after` (the state the game loop has once the sim had
+   * it), and then it says why the move is refused there.
+   */
+  settleMove(move: MachineMove, after: GameState): void
 }
 
 /** The sim input for a panel command (movement comes from the keys). */
@@ -162,6 +180,10 @@ export function createProductionPanels({
   let queue: PanelCommand[] = []
   let notice: string | null = null
   let noticeTicks = 0
+  /** Station moves given out by `next` and not yet settled. */
+  let movesOut = 0
+  let moveRefusal: MoveRefusal | null = null
+  let refusals = 0
   const notify = (message: string) => {
     notice = message
     noticeTicks = Math.max(1, Math.round(PANEL_NOTICE_SECONDS * config.tickRate))
@@ -196,6 +218,7 @@ export function createProductionPanels({
     send(command) {
       queue.push(command)
       if (queue.length > MAX_QUEUED_PANEL_COMMANDS) queue.shift()
+      if (command.kind === 'moveMachine') onChange()
     },
     setPour(ingredient) {
       if (ingredient !== null) tapped = ingredient
@@ -217,13 +240,44 @@ export function createProductionPanels({
       return supplyPicker
     },
     discard() {
+      const moving = queue.some((c) => c.kind === 'moveMachine')
       queue = []
       pouring = null
       tapped = null
+      if (moving) onChange()
     },
     notify,
     get notice() {
       return notice
+    },
+    get moveWaiting() {
+      return movesOut > 0 || queue.some((c) => c.kind === 'moveMachine')
+    },
+    get moveRefusal() {
+      return moveRefusal
+    },
+    settleMove(move, after) {
+      movesOut = Math.max(0, movesOut - 1)
+      const now = after.layout.stations.find((s) => s.id === move.stationId)
+      if (now && now.x === move.x && now.y === move.y && now.facing === move.facing) {
+        onChange()
+        return
+      }
+      const tried = moveMachine(after, selfId, move, config)
+      const name = now ? stationLabel(now, config) : 'that'
+      // Allowed now (whatever stood in its way has gone): it just wasn't made.
+      const text = tried.ok
+        ? `${name.charAt(0).toUpperCase()}${name.slice(1)} wasn't moved; try again.`
+        : `Couldn't move ${name}: ${tried.reason.charAt(0).toLowerCase()}${tried.reason.slice(1)}`
+      moveRefusal = {
+        id: ++refusals,
+        stationId: move.stationId,
+        x: move.x,
+        y: move.y,
+        facing: move.facing,
+        text,
+      }
+      notify(text)
     },
   }
 
@@ -252,6 +306,7 @@ export function createProductionPanels({
       c?.kind === 'tutorial'
     let command = noFocus(queue[0]) && keyPressed ? undefined : queue.shift()
     if (noFocus(command) && command) {
+      if (command.kind === 'moveMachine') movesOut++
       // Holding interact (hammering) goes on while the claim is sent.
       const hold = read.hold ? { hold: true } : {}
       return { moveX: read.moveX, moveY: read.moveY, ...panelCommandInput(command), ...hold }

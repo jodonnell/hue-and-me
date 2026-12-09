@@ -850,7 +850,8 @@ const values = {
   /**
    * Where a bought machine goes first: the open equipment area behind the front desk (the `o`
    * tiles, 3×2). A new machine goes to the first of these spots where it fits (then to any tile of
-   * the area that fits; between days players move machines anywhere on it, see `arrange.ts`):
+   * the area that fits; between days players move them anywhere on the staff floor, see
+   * `arrange.ts`):
    * its footprint runs from the spot along its working side (south for one worked from the west
    * or east, east for one worked from the north or south) over free equipment-area tiles, and it
    * must leave every station reachable (see `placementProblem` in `equipment.ts`). Each spot's
@@ -868,6 +869,25 @@ const values = {
       { x: 10, y: 4, facing: 'west' },
       { x: 10, y: 3, facing: 'west' },
     ] as MachineSpot[],
+  },
+  /**
+   * Arranging between days (6.8, see `arrange.ts`): everything inside can be picked up, moved and
+   * turned except these stations, which stay where they are: the register, pickup area and front
+   * counter with the rest of the front desk (its decorative end and the storage counter a shelf
+   * upgrade turns it into), and the retail aisles on the customer floor. Doors and walls are tiles,
+   * not stations, so they never move either. Things only stand on staff floor (behind the desk,
+   * the warehouse and the expansions), never on the customer floor.
+   */
+  arrange: {
+    fixedStations: [
+      'register',
+      'pickup-area',
+      'front-counter',
+      'front-desk-end',
+      'shelf-2',
+      'brush-aisle',
+      'sample-aisle',
+    ],
   },
   /**
    * The store's expansions (the Warehouse spec's table), in the order they're bought (each needs

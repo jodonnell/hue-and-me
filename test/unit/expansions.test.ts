@@ -421,18 +421,20 @@ describe('machines in the warehouse', () => {
       y: 4,
       facing: 'south',
     })
-    // Not onto plain floor, a doorway or bulk storage.
-    for (const [x, y] of [
-      [14, 5],
-      [13, 5],
-      [14, 1],
-    ]) {
+    // Not onto (or beside) a doorway or onto the warehouse's shelves; 6.8: plain staff floor is
+    // fine.
+    for (const [x, y, problem] of [
+      [14, 5, 'It would block a doorway.'],
+      [13, 5, 'It would block a doorway.'],
+      [14, 1, 'Something is already there.'],
+      [17, 6, null],
+    ] as const) {
       const station = { ...machines[1], x, y }
       const others = {
         ...results.layout,
         stations: results.layout.stations.filter((s) => s.id !== machines[1].id),
       }
-      expect(placementProblem(others, station)).toBe('Machines go on the open equipment floor.')
+      expect(placementProblem(others, station), `${x},${y}`).toBe(problem)
     }
   })
 
@@ -446,7 +448,7 @@ describe('machines in the warehouse', () => {
     expect(maxLineCount('machine')).toBe(equipmentTileCount())
     let state = atResults()
     let refused = null
-    for (let i = 0; i < 20 && !refused; i++) {
+    for (let i = 0; i < 60 && !refused; i++) {
       const next = add(state, 'machine', machinePack('shaker'))
       if (next.ok) state = next.value
       else refused = next.reason

@@ -5,7 +5,7 @@ import { isPlayerPlacementFree } from './movement'
 import { matchItemsToCans } from './orders'
 import { colorByCode, sellsAs } from './paint'
 import { isOnShelf, shelfCapacity } from './review'
-import { footprintTiles, isSolidTile } from './store'
+import { footprintTiles, isSolidTile, reachableTiles } from './store'
 import type { GameState, Ounces, Player, Station, StoreLayout, TilePoint } from './types'
 
 /*
@@ -79,7 +79,8 @@ function overlaps(a: Readonly<Station> | Readonly<ShelfUnit>, b: Readonly<ShelfU
 /**
  * The layout with the shelf built for `capacity` (see the top of the file): each shelf unit with
  * its share of the slots; a unit already there keeps its place in the station list, new ones go
- * at the end, and a decorative station a unit stands on goes. Everything else is unchanged.
+ * at the end, and a decorative station a new unit stands on goes. A unit already there keeps its
+ * place and side, wherever players moved it. Everything else is unchanged.
  * Throws for a capacity the shelf units can't hold, since that is a config bug.
  */
 export function withShelfCapacity(
@@ -106,17 +107,22 @@ export function withShelfCapacity(
     machine: null,
   })
   const placed = new Set<string>()
+  // Units the layout doesn't have yet go where config puts them (kept clear for them, see
+  // `placementProblem`); one already built stays where it stands (6.8: players move them).
+  const fresh = built.filter(
+    (b) => !layout.stations.some((s) => s.type === 'shelf' && s.id === b.unit.id)
+  )
   const stations: Station[] = []
   for (const station of layout.stations) {
     if (station.type === 'shelf' && unitIds.has(station.id)) {
       const entry = built.find((b) => b.unit.id === station.id)
       if (entry) {
-        stations.push(shelfStation(entry.unit, entry.slots))
+        stations.push({ ...station, slots: entry.slots })
         placed.add(station.id)
       }
       continue
     }
-    if (!station.interactive && built.some((b) => overlaps(station, b.unit))) continue
+    if (!station.interactive && fresh.some((b) => overlaps(station, b.unit))) continue
     stations.push(station)
   }
   for (const { unit, slots } of built) {
@@ -127,7 +133,8 @@ export function withShelfCapacity(
 
 /**
  * Players standing where something solid now is (a shelf just built) step to the nearest free
- * tile centre (walking distance over open tiles, then tile order); everyone else stays put.
+ * tile centre (walking distance over open tiles, then tile order) that can still be walked to from
+ * the spawns (6.8: never into a pocket, if anywhere else will do); everyone else stays put.
  */
 export function clearPlayersFromStations(state: GameState, config: Config = CONFIG): GameState {
   const { layout } = state
@@ -156,6 +163,8 @@ function nearestFreeSpot(
     x: Math.min(layout.width - 1, Math.max(0, Math.floor(player.x / scale))),
     y: Math.min(layout.height - 1, Math.max(0, Math.floor(player.y / scale))),
   }
+  const open = reachableTiles(layout, config)
+  let fallback: { x: number; y: number } | null = null
   const seen = new Set([`${start.x},${start.y}`])
   let frontier = [start]
   while (frontier.length > 0) {
@@ -166,7 +175,9 @@ function nearestFreeSpot(
         !isSolidTile(layout, tile.x, tile.y) &&
         isPlayerPlacementFree(layout, spot, others, config)
       ) {
-        return spot
+        // Never into a pocket cut off from the rest of the store, if anywhere else will do.
+        if (open.has(`${tile.x},${tile.y}`)) return spot
+        fallback ??= spot
       }
       for (const [dx, dy] of [
         [0, -1],
@@ -187,7 +198,7 @@ function nearestFreeSpot(
     }
     frontier = next
   }
-  return null
+  return fallback
 }
 
 /** A solid tile the search may still cross: one of the footprint the player stood in. */

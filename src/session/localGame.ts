@@ -125,6 +125,8 @@ export function createLocalGame({
       sheenPickerOpen: panels.sheenPickerOpen,
       supplyPickerFor: panels.supplyPickerFor,
       notice: panels.notice,
+      moveWaiting: panels.moveWaiting,
+      moveRefusal: panels.moveRefusal,
     })
   const updateHud = () => {
     const next = shareHud(hud, selectHud())
@@ -143,6 +145,9 @@ export function createLocalGame({
       previous = current
       const input = panels.next(readInput(), current)
       current = readyPartner(tick(current, { [playerId]: input }, config))
+      if (input.action === 'moveMachine' && input.machine) {
+        panels.settleMove(input.machine, current)
+      }
       updateHud()
     },
   })
