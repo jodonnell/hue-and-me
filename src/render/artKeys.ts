@@ -19,7 +19,7 @@ export type CharacterView = 'front' | 'back'
 
 /** What hangs on a back wall (see `storeDecor.ts`). */
 export type DecorKind =
-  'storeSign' | 'swatchPoster' | 'brandPoster' | 'primerPoster' | 'hangingPlant' | 'lamp'
+  'storeSign' | 'swatchPoster' | 'brandPoster' | 'primerPoster' | 'hangingPlant' | 'lamp' | 'window'
 
 /**
  * Which tall back wall a wall tile belongs to: the north row (its face looks south), the west

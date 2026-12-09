@@ -1,7 +1,7 @@
 import { tileAt, type DayPhase, type StoreLayout } from '@/src/sim'
 import type { DecorFace } from './artKeys'
 import { worldToScreen, type ScreenPoint } from './iso'
-import { DOOR_LEAF, planLamps, type Doorway } from './storeDecor'
+import { DOOR_LEAF, WINDOW, planLamps, planWindows, type Doorway } from './storeDecor'
 
 /*
  * Faked lighting (Pixi has no lights): planned from the layout alone, in world pixels, so it can be
@@ -17,12 +17,11 @@ export const LIGHT_CONFIG = {
   /** Tiles out from the wall of the middle of a lamp's pool of light on the floor. */
   floorPoolOut: 0.9,
   /**
-   * Sunlight comes in through the front doors from high in the south-east: each unit of height
-   * up the glass lands this far across the floor (tiles, x then y).
+   * One sun, low in the south-west, for every opening: a point `z` pixels up a wall throws its
+   * light this far across the floor per pixel of height (tiles, x then y), into the store through
+   * the south doors (north) and the west windows (east) alike.
    */
-  sunSlope: { x: -0.35, y: -1.1 },
-  /** How far (in units of `sunSlope`) the top of the door throws its light across the floor. */
-  sunThrow: 1.6,
+  sun: { x: 0.6 / 64, y: -1.9 / 64 },
   /** Depth of the shadow along the foot of the tall walls, in tiles, and its layers. */
   wallShadeDepth: 0.45,
   wallShadeSteps: 5,
@@ -50,10 +49,15 @@ export function planLampLights(layout: StoreLayout): LampLight[] {
   })
 }
 
-/** A window of light in a doorway's wall line: `u` along the wall (tiles), `z` up (pixels). */
-interface Opening {
-  u0: number
-  u1: number
+/**
+ * A rectangle of a wall that light gets through: on a south face (the wall line at y = `at`, `a`
+ * along x) or an east face (x = `at`, `a` along y), from height `z0` to `z1` (pixels).
+ */
+export interface LightOpening {
+  face: DecorFace
+  at: number
+  a0: number
+  a1: number
   z0: number
   z1: number
 }
@@ -63,16 +67,16 @@ interface Opening {
  * game view slides them): the gap between the leaves, full height, and each leaf's glass inside
  * its frame, less the plaque on the west leaf. Clipped to the doorway.
  */
-export function doorOpenings(door: Doorway, openness: number): Opening[] {
-  const { height, glassInset, glassBottom, glassTop, plaque } = DOOR_LEAF
+export function doorOpenings(door: Doorway, openness: number): LightOpening[] {
+  const { height, glassInset, glassBottom, glassTop, plaque, line } = DOOR_LEAF
   const middle = door.x + door.width / 2
   const lo = door.x
   const hi = door.x + door.width
-  const result: Opening[] = []
+  const result: LightOpening[] = []
   const add = (u0: number, u1: number, z0: number, z1: number) => {
-    const a = Math.max(lo, u0)
-    const b = Math.min(hi, u1)
-    if (b - a > 1e-6 && z1 > z0) result.push({ u0: a, u1: b, z0, z1 })
+    const a0 = Math.max(lo, u0)
+    const a1 = Math.min(hi, u1)
+    if (a1 - a0 > 1e-6 && z1 > z0) result.push({ face: 'south', at: door.y + line, a0, a1, z0, z1 })
   }
   const open = Math.min(1, Math.max(0, openness))
   // The gap between the leaves.
@@ -91,27 +95,84 @@ export function doorOpenings(door: Doorway, openness: number): Opening[] {
   return result
 }
 
-/**
- * Patches of sunlight on the floor inside a front doorway: each opening (`doorOpenings`) thrown
- * in across the floor by the low sun. Each patch is a flat [x0, y0, x1, y1, ...] polygon in world
- * pixels.
- */
-export function sunPatches(door: Doorway, openness: number): number[][] {
-  const slope = LIGHT_CONFIG.sunSlope
-  // The wall line the leaves stand in, and how far one pixel of height throws across the floor.
-  const y = door.y + DOOR_LEAF.line
-  const throwPerPixel = LIGHT_CONFIG.sunThrow / DOOR_LEAF.height
-  const land = (u: number, z: number) => {
-    const h = z * throwPerPixel
-    const p = worldToScreen(u + slope.x * h, y + slope.y * h)
-    return [p.x, p.y]
+/** The panes of every window (`planWindows`) in `layout`, four to a window round its cross bars. */
+export function windowOpenings(layout: StoreLayout): LightOpening[] {
+  const { a0, a1, z0, z1, bar } = WINDOW
+  const am = (a0 + a1) / 2
+  const zm = (z0 + z1) / 2
+  const result: LightOpening[] = []
+  for (const { face, along } of planWindows(layout)) {
+    const at = 1
+    for (const [p0, p1] of [
+      [a0, am - bar.a],
+      [am + bar.a, a1],
+    ]) {
+      for (const [q0, q1] of [
+        [z0, zm - bar.z],
+        [zm + bar.z, z1],
+      ]) {
+        result.push({ face, at, a0: along + p0, a1: along + p1, z0: q0, z1: q1 })
+      }
+    }
   }
-  return doorOpenings(door, openness).map(({ u0, u1, z0, z1 }) => [
-    ...land(u0, z0),
-    ...land(u1, z0),
-    ...land(u1, z1),
-    ...land(u0, z1),
-  ])
+  return result
+}
+
+/** Where sunlight through the point `a` along an opening's wall, `z` up, lands on the floor. */
+function landing(opening: LightOpening, a: number, z: number): ScreenPoint {
+  const { sun } = LIGHT_CONFIG
+  const [x, y] = opening.face === 'south' ? [a, opening.at] : [opening.at, a]
+  return worldToScreen(x + sun.x * z, y + sun.y * z)
+}
+
+/** The patch of sunlight an opening throws on the floor, as a flat polygon in world pixels. */
+export function sunPatch(opening: LightOpening): number[] {
+  const { a0, a1, z0, z1 } = opening
+  return [
+    landing(opening, a0, z0),
+    landing(opening, a1, z0),
+    landing(opening, a1, z1),
+    landing(opening, a0, z1),
+  ].flatMap((p) => [p.x, p.y])
+}
+
+/**
+ * The shaft of light between an opening and its patch on the floor (what you'd see in dusty air):
+ * the outline round both, as a flat polygon in world pixels.
+ */
+export function sunShaft(opening: LightOpening): number[] {
+  const { face, at, a0, a1, z0, z1 } = opening
+  const onWall = (a: number, z: number) =>
+    face === 'south' ? worldToScreen(a, at, z) : worldToScreen(at, a, z)
+  const points: ScreenPoint[] = [
+    onWall(a0, z0),
+    onWall(a1, z0),
+    onWall(a1, z1),
+    onWall(a0, z1),
+    landing(opening, a0, z0),
+    landing(opening, a1, z0),
+    landing(opening, a1, z1),
+    landing(opening, a0, z1),
+  ]
+  return convexHull(points).flatMap((p) => [p.x, p.y])
+}
+
+/** The convex hull of some points, in order round it (monotone chain). */
+export function convexHull(points: readonly ScreenPoint[]): ScreenPoint[] {
+  const sorted = [...points].sort((p, q) => p.x - q.x || p.y - q.y)
+  if (sorted.length < 3) return sorted
+  const cross = (o: ScreenPoint, a: ScreenPoint, b: ScreenPoint) =>
+    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+  const half = (list: ScreenPoint[]) => {
+    const out: ScreenPoint[] = []
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop()
+      out.push(p)
+    }
+    out.pop()
+    return out
+  }
+  return [...half(sorted), ...half([...sorted].reverse())]
 }
 
 /**

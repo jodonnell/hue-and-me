@@ -22,7 +22,7 @@ import {
 } from './artKeys'
 import { worldToScreen } from './iso'
 import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
-import { PALETTE, shade, tint } from './palette'
+import { PALETTE, mix, shade, tint } from './palette'
 import { ART_HEIGHTS, MIXER_CANISTERS } from './artHeights'
 import { shelfParts, type ShelfPart } from './shelfArt'
 import {
@@ -42,7 +42,7 @@ import {
   type CylinderSpec,
   type WallFace,
 } from './art/kit'
-import { DOOR_LEAF } from './storeDecor'
+import { DOOR_LEAF, WINDOW } from './storeDecor'
 import { MATERIALS, hash2, painted, withColors, type Material } from './art/materials'
 import {
   registerLayout,
@@ -1621,6 +1621,9 @@ function drawDecor(g: Graphics, kind: DecorKind, face: DecorFace): void {
     case 'hangingPlant':
       drawHangingPlant(g, face)
       return
+    case 'window':
+      drawWindow(g, quad, at)
+      return
     case 'storeSign': {
       // Lettering painted straight on the tiles, over a swoosh of brush strokes in paint colours.
       const strokes = [PALETTE.teal, PALETTE.pigments[2], PALETTE.orange, PALETTE.pigments[0]]
@@ -1694,6 +1697,49 @@ function drawDecor(g: Graphics, kind: DecorKind, face: DecorFace): void {
  */
 function offWall(face: DecorFace, a: number, out: number, z: number) {
   return face === 'south' ? worldToScreen(a, out, z) : worldToScreen(out, 1 - a, z)
+}
+
+/**
+ * A window in the wall (`WINDOW`): a cream frame and sill round four panes of bright daylight
+ * sky, with a glint, the cross bars between them.
+ */
+function drawWindow(
+  g: Graphics,
+  quad: (a0: number, a1: number, z0: number, z1: number) => number[],
+  at: (a: number, z: number) => { x: number; y: number }
+): void {
+  const { a0, a1, z0, z1, bar } = WINDOW
+  const frame = 0.05
+  const wood = PALETTE.teal
+  g.poly(quad(a0 - frame + 0.02, a1 + frame + 0.02, z0 - 9, z1 + 3)).fill({
+    color: PALETTE.shadow,
+    alpha: 0.18,
+  })
+  g.poly(quad(a0 - frame, a1 + frame, z0 - 6, z1 + 6))
+    .fill(wood)
+    .stroke({ width: 1.5, color: edgeOf(wood), join: 'round' })
+  // Daylight: blue sky, paler towards the horizon, with a cloud.
+  const bands = 6
+  for (let i = 0; i < bands; i++) {
+    const b0 = z0 + ((z1 - z0) * i) / bands
+    const b1 = z0 + ((z1 - z0) * (i + 1)) / bands
+    g.poly(quad(a0, a1, b0, b1)).fill(mix(0xcfeaf5, 0x6fb6e0, i / (bands - 1)))
+  }
+  const cloud = at(0.34, z1 - 16)
+  g.ellipse(cloud.x, cloud.y, 10, 4).fill({ color: 0xffffff, alpha: 0.9 })
+  g.ellipse(cloud.x + 7, cloud.y - 2, 7, 4).fill({ color: 0xffffff, alpha: 0.9 })
+  // Cross bars.
+  const am = (a0 + a1) / 2
+  const zm = (z0 + z1) / 2
+  g.poly(quad(am - bar.a, am + bar.a, z0, z1)).fill(wood)
+  g.poly(quad(a0, a1, zm - bar.z, zm + bar.z)).fill(wood)
+  // A glint across the glass, and a cream sill.
+  const p = at(a0 + 0.1, z1 - 6)
+  const q = at(a0 + 0.26, zm + 6)
+  g.moveTo(p.x, p.y)
+    .lineTo(q.x, q.y)
+    .stroke({ width: 3, color: 0xffffff, alpha: 0.6, cap: 'round' })
+  g.poly(quad(a0 - frame - 0.04, a1 + frame + 0.04, z0 - 10, z0 - 5)).fill(PALETTE.cream)
 }
 
 /** Heights of a wall lamp: its wall plate, and the rim of its shade; and its size. */

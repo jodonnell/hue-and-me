@@ -13,7 +13,10 @@ import {
   gradeMatrix,
   planLampLights,
   planWallShade,
-  sunPatches,
+  sunPatch,
+  sunShaft,
+  windowOpenings,
+  convexHull,
 } from '@/src/render/lighting'
 import { DOOR_LEAF } from '@/src/render/storeDecor'
 import { CONFIG, createStoreLayout, expansionRows, tileAt } from '@/src/sim'
@@ -73,22 +76,31 @@ describe('sunlight', () => {
     const top = Math.max(...openings.map((o) => o.z1))
     expect(top).toBe(DOOR_LEAF.glassTop)
     for (const o of openings) {
-      expect(o.u0).toBeGreaterThanOrEqual(door.x)
-      expect(o.u1).toBeLessThanOrEqual(door.x + door.width)
+      expect(o.a0).toBeGreaterThanOrEqual(door.x)
+      expect(o.a1).toBeLessThanOrEqual(door.x + door.width)
     }
   })
 
   it('pours through the gap as the doors slide open, until the whole doorway is lit', () => {
     const open = doorOpenings(door, 1)
-    expect(open).toEqual([{ u0: door.x, u1: door.x + door.width, z0: 0, z1: DOOR_LEAF.height }])
+    expect(open).toEqual([
+      {
+        face: 'south',
+        at: door.y + DOOR_LEAF.line,
+        a0: door.x,
+        a1: door.x + door.width,
+        z0: 0,
+        z1: DOOR_LEAF.height,
+      },
+    ])
     const half = doorOpenings(door, 0.5)
     const middle = door.x + door.width / 2
-    expect(half.some((o) => o.u0 === middle - 0.5 && o.u1 === middle + 0.5)).toBe(true)
+    expect(half.some((o) => o.a0 === middle - 0.5 && o.a1 === middle + 0.5)).toBe(true)
   })
 
   it('falls inside the store, north of the doorway', () => {
     for (const openness of [0, 0.5, 1]) {
-      const patches = sunPatches(door, openness)
+      const patches = doorOpenings(door, openness).map(sunPatch)
       expect(patches.length).toBeGreaterThan(0)
       for (const patch of patches) {
         for (let i = 0; i < patch.length; i += 2) {
@@ -101,6 +113,48 @@ describe('sunlight', () => {
         }
       }
     }
+  })
+})
+
+describe('windows', () => {
+  it('let light in through four panes each, thrown east into the store', () => {
+    const panes = windowOpenings(layout)
+    expect(panes.length).toBeGreaterThan(0)
+    expect(panes.length % 4).toBe(0)
+    for (const pane of panes) {
+      expect(pane.face).toBe('east')
+      const patch = sunPatch(pane)
+      for (let i = 0; i < patch.length; i += 2) {
+        const p = screenToWorld(patch[i], patch[i + 1])
+        expect(p.x).toBeGreaterThan(1)
+        expect(tileAt(layout, Math.floor(p.x), Math.floor(p.y))?.kind).not.toBe('wall')
+      }
+    }
+  })
+
+  it('show a shaft of light from the glass to the floor that holds both', () => {
+    const pane = windowOpenings(layout)[0]
+    const shaft = sunShaft(pane)
+    const patch = sunPatch(pane)
+    const xs = shaft.filter((_, i) => i % 2 === 0)
+    for (let i = 0; i < patch.length; i += 2) {
+      expect(patch[i]).toBeGreaterThanOrEqual(Math.min(...xs) - 1e-9)
+      expect(patch[i]).toBeLessThanOrEqual(Math.max(...xs) + 1e-9)
+    }
+  })
+})
+
+describe('convexHull', () => {
+  it('keeps the corners and drops points inside', () => {
+    const hull = convexHull([
+      { x: 0, y: 0 },
+      { x: 4, y: 0 },
+      { x: 4, y: 4 },
+      { x: 0, y: 4 },
+      { x: 2, y: 2 },
+    ])
+    expect(hull).toHaveLength(4)
+    expect(hull).not.toContainEqual({ x: 2, y: 2 })
   })
 })
 

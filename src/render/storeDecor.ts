@@ -18,6 +18,7 @@ export const DECOR_WIDTHS: Readonly<Record<DecorKind, number>> = {
   primerPoster: 1,
   hangingPlant: 1,
   lamp: 1,
+  window: 1,
 }
 
 /**
@@ -34,7 +35,21 @@ export const DECOR_PLACES: readonly { kind: DecorKind; face: DecorFace; along: n
   { kind: 'swatchPoster', face: 'east', along: 11 },
   { kind: 'hangingPlant', face: 'south', along: 8 },
   { kind: 'hangingPlant', face: 'east', along: 7 },
+  { kind: 'window', face: 'east', along: 10 },
 ]
+
+/**
+ * A window in a back wall (rendering only): the glass inside its frame, in tiles along the wall
+ * tile and pixels up, and the half-thickness of its cross bars (tiles across, pixels up). Shared
+ * by its art and the sunlight through its four panes.
+ */
+export const WINDOW = {
+  a0: 0.14,
+  a1: 0.86,
+  z0: 34,
+  z1: 82,
+  bar: { a: 0.025, z: 2.5 },
+} as const
 
 /**
  * Wall lamps hang on every back wall tile `along % LAMP_SPACING === LAMP_PHASE` (high on the wall,
@@ -99,6 +114,15 @@ export function planDecor(layout: StoreLayout): ObjectPlan[] {
   return plans
 }
 
+/** The windows in `layout`: which wall each is on and the tile along it. */
+export function planWindows(layout: StoreLayout): { face: DecorFace; along: number }[] {
+  return DECOR_PLACES.filter(
+    (place) =>
+      place.kind === 'window' &&
+      fitsOnBackWall(layout, place.face, place.along, DECOR_WIDTHS.window)
+  ).map(({ face, along }) => ({ face, along }))
+}
+
 /** A wall lamp: its plan, and the wall it hangs on and the tile along it. */
 export interface LampPlan extends ObjectPlan {
   face: DecorFace
@@ -128,7 +152,7 @@ export function planLamps(layout: StoreLayout): LampPlan[] {
 }
 
 /** Decorations that reach up to where a lamp would hang. */
-const TALL_DECOR: ReadonlySet<DecorKind> = new Set(['storeSign', 'hangingPlant'])
+const TALL_DECOR: ReadonlySet<DecorKind> = new Set(['storeSign', 'hangingPlant', 'window'])
 
 /** Whether a tall decoration (`TALL_DECOR`) hangs on this wall tile. */
 function underTallDecor(face: DecorFace, along: number): boolean {

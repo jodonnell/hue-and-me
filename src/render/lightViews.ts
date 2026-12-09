@@ -1,7 +1,18 @@
 import { BlurFilter, Container, Graphics, Sprite, Texture, type Renderer } from 'pixi.js'
 import type { StoreLayout } from '@/src/sim'
 import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
-import { LIGHT_CONFIG, planLampLights, planWallShade, sunPatches, type Ambience } from './lighting'
+import {
+  LIGHT_CONFIG,
+  doorOpenings,
+  planLampLights,
+  planWallShade,
+  sunPatch,
+  sunShaft,
+  windowOpenings,
+  type Ambience,
+  type LightOpening,
+} from './lighting'
+import { hash2 } from './art/materials'
 import type { Doorway } from './storeDecor'
 import { PALETTE } from './palette'
 
@@ -18,7 +29,13 @@ const FACE_SKEW = Math.atan2(TILE_HEIGHT, TILE_WIDTH)
 /** Sizes (world pixels) and strengths of the lamp glows. */
 const WALL_GLOW = { width: 220, height: 210, alpha: 0.62 }
 const FLOOR_POOL = { width: 380, height: 190, alpha: 0.3 }
-const SUN_ALPHA = 0.24
+const SUN_ALPHA = 0.34
+const SUN_COLOR = 0xffc870
+/** Shafts of sunlight in the air, and the dust in them: how many, how fast, how far they drift. */
+const SHAFT_ALPHA = 0.07
+const MOTES_PER_SHAFT = 6
+const MOTE_SPEED = 0.0007
+const MOTE_DRIFT = 5
 const VIGNETTE_ALPHA = 0.6
 /** Leaves in the top corners: how big (screen pixels), how dark, and how slowly they sway. */
 const FOLIAGE_SIZE = 600
@@ -59,24 +76,82 @@ export function createLighting(renderer: Renderer): Lighting {
   }
   ambient.addChild(vignette, leftLeaves, rightLeaves)
 
+  // Lamp glows, and the sky's light in the air (shafts and dust), dimmed separately by the day.
+  const lampGlows = new Container()
+  const sky = new Container()
+  const shafts = new Graphics()
+  shafts.blendMode = 'add'
+  shafts.alpha = SHAFT_ALPHA
+  const motes = new Container()
+  sky.addChild(shafts, motes)
+  lights.addChild(lampGlows, sky)
   let sun: Graphics | null = null
   let sunKey = ''
+  let windows: LightOpening[] = []
+  // Each mote's home (world pixels) and the shaft it drifts in.
+  let moteHomes: { sprite: Sprite; x: number; y: number; seed: number }[] = []
 
-  /** Redraws the sunlight through the front doors as their leaves slide (only when they move). */
+  /**
+   * Redraws the sunlight through the windows and the front doors as the doors' leaves slide (only
+   * when they move): patches on the floor, shafts in the air, and dust drifting in the shafts.
+   */
   function updateSun(doors: readonly { door: Doorway; openness: number }[]): void {
     if (!sun) return
     const key = doors.map((d) => d.openness.toFixed(3)).join(',')
     if (key === sunKey) return
     sunKey = key
+    const openings = [...windows, ...doors.flatMap((d) => doorOpenings(d.door, d.openness))]
     sun.clear()
-    for (const { door, openness } of doors) {
-      for (const patch of sunPatches(door, openness)) sun.poly(patch).fill(0xffe2a8)
+    shafts.clear()
+    for (const opening of openings) {
+      sun.poly(sunPatch(opening)).fill(SUN_COLOR)
+      shafts.poly(sunShaft(opening)).fill(SUN_COLOR)
+    }
+    placeMotes(openings)
+  }
+
+  /** Scatters dust motes through the shafts (the same places every time). */
+  function placeMotes(openings: readonly LightOpening[]): void {
+    for (const child of motes.removeChildren()) child.destroy()
+    moteHomes = []
+    openings.forEach((opening, index) => {
+      const shaft = sunShaft(opening)
+      const xs = shaft.filter((_, i) => i % 2 === 0)
+      const ys = shaft.filter((_, i) => i % 2 === 1)
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+      const area = (x1 - x0) * (y1 - y0)
+      const count = Math.min(MOTES_PER_SHAFT, Math.round(area / 900))
+      for (let i = 0, tries = 0; i < count && tries < count * 6; tries++) {
+        const x = x0 + (x1 - x0) * hash2(index * 13 + tries, 1.7)
+        const y = y0 + (y1 - y0) * hash2(index * 7 + tries, 4.1)
+        if (!insidePolygon(shaft, x, y)) continue
+        const sprite = new Sprite({ texture: glow, anchor: 0.5 })
+        sprite.width = sprite.height = 3 + 3 * hash2(tries, index)
+        sprite.tint = 0xfff4d8
+        sprite.blendMode = 'add'
+        motes.addChild(sprite)
+        moteHomes.push({ sprite, x, y, seed: hash2(index, tries) * 1000 })
+        i++
+      }
+    })
+  }
+
+  /** Lets the dust drift and twinkle (still with reduced motion). */
+  function driftMotes(nowMs: number, still: boolean): void {
+    const t = still ? 0 : nowMs
+    for (const mote of moteHomes) {
+      const phase = t * MOTE_SPEED + mote.seed
+      mote.sprite.position.set(
+        mote.x + Math.sin(phase) * MOTE_DRIFT,
+        mote.y + Math.cos(phase * 0.7) * MOTE_DRIFT - Math.sin(phase * 0.4) * MOTE_DRIFT * 1.5
+      )
+      mote.sprite.alpha = 0.35 + 0.35 * Math.sin(phase * 1.9)
     }
   }
 
   function build(layout: StoreLayout): void {
     for (const child of floor.removeChildren()) child.destroy()
-    for (const child of lights.removeChildren()) child.destroy()
+    for (const child of lampGlows.removeChildren()) child.destroy()
 
     const shadeLayer = new Graphics()
     const { wallShadeDepth: depth, wallShadeSteps: steps } = LIGHT_CONFIG
@@ -103,6 +178,7 @@ export function createLighting(renderer: Renderer): Lighting {
     sun.alpha = SUN_ALPHA * sunStrength
     sun.blendMode = 'add'
     sunKey = ''
+    windows = windowOpenings(layout)
     floor.addChild(shadeLayer, sun)
 
     for (const lamp of planLampLights(layout)) {
@@ -121,11 +197,12 @@ export function createLighting(renderer: Renderer): Lighting {
         light.tint = PALETTE.lampLight
         light.blendMode = 'add'
       }
-      lights.addChild(wall, pool)
+      lampGlows.addChild(wall, pool)
     }
   }
 
   function update(width: number, height: number, nowMs: number, still: boolean): void {
+    driftMotes(nowMs, still)
     vignette.position.set(-width * 0.1, -height * 0.1)
     vignette.width = width * 1.2
     vignette.height = height * 1.2
@@ -141,8 +218,9 @@ export function createLighting(renderer: Renderer): Lighting {
 
   let sunStrength = 1
   function setAmbience(ambience: Ambience): void {
-    lights.alpha = Math.max(0, Math.min(1, ambience.lamps))
+    lampGlows.alpha = Math.max(0, Math.min(1, ambience.lamps))
     sunStrength = Math.max(0, ambience.sun)
+    sky.alpha = Math.min(1, sunStrength)
     if (sun) sun.alpha = SUN_ALPHA * sunStrength
     vignette.alpha = Math.min(1, VIGNETTE_ALPHA + (1 - ambience.brightness) * 0.7)
   }
@@ -171,6 +249,16 @@ export function createLighting(renderer: Renderer): Lighting {
       foliageTexture.destroy(true)
     },
   }
+}
+
+/** Whether (x, y) is inside a flat [x0, y0, ...] polygon (even-odd rule). */
+function insidePolygon(points: readonly number[], x: number, y: number): boolean {
+  let inside = false
+  for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
+    const [xi, yi, xj, yj] = [points[i], points[i + 1], points[j], points[j + 1]]
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
+  }
+  return inside
 }
 
 /**

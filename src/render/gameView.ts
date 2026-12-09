@@ -72,7 +72,7 @@ import { isoCircleRadii, isoRoundedRect } from './isoShapes'
 import { createSupplyViews } from './supplyViews'
 import { createMachineGauges, type StationOffset } from './machineGauges'
 import { mixerIcons, type MixerIcon } from './machineIcons'
-import { PALETTE, shade } from './palette'
+import { PALETTE, mix, shade } from './palette'
 import type { PingMarker } from './pingPlacement'
 import { createPingViews } from './pingViews'
 import { createSpeechBubbleViews } from './speechBubbleViews'
@@ -443,6 +443,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       warmFilter.saturate(0.12, true)
     }
     lighting.setAmbience(ambience)
+    // The lamps' bulbs go dark with their glow (at lights out).
+    lampLayer.tint = mix(0x4a4d5e, 0xffffff, Math.min(1, ambience.lamps))
   }
   updateAmbience('beforeOpening', 0)
   storeLayer.filters = [warmFilter]
