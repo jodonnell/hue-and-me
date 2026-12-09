@@ -3,13 +3,12 @@ import { CONFIG, type Config, type GameState, type PlayerId } from '@/src/sim'
 import { worldToScreen, type ScreenPoint } from './iso'
 import { PALETTE } from './palette'
 import { slotSpot } from './scene'
-import { supplyLabels, type SupplyLevel } from './supplyLabels'
+import { supplyLabels } from './supplyLabels'
 
 /*
- * The front supplies' levels and the cases and cartridges carried from the warehouse (5.10),
- * drawn from sim state each frame:
- * - the can supply: a tag "Cans 4/6", and the sheen supply one with each unlocked sheen's units
- *   ("M4 E1 S0"); orange when low, red when out, with a word ("Low", "Out") as well as the color;
+ * The mixers' low canisters and the cases and cartridges carried from the warehouse (5.10),
+ * drawn from sim state each frame (the can and sheen supplies need no tag: their stock is drawn
+ * unit by unit, `supplyStockViews.ts`):
  * - each mixer: "Empty: Y" or "Low: W R" under it when a canister is (6.5: the canisters on top
  *   show every level, drawn by `supplyStockViews.ts`, so the old row of level bars is gone);
  * - a player carrying a case or a cartridge: it, drawn in front of them, with what it is.
@@ -17,12 +16,7 @@ import { supplyLabels, type SupplyLevel } from './supplyLabels'
  */
 
 const FONT = 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
-const LEVEL_COLORS: Record<SupplyLevel, { fill: number; text: number }> = {
-  ok: { fill: PALETTE.cream, text: PALETTE.ink },
-  low: { fill: PALETTE.orange, text: PALETTE.ink },
-  out: { fill: PALETTE.focusWarning, text: PALETTE.cream },
-}
-/** Screen pixels below a station's slot spot of its tag or gauge (under the machine tag). */
+/** Screen pixels below a mixer's slot spot of its gauge (under the machine tag). */
 const BELOW = 26
 /**
  * Where a mixer's low/empty word goes from its tag spot: under its own state tag ("Free", "Bad
@@ -91,23 +85,6 @@ export function createSupplyViews(layer: Container, config: Config = CONFIG): Su
     update(state, playerSpot, highContrast) {
       const labels = supplyLabels(state, config)
       const live = new Set<string>()
-      for (const tag of labels.tags) {
-        const p = stationSpot(state, tag.stationId)
-        if (!p) continue
-        const key = `tag/${tag.stationId}`
-        live.add(key)
-        const e = entry(key)
-        const word = tag.level === 'out' ? ' · Out' : tag.level === 'low' ? ' · Low' : ''
-        const drawn = `${tag.text}${word}/${tag.level}/${highContrast}`
-        if (e.drawn !== drawn) {
-          e.drawn = drawn
-          e.g.clear()
-          const c = LEVEL_COLORS[tag.level]
-          pill(e, `${tag.text}${word}`, c.fill, c.text, highContrast)
-        }
-        e.root.position.set(p.x, p.y)
-        e.root.zIndex = p.y
-      }
       for (const gauge of labels.gauges) {
         // 6.5: the canisters on the mixer show their levels; the word says which are low or out.
         if (!gauge.word || !gauge.text) continue

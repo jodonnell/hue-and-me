@@ -15,18 +15,12 @@ import {
 import { PALETTE } from './palette'
 
 /*
- * What the front supplies, the mixers' canisters and the players carrying a case or cartridge
- * show (5.10), worked out from sim state alone so it can be tested without PixiJS (drawn by
- * `supplyViews.ts`).
+ * What the mixers' canisters and the players carrying a case or cartridge show (5.10), worked
+ * out from sim state alone so it can be tested without PixiJS (drawn by `supplyViews.ts`). The
+ * can and sheen supplies have no tag: their stock is drawn unit by unit (6.5, `supplyStock.ts`).
  */
 
 export type SupplyLevel = 'ok' | 'low' | 'out'
-
-export interface SupplyTag {
-  stationId: string
-  text: string
-  level: SupplyLevel
-}
 
 export interface CanisterGauge {
   stationId: string
@@ -46,46 +40,19 @@ export interface CarriedSupply {
 }
 
 export interface SupplyLabels {
-  tags: SupplyTag[]
   gauges: CanisterGauge[]
   carried: CarriedSupply[]
 }
 
-function levelOf(amount: number, low: number): SupplyLevel {
-  return amount <= 0 ? 'out' : amount <= low ? 'low' : 'ok'
-}
-
-const WORST: SupplyLevel[] = ['ok', 'low', 'out']
-
-/** What the front supplies, mixers and carriers show (see the module comment). */
+/** What the mixers and carriers show (see the module comment). */
 export function supplyLabels(state: GameState, base: Config = CONFIG): SupplyLabels {
   // 6.9: the front's limits as the store's upgrades make them.
   const config = upgradedConfig(base, state.upgrades)
   const { front } = state
-  const tags: SupplyTag[] = []
   const gauges: CanisterGauge[] = []
   const lowCanister = toUnits(config.front.low.canisterOunces)
   for (const station of state.layout.stations) {
-    if (station.type === 'canSupply') {
-      tags.push({
-        stationId: station.id,
-        text: `Cans ${front.emptyCans}/${config.front.emptyCans}`,
-        level: levelOf(front.emptyCans, config.front.low.emptyCans),
-      })
-    } else if (station.type === 'sheenSupply') {
-      const parts = state.unlocks.sheens.map((id) => {
-        const sheen = config.sheens.find((s) => s.id === id)
-        return {
-          text: `${sheen?.shortName ?? id}${front.sheens[id]}`,
-          level: levelOf(front.sheens[id], config.front.low.sheenUnits),
-        }
-      })
-      const level = parts.reduce<SupplyLevel>(
-        (worst, p) => (WORST.indexOf(p.level) > WORST.indexOf(worst) ? p.level : worst),
-        'ok'
-      )
-      tags.push({ stationId: station.id, text: parts.map((p) => p.text).join(' '), level })
-    } else if (station.type === 'mixer') {
+    if (station.type === 'mixer') {
       const ounces = canistersOf(front, station.id)
       const unlocked = INGREDIENT_IDS.filter((id) => state.unlocks.ingredients.includes(id))
       const short = (id: string) => config.ingredients.find((i) => i.id === id)?.shortId ?? id
@@ -118,5 +85,5 @@ export function supplyLabels(state: GameState, base: Config = CONFIG): SupplyLab
           : PALETTE.can,
     })
   }
-  return { tags, gauges, carried }
+  return { gauges, carried }
 }
