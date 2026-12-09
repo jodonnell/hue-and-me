@@ -72,8 +72,6 @@ export interface Settings {
    * suggests it (5.5).
    */
   tutorialSeen: boolean
-  /** Whether this player has dismissed the one-time warehouse tip (5.5). */
-  warehouseTipSeen: boolean
 }
 
 export const SETTINGS_CONFIG = {
@@ -84,7 +82,7 @@ export const SETTINGS_CONFIG = {
    * pick up / place binding is gone (its key becomes Interact's second key, see `parseBindings`).
    * 3: high contrast and screen shake (older settings get their defaults). 4: mute (older
    * settings aren't muted). 5: the tutorial nudge and warehouse tip markers (older settings
-   * haven't seen either).
+   * haven't seen either). The warehouse tip is gone (6.1): a stored `warehouseTipSeen` is ignored.
    */
   version: 5,
   /** Longest stored value read back, in characters (far above what is written). */
@@ -113,7 +111,6 @@ export const DEFAULT_SETTINGS: Settings = {
   pinnedColors: [],
   infoPanelMinimized: false,
   tutorialSeen: false,
-  warehouseTipSeen: false,
 }
 
 /**
@@ -429,7 +426,6 @@ export function parseSettings(value: unknown): Settings {
     pinnedColors: parsePinnedColors(get('pinnedColors')),
     infoPanelMinimized: get('infoPanelMinimized') === true,
     tutorialSeen: get('tutorialSeen') === true,
-    warehouseTipSeen: get('warehouseTipSeen') === true,
   }
 }
 
@@ -533,7 +529,6 @@ export function createSettingsStore(
         pinnedColors: settings.pinnedColors,
         infoPanelMinimized: settings.infoPanelMinimized,
         tutorialSeen: settings.tutorialSeen,
-        warehouseTipSeen: settings.warehouseTipSeen,
       })
     },
   }

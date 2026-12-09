@@ -1,9 +1,17 @@
-import { tileAt, type Station, type StationType, type StoreLayout } from '@/src/sim'
+import {
+  focusActs,
+  tileAt,
+  type Focus,
+  type Station,
+  type StationType,
+  type StoreLayout,
+} from '@/src/sim'
 import { ART_HEIGHTS } from './artHeights'
 import {
   customerKey,
   floorKind,
   playerKey,
+  stationFrontKey,
   stationKey,
   type ArtKey,
   type CharacterLook,
@@ -83,6 +91,17 @@ export function planObjects(layout: StoreLayout): ObjectPlan[] {
     })
   }
   return result
+}
+
+/**
+ * The images drawn over the cans a station holds (`stationFrontKey`: a storage shelf's top board
+ * and front posts), one per station that has one, anchored like the station's own image.
+ */
+export function planStationFronts(layout: StoreLayout): { stationId: string; key: ArtKey }[] {
+  return layout.stations.flatMap((station) => {
+    const key = stationFrontKey(station)
+    return key ? [{ stationId: station.id, key }] : []
+  })
 }
 
 /**
@@ -183,6 +202,16 @@ export function shelfSlotSpots(
         spot: slotSpot(station, slot),
       }))
     )
+}
+
+/**
+ * The focus the world marks with an outline, a brightened station and an arrow (6.1): only one
+ * where Interact would do something (the sim's `focusActs`), so the arrow never points at a slot,
+ * machine or customer that would refuse what the player holds. A focus that only says why not
+ * gets no mark; the HUD shows its reason.
+ */
+export function markedFocus<F extends Readonly<Focus>>(focus: F | null): F | null {
+  return focusActs(focus) ? focus : null
 }
 
 /** Pixels above a slot's can spot where the focus marker floats. */

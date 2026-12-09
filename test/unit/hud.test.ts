@@ -57,8 +57,6 @@ describe('selectPlayerHud', () => {
       stockWarnings: [],
       frontWarnings: [],
       storeExpanded: false,
-      // The warehouse is unlocked from the start (this test store is the base one, unexpanded).
-      warehouseUnlocked: true,
       tutorial: null,
     })
   })

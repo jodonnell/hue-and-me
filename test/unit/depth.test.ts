@@ -1,6 +1,27 @@
-import { createDepthSorter, depthOrder, isBehind, type Footprint } from '@/src/render/depth'
-import { planObjects, playerFootprint } from '@/src/render/scene'
-import { CONFIG, createStoreLayout } from '@/src/sim'
+import { stationFrontKey } from '@/src/render/artKeys'
+import { ART_HEIGHTS } from '@/src/render/artHeights'
+import {
+  IN_STATION_DEPTH,
+  createDepthSorter,
+  depthOrder,
+  isBehind,
+  slotCanDepth,
+  type Footprint,
+} from '@/src/render/depth'
+import { planObjects, playerFootprint, slotSpot } from '@/src/render/scene'
+import { shelfParts } from '@/src/render/shelfArt'
+import {
+  CONFIG,
+  createStoreLayout,
+  footprintTiles,
+  shelfCapacities,
+  stationAt,
+  tileAt,
+  withExpansions,
+  withShelfCapacity,
+  type Direction,
+  type Station,
+} from '@/src/sim'
 
 const box = (minX: number, minY: number, w = 1, h = 1): Footprint => ({
   minX,
@@ -129,6 +150,156 @@ describe('createDepthSorter', () => {
       const fixed = Array.from({ length: 12 }, random)
       const moving = Array.from({ length: 3 }, random)
       expect(createDepthSorter(fixed).order(moving)).toEqual(depthOrder([...fixed, ...moving]))
+    }
+  })
+})
+
+describe('storage shelves and their cans (6.1)', () => {
+  const FACINGS: Direction[] = ['north', 'east', 'south', 'west']
+  const SIZE: Record<Direction, [number, number]> = {
+    north: [4, 1],
+    south: [2, 1],
+    east: [1, 2],
+    west: [1, 2],
+  }
+  /** Every expansion and the biggest shelf. */
+  const full = withShelfCapacity(
+    withExpansions(createStoreLayout(CONFIG.store), CONFIG.expansions.length),
+    shelfCapacities().at(-1)!
+  )
+  const shelfStation = (x: number, y: number, facing: Direction, slots = 2): Station => ({
+    id: 'test-shelf',
+    type: 'shelf',
+    x,
+    y,
+    width: SIZE[facing][0],
+    height: SIZE[facing][1],
+    facing,
+    customerFacing: 'none',
+    interactive: true,
+    slots,
+    machine: null,
+  })
+  const footprintOf = (s: Station): Footprint => ({
+    minX: s.x,
+    minY: s.y,
+    maxX: s.x + s.width,
+    maxY: s.y + s.height,
+  })
+
+  /**
+   * Checks that everything drawn with the shelf (its marks, every can in every slot, stacked up
+   * to 4 in a spot, and its front) sits after the shelf and everything behind it, and before
+   * everything in front of it, in an order of `items` where the shelf is at `shelfIndex`.
+   */
+  function expectShelfLayersInOrder(
+    items: readonly Footprint[],
+    order: readonly number[],
+    shelfIndex: number,
+    slots: number
+  ) {
+    const rank = new Array<number>(items.length)
+    order.forEach((index, r) => (rank[index] = r))
+    const shelf = rank[shelfIndex]
+    const layers = [shelf + IN_STATION_DEPTH.marks, shelf + IN_STATION_DEPTH.front]
+    for (let slot = 0; slot < slots; slot++) {
+      for (let i = 0; i < 4; i++) {
+        const can = slotCanDepth(shelf, slot, i)
+        expect(can).toBeGreaterThan(shelf + IN_STATION_DEPTH.marks)
+        expect(can).toBeLessThan(shelf + IN_STATION_DEPTH.front)
+        layers.push(can)
+      }
+    }
+    for (let j = 0; j < items.length; j++) {
+      if (j === shelfIndex) continue
+      // The other object's own front (if it's a shelf too) is drawn at most this far above it.
+      const otherTop = rank[j] + IN_STATION_DEPTH.front
+      if (isBehind(items[j], items[shelfIndex])) {
+        expect(otherTop).toBeLessThan(shelf)
+      }
+      if (isBehind(items[shelfIndex], items[j])) {
+        for (const depth of layers) expect(depth).toBeLessThan(rank[j])
+      }
+    }
+  }
+
+  it('keeps every behind-relation among walls and stations, so nothing draws through a shelf', () => {
+    const statics = planObjects(full).map((p) => p.footprint)
+    const order = depthOrder(statics)
+    const rank = new Array<number>(statics.length)
+    order.forEach((index, r) => (rank[index] = r))
+    for (let i = 0; i < statics.length; i++) {
+      for (let j = 0; j < statics.length; j++) {
+        if (i !== j && isBehind(statics[i], statics[j])) expect(rank[i]).toBeLessThan(rank[j])
+      }
+    }
+  })
+
+  it.each(CONFIG.storage.shelves.map((unit) => [unit.id, unit.facing] as const))(
+    'draws %s (facing %s) and its cans between what is behind and in front of it',
+    (id) => {
+      const plans = planObjects(full)
+      const statics = plans.map((p) => p.footprint)
+      const index = plans.findIndex((p) => p.id === `station-${id}`)
+      expect(index).toBeGreaterThanOrEqual(0)
+      const station = full.stations.find((s) => s.id === id)!
+      expectShelfLayersInOrder(statics, depthOrder(statics), index, station.slots)
+    }
+  )
+
+  it.each(FACINGS)(
+    'keeps a shelf facing %s and its cans in order on every open floor tile of every area',
+    (facing) => {
+      const statics = planObjects(full).map((p) => p.footprint)
+      const sorter = createDepthSorter(statics)
+      let tried = 0
+      for (let y = 0; y < full.height; y++) {
+        for (let x = 0; x < full.width; x++) {
+          const station = shelfStation(x, y, facing)
+          const tiles = footprintTiles(station)
+          const free = tiles.every(
+            (t) => tileAt(full, t.x, t.y)?.kind === 'floor' && !stationAt(full, t.x, t.y)
+          )
+          if (!free) continue
+          tried++
+          const shelf = footprintOf(station)
+          const order = sorter.order([shelf])
+          expectShelfLayersInOrder([...statics, shelf], order, statics.length, station.slots)
+        }
+      }
+      // The front store, the warehouse and the later expansions.
+      expect(tried).toBeGreaterThan(100)
+    }
+  )
+
+  it('draws the frame parts over a shelf’s cans in front, and those behind under them', () => {
+    const canRadius = 0.14
+    for (const facing of FACINGS) {
+      const [w, h] = SIZE[facing]
+      const station = shelfStation(0, 0, facing, 2)
+      const parts = shelfParts(w, h, facing)
+      if (facing === 'north') {
+        // The low counter version: its cans stand on top, with nothing over them.
+        expect(parts).toEqual([])
+        expect(stationFrontKey(station)).toBeNull()
+        continue
+      }
+      expect(stationFrontKey(station)).toBe(`stationFront/shelf/${w}x${h}/${facing}`)
+      expect(parts.some((p) => p.layer === 'front')).toBe(true)
+      for (let slot = 0; slot < station.slots; slot++) {
+        const spot = slotSpot(station, slot)
+        const canTop = spot.z + ART_HEIGHTS.can
+        for (const part of parts) {
+          const above = part.z0 >= canTop
+          const south = part.v0 >= spot.y + canRadius
+          const east = part.u0 >= spot.x + canRadius && part.v1 > spot.y - canRadius
+          const north = part.v1 <= spot.y - canRadius
+          const west = part.u1 <= spot.x - canRadius
+          const under = part.z0 + part.h <= spot.z
+          if (above || south || east) expect(part.layer).toBe('front')
+          else if (under || ((north || west) && part.z0 < canTop)) expect(part.layer).toBe('back')
+        }
+      }
     }
   })
 })

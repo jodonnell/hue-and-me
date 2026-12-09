@@ -100,7 +100,6 @@ function hud(
     stockWarnings: [],
     frontWarnings: [],
     storeExpanded: false,
-    warehouseUnlocked: false,
     tutorial: null,
   }
 }

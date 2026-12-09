@@ -35,7 +35,13 @@ import {
   type Insets,
   type Rect,
 } from './camera'
-import { createDepthSorter, type DepthSorter, type Footprint } from './depth'
+import {
+  IN_STATION_DEPTH,
+  createDepthSorter,
+  slotCanDepth,
+  type DepthSorter,
+  type Footprint,
+} from './depth'
 import { createEffectViews } from './effectViews'
 import {
   customerInDoorway,
@@ -75,6 +81,8 @@ import {
   customerPose,
   planFloor,
   planObjects,
+  markedFocus,
+  planStationFronts,
   playerFootprint,
   playerPose,
   shelfSlotSpots,
@@ -310,7 +318,13 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   let statics: { sprite: Sprite; footprint: Footprint }[] = []
   let stationSprites = new Map<
     string,
-    { station: Station; sprite: Sprite; base: { x: number; y: number } }
+    {
+      station: Station
+      sprite: Sprite
+      /** Drawn over the station's cans (a storage shelf's top board and front posts), if any. */
+      front: Sprite | null
+      base: { x: number; y: number }
+    }
   >()
   let depthSorter: DepthSorter = createDepthSorter([])
   const players = new Map<PlayerId, PlayerSprites>()
@@ -374,6 +388,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   let focusKey = ''
   let lastState: GameState | null = null
   let focusSprite: Sprite | null = null
+  let focusFront: Sprite | null = null
   let focusTime = 0
   let viewW = -1
   let viewH = -1
@@ -402,6 +417,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     layout = next
     for (const child of floorLayer.removeChildren()) child.destroy()
     for (const { sprite } of statics) sprite.destroy()
+    for (const { front } of stationSprites.values()) front?.destroy()
     for (const plan of planFloor(next)) {
       const p = worldToScreen(plan.x, plan.y)
       floorLayer.addChild(placeSprite(atlas, plan.key, p.x, p.y))
@@ -415,11 +431,20 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       return { sprite, footprint: plan.footprint }
     })
     stationSprites = new Map()
+    const fronts = new Map(planStationFronts(next).map((f) => [f.stationId, f.key]))
     for (const station of next.stations) {
       const index = plans.findIndex((plan) => plan.id === `station-${station.id}`)
       if (index < 0) continue
       const sprite = statics[index].sprite
-      stationSprites.set(station.id, { station, sprite, base: { x: sprite.x, y: sprite.y } })
+      const frontKey = fronts.get(station.id)
+      const front = frontKey ? placeSprite(atlas, frontKey, sprite.x, sprite.y) : null
+      if (front) objectLayer.addChild(front)
+      stationSprites.set(station.id, {
+        station,
+        sprite,
+        front,
+        base: { x: sprite.x, y: sprite.y },
+      })
     }
     for (const { marks } of shelfMarks) marks.destroy()
     shelfMarks = []
@@ -457,6 +482,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     })
     focusKey = '' // redraw the focus highlight against the new layout
     focusSprite = null
+    focusFront = null
     // Walls and stations never move, so their relations are worked out once per layout.
     depthSorter = createDepthSorter(statics.map((st) => st.footprint))
     targets = { ...cameraTargets(next), area: playArea(next).polygon }
@@ -740,14 +766,19 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     })
 
     const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still, contrastOn)
-    for (const { station, sprite, base } of stationSprites.values()) {
+    for (const { station, sprite, front, base } of stationSprites.values()) {
       const offset = offsets.get(station.id)
       const moved = offset?.moveStation ? offset : undefined
       sprite.position.set(base.x + (moved?.dx ?? 0), base.y + (moved?.dy ?? 0))
+      if (front) {
+        // Over the station's cans, under whatever is in front of the station.
+        front.position.copyFrom(sprite.position)
+        front.zIndex = sprite.zIndex + IN_STATION_DEPTH.front
+      }
     }
     // The shelf spots sit on the shelf, under its cans.
     for (const { stationId, marks } of shelfMarks) {
-      marks.zIndex = (stationSprites.get(stationId)?.sprite.zIndex ?? 0) + 0.4
+      marks.zIndex = (stationSprites.get(stationId)?.sprite.zIndex ?? 0) + IN_STATION_DEPTH.marks
     }
     updateCans(frame.current.cans, offsets)
     supplies.update(
@@ -772,8 +803,11 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     updateShelfArrow(tagList, highlightedOrder(), ticker)
     updateMixerIcons(mixerIcons(frame.current, config))
     updateMoneyFloats(moneyFloats(frame.current, frame.alpha, config))
-    updateFocus(focus, ticker.deltaMS)
-    updateTutorialMarks(frame.current, focus, ticker)
+    // 6.1: only where Interact would do something; a spot that only says why not gets no mark
+    // (the HUD still shows the reason).
+    const marked = markedFocus(focus)
+    updateFocus(marked, ticker.deltaMS)
+    updateTutorialMarks(frame.current, marked, ticker)
   }
 
   /** The `index`th tutorial mark (made the first time it's needed). */
@@ -988,7 +1022,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         const offset = offsets.get(loc.stationId)
         const spread = groupOffset(place, false)
         sprite.position.set(p.x + (offset?.dx ?? 0) + spread.dx, p.y + (offset?.dy ?? 0))
-        sprite.zIndex = holder.sprite.zIndex + 0.5 + loc.slot * 0.001 + place.index * 0.0001
+        sprite.zIndex = slotCanDepth(holder.sprite.zIndex, loc.slot, place.index)
       }
     }
     for (const [id, entry] of cans) {
@@ -1074,7 +1108,9 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       focusOutline.clear()
       focusMarker.clear()
       if (focusSprite) focusSprite.filters = []
+      if (focusFront) focusFront.filters = []
       focusSprite = null
+      focusFront = null
       if (focus && target) {
         const { station, sprite } = target
         const color = focus.action === 'confirmDispose' ? PALETTE.focusWarning : PALETTE.focus
@@ -1097,11 +1133,13 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         const p = worldToScreen(spot.x, spot.y, spot.z + FOCUS_MARKER_LIFT)
         focusMarker.position.set(p.x, p.y)
         sprite.filters = [focusFilter]
+        if (target.front) target.front.filters = [focusFilter]
         focusSprite = sprite
+        focusFront = target.front
       } else if (focus && customer) {
-        // A customer to deliver to (or who won't take this paint): a ring at their feet and the
-        // arrow over their badge, following them each frame below.
-        const color = focus.action === 'unavailable' ? PALETTE.focusWarning : PALETTE.focus
+        // A customer to deliver to: a ring at their feet and the arrow over their badge,
+        // following them each frame below.
+        const color = PALETTE.focus
         const h = CUSTOMER_FOCUS_HALF
         focusOutline
           .poly(isoRoundedRect(-h, -h, h, h, 0, h))

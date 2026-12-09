@@ -14,14 +14,13 @@ import { useMarkTutorialSeen, useTutorialBook } from '@/src/ui/useTutorialBook'
 import { playTutorialUntil } from './tutorialDriver'
 import { MainMenu } from '@/src/ui/MainMenu'
 import { TutorialCard } from '@/src/ui/TutorialCard'
-import { WarehouseTip } from '@/src/ui/WarehouseTip'
 import { SettingsContext } from '@/src/ui/settingsContext'
 import { choiceKeyLabel } from '@/src/ui/panelKeys'
 import { tutorialCardText } from '@/src/ui/tutorialText'
 import { memoryStorage } from './netHelpers'
 
 /*
- * The tutorial's overlay (5.5): the instruction card, the warehouse tip and the main menu's
+ * The tutorial's overlay (5.5): the instruction card and the main menu's
  * suggestion.
  */
 
@@ -79,6 +78,22 @@ describe('the tutorial card text', () => {
         .lines.flat()
         .filter((part) => typeof part !== 'string')
     expect(keys(QWERTY_LAYOUT)).not.toEqual(keys(KEYBOARD_LAYOUTS.azerty))
+  })
+
+  it('explains what the removed warehouse tip did (6.1): stock, cases, cartridges, Arrange', () => {
+    const text = (step: TutorialStepId) =>
+      tutorialCardText(step, DEFAULT_KEY_BINDINGS, QWERTY_LAYOUT, {
+        solo: true,
+        host: true,
+        skippedAll: false,
+      })
+        .lines.flat()
+        .filter((part) => typeof part === 'string')
+        .join('')
+    expect(text('shop')).toContain('lands on the warehouse shelves')
+    expect(text('shop')).toContain('Arrange')
+    expect(text('case')).toContain('case shelf')
+    expect(text('cartridge')).toContain('throws away whatever was left')
   })
 })
 
@@ -171,27 +186,6 @@ describe('the tutorial card', () => {
     expect(screen.queryByRole('button', { name: 'Skip step' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Back to menu' }))
     expect(onLeave).toHaveBeenCalled()
-  })
-})
-
-describe('the warehouse tip', () => {
-  function tip(unlocked: boolean, store = createSettingsStore(memoryStorage())) {
-    render(
-      <SettingsContext.Provider value={store}>
-        <WarehouseTip unlocked={unlocked} bindings={DEFAULT_KEY_BINDINGS} layout={QWERTY_LAYOUT} />
-      </SettingsContext.Provider>
-    )
-    return store
-  }
-
-  it('shows once the warehouse is unlocked, until dismissed for good', () => {
-    tip(false)
-    expect(screen.queryByText('The warehouse')).not.toBeInTheDocument()
-    const store = tip(true)
-    expect(screen.getByText('The warehouse')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Got it' }))
-    expect(screen.queryByText('The warehouse')).not.toBeInTheDocument()
-    expect(store.get().warehouseTipSeen).toBe(true)
   })
 })
 

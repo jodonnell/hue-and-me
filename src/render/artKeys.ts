@@ -34,6 +34,11 @@ export type ArtKey =
   /** The locked warehouse door in a low (cut-away) wall. */
   | 'door/warehouseLow'
   | `station/${StationLook}/${number}x${number}/${Direction}`
+  /**
+   * The part of a station drawn over the cans it holds (6.1: a storage shelf's top board and
+   * front posts), anchored like the station's own image.
+   */
+  | `stationFront/${StationLook}/${number}x${number}/${Direction}`
   | `player/${CharacterLook}/${CharacterView}`
   /** A customer: one of `CONFIG.customers.looks` placeholder looks, no apron. */
   | `customer/${number}/${CharacterView}`
@@ -76,11 +81,34 @@ export function canKey(can: { state: CanState }): ArtKey {
   return `can/${can.state}`
 }
 
-/** Parses a station key back into its parts, or `null` if it isn't one. */
+/**
+ * The image drawn over a station's cans (see `ArtKey`), or `null` for a station with nothing in
+ * front of them: only storage shelves with a frame (not the low one worked from the north).
+ */
+export function stationFrontKey(station: {
+  type: StationType
+  machine?: MachineKind | null
+  width: number
+  height: number
+  facing: Direction
+}): ArtKey | null {
+  if (station.type !== 'shelf' || station.facing === 'north') return null
+  const look = station.machine ?? station.type
+  return `stationFront/${look}/${station.width}x${station.height}/${station.facing}`
+}
+
+/**
+ * Parses a station key (or, with `front`, a station front key) back into its parts, or `null`
+ * if it isn't one.
+ */
 export function parseStationKey(
-  key: string
+  key: string,
+  front = false
 ): { type: StationLook; width: number; height: number; facing: Direction } | null {
-  const match = /^station\/([a-zA-Z]+)\/(\d+)x(\d+)\/(north|south|east|west)$/.exec(key)
+  const pattern = front
+    ? /^stationFront\/([a-zA-Z]+)\/(\d+)x(\d+)\/(north|south|east|west)$/
+    : /^station\/([a-zA-Z]+)\/(\d+)x(\d+)\/(north|south|east|west)$/
+  const match = pattern.exec(key)
   if (!match) return null
   return {
     type: match[1] as StationLook,

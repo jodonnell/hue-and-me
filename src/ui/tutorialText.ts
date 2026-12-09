@@ -174,6 +174,9 @@ export function tutorialCardText(
             'Before each day you buy supplies here. Put something in the cart (try + on Empty cans).',
           ],
           [
+            'What you buy lands on the warehouse shelves (through the east door). The Arrange tab moves machines, also onto the warehouse floor.',
+          ],
+          [
             solo
               ? 'Then press Ready and Open the store.'
               : host

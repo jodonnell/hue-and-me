@@ -302,26 +302,34 @@ describe('parseSettings (untrusted stored values)', () => {
     expect(store.get().muted).toBe(false)
   })
 
-  it('remembers the tutorial and the warehouse tip as seen (version 5), through Reset all', () => {
+  it('remembers the tutorial as seen (version 5), through Reset all', () => {
     const storage = memoryStorage()
     storage.setItem(SETTINGS_CONFIG.storageKey, JSON.stringify({ version: 4, muted: true }))
     const store = createSettingsStore(storage)
-    expect(store.get()).toMatchObject({ tutorialSeen: false, warehouseTipSeen: false, muted: true })
-    store.update({ tutorialSeen: true, warehouseTipSeen: true })
+    expect(store.get()).toMatchObject({ tutorialSeen: false, muted: true })
+    store.update({ tutorialSeen: true })
     expect(JSON.parse(storage.getItem(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
       version: 5,
       tutorialSeen: true,
-      warehouseTipSeen: true,
     })
     store.resetAll()
-    expect(createSettingsStore(storage).get()).toMatchObject({
-      tutorialSeen: true,
-      warehouseTipSeen: true,
-    })
-    expect(parseSettings({ tutorialSeen: 'yes', warehouseTipSeen: 1 })).toMatchObject({
-      tutorialSeen: false,
-      warehouseTipSeen: false,
-    })
+    expect(createSettingsStore(storage).get()).toMatchObject({ tutorialSeen: true })
+    expect(parseSettings({ tutorialSeen: 'yes' })).toMatchObject({ tutorialSeen: false })
+  })
+
+  it('drops the removed warehouse tip marker (6.1) from older settings', () => {
+    const storage = memoryStorage()
+    storage.setItem(
+      SETTINGS_CONFIG.storageKey,
+      JSON.stringify({ version: 5, warehouseTipSeen: true, tutorialSeen: true, muted: true })
+    )
+    const store = createSettingsStore(storage)
+    expect(store.get()).toMatchObject({ tutorialSeen: true, muted: true })
+    expect(store.get()).not.toHaveProperty('warehouseTipSeen')
+    store.update({ muted: false })
+    expect(JSON.parse(storage.getItem(SETTINGS_CONFIG.storageKey)!)).not.toHaveProperty(
+      'warehouseTipSeen'
+    )
   })
 
   it('never shakes the view with reduced motion', () => {

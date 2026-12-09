@@ -99,6 +99,19 @@ export const FOCUS_ACTIONS: readonly FocusAction[] = [
   'returnSupply',
 ]
 
+/**
+ * True if Interact does something at `focus` (6.1): any focus but one that only says why not
+ * (`unavailable`: a slot or machine that won't take what the player holds, a customer it doesn't
+ * match, an empty supply, ...). This is the one rule for "can act here": the renderer marks only
+ * these (outline, brightened station, arrow), a guest only sends a command for these, and
+ * `applyAction` refuses everything else. The HUD still shows an `unavailable` focus's reason.
+ */
+export function focusActs(
+  focus: Readonly<Focus> | null
+): focus is Readonly<Focus> & { action: Exclude<FocusAction, 'unavailable'> } {
+  return focus !== null && focus.action !== 'unavailable'
+}
+
 /** True if two focuses name the same station, slot and action (`null` matches only `null`). */
 export function sameFocus(a: Readonly<Focus> | null, b: Readonly<Focus> | null): boolean {
   if (a === null || b === null) return a === b
@@ -594,6 +607,10 @@ export function applyAction(
     reject(playerId, action, 'nothing in reach')
     return state
   }
+  if (!focusActs(focus)) {
+    reject(playerId, action, 'nothing to do here')
+    return state
+  }
   const player = state.players.find((p) => p.id === playerId)
   if (player && focus.action === 'deliver') {
     const result = deliver(state, playerId, focus.stationId, config)
@@ -654,9 +671,6 @@ export function applyAction(
       log.info('Can created', { playerId, canId: taken.value.can.id })
       return taken.value.state
     }
-    case 'unavailable':
-      reject(playerId, action, 'nothing to do here')
-      return state
     case 'chooseSheen': {
       if (station.type !== 'sheenSupply' || !carried || sheen === undefined) {
         reject(playerId, action, !carried ? 'no can' : 'no sheen chosen')

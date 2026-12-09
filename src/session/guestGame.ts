@@ -8,6 +8,7 @@ import {
 import {
   CONFIG,
   findFocus,
+  focusActs,
   isKeyCommand,
   movePlayer,
   movementInput,
@@ -258,9 +259,7 @@ export function createGuestGame({
         // dropped (so is one that can only be refused).
         const focus = findFocus(view, selfId, config)
         const usable =
-          focus !== null &&
-          focus.action !== 'unavailable' &&
-          (focus.action !== 'chooseSheen' || read.sheen !== undefined)
+          focusActs(focus) && (focus.action !== 'chooseSheen' || read.sheen !== undefined)
         if (usable) {
           sent.action = action
           sent.seenFocus = focus

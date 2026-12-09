@@ -33,7 +33,6 @@ import { useFocusTrap } from './useFocusTrap'
 import { useGameMenuKeys, type MenuView } from './useGameMenu'
 import { TutorialCard } from './TutorialCard'
 import { useMarkTutorialSeen, useTutorialBook } from './useTutorialBook'
-import { WarehouseTip } from './WarehouseTip'
 
 interface LocalTestScreenProps {
   /** Default "Local Test" (the dev menu entry); `?solo` calls it "Solo". */
@@ -270,7 +269,7 @@ export default function LocalTestScreen({
           </ShortcutHints>
         }
       />
-      {hud.tutorial ? (
+      {hud.tutorial && (
         <TutorialCard
           tutorial={hud.tutorial}
           bindings={bindings}
@@ -283,8 +282,6 @@ export default function LocalTestScreen({
           disabled={menuOpen}
           left={overlays.bookOpen || overlays.ordersOpen}
         />
-      ) : (
-        <WarehouseTip unlocked={hud.warehouseUnlocked} bindings={bindings} layout={layout} />
       )}
       <ProductionPanels
         hud={hud}

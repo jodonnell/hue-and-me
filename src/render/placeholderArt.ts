@@ -22,6 +22,13 @@ import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
 import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
 import { PALETTE, mix, shade, tint } from './palette'
 import { ART_HEIGHTS, MIXER_CANISTERS } from './artHeights'
+import { shelfParts, type ShelfPart } from './shelfArt'
+import {
+  registerLayout,
+  registerMonitorFaces,
+  type Point3,
+  type RegisterLayout,
+} from './registerArt'
 
 /*
  * Placeholder art drawn in code: rounded, outlined, softly shaded shapes in the spirit of the Store spec.
@@ -76,6 +83,10 @@ function drawInto(g: Graphics, key: ArtKey): void {
   } else if (key.startsWith('player/')) {
     const [, look, view] = key.split('/') as [string, CharacterLook, CharacterView]
     drawCharacter(g, look, view)
+  } else if (key.startsWith('stationFront/')) {
+    const station = parseStationKey(key, true)
+    if (station?.type === 'shelf')
+      shelfFrame(g, station.width, station.height, station.facing, 'front')
   } else {
     const station = parseStationKey(key)
     if (station) STATION_ART[station.type](g, station.width, station.height, station.facing)
@@ -408,6 +419,47 @@ function counterBody(g: Graphics, w: number, h: number, top: number = PALETTE.co
   g.stroke({ width: 1.5, color: shade(PALETTE.counterBody, 0.3) })
 }
 
+/**
+ * Draws the register's monitor (`registerMonitorFaces`): the glass in screen green, the back in
+ * metal with an amber price display for customers, the sides darker.
+ */
+function registerMonitor(g: Graphics, layout: RegisterLayout, z: number): void {
+  const colors = { glass: PALETTE.screen, back: PALETTE.metal, side: PALETTE.metalDark }
+  for (const face of registerMonitorFaces(layout, z)) {
+    if (!face.visible) continue
+    const project = ([u, v, pz]: Point3): [number, number] => {
+      const p = worldToScreen(u, v, pz)
+      return [p.x, p.y]
+    }
+    panel(g, face.points.flatMap(project), colors[face.kind], 2)
+    if (face.kind === 'back') {
+      // A small amber price readout in the middle of the back.
+      const [a, b] = face.points
+      const at = (t: number, dz: number): [number, number] =>
+        project([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z + dz])
+      panel(g, [...at(0.25, 6), ...at(0.75, 6), ...at(0.75, 14), ...at(0.25, 14)], 0xf2b33d, 1.5)
+    }
+  }
+}
+
+/** One layer of a storage shelf's wooden frame (`shelfParts`). */
+function shelfFrame(
+  g: Graphics,
+  w: number,
+  h: number,
+  facing: Direction,
+  layer: ShelfPart['layer']
+): void {
+  const wood = { top: PALETTE.woodLight, side: PALETTE.wood, outline: 2 }
+  for (const part of shelfParts(w, h, facing)) {
+    if (part.layer !== layer) continue
+    const { u0, v0, u1, v1, z0, h: height } = part
+    // Posts are slim with sharp corners; boards slightly rounded.
+    const r = u1 - u0 <= 0.1 ? 0.02 : 0.03
+    block(g, { u0, v0, u1, v1, z0, h: height, r, ...wood })
+  }
+}
+
 function crate(g: Graphics, height: number, brand?: string): void {
   shadow(g, 0, 0, 1, 1)
   block(g, {
@@ -550,17 +602,9 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
       return
     }
     shadow(g, 0, 0, w, h)
-    const wood = { top: PALETTE.woodLight, side: PALETTE.wood, outline: 2 }
-    const post = (u: number, v: number) =>
-      block(g, { u0: u, v0: v, u1: u + 0.1, v1: v + 0.1, h: 94, r: 0.02, ...wood })
-    post(0.04, 0.12)
-    post(w - 0.14, 0.12)
-    for (const z of [0, 46, 88]) {
-      block(g, { u0: 0.04, v0: 0.12, u1: w - 0.04, v1: h - 0.12, z0: z, h: 6, r: 0.03, ...wood })
-    }
+    // The top board and front posts are a second image, drawn over the cans (`shelfParts`).
+    shelfFrame(g, w, h, facing, 'back')
     // The spots cans stand on are drawn with the slots (`shelfSlotSpots`), as their number grows.
-    post(0.04, h - 0.22)
-    post(w - 0.14, h - 0.22)
   },
 
   disposalBin(g) {
@@ -617,44 +661,37 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
       .stroke({ width: 1.5, color: INK })
   },
 
-  register(g, w, h) {
+  register(g, w, h, facing) {
     counterBody(g, w, h)
+    // 6.1: keypad, drawer and screen face the cashier (`facing`); customers see the monitor's
+    // back with its price display (`registerLayout`).
+    const layout = registerLayout(facing)
     const z = ART_HEIGHTS.counter
-    block(g, {
-      u0: 0.2,
-      v0: 0.28,
-      u1: 0.8,
-      v1: 0.78,
-      z0: z,
-      h: 16,
-      r: 0.06,
-      top: PALETTE.metal,
-      side: PALETTE.metalDark,
-      outline: 2,
-    })
-    block(g, {
-      u0: 0.3,
-      v0: 0.3,
-      u1: 0.7,
-      v1: 0.46,
-      z0: z + 16,
-      h: 18,
-      r: 0.04,
-      top: PALETTE.screen,
-      side: 0x46505a,
-      outline: 2,
-    })
-    // Keypad dots.
-    for (const [u, v] of [
-      [0.36, 0.58],
-      [0.5, 0.58],
-      [0.64, 0.58],
-      [0.43, 0.68],
-      [0.57, 0.68],
-    ]) {
-      const p = worldToScreen(u, v, z + 16)
-      g.ellipse(p.x, p.y, 3.5, 2).fill(PALETTE.cream)
+    const till = 16
+    const { body } = layout
+    block(g, { ...body, z0: z, h: till, r: 0.06, top: PALETTE.metal, side: PALETTE.metalDark })
+    // The cash drawer's front, when the cashier's side is one of the visible faces.
+    if (layout.operatorSide === 'south') {
+      panel(
+        g,
+        southFace(body.u0 + 0.12, body.u1 - 0.12, body.v1, z + 3, z + till - 5),
+        PALETTE.metal,
+        1.5
+      )
+    } else if (layout.operatorSide === 'east') {
+      panel(
+        g,
+        eastFace(body.u1, body.v0 + 0.12, body.v1 - 0.12, z + 3, z + till - 5),
+        PALETTE.metal,
+        1.5
+      )
     }
+    // Keypad keys at the cashier's edge.
+    for (const key of layout.keys) {
+      const p = worldToScreen(key.u, key.v, z + till)
+      g.ellipse(p.x, p.y, 3.5, 2).fill(PALETTE.cream).stroke({ width: 1, color: INK })
+    }
+    registerMonitor(g, layout, z + till)
   },
 
   frontCounter(g, w, h) {

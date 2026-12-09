@@ -37,7 +37,6 @@ import { useGameMenuKeys, type MenuView } from './useGameMenu'
 import { useGameOverlays } from './useGameOverlays'
 import { TutorialCard } from './TutorialCard'
 import { useMarkTutorialSeen, useTutorialBook } from './useTutorialBook'
-import { WarehouseTip } from './WarehouseTip'
 
 interface OnlineGameScreenProps {
   game: NetGame
@@ -347,23 +346,20 @@ export default function OnlineGameScreen({
           </ShortcutHints>
         }
       />
-      {running &&
-        (hud.tutorial ? (
-          <TutorialCard
-            tutorial={hud.tutorial}
-            bindings={bindings}
-            layout={layout}
-            solo={false}
-            host={game.role === 'host'}
-            partnerName={partnerName}
-            onCommand={tutorialCommand}
-            onLeave={onLeave}
-            disabled={paused}
-            left={bookOpen || ordersOpen}
-          />
-        ) : (
-          <WarehouseTip unlocked={hud.warehouseUnlocked} bindings={bindings} layout={layout} />
-        ))}
+      {running && hud.tutorial && (
+        <TutorialCard
+          tutorial={hud.tutorial}
+          bindings={bindings}
+          layout={layout}
+          solo={false}
+          host={game.role === 'host'}
+          partnerName={partnerName}
+          onCommand={tutorialCommand}
+          onLeave={onLeave}
+          disabled={paused}
+          left={bookOpen || ordersOpen}
+        />
+      )}
       {running && (
         <ProductionPanels
           hud={hud}

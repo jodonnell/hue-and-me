@@ -3035,7 +3035,7 @@ html[data-high-contrast='true'] .day-celebration {
   bottom: calc(100% + var(--hud-gap));
 }
 
-/* The tutorial's instruction card and the warehouse tip (5.5): on the right, under the top-right
+/* The tutorial's instruction card (5.5): on the right, under the top-right
    box; on the left while the color book or the order list has the right side. Foldable. */
 
 .tutorial-card {
@@ -3117,10 +3117,6 @@ html[data-high-contrast='true'] .day-celebration {
   padding: 0.3rem 0.7rem;
   box-shadow: 0 2px 0 var(--ink);
   text-align: left;
-}
-
-.warehouse-tip {
-  border-color: var(--teal);
 }
 
 /* The main menu's nudge towards the tutorial, for a first visit. */

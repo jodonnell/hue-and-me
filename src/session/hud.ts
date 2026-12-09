@@ -281,10 +281,6 @@ export interface PlayerHud {
    * follows the player, and the zoom key shows the whole store.
    */
   storeExpanded: boolean
-  /**
-   * The store has its warehouse (5.5; always since 5.10): the one-time warehouse tip shows then.
-   */
-  warehouseUnlocked: boolean
   /** The tutorial's step and who has done it (5.5), or `null` outside a tutorial. */
   tutorial: TutorialHud | null
 }
@@ -963,8 +959,6 @@ export function selectPlayerHud(
     stockWarnings: stockWarnings(state, config),
     frontWarnings: frontWarnings(state, config),
     storeExpanded: expansionsOwned(state.layout, config) > 0,
-    warehouseUnlocked:
-      state.unlocks.expansions.includes('warehouse') || expansionsOwned(state.layout, config) > 0,
     tutorial: selectTutorialHud(state, playerId, config),
   }
 }
@@ -1546,7 +1540,6 @@ export function playerHudEqual(a: PlayerHud, b: PlayerHud): boolean {
     a.cash === b.cash &&
     sameData(a.stockWarnings, b.stockWarnings) &&
     a.storeExpanded === b.storeExpanded &&
-    a.warehouseUnlocked === b.warehouseUnlocked &&
     sameData(a.tutorial, b.tutorial) &&
     sameDay(a.day, b.day) &&
     sameUnlocks(a.unlocks, b.unlocks) &&

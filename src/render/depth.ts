@@ -9,6 +9,24 @@
  * size, unlike a single "x + y" key, which breaks for long counters next to small players.
  */
 
+/**
+ * What's drawn between a station and the next object in the order (6.1). Depth ranks are whole
+ * numbers, so a station's slot marks, the cans in its slots and the part of it in front of those
+ * cans (a storage shelf's top board and front posts) go at fractions above its rank, all before
+ * anything ranked after it.
+ */
+export const IN_STATION_DEPTH = { marks: 0.4, cans: 0.5, front: 0.6 } as const
+
+/**
+ * The depth of the `index`th can (of a group spread over one spot) in `slot` of a station ranked
+ * `rank`: above its marks, below its front part, later slots and group members in front.
+ */
+export function slotCanDepth(rank: number, slot: number, index: number): number {
+  const s = Math.min(Math.max(slot, 0), 99)
+  const i = Math.min(Math.max(index, 0), 9)
+  return rank + IN_STATION_DEPTH.cans + s * 0.001 + i * 0.0001
+}
+
 /** A footprint in tiles; min edges inclusive, max edges exclusive. */
 export interface Footprint {
   minX: number
