@@ -357,12 +357,12 @@ describe('the color book', () => {
         />
       </SettingsContext>
     )
-    const pinned = screen.getByRole('radio', { name: /Pinned BLU-02 Sky Blue/ })
+    const pinned = screen.getByRole('radio', { name: /Pinned Sky Blue/ })
     expect(pinned).toBeChecked()
     fireEvent.click(pinned)
-    const panel = screen.getByRole('dialog', { name: 'Mixer' })
-    expect(panel).toHaveTextContent('White 0 oz of 3')
-    expect(panel).toHaveTextContent('Blue 0 oz of 1')
+    // Its recipe's marks (White, then Blue) are on the measuring cup.
+    const cup = screen.getByRole('img', { name: /^The can/ })
+    expect(cup.querySelectorAll('.cup-mark')).toHaveLength(2)
     expect(game.sendPanel).not.toHaveBeenCalled()
     expect(game.setPour).not.toHaveBeenCalledWith(expect.anything())
   })

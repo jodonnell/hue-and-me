@@ -6,10 +6,7 @@ import {
   canCapacityUnits,
   colorByCode,
   formatOunces,
-  matchMix,
-  mixAccuracy,
   recipeOunces,
-  sellsAs,
   swatchColor,
   toUnits,
   totalOunces,
@@ -19,7 +16,7 @@ import {
 } from '@/src/sim'
 import { IngredientSymbol } from './IngredientSymbol'
 import { choiceKeyLabel, digitOf, ignoredKey, useFocusPanel, type PanelGame } from './panelKeys'
-import { cssColor, ingredientName, keyLabel, mainKeyLabel, sheenName } from './prompts'
+import { cssColor, ingredientName, keyLabel, mainKeyLabel } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
 
 /*
@@ -71,16 +68,6 @@ function targetOptions(panel: Readonly<MixerPanelHud>, pinned: readonly string[]
 /** An ingredient's display color (looks only; its symbol and name always go with it). */
 function ingredientColor(id: IngredientId): string {
   return cssColor(CONFIG.ingredients.find((i) => i.id === id)?.swatch ?? null)
-}
-
-/** How one ingredient stands against the recipe, in words. */
-function standing(poured: number, wanted: number): string {
-  const off = poured - wanted
-  if (Math.abs(off) <= toUnits(CONFIG.mixing.perfectToleranceOunces)) return 'spot on'
-  if (Math.abs(off) <= toUnits(CONFIG.mixing.saleToleranceOunces)) {
-    return off > 0 ? 'a little over' : 'a little under'
-  }
-  return off > 0 ? 'too much' : 'needs more'
 }
 
 export function MixerPanel({
@@ -198,18 +185,6 @@ export function MixerPanel({
   }
   const release = () => pour(null)
 
-  /** Canisters empty or low (5.10), for the fetch-a-cartridge hint. */
-  const refill = panel.ingredients
-    .filter((e) => e.low || e.available < 1)
-    .map((e) => `${ingredientName(e.id)} is ${e.available < 1 ? 'empty' : 'low'}`)
-  const sells = target ? sellsAs(panel.ounces, target.color) : false
-  const accuracy = target && inCan > 0 ? mixAccuracy(panel.ounces, target.color) : null
-  const match = matchMix(panel.ounces)
-  const ready = target ? sells : match.kind === 'color'
-  const perfect =
-    ready &&
-    (target ? accuracy === 'perfect' : match.kind === 'color' && match.accuracy === 'perfect')
-
   return (
     <section
       ref={ref}
@@ -218,19 +193,6 @@ export function MixerPanel({
       role="dialog"
       aria-label="Mixer"
     >
-      <h2>
-        Mixer
-        {panel.sheen ? <span className="dispenser-sheen"> · {sheenName(panel.sheen)}</span> : null}
-      </h2>
-      <p className="panel-hint">
-        Hold a canister&apos;s key (or press and hold it) to pour. It starts slow and keeps pouring
-        a moment after you let go.
-      </p>
-      {refill.length > 0 && (
-        <p className="panel-hint dispenser-refill" role="status">
-          {refill.join(', ')}: fetch a cartridge from the warehouse rack.
-        </p>
-      )}
       <div className="dispenser-canisters" role="group" aria-label="Canisters">
         {panel.ingredients.map((entry, index) => {
           const problem = canisterProblem(panel, entry.id)
@@ -286,15 +248,7 @@ export function MixerPanel({
           flow={panel.flow}
         />
         <div className="dispenser-side">
-          <div
-            className={`ready-light${ready ? ' on' : ''}${perfect ? ' perfect' : ''}`}
-            role="status"
-            aria-live="polite"
-          >
-            <span className="ready-lamp" aria-hidden="true" />
-            {perfect ? 'PERFECT' : ready ? 'READY' : 'NOT READY'}
-          </div>
-          {targets.length > 0 ? (
+          {targets.length > 0 && (
             <div className="dispenser-targets" role="radiogroup" aria-label="Recipe to aim at">
               {targets.map((t) => (
                 <button
@@ -307,20 +261,12 @@ export function MixerPanel({
                   onClick={() => setChoice(t.key)}
                 >
                   <span className="dispenser-target-for">{t.label}</span>{' '}
-                  <strong>{t.color.code}</strong> {t.color.name}
+                  <strong>{t.color.name}</strong>
                   {t.matched ? <span className="dispenser-target-note"> · this can</span> : null}
                 </button>
               ))}
             </div>
-          ) : (
-            <p className="panel-hint">
-              No order for this sheen yet: pin a color in the book to aim at it.
-            </p>
           )}
-          <Readout ounces={panel.ounces} recipe={recipe} />
-          <p className="dispenser-verdict" aria-live="polite">
-            {verdict(panel.ounces, target?.color ?? null, accuracy, sells, match)}
-          </p>
         </div>
       </div>
       <div className="panel-actions">
@@ -341,52 +287,6 @@ export function MixerPanel({
         </button>
       </div>
     </section>
-  )
-}
-
-/** One line on how the can stands against the recipe it aims at. */
-function verdict(
-  ounces: Ounces,
-  color: CatalogColor | null,
-  accuracy: ReturnType<typeof mixAccuracy> | null,
-  sells: boolean,
-  match: ReturnType<typeof matchMix>
-): string {
-  const total = totalOunces(ounces)
-  if (total === 0) return 'The can is empty.'
-  if (color) {
-    if (sells && accuracy === 'perfect') return `Perfect mix of ${color.name}: bonus tip!`
-    if (sells) return `Close enough: sells as ${color.name}.`
-    if (match.kind === 'color') return `That's ${match.color.name} now, not ${color.name}.`
-    if (match.kind === 'custom') return 'Too far off: no customer will pay for this.'
-    return `Keep pouring: not ${color.name} yet.`
-  }
-  if (match.kind === 'color') {
-    return `${match.color.code} ${match.color.name}${match.accuracy === 'perfect' ? ' (perfect)' : ''}`
-  }
-  return match.kind === 'custom' ? 'Custom mix: it can’t be sold.' : 'Not a color yet.'
-}
-
-/** Each ingredient poured or in the recipe: "White 3.1 oz of 3 · spot on". */
-function Readout({ ounces, recipe }: { ounces: Ounces; recipe: Ounces | null }) {
-  const ids = INGREDIENT_IDS.filter((id) => ounces[id] > 0 || (recipe !== null && recipe[id] > 0))
-  if (ids.length === 0) return null
-  return (
-    <ul className="dispenser-readout">
-      {ids.map((id) => (
-        <li key={id}>
-          <IngredientSymbol ingredient={id} />
-          <span className="readout-name">{ingredientName(id)}</span>{' '}
-          <span className="readout-amount">
-            {formatOunces(ounces[id])} oz
-            {recipe ? ` of ${formatOunces(recipe[id])}` : ''}
-          </span>
-          {recipe ? (
-            <span className="readout-standing"> · {standing(ounces[id], recipe[id])}</span>
-          ) : null}
-        </li>
-      ))}
-    </ul>
   )
 }
 

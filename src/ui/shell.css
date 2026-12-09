@@ -1462,11 +1462,6 @@
   width: min(36rem, calc(100vw - 2rem));
 }
 
-.dispenser-sheen {
-  font-weight: 600;
-  color: var(--ink-soft);
-}
-
 .dispenser-canisters {
   display: flex;
   gap: 0.4rem;
@@ -1649,41 +1644,6 @@
   min-width: 0;
 }
 
-.ready-light {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  justify-self: start;
-  padding: 0.2rem 0.6rem 0.2rem 0.35rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  color: var(--ink-soft);
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-}
-
-.ready-lamp {
-  width: 0.9rem;
-  height: 0.9rem;
-  background: #d8cfc2;
-  border: 2px solid var(--ink);
-  border-radius: 50%;
-}
-
-.ready-light.on {
-  color: var(--ink);
-}
-
-.ready-light.on .ready-lamp {
-  background: #4cc46a;
-  box-shadow: 0 0 6px #4cc46a;
-}
-
-.ready-light.perfect .ready-lamp {
-  background: #f2c230;
-  box-shadow: 0 0 8px #f2c230;
-}
-
 .dispenser-targets {
   display: grid;
   gap: 0.25rem;
@@ -1713,34 +1673,6 @@
 .dispenser-target-for,
 .dispenser-target-note {
   color: var(--ink-soft);
-}
-
-.dispenser-readout {
-  display: grid;
-  gap: 0.15rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.88rem;
-}
-
-.dispenser-readout li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.readout-name {
-  font-weight: 700;
-}
-
-.readout-standing {
-  color: var(--ink-soft);
-}
-
-.dispenser-verdict {
-  font-weight: 700;
 }
 
 /* A short game screen (for the UI scale): the canisters lie on their side (key and symbol, tank,
@@ -1790,20 +1722,11 @@
   }
 }
 
-/* Shorter still: the how-to-pour line goes (the keys are on the canisters), the cup shrinks more. */
+/* Shorter still: the cup shrinks more. */
 @container game (max-height: 30rem) {
-  .dispenser > .panel-hint:not(.dispenser-refill) {
-    display: none;
-  }
-
   .cup-body {
     height: 6.5rem;
   }
-}
-
-html[data-high-contrast='true'] .ready-light.on .ready-lamp,
-html[data-high-contrast='true'] .ready-light.perfect .ready-lamp {
-  box-shadow: none;
 }
 
 /* Order tickets: the strip across the top of the HUD and the full list on the orders key. */

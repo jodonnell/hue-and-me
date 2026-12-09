@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import {
   DEFAULT_KEY_BINDINGS,
   createKeyboardInput,
@@ -78,24 +78,20 @@ describe('the mixer panel (dispenser)', () => {
     expect(blue).toHaveTextContent('Empty')
     expect(blue).toBeDisabled()
     expect(screen.queryByRole('button', { name: /^Red/ })).toBeNull()
-    // The hint to fetch a cartridge (5.10).
-    expect(screen.getByRole('dialog', { name: 'Mixer' })).toHaveTextContent(
-      'Yellow is low, Blue is empty: fetch a cartridge from the warehouse rack.'
-    )
+    // No fetch-a-cartridge line: the canisters show it.
+    expect(screen.getByRole('dialog', { name: 'Mixer' })).not.toHaveTextContent('cartridge')
   })
 
   it('shows the recipe to aim at and a measuring cup with 1 oz lines', () => {
     setup({ ...BASE, mixer: MIXER })
-    expect(screen.getByRole('radio', { name: /#3 YLW-02 Butter Up/ })).toBeChecked()
-    expect(screen.getByRole('img', { name: 'The can: 0 oz of 5' })).toHaveTextContent(
-      /1 oz.*2 oz.*3 oz.*4 oz.*5 oz/
-    )
-    const panel = screen.getByRole('dialog', { name: 'Mixer' })
-    expect(panel).toHaveTextContent('White 0 oz of 3')
-    expect(panel).toHaveTextContent('NOT READY')
+    expect(screen.getByRole('radio', { name: /#3 Butter Up/ })).toBeChecked()
+    const cup = screen.getByRole('img', { name: 'The can: 0 oz of 5' })
+    expect(cup).toHaveTextContent(/1 oz.*2 oz.*3 oz.*4 oz.*5 oz/)
+    // Butter Up's marks: White, then Yellow.
+    expect(cup.querySelectorAll('.cup-mark')).toHaveLength(2)
   })
 
-  it('draws the stream thickening and thinning with the flow (5.11), the readout live', () => {
+  it('draws the stream thickening and thinning with the flow (5.11), the amount live', () => {
     const at = (flow: number, white: number) => {
       const { container, unmount } = setup({
         ...BASE,
@@ -111,7 +107,7 @@ describe('the mixer panel (dispenser)', () => {
     // Trailing off after the key is let go: thinner, and the amount still counts up.
     const tail = at(0.43, 2.3)
     expect(tail.width).toBe('5px')
-    expect(tail.text).toContain('White 2.3 oz of 3')
+    expect(tail.text).toContain('2.3 oz')
     const { container } = setup({ ...BASE, mixer: MIXER })
     expect(container.querySelector('.cup-stream')).toBeNull()
   })
@@ -199,23 +195,18 @@ describe('the mixer panel (dispenser)', () => {
     expect(game.setPour).toHaveBeenLastCalledWith(null)
   })
 
-  it('lights READY (and PERFECT) once the can would sell as the recipe', () => {
+  it('keeps to the canisters, the cup, the recipes and the buttons: no words to read', () => {
     setup({ ...BASE, mixer: { ...MIXER, ounces: toOunces({ white: 3.5, yellow: 1 }) } })
     const panel = screen.getByRole('dialog', { name: 'Mixer' })
-    expect(panel).toHaveTextContent(/(?<!NOT )READY/)
-    expect(panel).toHaveTextContent('Close enough: sells as Butter Up.')
-    expect(panel).toHaveTextContent('White 3.5 oz of 3 · a little over')
-  })
-
-  it('lights PERFECT within a quarter ounce, and says when it is too far off', () => {
-    const { unmount } = setup({
-      ...BASE,
-      mixer: { ...MIXER, ounces: toOunces({ white: 3.1, yellow: 0.9 }) },
-    })
-    expect(screen.getByRole('dialog', { name: 'Mixer' })).toHaveTextContent('PERFECT')
-    unmount()
-    setup({ ...BASE, mixer: { ...MIXER, ounces: toOunces({ white: 4, yellow: 1 }) } })
-    expect(screen.getByRole('dialog', { name: 'Mixer' })).toHaveTextContent('NOT READY')
+    // No title, how-to-pour line, ready light, per-ingredient readout or verdict.
+    expect(within(panel).queryByRole('heading')).toBeNull()
+    expect(within(panel).queryByRole('status')).toBeNull()
+    expect(panel).not.toHaveTextContent(/READY|PERFECT|Hold a canister|Close enough|of 3/)
+    expect(panel.querySelector('.dispenser-readout, .dispenser-verdict, .ready-light')).toBeNull()
+    // And with nothing to aim at, no hint about pinning one.
+    const none = setup({ ...BASE, mixer: { ...MIXER, targets: [] } })
+    expect(none.container).not.toHaveTextContent('pin a color')
+    expect(within(none.container).queryByRole('radiogroup')).toBeNull()
   })
 
   it('takes the can with Enter, empties it with Backspace and leaves with Esc', () => {
