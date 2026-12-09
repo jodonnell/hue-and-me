@@ -317,9 +317,10 @@ export interface CanReview {
 export type ProductId = 'emptyCans' | SheenId | IngredientId
 
 /**
- * Anything the shared cart holds: a supply (`ProductId`), `shelf`, an upgrade of the
- * completed-paint shelf (its `pack` is the upgrade's index in `CONFIG.storageUpgrades`, one of
- * each at most; see `purchasing.ts`), `credit`, the emergency supplier credit's kit (`pack`
+ * Anything the shared cart holds: a supply (`ProductId`), `shelf`, a purchase for the
+ * completed-paint shelf (a front or warehouse shelf, or an upgrade to 4 slots; its `pack` is the
+ * purchase and its place among the store's shelf purchases, `shelfPack`, one per line; see
+ * `storage.ts` and `purchasing.ts`), `credit`, the emergency supplier credit's kit (`pack`
  * 0, once; see `credit.ts`), or `machine`, a piece of equipment (its `pack` is the machine's
  * index in `MACHINE_KINDS`, `count` how many; see `equipment.ts`), or `expansion`, a store
  * expansion (its `pack` is its index in `CONFIG.expansions`, once each, in order; see

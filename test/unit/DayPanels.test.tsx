@@ -6,8 +6,9 @@ import {
   createGame,
   setDayReady,
   upgradePack,
-  withShelfCapacity,
   type GameState,
+  shelfPack,
+  withShelves,
 } from '@/src/sim'
 import { DayClock, DayPanel, EndDayControl } from '@/src/ui/DayPanels'
 import { clockText, dayClockText } from '@/src/ui/dayText'
@@ -609,9 +610,6 @@ describe('solo play', () => {
 })
 
 describe('the shop between days', () => {
-  /** The first two shelf upgrades (to 4 and 8 cans). */
-  const [FOUR, EIGHT] = CONFIG.storageUpgrades
-
   function atResults(cart: GameState['day']['cart'] = []): GameState {
     const base = createGame(2)
     return { ...base, day: { ...base.day, phase: 'results', ticksLeft: null, cart } }
@@ -765,9 +763,9 @@ describe('the shop between days', () => {
       'Warehouse',
     ])
     upgrades('Shelf')
-    expect(screen.getByText(/The shelf holds 2 cans/)).toBeInTheDocument()
+    expect(screen.getByText(/The shelves hold 2 cans/)).toBeInTheDocument()
     expect(
-      screen.getByRole('row', { name: new RegExp(`4 cans \\$${FOUR.cost}`) })
+      screen.getByRole('row', { name: /Upgrade a shelf to 4 slots 0 of 1 at 4 slots \$40/ })
     ).toBeInTheDocument()
   })
 
@@ -776,7 +774,7 @@ describe('the shop between days', () => {
     const { onCartChange } = shopPanel({ ...atResults(), cash })
     upgrades('Machines')
     // 5.10: the warehouse's floor is there from day 1.
-    expect(screen.getByText(/room for 20 more machines/)).toBeInTheDocument()
+    expect(screen.getByText(/room for 18 more machines/)).toBeInTheDocument()
     expect(screen.queryByText(/Express shaker/)).toBeNull()
     // The cash covers a shaker but not a mixer.
     expect(CONFIG.equipment.mixer).toBeGreaterThan(cash)
@@ -791,7 +789,7 @@ describe('the shop between days', () => {
       cash: 1000,
     })
     upgrades('Machines')
-    expect(screen.getByText(/room for 19 more machines/)).toBeInTheDocument()
+    expect(screen.getByText(/room for 17 more machines/)).toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'Shaker in cart' })).toHaveTextContent('1')
     expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(
       `$${CONFIG.equipment.shaker}`
@@ -800,29 +798,60 @@ describe('the shop between days', () => {
     expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'machine', 0, -1)
   })
 
-  it('adds the next shelf upgrade to the cart; later ones wait for it', () => {
-    const { onCartChange } = shopPanel({ ...atResults(), cash: FOUR.cost })
+  it('sells a front shelf, a warehouse shelf and an upgrade, each at its price', () => {
+    const { onCartChange } = shopPanel({ ...atResults(), cash: 100 })
     upgrades('Shelf')
-    expect(screen.getByRole('button', { name: 'Add Shelf for 8 cans' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Add Shelf for 4 cans' }))
-    expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'shelf', 0, 1)
+    expect(
+      screen.getByRole('row', { name: /Front shelf \(2 slots\) 1 of 6 built \$120/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('row', { name: /Warehouse shelf \(2 slots\) 0 of 2 built \$80/ })
+    ).toBeInTheDocument()
+    // $100 doesn't cover a front shelf.
+    expect(screen.getByRole('button', { name: 'Add a front shelf' })).toBeDisabled()
+    expect(screen.getByText('Not enough cash.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Add a warehouse shelf' }))
+    expect(onCartChange).toHaveBeenCalledWith(
+      { day: 1, step: 'next' },
+      'shelf',
+      shelfPack('warehouse', 0),
+      1
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Add a shelf upgrade' }))
+    expect(onCartChange).toHaveBeenCalledWith(
+      { day: 1, step: 'next' },
+      'shelf',
+      shelfPack('upgrade', 0),
+      1
+    )
   })
 
-  it('shows upgrades owned and in the cart, the shelf to be, and lets one be taken out', () => {
-    const base = atResults([{ product: 'shelf', pack: 1, count: 1 }])
-    const state = { ...base, layout: withShelfCapacity(base.layout, 4) }
+  it('shows purchases in the cart, the shelf to be, the next prices, and takes one out', () => {
+    const base = atResults([
+      { product: 'shelf', pack: shelfPack('front', 1), count: 1 },
+      { product: 'shelf', pack: shelfPack('upgrade', 2), count: 1 },
+    ])
+    const state = { ...base, layout: withShelves(base.layout, [{ id: 'shelf-1', slots: 4 }]) }
     const { onCartChange } = shopPanel(state)
     upgrades('Shelf')
-    expect(screen.getByText(/The shelf holds 4 → 8 cans/)).toBeInTheDocument()
+    expect(screen.getByText(/The shelves hold 4 → 8 cans/)).toBeInTheDocument()
+    // The upgrade in the cart is for the new front shelf; nothing is left to upgrade until another
+    // shelf is bought, so the next upgrade shows its price with Add off and why.
+    const upgradeRow = screen.getByRole('row', {
+      name: /Upgrade a shelf to 4 slots 1 of 1 at 4 slots \$70 1 in cart.*Buy a shelf first\./,
+    })
+    expect(within(upgradeRow).getByRole('button', { name: /^Add/ })).toBeDisabled()
     expect(
-      screen.getByRole('row', { name: new RegExp(`4 cans \\$${FOUR.cost} Owned`) })
+      screen.getByRole('row', { name: /Front shelf \(2 slots\) 1 of 6 built \$205 1 in cart/ })
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole('row', { name: new RegExp(`8 cans \\$${EIGHT.cost} In cart`) })
-    ).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(`$${EIGHT.cost}`)
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Shelf for 8 cans' }))
-    expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'shelf', 1, -1)
+    expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(`$${145 + 60}`)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove a front shelf' }))
+    expect(onCartChange).toHaveBeenCalledWith(
+      { day: 1, step: 'next' },
+      'shelf',
+      shelfPack('front', 1),
+      -1
+    )
   })
 
   it('says in one line what the cash or the room stops, and why restock is off', () => {

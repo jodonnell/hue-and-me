@@ -21,7 +21,6 @@ import {
   reachProblem,
   reachableTiles,
   secondsToTicks,
-  shelfCapacities,
   startTutorial,
   startingUnlocks,
   toOunces,
@@ -29,14 +28,15 @@ import {
   withArrangedStations,
   withExpansions,
   withMachines,
-  withShelfCapacity,
   type Direction,
   type GameState,
   type MachineMove,
   type PlayerId,
   type Station,
   type StoreLayout,
+  withShelves,
 } from '@/src/sim'
+import { fullShelves, shelfStages } from './shelfHelpers'
 import { runBots } from './playtestBot'
 import { sampleSave } from './saveHelpers'
 import { testCan } from './simHelpers'
@@ -55,6 +55,15 @@ const lobby = () => addLobbyPlayer(createLobbyAs('Rosa', 'teal'), 'p2', 'Theo')
 function ok<T>(outcome: { ok: true; value: T } | { ok: false; reason: string }): T {
   if (!outcome.ok) throw new Error(outcome.reason)
   return outcome.value
+}
+
+/** The game without the warehouse shelves (their spots in the warehouse's corner kept clear). */
+const FRONT_SHELVES: typeof CONFIG = {
+  ...CONFIG,
+  storage: {
+    ...CONFIG.storage,
+    shelves: CONFIG.storage.shelves.filter((u) => u.place === 'front'),
+  },
 }
 
 /** Day 13's results with everything unlocked, the players out of the way at the back. */
@@ -140,14 +149,14 @@ describe('moving everything inside between days', () => {
     state = moved(state, 'shaker-1', 15, 4, 'north')
     state = moved(state, 'can-supply', 9, 3, 'west')
     state = moved(state, 'sheen-supply', 10, 3, 'north')
-    state = moved(state, 'disposal-bin', 18, 6, 'east')
+    state = moved(state, 'disposal-bin', 17, 6, 'north')
     // The mixer is two tiles long (playtest).
     expect(place(state.layout, 'mixer-1')).toEqual([3, 3, 2, 1, 'south'])
     expect(place(state.layout, 'lid-station-1')).toEqual([6, 3, 1, 1, 'west'])
     expect(place(state.layout, 'shaker-1')).toEqual([15, 4, 1, 1, 'north'])
     expect(place(state.layout, 'can-supply')).toEqual([9, 3, 1, 1, 'west'])
     expect(place(state.layout, 'sheen-supply')).toEqual([10, 3, 1, 1, 'north'])
-    expect(place(state.layout, 'disposal-bin')).toEqual([18, 6, 1, 1, 'east'])
+    expect(place(state.layout, 'disposal-bin')).toEqual([17, 6, 1, 1, 'north'])
     // The can in the mixer and its canisters went with it; the ids and the list's order stayed.
     expect(state.cans).toEqual([mixing])
     expect(canistersOf(state.front, 'mixer-1')).toEqual(canisters)
@@ -178,8 +187,8 @@ describe('moving everything inside between days', () => {
     expect(state.cans).toEqual(cans)
     expect(focusedFrom(state, 'shelf-1')).toBe('shelf-1')
     // Every upgrade keeps the moved unit where it stands and builds the others where they go.
-    for (const capacity of shelfCapacities()) {
-      const shelved = withShelfCapacity(state.layout, capacity)
+    for (const [capacity, stage] of shelfStages().entries()) {
+      const shelved = withShelves(state.layout, stage)
       expect(place(shelved, 'shelf-1')).toEqual([5, 3, 1, 2, 'west'])
       for (const unit of CONFIG.storage.shelves.slice(1)) {
         const built = shelved.stations.find((s) => s.id === unit.id)
@@ -188,7 +197,7 @@ describe('moving everything inside between days', () => {
       expect(reachProblem(shelved), `${capacity}`).toBeNull()
     }
     // A unit an upgrade built moves too (the desk's storage counter stays with the desk).
-    const big = { ...state, layout: withShelfCapacity(state.layout, 24) }
+    const big = { ...state, layout: withShelves(state.layout, fullShelves()) }
     expect(place(moved(big, 'shelf-3', 9, 3, 'east').layout, 'shelf-3')).toEqual([
       9,
       3,
@@ -276,31 +285,39 @@ describe('moving everything inside between days', () => {
   }
 
   it('never shuts a player in a pocket where they stand', () => {
+    // The warehouse shelves' spots in the corner aren't kept clear here (a store without them).
     // Theo stands in the warehouse's corner, (19, 6). The bin goes north of him (fine: he can
     // still walk out west)...
     let state = standing(between(), [5, 5], [19, 6])
-    state = ok(moveMachine(state, 'p1', move(state, 'disposal-bin', 19, 5, 'west')))
+    state = ok(moveMachine(state, 'p1', move(state, 'disposal-bin', 19, 5, 'west'), FRONT_SHELVES))
     // ...but a shaker west of him would close the corner off: refused, with the reason.
     const closing = move(state, 'shaker-1', 18, 6, 'west')
-    expect(moveMachineProblem(state, closing)).toBe('It would shut someone in.')
-    const refused = moveMachine(state, 'p1', closing)
+    expect(moveMachineProblem(state, closing, FRONT_SHELVES)).toBe('It would shut someone in.')
+    const refused = moveMachine(state, 'p1', closing, FRONT_SHELVES)
     expect(refused.ok).toBe(false)
     // The plan shows it red there too.
-    const option = machineMoveOptions(state, 'shaker-1', { x: 18, y: 6, width: 1, height: 1 })
+    const option = machineMoveOptions(
+      state,
+      'shaker-1',
+      { x: 18, y: 6, width: 1, height: 1 },
+      FRONT_SHELVES
+    )
     expect(option.find((o) => o.facing === 'west')?.problem).toBe('It would shut someone in.')
     // With nobody in the corner the same move is fine (an empty corner is just floor).
     const away = standing(state, [5, 5], [7, 5])
-    expect(moveMachineProblem(away, move(away, 'shaker-1', 18, 6, 'west'))).toBeNull()
+    expect(
+      moveMachineProblem(away, move(away, 'shaker-1', 18, 6, 'west'), FRONT_SHELVES)
+    ).toBeNull()
   })
 
   it('moves a player standing where a station goes out to where they can walk on, never into a pocket', () => {
     // Theo stands at (18, 6), Rosa just north of him at (18, 5). With the bin at (19, 5) and the
-    // lid station at (17, 6), a shaker put down on Theo leaves the corner (19, 6) the nearest
+    // lid station at (17, 6) (in a store without the warehouse shelves), a shaker put down on Theo leaves the corner (19, 6) the nearest
     // free tile, but closed off: he steps out the other way instead.
     let state = standing(between(), [18, 5], [18, 6])
-    state = ok(moveMachine(state, 'p1', move(state, 'disposal-bin', 19, 5, 'north')))
-    state = ok(moveMachine(state, 'p1', move(state, 'lid-station-1', 17, 6, 'west')))
-    state = ok(moveMachine(state, 'p1', move(state, 'shaker-1', 18, 6, 'north')))
+    state = ok(moveMachine(state, 'p1', move(state, 'disposal-bin', 19, 5, 'north'), FRONT_SHELVES))
+    state = ok(moveMachine(state, 'p1', move(state, 'lid-station-1', 17, 6, 'west'), FRONT_SHELVES))
+    state = ok(moveMachine(state, 'p1', move(state, 'shaker-1', 18, 6, 'north'), FRONT_SHELVES))
     expect(tileOf(state, 'p1')).toEqual([18, 5])
     const [x, y] = tileOf(state, 'p2')
     expect([x, y]).not.toEqual([19, 6])

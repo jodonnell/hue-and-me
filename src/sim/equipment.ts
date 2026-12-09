@@ -467,8 +467,12 @@ function unbuiltShelfUnits(
   config: Config,
   except?: string
 ): readonly ShelfUnit[] {
+  // Only where the store has floor for them (a made-up or migrated store may lack the warehouse).
   return config.storage.shelves.filter(
-    (u) => u.id !== except && !layout.stations.some((s) => s.id === u.id)
+    (u) =>
+      u.id !== except &&
+      !layout.stations.some((s) => s.id === u.id) &&
+      footprintTiles(u).every((t) => tileAt(layout, t.x, t.y)?.kind === 'floor')
   )
 }
 
@@ -490,7 +494,12 @@ function withEveryShelfUnit(
   )
   for (const unit of units) {
     stations.push({
-      ...unit,
+      id: unit.id,
+      x: unit.x,
+      y: unit.y,
+      width: unit.width,
+      height: unit.height,
+      facing: unit.facing,
       type: 'shelf',
       customerFacing: 'none',
       interactive: true,

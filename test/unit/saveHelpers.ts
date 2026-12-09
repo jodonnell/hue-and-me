@@ -68,7 +68,7 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
         storedValue: finishedCanContents('BLU-02', 'matte').cost,
         workInProgress: 0,
       },
-      shelfCapacity: 2,
+      shelves: [{ id: 'shelf-1', slots: 2 }],
       expansions: 0,
       machines: [],
       arranged: [],

@@ -17,9 +17,8 @@ import { placeProblem } from './finishing'
 import type { Apron, LobbyState } from './lobby'
 import { cansValue, recordClosing, recordWaste } from './ledger'
 import { log } from './log'
-import { shelfCapacity } from './review'
 import { fitFront } from './restocking'
-import { withShelfCapacity } from './storage'
+import { builtShelves, withShelves, type BuiltShelf } from './storage'
 import type {
   Can,
   CanContents,
@@ -101,8 +100,8 @@ export interface CampaignState {
   stats: StoreStats
   /** What the last round-end review kept, at material cost (see `ledger.ts`). */
   closing: ClosingValue
-  /** How many cans the completed-paint shelf holds (one of `shelfCapacities`). */
-  shelfCapacity: number
+  /** The completed-paint shelf's units built, with their slots (see `storage.ts`). */
+  shelves: BuiltShelf[]
   /** How many of the expansions (`CONFIG.expansions`, bought in order) the store has. */
   expansions: number
   /**
@@ -187,7 +186,7 @@ export function captureCampaign(
     creditOwed: settled.creditOwed,
     stats: { ...settled.stats },
     closing: { ...settled.closing },
-    shelfCapacity: shelfCapacity(settled.layout),
+    shelves: builtShelves(settled.layout, config),
     expansions: expansionsOwned(settled.layout, config),
     machines: placedMachines(settled.layout, config),
     arranged: arrangedStations(settled.layout, config),
@@ -230,7 +229,7 @@ function fallbackRank(station: Readonly<Station>): number {
 
 /**
  * A new game (fresh spawn positions), before opening on the campaign's day, with the campaign's
- * expansions, shelf (built for its capacity), machines (built in the order bought where they stood; one whose
+ * expansions, shelf (its units with their slots), machines (built in the order bought where they stood; one whose
  * place is taken goes to the first free spot, and one with no room left is left out), stock, cash,
  * credit owed, totals, unlocks and cans; the day starts as every day does, with the unlocks the
  * campaign has earned by now added (`earnDayUnlocks`). A stored can goes back into its own slot if
@@ -247,10 +246,7 @@ export function createGameFromCampaign(
 ): GameState {
   const fresh = createGame(seed, config)
   const expanded = withExpansions(fresh.layout, campaign.expansions, config)
-  const shelved =
-    shelfCapacity(expanded) === campaign.shelfCapacity
-      ? expanded
-      : withShelfCapacity(expanded, campaign.shelfCapacity, config)
+  const shelved = withShelves(expanded, campaign.shelves, config)
   // Moved stations first (they were where they are before any machine bought since), then the
   // bought machines where they stood.
   const arranged =

@@ -1,7 +1,11 @@
 import type { CanState, Direction, MachineKind, StationType, TileArea, TileZone } from '@/src/sim'
+import { hasUpperTier } from '@/src/sim'
 
-/** What a station is drawn as: its machine (an express shaker looks different), else its type. */
-export type StationLook = StationType | MachineKind
+/**
+ * What a station is drawn as: its machine (an express shaker looks different), else its type; a
+ * shelf upgraded to 4 slots is a taller one with a second tier (`tallShelf`, playtest).
+ */
+export type StationLook = StationType | MachineKind | 'tallShelf'
 
 /*
  * Names of every image the renderer draws. The atlas (`atlas.ts`) turns a key into a texture, so
@@ -50,6 +54,8 @@ export type ArtKey =
    * front posts), anchored like the station's own image.
    */
   | `stationFront/${StationLook}/${number}x${number}/${Direction}`
+  /** A tall shelf's second-tier board, drawn over its lower cans and under its upper ones. */
+  | `stationMid/${StationLook}/${number}x${number}/${Direction}`
   | `player/${CharacterLook}/${CharacterView}`
   /** A customer: one of `CONFIG.customers.looks` placeholder looks, no apron. */
   | `customer/${number}/${CharacterView}`
@@ -79,15 +85,26 @@ export function floorKind(zone: TileZone, area: TileArea, entrance: boolean): Fl
   return zone === 'customer' ? 'customer' : 'employee'
 }
 
-export function stationKey(station: {
+/** A station's parts as the art keys need them (`slots` only matters for shelves). */
+interface KeyedStation {
   type: StationType
   machine?: MachineKind | null
   width: number
   height: number
   facing: Direction
-}): ArtKey {
-  const look = station.machine ?? station.type
-  return `station/${look}/${station.width}x${station.height}/${station.facing}`
+  slots?: number
+}
+
+/** What a station is drawn as (see `StationLook`). */
+export function stationLook(station: KeyedStation): StationLook {
+  if (station.type === 'shelf' && hasUpperTier({ type: 'shelf', slots: station.slots ?? 0 })) {
+    return 'tallShelf'
+  }
+  return station.machine ?? station.type
+}
+
+export function stationKey(station: KeyedStation): ArtKey {
+  return `station/${stationLook(station)}/${station.width}x${station.height}/${station.facing}`
 }
 
 export function playerKey(look: CharacterLook, view: CharacterView): ArtKey {
@@ -107,30 +124,32 @@ export function canKey(can: { state: CanState }): ArtKey {
  * The image drawn over a station's cans (see `ArtKey`), or `null` for a station with nothing in
  * front of them: only storage shelves with a frame (not the low one worked from the north).
  */
-export function stationFrontKey(station: {
-  type: StationType
-  machine?: MachineKind | null
-  width: number
-  height: number
-  facing: Direction
-}): ArtKey | null {
+export function stationFrontKey(station: KeyedStation): ArtKey | null {
   if (station.type !== 'shelf' || station.facing === 'north') return null
-  const look = station.machine ?? station.type
-  return `stationFront/${look}/${station.width}x${station.height}/${station.facing}`
+  return `stationFront/${stationLook(station)}/${station.width}x${station.height}/${station.facing}`
 }
 
 /**
- * Parses a station key (or, with `front`, a station front key) back into its parts, or `null`
- * if it isn't one.
+ * The image drawn between a station's lower and upper cans (a tall shelf's second-tier board), or
+ * `null` for a station without one.
+ */
+export function stationMidKey(station: KeyedStation): ArtKey | null {
+  if (station.facing === 'north' || stationLook(station) !== 'tallShelf') return null
+  return `stationMid/tallShelf/${station.width}x${station.height}/${station.facing}`
+}
+
+/**
+ * Parses a station key (or, with `part`, a station front or middle key) back into its parts, or
+ * `null` if it isn't one.
  */
 export function parseStationKey(
   key: string,
-  front = false
+  part: 'station' | 'stationFront' | 'stationMid' = 'station'
 ): { type: StationLook; width: number; height: number; facing: Direction } | null {
-  const pattern = front
-    ? /^stationFront\/([a-zA-Z]+)\/(\d+)x(\d+)\/(north|south|east|west)$/
-    : /^station\/([a-zA-Z]+)\/(\d+)x(\d+)\/(north|south|east|west)$/
-  const match = pattern.exec(key)
+  const pattern =
+    /^(station|stationFront|stationMid)\/([a-zA-Z]+)\/(\d+)x(\d+)\/(north|south|east|west)$/
+  const found = pattern.exec(key)
+  const match = found && found[1] === part ? found.slice(1) : null
   if (!match) return null
   return {
     type: match[1] as StationLook,

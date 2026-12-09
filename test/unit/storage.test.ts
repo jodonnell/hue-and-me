@@ -22,14 +22,11 @@ import {
   refreshOrderStatuses,
   reviewProblem,
   setDayReady,
-  shelfCapacities,
   shelfCapacity,
   shelfSlots,
-  shelfUnitSlots,
   storedPaintMatches,
   tick,
   tileAt,
-  withShelfCapacity,
   type Can,
   type CanLocation,
   type CartChange,
@@ -42,13 +39,29 @@ import {
   type SheenId,
   type StoreLayout,
   type TilePoint,
+  builtShelves,
+  cartTotal,
+  hasUpperTier,
+  hasValidShelves,
+  interactionPoint,
+  isOnShelf,
+  maxShelfPurchases,
+  shelfPack,
+  shelfPurchasePrice,
+  shelfPurchasesOwned,
+  slotPlace,
+  startingShelves,
+  withShelfPurchase,
+  withShelves,
+  type ShelfPurchase,
 } from '@/src/sim'
+import { fullShelves, shelfStages } from './shelfHelpers'
 import { toOunces } from '@/src/sim/paint'
 import { openDay, testCan } from './simHelpers'
 import { sampleSave } from './saveHelpers'
 
-/** The first two shelf upgrades (to 4 and 8 cans). */
-const [FOUR, EIGHT] = CONFIG.storageUpgrades
+/** The first prices of an upgrade, a warehouse shelf and a front shelf. */
+const { upgrade: UPGRADE, warehouse: WAREHOUSE, front: FRONT } = CONFIG.storage.prices
 
 /*
  * 3.5: leftover paint and storage. The shelf's upgrades (bought through the cart, built at once
@@ -147,14 +160,32 @@ function upgrade(state: GameState, pack: number, delta = 1, player: PlayerId = '
   return changeCart(state, player, change, NO_ARRIVALS)
 }
 
-function mustUpgrade(state: GameState, ...packs: number[]): GameState {
+/** The package the next shelf purchase of this kind goes in the cart as. */
+function nextPack(state: GameState, purchase: ShelfPurchase): number {
+  const inCart = state.day.cart.filter((l) => l.product === 'shelf').length
+  return shelfPack(purchase, shelfPurchasesOwned(state.layout) + inCart)
+}
+
+/** Adds these shelf purchases to the cart, in order (by `player`). */
+function buy(state: GameState, purchases: ShelfPurchase[], player: PlayerId = 'p1'): GameState {
   let s = state
-  for (const pack of packs) {
-    const changed = upgrade(s, pack)
+  for (const purchase of purchases) {
+    const changed = upgrade(s, nextPack(s, purchase), 1, player)
     if (!changed.ok) throw new Error(changed.reason)
     s = changed.value
   }
   return s
+}
+
+/** Shelf purchases owned: the layout with them built (shop prices as if bought one by one). */
+function owning(state: GameState, purchases: ShelfPurchase[]): GameState {
+  let shelves = builtShelves(state.layout)
+  for (const purchase of purchases) {
+    const next = withShelfPurchase(shelves, purchase)
+    if (!next.ok) throw new Error(next.reason)
+    shelves = next.shelves
+  }
+  return { ...state, layout: withShelves(state.layout, shelves) }
 }
 
 function mustConfirm(state: GameState): GameState {
@@ -187,129 +218,284 @@ function walkable(layout: StoreLayout): Set<string> {
   return seen
 }
 
-describe('the shelf at each capacity', () => {
+describe('the shelf units', () => {
   const start = createGame(1).layout
 
-  it('starts with the configured two slots, and every capacity is buildable', () => {
-    expect(shelfCapacity(start)).toBe(CONFIG.storage.startingCapacity)
-    expect(shelfCapacities()).toEqual([2, 4, 8, 16, 24])
-    for (const capacity of shelfCapacities()) {
-      const layout = withShelfCapacity(start, capacity)
-      expect(shelfCapacity(layout)).toBe(capacity)
-      expect(shelfSlots(layout)).toHaveLength(capacity)
+  it('starts with one shelf of two slots, and every purchase adds two', () => {
+    expect(shelfCapacity(start)).toBe(2)
+    expect(builtShelves(start)).toEqual([{ id: 'shelf-1', slots: 2 }])
+    const stages = shelfStages()
+    // The starting shelf's upgrade, five front shelves, two warehouse shelves and their upgrades.
+    expect(stages).toHaveLength(maxShelfPurchases() + 1)
+    expect(maxShelfPurchases()).toBe(15)
+    for (const [i, stage] of stages.entries()) {
+      const layout = withShelves(start, stage)
+      expect(shelfCapacity(layout), `${i}`).toBe(2 + 2 * i)
+      expect(shelfSlots(layout)).toHaveLength(2 + 2 * i)
+      expect(shelfPurchasesOwned(layout), `${i}`).toBe(i)
+      expect(hasValidShelves(layout)).toBe(true)
     }
-    // Filled in order, two slots a tile at most.
-    expect(shelfUnitSlots(8).map((u) => [u.unit.id, u.slots])).toEqual([
-      ['shelf-1', 4],
-      ['shelf-2', 4],
-    ])
-    expect(shelfUnitSlots(24).map((u) => [u.unit.id, u.slots])).toEqual([
-      ['shelf-1', 4],
-      ['shelf-2', 8],
-      ['shelf-3', 4],
-      ['shelf-4', 4],
-      ['shelf-5', 2],
-      ['shelf-6', 2],
-    ])
-    // The starting store's shelf is the first unit's two slots.
-    expect(withShelfCapacity(start, 2)).toBe(start)
-    expect(() => withShelfCapacity(start, 25)).toThrow()
+    expect(withShelves(start, startingShelves())).toBe(start)
   })
 
-  it('never blocks a walkway, working spot, the queue, collection spots or the warehouse door', () => {
+  it('never blocks a walkway, working spot, the queue, collection spots or a door', () => {
     const queue = queueSpots(start)
     const spots = collectionSpots(start)
-    for (const capacity of shelfCapacities()) {
-      const layout = withShelfCapacity(start, capacity)
+    for (const [i, stage] of shelfStages().entries()) {
+      const layout = withShelves(start, stage)
       const open = walkable(layout)
-      // Every shelf stands on employee floor.
+      // Every shelf stands on employee floor, front ones in the store, the others in the warehouse.
       for (const station of layout.stations.filter((s) => s.type === 'shelf')) {
+        const unit = CONFIG.storage.shelves.find((u) => u.id === station.id)!
         for (const t of footprintTiles(station)) {
-          expect(tileAt(layout, t.x, t.y)?.zone, `${station.id} ${capacity}`).toBe('employee')
+          expect(tileAt(layout, t.x, t.y)?.zone, `${station.id} ${i}`).toBe('employee')
           expect(tileAt(layout, t.x, t.y)?.area).toBe('none')
+          expect(t.x < 13, station.id).toBe(unit.place === 'front')
         }
       }
       // Every station's working spots can be reached (shelves included).
       for (const station of layout.stations) {
         for (const t of interactionTiles(station)) {
-          expect(open.has(`${t.x},${t.y}`), `${station.id} at ${capacity}`).toBe(true)
+          expect(open.has(`${t.x},${t.y}`), `${station.id} at ${i}`).toBe(true)
         }
       }
-      // The employee opening, the warehouse door's tile and the open equipment area stay clear.
-      for (const key of ['12,5', '12,6', '10,1', '8,3', '10,4']) {
-        expect(open.has(key), `${key} at ${capacity}`).toBe(true)
+      // The employee opening, both warehouse door tiles, the open equipment area, the way past
+      // the warehouse shelves and the tiles beside the bulk supply room's door stay clear.
+      for (const key of ['12,5', '12,6', '10,1', '8,3', '10,4', '13,5', '13,6', '19,2', '19,3']) {
+        expect(open.has(key), `${key} at ${i}`).toBe(true)
       }
-      // The customer side is as it was.
       expect(queueSpots(layout)).toEqual(queue)
       expect(collectionSpots(layout)).toEqual(spots)
-      // Both spawns are free.
       for (const spawn of CONFIG.store.spawns) {
         expect(isSolidTile(layout, spawn.x, spawn.y)).toBe(false)
       }
     }
   })
 
-  it('turns the decorative desk end into a storage counter from 8 cans', () => {
+  it('turns the decorative desk end into a storage counter with the first front shelf', () => {
     expect(start.stations.some((s) => s.id === 'front-desk-end')).toBe(true)
-    const big = withShelfCapacity(start, 8)
+    const big = withShelves(start, [
+      { id: 'shelf-1', slots: 2 },
+      { id: 'shelf-2', slots: 2 },
+    ])
     expect(big.stations.some((s) => s.id === 'front-desk-end')).toBe(false)
     expect(big.stations.find((s) => s.id === 'shelf-2')).toMatchObject({
       x: 8,
       y: 6,
       width: 4,
       facing: 'north',
-      slots: 4,
+      slots: 2,
     })
     // Shelf units already there keep their place in the station list.
     const index = start.stations.findIndex((s) => s.id === 'shelf-1')
     expect(big.stations.findIndex((s) => s.id === 'shelf-1')).toBe(index)
   })
+
+  it('puts an upgraded shelf’s new slots on a second tier, each reached from its own spot', () => {
+    const tall = withShelves(start, [{ id: 'shelf-1', slots: 4 }])
+    const station = tall.stations.find((s) => s.id === 'shelf-1')!
+    expect(hasUpperTier(station)).toBe(true)
+    expect([0, 1, 2, 3].map((slot) => slotPlace(station, slot))).toEqual([
+      { column: 0, columns: 2, tier: 0, reach: 0 },
+      { column: 1, columns: 2, tier: 0, reach: 2 },
+      { column: 0, columns: 2, tier: 1, reach: 1 },
+      { column: 1, columns: 2, tier: 1, reach: 3 },
+    ])
+    // A one-tile shelf of 4: four spots along its front, all within its span.
+    const small = withShelves(createGame(1).layout, [
+      { id: 'shelf-1', slots: 2 },
+      { id: 'shelf-2', slots: 2 },
+      { id: 'shelf-3', slots: 2 },
+      { id: 'shelf-4', slots: 2 },
+      { id: 'shelf-5', slots: 4 },
+    ])
+    const five = small.stations.find((s) => s.id === 'shelf-5')!
+    const points = [0, 1, 2, 3].map((slot) => interactionPoint(five, slot))
+    expect(new Set(points.map((p) => p.x)).size).toBe(4)
+    for (const p of points) {
+      expect(p.x).toBeGreaterThan(five.x * SCALE)
+      expect(p.x).toBeLessThan((five.x + 1) * SCALE)
+      expect(p.y).toBe((five.y + 1) * SCALE)
+    }
+    // Standing in front of each spot focuses that slot (empty-handed, all four full).
+    const state = shop(
+      [0, 1, 2, 3].map((slot) => finished(`can-${slot}`, shelf('shelf-5', slot))),
+      [],
+      AWAY
+    )
+    for (const [slot, p] of points.entries()) {
+      const at = { ...state, layout: small }
+      const here = {
+        ...at,
+        players: at.players.map((pl) =>
+          pl.id === 'p1'
+            ? { ...pl, x: p.x, y: p.y + SCALE / 2, facingX: 0 as const, facingY: -1 as const }
+            : pl
+        ),
+      }
+      expect(findFocus(here, 'p1', NO_ARRIVALS), `${slot}`).toEqual({
+        stationId: 'shelf-5',
+        slot,
+        action: 'pickUp',
+      })
+    }
+  })
 })
 
-describe('buying shelf upgrades', () => {
-  it('adds them in order, once each, and takes later ones out with an earlier one', () => {
-    const start = resultsReady()
-    expect(upgrade(start, 1)).toEqual({ ok: false, reason: 'Shelf upgrades are bought in order.' })
-    const one = mustUpgrade(start, 0)
-    // Adding clears the ready marks, as any cart change.
-    expect(one.day.ready).toEqual([])
-    expect(one.day.cart).toEqual([{ product: 'shelf', pack: 0, count: 1 }])
-    expect(upgrade(one, 0)).toEqual({ ok: false, reason: 'That upgrade is in the cart.' })
-    expect(upgrade(one, 0, 2).ok).toBe(false)
-    const three = mustUpgrade(one, 1, 2)
-    expect(three.day.cart.map((l) => l.pack)).toEqual([0, 1, 2])
-    // Taking the 8-can shelf out takes the 16-can one too.
-    const back = upgrade(three, 1, -1)
-    expect(back.ok && back.value.day.cart).toEqual([{ product: 'shelf', pack: 0, count: 1 }])
+describe('buying shelves', () => {
+  it('starts at $40 for an upgrade, $80 for a warehouse shelf, $120 for a front shelf', () => {
+    expect([UPGRADE, WAREHOUSE, FRONT]).toEqual([40, 80, 120])
+    expect(shelfPurchasePrice('upgrade', 0)).toBe(40)
+    expect(shelfPurchasePrice('warehouse', 0)).toBe(80)
+    expect(shelfPurchasePrice('front', 0)).toBe(120)
+    const shop = selectPlayerHud(resultsReady(), 'p1').day.shop!
+    expect(shop.shelves.map((s) => [s.purchase, s.price, s.owned, s.total, s.left])).toEqual([
+      ['front', 120, 1, 6, 5],
+      ['warehouse', 80, 0, 2, 2],
+      ['upgrade', 40, 0, 1, 8],
+    ])
   })
 
-  it('refuses one already owned, and one the cash can’t cover', () => {
-    const owned = { ...resultsReady(), layout: withShelfCapacity(createGame(5).layout, 8) }
-    expect(upgrade(owned, 0)).toEqual({ ok: false, reason: 'The shelf already has that upgrade.' })
-    expect(upgrade(owned, 3)).toEqual({ ok: false, reason: 'Shelf upgrades are bought in order.' })
-    expect(mustUpgrade(owned, 2).day.cart).toEqual([{ product: 'shelf', pack: 2, count: 1 }])
-    expect(upgrade(resultsReady(FOUR.cost - 1), 0)).toEqual({
+  it('makes every purchase dearer than the one before, at the same rate for all three', () => {
+    for (const purchase of ['upgrade', 'warehouse', 'front'] as const) {
+      const ladder = Array.from({ length: maxShelfPurchases() }, (_, i) =>
+        shelfPurchasePrice(purchase, i)
+      )
+      for (let i = 1; i < ladder.length; i++) expect(ladder[i]).toBeGreaterThan(ladder[i - 1])
+      expect(ladder.every((p) => p % CONFIG.storage.priceRounding === 0)).toBe(true)
+    }
+    // A warehouse shelf stays cheaper than a front one at the same point.
+    expect(shelfPurchasePrice('upgrade', 1)).toBe(50)
+    expect(shelfPurchasePrice('warehouse', 1)).toBe(95)
+    expect(shelfPurchasePrice('front', 1)).toBe(145)
+    // The shop's prices rise with each one in the cart and each one owned.
+    const one = buy(resultsReady(), ['front'])
+    const after = selectPlayerHud(one, 'p1').day.shop!
+    expect(after.total).toBe(120)
+    expect(after.shelves.map((s) => [s.price, s.inCart])).toEqual([
+      [145, 1],
+      [95, 0],
+      [50, 0],
+    ])
+    const owned = selectPlayerHud(owning(resultsReady(), ['front', 'upgrade']), 'p1').day.shop!
+    expect(owned.shelves.map((s) => s.price)).toEqual([
+      shelfPurchasePrice('front', 2),
+      shelfPurchasePrice('warehouse', 2),
+      shelfPurchasePrice('upgrade', 2),
+    ])
+  })
+
+  it('adds each purchase as its own line, numbered on, never out of turn', () => {
+    const start = resultsReady()
+    const two = buy(start, ['upgrade', 'warehouse'])
+    // Adding clears the ready marks, as any cart change.
+    expect(two.day.ready).toEqual([])
+    expect(two.day.cart).toEqual([
+      { product: 'shelf', pack: shelfPack('upgrade', 0), count: 1 },
+      { product: 'shelf', pack: shelfPack('warehouse', 1), count: 1 },
+    ])
+    expect(cartTotal(two.day.cart)).toBe(40 + 95)
+    // The same line again, a skipped place, a place already taken, or two at once: refused.
+    expect(upgrade(two, shelfPack('upgrade', 0))).toEqual({
+      ok: false,
+      reason: 'Each shelf line is one purchase.',
+    })
+    expect(upgrade(two, shelfPack('front', 3)).ok).toBe(false)
+    expect(upgrade(two, shelfPack('front', 1)).ok).toBe(false)
+    expect(upgrade(start, shelfPack('front', 0), 2).ok).toBe(false)
+    expect(upgrade(start, shelfPack('front', maxShelfPurchases())).ok).toBe(false)
+  })
+
+  it('moves later purchases up when one comes out, dropping any with nowhere to go', () => {
+    const cart = buy(resultsReady(), ['front', 'upgrade', 'upgrade'])
+    // Two upgrades: the starting shelf's, then the new front shelf's.
+    expect(cartTotal(cart.day.cart)).toBe(120 + 50 + 60)
+    const out = upgrade(cart, shelfPack('front', 0), -1)
+    if (!out.ok) throw new Error(out.reason)
+    // Without the new shelf only one upgrade has a shelf left; it's now the first purchase.
+    expect(out.value.day.cart).toEqual([
+      { product: 'shelf', pack: shelfPack('upgrade', 0), count: 1 },
+    ])
+    expect(cartTotal(out.value.day.cart)).toBe(40)
+  })
+
+  it('refuses past the last unit or upgrade, and what the cash can’t cover', () => {
+    const fronts = owning(resultsReady(100_000), ['front', 'front', 'front', 'front', 'front'])
+    expect(upgrade(fronts, nextPack(fronts, 'front'))).toEqual({
+      ok: false,
+      reason: 'Every front shelf is bought.',
+    })
+    const stores = owning(fronts, ['warehouse', 'warehouse'])
+    expect(upgrade(stores, nextPack(stores, 'warehouse'))).toEqual({
+      ok: false,
+      reason: 'Every warehouse shelf is bought.',
+    })
+    expect(upgrade(resultsReady(), nextPack(resultsReady(), 'upgrade')).ok).toBe(true)
+    const upgraded = owning(resultsReady(), ['upgrade'])
+    expect(upgrade(upgraded, nextPack(upgraded, 'upgrade'))).toEqual({
+      ok: false,
+      reason: 'Buy a shelf first.',
+    })
+    // But a shelf bought earlier in the same cart can be upgraded.
+    expect(buy(upgraded, ['warehouse', 'upgrade']).day.cart).toHaveLength(2)
+    const shop = selectPlayerHud(stores, 'p1').day.shop!
+    expect(shop.shelves.map((s) => s.left)).toEqual([0, 0, 8])
+    expect(upgrade(resultsReady(39), nextPack(resultsReady(), 'upgrade'))).toEqual({
       ok: false,
       reason: 'Not enough cash.',
     })
   })
 
-  it('charges storage once and builds the bigger shelf when the host confirms', () => {
-    const cart = mustUpgrade(resultsReady(2000), 0, 1)
+  it('sells upgrades until every unit is bought and upgraded, waiting for a shelf to upgrade', () => {
+    const row = (state: GameState) => selectPlayerHud(state, 'p1').day.shop!.shelves[2]
+    // The starting shelf at 4 slots: nothing to upgrade now, but shelves to buy.
+    const upgraded = owning(resultsReady(), ['upgrade'])
+    expect(row(upgraded)).toMatchObject({
+      price: shelfPurchasePrice('upgrade', 1),
+      left: maxShelfPurchases() - 1 - 7,
+      addProblem: 'Buy a shelf first.',
+    })
+    // A shelf in the cart can be upgraded in the same cart.
+    expect(row(buy(upgraded, ['front']))).toMatchObject({ addProblem: null })
+    // Every unit bought and upgraded: all bought.
+    const fronts: ShelfPurchase[] = ['front', 'front', 'front', 'front', 'front']
+    const everything = owning(resultsReady(), [
+      ...fronts,
+      'warehouse',
+      'warehouse',
+      ...Array.from({ length: 8 }, () => 'upgrade' as const),
+    ])
+    expect(row(everything)).toMatchObject({ left: 0, inCart: 0 })
+  })
+
+  it('charges storage once and builds the shelves when the host confirms', () => {
+    const cart = buy(resultsReady(2000), ['upgrade', 'warehouse', 'front'])
+    const cost = 40 + 95 + 175
+    expect(cartTotal(cart.day.cart)).toBe(cost)
     const next = mustConfirm(cart)
     expect(next.day).toMatchObject({ number: 2, phase: 'beforeOpening', cart: [] })
-    expect(next.cash).toBe(2000 - FOUR.cost - EIGHT.cost)
-    expect(next.stats.spentOnStorage).toBe(FOUR.cost + EIGHT.cost)
-    expect(next.day.stats.spentOnStorage).toBe(FOUR.cost + EIGHT.cost)
+    expect(next.cash).toBe(2000 - cost)
+    expect(next.stats.spentOnStorage).toBe(cost)
+    expect(next.day.stats.spentOnStorage).toBe(cost)
+    expect(builtShelves(next.layout)).toEqual([
+      { id: 'shelf-1', slots: 4 },
+      { id: 'shelf-2', slots: 2 },
+      { id: 'warehouse-shelf-1', slots: 2 },
+    ])
     expect(shelfCapacity(next.layout)).toBe(8)
+    expect(next.layout.stations.find((s) => s.id === 'warehouse-shelf-1')).toMatchObject({
+      x: 19,
+      y: 5,
+      facing: 'west',
+    })
     // Buying is not a cost of the day's trading.
     expect(next.stats.waste).toBe(0)
     // Nothing more happens on a second confirm: the next day waits for its own marks.
     expect(confirmDay(next, NO_ARRIVALS).ok).toBe(false)
-    expect(next.cash).toBe(2000 - FOUR.cost - EIGHT.cost)
+    expect(next.cash).toBe(2000 - cost)
   })
 
-  it('builds the bigger shelf with paint already on it, the upgrades added by both players', () => {
+  it('upgrades a shelf with paint on it, the purchases added by both players', () => {
     const base = resultsReady(2000)
     const withCans: GameState = {
       ...base,
@@ -319,13 +505,11 @@ describe('buying shelf upgrades', () => {
       ],
       nextCanId: 3,
     }
-    const one = upgrade(withCans, 0, 1, 'p1')
-    if (!one.ok) throw new Error(one.reason)
-    const two = upgrade(one.value, 1, 1, 'p2')
-    if (!two.ok) throw new Error(two.reason)
-    const next = mustConfirm(two.value)
-    expect(next.cash).toBe(2000 - FOUR.cost - EIGHT.cost)
-    expect(shelfCapacity(next.layout)).toBe(8)
+    const two = buy(buy(withCans, ['front'], 'p1'), ['upgrade'], 'p2')
+    const next = mustConfirm(two)
+    expect(next.cash).toBe(2000 - 120 - 50)
+    expect(shelfCapacity(next.layout)).toBe(6)
+    expect(next.layout.stations.find((s) => s.id === 'shelf-1')?.slots).toBe(4)
     expect(next.cans.map((c) => c.location)).toEqual([
       { kind: 'slot', stationId: 'shelf-1', slot: 0 },
       { kind: 'slot', stationId: 'shelf-1', slot: 1 },
@@ -336,13 +520,11 @@ describe('buying shelf upgrades', () => {
     const base = createGame(5, NO_ARRIVALS)
     const onShelf3 = { x: center(1), y: center(3) }
     const before = {
-      ...base,
-      cash: 5000,
-      layout: withShelfCapacity(base.layout, 8),
+      ...owning({ ...base, cash: 5000 }, ['front']),
       players: base.players.map((p) => (p.id === 'p1' ? { ...p, ...onShelf3 } : p)),
     }
-    const next = mustConfirm(mustUpgrade(before, 2))
-    expect(shelfCapacity(next.layout)).toBe(16)
+    const next = mustConfirm(buy(before, ['front']))
+    expect(next.layout.stations.find((s) => s.id === 'shelf-3')?.slots).toBe(2)
     expect(isSolidTile(next.layout, 1, 3)).toBe(true)
     const p1 = next.players.find((p) => p.id === 'p1')!
     expect(isSolidTile(next.layout, Math.floor(p1.x / SCALE), Math.floor(p1.y / SCALE))).toBe(false)
@@ -350,7 +532,7 @@ describe('buying shelf upgrades', () => {
   })
 
   it("lets the next day's review keep as many cans as the new shelf holds", () => {
-    const next = mustConfirm(mustUpgrade(resultsReady(), 0))
+    const next = mustConfirm(buy(resultsReady(), ['upgrade']))
     const cans = [0, 1, 2, 3].map((i) => finished(`can-${i + 1}`, shelf('front-counter', i)))
     expect(reviewProblem({ cans, layout: next.layout }, [])).toBeNull()
     expect(
@@ -358,21 +540,39 @@ describe('buying shelf upgrades', () => {
     ).toBe('The shelf holds 4 cans: throw 1 more away.')
   })
 
-  it('shows the upgrades in the shop', () => {
-    const state = mustUpgrade(resultsReady(), 0)
-    const shop = selectPlayerHud(state, 'p1').day.shop!
+  it('shows the shelf now and once the cart is bought', () => {
+    const shop = selectPlayerHud(buy(resultsReady(), ['upgrade']), 'p1').day.shop!
     expect(shop.shelfCapacity).toBe(2)
     expect(shop.projectedShelfCapacity).toBe(4)
-    expect(shop.total).toBe(FOUR.cost)
-    const [, , sixteen, twentyFour] = CONFIG.storageUpgrades
-    expect(shop.upgrades.map((u) => [u.capacity, u.cost, u.owned, u.inCart, u.addProblem])).toEqual(
-      [
-        [4, FOUR.cost, false, true, 'That upgrade is in the cart.'],
-        [8, EIGHT.cost, false, false, null],
-        [16, sixteen.cost, false, false, 'Shelf upgrades are bought in order.'],
-        [24, twentyFour.cost, false, false, 'Shelf upgrades are bought in order.'],
-      ]
-    )
+    expect(shop.total).toBe(40)
+    expect(shop.shelves[2]).toMatchObject({
+      purchase: 'upgrade',
+      inCart: 1,
+      removePack: shelfPack('upgrade', 0),
+      left: 7,
+      addProblem: 'Buy a shelf first.',
+    })
+  })
+})
+
+describe('a warehouse shelf', () => {
+  /** p1 in front of warehouse shelf 1 (worked from the west), facing it. */
+  const AT_WAREHOUSE_SHELF = { x: center(18) + 300, y: center(5), facingX: 1, facingY: 0 } as const
+
+  it('holds paint and gives it back like a front shelf, for an order that wants it', () => {
+    const base = shop([], [order(1, [item('BLU-02')])], AT_WAREHOUSE_SHELF)
+    const state = owning(base, ['warehouse'])
+    const carried = { ...state, cans: [finished('can-1', HELD)], nextCanId: 2 }
+    expect(findFocus(carried, 'p1', NO_ARRIVALS)).toMatchObject({
+      stationId: 'warehouse-shelf-1',
+      action: 'place',
+    })
+    const placed = press(carried)
+    expect(placed.cans[0].location).toMatchObject({ kind: 'slot', stationId: 'warehouse-shelf-1' })
+    expect(isOnShelf(placed.cans[0], placed.layout)).toBe(true)
+    expect(storedPaintMatches(placed)).toEqual([{ orderNumber: 1, item: 0, canId: 'can-1' }])
+    const taken = press(placed)
+    expect(taken.cans[0].location).toEqual(HELD)
   })
 })
 
@@ -445,11 +645,11 @@ describe('paint kept on the shelf for new orders', () => {
     expect(storedPaintMatches(shop([finished('can-1', shelf('shelf-1', 0))], []))).toEqual([])
   })
 
-  it("never takes a station's focus from its own working spot, at any capacity", () => {
+  it("never takes a station's focus from its own working spot, at any shelf size", () => {
     const carried = testCan('can-1', HELD, { sheen: 'matte', ounces: toOunces({}), state: 'empty' })
-    for (const capacity of shelfCapacities()) {
+    for (const [capacity, stage] of shelfStages().entries()) {
       const base = shop([])
-      const layout = withShelfCapacity(base.layout, capacity, CONFIG)
+      const layout = withShelves(base.layout, stage, CONFIG)
       for (const station of layout.stations) {
         if (station.type === 'shelf' || station.facing !== 'south') continue
         for (let x = station.x; x < station.x + station.width; x++) {
@@ -500,14 +700,26 @@ describe('paint kept on the shelf for new orders', () => {
     )
   })
 
-  it('raises every other tag on a crowded shelf', () => {
+  it('raises every other tag on a crowded shelf, only on the upper tier of a tall one', () => {
     const base = shop([
       finished('can-1', shelf('shelf-1', 0)),
       finished('can-2', shelf('shelf-1', 1)),
     ])
     expect(canTags(base).map((t) => t.raised)).toEqual([false, false])
-    const big = { ...base, layout: withShelfCapacity(base.layout, 4) }
-    expect(canTags(big).map((t) => t.raised)).toEqual([false, true])
+    const small = withShelves(base.layout, [
+      { id: 'shelf-1', slots: 2 },
+      { id: 'shelf-2', slots: 2 },
+      { id: 'shelf-3', slots: 2 },
+      { id: 'shelf-4', slots: 2 },
+      { id: 'shelf-5', slots: 4 },
+    ])
+    const cans = [0, 1, 2, 3].map((slot) => finished(`can-${slot}`, shelf('shelf-5', slot)))
+    expect(canTags({ ...base, layout: small, cans }).map((t) => t.raised)).toEqual([
+      false,
+      false,
+      false,
+      true,
+    ])
   })
 
   it('is picked up from the shelf and delivered as it is, paid once', () => {
@@ -574,38 +786,41 @@ describe('storage across days and saves', () => {
   }
 
   it('keeps an upgraded shelf and its cans through the next days', () => {
-    let state = mustConfirm(mustUpgrade(resultsReady(), 0, 1, 2))
+    let state = mustConfirm(
+      buy(resultsReady(), ['front', 'front', 'upgrade', 'upgrade', 'upgrade'])
+    )
     state = { ...state, cans: [finished('can-1', shelf('shelf-3', 3))], nextCanId: 2 }
     // Day 2 opens, then straight to its results and the next day.
     state = { ...state, day: { ...state.day, phase: 'results', ticksLeft: null, discard: [] } }
     state = mustConfirm(state)
     expect(state.day.number).toBe(3)
-    expect(shelfCapacity(state.layout)).toBe(16)
+    expect(shelfCapacity(state.layout)).toBe(12)
     expect(state.cans.map((c) => c.location)).toEqual([shelf('shelf-3', 3)])
   })
 
-  it('saves the capacity and puts the cans back on the upgraded shelf on load', async () => {
+  it('saves the shelves and puts the cans back on them on load', async () => {
     const base = createGame(5, NO_ARRIVALS)
+    const shelves = [...fullShelves().slice(0, 7), { id: 'warehouse-shelf-2', slots: 2 }]
     const game: GameState = {
       ...base,
-      layout: withShelfCapacity(base.layout, 24),
+      layout: withShelves(base.layout, shelves),
       cans: [
-        finished('can-1', shelf('shelf-6', 1), 'WHT-01', 'semiGloss'),
-        finished('can-2', shelf('shelf-2', 7)),
+        finished('can-1', shelf('shelf-6', 3), 'WHT-01', 'semiGloss'),
+        finished('can-2', shelf('warehouse-shelf-1', 2)),
       ],
       nextCanId: 3,
     }
     const campaign = captureCampaign(game, lobby())!
-    expect(campaign.shelfCapacity).toBe(24)
+    expect(campaign.shelves).toEqual(shelves)
     const save = { ...sampleSave(), campaign }
     const decoded = await decodeSaveCode(await encodeSaveCode(save))
-    expect(decoded.ok && decoded.save.campaign.shelfCapacity).toBe(24)
+    expect(decoded.ok && decoded.save.campaign.shelves).toEqual(shelves)
     if (!decoded.ok) return
     const loaded = createGameFromCampaign(9, decoded.save.campaign, NO_ARRIVALS)
-    expect(shelfCapacity(loaded.layout)).toBe(24)
+    expect(shelfCapacity(loaded.layout)).toBe(30)
     expect(loaded.cans.map((c) => [c.location, c.sheen])).toEqual([
-      [shelf('shelf-6', 1), 'semiGloss'],
-      [shelf('shelf-2', 7), 'matte'],
+      [shelf('shelf-6', 3), 'semiGloss'],
+      [shelf('warehouse-shelf-1', 2), 'matte'],
     ])
     expect(loaded.stats.waste).toBe(0)
   })

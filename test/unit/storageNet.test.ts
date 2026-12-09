@@ -4,8 +4,11 @@ import {
   CONFIG,
   createGame,
   finishedCanContents,
+  maxShelfPurchases,
   shelfCapacity,
-  withShelfCapacity,
+  shelfPack,
+  shelfPurchasePrice,
+  withShelves,
   type Can,
   type CanLocation,
   type GameState,
@@ -18,6 +21,9 @@ import { netGamePair } from './netGameHelpers'
  * shelves checked without throwing.
  */
 
+/** The first package past every shelf purchase. */
+const LAST_PACK = maxShelfPurchases() * 3
+
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Record<string, unknown>
 const slot = (stationId: string, n: number): CanLocation => ({ kind: 'slot', stationId, slot: n })
 const can = (id: string, location: CanLocation): Can => ({
@@ -27,8 +33,10 @@ const can = (id: string, location: CanLocation): Can => ({
   assignment: null,
 })
 
-/** The first two shelf upgrades' price (to 4, then 8 cans). */
-const UPGRADES_TO_8 = CONFIG.storageUpgrades[0].cost + CONFIG.storageUpgrades[1].cost
+/** The starting shelf's upgrade, then a warehouse shelf, as the store's first two purchases. */
+const UPGRADE_FIRST = shelfPack('upgrade', 0)
+const WAREHOUSE_SECOND = shelfPack('warehouse', 1)
+const TWO_PURCHASES = shelfPurchasePrice('upgrade', 0) + shelfPurchasePrice('warehouse', 1)
 
 function atResults(cash = 2000): GameState {
   const base = createGame(5)
@@ -50,7 +58,11 @@ describe('shelf upgrades in snapshots and input', () => {
     const base = atResults()
     const { layout, ...rest } = {
       ...base,
-      layout: withShelfCapacity(base.layout, 16),
+      layout: withShelves(base.layout, [
+        { id: 'shelf-1', slots: 4 },
+        { id: 'shelf-2', slots: 4 },
+        { id: 'shelf-3', slots: 4 },
+      ]),
       cans: [can('can-1', slot('shelf-3', 3))],
       day: { ...base.day, cart: [{ product: 'shelf' as const, pack: 3, count: 1 }] },
     }
@@ -67,9 +79,12 @@ describe('shelf upgrades in snapshots and input', () => {
     const broken: [unknown, GameState['layout']][] = [
       // 15 slots: no upgrade gives that.
       [rest, odd],
-      // An upgrade bought twice, or one that doesn't exist.
+      // A shelf purchase twice in a line, or one past the last.
       [{ ...rest, day: { ...rest.day, cart: [{ product: 'shelf', pack: 3, count: 2 }] } }, layout],
-      [{ ...rest, day: { ...rest.day, cart: [{ product: 'shelf', pack: 4, count: 1 }] } }, layout],
+      [
+        { ...rest, day: { ...rest.day, cart: [{ product: 'shelf', pack: LAST_PACK, count: 1 }] } },
+        layout,
+      ],
       [
         { ...rest, day: { ...rest.day, cart: [{ product: 'shelves', pack: 0, count: 1 }] } },
         layout,
@@ -93,7 +108,7 @@ describe('shelf upgrades in snapshots and input', () => {
     expect(decode(cart)).toMatchObject({ input: { action: 'cartChange', cart } })
     for (const bad of [
       { ...cart, product: 'shelves' },
-      { ...cart, pack: CONFIG.storageUpgrades.length },
+      { ...cart, pack: LAST_PACK },
       { ...cart, pack: -1 },
       { ...cart, delta: 0 },
     ]) {
@@ -108,21 +123,43 @@ describe('shelf upgrades in networked play', () => {
     await pair.run(200)
     const guest = pair.guest
     const step = { day: 1, step: 'next' as const }
-    guest.sendPanel({ kind: 'cartChange', step, product: 'shelf', pack: 0, delta: 1 })
+    guest.sendPanel({ kind: 'cartChange', step, product: 'shelf', pack: UPGRADE_FIRST, delta: 1 })
     await pair.run(200)
-    guest.sendPanel({ kind: 'cartChange', step, product: 'shelf', pack: 1, delta: 1 })
-    // Skipping one is refused by the host.
-    pair.host.sendPanel({ kind: 'cartChange', step, product: 'shelf', pack: 3, delta: 1 })
+    guest.sendPanel({
+      kind: 'cartChange',
+      step,
+      product: 'shelf',
+      pack: WAREHOUSE_SECOND,
+      delta: 1,
+    })
+    // The host adding the same place at once, or skipping one, is refused: never bought twice.
+    pair.host.sendPanel({
+      kind: 'cartChange',
+      step,
+      product: 'shelf',
+      pack: WAREHOUSE_SECOND,
+      delta: 1,
+    })
+    pair.host.sendPanel({
+      kind: 'cartChange',
+      step,
+      product: 'shelf',
+      pack: shelfPack('front', 3),
+      delta: 1,
+    })
     await pair.run(200)
     expect(pair.host.state.day.cart).toEqual([
-      { product: 'shelf', pack: 0, count: 1 },
-      { product: 'shelf', pack: 1, count: 1 },
+      { product: 'shelf', pack: UPGRADE_FIRST, count: 1 },
+      { product: 'shelf', pack: WAREHOUSE_SECOND, count: 1 },
     ])
     expect(guest.getHud().day.shop).toMatchObject({
-      total: UPGRADES_TO_8,
+      total: TWO_PURCHASES,
       shelfCapacity: 2,
-      projectedShelfCapacity: 8,
+      projectedShelfCapacity: 6,
     })
+    expect(guest.getHud().day.shop?.shelves.map((s) => s.price)).toEqual(
+      pair.host.getHud().day.shop?.shelves.map((s) => s.price)
+    )
 
     for (const game of [pair.host, guest]) {
       game.sendPanel({ kind: 'dayReady', ready: true, readyFor: step })
@@ -133,15 +170,18 @@ describe('shelf upgrades in networked play', () => {
     await pair.run(300)
     const state = pair.host.state
     expect(state.day.number).toBe(2)
-    expect(state.cash).toBe(2000 - UPGRADES_TO_8)
-    expect(state.stats.spentOnStorage).toBe(UPGRADES_TO_8)
-    expect(shelfCapacity(state.layout)).toBe(8)
+    expect(state.cash).toBe(2000 - TWO_PURCHASES)
+    expect(state.stats.spentOnStorage).toBe(TWO_PURCHASES)
+    expect(shelfCapacity(state.layout)).toBe(6)
     // The shelf's can kept its slot.
     expect(state.cans.map((c) => c.location)).toEqual([slot('shelf-1', 1)])
     // The guest gets the new layout and draws from it.
-    expect(shelfCapacity(guest.getFrame().current.layout)).toBe(8)
-    expect(guest.getHud().day.shop).toMatchObject({ shelfCapacity: 8, projectedShelfCapacity: 8 })
-    expect(guest.getHud().cash).toBe(2000 - UPGRADES_TO_8)
+    expect(shelfCapacity(guest.getFrame().current.layout)).toBe(6)
+    expect(
+      guest.getFrame().current.layout.stations.find((s) => s.id === 'warehouse-shelf-1')
+    ).toMatchObject({ slots: 2 })
+    expect(guest.getHud().day.shop).toMatchObject({ shelfCapacity: 6, projectedShelfCapacity: 6 })
+    expect(guest.getHud().cash).toBe(2000 - TWO_PURCHASES)
   })
 
   it('takes a snapshot at the same tick as the last, layout and state (a confirm between ticks)', async () => {
@@ -149,7 +189,14 @@ describe('shelf upgrades in networked play', () => {
     await pair.run(200)
     const guest = pair.guest
     const { layout, ...state } = pair.host.state
-    const bigger = withShelfCapacity(layout, 8, CONFIG)
+    const bigger = withShelves(
+      layout,
+      [
+        { id: 'shelf-1', slots: 4 },
+        { id: 'shelf-2', slots: 4 },
+      ],
+      CONFIG
+    )
     // The host sends the layout only once: a snapshot at the tick the guest already has.
     const tick = guest.getFrame().current.tick
     guest.receive({ ack: 0, layout: bigger, state: { ...state, tick, cash: 123 } })

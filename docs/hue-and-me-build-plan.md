@@ -17,6 +17,7 @@
 | 4    | Warehouse, equipment and cooperation        | 7/7 ✅   |
 | 5    | Polish, tutorial, balancing and deployment  | 11/11 ✅ |
 | 6    | Playtest feedback: readability and upgrades | 9/9 ✅   |
+| 7    | Recipes in parts, orders in any size        | 0/3      |
 
 How this plan is organized:
 
@@ -406,6 +407,31 @@ From the user's playtest after 5.11 (feedback in their words is quoted in each s
   - Numbers in config, unlocks spread across the campaign so there's something affordable to buy most days; saves (format bump), protocol bump if needed, the bots buy upgrades, and the economy simulation is retuned so targets still pass with upgrades bought (demand may rise where upgrades add output).
   - **Done when:** tests cover buying each upgrade and its effect, tier order and prices, unlocks, saves and migration, a networked purchase, and the economy simulation targets passing with bots that buy upgrades.
 
+### Task 7 — Recipes in parts, orders in any size (specs: Mixing, Customers, Pricing)
+
+From the user, after Task 6: "paint recipes should no longer be expressed in ounces but in parts. butter up is 3 parts white 1 part yellow. and then some customers will ask for smaller quantities. most will say id like 4oz of BLAH. but some might ask for 1-3 oz or whatever. the price scales down for smaller quantities." The user also said save compatibility doesn't matter where it makes code simpler: bump the save format, and old saves may be refused or reset as long as loading never crashes.
+
+- [ ] **7.1 Recipes in parts**
+  - A catalog color's recipe becomes a ratio in parts ("Butter Up: 3 parts White, 1 part Yellow"), not ounces. Today's recipes all total 4, so the parts are the current numbers; keep them in config as parts.
+  - Everything that shows a recipe says parts, not ounces: the color book, the mixer panel's recipe list and target marks, the tutorial, prompts and help text. Amounts actually poured are still ounces (the cup's ounce lines, the canisters).
+  - The sim reads a recipe as parts scaled to an amount: for an amount `q`, each ingredient should be `parts / total parts × q`. With `q` = 4 oz every rule must work exactly as today (matching, perfect mix, custom mix, prices, material cost), so this subtask changes no gameplay.
+  - **Done when:** tests cover a recipe scaled to 4 oz matching today's numbers, the color book and mixer panel showing parts, and nothing else changed (the existing mixing, pricing and economy tests still pass unchanged).
+
+- [ ] **7.2 Orders in any size**
+  - Each can in an order asks for an amount: most for 4 oz, some for less (1, 2 or 3 oz). Weights in config (default: about 3 in 4 cans are 4 oz, the rest spread over 1–3 oz; small amounts may get a little more common later in the campaign).
+  - Customers and tickets say the amount: "4 oz Butter Up, Matte"; the order bubble cells (if re-enabled) and screen-reader text too.
+  - The mixer's target marks scale to the chosen order's amount (2 oz of Butter Up: White up to 1.5, then Yellow to 2).
+  - A can matches an order item only if it sells as that color at that amount: the same mixing rules applied to the recipe scaled to the item's amount (default: the ±0.75 oz sale and ±0.25 oz perfect tolerances scale with the amount, `q / 4` of each; minimum to be decided by feel). So a full 4 oz can doesn't fill a 2 oz order, and two 2 oz cans don't make a 4 oz one.
+  - Cans kept on the shelf, the pickup area and leftovers keep their amount; a can's tag shows it ("2 oz").
+  - Save format bump; protocol bump.
+  - **Done when:** tests cover order amounts drawn from the weights, matching at each amount (inside and outside the scaled tolerances, a full can refused for a small order), the scaled mixer marks, a delivered small can completing an order, saves and a networked small order; screenshots of a ticket and the mixer for a 2 oz order.
+
+- [ ] **7.3 Prices scale with the amount**
+  - A can's selling price scales down with its amount (default: the 4 oz price × amount ÷ 4, rounded once to the nearest dollar, at least $1); its tip, perfect-mix bonus and walk-out tip follow from it as today. Material cost already counts ingredients by the ounce; the can and sheen unit cost the same for any amount.
+  - Show the price for the amount wherever an order's price is shown (tickets, order list, results).
+  - Retune with the economy simulation: bots mix each order's amount, and demand and targets still pass (smaller cans are quicker to pour but earn less, and use a whole can and sheen unit each).
+  - **Done when:** tests cover the price at each amount, tips and bonuses on a small can, and the economy simulation targets passing with mixed amounts.
+
 ### Decisions made
 
 Defaults chosen during building, one line each, with the subtask that chose them.
@@ -655,7 +681,7 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 6.7: The economy test's late-game loss limit for a good pair (days 21–30) is 7% (was 6%): bot paths changed and seed 1 loses 4 of 62 instead of 3; over seeds 1–6, days 13–30 lose 15 customers with either door.
 - 6.8: Everything inside moves between days except `CONFIG.arrange.fixedStations`: register, pickup area, front counter, the desk end and shelf-2 (the desk's storage counter), and the two retail aisles. Things may stand on any staff floor (behind the desk, warehouse, expansions), never the customer floor, the employee opening, a spawn tile, or a doorway or the tiles beside one (including rooms not bought yet); no "against a wall" rule.
 - 6.8: Spots (and working tiles) of shelf units not built yet stay reserved ("That's kept clear for a shelf upgrade."); a moved, built unit keeps its place through later upgrades. A move that would newly cut any player off from the spawns is refused ("It would shut someone in."); players pushed aside go to the nearest reachable free tile.
-- 6.8: New machines go first to the `o` equipment area, then any valid staff-floor tile (`machineRoomFor`), so the shop's room grows from 10 to 21 at the start (20 since the two-tile mixer moved `shelf-6`); the default economy is unchanged.
+- 6.8: New machines go first to the `o` equipment area, then any valid staff-floor tile (`machineRoomFor`), so the shop's room grows from 10 to 21 at the start (20 since the two-tile mixer moved `shelf-6`, 18 since the warehouse shelves' spots are kept clear); the default economy is unchanged.
 - 6.8: Saves store moved starting stations in `arranged: {id,x,y,facing}[]` (format 14, `migrateV13` adds `[]`; `SAVE_CONFIG.maxArranged` 64; a saved spot that no longer fits leaves the station at its config place; swaps restore). Bought machines are saved as before. `moveMachine` keeps its name and shape for any station; protocol 31. Moves are refused during the tutorial.
 - 6.8: Arrange is a top-level day-panel tab: a top-down plan of the staff floor plus a one-tile border (back wall at the top). Click or arrows + Enter picks up; a ghost shows green, or red with the reason; click/Enter puts down; R / Shift+R turn; Esc puts back; Ctrl/Cmd+Z or Undo undoes (a per-player list of your own moves, sent as ordinary moves the host checks). Fixed stations are hatched. While your move is on its way, pickups, drops and undo wait ("Just a moment…"); host refusals are reported to the sender and leave Undo. Short windows (under 40rem) get a compact layout.
 - 6.8: The playtest bots re-read the can supply, sheen supply, register and bin positions each tick.
@@ -666,6 +692,13 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - Playtest (mixer): "the mixing machine needs to be 2x1 — to give us room for more colors anyway down the road — and give it more space up top, and the color things need to be more spread out, evenly sized and distinctive ... remove any extra warnings, i want it to be all visual". Both mixers (`CONFIG.machines.mixer`/`advancedMixer`) are 2 tiles long, still one can. The starting `mixer-1` stands at 3–4 of the back wall (lid station still at 5); the `shelf-6` upgrade unit moved from 3,1 to 6,1 (between the lid station and the shaker) to make room, so the shop's machine room at the start is 20, not 21.
 - Playtest (mixer): the art spans its footprint along u or v (`drawMixer`): a long cabinet with the alcove, vents and control panel on its long front face, and a canister rack along its back as seen (north or west edge): a backboard and a shelf 22 px over its top, so a can in the mixer (now in front of the rack, `mixerCanSpot`) never hides a level. Canisters (`MIXER_RACK`, `mixerCanisterSpots` in `artHeights.ts`) are all the same size (radius 0.095 tile, 50 px of glass under a 14 px cap) and spread evenly along the mixer's length, laid out so 8 fit without touching (only unlocked ingredients show). Each: frosted, hatched empty glass (the same on every canister), a solid ink-outlined column of paint in the ingredient's colour up to its level, quarter marks, and a cap in its colour with its symbol. The "Low:/Empty:" pill under the mixer and the low/empty outline colours are gone; the HUD's stock warnings and the mixer panel stay.
 - Playtest (mixer): saves keep their format (15) and old saves aren't specially handled: footprints come from config and loading rechecks every place, so a mixer whose saved spot no longer fits two tiles goes where the existing fallback puts it (a bought one to the first free spot, a moved `mixer-1` to its config place). Protocol 33 (the layout's meaning changed).
+- Playtest (shelves): "can we also make an upgrade for 40 dollars to upgrade the shelf from 2 slots to 4. also wed like to buy another shelf for the warehouse as an upgrade. it should be cheaper then the one out front. at first you buy a 2 slot shelf then you can upgrade its size". User's answers: the 4/8/16/24 ladder is replaced; shelves grow 2 slots at a time, dearer each time; a new front shelf $120, a warehouse shelf $80. This supersedes 3.5's shelf upgrades and the Leftover paint spec's capacity table.
+- Playtest (shelves): every completed-paint shelf unit (`CONFIG.storage.shelves`) is bought on its own with 2 slots and upgraded once to 4 (`src/sim/storage.ts`). The store starts with `shelf-1` at 2. Front shelves are the existing reserved spots `shelf-2`…`shelf-6`, built in config order (the desk's storage counter first); warehouse shelves are two new 1-tile units against the warehouse's east wall at (19,5) and (19,6), worked from the west (clear of the stock shelves, the `o` floor, the main way in and the bulk supply room's future door). Upgrades go to the first 2-slot unit in config order (front shelves first, then the warehouse); a shelf bought earlier in the same cart can be upgraded in it. Most: 15 purchases, 32 slots.
+- Playtest (shelves): price = base × 1.2^(shelf purchases made before it), rounded to $5 (`prices` upgrade $40, warehouse $80, front $120; `priceGrowth`, `priceRounding`). So the first upgrade is $40, warehouse shelf $80, front shelf $120; the second purchase of each would be $50/$95/$145, the fifth $85/$165/$250, the fifteenth $515/$1,025/$1,540; all 15 together cost $3,700–4,750 for 32 slots depending on the order (the old ladder was $4,950 for 24).
+- Playtest (shelves): the cart's shelf line packs the purchase and its place in line (`shelfPack(purchase, index)` = index × 3 + kind), one per line, so each line's price is fixed and stateless; the host refuses a line not numbered on from those owned (a guest and host adding the same place at once: the second is refused, never charged twice). Taking one out moves the later ones up a place (cheaper) and drops any that no longer has a shelf to go to. The shop's Upgrades → Shelf tab lists "Front shelf (2 slots)", "Warehouse shelf (2 slots)" and "Upgrade a shelf to 4 slots", each with how many are built / at 4 slots, the next one's price, how many are in the cart, Add and Remove.
+- Playtest (shelves): a 4-slot shelf has a second tier (`src/sim/shelfTiers.ts`, `slotPlace`): its slots are 2 columns, slots 0–1 on the middle board (so an upgrade never moves cans already there) and 2–3 above them on an upper board; players reach them along the working side in column order (lower, upper, lower, upper), so each has its own spot. The art (`tallShelf` look) is taller: posts to 156 px, the upper board under its cans and over the lower ones (a third image, `stationMid/...`, at the shelf's rank + 0.53; upper cans + 0.54, their marks + 0.535), a cap and the front posts over all. The desk's storage counter just spreads 4 cans along its top. On a tall shelf only upper-tier tags are raised.
+- Playtest (shelves): unbuilt warehouse units are kept clear like front ones (6.8), so the shop's machine room at the start is 18 (was 20). The warehouse is there from day 1, so every unit can be bought from the start (no warehouse check); the shop's upgrade line says "All bought" only once every unit is built and at 4 slots, and with no 2-slot shelf yet it shows the price with Add off and "Buy a shelf first." Bots never bought shelves (their storage buying is supply racks), so they're unchanged; the economy and playtest tests pass as they were.
+- Playtest (shelves): save format 16 keeps `shelves: {id, slots}[]` instead of `shelfCapacity` (`migrateV15`: older shelves aren't carried over, as the user said save compatibility needn't be kept; an older save loads with the starting shelf, and stored cans that no longer fit are thrown away as on any load). Unknown units are left out, slots snap to 2 or 4, the starting shelf is always there. Protocol 34 (shelf packages mean something new; snapshots check every shelf is a known unit with 2 or 4 slots).
 
 ## Development spec: development instructions
 
@@ -901,13 +934,13 @@ Package sizes: one per product: 1 empty can, 1 sheen unit, 8 oz of an ingredient
 
 Persistent shelf initially holds two completed cans, visibly labeled with color/name/sheen. Matching new order highlights stored can; retrieve and deliver without reprocessing. Same color (as the Mixing rules match it) and sheen required. Storage persists indefinitely across rounds.
 
-| Storage capacity | Upgrade cost |
-| ---------------- | -----------: |
-| 2                |     Included |
-| 4                |         $300 |
-| 8                |         $750 |
-| 16               |       $1,500 |
-| 24               |       $2,400 |
+Shelves are bought one at a time (playtest, replacing the first draft's 4/8/16/24 ladder): each shelf starts with 2 slots and can be upgraded once to 4. Every purchase adds 2 slots and costs its base price × 1.2 for each shelf purchase made before it:
+
+| Purchase                  | First price |
+| ------------------------- | ----------: |
+| Upgrade a shelf to 4      |         $40 |
+| Warehouse shelf (2 slots) |         $80 |
+| Front shelf (2 slots)     |        $120 |
 
 Physically expand storage. Disposal requires short confirmation, removes can, frees slot, records wasted material and gives no refund. Worktables hold temporary cans but cannot bypass persistent completed-paint capacity at round end.
 
@@ -979,6 +1012,7 @@ Optional scripted cooperative tutorial using only White paint in different sheen
 | Task 4 | Warehouse, UI                              | Warehouse, equipment and cooperation        |
 | Task 5 | Audio, Tutorial, Testing                   | Polish, tutorial, balancing and deployment  |
 | Task 6 | Store, UI, Warehouse, Customers            | Playtest feedback: readability and upgrades |
+| Task 7 | Mixing, Customers, Pricing                 | Recipes in parts, orders in any size        |
 
 ## Design notes
 

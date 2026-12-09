@@ -12,12 +12,11 @@ import {
   isCartProduct,
   isPack,
   machineFitsType,
-  isShelfCapacity,
+  hasValidShelves,
   maxLineCount,
   maxPackSizes,
   readUpgrades,
   upgradedConfig,
-  shelfCapacity,
   collectionSpots,
   isCustomerTile,
   readCanContents,
@@ -943,8 +942,8 @@ export function decodeSnapshotState(
   if (tutorial === undefined) return null
   if (tick === null || seed === null || nextCanId === null || !stock || !unlocks) return null
   if (nextCustomerId === null || nextOrderNumber === null || !day) return null
-  // The completed-paint shelf has one of the capacities its upgrades give.
-  if (!isShelfCapacity(shelfCapacity(layout), config)) return null
+  // Every shelf unit is a known one with 2 or 4 slots (see `storage.ts` in the sim).
+  if (!hasValidShelves(layout, config)) return null
   // The last review was of an earlier day.
   if (closing.day >= day.number) return null
   if (!Array.isArray(rawPlayers) || rawPlayers.length !== PLAYER_IDS.length) return null

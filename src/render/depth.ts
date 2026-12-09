@@ -14,18 +14,29 @@
  * numbers, so a station's slot marks, the stock standing on it (6.5: a supply's cans, a mixer's
  * canisters, a warehouse shelf's cases), the cans in its slots and the part of it in front of
  * those cans (a storage shelf's top board and front posts) go at fractions above its rank, all
- * before anything ranked after it.
+ * before anything ranked after it. A shelf with a second tier (playtest: 4 slots) draws that
+ * tier's board (`middle`) over its lower cans, then the upper tier's marks and cans on it.
  */
-export const IN_STATION_DEPTH = { marks: 0.4, stock: 0.45, cans: 0.5, front: 0.6 } as const
+export const IN_STATION_DEPTH = {
+  marks: 0.4,
+  stock: 0.45,
+  cans: 0.5,
+  middle: 0.53,
+  upperMarks: 0.535,
+  upperCans: 0.54,
+  front: 0.6,
+} as const
 
 /**
  * The depth of the `index`th can (of a group spread over one spot) in `slot` of a station ranked
- * `rank`: above its marks, below its front part, later slots and group members in front.
+ * `rank`, on `tier` (1: a shelf's upper tier): above its marks, below its front part (a lower
+ * tier's under the upper tier's board), later slots and group members in front.
  */
-export function slotCanDepth(rank: number, slot: number, index: number): number {
-  const s = Math.min(Math.max(slot, 0), 99)
+export function slotCanDepth(rank: number, slot: number, index: number, tier = 0): number {
+  const s = Math.min(Math.max(slot, 0), 25)
   const i = Math.min(Math.max(index, 0), 9)
-  return rank + IN_STATION_DEPTH.cans + s * 0.001 + i * 0.0001
+  const base = tier > 0 ? IN_STATION_DEPTH.upperCans : IN_STATION_DEPTH.cans
+  return rank + base + s * 0.001 + i * 0.0001
 }
 
 /** A footprint in tiles; min edges inclusive, max edges exclusive. */

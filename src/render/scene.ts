@@ -1,5 +1,6 @@
 import {
   focusActs,
+  slotPlace,
   tileAt,
   type Focus,
   type Station,
@@ -13,6 +14,7 @@ import {
   floorVariant,
   playerKey,
   stationFrontKey,
+  stationMidKey,
   stationKey,
   type ArtKey,
   type CharacterLook,
@@ -153,6 +155,17 @@ export function planStationFronts(layout: StoreLayout): { stationId: string; key
 }
 
 /**
+ * The images drawn between a station's lower and upper cans (`stationMidKey`: a tall shelf's
+ * second-tier board), one per station that has one, anchored like the station's own image.
+ */
+export function planStationMiddles(layout: StoreLayout): { stationId: string; key: ArtKey }[] {
+  return layout.stations.flatMap((station) => {
+    const key = stationMidKey(station)
+    return key ? [{ stationId: station.id, key }] : []
+  })
+}
+
+/**
  * How to show a character facing world direction (`facingX`, `facingY`): its back when it walks
  * up the screen, and mirrored when it walks left. The art faces down and to the right.
  */
@@ -217,8 +230,10 @@ const STATION_TOPS: Partial<Record<StationType, number>> = {
 /**
  * Where the can in a station's slot stands (or, with `slot` null, the top middle of the station).
  * Slots are spread evenly along the station's working side, slot 0 at the west (or north) end,
- * matching the sim's `interactionPoint`. A shelf upgrade that adds slots to a shelf already built
- * respreads them, so its cans shift along it (each keeps its slot number and order).
+ * in the same order as the sim's `interactionPoint`. A shelf with a second tier (playtest: 4
+ * slots, `slotPlace`) has its slots in columns: the first two on the middle board, the others
+ * above them on the upper board, so upgrading a shelf never moves the cans already on it (the
+ * desk's storage counter just spreads its slots along its top, in reach order).
  */
 export function slotSpot(station: Readonly<Station>, slot: number | null): WorldSpot {
   const spot = CAN_SPOTS[station.type]
@@ -231,24 +246,40 @@ export function slotSpot(station: Readonly<Station>, slot: number | null): World
   const mixer = station.type === 'mixer' ? mixerCanSpot(station.width, station.height) : null
   let u = mixer?.u ?? spot?.u ?? 0.5
   let v = mixer?.v ?? spot?.v ?? 0.5
+  let lift = z
   if (slot !== null && station.slots > 1) {
-    const along = (slot + 0.5) / station.slots
+    const place = slotPlace(station, slot)
+    const along = low ? (place.reach + 0.5) / station.slots : (place.column + 0.5) / place.columns
     if (station.facing === 'north' || station.facing === 'south') u = along
     else v = along
+    if (!low && place.tier > 0) lift = ART_HEIGHTS.shelfUpper
   }
-  return { x: station.x + u * station.width, y: station.y + v * station.height, z }
+  return { x: station.x + u * station.width, y: station.y + v * station.height, z: lift }
 }
 
-/** Where each slot of every completed-paint shelf is, to mark the spots cans go. */
+/**
+ * Which tier a slot's can stands on: 1 on a tall shelf's upper board, otherwise 0 (the desk's
+ * storage counter has one row however many slots it has).
+ */
+export function slotTier(station: Readonly<Station>, slot: number): number {
+  if (station.type !== 'shelf' || station.facing === 'north') return 0
+  return slotPlace(station, slot).tier
+}
+
+/**
+ * Where each slot of every completed-paint shelf is, to mark the spots cans go, and its tier (1:
+ * on a tall shelf's upper board, marked over that board).
+ */
 export function shelfSlotSpots(
   layout: Pick<StoreLayout, 'stations'>
-): { stationId: string; slot: number; spot: WorldSpot }[] {
+): { stationId: string; slot: number; tier: number; spot: WorldSpot }[] {
   return layout.stations
     .filter((s) => s.type === 'shelf')
     .flatMap((station) =>
       Array.from({ length: station.slots }, (_, slot) => ({
         stationId: station.id,
         slot,
+        tier: slotTier(station, slot),
         spot: slotSpot(station, slot),
       }))
     )

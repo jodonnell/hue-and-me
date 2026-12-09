@@ -1,6 +1,8 @@
 import {
   CONFIG,
   deskClaims,
+  hasUpperTier,
+  slotPlace,
   formatOunces,
   matchCan,
   ouncesText,
@@ -38,8 +40,9 @@ export interface CanTag {
    */
   forOrder: number | null
   /**
-   * Whether the tag sits one row higher: on a shelf with more than one slot per tile, every
-   * other slot's tag is raised so neighbouring tags don't overlap.
+   * Whether the tag sits one row higher: on a shelf with more than one slot (column) per tile,
+   * every other column's tag is raised so neighbouring tags don't overlap; on a tall shelf only
+   * the upper tier's (a raised lower tag would cover the upper cans).
    */
   raised: boolean
 }
@@ -61,6 +64,15 @@ export function canTagText(
   if (match.kind === 'custom') return 'Custom'
   if (match.kind !== 'partial') return null
   return `${ouncesText(can.ounces, config)} · ${formatOunces(totalOunces(can.ounces))} oz`
+}
+
+/** Whether the tag of the can in `slot` of a shelf is raised (see `CanTag.raised`). */
+function raisedTag(shelf: Readonly<Station>, slot: number, config: Config): boolean {
+  const place = slotPlace(shelf, slot, config)
+  const tall = shelf.facing !== 'north' && hasUpperTier(shelf, config)
+  const columns = tall ? place.columns : shelf.slots
+  const column = tall ? place.column : slot
+  return columns > edgeTiles(shelf) && column % 2 === 1 && (!tall || place.tier > 0)
 }
 
 /** Tiles along a station's working side. */
@@ -98,11 +110,7 @@ export function canTags(state: GameState, config: Config = CONFIG): CanTag[] {
       text: sheen ? text.replace(/( ★)?$/, ` ${sheen.shortName}$1`) : text,
       swatch: swatchColor(can.ounces, config),
       forOrder: stored.get(can.id) ?? null,
-      raised:
-        shelf !== null &&
-        location.kind === 'slot' &&
-        shelf.slots > edgeTiles(shelf) &&
-        location.slot % 2 === 1,
+      raised: shelf !== null && location.kind === 'slot' && raisedTag(shelf, location.slot, config),
     })
   }
   return tags

@@ -18,6 +18,7 @@ import {
   setLogSink,
   campaignUnlocks,
   createStoreLayout,
+  createGameFromCampaign,
   emptyFront,
   fillFront,
   startingStock,
@@ -219,7 +220,7 @@ describe('parseSave', () => {
           creditOwed: 0,
           stats: sampleSave().campaign.stats,
           closing: { day: 0, storedValue: 0, workInProgress: 0 },
-          shelfCapacity: 2,
+          shelves: [{ id: 'shelf-1', slots: 2 }],
           expansions: 0,
           machines: [],
           arranged: [],
@@ -302,7 +303,7 @@ describe('parseSave', () => {
         },
       }),
     })
-    expect(SAVE_FORMAT_VERSION).toBe(15)
+    expect(SAVE_FORMAT_VERSION).toBe(16)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -653,31 +654,81 @@ describe('format 6: accounting', () => {
 describe('format 7: shelf storage', () => {
   it('loads a format 6 save with the starting shelf', () => {
     const v6Campaign = { ...(raw().campaign as Record<string, unknown>) }
-    delete v6Campaign.shelfCapacity
+    delete v6Campaign.shelves
     const result = parseSave(legacy({ ...raw(), version: 6, campaign: v6Campaign }))
     expect(result).toEqual({ ok: true, save: migrated(sampleSave()) })
-    expect(result.ok && result.save.campaign.shelfCapacity).toBe(CONFIG.storage.startingCapacity)
+    expect(result.ok && result.save.campaign.shelves).toEqual([{ id: 'shelf-1', slots: 2 }])
+  })
+})
+
+describe('format 16: shelves bought one by one', () => {
+  /** A format 15 save, which kept the shelf as one capacity. */
+  function v15(capacity: unknown): Record<string, unknown> {
+    const campaign: Record<string, unknown> = {
+      ...(raw().campaign as Record<string, unknown>),
+      shelfCapacity: capacity,
+    }
+    delete campaign.shelves
+    return legacy({ ...raw(), version: 15, campaign })
+  }
+
+  it('loads an older save, whatever its capacity, with the starting shelf', () => {
+    for (const capacity of [2, 4, 8, 16, 24, undefined, null, 8.5, '8', -2, 65]) {
+      const result = parseSave(v15(capacity))
+      expect(result.ok, JSON.stringify(capacity)).toBe(true)
+      if (result.ok) {
+        expect(result.save.campaign.shelves).toEqual([{ id: 'shelf-1', slots: 2 }])
+        expect(Object.hasOwn(result.save.campaign, 'shelfCapacity')).toBe(false)
+      }
+    }
+    // A can saved on a shelf that isn't there any more doesn't stop it loading.
+    const campaign = {
+      ...(v15(24).campaign as Record<string, unknown>),
+      storedCans: [{ ...storedCan(), stationId: 'shelf-4', slot: 3 }],
+    }
+    const loaded = parseSave({ ...v15(24), campaign })
+    expect(loaded.ok).toBe(true)
+    if (loaded.ok) expect(() => createGameFromCampaign(1, loaded.save.campaign)).not.toThrow()
   })
 
-  it('keeps an upgraded shelf, fits a retuned capacity to the nearest below, refuses junk', () => {
-    for (const capacity of [2, 4, 8, 16, 24]) {
-      const result = parseSave(rawCampaign({ shelfCapacity: capacity }))
-      expect(result.ok && result.save.campaign.shelfCapacity).toBe(capacity)
-    }
-    // A capacity no upgrade gives (the upgrades were retuned since) still loads.
-    for (const [saved, loaded] of [
-      [3, 2],
-      [12, 8],
-      [25, 24],
-      [64, 24],
-      [0, 2],
-      [1, 2],
+  it('keeps the shelves, snaps slots to 2 or 4, leaves out unknown units, refuses junk', () => {
+    const shelves = [
+      { id: 'shelf-1', slots: 4 },
+      { id: 'shelf-3', slots: 2 },
+      { id: 'warehouse-shelf-1', slots: 4 },
+    ]
+    const kept = parseSave(rawCampaign({ shelves }))
+    expect(kept.ok && kept.save.campaign.shelves).toEqual(shelves)
+    const odd = parseSave(
+      rawCampaign({
+        shelves: [
+          { id: 'shelf-2', slots: 3 },
+          { id: 'shelf-9', slots: 2 },
+          { id: 'shelf-4', slots: 64 },
+        ],
+      })
+    )
+    // The starting shelf is always there.
+    expect(odd.ok && odd.save.campaign.shelves).toEqual([
+      { id: 'shelf-1', slots: 2 },
+      { id: 'shelf-2', slots: 2 },
+      { id: 'shelf-4', slots: 4 },
+    ])
+    for (const bad of [
+      undefined,
+      null,
+      'shelf-1',
+      [1],
+      [{ id: 'shelf-1' }],
+      [{ id: 7, slots: 2 }],
+      [{ id: 'shelf-1', slots: -1 }],
+      [
+        { id: 'shelf-1', slots: 2 },
+        { id: 'shelf-1', slots: 4 },
+      ],
+      Array(65).fill({ id: 'shelf-1', slots: 2 }),
     ]) {
-      const result = parseSave(rawCampaign({ shelfCapacity: saved }))
-      expect(result.ok && result.save.campaign.shelfCapacity).toBe(loaded)
-    }
-    for (const bad of [undefined, null, 8.5, '8', -2, 65]) {
-      expect(parseSave(rawCampaign({ shelfCapacity: bad }))).toEqual({
+      expect(parseSave(rawCampaign({ shelves: bad })), JSON.stringify(bad)).toEqual({
         ok: false,
         error: 'invalid',
       })

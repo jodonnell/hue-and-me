@@ -62,7 +62,7 @@ describe('store upgrades in a campaign', () => {
 
 describe('format 15: store upgrades (6.9)', () => {
   it('is the current format', () => {
-    expect(SAVE_FORMAT_VERSION).toBe(15)
+    expect(SAVE_FORMAT_VERSION).toBeGreaterThanOrEqual(15)
   })
 
   it('loads a format 14 save with no upgrades', () => {
@@ -71,7 +71,7 @@ describe('format 15: store upgrades (6.9)', () => {
     const parsed = parseSave(raw({ version: 14, campaign: old }))
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
-    expect(parsed.save.version).toBe(15)
+    expect(parsed.save.version).toBe(SAVE_FORMAT_VERSION)
     expect(parsed.save.campaign.upgrades).toEqual(noUpgrades())
     expect(parsed.save.campaign).toEqual(sampleSave().campaign)
   })

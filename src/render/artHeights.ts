@@ -20,6 +20,8 @@ export const ART_HEIGHTS = {
   lidStack: 54,
   /** The middle board of the shelf. */
   shelfMiddle: 52,
+  /** The second tier's board of a shelf upgraded to 4 slots (playtest). */
+  shelfUpper: 112,
   /** Supply crates with their stock on top. */
   supply: 60,
   /** The top of a supply crate, where its cans or tubs stand (6.5). */

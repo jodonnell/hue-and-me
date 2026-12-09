@@ -14,14 +14,14 @@ import {
   CONFIG,
   createStoreLayout,
   footprintTiles,
-  shelfCapacities,
   stationAt,
   tileAt,
   withExpansions,
-  withShelfCapacity,
   type Direction,
   type Station,
+  withShelves,
 } from '@/src/sim'
+import { fullShelves } from './shelfHelpers'
 
 const box = (minX: number, minY: number, w = 1, h = 1): Footprint => ({
   minX,
@@ -163,9 +163,9 @@ describe('storage shelves and their cans (6.1)', () => {
     west: [1, 2],
   }
   /** Every expansion and the biggest shelf. */
-  const full = withShelfCapacity(
+  const full = withShelves(
     withExpansions(createStoreLayout(CONFIG.store), CONFIG.expansions.length),
-    shelfCapacities().at(-1)!
+    fullShelves()
   )
   const shelfStation = (x: number, y: number, facing: Direction, slots = 2): Station => ({
     id: 'test-shelf',

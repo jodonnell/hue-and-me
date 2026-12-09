@@ -8,7 +8,7 @@
  * whenever a save changes shape or meaning, and add a migration from the old version in
  * `format.ts`, so older saves still load.
  */
-export const SAVE_FORMAT_VERSION = 15
+export const SAVE_FORMAT_VERSION = 16
 
 /**
  * The version of the save-code wrapper (`HUE<n>.<checksum>.<data>`): how the JSON is packed, not
@@ -48,6 +48,8 @@ export const SAVE_CONFIG = {
   maxStationIdChars: 64,
   /** Largest slot number a stored can may name (exclusive). */
   maxSlots: 64,
+  /** Most shelf units a save may list. */
+  maxShelves: 64,
   /** Largest amount of anything in stock (cans, sheen units, hundredths of an ounce) a save may hold. */
   maxStockAmount: 1_000_000,
   /** Most entries a save may list in each unlock list (ingredients, sheens, colors). */

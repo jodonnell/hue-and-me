@@ -44,12 +44,19 @@ import {
   supplyLinePrice,
   productUnlocked,
   isProductId,
-  projectedShelfCapacity,
+  projectedShelves,
+  cartShelfPurchases,
+  builtShelves,
+  shelfPack,
+  shelfPackParts,
+  shelfPurchasePrice,
+  shelfPurchasesOwned,
+  SHELF_PURCHASES,
+  type ShelfPurchase,
   projectedStock,
   storedPaintMatches,
   deskClaims,
   customersStillWaiting,
-  upgradesOwned,
   upgradedConfig,
   cartUpgradeTiers,
   projectedUpgrades,
@@ -540,8 +547,8 @@ export interface ShopHud {
   shelfCapacity: number
   /** How many it holds once the cart is bought. */
   projectedShelfCapacity: number
-  /** The shelf upgrades, in the order they're bought. */
-  upgrades: ShopUpgradeHud[]
+  /** The shelf purchases (a front shelf, a warehouse shelf, an upgrade to 4 slots). */
+  shelves: ShopShelfHud[]
   /** The emergency supplier credit (see `credit.ts` in the sim). */
   credit: ShopCreditHud
   /** The machines the shop sells (the equipment tab), in shop order. */
@@ -617,17 +624,29 @@ export interface ShopCreditHud {
   repayPercent: number
 }
 
-/** A shelf upgrade in the shop's storage tab. */
-export interface ShopUpgradeHud {
-  /** Its index in `CONFIG.storageUpgrades` (sent with a cart change as the `pack`). */
+/**
+ * One of the shelf purchases in the shop's Shelf tab (playtest: shelves of 2 slots bought one by
+ * one, each upgraded once to 4; see `storage.ts` in the sim).
+ */
+export interface ShopShelfHud {
+  purchase: ShelfPurchase
+  /** The next one's package (sent with a cart change to add it). */
   pack: number
-  /** How many cans the shelf holds with it. */
-  capacity: number
-  /** Price in whole dollars. */
-  cost: number
-  owned: boolean
-  inCart: boolean
-  /** Why adding it to the cart would be refused now, or `null`. */
+  /** The next one's price, in whole dollars (prices rise with every shelf purchase). */
+  price: number
+  /** How many are in the cart. */
+  inCart: number
+  /** The package of the last one in the cart (sent to take it out), or `null` with none. */
+  removePack: number | null
+  /**
+   * Front and warehouse shelves: units built now and units there are. Upgrades: shelves with 4
+   * slots now and shelves built now.
+   */
+  owned: number
+  total: number
+  /** How many more could be added after the cart. */
+  left: number
+  /** Why adding one to the cart would be refused now, or `null`. */
   addProblem: string | null
 }
 
@@ -1301,7 +1320,6 @@ function buildShop(state: GameState, step: DayStep, config: Config): ShopHud {
   const projected = projectedStock(state.stock, cart, config)
   const total = cartTotal(cart, config)
   const capacity = shelfCapacity(state.layout)
-  const owned = upgradesOwned(capacity, config)
   const products = PRODUCT_IDS.map((id): ShopProductHud => {
     const unlocked = productUnlocked(state.unlocks, id)
     const count = cart.find((l) => l.product === id && l.pack === 0)?.count ?? 0
@@ -1335,18 +1353,8 @@ function buildShop(state: GameState, step: DayStep, config: Config): ShopHud {
     sheenUnits: { now: sheenUnits(state.stock), projected: sheenUnits(projected) },
     packages: cartPackages(cart),
     shelfCapacity: capacity,
-    projectedShelfCapacity: projectedShelfCapacity(capacity, cart, config),
-    upgrades: config.storageUpgrades.map((upgrade, pack): ShopUpgradeHud => {
-      const inCart = cart.some((l) => l.product === 'shelf' && l.pack === pack)
-      return {
-        pack,
-        capacity: upgrade.capacity,
-        cost: upgrade.cost,
-        owned: pack < owned,
-        inCart,
-        addProblem: cartChangeProblem(state, { step, product: 'shelf', pack, delta: 1 }, config),
-      }
-    }),
+    projectedShelfCapacity: shelfCapacity(projectedLayout(state, cart, config).layout),
+    shelves: selectShelves(state, step, config),
     credit: selectCredit(state, step, config),
     machines: selectMachines(state, step, config),
     machineRoom: machineRoom(state, config),
@@ -1355,6 +1363,42 @@ function buildShop(state: GameState, step: DayStep, config: Config): ShopHud {
     projectedUpgrades: projectedUpgrades(state.upgrades, cart, config),
     restock: selectRestock(state, config),
   }
+}
+
+function selectShelves(state: GameState, step: DayStep, config: Config): ShopShelfHud[] {
+  const { cart } = state.day
+  const built = builtShelves(state.layout, config)
+  const lines = cart.filter((l) => l.product === 'shelf').sort((a, b) => a.pack - b.pack)
+  const next = shelfPurchasesOwned(state.layout, config) + lines.length
+  const purchases = cartShelfPurchases(cart)
+  const after = projectedShelves(state.layout, purchases, config).shelves
+  const { upgradedSlots } = config.storage
+  return SHELF_PURCHASES.map((purchase): ShopShelfHud => {
+    const mine = lines.filter((l) => shelfPackParts(l.pack).purchase === purchase)
+    const units = config.storage.shelves.filter((u) => u.place === purchase)
+    const isBuilt = (list: readonly { id: string }[], id: string) => list.some((s) => s.id === id)
+    const pack = shelfPack(purchase, next)
+    return {
+      purchase,
+      pack,
+      price: shelfPurchasePrice(purchase, next, config),
+      inCart: mine.length,
+      removePack: mine.at(-1)?.pack ?? null,
+      owned:
+        purchase === 'upgrade'
+          ? built.filter((s) => s.slots >= upgradedSlots).length
+          : units.filter((u) => isBuilt(built, u.id)).length,
+      total: purchase === 'upgrade' ? built.length : units.length,
+      // Upgrades still possible ever: 2-slot shelves once the cart is bought, and the units not
+      // bought yet (each upgraded once after it's bought).
+      left:
+        purchase === 'upgrade'
+          ? after.filter((s) => s.slots < upgradedSlots).length +
+            config.storage.shelves.filter((u) => !isBuilt(after, u.id)).length
+          : units.filter((u) => !isBuilt(after, u.id)).length,
+      addProblem: cartChangeProblem(state, { step, product: 'shelf', pack, delta: 1 }, config),
+    }
+  })
 }
 
 function selectStoreUpgrades(

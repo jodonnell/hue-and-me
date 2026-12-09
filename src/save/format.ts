@@ -12,7 +12,6 @@ import {
   createStoreLayout,
   emptyCanContents,
   emptyStats,
-  fitShelfCapacity,
   isConfigStationId,
   isDirection,
   isMachineId,
@@ -29,7 +28,9 @@ import {
   startingStock,
   startingUnlocks,
   withMachines,
-  withShelfCapacity,
+  startingShelves,
+  withShelves,
+  type BuiltShelf,
   type CampaignPlayer,
   type CampaignState,
   type CarriedCan,
@@ -246,7 +247,7 @@ function migrateV6(save: Fields): Fields {
   return {
     ...save,
     version: 7,
-    campaign: { ...campaign, shelfCapacity: CONFIG.storage.startingCapacity },
+    campaign: { ...campaign, shelfCapacity: 2 },
   }
 }
 
@@ -319,8 +320,9 @@ function migrateV8(save: Fields): Fields {
 /**
  * Format 9 → format 10 (4.2: placing equipment). Format 10 lists each machine bought with its id
  * and where it stands (`{ kind, id, x, y, facing }`). Format 9 machines stood where 4.1 built them:
- * in the order bought, each in the first free spot of the equipment area, after the shelf was built
- * for its capacity, so they're built that way here and their places written down. A name that isn't
+ * in the order bought, each in the first free spot of the equipment area, so they're built that way
+ * here (beside the starting shelf: older shelves aren't carried over, see format 16) and their
+ * places written down. A name that isn't
  * a known machine is left out (and logged), as format 9 did; a list format 9 would have refused
  * (too long, not all strings) is passed on for the decoder to refuse.
  */
@@ -338,11 +340,9 @@ function migrateV9(save: Fields): Fields {
     if (kind) kinds.push(kind)
     else log.warn('Unknown machine left out of a save', { machine: entry.slice(0, 32) })
   }
-  const capacity = int(field(campaign, 'shelfCapacity'), 0, SAVE_CONFIG.maxSlots)
-  const store = createStoreLayout(CONFIG.store)
-  const shelved =
-    capacity === null ? store : withShelfCapacity(store, fitShelfCapacity(capacity), CONFIG)
-  const machines = placedMachines(withMachines(shelved, kinds, CONFIG).layout, CONFIG)
+  // Built beside the starting shelf (playtest: older shelves aren't carried over, see format 16).
+  const store = withShelves(createStoreLayout(CONFIG.store), startingShelves(CONFIG), CONFIG)
+  const machines = placedMachines(withMachines(store, kinds, CONFIG).layout, CONFIG)
   return { ...save, version: 10, campaign: { ...campaign, machines } }
 }
 
@@ -499,6 +499,20 @@ function migrateV14(save: Fields): Fields {
   return { ...save, version: 15, campaign: { ...campaign, upgrades: noUpgrades() } }
 }
 
+/**
+ * Format 15 → format 16 (playtest: shelves bought one by one, 2 slots then 4). Format 16 lists
+ * the shelf units built with their slots (`shelves`) instead of one capacity. Older shelves aren't
+ * carried over (the user: save compatibility needn't be kept): an older save loads with the
+ * starting shelf, and cans that no longer fit are thrown away as on any load.
+ */
+function migrateV15(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 16 }
+  const shelves = startingShelves(CONFIG)
+  const rest = Object.fromEntries(Object.entries(campaign).filter(([k]) => k !== 'shelfCapacity'))
+  return { ...save, version: 16, campaign: { ...rest, shelves } }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -515,6 +529,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   12: migrateV12,
   13: migrateV13,
   14: migrateV14,
+  15: migrateV15,
 }
 
 export interface FormatOptions {
@@ -758,6 +773,36 @@ function decodeArranged(value: unknown): ArrangedStation[] | null {
   return arranged
 }
 
+/**
+ * The shelf units built, with their slots: unknown units are left out (retired in tuning), slots
+ * snap to 2 or 4, and the starting shelf is always there. `null` for a list that can't be one.
+ */
+function decodeShelves(value: unknown): BuiltShelf[] | null {
+  if (!Array.isArray(value) || value.length > SAVE_CONFIG.maxShelves) return null
+  const { startingSlots, upgradedSlots } = CONFIG.storage
+  const found = new Map<string, number>()
+  for (const entry of value as unknown[]) {
+    if (!isObject(entry)) return null
+    const id = field(entry, 'id')
+    const slots = int(field(entry, 'slots'), 0, SAVE_CONFIG.maxSlots)
+    if (typeof id !== 'string' || id.length > SAVE_CONFIG.maxStationIdChars || slots === null) {
+      return null
+    }
+    if (found.has(id)) return null
+    if (!CONFIG.storage.shelves.some((u) => u.id === id)) {
+      log.warn('Unknown shelf left out of a save', { id: id.slice(0, 32) })
+      continue
+    }
+    found.set(id, slots >= upgradedSlots ? upgradedSlots : startingSlots)
+  }
+  for (const start of startingShelves(CONFIG)) {
+    if (!found.has(start.id)) found.set(start.id, start.slots)
+  }
+  return CONFIG.storage.shelves
+    .filter((u) => found.has(u.id))
+    .map((u) => ({ id: u.id, slots: found.get(u.id) ?? startingSlots }))
+}
+
 function decodeCampaign(value: unknown): CampaignState | null {
   if (!isObject(value)) return null
   const players = decodePlayers(field(value, 'players'))
@@ -786,15 +831,13 @@ function decodeCampaign(value: unknown): CampaignState | null {
   if (!players || !storedCans || !carriedCans || !stock || !front || !unlocks) return null
   if (cash === null || creditOwed === null || !stats || day === null) return null
   const closing = decodeClosing(field(value, 'closing'), day)
-  // A capacity no upgrade gives any more (the upgrades were retuned) becomes the nearest below.
-  const savedCapacity = int(field(value, 'shelfCapacity'), 0, SAVE_CONFIG.maxSlots)
+  const shelves = decodeShelves(field(value, 'shelves'))
   const machines = decodeMachines(field(value, 'machines'))
   // More expansions than the game has (some retired in tuning): all it has.
   const savedExpansions = int(field(value, 'expansions'), 0, SAVE_CONFIG.maxUnlockEntries)
   const arranged = decodeArranged(field(value, 'arranged'))
-  if (!closing || savedCapacity === null || !machines || savedExpansions === null) return null
+  if (!closing || !shelves || !machines || savedExpansions === null) return null
   if (!arranged || !upgrades) return null
-  const shelfCapacity = fitShelfCapacity(savedCapacity)
   const expansions = Math.min(savedExpansions, CONFIG.expansions.length)
   return {
     players,
@@ -808,7 +851,7 @@ function decodeCampaign(value: unknown): CampaignState | null {
     creditOwed,
     stats,
     closing,
-    shelfCapacity,
+    shelves,
     expansions,
     machines,
     arranged,

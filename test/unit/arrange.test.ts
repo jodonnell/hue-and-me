@@ -29,13 +29,11 @@ import {
   reachProblem,
   sanitizeInput,
   setDayReady,
-  shelfCapacities,
   startingUnlocks,
   tick,
   tileAt,
   withMachines,
   withPlacedMachines,
-  withShelfCapacity,
   type Direction,
   type GameState,
   type MachineKind,
@@ -44,7 +42,9 @@ import {
   type PlayerId,
   type Station,
   type StoreLayout,
+  withShelves,
 } from '@/src/sim'
+import { fullShelves, sampleShelfStages } from './shelfHelpers'
 import { isPlainJson, testCan } from './simHelpers'
 import { sampleSave } from './saveHelpers'
 
@@ -60,6 +60,11 @@ const ALL_MACHINES = { ...startingUnlocks(), machines: [...MACHINE_KINDS] }
  * (5.10 builds it from day 1; `expansions.test.ts` covers machines placed in it).
  */
 const BASE = { ...CONFIG, startingExpansions: 0 }
+/** `BASE`'s shelves: the front units alone (the warehouse ones have no floor here). */
+const FRONT = {
+  ...BASE,
+  storage: { ...BASE.storage, shelves: BASE.storage.shelves.filter((u) => u.place === 'front') },
+}
 const SCALE = CONFIG.positionScale
 const center = (t: number) => t * SCALE + SCALE / 2
 const lobby = () => addLobbyPlayer(createLobbyAs('Rosa', 'teal'), 'p2', 'Theo')
@@ -378,7 +383,7 @@ describe('moving machines between days', () => {
     const fit = withMachines(packed.layout, ['shaker']).layout
     packed = { ...packed, layout: fit }
     expect(reachProblem(packed.layout)).toBeNull()
-    expect(workingSpotsClear(withShelfCapacity(packed.layout, 24))).toBeNull()
+    expect(workingSpotsClear(withShelves(packed.layout, fullShelves(FRONT)))).toBeNull()
   })
 })
 
@@ -420,8 +425,8 @@ describe('placement checks', () => {
           for (const t of footprintTiles(stationOf(next.layout, machine.id))) {
             expect(tileAt(next.layout, t.x, t.y)?.zone, label).toBe('employee')
           }
-          for (const capacity of shelfCapacities()) {
-            const shelved = withShelfCapacity(next.layout, capacity)
+          for (const [capacity, stage] of sampleShelfStages(FRONT).entries()) {
+            const shelved = withShelves(next.layout, stage)
             expect(reachProblem(shelved), `${label} @${capacity}`).toBeNull()
             expect(workingSpotsClear(shelved), `${label} @${capacity}`).toBeNull()
           }

@@ -6,8 +6,6 @@ import {
   type CanState,
   type Direction,
   type IngredientDefinition,
-  type MachineKind,
-  type StationType,
 } from '@/src/sim'
 import {
   FLOOR_VARIANTS,
@@ -18,6 +16,7 @@ import {
   type DecorFace,
   type DecorKind,
   type DoorSign,
+  type StationLook,
   type WallRun,
 } from './artKeys'
 import { worldToScreen } from './iso'
@@ -126,9 +125,20 @@ function drawInto(g: Graphics, key: ArtKey): void {
     const [, look, view] = key.split('/') as [string, CharacterLook, CharacterView]
     drawCharacter(g, look, view)
   } else if (key.startsWith('stationFront/')) {
-    const station = parseStationKey(key, true)
-    if (station?.type === 'shelf')
-      shelfFrame(g, station.width, station.height, station.facing, 'front')
+    const station = parseStationKey(key, 'stationFront')
+    if (station?.type === 'shelf' || station?.type === 'tallShelf')
+      shelfFrame(
+        g,
+        station.width,
+        station.height,
+        station.facing,
+        'front',
+        station.type === 'tallShelf'
+      )
+  } else if (key.startsWith('stationMid/')) {
+    const station = parseStationKey(key, 'stationMid')
+    if (station?.type === 'tallShelf')
+      shelfFrame(g, station.width, station.height, station.facing, 'middle', true)
   } else {
     const station = parseStationKey(key)
     if (station) STATION_ART[station.type](g, station.width, station.height, station.facing)
@@ -547,10 +557,11 @@ function shelfFrame(
   w: number,
   h: number,
   facing: Direction,
-  layer: ShelfPart['layer']
+  layer: ShelfPart['layer'],
+  tall = false
 ): void {
   const wood = { material: MATERIALS.wood, outline: 2 }
-  for (const part of shelfParts(w, h, facing)) {
+  for (const part of shelfParts(w, h, facing, tall)) {
     if (part.layer !== layer) continue
     const { u0, v0, u1, v1, z0, h: height } = part
     // Posts are slim with sharp corners; boards slightly rounded.
@@ -603,7 +614,7 @@ function frontFace(
   return (a, b, z0, z1) => southFace(a * w, b * w, h - inset, z0, z1)
 }
 
-const STATION_ART: Record<StationType | MachineKind, StationArt> = {
+const STATION_ART: Record<StationLook, StationArt> = {
   expressShaker(g) {
     drawShaker(g, 0, 0, PALETTE.orange)
     bolt(g, 0.96, 0.5, 28)
@@ -680,6 +691,18 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
     // The top board and front posts are a second image, drawn over the cans (`shelfParts`).
     shelfFrame(g, w, h, facing, 'back')
     // The spots cans stand on are drawn with the slots (`shelfSlotSpots`), as their number grows.
+  },
+
+  tallShelf(g, w, h, facing) {
+    // A shelf upgraded to 4 slots (playtest): the desk's storage counter just takes more cans;
+    // a standing shelf grows a second tier (its board, cap and front posts are separate images
+    // drawn over its cans, see `shelfParts`).
+    if (facing === 'north') {
+      counterBody(g, w, h, PALETTE.woodLight)
+      return
+    }
+    shadow(g, 0, 0, w, h)
+    shelfFrame(g, w, h, facing, 'back', true)
   },
 
   disposalBin(g) {

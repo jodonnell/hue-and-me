@@ -28,8 +28,20 @@ import {
 import { recordCredit, recordPurchase, type PurchaseCategory } from './ledger'
 import { log } from './log'
 import { suppliesOnHand } from './restocking'
-import { clearPlayersFromStations, upgradesOwned, withShelfCapacity } from './storage'
-import { shelfCapacity } from './review'
+import {
+  SHELF_PURCHASES,
+  builtShelves,
+  clearPlayersFromStations,
+  maxShelfPurchases,
+  shelfPack,
+  shelfPackParts,
+  shelfPurchasePrice,
+  shelfPurchasesOwned,
+  withShelfPurchase,
+  withShelves,
+  type BuiltShelf,
+  type ShelfPurchase,
+} from './storage'
 import { INGREDIENT_IDS, SHEEN_IDS, ouncesOf, recipeOunces, toUnits } from './paint'
 import {
   PRODUCT_IDS,
@@ -55,6 +67,7 @@ import type {
   ProductId,
   SheenId,
   Stock,
+  StoreLayout,
   Unlocks,
 } from './types'
 import { earnUnlocks, orderSizes } from './unlocks'
@@ -94,13 +107,15 @@ import {
  * out from the day number and the unlocks alone, never the day's seeded schedule, so it can't
  * give away the actual orders.
  *
- * Shelf upgrades (the Leftover paint spec, `CONFIG.storageUpgrades`) are in the cart too, as the
- * product `shelf` whose package is the upgrade: one of each at most, bought in order (the first
- * upgrade not owned yet, then the next, ...; taking one out takes out the later ones too). Each
- * costs its price, charged once with the rest of the cart (category `storage`), and the bigger
- * shelf is built when the cart is bought (`withShelfCapacity`): at the results that is after the
- * round-end review, so it holds tomorrow's paint, not tonight's. A player standing where a new
- * shelf unit goes steps aside.
+ * Shelf purchases (playtest: a front shelf, a warehouse shelf or an upgrade to 4 slots, see
+ * `storage.ts`) are in the cart too, as the product `shelf` whose package is the purchase and its
+ * place among the store's shelf purchases (`shelfPack`), so each line's price is fixed: one line
+ * per purchase, numbered on from those owned with none skipped (the shop adds the next one).
+ * Taking one out moves the later ones up a place (each then costs what it would there), dropping
+ * any that no longer has a shelf to go to. Each costs its price, charged once with the rest of
+ * the cart (category `storage`), and the shelf is built when the cart is bought (`withShelves`):
+ * at the results that is after the round-end review, so it holds tomorrow's paint, not tonight's.
+ * A player standing where a new shelf unit goes steps aside.
  *
  * The emergency supplier credit's kit is in the cart too, as the product `credit` (pack 0, once),
  * only while it's offered (see `credit.ts`): its supplies count in the projected stock and the
@@ -133,7 +148,7 @@ const PURCHASE_CATEGORY: Readonly<Record<ProductKind, PurchaseCategory>> = {
 }
 
 /**
- * Everything the cart can hold, in shop order: the supplies, shelf upgrades, supplier credit,
+ * Everything the cart can hold, in shop order: the supplies, shelf purchases, supplier credit,
  * machines.
  */
 export const CART_PRODUCT_IDS: readonly CartProduct[] = [
@@ -150,23 +165,23 @@ export function isCartProduct(value: unknown): value is CartProduct {
   return typeof value === 'string' && CART_PRODUCT_IDS.includes(value as CartProduct)
 }
 
-/** A product's name: "Empty cans", a sheen's or an ingredient's, or "Shelf upgrade". */
+/** A product's name: "Empty cans", a sheen's or an ingredient's, or "Shelf". */
 export function productName(product: CartProduct, config: Config = CONFIG): string {
   if (product === 'machine') return 'Machine'
   if (product === 'expansion') return 'Expansion'
   if (product === 'upgrade') return 'Upgrade'
-  if (product === 'shelf') return 'Shelf upgrade'
+  if (product === 'shelf') return 'Shelf'
   if (product === 'credit') return 'Supplier credit'
   if (product === 'emptyCans') return 'Empty cans'
   if (isSheenProduct(product)) return config.sheens.find((s) => s.id === product)?.name ?? product
   return config.ingredients.find((i) => i.id === product)?.name ?? product
 }
 
-/** The most package sizes any cart product comes in (shelf upgrades, machines, expansions). */
+/** The most package sizes any cart product comes in (shelf purchases, machines, expansions). */
 export function maxPackSizes(config: Config = CONFIG): number {
   return Math.max(
     1,
-    config.storageUpgrades.length,
+    maxShelfPurchases(config) * SHELF_PURCHASES.length,
     MACHINE_KINDS.length,
     config.expansions.length,
     upgradeTiers(config).length
@@ -175,13 +190,13 @@ export function maxPackSizes(config: Config = CONFIG): number {
 
 /**
  * True if `pack` is one of the product's packages: 0 for supplies (one package each) and the
- * supplier credit, for the shelf one of its upgrades (an index into `CONFIG.storageUpgrades`), a
+ * supplier credit, for the shelf a purchase and its place in line (`shelfPack`), a
  * machine (`MACHINE_KINDS`) or an expansion (`CONFIG.expansions`).
  */
 export function isPack(product: CartProduct, pack: unknown, config: Config = CONFIG): boolean {
   const sizes =
     product === 'shelf'
-      ? config.storageUpgrades.length
+      ? maxShelfPurchases(config) * SHELF_PURCHASES.length
       : product === 'machine'
         ? MACHINE_KINDS.length
         : product === 'expansion'
@@ -193,7 +208,7 @@ export function isPack(product: CartProduct, pack: unknown, config: Config = CON
 }
 
 /**
- * Most packages of one size of `product` in the cart: one shelf upgrade, credit kit or expansion,
+ * Most packages of one size of `product` in the cart: one shelf purchase, credit kit or expansion,
  * as many machines of a kind as the equipment area behind the desk has spots.
  */
 export function maxLineCount(product: CartProduct, config: Config = CONFIG): number {
@@ -208,7 +223,7 @@ export function maxLineCount(product: CartProduct, config: Config = CONFIG): num
 
 /**
  * What a cart line costs the cash, in whole dollars: supplies with their bulk discount (see
- * `supplyLinePrice`), a shelf upgrade its price (0 for an unknown one), the supplier credit's kit
+ * `supplyLinePrice`), a shelf purchase its price at its place in line, the supplier credit's kit
  * 0 (the supplier pays).
  */
 export function lineTotal(line: Readonly<CartLine>, config: Config = CONFIG): number {
@@ -217,7 +232,10 @@ export function lineTotal(line: Readonly<CartLine>, config: Config = CONFIG): nu
     const kind = MACHINE_KINDS[line.pack]
     return kind ? machinePrice(kind, config) * line.count : 0
   }
-  if (line.product === 'shelf') return (config.storageUpgrades[line.pack]?.cost ?? 0) * line.count
+  if (line.product === 'shelf') {
+    const { purchase, index } = shelfPackParts(line.pack)
+    return shelfPurchasePrice(purchase, index, config) * line.count
+  }
   if (line.product === 'expansion') {
     return (config.expansions[line.pack]?.cost ?? 0) * line.count
   }
@@ -249,42 +267,112 @@ export function cartCategoryTotals(
   return totals
 }
 
-/** The shelf upgrades in the cart (indexes into `CONFIG.storageUpgrades`), in order. */
-export function cartUpgrades(cart: readonly Readonly<CartLine>[]): number[] {
-  return cart.filter((line) => line.product === 'shelf').map((line) => line.pack)
+/** The shelf purchases in the cart, in the order they're made (package order). */
+export function cartShelfPurchases(cart: readonly Readonly<CartLine>[]): ShelfPurchase[] {
+  return cart
+    .filter((line) => line.product === 'shelf')
+    .sort((a, b) => a.pack - b.pack)
+    .flatMap((line) => Array.from({ length: line.count }, () => shelfPackParts(line.pack).purchase))
 }
 
 /**
- * The shelf's capacity once the cart is bought: the last upgrade in it, or the capacity now
- * (`capacity`) without one.
+ * The shelf once `purchases` are made on the shelf `layout` has (in order; one with nowhere to
+ * go is left out), and whether each was made.
  */
-export function projectedShelfCapacity(
-  capacity: number,
-  cart: readonly Readonly<CartLine>[],
+export function projectedShelves(
+  layout: Readonly<StoreLayout>,
+  purchases: readonly ShelfPurchase[],
   config: Config = CONFIG
-): number {
-  const upgrades = cartUpgrades(cart)
-  const last = upgrades[upgrades.length - 1]
-  return last === undefined ? capacity : (config.storageUpgrades[last]?.capacity ?? capacity)
+): { shelves: BuiltShelf[]; made: boolean[] } {
+  let shelves = builtShelves(layout, config)
+  const made: boolean[] = []
+  for (const purchase of purchases) {
+    const next = withShelfPurchase(shelves, purchase, config)
+    made.push(next.ok)
+    if (next.ok) shelves = next.shelves
+  }
+  return { shelves, made }
+}
+
+/** The layout's expansions once the cart is bought (its expansions built). */
+function expandedLayout(
+  state: Pick<GameState, 'layout'>,
+  cart: readonly Readonly<CartLine>[],
+  config: Config
+): StoreLayout {
+  const owned = expansionsOwned(state.layout, config)
+  const expansions = projectedExpansions(owned, cart)
+  return expansions === owned ? state.layout : withExpansions(state.layout, expansions, config)
 }
 
 /**
- * Why the cart's shelf upgrades can't be bought, or `null`: each one at most once, none already
- * owned, in order from the first not owned yet with none skipped.
+ * Why the cart's shelf purchases can't be bought, or `null`: one per line, numbered on from the
+ * purchases owned with none skipped, and each with a shelf to go to.
  */
-function upgradesProblem(
+function shelvesProblem(
   state: Pick<GameState, 'layout'>,
   cart: readonly Readonly<CartLine>[],
   config: Config
 ): string | null {
-  const owned = upgradesOwned(shelfCapacity(state.layout), config)
-  const upgrades = cartUpgrades(cart)
-  if (cart.some((line) => line.product === 'shelf' && line.count !== 1)) {
-    return 'Each shelf upgrade is bought once.'
+  const lines = cart.filter((line) => line.product === 'shelf').sort((a, b) => a.pack - b.pack)
+  if (lines.length === 0) return null
+  if (lines.some((line) => line.count !== 1)) return 'Each shelf line is one purchase.'
+  const owned = shelfPurchasesOwned(state.layout, config)
+  if (lines.some((line, i) => shelfPackParts(line.pack).index !== owned + i)) {
+    return 'Shelf prices have changed: add it again.'
   }
-  if (upgrades.some((u) => u < owned)) return 'The shelf already has that upgrade.'
-  if (upgrades.some((u, i) => u !== owned + i)) return 'Shelf upgrades are bought in order.'
-  return null
+  const purchases = lines.map((line) => shelfPackParts(line.pack).purchase)
+  const { made } = projectedShelves(state.layout, purchases, config)
+  const missed = made.indexOf(false)
+  if (missed < 0) return null
+  const before = projectedShelves(state.layout, purchases.slice(0, missed), config).shelves
+  return shelfRefusal(purchases[missed], before, config)
+}
+
+/**
+ * Why a shelf purchase has nowhere to go with the shelf `shelves`: an upgrade waits for a shelf to
+ * be bought while any unit isn't.
+ */
+function shelfRefusal(
+  purchase: ShelfPurchase,
+  shelves: readonly BuiltShelf[],
+  config: Config
+): string {
+  if (purchase === 'upgrade') {
+    return shelves.length < config.storage.shelves.length
+      ? 'Buy a shelf first.'
+      : `Every shelf already has ${config.storage.upgradedSlots} slots.`
+  }
+  if (purchase === 'front') return 'Every front shelf is bought.'
+  return 'Every warehouse shelf is bought.'
+}
+
+/**
+ * The cart's shelf lines once the purchase at `pack` comes out: the later ones move up a place
+ * (`index` one less), and any that then has no shelf to go to is dropped.
+ */
+function withoutShelfPurchase(
+  state: Pick<GameState, 'layout'>,
+  cart: readonly Readonly<CartLine>[],
+  pack: number,
+  config: Config
+): CartLine[] {
+  const others = cart.filter((line) => line.product !== 'shelf').map((line) => ({ ...line }))
+  const purchases = cart
+    .filter((line) => line.product === 'shelf' && line.pack !== pack)
+    .sort((a, b) => a.pack - b.pack)
+    .map((line) => shelfPackParts(line.pack).purchase)
+  const { made } = projectedShelves(state.layout, purchases, config)
+  const owned = shelfPurchasesOwned(state.layout, config)
+  const kept = purchases.filter((_, i) => made[i])
+  return [
+    ...others,
+    ...kept.map((purchase, i) => ({
+      product: 'shelf' as const,
+      pack: shelfPack(purchase, owned + i),
+      count: 1,
+    })),
+  ]
 }
 
 /** The expansions in the cart (indexes into `CONFIG.expansions`), in order. */
@@ -345,14 +433,12 @@ export function projectedLayout(
   cart: readonly Readonly<CartLine>[],
   config: Config = CONFIG
 ): { layout: GameState['layout']; dropped: MachineKind[] } {
-  const owned = expansionsOwned(state.layout, config)
-  const expansions = projectedExpansions(owned, cart)
-  const expanded =
-    expansions === owned ? state.layout : withExpansions(state.layout, expansions, config)
-  const capacity = shelfCapacity(expanded)
-  const newCapacity = projectedShelfCapacity(capacity, cart, config)
+  const expanded = expandedLayout(state, cart, config)
+  const purchases = cartShelfPurchases(cart)
   const shelved =
-    newCapacity === capacity ? expanded : withShelfCapacity(expanded, newCapacity, config)
+    purchases.length === 0
+      ? expanded
+      : withShelves(expanded, projectedShelves(expanded, purchases, config).shelves, config)
   const machines = cartMachines(cart)
   if (machines.length === 0) return { layout: shelved, dropped: [] }
   return withMachines(shelved, machines, config)
@@ -537,8 +623,8 @@ export function cartProblem(
   }
   const expansions = expansionsProblem(state, cart, config)
   if (expansions) return expansions
-  const upgrades = upgradesProblem(state, cart, config)
-  if (upgrades) return upgrades
+  const shelves = shelvesProblem(state, cart, config)
+  if (shelves) return shelves
   const machines = machinesProblem(state, cart, config)
   if (machines) return machines
   const storeUpgrades = upgradesCartProblem(state, cart, config)
@@ -578,20 +664,22 @@ function changedCart(
   const count = Math.max(0, (line?.count ?? 0) + delta)
   if (count > most) {
     return refuse(
-      product === 'shelf' || product === 'upgrade'
-        ? 'That upgrade is in the cart.'
-        : product === 'expansion'
-          ? 'That expansion is in the cart.'
-          : product === 'credit'
-            ? 'The supplier credit is in the cart.'
-            : product === 'machine'
-              ? 'No room for another machine.'
-              : `At most ${most} in one line.`
+      product === 'shelf'
+        ? 'Each shelf line is one purchase.'
+        : product === 'upgrade'
+          ? 'That upgrade is in the cart.'
+          : product === 'expansion'
+            ? 'That expansion is in the cart.'
+            : product === 'credit'
+              ? 'The supplier credit is in the cart.'
+              : product === 'machine'
+                ? 'No room for another machine.'
+                : `At most ${most} in one line.`
     )
   }
-  // Taking a shelf upgrade or an expansion out takes the later ones out too (they're bought in
-  // order), and a store upgrade's tier its line's later tiers (6.9).
-  const ordered = product === 'shelf' || product === 'expansion'
+  // Taking an expansion out takes the later ones out too (they're bought in order), and a store
+  // upgrade's tier its line's later tiers (6.9). A shelf purchase's later ones move up a place.
+  const ordered = product === 'expansion'
   const tier = product === 'upgrade' ? upgradeTierAt(pack, config) : undefined
   const later = (l: Readonly<CartLine>) =>
     l.product === product &&
@@ -605,7 +693,11 @@ function changedCart(
   const shrinks =
     delta < 0 &&
     (product === 'expansion' || (product === 'machine' && MACHINE_KINDS[pack] === 'supplyRack'))
-  const cart = shrinks ? trimmedCart(state, changed, config) : changed
+  const cart = shrinks
+    ? trimmedCart(state, changed, config)
+    : product === 'shelf' && count === 0 && line
+      ? sortCart(withoutShelfPurchase(state, day.cart, pack, config))
+      : changed
   if (delta > 0) {
     const kind = product === 'machine' ? MACHINE_KINDS[pack] : undefined
     if (kind && !machineUnlocked(state.unlocks, kind)) {
@@ -744,8 +836,7 @@ export function buyCart(state: GameState, config: Config = CONFIG): Outcome<Game
     log.info('Supplier credit taken', { amount, owed: next.creditOwed })
   }
   log.info('Supplies bought', { total: cartTotal(cart, config), lines: cart.length })
-  const capacity = shelfCapacity(state.layout)
-  const newCapacity = projectedShelfCapacity(capacity, cart, config)
+  const shelfPurchases = cartShelfPurchases(cart)
   const machines = cartMachines(cart)
   const expansions = cartExpansions(cart)
   // 6.9: store upgrades are owned from now on (see `upgrades.ts`).
@@ -757,13 +848,13 @@ export function buyCart(state: GameState, config: Config = CONFIG): Outcome<Game
     upgrades: tiers.length > 0 ? projectedUpgrades(state.upgrades, cart, config) : state.upgrades,
     day: { ...next.day, cart: [] },
   }
-  if (newCapacity === capacity && machines.length === 0 && expansions.length === 0) {
+  if (shelfPurchases.length === 0 && machines.length === 0 && expansions.length === 0) {
     return ok(bought)
   }
   for (const index of expansions) {
     log.info('Expansion bought', { expansion: config.expansions[index]?.id ?? String(index) })
   }
-  if (newCapacity !== capacity) log.info('Shelf upgraded', { capacity: newCapacity })
+  if (shelfPurchases.length > 0) log.info('Shelf bought', { purchases: shelfPurchases.join(' ') })
   if (machines.length > 0) log.info('Machines bought', { machines: machines.join(' ') })
   // `cartProblem` checked that every machine fits.
   const { layout } = projectedLayout(state, cart, config)

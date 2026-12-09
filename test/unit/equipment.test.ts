@@ -29,13 +29,11 @@ import {
   setDayReady,
   shakeTicks,
   shakingDone,
-  shelfCapacities,
   startingUnlocks,
   tick,
   tileAt,
   withMachine,
   withMachines,
-  withShelfCapacity,
   type Can,
   type CanContents,
   type GameState,
@@ -44,7 +42,11 @@ import {
   type PlayerInput,
   type Station,
   type StoreLayout,
+  withShelves,
+  startingShelves,
+  type BuiltShelf,
 } from '@/src/sim'
+import { fullShelves, sampleShelfStages, slotsOf } from './shelfHelpers'
 import { materialCost, toOunces } from '@/src/sim/paint'
 import { decodeLayout } from '@/src/net/gameCodec'
 import { promptText } from '@/src/ui/prompts'
@@ -112,9 +114,13 @@ function isStart(s: Station): boolean {
 }
 
 /** An open store with the machines built and both players parked, and these cans. */
-function openWith(kinds: MachineKind[], cans: Can[] = [], capacity = 2): GameState {
+function openWith(
+  kinds: MachineKind[],
+  cans: Can[] = [],
+  shelves: BuiltShelf[] = startingShelves()
+): GameState {
   const base = openGame(1)
-  const layout = withMachines(withShelfCapacity(base.layout, capacity), kinds).layout
+  const layout = withMachines(withShelves(base.layout, shelves), kinds).layout
   return {
     ...base,
     layout,
@@ -275,7 +281,7 @@ describe('buying machines', () => {
     // Four in the equipment area and four more on the rest of the staff floor (6.8).
     expect(early.machineRoom).toBe(8)
     // With the warehouse (from day 1, 5.10) there's room for more on its floor.
-    expect(selectDayHud(atResults(3), 'p1').shop!.machineRoom).toBe(20)
+    expect(selectDayHud(atResults(3), 'p1').shop!.machineRoom).toBe(18)
   })
 
   it('rebuilds bought machines from a campaign, in the order bought', () => {
@@ -302,8 +308,8 @@ describe('where machines go', () => {
   it('keeps every station, the queue, collection spots, opening and door reachable, at every shelf size', () => {
     const queue = queueSpots(start)
     const spots = collectionSpots(start)
-    for (const capacity of shelfCapacities()) {
-      const shelved = withShelfCapacity(start, capacity)
+    for (const [capacity, stage] of sampleShelfStages().entries()) {
+      const shelved = withShelves(start, stage)
       for (const combo of combos) {
         const { layout, dropped } = withMachines(shelved, combo)
         const label = `${capacity}: ${combo.join(',')}`
@@ -320,9 +326,7 @@ describe('where machines go', () => {
         expect(queueSpots(layout)).toEqual(queue)
         expect(collectionSpots(layout)).toEqual(spots)
         // A shelf bought after the machines leaves them working too.
-        expect(reachProblem(withShelfCapacity(withMachines(start, combo).layout, capacity))).toBe(
-          null
-        )
+        expect(reachProblem(withShelves(withMachines(start, combo).layout, stage))).toBe(null)
       }
     }
   })
@@ -351,8 +355,9 @@ describe('where machines go', () => {
   })
 
   it('gives each machine the focus from its own working spot, whatever else is built', () => {
-    for (const [combo, capacity] of combos.flatMap((c) => [2, 24].map((n) => [c, n] as const))) {
-      const base = openWith(combo, [], capacity)
+    const sizes = [startingShelves(), fullShelves()]
+    for (const [combo, shelves] of combos.flatMap((c) => sizes.map((n) => [c, n] as const))) {
+      const base = openWith(combo, [], shelves)
       for (const s of base.layout.stations.filter((st) => st.machine && !isStart(st))) {
         const contents: Partial<CanContents> =
           s.type === 'shaker'
@@ -369,7 +374,7 @@ describe('where machines go', () => {
             ),
           }
           const focus = findFocus(state, 'p1')
-          const label = `${capacity}: ${combo.join(',')} ${s.id} ${spot.x},${spot.y}`
+          const label = `${slotsOf(shelves)}: ${combo.join(',')} ${s.id} ${spot.x},${spot.y}`
           expect(focus?.stationId, label).toBe(s.id)
           expect(focus?.action).toBe('place')
         }
@@ -380,7 +385,7 @@ describe('where machines go', () => {
   it('never shares a working spot with the shelf: every shelf slot is focused from its own spot', () => {
     const paint = finishedCanContents('BLU-02', 'matte')
     for (const combo of combos) {
-      const base = openWith(combo, [], 24)
+      const base = openWith(combo, [], fullShelves())
       const machineSpots = new Set(
         base.layout.stations
           .filter((s) => s.machine)

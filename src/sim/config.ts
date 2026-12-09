@@ -265,8 +265,13 @@ const expansions: ExpansionDefinition[] = [
   },
 ]
 
-/** Where one unit of the completed-paint shelf stands (see `CONFIG.storage`). */
-export type ShelfUnit = Pick<Station, 'id' | 'x' | 'y' | 'width' | 'height' | 'facing'>
+/**
+ * Where one unit of the completed-paint shelf stands (see `CONFIG.storage`), and whether it's
+ * sold as a front shelf (in the store) or a warehouse shelf (needs the warehouse).
+ */
+export type ShelfUnit = Pick<Station, 'id' | 'x' | 'y' | 'width' | 'height' | 'facing'> & {
+  place: 'front' | 'warehouse'
+}
 
 type StationSpec = Pick<Station, 'id' | 'type' | 'x' | 'y' | 'facing'> & Partial<Station>
 
@@ -885,7 +890,7 @@ const values = {
    * must leave every station reachable (see `placementProblem` in `equipment.ts`). Each spot's
    * working tile is one no other station is worked from: the starting shelf is worked from the
    * tiles north of the area, the desk's storage counter from those south of it and the east-wall
-   * shelf (from the 16-can upgrade) from the column east of it, so the east column's machines are
+   * shelf (`shelf-4`, when bought) from the column east of it, so the east column's machines are
    * worked from the walkway down the middle of the area. So the area holds four one-tile
    * machines, or a dual shaker and two more.
    */
@@ -925,46 +930,66 @@ const values = {
    */
   expansions: expansions as ExpansionDefinition[],
   /**
-   * Completed-paint shelf upgrades (the Leftover paint spec): the shelf's capacity after each and
-   * its price in dollars, in the order they're bought (each needs the one before). Prices retuned
-   * in 3.7 with the equipment's (about 3× the spec's first draft, as the shaker). Bought in the
-   * shop's storage tab (see `purchasing.ts`) and built at once (see `storage.ts`).
-   */
-  storageUpgrades: [
-    { capacity: 4, cost: 300 },
-    { capacity: 8, cost: 750 },
-    { capacity: 16, cost: 1500 },
-    { capacity: 24, cost: 2400 },
-  ],
-  /**
-   * Where the completed-paint shelf's slots are in the starting store (see `storage.ts`). The
-   * shelf starts with `startingCapacity` slots; each upgrade raises it. A capacity's slots fill
-   * these shelf units in order, each taking up to `slotsPerTile` slots per tile along its working
-   * side (so a player can still stand in front of each one), and a unit with no slots isn't
-   * built. A unit replaces any decorative station on its footprint (the desk end becomes a
-   * storage counter). Every unit stands on employee floor where it blocks no walkway, working
-   * spot, queue or collection spot, and keeps clear of the equipment area and the warehouse door:
+   * The completed-paint shelf (the Leftover paint spec; playtest: "an upgrade for 40 dollars to
+   * upgrade the shelf from 2 slots to 4 ... buy another shelf for the warehouse ... cheaper then
+   * the one out front. at first you buy a 2 slot shelf then you can upgrade its size"). The shelf
+   * is every shelf unit built (see `storage.ts`): each unit is bought on its own with
+   * `startingSlots` slots and can be upgraded once to `upgradedSlots` (a second tier on top).
+   * The starting shelf (`shelf-1`, already in the store) starts at 2 slots.
    *
-   * - `shelf-1`, the starting shelf on the back wall (2 slots, 4 from the first upgrade);
-   * - `shelf-2`, the east end of the front desk, worked from behind the desk (4, then 8);
-   * - `shelf-3` on the west wall between the can supply and the register (4);
-   * - `shelf-4` on the east wall between the bin and the employee opening (4);
+   * Every purchase adds 2 slots (a new unit or an upgrade), and each costs its base price
+   * (`prices`) times `priceGrowth` for every shelf purchase made before it, rounded to
+   * `priceRounding` dollars: the first upgrade is $40, the first warehouse shelf $80, the first
+   * front shelf $120, and they rise from there. Bought in the shop's Shelf tab (see
+   * `purchasing.ts`) and built when the cart is bought. Front shelves are built in the order
+   * listed here, then warehouse ones; upgrades go to the first 2-slot unit in this order.
+   *
+   * Every unit stands on employee floor where it blocks no walkway, working spot, queue or
+   * collection spot, and keeps clear of the equipment area and the doors (6.8: until a unit is
+   * built its spot and working tile are kept clear; once built, players can move it):
+   *
+   * - `shelf-1`, the starting shelf on the back wall;
+   * - `shelf-2`, the east end of the front desk, worked from behind the desk (a storage counter);
+   * - `shelf-3` on the west wall between the can supply and the register;
+   * - `shelf-4` on the east wall between the bin and the employee opening;
    * - `shelf-5` and `shelf-6`, single tiles on the back wall beside the bin and between the lid
-   *   station and the shaker (2 each; playtest: `shelf-6` moved there from beside the sheen
-   *   supply when the mixer grew to two tiles).
-   *
-   * Capacities 2, 4, 8, 16, 24 fill them as 2 | 4 | 4+4 | 4+8+4 | 4+8+4+4+2+2.
+   *   station and the shaker (playtest: `shelf-6` moved there from beside the sheen supply when
+   *   the mixer grew to two tiles);
+   * - `warehouse-shelf-1` and `-2`, single tiles against the warehouse's east wall in its two
+   *   bottom rows, worked from the west (clear of the stock shelves, the equipment floor, the
+   *   bulk supply room's door and the main way in from the store).
    */
   storage: {
-    startingCapacity: 2,
-    slotsPerTile: 2,
+    startingSlots: 2,
+    upgradedSlots: 4,
+    prices: { upgrade: 40, warehouse: 80, front: 120 },
+    priceGrowth: 1.2,
+    priceRounding: 5,
     shelves: [
-      { id: 'shelf-1', x: 8, y: 1, width: 2, height: 1, facing: 'south' },
-      { id: 'shelf-2', x: 8, y: 6, width: 4, height: 1, facing: 'north' },
-      { id: 'shelf-3', x: 1, y: 3, width: 1, height: 2, facing: 'east' },
-      { id: 'shelf-4', x: 12, y: 3, width: 1, height: 2, facing: 'west' },
-      { id: 'shelf-5', x: 11, y: 1, width: 1, height: 1, facing: 'south' },
-      { id: 'shelf-6', x: 6, y: 1, width: 1, height: 1, facing: 'south' },
+      { id: 'shelf-1', x: 8, y: 1, width: 2, height: 1, facing: 'south', place: 'front' },
+      { id: 'shelf-2', x: 8, y: 6, width: 4, height: 1, facing: 'north', place: 'front' },
+      { id: 'shelf-3', x: 1, y: 3, width: 1, height: 2, facing: 'east', place: 'front' },
+      { id: 'shelf-4', x: 12, y: 3, width: 1, height: 2, facing: 'west', place: 'front' },
+      { id: 'shelf-5', x: 11, y: 1, width: 1, height: 1, facing: 'south', place: 'front' },
+      { id: 'shelf-6', x: 6, y: 1, width: 1, height: 1, facing: 'south', place: 'front' },
+      {
+        id: 'warehouse-shelf-1',
+        x: 19,
+        y: 5,
+        width: 1,
+        height: 1,
+        facing: 'west',
+        place: 'warehouse',
+      },
+      {
+        id: 'warehouse-shelf-2',
+        x: 19,
+        y: 6,
+        width: 1,
+        height: 1,
+        facing: 'west',
+        place: 'warehouse',
+      },
     ] as ShelfUnit[],
   },
   /**

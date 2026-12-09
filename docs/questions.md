@@ -4,6 +4,10 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 
 ## Open
 
+- **Which shelf an upgrade goes to (playtest: shelves).** Default: the first 2-slot shelf in config order (the starting shelf, then the front shelves, then the warehouse ones); the shop says how many are at 4 slots. Alternative: pick the shelf to upgrade (in the shop or by standing at it).
+- **Shelf price growth (playtest: shelves).** Default: every shelf purchase (front, warehouse or upgrade) makes the next one 20% dearer, rounded to $5 (all 15 purchases $3,700–4,750). Alternative: a gentler 10–15%, or growth per kind (front shelves only get dearer with front shelves).
+- **Machine room at the start drops from 20 to 18 (playtest: shelves).** Default: the two warehouse shelf spots are kept clear before they're bought, like the front ones (6.8), so two fewer machine places at the start. Alternative: build a new shelf at the first free spot when bought, keeping 20.
+- **Warehouse shelf spots (playtest: shelves).** Default: two single shelves against the warehouse's east wall, in its two bottom rows. Alternative: one two-tile shelf, or along another wall.
 - **Order size (matters in Task 2).** Default: 1 can per order on days 1–4, up to 2 from day 5, up to 3 from day 10.
 - **Mixer after confirming (matters in Task 2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
 - **Pickup area size (matters in Task 2).** Default: holds bundles for up to 3 orders at once (configurable).

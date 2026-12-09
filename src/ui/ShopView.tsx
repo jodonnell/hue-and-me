@@ -3,6 +3,7 @@ import type {
   ShopHud,
   ShopMachineHud,
   ShopProductHud,
+  ShopShelfHud,
   ShopStoreUpgradeHud,
 } from '@/src/session'
 import {
@@ -28,7 +29,7 @@ import { UPGRADE_GROUPS, upgradeEffectText } from './upgradeText'
  * The shared shop between days (the Inventory spec, made simpler in 5.8): the everyday restock
  * ("Restock for tomorrow", and each supply with what's on hand and a "−" and "+"; bulk discounts
  * apply by themselves past a quantity), and, out of the way under Upgrades, the machines, the
- * shelf upgrades (bought in order) and the expansions. Under every tab: the supplier credit when
+ * shelves (new front or warehouse shelves and upgrades to 4 slots) and the expansions. Under every tab: the supplier credit when
  * it's offered or owed, and the cart's total and the cash it leaves. Either player adds packages
  * or takes them out; the sim checks every change (cash, storage room, unlocks) and a change clears
  * both ready marks, so both agree to the final cart. The host's confirm buys it.
@@ -36,7 +37,7 @@ import { UPGRADE_GROUPS, upgradeEffectText } from './upgradeText'
 
 /**
  * A cart change from a shop button: packages of a product's size added (or taken out), or a shelf
- * upgrade (`product` `shelf`, `pack` the upgrade).
+ * purchase (`product` `shelf`, `pack` the purchase and its place in line, `shelfPack`).
  */
 export type CartChangeHandler = (
   step: DayStep,
@@ -230,10 +231,33 @@ export function SuppliesView({
   )
 }
 
+/** What each shelf purchase is called in the shop, and what it says about how many there are. */
+const SHELF_ROWS: Record<
+  ShopShelfHud['purchase'],
+  { name: string; label: string; have: (owned: number, total: number) => string }
+> = {
+  front: {
+    name: 'Front shelf (2 slots)',
+    label: 'a front shelf',
+    have: (owned, total) => `${owned} of ${total} built`,
+  },
+  warehouse: {
+    name: 'Warehouse shelf (2 slots)',
+    label: 'a warehouse shelf',
+    have: (owned, total) => `${owned} of ${total} built`,
+  },
+  upgrade: {
+    name: 'Upgrade a shelf to 4 slots',
+    label: 'a shelf upgrade',
+    have: (owned, total) => `${owned} of ${total} at 4 slots`,
+  },
+}
+
 /**
- * The storage tab: the shelf now (and once the cart is bought) and its upgrades, each with its
- * price and whether it's owned, in the cart, or can be added. Upgrades are bought in order; taking
- * one out of the cart takes out the ones after it too.
+ * The storage tab: the shelf now (and once the cart is bought) and what it can buy: a new front
+ * shelf, a new warehouse shelf (each 2 slots) or an upgrade of a 2-slot shelf to 4 slots, each
+ * with the next one's price (every shelf purchase makes the next one dearer), how many are built,
+ * and how many are in the cart.
  */
 export function StorageTab({
   shop,
@@ -244,63 +268,67 @@ export function StorageTab({
   onChange: CartChangeHandler
   disabled: boolean
 }) {
-  // Only the next upgrade to buy says why it can't be added (the later ones wait for it).
-  const next = shop.upgrades.find((u) => !u.owned && !u.inCart)?.pack
   const after =
     shop.projectedShelfCapacity !== shop.shelfCapacity ? ` → ${shop.projectedShelfCapacity}` : ''
   return (
     <div className="shop-tab">
       <p className="shop-room">
-        The shelf holds {shop.shelfCapacity}
-        {after} cans of finished paint, kept from day to day for orders that want them. Each upgrade
-        adds shelves in the store; buy them in order.
+        The shelves hold {shop.shelfCapacity}
+        {after} cans of finished paint, kept from day to day for orders that want them. A new shelf
+        has 2 slots and can be upgraded once to 4 (front shelves first). Each purchase makes the
+        next one a little dearer.
       </p>
       <table className="shop-storage">
         <thead>
           <tr>
             <th scope="col">Shelf</th>
+            <th scope="col">You have</th>
             <th scope="col">Price</th>
             <th scope="col" />
           </tr>
         </thead>
         <tbody>
-          {shop.upgrades.map((upgrade) => {
-            const label = `Shelf for ${upgrade.capacity} cans`
+          {shop.shelves.map((item) => {
+            const row = SHELF_ROWS[item.purchase]
+            const done = item.left === 0
             return (
-              <tr key={upgrade.pack}>
-                <th scope="row">{upgrade.capacity} cans</th>
-                <td>{moneyText(upgrade.cost)}</td>
+              <tr key={item.purchase}>
+                <th scope="row">{row.name}</th>
+                <td>{row.have(item.owned, item.total)}</td>
+                <td>{done ? '—' : moneyText(item.price)}</td>
                 <td>
-                  {upgrade.owned ? (
-                    'Owned'
-                  ) : upgrade.inCart ? (
+                  {item.inCart > 0 && (
                     <>
-                      In cart{' '}
+                      {item.inCart} in cart{' '}
                       <button
                         type="button"
                         className="small-button"
-                        aria-label={`Remove ${label}`}
-                        disabled={disabled}
-                        onClick={() => onChange(shop.step, 'shelf', upgrade.pack, -1)}
+                        aria-label={`Remove ${row.label}`}
+                        disabled={disabled || item.removePack === null}
+                        onClick={() =>
+                          item.removePack !== null &&
+                          onChange(shop.step, 'shelf', item.removePack, -1)
+                        }
                       >
                         Remove
-                      </button>
+                      </button>{' '}
                     </>
+                  )}
+                  {done ? (
+                    item.inCart === 0 && 'All bought'
                   ) : (
                     <>
                       <button
                         type="button"
                         className="small-button"
-                        aria-label={`Add ${label}`}
-                        title={upgrade.addProblem ?? undefined}
-                        disabled={disabled || upgrade.addProblem !== null}
-                        onClick={() => onChange(shop.step, 'shelf', upgrade.pack, 1)}
+                        aria-label={`Add ${row.label}`}
+                        title={item.addProblem ?? undefined}
+                        disabled={disabled || item.addProblem !== null}
+                        onClick={() => onChange(shop.step, 'shelf', item.pack, 1)}
                       >
                         Add
                       </button>
-                      {upgrade.pack === next && upgrade.addProblem && (
-                        <span className="shop-refusal"> {upgrade.addProblem}</span>
-                      )}
+                      {item.addProblem && <span className="shop-refusal"> {item.addProblem}</span>}
                     </>
                   )}
                 </td>

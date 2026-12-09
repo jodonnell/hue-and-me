@@ -33,6 +33,7 @@ import {
   takeFromPickup,
 } from './delivery'
 import { canTakeMorePaint, openMixer } from './mixer'
+import { slotPlace } from './shelfTiers'
 import {
   deliverSupply,
   deliverSupplyProblem,
@@ -143,8 +144,9 @@ export { canInSlot, carriedCan }
 
 /**
  * Where a player reaches to use a slot (or, with `slot` null, the station itself): a point on the
- * edge of the station's working side, in position units. Slots are spread evenly along that edge,
- * slot 0 at the west (or north) end.
+ * edge of the station's working side, in position units. Slots are spread evenly along that edge
+ * in reach order (`slotPlace`: slot order, except on a two-tier shelf), from the west (or north)
+ * end.
  */
 export function interactionPoint(
   station: Readonly<Station>,
@@ -153,7 +155,7 @@ export function interactionPoint(
 ): { x: number; y: number } {
   const scale = config.positionScale
   const count = slot === null ? 1 : Math.max(1, station.slots)
-  const index = slot ?? 0
+  const index = slot === null ? 0 : slotPlace(station, slot, config).reach
   const along = (start: number, length: number) =>
     start * scale + Math.floor(((2 * index + 1) * length * scale) / (2 * count))
   switch (station.facing) {

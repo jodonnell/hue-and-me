@@ -91,9 +91,11 @@ import {
   planSlabEdges,
   markedFocus,
   planStationFronts,
+  planStationMiddles,
   playerFootprint,
   playerPose,
   shelfSlotSpots,
+  slotTier,
   slotSpot,
 } from './scene'
 
@@ -349,6 +351,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       sprite: Sprite
       /** Drawn over the station's cans (a storage shelf's top board and front posts), if any. */
       front: Sprite | null
+      /** A tall shelf's upper board (between its lower and upper cans), if it has one. */
+      middle: Sprite | null
       base: { x: number; y: number }
     }
   >()
@@ -359,7 +363,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   const icons = new Map<string, { key: string; label: Container }>()
   const tags = new Map<string, { key: string; label: Container }>()
   // The spots on the shelves where cans go, one Graphics per shelf (rebuilt with the layout).
-  let shelfMarks: { stationId: string; marks: Graphics }[] = []
+  // One per tier of a tall shelf (its upper marks go over its upper board).
+  let shelfMarks: { stationId: string; tier: number; marks: Graphics }[] = []
   // The card naming the shelved can in the local player's focus.
   let card: { key: string; label: Container } | null = null
   const floats = new Map<number, Text>()
@@ -466,7 +471,10 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     layout = next
     for (const child of floorLayer.removeChildren()) child.destroy()
     for (const { sprite } of statics) sprite.destroy()
-    for (const { front } of stationSprites.values()) front?.destroy()
+    for (const { front, middle } of stationSprites.values()) {
+      front?.destroy()
+      middle?.destroy()
+    }
     floorLayer.addChild(drawSlabEdges(next))
     for (const plan of planFloor(next)) {
       const p = worldToScreen(plan.x, plan.y)
@@ -488,6 +496,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     })
     stationSprites = new Map()
     const fronts = new Map(planStationFronts(next).map((f) => [f.stationId, f.key]))
+    const middles = new Map(planStationMiddles(next).map((f) => [f.stationId, f.key]))
     for (const station of next.stations) {
       const index = plans.findIndex((plan) => plan.id === `station-${station.id}`)
       if (index < 0) continue
@@ -495,20 +504,24 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       const frontKey = fronts.get(station.id)
       const front = frontKey ? placeSprite(atlas, frontKey, sprite.x, sprite.y) : null
       if (front) objectLayer.addChild(front)
+      const middleKey = middles.get(station.id)
+      const middle = middleKey ? placeSprite(atlas, middleKey, sprite.x, sprite.y) : null
+      if (middle) objectLayer.addChild(middle)
       stationSprites.set(station.id, {
         station,
         sprite,
         front,
+        middle,
         base: { x: sprite.x, y: sprite.y },
       })
     }
     for (const { marks } of shelfMarks) marks.destroy()
     shelfMarks = []
     const { rx, ry } = isoCircleRadii(0.16)
-    for (const { stationId, spot } of shelfSlotSpots(next)) {
-      let entry = shelfMarks.find((m) => m.stationId === stationId)
+    for (const { stationId, tier, spot } of shelfSlotSpots(next)) {
+      let entry = shelfMarks.find((m) => m.stationId === stationId && m.tier === tier)
       if (!entry) {
-        entry = { stationId, marks: new Graphics() }
+        entry = { stationId, tier, marks: new Graphics() }
         objectLayer.addChild(entry.marks)
         shelfMarks.push(entry)
       }
@@ -857,7 +870,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     })
 
     const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still)
-    for (const { station, sprite, front, base } of stationSprites.values()) {
+    for (const { station, sprite, front, middle, base } of stationSprites.values()) {
       const offset = offsets.get(station.id)
       const moved = offset?.moveStation ? offset : undefined
       sprite.position.set(base.x + (moved?.dx ?? 0), base.y + (moved?.dy ?? 0))
@@ -866,10 +879,17 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         front.position.copyFrom(sprite.position)
         front.zIndex = sprite.zIndex + IN_STATION_DEPTH.front
       }
+      if (middle) {
+        // A tall shelf's upper board: over its lower cans, under its upper ones.
+        middle.position.copyFrom(sprite.position)
+        middle.zIndex = sprite.zIndex + IN_STATION_DEPTH.middle
+      }
     }
     // The shelf spots sit on the shelf, under its cans.
-    for (const { stationId, marks } of shelfMarks) {
-      marks.zIndex = (stationSprites.get(stationId)?.sprite.zIndex ?? 0) + IN_STATION_DEPTH.marks
+    for (const { stationId, tier, marks } of shelfMarks) {
+      marks.zIndex =
+        (stationSprites.get(stationId)?.sprite.zIndex ?? 0) +
+        (tier > 0 ? IN_STATION_DEPTH.upperMarks : IN_STATION_DEPTH.marks)
     }
     updateCans(frame.current.cans, offsets)
     stockViews.update(frame.current, (id) => {
@@ -1118,7 +1138,12 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         const offset = offsets.get(loc.stationId)
         const spread = groupOffset(place, false)
         sprite.position.set(p.x + (offset?.dx ?? 0) + spread.dx, p.y + (offset?.dy ?? 0))
-        sprite.zIndex = slotCanDepth(holder.sprite.zIndex, loc.slot, place.index)
+        sprite.zIndex = slotCanDepth(
+          holder.sprite.zIndex,
+          loc.slot,
+          place.index,
+          slotTier(holder.station, loc.slot)
+        )
       }
     }
     for (const [id, entry] of cans) {
