@@ -4,6 +4,7 @@ import { unlockRule, type DayStep } from '@/src/sim'
 import { ArrangeTab, type MoveMachineHandler } from './ArrangeView'
 import { dayClockText } from './dayText'
 import { ResultsTable, ShelfReview } from './DayResultsView'
+import { ReadyControl, type ReadyMark } from './ReadyControl'
 import {
   CartSummary,
   CreditOffer,
@@ -59,19 +60,36 @@ export const DayClock = memo(function DayClock({
   )
 })
 
+/** This player's and the partner's marks, this player first (the day panel and End day). */
+function pairMarks(
+  selfName: string,
+  selfReady: boolean,
+  partnerName: string,
+  partnerReady: boolean
+): ReadyMark[] {
+  return [
+    { id: 'self', name: selfName, ready: selfReady, self: true },
+    { id: 'partner', name: partnerName, ready: partnerReady },
+  ]
+}
+
 /**
- * After hours, at the top right: "End day" (4.4). Lights out comes once both players have chosen
- * it (solo: one press), so each sees the other's choice and either can take theirs back. Customers
- * still waiting then leave as lost, so the button warns while anyone is.
+ * After hours, at the top right: the End day vote (4.4) with the shared Ready control (6.3).
+ * Lights out comes once both players are ready (solo: one press of "End day"), so each sees the
+ * other's mark and either can take theirs back. Customers still waiting then leave as lost, so it
+ * warns while anyone is.
  */
 export function EndDayControl({
   endDay,
+  selfName = 'You',
   partnerName,
   solo = false,
   onVote,
   disabled = false,
 }: {
   endDay: EndDayHud
+  /** This player's name, for the marks. */
+  selfName?: string
   partnerName: string
   /** Playing alone: one press ends the day, and there's no partner to show. */
   solo?: boolean
@@ -80,45 +98,44 @@ export function EndDayControl({
   disabled?: boolean
 }) {
   const { selfVoted, partnerVoted, waiting } = endDay
-  const people = waiting === 1 ? '1 customer still waiting' : `${waiting} customers still waiting`
+  const people = `${waiting} waiting`
   return (
     <section className="end-day" aria-label="End the day">
-      <button
-        type="button"
-        className={selfVoted ? 'action-button end-day-chosen' : 'action-button'}
-        aria-pressed={selfVoted}
+      <ReadyControl
+        className="ready-control-compact"
+        label="End the day?"
+        marks={pairMarks(selfName, selfVoted, partnerName, partnerVoted)}
+        soloLabel={solo ? 'End day' : undefined}
+        allReady="Both ready: lights out."
+        onReady={(vote) => onVote(endDay.day, vote)}
         disabled={disabled}
-        onClick={() => onVote(endDay.day, !selfVoted)}
-      >
-        {selfVoted ? 'End day ✓' : 'End day'}
-      </button>
-      {!solo && (
-        <p className="end-day-status" aria-live="polite">
-          {selfVoted
-            ? partnerVoted
-              ? 'Both ready: lights out.'
-              : `Waiting for ${partnerName}. Press again to keep working.`
-            : partnerVoted
-              ? `${partnerName} wants to end the day.`
-              : `Both of you must choose it.`}
-        </p>
-      )}
-      {waiting > 0 && <p className="end-day-warning">{people} will leave and count as lost.</p>}
+      />
+      {waiting > 0 && <p className="end-day-warning">{people} will be lost.</p>}
     </section>
   )
 }
 
 interface DayPanelProps {
   day: DayHud
+  /** This player's name, for the ready marks. */
+  selfName?: string
   partnerName: string
+  /**
+   * Playing alone: no vote, one press goes on ("Open the store", "Next day": `onConfirm`, which
+   * marks this player ready first).
+   */
+  solo?: boolean
   /** Who confirms: this player (the host, or solo), or the partner. */
   confirms: boolean
   /** Name of whoever confirms, when it's the partner. */
   hostName: string
   /** Ready (or not) for the step the panel shows (`DayHud.readyFor`). */
   onReady: (ready: boolean, readyFor: DayStep) => void
-  /** The host's confirmation; `null` for the guest. */
-  onConfirm: (() => void) | null
+  /**
+   * The host's confirmation, for the step the panel shows (`DayHud.readyFor`); returns why it was
+   * refused, if it says. `null` for the guest.
+   */
+  onConfirm: ((readyFor: DayStep | null) => string | null | void) | null
   /** A review mark: keep a can or throw it away, at the review of day `day`. */
   onReview?: (canId: string, keep: boolean, day: number) => void
   /** A shop button: packages added to the shared cart, or taken out. */
@@ -156,7 +173,9 @@ export function DayPanel(props: DayPanelProps) {
 
 function DayPanelContent({
   day,
+  selfName = 'You',
   partnerName,
+  solo = false,
   confirms,
   hostName,
   onReady,
@@ -172,6 +191,13 @@ function DayPanelContent({
   const results = day.phase === 'results'
   const [chosenTab, setTab] = useState<DayTab>(results ? 'results' : 'supplies')
   const [upgradeTab, setUpgradeTab] = useState<UpgradeTab>('machines')
+  /**
+   * Why the last solo press didn't go on (e.g. the cart can't be bought), with the shop it was
+   * refused for: any change to the shop (the cart fixed) clears it.
+   */
+  const [refused, setRefused] = useState<{ reason: string; shop: string } | null>(null)
+  const shopKey = JSON.stringify(day.shop)
+  const refusal = refused && refused.shop === shopKey ? refused.reason : null
   const counting = day.phase === 'beforeOpening' && day.secondsLeft !== null
   const confirmLabel = results ? 'Next day' : 'Open the store'
   const { shop } = day
@@ -253,38 +279,40 @@ function DayPanelContent({
         </p>
       ) : (
         <>
-          <div className="day-ready-row">
-            <ul className="day-ready" aria-label="Ready">
-              <li>You: {day.selfReady ? 'ready' : 'not ready'}</li>
-              <li>
-                {partnerName}: {day.partnerReady ? 'ready' : 'not ready'}
-              </li>
-            </ul>
-            <div className="pause-actions">
+          <ReadyControl
+            className="day-ready"
+            label={results ? `Ready for day ${day.number + 1}?` : 'Ready to open the store?'}
+            marks={pairMarks(selfName, day.selfReady, partnerName, day.partnerReady)}
+            soloLabel={solo ? confirmLabel : undefined}
+            allReady={
+              !day.canConfirm
+                ? null
+                : confirms
+                  ? `Both ready: press ${confirmLabel}.`
+                  : `Waiting for ${hostName} to ${results ? 'start the next day' : 'open the store'}.`
+            }
+            disabled={disabled || (solo && !onConfirm)}
+            onReady={(ready) => {
+              if (solo) {
+                const reason = onConfirm?.(day.readyFor) || null
+                setRefused(reason ? { reason, shop: shopKey } : null)
+              } else if (day.readyFor) onReady(ready, day.readyFor)
+            }}
+          >
+            {!solo && confirms && onConfirm && (
               <button
                 type="button"
                 className="action-button"
-                disabled={disabled}
-                aria-pressed={day.selfReady}
-                onClick={() => day.readyFor && onReady(!day.selfReady, day.readyFor)}
+                disabled={disabled || !day.canConfirm}
+                onClick={() => onConfirm(day.readyFor)}
               >
-                {day.selfReady ? 'Not ready' : 'Ready'}
+                {confirmLabel}
               </button>
-              {confirms && onConfirm && (
-                <button
-                  type="button"
-                  className="action-button"
-                  disabled={disabled || !day.canConfirm}
-                  onClick={onConfirm}
-                >
-                  {confirmLabel}
-                </button>
-              )}
-            </div>
-          </div>
-          {!confirms && day.canConfirm && (
-            <p className="day-wait" role="status">
-              Waiting for {hostName} to {results ? 'start the next day' : 'open the store'}.
+            )}
+          </ReadyControl>
+          {solo && refusal && (
+            <p className="day-wait" role="alert">
+              {refusal}
             </p>
           )}
         </>

@@ -3,6 +3,7 @@ import { inviteUrl } from '@/src/net'
 import type { HostLobby, OnlineLobby } from '@/src/session'
 import { APRONS, CONFIG, cleanName, type Apron, type LobbyPlayer } from '@/src/sim'
 import { ConnectionDetails } from './ConnectionDetails'
+import { ReadyControl, type ReadyMark } from './ReadyControl'
 import { useSettingsStore } from './settingsContext'
 
 interface LobbyScreenProps {
@@ -221,9 +222,6 @@ function PlayerList({ players, selfId, waitingFor = null }: PlayerListProps) {
           <span className="lobby-player-apron">
             {player.apron ? APRON_LABELS[player.apron] : 'No apron'}
           </span>
-          <span className={player.ready ? 'ready-tag is-ready' : 'ready-tag'}>
-            {player.ready ? 'Ready' : 'Not ready'}
-          </span>
         </li>
       ))}
       {players.length < 2 && (
@@ -244,6 +242,10 @@ interface PlayerControlsProps {
 }
 
 function PlayerControls({ me, partner, onName, onApron, onReady }: PlayerControlsProps) {
+  const marks: ReadyMark[] = [
+    { id: me.id, name: me.name, ready: me.ready, self: true },
+    ...(partner ? [{ id: partner.id, name: partner.name, ready: partner.ready }] : []),
+  ]
   return (
     <div className="lobby-controls">
       {/* Remounted when the host confirms a new name, so the field shows the cleaned name. */}
@@ -269,14 +271,7 @@ function PlayerControls({ me, partner, onName, onApron, onReady }: PlayerControl
           )
         })}
       </fieldset>
-      <button
-        type="button"
-        className={me.ready ? 'action-button ready-button is-ready' : 'action-button ready-button'}
-        aria-pressed={me.ready}
-        onClick={() => onReady(!me.ready)}
-      >
-        {me.ready ? 'Ready!' : 'Ready up'}
-      </button>
+      <ReadyControl label="Ready to start?" marks={marks} onReady={onReady} />
     </div>
   )
 }

@@ -178,7 +178,7 @@ export function tutorialCardText(
           ],
           [
             solo
-              ? 'Then press Ready and Open the store.'
+              ? 'Then press Open the store.'
               : host
                 ? 'Then both press Ready, and you open the store.'
                 : 'Then both press Ready, and the host opens the store.',

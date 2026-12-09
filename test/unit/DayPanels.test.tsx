@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { act } from 'react'
+import { useSyncExternalStore } from 'react'
 import { createLocalGame, selectDayHud, type DayHud, type ReviewCanHud } from '@/src/session'
 import { CONFIG, createGame, setDayReady, withShelfCapacity, type GameState } from '@/src/sim'
 import { DayClock, DayPanel, EndDayControl } from '@/src/ui/DayPanels'
@@ -71,13 +71,21 @@ function day(patch: Partial<DayHud> = {}): DayHud {
   }
 }
 
+/** The ready marks as read out: name, then ready or not ready. */
+function marks() {
+  return within(screen.getByRole('list', { name: 'Who is ready' }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent?.replace(/^✓/, ''))
+}
+
 function panel(hud: DayHud, confirms: boolean) {
   const onReady = vi.fn()
   const onConfirm = vi.fn()
   render(
     <DayPanel
       day={hud}
-      partnerName="Theo"
+      selfName={confirms ? 'Rosa' : 'Theo'}
+      partnerName={confirms ? 'Theo' : 'Rosa'}
       confirms={confirms}
       hostName="Rosa"
       onReady={onReady}
@@ -106,55 +114,65 @@ describe('the day clock', () => {
 describe('ending the day early', () => {
   const endDay = { day: 3, selfVoted: false, partnerVoted: false, waiting: 0 }
 
-  it('offers "End day" after hours, shows the partner\'s choice, and lets it be taken back', () => {
+  it('votes with the shared Ready control after hours, shows the partner, and takes it back', () => {
     const onVote = vi.fn()
     const { rerender } = render(
-      <EndDayControl endDay={endDay} partnerName="Theo" onVote={onVote} />
+      <EndDayControl endDay={endDay} selfName="Rosa" partnerName="Theo" onVote={onVote} />
     )
-    const button = screen.getByRole('button', { name: 'End day' })
+    expect(screen.getByRole('region', { name: 'End the day?' })).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: 'Ready' })
     expect(button).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByText('Both of you must choose it.')).toBeInTheDocument()
+    expect(marks()).toEqual(['Rosa (you): not ready', 'Theo: not ready'])
     fireEvent.click(button)
     expect(onVote).toHaveBeenLastCalledWith(3, true)
     rerender(
-      <EndDayControl endDay={{ ...endDay, selfVoted: true }} partnerName="Theo" onVote={onVote} />
-    )
-    expect(screen.getByRole('button', { name: 'End day ✓' })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    )
-    expect(screen.getByText(/Waiting for Theo/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'End day ✓' }))
-    expect(onVote).toHaveBeenLastCalledWith(3, false)
-    rerender(
       <EndDayControl
-        endDay={{ ...endDay, partnerVoted: true }}
+        endDay={{ ...endDay, selfVoted: true }}
+        selfName="Rosa"
         partnerName="Theo"
         onVote={onVote}
       />
     )
-    expect(screen.getByText('Theo wants to end the day.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ready ✓' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Waiting for Theo…')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ready ✓' }))
+    expect(onVote).toHaveBeenLastCalledWith(3, false)
+    rerender(
+      <EndDayControl
+        endDay={{ ...endDay, partnerVoted: true }}
+        selfName="Rosa"
+        partnerName="Theo"
+        onVote={onVote}
+      />
+    )
+    expect(marks()).toEqual(['Rosa (you): not ready', 'Theo: ready'])
+    expect(screen.queryByText(/Waiting for/)).toBeNull()
+    rerender(
+      <EndDayControl
+        endDay={{ ...endDay, selfVoted: true, partnerVoted: true }}
+        selfName="Rosa"
+        partnerName="Theo"
+        onVote={onVote}
+      />
+    )
+    expect(screen.getByText('Both ready: lights out.')).toBeInTheDocument()
   })
 
   it('warns when customers are still waiting', () => {
     const { rerender } = render(
       <EndDayControl endDay={{ ...endDay, waiting: 2 }} partnerName="Theo" onVote={vi.fn()} />
     )
-    expect(
-      screen.getByText('2 customers still waiting will leave and count as lost.')
-    ).toBeInTheDocument()
+    expect(screen.getByText('2 waiting will be lost.')).toBeInTheDocument()
     rerender(
       <EndDayControl endDay={{ ...endDay, waiting: 1 }} partnerName="Theo" onVote={vi.fn()} />
     )
-    expect(
-      screen.getByText('1 customer still waiting will leave and count as lost.')
-    ).toBeInTheDocument()
+    expect(screen.getByText('1 waiting will be lost.')).toBeInTheDocument()
   })
 
   it('needs one press solo, with no partner to wait for', () => {
     const onVote = vi.fn()
     render(<EndDayControl endDay={endDay} partnerName="Theo" solo onVote={onVote} />)
-    expect(screen.queryByText(/Both of you/)).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Who is ready' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'End day' }))
     expect(onVote).toHaveBeenCalledWith(3, true)
   })
@@ -165,7 +183,8 @@ describe('the day panel', () => {
     const { onReady, onConfirm } = panel(day(), true)
     expect(screen.getByRole('heading', { name: 'Day 3' })).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/Forecast|about 11–13|On hand|Colors:|Coming up/)
-    expect(screen.getByText('Theo: not ready')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Ready to open the store?' })).toBeInTheDocument()
+    expect(marks()).toEqual(['Rosa (you): not ready', 'Theo: not ready'])
     expect(screen.getByRole('button', { name: 'Open the store' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Ready' }))
     expect(onReady).toHaveBeenCalledWith(true, { day: 3, step: 'open' })
@@ -177,12 +196,18 @@ describe('the day panel', () => {
       day({ selfReady: true, partnerReady: true, canConfirm: true }),
       true
     )
-    expect(screen.getByRole('button', { name: 'Not ready' })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    )
+    expect(screen.getByRole('button', { name: 'Ready ✓' })).toHaveAttribute('aria-pressed', 'true')
+    expect(marks()).toEqual(['Rosa (you): ready', 'Theo: ready'])
+    expect(screen.getByText('Both ready: press Open the store.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open the store' }))
     expect(onConfirm).toHaveBeenCalledTimes(1)
+  })
+
+  it('says whom it waits for when only this player is ready, and takes the mark back', () => {
+    const { onReady } = panel(day({ selfReady: true }), true)
+    expect(screen.getByText('Waiting for Theo…')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ready ✓' }))
+    expect(onReady).toHaveBeenCalledWith(false, { day: 3, step: 'open' })
   })
 
   it('gives the guest no confirm button, only who it waits for', () => {
@@ -432,33 +457,146 @@ describe('the day panel', () => {
 })
 
 describe('solo play', () => {
-  it('needs only the player: the idle partner is always ready', () => {
-    let scheduled: (() => void) | null = null
-    let time = 0
-    const game = createLocalGame({
+  function soloGame(initialState: GameState = createGame(1)) {
+    return createLocalGame({
       readInput: () => ({ moveX: 0, moveY: 0 }),
-      now: () => time,
-      scheduleFrame: (callback) => {
-        scheduled = callback
-        return () => {}
-      },
-      initialState: createGame(1),
+      now: () => 0,
+      scheduleFrame: () => () => {},
+      initialState,
     })
+  }
+
+  it('skips the vote: one press marks the player ready and goes on (6.3)', () => {
+    const game = soloGame()
     game.start()
     expect(game.getHud().day.partnerReady).toBe(true)
-    expect(game.confirmDay()).toBe('Both players must be ready.')
-    game.sendPanel({ kind: 'dayReady', ready: true, readyFor: { day: 1, step: 'open' } })
-    act(() => {
-      time += 1000 / CONFIG.tickRate
-      const run = scheduled
-      scheduled = null
-      run?.()
-    })
-    expect(game.getHud().day.selfReady).toBe(true)
+    expect(game.getHud().day.selfReady).toBe(false)
     expect(game.confirmDay()).toBeNull()
+    expect(game.getHud().day.secondsLeft).toBe(CONFIG.days.countdownSeconds)
+    expect(game.confirmDay()).toBe('The store is about to open.')
+  })
+
+  it('refuses while paused, marking nothing', () => {
+    const game = soloGame()
+    game.start()
     game.setPaused(true)
     expect(game.confirmDay()).toBe('The game is paused.')
+    expect(game.getHud().day.selfReady).toBe(false)
+  })
+
+  it('shows one button with no marks or waiting, and says why a press was refused', () => {
+    const onConfirm = vi.fn(() => 'Not enough cash for the cart.')
+    const onReady = vi.fn()
+    render(
+      <DayPanel
+        day={day({ partnerReady: true })}
+        selfName="Rosa"
+        partnerName="Theo (stands still)"
+        solo
+        confirms
+        hostName="Rosa"
+        onReady={onReady}
+        onConfirm={onConfirm}
+      />
+    )
+    expect(screen.queryByRole('list', { name: 'Who is ready' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open the store' }))
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onReady).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Not enough cash for the cart.')
+  })
+
+  it('goes from the results to the next day with one "Next day" press', () => {
+    const game = soloGame()
+    game.start()
+    expect(game.confirmDay()).toBeNull()
+    const base = game.latestState()
+    const atResults = soloGame({ ...base, day: { ...base.day, phase: 'results', ticksLeft: null } })
+    atResults.start()
+    render(
+      <DayPanel
+        day={atResults.getHud().day}
+        partnerName="Theo"
+        solo
+        confirms
+        hostName="Rosa"
+        onReady={() => {}}
+        onConfirm={(step) => atResults.confirmDay(step)}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Next day' }))
+    expect(atResults.getHud().day.phase).toBe('beforeOpening')
+    expect(atResults.getHud().day.number).toBe(2)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  function resultsGame() {
+    const base = createGame(1)
+    const game = soloGame({ ...base, day: { ...base.day, phase: 'results', ticksLeft: null } })
+    game.start()
+    return game
+  }
+
+  it('counts a press only for the step it was made on: a second "Next day" never opens the store', () => {
+    const game = resultsGame()
+    const step = game.getHud().day.readyFor
+    expect(step).toEqual({ day: 1, step: 'next' })
+    expect(game.confirmDay(step)).toBeNull()
+    expect(game.confirmDay(step)).toBe('That was for an earlier step.')
+    const day = game.getHud().day
+    expect(day.phase).toBe('beforeOpening')
+    expect(day.number).toBe(2)
+    expect(day.secondsLeft).toBeNull()
+    expect(day.selfReady).toBe(false)
+  })
+
+  it("ignores the second click of a double-click, which lands on the next step's button", () => {
+    const game = resultsGame()
+    function Live() {
+      const hud = useSyncExternalStore(game.subscribe, game.getHud)
+      return (
+        <DayPanel
+          day={hud.day}
+          partnerName="Theo"
+          solo
+          confirms
+          hostName="Rosa"
+          onReady={() => {}}
+          onConfirm={(step) => game.confirmDay(step)}
+        />
+      )
+    }
+    render(<Live />)
+    fireEvent.click(screen.getByRole('button', { name: 'Next day' }), { detail: 1 })
+    fireEvent.click(screen.getByRole('button', { name: 'Open the store' }), { detail: 2 })
+    expect(game.getHud().day.phase).toBe('beforeOpening')
+    expect(game.getHud().day.secondsLeft).toBeNull()
+    // A fresh press does open it.
+    fireEvent.click(screen.getByRole('button', { name: 'Open the store' }), { detail: 1 })
     expect(game.getHud().day.secondsLeft).toBe(CONFIG.days.countdownSeconds)
+  })
+
+  it('clears a refusal once the shop changes (the cart fixed)', () => {
+    const shop = selectDayHud(createGame(1), 'p1').shop
+    expect(shop).not.toBeNull()
+    const onConfirm = vi.fn(() => 'Not enough cash for the cart.')
+    const props = {
+      partnerName: 'Theo',
+      solo: true,
+      confirms: true,
+      hostName: 'Rosa',
+      onReady: () => {},
+      onConfirm,
+    }
+    const { rerender } = render(<DayPanel day={day({ shop })} {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open the store' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Not enough cash')
+    // The same shop (a new object, same contents): still shown.
+    rerender(<DayPanel day={day({ shop: { ...shop! } })} {...props} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Not enough cash')
+    rerender(<DayPanel day={day({ shop: { ...shop!, total: shop!.total + 1 } })} {...props} />)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
 

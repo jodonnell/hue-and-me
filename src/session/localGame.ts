@@ -4,6 +4,8 @@ import {
   createGame,
   createTutorialGame,
   dayAwaitsReady,
+  dayStep,
+  sameDayStep,
   setDayReady,
   setEndDayVote,
   restock,
@@ -11,6 +13,7 @@ import {
   tick,
   tickDurationMs,
   type Config,
+  type DayStep,
   type GameState,
   type PlayerId,
   type PlayerInput,
@@ -73,8 +76,13 @@ export interface LocalGame extends PlayableGame {
    * Returns why not, or `null`.
    */
   spawnCustomer(): string | null
-  /** Confirms the day once this player is ready (the idle partner always is). */
-  confirmDay(): string | null
+  /**
+   * Goes on to the next step of the day in one press (solo skips the vote, 6.3): marks this player
+   * ready (the idle partner always is) and confirms. With `readyFor`, only for that step (the one
+   * the press was made on), so a quick second press can't count for the next step too. Returns
+   * why not (nothing changes then), or `null`.
+   */
+  confirmDay(readyFor?: DayStep | null): string | null
 }
 
 const animationFrame: FrameScheduler = (callback) => {
@@ -181,11 +189,16 @@ export function createLocalGame({
       current = result.value
       return null
     },
-    confirmDay() {
+    confirmDay(readyFor) {
       if (paused) return 'The game is paused.'
-      const result = confirmDay(current, config)
+      if (readyFor !== undefined && !sameDayStep(readyFor, dayStep(current.day))) {
+        return 'That was for an earlier step.'
+      }
+      const ready = dayAwaitsReady(current.day) ? setDayReady(current, playerId, true) : current
+      const result = confirmDay(ready, config)
       if (!result.ok) return result.reason
-      current = result.value
+      // The idle partner is ready for the next step at once, as after a tick.
+      current = readyPartner(result.value)
       updateHud()
       return null
     },

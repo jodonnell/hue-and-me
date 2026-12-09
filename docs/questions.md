@@ -141,6 +141,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Register look (from 6.1).** Default: the screen leans towards the cashier; customers see its back with an amber price display. Alternative: turn the whole till so the screen is easier to see from the camera.
 - **Debug buttons (from 6.2).** Restock (debug) and Spawn customer (debug) are in the game menu, so using them pauses the game. Default: in the menu. Alternative: a dev-only row back in the top-left box.
 - **Small windows shrink the game HUD (from 6.2).** A window too small for the HUD at your UI scale (e.g. 1024×600 at 150% zoom) gets a slightly smaller HUD and store instead of overlapping boxes. Default: shrink. Alternative: keep the size and accept overlap.
+- **Solo button wording (from 6.3).** Default: solo's button names the action ("Open the store", "Next day", "End day"). Alternative: say "Ready" everywhere for strict sameness.
+- **Host confirm after both ready (from 6.3).** Default: the host still presses "Open the store" / "Next day" once both are ready. Alternative: go on automatically as soon as both are ready.
 
 ## Defaults to tune in playtesting
 

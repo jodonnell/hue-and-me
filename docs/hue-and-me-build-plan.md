@@ -16,7 +16,7 @@
 | 3    | Days, finances, inventory and storage       | 7/7 ✅   |
 | 4    | Warehouse, equipment and cooperation        | 7/7 ✅   |
 | 5    | Polish, tutorial, balancing and deployment  | 11/11 ✅ |
-| 6    | Playtest feedback: readability and upgrades | 2/8      |
+| 6    | Playtest feedback: readability and upgrades | 3/9      |
 
 How this plan is organized:
 
@@ -366,32 +366,37 @@ From the user's playtest after 5.11 (feedback in their words is quoted in each s
   - Nothing in the HUD should need scrolling in normal play: the top-left box (day, cash, revenue and the info panel) fits its content, or what's rarely needed moves into the game menu. Check every HUD box, panel and overlay (tickets, color book, mixer panel, day panels, shop, arrange, pause) at common window sizes (from 1280×720 up to 2560×1440, plus a narrow window) and browser zoom 75–150% / the UI scale setting; fix overflow, clipping, overlap and anything that scrolls when it needn't.
   - **Done when:** `hudLayout` tests extended to the window sizes and zoom levels above, with no box scrolling at its normal content; screenshots at the smallest and largest size and at 150% zoom.
 
-- [ ] **6.3 One clear Ready**
+- [x] **6.3 One clear Ready**
   - "i dont love the ready/not ready mechanic, a little confusing. they arent consistent either. ready should be a much more obvious state." "pause screen ready weird."
   - One shared Ready control used everywhere players vote to go on: the lobby, the pause screen, the between-days panels and the End day vote. The same big button in every place: when not ready it says "Ready" (the action); when ready it is filled, coloured, with a check and says "Ready ✓" (the state), and pressing it again takes it back. Next to it each player's status in the same form (name, check or empty circle), "Waiting for <partner>…" when only you are ready. Solo games skip the vote (one press goes on). The pause screen's version gets the same layout and wording as the rest.
   - **Done when:** tests cover the shared control's two states and labels, each place using it, solo skipping the wait, and a networked vote (both ready, one unready); screenshots of each place.
 
-- [ ] **6.4 Supplies you can see**
+- [ ] **6.4 Instant feedback when taking an order**
+  - From the user (after 6.2): "when you interact with a customer there is a fairly long delay until they say anything so i often hit interact like 5 times thinking its not working".
+  - Today pressing Interact at the register starts a silent 1 s wait (`customers.orderSeconds`) before the order, its sound and its bubble appear, and since 6.1 the register loses its focus mark during that wait, so it looks like nothing happened. The moment the order is started: a short register sound, the customer shows a "thinking" bubble ("…") over their head until the order is revealed, and the player's HUD prompt says the order is being taken. Cut the wait to about 0.4 s (config; re-run the economy simulation). Pressing again while the order is being taken does nothing harmful and gets no new sound. Both players see and hear it; an online guest's own press gets its sound at once (predicted locally), not after the round trip. Keep the thinking bubble simple: 6.6 reworks the order bubbles and should build on it.
+  - **Done when:** tests cover the immediate sound, thinking bubble and prompt when an order starts, the shorter reveal, repeated presses during the wait, the guest's predicted sound with no duplicate when the host's state arrives, and the economy targets passing.
+
+- [ ] **6.5 Supplies you can see**
   - "visualize how low you are on supplies, ideally it shows you 6 cans if you have 6 cans etc. if the paint can be visualized more clearly on top of the machine. in the warehouse. etc."
   - The front can supply draws one empty can per can it holds (6 cans → 6 cans on it, 2 → 2); the sheen supply draws its units of each sheen the same way. Each mixer shows its canisters on top of the machine as clear tubes in each ingredient's colour, filled to their level, readable from across the store (low ones stand out). Warehouse shelves draw boxes/cases for what's stored (more stock, more boxes, up to the shelf's room), so a glance at the back shows what's running out. Numbers stay in the labels where they help; readability first, high contrast and reduced motion respected.
   - **Done when:** tests cover the drawn counts following stock (full, partial, empty) on both screens, canister fill levels, and warehouse shelves; screenshots of each at full, low and empty.
 
-- [ ] **6.5 Glanceable order bubbles**
+- [ ] **6.6 Glanceable order bubbles**
   - "rework the word bubbles SOMEHOW. right now i just ignore them." User's choice: a glanceable icon bubble.
   - Replace the 5.9 sentence bubble with a small bubble over the customer's head, shown from when the order is taken until they're served or leave: a swatch per can in the order's colours with its code and a sheen icon, so you can match cans to customers without opening the tickets. Patience shows on the bubble (its outline or a ring empties and turns from green to red). A matching can in hand highlights that customer's bubble. The friendly sentence is dropped (or kept to a one-line greeting for a moment when the order is taken, if it reads well). Never covers the player; stacked bubbles in the queue stay readable.
   - **Done when:** tests cover a bubble for one- and multi-can orders, the patience display, the highlight for a matching held can, both screens agreeing, high contrast and reduced motion; screenshots of a busy queue.
 
-- [ ] **6.6 A two-tile warehouse door**
+- [ ] **6.7 A two-tile warehouse door**
   - "make door bigger to warehouse two squares."
   - The door between the store and the warehouse is two tiles wide (and the doors to later expansions too, if they're one tile). Layout, paths, the camera and placement checks follow; saves of existing campaigns migrate (save format bump if the layout changes there; anything standing where the wider door goes moves to a free spot).
   - **Done when:** tests cover both door tiles walkable, two players passing each other in the doorway, placement refusing to block either tile, and save migration.
 
-- [ ] **6.7 Arrange everything inside**
+- [ ] **6.8 Arrange everything inside**
   - "arrange not working great. i feel like you should be able to rearrange all the devices cause why not." User's choice: everything inside except the register, front counter, doors and walls.
   - Between days, every machine (the starting mixer, lid station and shaker too), the can and sheen supplies, worktables, supply racks, storage shelves and warehouse racks can be moved and rotated anywhere in the store, warehouse and expansions where it fits. Fix what makes arranging feel bad today (find out in play first: selection, moving, feedback on why a spot is refused, rotating, keyboard and mouse) and make it obvious: pick up with a click or key, a ghost that shows green or red with the reason, put down, undo. Validation still keeps walking paths, the queue, collection spots, doors, the employee opening and every station's working side clear; cans kept on a moved shelf or machine move with it. Both players see the arrangement; saved.
   - **Done when:** tests cover moving each kind of thing (starting machines, supplies, shelves with cans on them, warehouse racks), refused spots with their reasons, rotating, undo, saves, the bots still working in a rearranged store, and a networked arrangement.
 
-- [ ] **6.8 More upgrades, many cheap**
+- [ ] **6.9 More upgrades, many cheap**
   - "generally more upgrades and cheap upgrades." User's choice: capacity, speed and customer upgrades, plus machine upgrades.
   - A tiered upgrades tab in the shop (each tier a little dearer, cheapest about $100–400), each with a clear one-line effect, for example:
     - capacity: front can supply 6 → 8 → 10, more of each sheen up front, bigger mixer canisters (8 → 12 → 16 oz), carry two cases at once;
@@ -631,6 +636,10 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 6.2: The day panel is 44rem wide; title, tabs, cart and Ready stay put and only the tab's list scrolls. The game menu and in-game Settings draw over it.
 - 6.2: On a short game screen (under 40rem) the mixer's canisters lie on their side and the cup is shorter; under 30rem the pour hint hides. The color book and order list keep at least 24rem of height.
 - 6.2: The top-left box may grow 2.5rem past its modelled 13rem for a long online notice (`noticeGrowth`); the narrowed bottom-left box is modelled at 11rem (`narrowHeight`). Checked in Chrome at 7 window sizes × 75–150% zoom and UI scale 80/150%.
+- 6.3: One shared `ReadyControl` (lobby, pause, day panel, End day): "Ready" before, filled teal "Ready ✓" after (press again to take it back), each player's name with a check or empty circle (dashed ✕ when disconnected), "Waiting for <partner>…" when only you are ready. Each place asks its own question ("Ready to start?", "Ready to carry on?", "Ready to open the store?", "Ready for day N?", "End the day?").
+- 6.3: Solo has no vote: the button names the action ("End day", "Open the store", "Next day") and goes on in one press, only for the step it was made on (`confirmDay(readyFor)`); the second click of a double-click is ignored; a refusal shows until the shop changes.
+- 6.3: Online, the host still confirms between days with its button beside Ready ("Both ready: press <confirm>." / guest: "Waiting for <host> to …").
+- 6.3: The pause screen hides Ready while a game menu is open, and shows marks without a button while a partner is away. The End day box stays within its 12.5rem: the warning is "N waiting will be lost.", and at the narrowest corner the button and text shrink.
 
 ## Development spec: development instructions
 

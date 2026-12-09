@@ -110,9 +110,7 @@ export default function LocalTestScreen({
     (day: number, vote: boolean) => game.sendPanel({ kind: 'endDay', day, vote }),
     [game]
   )
-  const confirmDay = useCallback(() => {
-    game.confirmDay()
-  }, [game])
+  const confirmDay = useCallback((readyFor: DayStep | null) => game.confirmDay(readyFor), [game])
   const tutorialCommand = useCallback(
     (command: TutorialCommand) => game.sendPanel({ kind: 'tutorial', command }),
     [game]
@@ -171,7 +169,9 @@ export default function LocalTestScreen({
       <div ref={hostRef} className="game-host" data-testid="game-host" />
       <DayPanel
         day={hud.day}
+        selfName={PLAYER_NAMES.p1}
         partnerName={`${PLAYER_NAMES.p2} (stands still)`}
+        solo
         confirms
         hostName={PLAYER_NAMES.p1}
         onReady={readyForDay}
@@ -215,6 +215,7 @@ export default function LocalTestScreen({
             {hud.day.endDay && (
               <EndDayControl
                 endDay={hud.day.endDay}
+                selfName={PLAYER_NAMES.p1}
                 partnerName={PLAYER_NAMES.p2}
                 solo
                 onVote={voteEndDay}

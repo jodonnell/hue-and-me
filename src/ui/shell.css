@@ -463,7 +463,7 @@
 
 .lobby-player {
   display: grid;
-  grid-template-columns: auto 1fr auto auto;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 0.6rem;
   padding: 0.5rem 0.75rem;
@@ -505,19 +505,6 @@
   color: var(--ink-soft);
   font-weight: 400;
   font-size: 0.9rem;
-}
-
-.ready-tag {
-  font-size: 0.85rem;
-  font-weight: 700;
-  padding: 0.1rem 0.5rem;
-  border-radius: 999px;
-  border: 2px solid var(--line);
-}
-
-.ready-tag.is-ready {
-  border-color: var(--teal-dark);
-  color: var(--teal-dark);
 }
 
 .lobby-controls {
@@ -564,19 +551,197 @@
   opacity: 0.5;
 }
 
-.ready-button {
-  justify-self: start;
-  background: var(--paper);
+/* The one Ready control (6.3): the lobby, the pause screen, the day panel and End day. Before
+   it's pressed it says the action on a plain button; pressed, it's filled teal with a check. */
+
+.ready-control {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.ready-control p.ready-control-label,
+.ready-control p.ready-control-note {
+  margin: 0;
+}
+
+.day-panel .day-ready {
+  margin-top: 0.6rem;
+}
+
+.ready-control-label {
+  font-weight: 700;
+}
+
+.ready-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.ready-control-button {
+  cursor: pointer;
+  min-width: 8.5rem;
+  padding: 0.6rem 1.4rem;
+  font: inherit;
+  font-size: 1.2rem;
+  font-weight: 800;
   color: var(--ink);
+  background: #fff;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 0 4px 0 var(--ink);
 }
 
-.ready-button.is-ready {
+.ready-control-button:hover:not(:disabled),
+.ready-control-button:focus-visible {
+  background: var(--line);
+}
+
+.ready-control-button.is-ready {
+  color: #fff;
   background: var(--teal);
-  color: #fff;
+  border-color: var(--teal-dark);
+  box-shadow: 0 4px 0 var(--teal-dark);
 }
 
-.ready-button:hover:not(:disabled) {
+.ready-control-button.is-ready:hover:not(:disabled),
+.ready-control-button.is-ready:focus-visible {
+  background: var(--teal-dark);
+}
+
+.ready-control-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.ready-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ready-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* An empty circle until ready; then a filled one with a check. */
+.ready-mark-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  font-size: 0.8rem;
+  line-height: 1;
+  border: 2px solid var(--ink-soft);
+  border-radius: 50%;
+}
+
+.ready-mark.is-ready .ready-mark-icon {
   color: #fff;
+  background: var(--teal);
+  border-color: var(--teal-dark);
+}
+
+.ready-mark.is-away {
+  color: var(--ink-soft);
+}
+
+.ready-mark.is-away .ready-mark-icon {
+  border-style: dashed;
+}
+
+.ready-control-note {
+  font-weight: 700;
+  color: var(--teal-dark);
+}
+
+/* The HUD's End day box: right-aligned, smaller, and the question beside the button so it fits
+   its modelled height (hudLayout's afterHoursHeight). */
+.ready-control-compact {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  text-align: right;
+}
+
+.ready-control-compact .ready-control-row {
+  display: contents;
+}
+
+.end-day .ready-control-compact {
+  justify-self: stretch;
+}
+
+.ready-control-compact .ready-control-label {
+  font-size: 0.9rem;
+  line-height: 1.2;
+}
+
+.ready-control-compact .ready-control-button {
+  min-width: 6.5rem;
+  padding: 0.35rem 0.9rem;
+  font-size: 1.05rem;
+}
+
+.ready-control-compact :is(.ready-marks, .ready-control-note) {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
+.ready-control-compact .ready-marks {
+  flex-wrap: nowrap;
+  font-size: 0.85rem;
+}
+
+/* Long names stay on one line here (the box has a fixed height). */
+.ready-control-compact :is(.ready-mark-name, .ready-control-note) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ready-control-compact :is(.ready-marks, .ready-mark, .ready-mark-name, .ready-control-note) {
+  min-width: 0;
+}
+
+/* The narrowest top corner (hudLayout's cornerMinWidth): a slimmer button, so the question keeps
+   to two lines, and a smaller warning, so it keeps to one. */
+.hud-top-right .end-day {
+  container-type: inline-size;
+}
+
+@container (max-width: 13rem) {
+  .ready-control-compact .ready-control-button {
+    min-width: 0;
+    padding: 0.35rem 0.6rem;
+  }
+
+  .ready-control-compact .ready-control-label {
+    font-size: 0.85rem;
+  }
+
+  .end-day .end-day-warning {
+    font-size: 0.8rem;
+  }
+}
+
+/* Centred in the panels (the pause screen and the day panel), like their other lines. */
+:is(.pause-panel, .day-panel) .ready-control {
+  justify-items: center;
+}
+
+:is(.pause-panel, .day-panel) .ready-control-row {
+  justify-content: center;
 }
 
 .start-row {
@@ -2727,28 +2892,6 @@ html[data-high-contrast='true'] .day-celebration {
   font-weight: 800;
 }
 
-.day-ready-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem 1rem;
-}
-
-.day-ready-row .pause-actions {
-  margin: 0;
-}
-
-.day-ready {
-  display: flex;
-  justify-content: center;
-  gap: 1.25rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-weight: 700;
-}
-
 .day-countdown {
   font-size: 1.2rem;
   font-weight: 800;
@@ -2908,8 +3051,8 @@ html[data-high-contrast='true'] .day-celebration {
 .end-day {
   display: grid;
   justify-items: end;
-  gap: 0.3rem;
-  padding: 0.5rem 0.75rem;
+  gap: 0.2rem;
+  padding: 0.4rem 0.75rem;
   text-align: right;
   background: var(--paper);
   border: 2px solid var(--ink);
@@ -2920,10 +3063,6 @@ html[data-high-contrast='true'] .day-celebration {
 .end-day p {
   margin: 0;
   font-size: 0.85rem;
-}
-
-.end-day .end-day-chosen {
-  background: var(--teal-dark);
 }
 
 .end-day-warning {
