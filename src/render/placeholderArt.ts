@@ -519,7 +519,8 @@ function counterBody(g: Graphics, w: number, h: number, top?: number): void {
  * metal with an amber price display for customers, the sides darker.
  */
 function registerMonitor(g: Graphics, layout: RegisterLayout, z: number): void {
-  const colors = { glass: PALETTE.screen, back: PALETTE.metal, side: PALETTE.metalDark }
+  const charcoal = 0x3b404b
+  const colors = { glass: PALETTE.screen, back: charcoal, side: shade(charcoal, 0.25) }
   for (const face of registerMonitorFaces(layout, z)) {
     if (!face.visible) continue
     const project = ([u, v, pz]: Point3): [number, number] => {
@@ -532,7 +533,13 @@ function registerMonitor(g: Graphics, layout: RegisterLayout, z: number): void {
       const [a, b] = face.points
       const at = (t: number, dz: number): [number, number] =>
         project([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z + dz])
-      panel(g, [...at(0.25, 6), ...at(0.75, 6), ...at(0.75, 14), ...at(0.25, 14)], 0xf2b33d, 1.5)
+      // A glowing amber price readout on the dark back.
+      g.poly([...at(0.18, 4), ...at(0.82, 4), ...at(0.82, 16), ...at(0.18, 16)]).fill({
+        color: 0xf2b33d,
+        alpha: 0.35,
+      })
+      panel(g, [...at(0.25, 6), ...at(0.75, 6), ...at(0.75, 14), ...at(0.25, 14)], 0xf2b33d, 1)
+      g.poly([...at(0.3, 9), ...at(0.6, 9), ...at(0.6, 11), ...at(0.3, 11)]).fill(0x7a4a0a)
     }
   }
 }
@@ -700,33 +707,41 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
   },
 
   disposalBin(g) {
+    // A brushed-steel pedal bin with a domed lid and a paint drip down its side.
     shadow(g, 0.15, 0.15, 0.85, 0.85)
+    const steel = PALETTE.metal
     cylinder(g, {
       u: 0.5,
       v: 0.5,
       r: 0.3,
       z0: 0,
       h: 44,
-      body: PALETTE.binBody,
-      top: shade(PALETTE.binBody, 0.3),
+      body: steel,
+      top: shade(steel, 0.35),
+      finish: 'metal',
     })
     cylinder(g, {
       u: 0.5,
       v: 0.5,
-      r: 0.33,
+      r: 0.32,
       z0: 44,
-      h: 6,
-      body: tint(PALETTE.binBody, 0.25),
-      top: tint(PALETTE.binBody, 0.4),
+      h: 5,
+      body: shade(steel, 0.15),
+      top: tint(steel, 0.25),
+      finish: 'metal',
     })
-    // Slats and a pedal.
     const c = worldToScreen(0.5, 0.5, 0)
-    const { rx } = isoCircleRadii(0.3)
-    for (const dx of [-0.45, 0, 0.45]) {
-      g.moveTo(c.x + dx * rx, c.y - 8).lineTo(c.x + dx * rx, c.y - 36)
-    }
-    g.stroke({ width: 2.5, color: tint(PALETTE.binBody, 0.5) })
-    g.roundRect(c.x - 7, c.y + 2, 14, 6, 2)
+    const lid = worldToScreen(0.5, 0.5, 49)
+    const { rx, ry } = isoCircleRadii(0.32)
+    g.ellipse(lid.x, lid.y - 2, rx * 0.7, ry * 0.9).fill(tint(steel, 0.35))
+    g.ellipse(lid.x - rx * 0.25, lid.y - 4, rx * 0.25, ry * 0.3).fill({
+      color: 0xffffff,
+      alpha: 0.5,
+    })
+    // A paint drip down the front, and the pedal.
+    g.roundRect(c.x + 6, c.y - 40, 4, 16, 2).fill(PALETTE.pigments[1])
+    g.circle(c.x + 8, c.y - 24, 3).fill(PALETTE.pigments[1])
+    g.roundRect(c.x - 8, c.y + 1, 16, 6, 2)
       .fill(PALETTE.metalDark)
       .stroke({ width: 1.5, color: EDGE })
   },

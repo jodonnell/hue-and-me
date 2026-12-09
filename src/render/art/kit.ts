@@ -191,6 +191,8 @@ export interface CylinderSpec {
   body: number
   top: number
   band?: number
+  /** `metal` adds brushed streaks down the body (the plain body already has a gloss stripe). */
+  finish?: 'metal'
 }
 
 /** An upright cylinder (cans, tubs, bins), outlined, with a highlight stripe. */
@@ -205,6 +207,15 @@ export function cylinder(g: Graphics, spec: CylinderSpec): void {
   g.rect(base.x - rx, topY, rx * 2, spec.h).fill(shade(spec.body, 0.08))
   if (spec.band !== undefined) {
     g.rect(base.x - rx, topY + spec.h * 0.35, rx * 2, spec.h * 0.35).fill(spec.band)
+  }
+  if (spec.finish === 'metal') {
+    for (const t of [-0.75, -0.45, -0.1, 0.2, 0.55, 0.8]) {
+      g.moveTo(base.x + t * rx, base.y + ry * 0.4 * Math.sqrt(1 - t * t)).lineTo(
+        base.x + t * rx,
+        topY + ry * 0.4 * Math.sqrt(1 - t * t)
+      )
+    }
+    g.stroke({ width: 1, color: 0xffffff, alpha: 0.18 })
   }
   // Rounded shading: a highlight towards the light, the far side in shade.
   g.rect(base.x - rx * 0.6, topY, rx * 0.35, spec.h).fill({ color: 0xffffff, alpha: 0.3 })
