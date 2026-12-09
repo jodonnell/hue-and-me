@@ -1,7 +1,7 @@
-import { tileAt, type StoreLayout } from '@/src/sim'
+import { tileAt, type DayPhase, type StoreLayout } from '@/src/sim'
 import type { DecorFace } from './artKeys'
 import { worldToScreen, type ScreenPoint } from './iso'
-import { entranceDoorways, planLamps } from './storeDecor'
+import { DOOR_LEAF, planLamps, type Doorway } from './storeDecor'
 
 /*
  * Faked lighting (Pixi has no lights): planned from the layout alone, in world pixels, so it can be
@@ -13,7 +13,7 @@ import { entranceDoorways, planLamps } from './storeDecor'
 /** Light timings and strengths (rendering only). */
 export const LIGHT_CONFIG = {
   /** Height on the wall of the middle of a lamp's glow, in world pixels. */
-  wallGlowZ: 96,
+  wallGlowZ: 116,
   /** Tiles out from the wall of the middle of a lamp's pool of light on the floor. */
   floorPoolOut: 0.9,
   /**
@@ -21,8 +21,8 @@ export const LIGHT_CONFIG = {
    * up the glass lands this far across the floor (tiles, x then y).
    */
   sunSlope: { x: -0.35, y: -1.1 },
-  /** Height of the door glass the sun shines through, in door heights (tiles of throw). */
-  sunPanes: { across: 2, up: 3, height: 1.6 },
+  /** How far (in units of `sunSlope`) the top of the door throws its light across the floor. */
+  sunThrow: 1.6,
   /** Depth of the shadow along the foot of the tall walls, in tiles, and its layers. */
   wallShadeDepth: 0.45,
   wallShadeSteps: 5,
@@ -50,38 +50,68 @@ export function planLampLights(layout: StoreLayout): LampLight[] {
   })
 }
 
+/** A window of light in a doorway's wall line: `u` along the wall (tiles), `z` up (pixels). */
+interface Opening {
+  u0: number
+  u1: number
+  z0: number
+  z1: number
+}
+
 /**
- * Patches of sunlight on the floor inside each front doorway: the shapes of the door's glass panes
- * thrown in across the floor. Each patch is a flat [x0, y0, x1, y1, ...] polygon in world pixels.
+ * Where light gets through a doorway whose leaves are `openness` open (0 shut .. 1 open, as the
+ * game view slides them): the gap between the leaves, full height, and each leaf's glass inside
+ * its frame, less the plaque on the west leaf. Clipped to the doorway.
  */
-export function planSunPatches(layout: StoreLayout): number[][] {
-  const { across, up, height } = LIGHT_CONFIG.sunPanes
+export function doorOpenings(door: Doorway, openness: number): Opening[] {
+  const { height, glassInset, glassBottom, glassTop, plaque } = DOOR_LEAF
+  const middle = door.x + door.width / 2
+  const lo = door.x
+  const hi = door.x + door.width
+  const result: Opening[] = []
+  const add = (u0: number, u1: number, z0: number, z1: number) => {
+    const a = Math.max(lo, u0)
+    const b = Math.min(hi, u1)
+    if (b - a > 1e-6 && z1 > z0) result.push({ u0: a, u1: b, z0, z1 })
+  }
+  const open = Math.min(1, Math.max(0, openness))
+  // The gap between the leaves.
+  add(middle - open, middle + open, 0, height)
+  // Each leaf's glass; the west leaf's is split round its plaque.
+  const westU = middle - 1 - open
+  const eastU = middle + open
+  const glass = (leaf: number) => [leaf + glassInset, leaf + 1 - glassInset] as const
+  const [e0, e1] = glass(eastU)
+  add(e0, e1, glassBottom, glassTop)
+  const [w0, w1] = glass(westU)
+  add(w0, w1, glassBottom, plaque.z0)
+  add(w0, w1, plaque.z1, glassTop)
+  add(w0, westU + plaque.u0, plaque.z0, plaque.z1)
+  add(westU + plaque.u1, w1, plaque.z0, plaque.z1)
+  return result
+}
+
+/**
+ * Patches of sunlight on the floor inside a front doorway: each opening (`doorOpenings`) thrown
+ * in across the floor by the low sun. Each patch is a flat [x0, y0, x1, y1, ...] polygon in world
+ * pixels.
+ */
+export function sunPatches(door: Doorway, openness: number): number[][] {
   const slope = LIGHT_CONFIG.sunSlope
-  const patches: number[][] = []
-  // A point of the doorway's glass, `a` tiles along it and `h` up, lands on the floor here.
-  const land = (x: number, y: number, h: number) => {
-    const p = worldToScreen(x + slope.x * h, y + slope.y * h)
+  // The wall line the leaves stand in, and how far one pixel of height throws across the floor.
+  const y = door.y + DOOR_LEAF.line
+  const throwPerPixel = LIGHT_CONFIG.sunThrow / DOOR_LEAF.height
+  const land = (u: number, z: number) => {
+    const h = z * throwPerPixel
+    const p = worldToScreen(u + slope.x * h, y + slope.y * h)
     return [p.x, p.y]
   }
-  for (const door of entranceDoorways(layout)) {
-    const panes = door.width * across
-    for (let i = 0; i < panes; i++) {
-      for (let j = 0; j < up; j++) {
-        // Each pane with a margin for its frame.
-        const a0 = door.x + (i + 0.1) / across
-        const a1 = door.x + (i + 0.9) / across
-        const h0 = ((j + 0.08) / up) * height
-        const h1 = ((j + 0.92) / up) * height
-        patches.push([
-          ...land(a0, door.y, h0),
-          ...land(a1, door.y, h0),
-          ...land(a1, door.y, h1),
-          ...land(a0, door.y, h1),
-        ])
-      }
-    }
-  }
-  return patches
+  return doorOpenings(door, openness).map(({ u0, u1, z0, z1 }) => [
+    ...land(u0, z0),
+    ...land(u1, z0),
+    ...land(u1, z1),
+    ...land(u0, z1),
+  ])
 }
 
 /**
@@ -104,4 +134,59 @@ export function planWallShade(layout: StoreLayout): { face: DecorFace; x: number
       strips.push({ face: 'east', x: 1, y })
   }
   return strips
+}
+
+/**
+ * The light in the store at a moment of the day: an overall grade (brightness, and how much of
+ * each colour channel comes through: the warmth), how bright the lamps' glows are and how much
+ * sun comes in. Each day phase has its own (`AMBIENCE`); the view eases between them.
+ */
+export interface Ambience {
+  brightness: number
+  red: number
+  green: number
+  blue: number
+  lamps: number
+  sun: number
+}
+
+/** The light of each part of the day: morning, open, dusk after hours, the lights out, results. */
+export const AMBIENCE: Readonly<Record<DayPhase, Ambience>> = {
+  beforeOpening: { brightness: 0.95, red: 1.0, green: 0.96, blue: 0.9, lamps: 0.75, sun: 0.75 },
+  open: { brightness: 1, red: 1.03, green: 0.95, blue: 0.83, lamps: 1, sun: 1 },
+  afterHours: { brightness: 0.88, red: 1.07, green: 0.89, blue: 0.72, lamps: 1, sun: 0.3 },
+  lightsOut: { brightness: 0.5, red: 0.8, green: 0.86, blue: 1.08, lamps: 0, sun: 0 },
+  results: { brightness: 0.92, red: 1.02, green: 0.95, blue: 0.86, lamps: 0.85, sun: 0.5 },
+}
+
+/** How quickly the light follows the day, in ms (about two thirds of the way). */
+export const AMBIENCE_EASE_MS = 900
+
+/**
+ * The light `deltaMs` later, easing from `current` towards `target` (at once with `still`, for
+ * reduced motion).
+ */
+export function easeAmbience(
+  current: Ambience,
+  target: Ambience,
+  deltaMs: number,
+  still: boolean
+): Ambience {
+  if (still) return { ...target }
+  const k = 1 - Math.exp(-Math.max(0, deltaMs) / AMBIENCE_EASE_MS)
+  const step = (key: keyof Ambience) => current[key] + (target[key] - current[key]) * k
+  return {
+    brightness: step('brightness'),
+    red: step('red'),
+    green: step('green'),
+    blue: step('blue'),
+    lamps: step('lamps'),
+    sun: step('sun'),
+  }
+}
+
+/** The colour matrix (Pixi's 4×5, row by row) that grades the store for `ambience`. */
+export function gradeMatrix(ambience: Ambience): number[] {
+  const { brightness: b, red, green, blue } = ambience
+  return [b * red, 0, 0, 0, 0, 0, b * green, 0, 0, 0, 0, 0, b * blue, 0, 0, 0, 0, 0, 1, 0]
 }

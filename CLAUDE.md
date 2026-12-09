@@ -18,6 +18,8 @@ Browser game template: React 19 + TypeScript + Vite 8, tested with Vitest + Test
 - `src/save/` — save format, localStorage persistence, save codes.
 - `src/session/` — wires the layers together: host/guest loops, local play, and the store React reads (`useSyncExternalStore`).
 - `src/render/` — PixiJS draws the game world, driven directly from sim state each frame (no `@pixi/react`).
+  - `src/render/art/` — the reusable art kit: isometric shapes (`kit.ts`, `geometry.ts`) and materials (`materials.ts`: wood, marble, steel, gloss paint...). Build new art from these rather than drawing details by hand.
+  - Lighting is faked (Pixi has no lights): `lighting.ts` plans it from the layout and day phase (pure, tested), `lightViews.ts` draws it (lamp glows, sunlight through the doors, wall shadow, vignette, leaves, a colour grade per day phase).
 - `src/ui/` — React draws the HTML overlay (menus, lobby, HUD, settings) and reads state through the session store.
 - `test/unit/` — tests (`*.test.ts(x)`), setup in `test/setupTests.ts`
 - `docs/` — build plan (`hue-and-me-build-plan.md`), open questions (`questions.md`) and later ideas (`ideas.md`)

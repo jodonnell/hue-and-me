@@ -4,7 +4,7 @@
  * stations, such as cans in slots, without importing Pixi.
  */
 export const ART_HEIGHTS = {
-  backWall: 128,
+  backWall: 158,
   frontWall: 22,
   counter: 46,
   /** Top of a character's name label above its feet. */

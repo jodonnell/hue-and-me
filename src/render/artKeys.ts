@@ -35,7 +35,8 @@ export type DecorFace = 'south' | 'east'
 export type DoorSign = 'open' | 'closed'
 
 export type ArtKey =
-  | `floor/${FloorKind}`
+  /** A floor tile, in one of `FLOOR_VARIANTS` variants (see `floorVariant`). */
+  | `floor/${FloorKind}/${number}`
   | `wall/back/${WallRun}`
   | 'wall/front'
   /** A low front wall with a potted plant standing on it (beside the front door). */
@@ -57,6 +58,17 @@ export type ArtKey =
   | `decor/${DecorKind}/${DecorFace}`
   /** One sliding glass leaf of the front door; the west one carries the open/closed sign. */
   | `door/front/${DoorSign | 'plain'}`
+
+/** How many variants each floor comes in, so the boards and tiles don't repeat every tile. */
+export const FLOOR_VARIANTS = 4
+
+/**
+ * The variant of the floor tile at (x, y): it steps by one along each row, so a variant always
+ * knows its west neighbour's (one less) and boards carry on across the join; rows are offset.
+ */
+export function floorVariant(x: number, y: number): number {
+  return (((x + y) % FLOOR_VARIANTS) + FLOOR_VARIANTS) % FLOOR_VARIANTS
+}
 
 export function floorKind(zone: TileZone, area: TileArea, entrance: boolean): FloorKind {
   if (entrance) return 'entrance'

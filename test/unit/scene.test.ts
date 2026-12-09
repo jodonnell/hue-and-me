@@ -1,4 +1,10 @@
-import { canKey, parseStationKey, stationKey } from '@/src/render/artKeys'
+import {
+  FLOOR_VARIANTS,
+  canKey,
+  floorVariant,
+  parseStationKey,
+  stationKey,
+} from '@/src/render/artKeys'
 import {
   carriedCanOffset,
   backWallRun,
@@ -26,14 +32,27 @@ describe('planFloor', () => {
   })
 
   it('marks special floor areas', () => {
+    // The kind of floor, without its variant.
     const keyAt = (x: number, y: number) =>
-      planFloor(layout).find((p) => p.x === x && p.y === y)?.key
+      planFloor(layout)
+        .find((p) => p.x === x && p.y === y)
+        ?.key.replace(/\/\d+$/, '')
     expect(keyAt(1, 7)).toBe('floor/queue')
     expect(keyAt(8, 3)).toBe('floor/equipment')
     expect(keyAt(12, 6)).toBe('floor/opening')
     expect(keyAt(6, 12)).toBe('floor/entrance')
     expect(keyAt(5, 5)).toBe('floor/employee')
     expect(keyAt(5, 9)).toBe('floor/customer')
+  })
+})
+
+describe('floor variants', () => {
+  it('step along each row, so every tile knows its west neighbour', () => {
+    for (const plan of planFloor(layout)) {
+      const variant = Number(plan.key.split('/')[2])
+      expect(variant).toBe(floorVariant(plan.x, plan.y))
+      expect(floorVariant(plan.x + 1, plan.y)).toBe((variant + 1) % FLOOR_VARIANTS)
+    }
   })
 })
 

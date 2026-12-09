@@ -1,7 +1,8 @@
 import { BlurFilter, Container, Graphics, Sprite, Texture, type Renderer } from 'pixi.js'
 import type { StoreLayout } from '@/src/sim'
 import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
-import { LIGHT_CONFIG, planLampLights, planSunPatches, planWallShade } from './lighting'
+import { LIGHT_CONFIG, planLampLights, planWallShade, sunPatches, type Ambience } from './lighting'
+import type { Doorway } from './storeDecor'
 import { PALETTE } from './palette'
 
 /*
@@ -30,8 +31,12 @@ export interface Lighting {
   ambient: Container
   /** Lays the lights out for a new layout. */
   build(layout: StoreLayout): void
+  /** Sunlight through the front doors, `openness` 0 shut .. 1 open (as the doors slide). */
+  updateSun(doors: readonly { door: Doorway; openness: number }[]): void
   /** Fits the screen-space layer to the canvas and sways the leaves (not with `still`). */
   update(width: number, height: number, nowMs: number, still: boolean): void
+  /** Dims or brightens the lamps, the sun and the vignette for the time of day. */
+  setAmbience(ambience: Ambience): void
   /** Turns the mood lighting off (high contrast), or back on. */
   setEnabled(on: boolean): void
   destroy(): void
@@ -53,6 +58,21 @@ export function createLighting(renderer: Renderer): Lighting {
     leaves.alpha = FOLIAGE_ALPHA
   }
   ambient.addChild(vignette, leftLeaves, rightLeaves)
+
+  let sun: Graphics | null = null
+  let sunKey = ''
+
+  /** Redraws the sunlight through the front doors as their leaves slide (only when they move). */
+  function updateSun(doors: readonly { door: Doorway; openness: number }[]): void {
+    if (!sun) return
+    const key = doors.map((d) => d.openness.toFixed(3)).join(',')
+    if (key === sunKey) return
+    sunKey = key
+    sun.clear()
+    for (const { door, openness } of doors) {
+      for (const patch of sunPatches(door, openness)) sun.poly(patch).fill(0xffe2a8)
+    }
+  }
 
   function build(layout: StoreLayout): void {
     for (const child of floor.removeChildren()) child.destroy()
@@ -79,10 +99,10 @@ export function createLighting(renderer: Renderer): Lighting {
         })
       }
     }
-    const sun = new Graphics()
-    for (const patch of planSunPatches(layout)) sun.poly(patch).fill(0xffe2a8)
-    sun.alpha = SUN_ALPHA
+    sun = new Graphics()
+    sun.alpha = SUN_ALPHA * sunStrength
     sun.blendMode = 'add'
+    sunKey = ''
     floor.addChild(shadeLayer, sun)
 
     for (const lamp of planLampLights(layout)) {
@@ -119,6 +139,14 @@ export function createLighting(renderer: Renderer): Lighting {
     rightLeaves.rotation = -sway * 0.8
   }
 
+  let sunStrength = 1
+  function setAmbience(ambience: Ambience): void {
+    lights.alpha = Math.max(0, Math.min(1, ambience.lamps))
+    sunStrength = Math.max(0, ambience.sun)
+    if (sun) sun.alpha = SUN_ALPHA * sunStrength
+    vignette.alpha = Math.min(1, VIGNETTE_ALPHA + (1 - ambience.brightness) * 0.7)
+  }
+
   function setEnabled(on: boolean): void {
     floor.visible = on
     lights.visible = on
@@ -130,7 +158,9 @@ export function createLighting(renderer: Renderer): Lighting {
     lights,
     ambient,
     build,
+    updateSun,
     update,
+    setAmbience,
     setEnabled,
     destroy() {
       floor.destroy({ children: true })

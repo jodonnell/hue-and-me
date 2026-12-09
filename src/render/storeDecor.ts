@@ -57,6 +57,21 @@ export const DOOR_CONFIG = {
   openFade: 0.7,
 } as const
 
+/**
+ * The front door's glass leaves, shared by their art and the sunlight through them (rendering
+ * only): height in world pixels, the glass inside the frame (tiles in from each side, pixels from
+ * the bottom and top), and the open/closed plaque on the west leaf (tiles along it, pixels up).
+ */
+export const DOOR_LEAF = {
+  /** Where the glass stands across the entrance tile (fraction of the tile, south of its middle). */
+  line: 0.55,
+  height: 64,
+  glassInset: 0.06,
+  glassBottom: 5,
+  glassTop: 59,
+  plaque: { u0: 0.14, u1: 0.78, z0: 32, z1: 47 },
+} as const
+
 /** Thickness (tiles) of a wall decoration's footprint, just inside the wall's face. */
 const DECOR_DEPTH = 0.001
 

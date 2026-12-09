@@ -1,4 +1,4 @@
-import { Container, Graphics, Text } from 'pixi.js'
+import { Container, Graphics } from 'pixi.js'
 import {
   CONFIG,
   SEALED_STATES,
@@ -10,6 +10,7 @@ import {
   type StationType,
 } from '@/src/sim'
 import {
+  FLOOR_VARIANTS,
   parseStationKey,
   type ArtKey,
   type CharacterLook,
@@ -19,11 +20,30 @@ import {
   type DoorSign,
   type WallRun,
 } from './artKeys'
-import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
+import { worldToScreen } from './iso'
 import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
-import { PALETTE, mix, shade, tint } from './palette'
+import { PALETTE, shade, tint } from './palette'
 import { ART_HEIGHTS, MIXER_CANISTERS } from './artHeights'
 import { shelfParts, type ShelfPart } from './shelfArt'
+import {
+  EDGE,
+  INK,
+  block,
+  cylinder,
+  edgeOf,
+  faceQuad,
+  facePoint,
+  faceText,
+  floorQuad,
+  panel,
+  shadow,
+  splat,
+  withLettering,
+  type CylinderSpec,
+  type WallFace,
+} from './art/kit'
+import { DOOR_LEAF } from './storeDecor'
+import { MATERIALS, hash2, painted, withColors, type Material } from './art/materials'
 import {
   registerLayout,
   registerMonitorFaces,
@@ -38,23 +58,6 @@ import {
  * uses this; swap the atlas for sprite sheets and this file can go.
  */
 
-/** Characters keep the bold ink outline; everything else gets a softer, warm brown edge. */
-const INK = PALETTE.ink
-const EDGE = PALETTE.edge
-const OUTLINE = 2.2
-
-/** The edge colour for a shape of `color`: its own colour, darkened, leaning brown. */
-function edgeOf(color: number): number {
-  return mix(shade(color, 0.6), EDGE, 0.35)
-}
-const FONT = 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
-
-/**
- * Where `faceText` puts lettering while an image is being drawn: over all of its shapes (only
- * used where nothing in the same image stands in front of the words).
- */
-let lettering: Container | null = null
-
 /**
  * Draws the image for `key` into a new container (shapes, and any lettering over them),
  * anchored at (0, 0).
@@ -63,19 +66,46 @@ export function drawPlaceholder(key: ArtKey): Container {
   const root = new Container()
   const g = new Graphics()
   const words = new Container()
-  root.addChild(g, words)
-  lettering = words
-  try {
-    drawInto(g, key)
-  } finally {
-    lettering = null
-  }
+  const holder = new Container()
+  holder.addChild(g, words)
+  root.addChild(holder)
+  enlargeDecor(holder, key)
+  withLettering(words, () => drawInto(g, key))
   return root
 }
 
+/**
+ * Posters and the sign are drawn at their original size, then enlarged and lifted on the (taller)
+ * wall: scaling evenly about a point on the wall's face keeps them flat on it.
+ */
+const DECOR_ENLARGE: Partial<Record<DecorKind, { scale: number; lift: number }>> = {
+  storeSign: { scale: 1.25, lift: 18 },
+  swatchPoster: { scale: 1.28, lift: 14 },
+  brandPoster: { scale: 1.28, lift: 14 },
+  primerPoster: { scale: 1.28, lift: 14 },
+}
+/** The height on the wall (in the original drawing) that posters are enlarged about. */
+const DECOR_MIDDLE = 67
+
+function enlargeDecor(holder: Container, key: ArtKey): void {
+  if (!key.startsWith('decor/')) return
+  const [, kind, face] = key.split('/') as [string, DecorKind, DecorFace]
+  const enlarge = DECOR_ENLARGE[kind]
+  if (!enlarge) return
+  const width = kind === 'storeSign' ? 2 : 1
+  const middle = decorPoint(face, width, width / 2, DECOR_MIDDLE)
+  const lifted = decorPoint(face, width, width / 2, DECOR_MIDDLE + enlarge.lift)
+  holder.pivot.set(middle.x, middle.y)
+  holder.position.set(lifted.x, lifted.y)
+  holder.scale.set(enlarge.scale)
+}
+
 function drawInto(g: Graphics, key: ArtKey): void {
-  if (key.startsWith('floor/')) drawFloor(g, key.slice('floor/'.length))
-  else if (key.startsWith('wall/back/')) drawBackWall(g, key.slice('wall/back/'.length) as WallRun)
+  if (key.startsWith('floor/')) {
+    const [, kind, variant] = key.split('/')
+    drawFloor(g, kind, Number(variant))
+  } else if (key.startsWith('wall/back/'))
+    drawBackWall(g, key.slice('wall/back/'.length) as WallRun)
   else if (key === 'wall/front') drawLedge(g, ART_HEIGHTS.frontWall)
   else if (key === 'wall/front/plant') {
     drawLedge(g, ART_HEIGHTS.frontWall)
@@ -106,136 +136,6 @@ function drawInto(g: Graphics, key: ArtKey): void {
 
 // ---------------------------------------------------------------------------------------------
 // Building blocks
-
-interface BlockSpec {
-  u0: number
-  v0: number
-  u1: number
-  v1: number
-  /** Height of the block, and of its base above the floor, in pixels. */
-  h: number
-  z0?: number
-  /** Corner radius in tiles. */
-  r?: number
-  top: number
-  side: number
-  outline?: number
-}
-
-/**
- * A rounded block: the footprint extruded upwards, sides shaded darker towards the floor, with
- * an ink outline around the whole silhouette. The outline is drawn as thick strokes under every
- * slice, which the slice fills then cover, so only the outer edge stays visible.
- */
-function block(g: Graphics, spec: BlockSpec): void {
-  const { u0, v0, u1, v1, h, top, side } = spec
-  const z0 = spec.z0 ?? 0
-  const r = spec.r ?? 0.1
-  const outline = spec.outline ?? OUTLINE
-  const steps = Math.max(1, Math.ceil(h / 3))
-  const slice = (i: number) => isoRoundedRect(u0, v0, u1, v1, z0 + (h * i) / steps, r)
-  const edge = edgeOf(side)
-  for (let i = 0; i <= steps; i++) {
-    g.poly(slice(i)).stroke({ width: outline * 2, color: edge, join: 'round' })
-  }
-  for (let i = 0; i <= steps; i++) {
-    g.poly(slice(i)).fill(mix(shade(side, 0.28), side, i / steps))
-  }
-  // Clean vertical edges at the left, right and front of the silhouette (the stacked slice
-  // outlines alone leave them slightly ragged).
-  const bottom = slice(0)
-  const { left, right, front } = extremes(bottom)
-  for (const index of [left, right]) {
-    g.moveTo(bottom[index], bottom[index + 1]).lineTo(bottom[index], bottom[index + 1] - h)
-  }
-  g.stroke({ width: outline, color: edge, cap: 'round' })
-  if (r <= 0.02) {
-    // A sharp front corner between the two visible faces.
-    g.moveTo(bottom[front], bottom[front + 1])
-      .lineTo(bottom[front], bottom[front + 1] - h)
-      .stroke({ width: Math.max(1, outline * 0.6), color: shade(side, 0.45) })
-  }
-  g.poly(slice(steps))
-    .fill(top)
-    .stroke({ width: 2, color: shade(top, 0.35), join: 'round' })
-  // Soft highlight on the top face, towards the light (north-west).
-  g.poly(isoRoundedRect(u0 + 0.06, v0 + 0.06, (u0 + u1) / 2, (v0 + v1) / 2, z0 + h, r)).fill({
-    color: 0xffffff,
-    alpha: 0.18,
-  })
-}
-
-/** Indices (of x values) in a flat point list of the leftmost, rightmost and lowest points. */
-function extremes(points: number[]): { left: number; right: number; front: number } {
-  let left = 0
-  let right = 0
-  let front = 0
-  for (let i = 0; i < points.length; i += 2) {
-    if (points[i] < points[left]) left = i
-    if (points[i] > points[right]) right = i
-    if (points[i + 1] > points[front + 1]) front = i
-  }
-  return { left, right, front }
-}
-
-/** A soft shadow on the floor around a footprint. */
-function shadow(g: Graphics, u0: number, v0: number, u1: number, v1: number, alpha = 0.2): void {
-  // A few widening layers, so the shadow is dark under the object and fades out softly.
-  for (const [grow, share] of [
-    [0.16, 0.3],
-    [0.09, 0.35],
-    [0.03, 0.45],
-  ]) {
-    g.poly(
-      isoRoundedRect(
-        u0 - 0.03 - grow / 2,
-        v0 + 0.02 - grow / 2,
-        u1 + 0.08 + grow,
-        v1 + 0.1 + grow,
-        0,
-        0.25 + grow
-      )
-    ).fill({ color: PALETTE.shadow, alpha: alpha * share })
-  }
-}
-
-interface CylinderSpec {
-  u: number
-  v: number
-  /** Radius in tiles. */
-  r: number
-  z0: number
-  h: number
-  body: number
-  top: number
-  band?: number
-}
-
-/** An upright cylinder (cans, tubs, bins), outlined, with a highlight stripe. */
-function cylinder(g: Graphics, spec: CylinderSpec): void {
-  const { rx, ry } = isoCircleRadii(spec.r)
-  const base = worldToScreen(spec.u, spec.v, spec.z0)
-  const topY = base.y - spec.h
-  const edge = edgeOf(spec.body)
-  g.ellipse(base.x, base.y, rx, ry)
-    .fill(shade(spec.body, 0.25))
-    .stroke({ width: OUTLINE * 0.8, color: edge })
-  g.rect(base.x - rx, topY, rx * 2, spec.h).fill(shade(spec.body, 0.08))
-  if (spec.band !== undefined) {
-    g.rect(base.x - rx, topY + spec.h * 0.35, rx * 2, spec.h * 0.35).fill(spec.band)
-  }
-  // Rounded shading: a highlight towards the light, the far side in shade.
-  g.rect(base.x - rx * 0.6, topY, rx * 0.35, spec.h).fill({ color: 0xffffff, alpha: 0.3 })
-  g.rect(base.x + rx * 0.4, topY, rx * 0.6, spec.h).fill({ color: PALETTE.shadow, alpha: 0.12 })
-  g.moveTo(base.x - rx, base.y)
-    .lineTo(base.x - rx, topY)
-    .moveTo(base.x + rx, base.y)
-    .lineTo(base.x + rx, topY)
-    .stroke({ width: OUTLINE * 0.8, color: edge })
-  g.ellipse(base.x, topY, rx, ry)
-    .fill(spec.top)
-    .stroke({ width: OUTLINE * 0.8, color: edgeOf(spec.top) })
-}
 
 /** Where a mixer canister's label is centred below its top, and its half height, in pixels. */
 const LABEL_FROM_TOP = 10
@@ -303,20 +203,14 @@ function ingredientSymbol(
   }
 }
 
-/** A filled, outlined polygon. */
-function panel(g: Graphics, points: number[], color: number, outline = 2): void {
-  g.poly(points).fill(color)
-  if (outline > 0) g.stroke({ width: outline, color: EDGE, join: 'round' })
-}
-
 // ---------------------------------------------------------------------------------------------
 // Floor, walls and door
 
-function drawFloor(g: Graphics, kind: string): void {
+function drawFloor(g: Graphics, kind: string, variant: number): void {
   const employee =
     kind === 'employee' || kind === 'equipment' || kind === 'opening' || kind === 'doorway'
-  if (employee) woodFloor(g)
-  else stoneFloor(g)
+  if (employee) woodFloor(g, variant)
+  else stoneFloor(g, variant)
 
   if (kind === 'queue') {
     // Footprints marking where customers line up.
@@ -345,32 +239,45 @@ function drawFloor(g: Graphics, kind: string): void {
   }
 }
 
-/** A flat quad on the floor, from (u0, v0) to (u1, v1) in tiles. */
-function floorQuad(u0: number, v0: number, u1: number, v1: number): number[] {
-  return isoRoundedRect(u0, v0, u1, v1, 0, 0, 0)
-}
+/** Boards to a floor tile, running east-west. */
+const PLANK_ROWS = 4
 
-/** Where each board's end joint falls, so neighbouring rows of boards don't line up. */
-const PLANK_JOINTS = [0.34, 0.78, 0.12, 0.58]
+/**
+ * Where board `row` has its end joint in a floor tile of `variant` (0..1 along the tile), and the
+ * tone of the board that runs east from that joint into the next tile. Fixed per variant, so a
+ * tile can draw its west neighbour's board (variant - 1) carrying on up to its own joint.
+ */
+function plankJoint(variant: number, row: number): number {
+  return 0.12 + 0.76 * hash2(variant * 7 + 1, row * 3 + 2)
+}
+function plankTone(variant: number, row: number): number {
+  const tones = PALETTE.floorPlanks
+  return tones[Math.floor(hash2(variant * 5 + 3, row * 11 + 1) * tones.length) % tones.length]
+}
 
 /**
  * Warm floorboards running east-west, four to a tile, each a slightly different tone with an end
- * joint and a little grain. No line round the tile, so the boards run on across the floor.
+ * joint and a little grain. Boards carry on across tiles (see `plankJoint`), and there's no line
+ * round the tile, so the floor reads as one.
  */
-function woodFloor(g: Graphics): void {
-  const tones = PALETTE.floorPlanks
-  const rows = PLANK_JOINTS.length
-  for (let i = 0; i < rows; i++) {
-    const v0 = i / rows
-    const v1 = (i + 1) / rows
-    const joint = PLANK_JOINTS[i]
-    // Two lengths of board meeting at the joint, the second a shade off the first.
-    g.poly(floorQuad(0, v0, joint, v1)).fill(tones[i % tones.length])
-    g.poly(floorQuad(joint, v0, 1, v1)).fill(tones[(i + 2) % tones.length])
-    // Grain: a faint lighter streak along each board.
-    const a = worldToScreen(0.05, v0 + (v1 - v0) * 0.4)
-    const b = worldToScreen(0.95, v0 + (v1 - v0) * 0.4)
-    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1, color: 0xffffff, alpha: 0.08 })
+function woodFloor(g: Graphics, variant: number): void {
+  const west = (variant + FLOOR_VARIANTS - 1) % FLOOR_VARIANTS
+  for (let i = 0; i < PLANK_ROWS; i++) {
+    const v0 = i / PLANK_ROWS
+    const v1 = (i + 1) / PLANK_ROWS
+    const joint = plankJoint(variant, i)
+    g.poly(floorQuad(0, v0, joint, v1)).fill(plankTone(west, i))
+    g.poly(floorQuad(joint, v0, 1, v1)).fill(plankTone(variant, i))
+    // Grain: faint streaks along each board, lighter and darker.
+    for (const [t, color, alpha] of [
+      [0.35, 0xffffff, 0.08],
+      [0.7, PALETTE.employeeFloorLine, 0.12],
+    ] as const) {
+      const s0 = hash2(variant + t, i) * 0.4
+      const a = worldToScreen(s0, v0 + (v1 - v0) * t)
+      const b = worldToScreen(s0 + 0.5, v0 + (v1 - v0) * t)
+      g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1, color, alpha })
+    }
     const c = worldToScreen(joint, v0)
     const d = worldToScreen(joint, v1)
     g.moveTo(c.x, c.y).lineTo(d.x, d.y).stroke({
@@ -379,28 +286,34 @@ function woodFloor(g: Graphics): void {
       alpha: 0.6,
     })
   }
-  for (let i = 0; i <= rows; i++) {
-    const a = worldToScreen(0, i / rows)
-    const b = worldToScreen(1, i / rows)
+  for (let i = 0; i <= PLANK_ROWS; i++) {
+    const a = worldToScreen(0, i / PLANK_ROWS)
+    const b = worldToScreen(1, i / PLANK_ROWS)
     g.moveTo(a.x, a.y).lineTo(b.x, b.y)
   }
   g.stroke({ width: 1.3, color: PALETTE.employeeFloorLine, alpha: 0.55 })
 }
 
-/** Shades of the big stone tiles, so the floor has a gentle variation. */
-const STONE_SHADES = [0, 0.025, 0.04, 0.015]
-
-/** Pale stone tiles, four to a floor tile, with grout and a soft polish towards the light. */
-function stoneFloor(g: Graphics): void {
+/** Pale stone tiles, four to a floor tile, each a touch different, with grout and a polish. */
+function stoneFloor(g: Graphics, variant: number): void {
   const base = PALETTE.customerFloor
   for (let i = 0; i < 4; i++) {
     const u0 = (i % 2) * 0.5
     const v0 = Math.floor(i / 2) * 0.5
-    g.poly(floorQuad(u0, v0, u0 + 0.5, v0 + 0.5)).fill(shade(base, STONE_SHADES[i]))
+    const tone = hash2(variant * 4 + i, 9)
+    g.poly(floorQuad(u0, v0, u0 + 0.5, v0 + 0.5)).fill(
+      tone < 0.5 ? shade(base, tone * 0.07) : tint(base, (tone - 0.5) * 0.25)
+    )
     g.poly(floorQuad(u0 + 0.04, v0 + 0.04, u0 + 0.26, v0 + 0.26)).fill({
       color: 0xffffff,
       alpha: 0.22,
     })
+    // A faint cloud in the stone.
+    const p = worldToScreen(
+      u0 + 0.15 + 0.2 * hash2(i, variant),
+      v0 + 0.15 + 0.2 * hash2(variant, i)
+    )
+    g.ellipse(p.x, p.y, 9, 3.5).fill({ color: PALETTE.customerFloorLine, alpha: 0.12 })
   }
   for (const t of [0, 0.5]) {
     const a = worldToScreen(0, t)
@@ -422,28 +335,6 @@ const TRIM = 7
 /** Subway tile rows on a tall wall, in pixels, and tiles across one floor tile's width. */
 const SUBWAY_ROW = 8
 const SUBWAY_ACROSS = 5
-
-type WallFace = 'south' | 'east'
-
-/**
- * A quad on a vertical face: on a south face (constant v = `at`) from u = a0 to a1, on an east
- * face (constant u = `at`) from v = a0 to a1, between heights z0 and z1.
- */
-function faceQuad(
-  face: WallFace,
-  at: number,
-  a0: number,
-  a1: number,
-  z0: number,
-  z1: number
-): number[] {
-  return face === 'south' ? southFace(a0, a1, at, z0, z1) : eastFace(at, a0, a1, z0, z1)
-}
-
-/** A point on a vertical face (see `faceQuad`). */
-function facePoint(face: WallFace, at: number, a: number, z: number) {
-  return face === 'south' ? worldToScreen(a, at, z) : worldToScreen(at, a, z)
-}
 
 /**
  * The inside face of a tall wall, one tile wide: teal wainscot under a cream rail, then cream
@@ -601,7 +492,7 @@ function drawLowWarehouseDoor(g: Graphics): void {
 
 type StationArt = (g: Graphics, w: number, h: number, facing: Direction) => void
 
-function counterBody(g: Graphics, w: number, h: number, top: number = PALETTE.counterTop): void {
+function counterBody(g: Graphics, w: number, h: number, top?: number): void {
   shadow(g, 0, 0, w, h)
   block(g, {
     u0: 0.03,
@@ -610,8 +501,9 @@ function counterBody(g: Graphics, w: number, h: number, top: number = PALETTE.co
     v1: h - 0.08,
     h: ART_HEIGHTS.counter,
     r: 0.08,
-    top,
-    side: PALETTE.counterBody,
+    // A marble top, or (the storage counter) a wooden one, on the teal body.
+    material:
+      top === undefined ? MATERIALS.marble : withColors(MATERIALS.wood, top, PALETTE.counterBody),
   })
   // Panel seams on the customer-facing front.
   for (let i = 1; i < w; i++) {
@@ -620,26 +512,6 @@ function counterBody(g: Graphics, w: number, h: number, top: number = PALETTE.co
     g.moveTo(a.x, a.y).lineTo(b.x, b.y)
   }
   g.stroke({ width: 1.5, color: shade(PALETTE.counterBody, 0.3) })
-  if (top === PALETTE.counterTop) marbleVeins(g, w, h, ART_HEIGHTS.counter)
-}
-
-/** Faint grey veins across a marble top `w` by `h` tiles at height `z`, one or two per tile. */
-function marbleVeins(g: Graphics, w: number, h: number, z: number): void {
-  for (let i = 0; i < Math.max(w, h); i++) {
-    const along = w >= h
-    const at = (a: number, b: number) =>
-      along
-        ? worldToScreen(i + a, 0.1 + b * (h - 0.2), z)
-        : worldToScreen(0.1 + b * (w - 0.2), i + a, z)
-    const p0 = at(0.15, 0.2)
-    const p1 = at(0.45, 0.55)
-    const p2 = at(0.8, 0.7)
-    g.moveTo(p0.x, p0.y).quadraticCurveTo(p1.x, p1.y - 3, p2.x, p2.y)
-    const q0 = at(0.5, 0.15)
-    const q1 = at(0.7, 0.4)
-    g.moveTo(q0.x, q0.y).lineTo(q1.x, q1.y)
-  }
-  g.stroke({ width: 1, color: PALETTE.counterVein, alpha: 0.7, cap: 'round' })
 }
 
 /**
@@ -673,7 +545,7 @@ function shelfFrame(
   facing: Direction,
   layer: ShelfPart['layer']
 ): void {
-  const wood = { top: PALETTE.woodLight, side: PALETTE.wood, outline: 2 }
+  const wood = { material: MATERIALS.wood, outline: 2 }
   for (const part of shelfParts(w, h, facing)) {
     if (part.layer !== layer) continue
     const { u0, v0, u1, v1, z0, h: height } = part
@@ -692,8 +564,7 @@ function crate(g: Graphics, height: number, brand?: string): void {
     v1: 0.92,
     h: height,
     r: 0.06,
-    top: PALETTE.woodLight,
-    side: PALETTE.wood,
+    material: MATERIALS.wood,
   })
   for (const z of [height * 0.35, height * 0.7]) {
     const a = worldToScreen(0.1, 0.92, z)
@@ -744,7 +615,7 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
   },
 
   autoLidHammer(g) {
-    drawLidBench(g, PALETTE.metal, PALETTE.metalDark, false)
+    drawLidBench(g, MATERIALS.steel, false)
     // A press on a post behind the lid spot, its head hanging over the can.
     block(g, {
       u0: 0.66,
@@ -754,8 +625,7 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
       z0: 40,
       h: 58,
       r: 0.03,
-      top: PALETTE.shakerBody,
-      side: shade(PALETTE.shakerBody, 0.2),
+      material: painted(shade(PALETTE.shakerBody, 0.2), PALETTE.shakerBody),
       outline: 2,
     })
     block(g, {
@@ -766,8 +636,7 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
       z0: 98,
       h: 10,
       r: 0.03,
-      top: PALETTE.shakerBody,
-      side: shade(PALETTE.shakerBody, 0.2),
+      material: painted(shade(PALETTE.shakerBody, 0.2), PALETTE.shakerBody),
       outline: 2,
     })
     const light = worldToScreen(0.94, 0.6, 30)
@@ -810,7 +679,7 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
   },
 
   lidStation(g) {
-    drawLidBench(g, PALETTE.woodLight, PALETTE.wood, true)
+    drawLidBench(g, MATERIALS.wood, true)
   },
 
   shaker(g) {
@@ -892,7 +761,7 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
     const z = ART_HEIGHTS.counter
     const till = 16
     const { body } = layout
-    block(g, { ...body, z0: z, h: till, r: 0.06, top: PALETTE.metal, side: PALETTE.metalDark })
+    block(g, { ...body, z0: z, h: till, r: 0.06, material: MATERIALS.steel })
     // The cash drawer's front, when the cashier's side is one of the visible faces.
     if (layout.operatorSide === 'south') {
       panel(
@@ -977,7 +846,7 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
 
   worktable(g, w, h) {
     shadow(g, 0, 0, w, h)
-    const wood = { top: PALETTE.woodLight, side: PALETTE.wood, outline: 2 }
+    const wood = { material: MATERIALS.wood, outline: 2 }
     const z = ART_HEIGHTS.counter
     for (const [u, v] of [
       [0.08, 0.1],
@@ -1004,7 +873,7 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
   supplyRack(g, w, h) {
     // Metal shelving with jugs of ingredients and tubs of sheen on two shelves.
     shadow(g, 0, 0, w, h)
-    const metal = { top: PALETTE.metal, side: PALETTE.metalDark, outline: 2 }
+    const metal = { material: MATERIALS.steel, outline: 2 }
     const post = (u: number, v: number) =>
       block(g, { u0: u, v0: v, u1: u + 0.08, v1: v + 0.08, h: 92, r: 0.02, ...metal })
     post(0.06, 0.12)
@@ -1053,7 +922,7 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
   cartridgeRack(g, w, h) {
     // Cartridges of every ingredient stood in a rack, their caps the ingredient's color.
     shadow(g, 0, 0, w, h)
-    const metal = { top: PALETTE.metal, side: PALETTE.metalDark, outline: 2 }
+    const metal = { material: MATERIALS.steel, outline: 2 }
     const along = Math.max(w, h)
     for (const z of [4, 50]) {
       block(g, { u0: 0.06, v0: 0.2, u1: w - 0.06, v1: h - 0.2, z0: z, h: 5, r: 0.02, ...metal })
@@ -1101,8 +970,7 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
           v1: v + 0.94,
           h: 8,
           r: 0.02,
-          top: PALETTE.wood,
-          side: shade(PALETTE.wood, 0.2),
+          material: MATERIALS.darkWood,
           outline: 2,
         })
         const levels = (u + v) % 2 === 0 ? 3 : 2
@@ -1115,8 +983,7 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
             z0: 8 + level * 26,
             h: 24,
             r: 0.04,
-            top: tint(PALETTE.woodLight, 0.3),
-            side: PALETTE.woodLight,
+            material: MATERIALS.cardboard,
             outline: 2,
           })
         }
@@ -1160,7 +1027,7 @@ function warehouseShelf(
   item: (u: number, v: number, z: number) => void
 ): void {
   shadow(g, 0, 0, w, h)
-  const metal = { top: PALETTE.metal, side: PALETTE.metalDark, outline: 2 }
+  const metal = { material: MATERIALS.steel, outline: 2 }
   for (const z of [0, 44]) {
     block(g, { u0: 0.05, v0: 0.12, u1: w - 0.05, v1: h - 0.12, z0: z, h: 6, r: 0.02, ...metal })
     for (let u = 0; u < w; u++) for (let v = 0; v < h; v++) item(u, v, z + 6)
@@ -1183,8 +1050,7 @@ function drawCanCase(g: Graphics, u: number, v: number, z: number): void {
     z0: z,
     h: 30,
     r: 0.04,
-    top: tint(PALETTE.can, 0.2),
-    side: PALETTE.can,
+    material: painted(PALETTE.can, tint(PALETTE.can, 0.2)),
     outline: 2,
   })
   const { rx, ry } = isoCircleRadii(0.11)
@@ -1210,8 +1076,7 @@ function drawSheenCase(g: Graphics, u: number, v: number, z: number, band: numbe
     z0: z,
     h: 26,
     r: 0.04,
-    top: tint(PALETTE.woodLight, 0.3),
-    side: PALETTE.woodLight,
+    material: MATERIALS.cardboard,
     outline: 2,
   })
   g.poly(southFace(u + 0.14, u + 0.86, v + 0.78, z + 9, z + 17)).fill(band)
@@ -1219,22 +1084,65 @@ function drawSheenCase(g: Graphics, u: number, v: number, z: number, band: numbe
   g.star(p.x, p.y, 4, 5, 2).fill(0xffffff).stroke({ width: 1, color: EDGE })
 }
 
-/** The mixer: a body with a nozzle and the ingredient canisters on top. */
+/**
+ * The mixer: a glossy cabinet on a dark plinth, with a dispensing alcove and nozzle on the front,
+ * a control panel (a little screen and two knobs) on the side, vents, and the ingredient
+ * canisters on top.
+ */
 function drawMixer(g: Graphics, body: number): void {
   shadow(g, 0, 0, 1, 1)
+  const top = ART_HEIGHTS.mixer
+  block(g, {
+    u0: 0.12,
+    v0: 0.12,
+    u1: 0.88,
+    v1: 0.88,
+    h: 8,
+    r: 0.08,
+    top: shade(body, 0.5),
+    side: shade(body, 0.55),
+    outline: 2,
+  })
   block(g, {
     u0: 0.1,
     v0: 0.1,
     u1: 0.9,
     v1: 0.9,
-    h: ART_HEIGHTS.mixer,
-    top: tint(body, 0.45),
-    side: body,
+    z0: 6,
+    h: top - 6,
+    r: 0.1,
+    material: painted(body, tint(body, 0.45)),
   })
-  // Dispensing nozzle and a drip of tint on the front.
-  panel(g, southFace(0.36, 0.64, 0.9, 16, 40), 0x2f3550)
-  const drip = worldToScreen(0.5, 0.9, 14)
-  g.circle(drip.x, drip.y, 4).fill(PALETTE.pigments[0]).stroke({ width: 1.5, color: EDGE })
+  // The dispensing alcove: a dark recess with a nozzle and a drip of tint.
+  panel(g, southFace(0.32, 0.68, 0.9, 14, 44), shade(body, 0.6), 1.5)
+  g.poly(southFace(0.34, 0.66, 0.9, 14, 18)).fill(PALETTE.metal)
+  const nozzle = worldToScreen(0.5, 0.9, 42)
+  g.roundRect(nozzle.x - 4, nozzle.y - 2, 8, 9, 2)
+    .fill(PALETTE.metal)
+    .stroke({ width: 1.2, color: EDGE })
+  const drip = worldToScreen(0.5, 0.9, 24)
+  g.ellipse(drip.x, drip.y - 2, 2.5, 4).fill(PALETTE.pigments[0])
+  // Control panel on the east face: screen and knobs.
+  panel(g, eastFace(0.9, 0.24, 0.76, 34, 54), shade(body, 0.45), 1.5)
+  g.poly(eastFace(0.9, 0.3, 0.56, 40, 50)).fill(PALETTE.screen)
+  g.poly(eastFace(0.9, 0.32, 0.42, 46, 48)).fill({ color: 0xffffff, alpha: 0.6 })
+  for (const [v, color] of [
+    [0.63, PALETTE.doorLock],
+    [0.71, PALETTE.focusWarning],
+  ] as const) {
+    const k = worldToScreen(0.9, v, 45)
+    g.circle(k.x, k.y, 3.2).fill(color).stroke({ width: 1, color: EDGE })
+  }
+  // Vents low on the east face.
+  for (let i = 0; i < 4; i++) {
+    const a0 = worldToScreen(0.9, 0.3 + i * 0.12, 14)
+    const a1 = worldToScreen(0.9, 0.38 + i * 0.12, 14)
+    g.moveTo(a0.x, a0.y).lineTo(a1.x, a1.y)
+    const b0 = worldToScreen(0.9, 0.3 + i * 0.12, 19)
+    const b1 = worldToScreen(0.9, 0.38 + i * 0.12, 19)
+    g.moveTo(b0.x, b0.y).lineTo(b1.x, b1.y)
+  }
+  g.stroke({ width: 1.5, color: shade(body, 0.5), cap: 'round' })
   // The ingredient canisters on top, each with its symbol on a label (the Mixing spec: no
   // ingredient is known by its color alone), in an arc behind the can's spot in the middle.
   // Labels sit near the tops, and the ones further back stand taller, so every label shows
@@ -1275,40 +1183,66 @@ function drawMixer(g: Graphics, body: number): void {
 }
 
 /**
- * One shaker on the tile at (`u`, `v`) of a station's footprint: a body with a clamp plate on
- * top, a round window on the front and a dial on the side.
+ * One shaker on the tile at (`u`, `v`) of a station's footprint, like a little washing machine: a
+ * glossy body on feet, a clamp plate on top, a chrome-ringed porthole on the front and a control
+ * strip with a dial and lights.
  */
 function drawShaker(g: Graphics, u: number, v: number, body: number): void {
   shadow(g, u, v, u + 1, v + 1)
+  const height = ART_HEIGHTS.shaker
+  for (const [fu, fv] of [
+    [0.16, 0.84],
+    [0.84, 0.84],
+    [0.84, 0.16],
+  ]) {
+    const f = worldToScreen(u + fu, v + fv, 0)
+    g.roundRect(f.x - 4, f.y - 5, 8, 6, 2).fill(PALETTE.metalDark)
+  }
   block(g, {
     u0: u + 0.08,
     v0: v + 0.08,
     u1: u + 0.92,
     v1: v + 0.92,
-    h: ART_HEIGHTS.shaker,
-    top: tint(body, 0.45),
-    side: body,
+    z0: 4,
+    h: height - 4,
+    r: 0.12,
+    material: painted(body, tint(body, 0.4)),
   })
+  // The control strip across the top of the front.
+  g.poly(southFace(u + 0.16, u + 0.84, v + 0.92, height - 14, height - 4)).fill(shade(body, 0.35))
+  const dial = worldToScreen(u + 0.3, v + 0.92, height - 9)
+  g.circle(dial.x, dial.y, 4).fill(PALETTE.cream).stroke({ width: 1, color: EDGE })
+  for (const [a, color] of [
+    [0.62, PALETTE.plant],
+    [0.72, PALETTE.doorLock],
+  ] as const) {
+    const l = worldToScreen(u + a, v + 0.92, height - 9)
+    g.circle(l.x, l.y, 2.2).fill(color)
+  }
   block(g, {
     u0: u + 0.26,
     v0: v + 0.26,
     u1: u + 0.74,
     v1: v + 0.74,
-    z0: ART_HEIGHTS.shaker,
-    h: ART_HEIGHTS.shakerClamp - ART_HEIGHTS.shaker,
-    top: PALETTE.metal,
-    side: PALETTE.metalDark,
+    z0: height,
+    h: ART_HEIGHTS.shakerClamp - height,
+    material: MATERIALS.steel,
     outline: 2,
   })
-  // Round window on the front, a dial on the side.
-  const win = worldToScreen(u + 0.5, v + 0.92, 32)
-  g.ellipse(win.x, win.y, 20, 15).fill(0x3a4a5a).stroke({ width: 2.5, color: EDGE })
-  g.ellipse(win.x - 6, win.y - 5, 6, 3).fill({ color: 0xffffff, alpha: 0.6 })
-  const dial = worldToScreen(u + 0.92, v + 0.5, 42)
-  g.circle(dial.x, dial.y, 7).fill(PALETTE.cream).stroke({ width: 2, color: EDGE })
-  g.moveTo(dial.x, dial.y)
-    .lineTo(dial.x + 4, dial.y - 3)
-    .stroke({ width: 2, color: EDGE })
+  // Porthole: chrome ring, dark glass with a swirl of paint, and a shine.
+  const win = worldToScreen(u + 0.5, v + 0.92, 26)
+  g.ellipse(win.x, win.y, 22, 17).fill(PALETTE.metal).stroke({ width: 1.5, color: EDGE })
+  g.ellipse(win.x, win.y, 17, 13).fill(0x2c3644).stroke({ width: 1.5, color: PALETTE.metalDark })
+  g.moveTo(win.x - 10, win.y + 3)
+    .quadraticCurveTo(win.x, win.y - 9, win.x + 10, win.y + 2)
+    .stroke({ width: 3, color: PALETTE.pigments[1], alpha: 0.5, cap: 'round' })
+  g.ellipse(win.x - 6, win.y - 5, 6, 3).fill({ color: 0xffffff, alpha: 0.55 })
+  // A side dial for the timer.
+  const timer = worldToScreen(u + 0.92, v + 0.5, 34)
+  g.circle(timer.x, timer.y, 6).fill(PALETTE.cream).stroke({ width: 1.5, color: EDGE })
+  g.moveTo(timer.x, timer.y)
+    .lineTo(timer.x + 3, timer.y - 3)
+    .stroke({ width: 1.5, color: EDGE })
 }
 
 /** A lightning bolt on a machine's east face (the express shaker, the advanced mixer). */
@@ -1335,9 +1269,9 @@ function bolt(g: Graphics, u: number, v: number, z: number): void {
 }
 
 /** The lid station's bench with its stack of lids (and, for the manual one, a mallet). */
-function drawLidBench(g: Graphics, top: number, side: number, mallet: boolean): void {
+function drawLidBench(g: Graphics, material: Material, mallet: boolean): void {
   shadow(g, 0, 0, 1, 1)
-  block(g, { u0: 0.06, v0: 0.12, u1: 0.94, v1: 0.88, h: 40, r: 0.06, top, side })
+  block(g, { u0: 0.06, v0: 0.12, u1: 0.94, v1: 0.88, h: 40, r: 0.06, material })
   for (const z of [40, 45, 50]) {
     cylinder(g, {
       u: 0.34,
@@ -1358,8 +1292,7 @@ function drawLidBench(g: Graphics, top: number, side: number, mallet: boolean): 
     z0: 40,
     h: 5,
     r: 0.03,
-    top: PALETTE.woodLight,
-    side: PALETTE.wood,
+    material: MATERIALS.wood,
     outline: 2,
   })
   block(g, {
@@ -1370,8 +1303,7 @@ function drawLidBench(g: Graphics, top: number, side: number, mallet: boolean): 
     z0: 40,
     h: 12,
     r: 0.04,
-    top: PALETTE.metal,
-    side: PALETTE.metalDark,
+    material: MATERIALS.steel,
     outline: 2,
   })
 }
@@ -1386,8 +1318,7 @@ function gondola(g: Graphics, w: number, h: number): void {
     v1: h - 0.04,
     h: 74,
     r: 0.06,
-    top: PALETTE.cream,
-    side: tint(PALETTE.wood, 0.25),
+    material: MATERIALS.woodMarble,
   })
 }
 
@@ -1616,41 +1547,6 @@ function drawCan(g: Graphics, state: CanState): void {
 // ---------------------------------------------------------------------------------------------
 // Lettering, stains and decoration
 
-/** How much a vertical face's horizontal lines slope on screen (2:1 tiles). */
-const FACE_SKEW = Math.atan2(TILE_HEIGHT, TILE_WIDTH)
-
-/**
- * Words painted on a vertical face, centred on `at`: a south face (its lines slope down to the
- * right) or an east face (up to the right, read from the south-east).
- */
-function faceText(
-  text: string,
-  at: { x: number; y: number },
-  face: DecorFace,
-  size: number,
-  fill: number,
-  weight: '600' | '800' = '800'
-): void {
-  if (!lettering) return
-  const words = new Text({
-    text,
-    resolution: 2,
-    style: { fontFamily: FONT, fontSize: size, fontWeight: weight, fill, letterSpacing: 0.5 },
-  })
-  words.anchor.set(0.5)
-  words.position.set(at.x, at.y)
-  words.skew.y = face === 'south' ? FACE_SKEW : -FACE_SKEW
-  lettering.addChild(words)
-}
-
-/** A paint splat: a blob with a few flecks around it. */
-function splat(g: Graphics, x: number, y: number, r: number, color: number, alpha = 1): void {
-  g.circle(x, y, r).fill({ color, alpha })
-  g.circle(x + r * 1.35, y - r * 0.55, r * 0.38).fill({ color, alpha })
-  g.circle(x - r * 1.15, y + r * 0.85, r * 0.3).fill({ color, alpha })
-  g.circle(x + r * 0.3, y + r * 1.45, r * 0.26).fill({ color, alpha })
-}
-
 /** Old paint on each apron (front, then a fleck on the back), in character pixels. */
 const APRON_STAINS: Record<CharacterLook, { x: number; y: number; r: number; color: number }[]> = {
   teal: [
@@ -1801,8 +1697,8 @@ function offWall(face: DecorFace, a: number, out: number, z: number) {
 }
 
 /** Heights of a wall lamp: its wall plate, and the rim of its shade; and its size. */
-const LAMP_PLATE = 122
-const LAMP_RIM = 100
+const LAMP_PLATE = 150
+const LAMP_RIM = 128
 const LAMP_SCALE = 1.6
 
 /** A black dome wall lamp on a short arm, high on the wall, with its bulb glowing under it. */
@@ -1864,8 +1760,8 @@ const PLANT_VINES = [
 
 /** A potted plant hung on the wall from a bracket, its vines trailing down the tiles. */
 function drawHangingPlant(g: Graphics, face: DecorFace): void {
-  const hook = offWall(face, 0.5, 0, 120)
-  const pot = offWall(face, 0.5, 0.22, 94)
+  const hook = offWall(face, 0.5, 0, 140)
+  const pot = offWall(face, 0.5, 0.22, 112)
   g.moveTo(hook.x, hook.y)
     .lineTo(pot.x, hook.y + 4)
     .lineTo(pot.x, pot.y - 16)
@@ -1960,7 +1856,7 @@ function drawPottedPlant(g: Graphics, z: number): void {
 }
 
 /** Height of the front door's glass leaves, in world pixels. */
-const DOOR_LEAF_HEIGHT = 64
+const DOOR_LEAF_HEIGHT = DOOR_LEAF.height
 
 /**
  * One sliding glass leaf of the front door, filling its tile along the wall line: a teal frame
@@ -1974,8 +1870,10 @@ function drawDoorLeaf(g: Graphics, sign: DoorSign | 'plain'): void {
   const frame = PALETTE.teal
   // The leaf's top edge and the glass, framed.
   g.poly(isoRoundedRect(0.02, v - 0.05, 0.98, v + 0.05, h, 0)).fill(tint(frame, 0.2))
-  g.poly(southFace(0.06, 0.94, v + 0.05, 5, h - 5)).fill({ color: 0xcfeef2, alpha: 0.38 })
-  g.poly(southFace(0.06, 0.94, v + 0.05, 5, h - 5)).stroke({
+  const inset = DOOR_LEAF.glassInset
+  const glass = southFace(inset, 1 - inset, v + 0.05, DOOR_LEAF.glassBottom, DOOR_LEAF.glassTop)
+  g.poly(glass).fill({ color: 0xcfeef2, alpha: 0.38 })
+  g.poly(glass).stroke({
     width: 5,
     color: frame,
     join: 'round',
@@ -1994,7 +1892,8 @@ function drawDoorLeaf(g: Graphics, sign: DoorSign | 'plain'): void {
     .stroke({ width: 1.5, color: EDGE })
   if (sign === 'plain') return
   const open = sign === 'open'
-  g.poly(southFace(0.14, 0.78, v + 0.05, 32, 47))
+  const { plaque } = DOOR_LEAF
+  g.poly(southFace(plaque.u0, plaque.u1, v + 0.05, plaque.z0, plaque.z1))
     .fill(PALETTE.cream)
     .stroke({ width: 1.5, color: EDGE, join: 'round' })
   faceText(

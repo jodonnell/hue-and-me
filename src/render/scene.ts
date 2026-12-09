@@ -10,6 +10,7 @@ import { ART_HEIGHTS } from './artHeights'
 import {
   customerKey,
   floorKind,
+  floorVariant,
   playerKey,
   stationFrontKey,
   stationKey,
@@ -96,7 +97,7 @@ export function planFloor(layout: StoreLayout): FloorPlan[] {
       const tile = tileAt(layout, x, y)
       if (!tile || (tile.kind !== 'floor' && tile.kind !== 'entrance')) continue
       result.push({
-        key: `floor/${floorKind(tile.zone, tile.area, tile.kind === 'entrance')}`,
+        key: `floor/${floorKind(tile.zone, tile.area, tile.kind === 'entrance')}/${floorVariant(x, y)}`,
         x,
         y,
       })

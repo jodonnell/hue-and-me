@@ -1,6 +1,7 @@
 import {
   Application,
   ColorMatrixFilter,
+  type ColorMatrix,
   Container,
   Graphics,
   Rectangle,
@@ -20,6 +21,7 @@ import {
   type PlayerId,
   type Station,
   type StoreLayout,
+  type DayPhase,
 } from '@/src/sim'
 import { createPlaceholderAtlas, type ArtAtlas } from './atlas'
 import { canKey, type ArtKey, type CharacterLook, type DoorSign } from './artKeys'
@@ -44,6 +46,7 @@ import {
 } from './depth'
 import { createEffectViews } from './effectViews'
 import { createLighting } from './lightViews'
+import { AMBIENCE, easeAmbience, gradeMatrix, type Ambience } from './lighting'
 import {
   customerInDoorway,
   doorAlpha,
@@ -426,9 +429,22 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   contrastFilter.saturate(0.25, true)
   // Normally a warm grade over the store: whites turn cream and the colours richer, as if lit by
   // the warm lamps (high contrast turns it off).
+  // The grade follows the time of day (`AMBIENCE`): morning, open, dusk, the lights out.
   const warmFilter = new ColorMatrixFilter()
-  warmFilter.matrix = [1.03, 0, 0, 0, 0, 0, 0.95, 0, 0, 0, 0, 0, 0.83, 0, 0, 0, 0, 0, 1, 0]
-  warmFilter.saturate(0.12, true)
+  let ambience: Ambience = { ...AMBIENCE.beforeOpening }
+  let gradeKey = ''
+  function updateAmbience(phase: DayPhase, deltaMs: number): void {
+    ambience = easeAmbience(ambience, AMBIENCE[phase], deltaMs, still)
+    const matrix = gradeMatrix(ambience)
+    const key = matrix.map((n) => n.toFixed(3)).join(',')
+    if (key !== gradeKey) {
+      gradeKey = key
+      warmFilter.matrix = matrix as ColorMatrix
+      warmFilter.saturate(0.12, true)
+    }
+    lighting.setAmbience(ambience)
+  }
+  updateAmbience('beforeOpening', 0)
   storeLayer.filters = [warmFilter]
   let contrastOn = false
   const shakeOn = options.screenShake ?? (() => false)
@@ -734,6 +750,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       ticker.lastTime
     )
     lighting.update(app.screen.width, app.screen.height, ticker.lastTime, still)
+    updateAmbience(frame.current.day.phase, ticker.deltaMS)
     const halfSize = config.playerHalfSize / config.positionScale
     for (const view of views) updatePlayer(view, ticker.deltaMS)
     for (const [id, entry] of players) {
@@ -760,6 +777,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       moverSprites.push(view.west, view.east)
       movers.push(view.westFootprint, view.eastFootprint)
     }
+    lighting.updateSun(doors)
     updateTicketHighlight(highlightedCustomer(customerViews, highlightedOrder()), ticker)
     pings.update({
       markers: pingMarkers(),
