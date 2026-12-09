@@ -244,13 +244,13 @@ describe('buying machines', () => {
     expect(reachProblem(full.layout)).toBeNull()
     // A dual shaker first leaves room for two more one-tile machines in the equipment area.
     let dual = ok(addMachine(inBase(atResults()), 'dualShaker'))
-    dual = ok(addMachine(ok(addMachine(dual, 'shaker')), 'mixer'))
+    dual = ok(addMachine(ok(addMachine(dual, 'shaker')), 'lidStation'))
     const built = confirm(dual)
     // The shaker takes the first spot; the dual shaker the two tiles at the east side.
     expect(machinesOf(built.layout).map((s) => [s.machine, s.x, s.y, s.width, s.height])).toEqual([
       ['shaker', 8, 3, 1, 1],
       ['dualShaker', 10, 3, 1, 2],
-      ['mixer', 8, 4, 1, 1],
+      ['lidStation', 8, 4, 1, 1],
     ])
   })
 
@@ -266,16 +266,16 @@ describe('buying machines', () => {
     })
     expect(shop.machines.find((m) => m.kind === 'shaker')?.owned).toBe(1)
     // Two more in the equipment area, then the rest of the staff floor (6.8).
-    expect(shop.machineRoom).toBe(7)
+    expect(shop.machineRoom).toBe(6)
     const early = selectDayHud(inBase({ ...atResults(3), unlocks: startingUnlocks() }), 'p1').shop!
     expect(early.machines.find((m) => m.kind === 'autoLidHammer')).toMatchObject({
       unlocked: false,
       addProblem: 'Locked',
     })
-    // Four in the equipment area and five more on the rest of the staff floor (6.8).
-    expect(early.machineRoom).toBe(9)
+    // Four in the equipment area and four more on the rest of the staff floor (6.8).
+    expect(early.machineRoom).toBe(8)
     // With the warehouse (from day 1, 5.10) there's room for more on its floor.
-    expect(selectDayHud(atResults(3), 'p1').shop!.machineRoom).toBe(21)
+    expect(selectDayHud(atResults(3), 'p1').shop!.machineRoom).toBe(20)
   })
 
   it('rebuilds bought machines from a campaign, in the order bought', () => {

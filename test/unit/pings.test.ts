@@ -275,8 +275,9 @@ describe('where a ping’s marker goes', () => {
       x: 2.5,
       y: 1.5,
     })
+    // The mixer is two tiles long (playtest): the middle of its top.
     expect(pingTargetPoint(state, { kind: 'shortage', product: 'blue' })).toEqual({
-      x: 4.5,
+      x: 4,
       y: 1.5,
     })
     expect(pingTargetPoint(state, { kind: 'location', x: 3, y: 4 })).toEqual({ x: 3.5, y: 4.5 })

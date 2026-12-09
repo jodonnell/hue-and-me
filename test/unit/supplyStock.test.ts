@@ -11,7 +11,7 @@ import {
   type IngredientId,
   type SheenId,
 } from '@/src/sim'
-import { MIXER_CANISTERS } from '@/src/render/artHeights'
+import { MIXER_RACK, mixerCanSpot, mixerCanisterSpots } from '@/src/render/artHeights'
 import { IN_STATION_DEPTH } from '@/src/render/depth'
 import { supplyLabels } from '@/src/render/supplyLabels'
 import {
@@ -159,7 +159,7 @@ describe('the sheen supply', () => {
 })
 
 describe('mixer canisters', () => {
-  it('fills each unlocked canister to its level and marks low and empty ones', () => {
+  it('fills each unlocked canister to its level, with no warning words (playtest: all visual)', () => {
     const state = withSupplies({
       ounces: { white: full, yellow: full / 2, blue: toUnits(1), red: 0 },
       ingredients: ['white', 'yellow', 'blue', 'red'],
@@ -167,24 +167,67 @@ describe('mixer canisters', () => {
     const stock = one(state, 'mixer')
     const tube = (id: IngredientId) => stock.tubes.find((t) => t.ingredient === id)
     expect(stock.tubes).toHaveLength(4)
-    expect(tube('white')).toMatchObject({ fraction: 1, level: 'ok' })
-    expect(tube('yellow')).toMatchObject({ fraction: 0.5, level: 'ok' })
+    expect(tube('white')?.fraction).toBe(1)
+    expect(tube('yellow')?.fraction).toBe(0.5)
     expect(tube('blue')?.fraction).toBeCloseTo(toUnits(1) / full)
-    expect(tube('blue')?.level).toBe('low')
-    expect(tube('red')).toMatchObject({ fraction: 0, level: 'out' })
+    expect(tube('red')?.fraction).toBe(0)
+    // No low/empty marking on the canisters: the fill says it all.
+    for (const t of stock.tubes) expect(t).not.toHaveProperty('level')
     // A locked ingredient has no canister drawn.
     expect(tube('black')).toBeUndefined()
-    // Each stands where the art's canisters do, in its colour.
+    // Each stands where the art's canisters do (the unlocked ones in order), in its colour.
+    const mixer = state.layout.stations.find((s) => s.id === stock.stationId)!
+    const spots = mixerCanisterSpots(4, mixer.width, mixer.height)
     const i = CONFIG.ingredients.findIndex((g) => g.id === 'yellow')
     expect(tube('yellow')).toMatchObject({
-      u: MIXER_CANISTERS[i].u,
-      v: MIXER_CANISTERS[i].v,
+      ...spots[1],
       swatch: CONFIG.ingredients[i].swatch,
     })
-    // The word under the mixer names the empty one first (5.10's labels still say it).
-    const gauge = supplyLabels(state).gauges[0]
-    expect(gauge.word).toBe('Empty')
-    expect(gauge.text).toBe('Empty: R')
+    // The word under the mixer is gone ("Empty: R" / "Low: B").
+    expect(supplyLabels(state)).not.toHaveProperty('gauges')
+  })
+
+  it('spreads the canisters evenly along the two-tile mixer, all the same size, room for 8', () => {
+    const state = withSupplies({ ounces: { white: full } })
+    const mixer = state.layout.stations.find((s) => s.type === 'mixer')!
+    expect([mixer.width, mixer.height]).toEqual([2, 1])
+    const stock = one(state, 'mixer')
+    expect(new Set(stock.tubes.map((t) => t.r))).toEqual(new Set([MIXER_RACK.radius]))
+    for (const count of [1, 2, 3, 5, MIXER_RACK.slots]) {
+      for (const [w, h] of [
+        [2, 1],
+        [1, 2],
+      ]) {
+        const spots = mixerCanisterSpots(count, w, h)
+        expect(spots).toHaveLength(count)
+        const along = spots.map((s) => (w >= h ? s.u : s.v))
+        const across = new Set(spots.map((s) => (w >= h ? s.v : s.u)))
+        // One row along the back, clear of the can in front of it.
+        expect(across).toEqual(new Set([MIXER_RACK.back]))
+        const can = mixerCanSpot(w, h)
+        expect((w >= h ? can.v : can.u) - MIXER_RACK.back).toBeGreaterThan(MIXER_RACK.radius * 2)
+        // Evenly spread over the whole length, the same room at each end.
+        const gaps = along.slice(1).map((a, k) => a - along[k])
+        for (const gap of gaps) expect(gap).toBeCloseTo(gaps[0])
+        expect(along[0]).toBeCloseTo(Math.max(w, h) - along[count - 1])
+        // Never touching, even with eight.
+        for (const gap of gaps) expect(gap).toBeGreaterThan(MIXER_RACK.radius * 2)
+        expect(along[0] - MIXER_RACK.radius).toBeGreaterThan(0)
+        expect(along[count - 1] + MIXER_RACK.radius).toBeLessThan(Math.max(w, h))
+      }
+    }
+  })
+
+  it('tells every canister apart by its own colour and symbol', () => {
+    const state = withSupplies({ ounces: { white: full }, ingredients: [...INGREDIENT_IDS] })
+    const stock = one(state, 'mixer')
+    expect(stock.tubes).toHaveLength(INGREDIENT_IDS.length)
+    expect(new Set(stock.tubes.map((t) => t.swatch)).size).toBe(INGREDIENT_IDS.length)
+    expect(new Set(stock.tubes.map((t) => t.symbol)).size).toBe(INGREDIENT_IDS.length)
+    for (const t of stock.tubes) {
+      const ingredient = CONFIG.ingredients.find((i) => i.id === t.ingredient)!
+      expect(t).toMatchObject({ swatch: ingredient.swatch, symbol: ingredient.symbol })
+    }
   })
 
   it('draws every mixer in the store', () => {

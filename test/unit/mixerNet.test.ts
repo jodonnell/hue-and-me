@@ -512,7 +512,7 @@ describe('the mixer in networked play', () => {
   })
 
   it('lets both players use the mixer, one at a time', async () => {
-    const state = withPlayers(AT_MIXER, { x: 4500, y: 3100 }, [mixerCan()])
+    const state = withPlayers(AT_MIXER, { x: 3500, y: 3100 }, [mixerCan()])
     const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 40 } })
     await pair.run(200)
     // The host opens it; the guest is told it's in use.

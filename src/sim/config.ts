@@ -55,8 +55,9 @@ const startingStore: StoreDefinition = {
       id: 'mixer-1',
       type: 'mixer',
       machine: 'mixer',
-      x: 4,
+      x: 3,
       y: 1,
+      width: 2,
       facing: 'south',
       slots: 1,
     }),
@@ -844,13 +845,15 @@ const values = {
       shakeSeconds: 10,
     },
     dualShaker: { type: 'shaker', name: 'Dual shaker', length: 2, slots: 2, shakeSeconds: 15 },
-    mixer: { type: 'mixer', name: 'Mixer', length: 1, slots: 1, pourOuncesPerSecond: 2 },
+    // Playtest: mixers are two tiles long, so the canisters on top have room to stand apart (and
+    // room for more ingredients later); still one can.
+    mixer: { type: 'mixer', name: 'Mixer', length: 2, slots: 1, pourOuncesPerSecond: 2 },
     // 5.4: pours half as fast again (a can in about 1.3 s), so it saves time at the panel but
     // takes a steadier hand (0.15 oz a tick).
     advancedMixer: {
       type: 'mixer',
       name: 'Advanced mixer',
-      length: 1,
+      length: 2,
       slots: 1,
       pourOuncesPerSecond: 3,
     },
@@ -946,8 +949,9 @@ const values = {
    * - `shelf-2`, the east end of the front desk, worked from behind the desk (4, then 8);
    * - `shelf-3` on the west wall between the can supply and the register (4);
    * - `shelf-4` on the east wall between the bin and the employee opening (4);
-   * - `shelf-5` and `shelf-6`, single tiles on the back wall beside the bin and the sheen supply
-   *   (2 each).
+   * - `shelf-5` and `shelf-6`, single tiles on the back wall beside the bin and between the lid
+   *   station and the shaker (2 each; playtest: `shelf-6` moved there from beside the sheen
+   *   supply when the mixer grew to two tiles).
    *
    * Capacities 2, 4, 8, 16, 24 fill them as 2 | 4 | 4+4 | 4+8+4 | 4+8+4+4+2+2.
    */
@@ -960,7 +964,7 @@ const values = {
       { id: 'shelf-3', x: 1, y: 3, width: 1, height: 2, facing: 'east' },
       { id: 'shelf-4', x: 12, y: 3, width: 1, height: 2, facing: 'west' },
       { id: 'shelf-5', x: 11, y: 1, width: 1, height: 1, facing: 'south' },
-      { id: 'shelf-6', x: 3, y: 1, width: 1, height: 1, facing: 'south' },
+      { id: 'shelf-6', x: 6, y: 1, width: 1, height: 1, facing: 'south' },
     ] as ShelfUnit[],
   },
   /**

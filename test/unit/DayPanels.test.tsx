@@ -776,7 +776,7 @@ describe('the shop between days', () => {
     const { onCartChange } = shopPanel({ ...atResults(), cash })
     upgrades('Machines')
     // 5.10: the warehouse's floor is there from day 1.
-    expect(screen.getByText(/room for 21 more machines/)).toBeInTheDocument()
+    expect(screen.getByText(/room for 20 more machines/)).toBeInTheDocument()
     expect(screen.queryByText(/Express shaker/)).toBeNull()
     // The cash covers a shaker but not a mixer.
     expect(CONFIG.equipment.mixer).toBeGreaterThan(cash)
@@ -791,7 +791,7 @@ describe('the shop between days', () => {
       cash: 1000,
     })
     upgrades('Machines')
-    expect(screen.getByText(/room for 20 more machines/)).toBeInTheDocument()
+    expect(screen.getByText(/room for 19 more machines/)).toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'Shaker in cart' })).toHaveTextContent('1')
     expect(screen.getByRole('region', { name: 'Cart' })).toHaveTextContent(
       `$${CONFIG.equipment.shaker}`

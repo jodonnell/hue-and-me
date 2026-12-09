@@ -371,7 +371,8 @@ describe('moving machines between days', () => {
     )
     const next = ok(confirmDay(setDayReady(setDayReady(state, 'p1', true), 'p2', true)))
     expect(place(next.layout, 'shaker-2')).toEqual([10, 3, 1, 1, 'north'])
-    expect(place(next.layout, 'mixer-2')).toEqual([8, 3, 1, 1, 'west'])
+    // Mixers are two tiles long (playtest).
+    expect(place(next.layout, 'mixer-2')).toEqual([8, 3, 1, 2, 'west'])
     // With every place taken in a way the spots don't expect, it still finds one.
     let packed = ok(moved(between(['shaker']), 'shaker-2', 9, 3, 'west'))
     const fit = withMachines(packed.layout, ['shaker']).layout
@@ -511,7 +512,7 @@ describe('saving the layout', () => {
     const start = createGame(1, BASE).layout
     const { layout, dropped } = withPlacedMachines(start, [
       { kind: 'shaker', id: 'shaker-2', x: 8, y: 3, facing: 'west' },
-      // Clashes with the first: goes to the next free spot.
+      // Clashes with the first: goes to the first free spot a two-tile mixer fits.
       { kind: 'mixer', id: 'mixer-2', x: 8, y: 3, facing: 'west' },
       // Not on the equipment floor; and an id that isn't a shaker's gets a new one.
       { kind: 'shaker', id: 'mixer-9', x: 2, y: 2, facing: 'south' },
@@ -521,8 +522,8 @@ describe('saving the layout', () => {
       layout.stations.slice(start.stations.length).map((s) => [s.id, s.x, s.y, s.facing])
     ).toEqual([
       ['shaker-2', 8, 3, 'west'],
-      ['mixer-2', 8, 4, 'west'],
-      ['shaker-3', 10, 3, 'north'],
+      ['mixer-2', 10, 3, 'west'],
+      ['shaker-3', 8, 4, 'west'],
     ])
     expect(reachProblem(layout)).toBeNull()
     // More than fit: the rest are left out (once the equipment area and then the rest of the

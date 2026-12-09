@@ -6,7 +6,7 @@ import {
   type StationType,
   type StoreLayout,
 } from '@/src/sim'
-import { ART_HEIGHTS } from './artHeights'
+import { ART_HEIGHTS, mixerCanSpot } from './artHeights'
 import {
   customerKey,
   floorKind,
@@ -227,8 +227,10 @@ export function slotSpot(station: Readonly<Station>, slot: number | null): World
   const z = low
     ? ART_HEIGHTS.counter
     : (spot?.z ?? STATION_TOPS[station.type] ?? ART_HEIGHTS.counter)
-  let u = spot?.u ?? 0.5
-  let v = spot?.v ?? 0.5
+  // A mixer's can stands in front of its canister rack (playtest: two tiles long).
+  const mixer = station.type === 'mixer' ? mixerCanSpot(station.width, station.height) : null
+  let u = mixer?.u ?? spot?.u ?? 0.5
+  let v = mixer?.v ?? spot?.v ?? 0.5
   if (slot !== null && station.slots > 1) {
     const along = (slot + 0.5) / station.slots
     if (station.facing === 'north' || station.facing === 'south') u = along

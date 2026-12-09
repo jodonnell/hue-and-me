@@ -8,7 +8,7 @@ import {
   type GameState,
   type IngredientId,
 } from '@/src/sim'
-import { ART_HEIGHTS, MIXER_CANISTERS } from './artHeights'
+import { ART_HEIGHTS, MIXER_CANISTER_TOP, mixerCanisterSpots } from './artHeights'
 import { hammerBlows } from './machineIcons'
 import { slotSpot, type WorldSpot } from './scene'
 
@@ -245,14 +245,18 @@ export function pourStreams(state: GameState, config: Config = CONFIG): PourStre
     if (!station) continue
     const index = config.ingredients.findIndex((i) => i.id === ingredient)
     if (index < 0) continue
-    const canister = MIXER_CANISTERS[index % MIXER_CANISTERS.length]
+    // The canisters on the mixer are the unlocked ingredients', in order (`supplyStock.ts`).
+    const shown = config.ingredients.filter((i) => state.unlocks.ingredients.includes(i.id))
+    const at = shown.findIndex((i) => i.id === ingredient)
+    if (at < 0) continue
+    const canister = mixerCanisterSpots(shown.length, station.width, station.height)[at]
     const can = slotSpot(station, pour.slot)
     streams.push({
       stationId: station.id,
       from: {
-        x: station.x + canister.u * station.width,
-        y: station.y + canister.v * station.height,
-        z: ART_HEIGHTS.mixer + canister.h,
+        x: station.x + canister.u,
+        y: station.y + canister.v,
+        z: MIXER_CANISTER_TOP,
       },
       to: { ...can, z: can.z + ART_HEIGHTS.can },
       ingredient,

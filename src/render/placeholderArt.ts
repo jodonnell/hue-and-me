@@ -23,7 +23,7 @@ import {
 import { worldToScreen } from './iso'
 import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
 import { PALETTE, mix, shade, tint } from './palette'
-import { ART_HEIGHTS, CARTRIDGE_RACK, WAREHOUSE_SHELF } from './artHeights'
+import { ART_HEIGHTS, CARTRIDGE_RACK, MIXER_RACK, WAREHOUSE_SHELF } from './artHeights'
 import { shelfParts, type ShelfPart } from './shelfArt'
 import {
   EDGE,
@@ -614,9 +614,8 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
     for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) drawShaker(g, u, v, PALETTE.teal)
   },
 
-  advancedMixer(g) {
-    drawMixer(g, PALETTE.counterBody)
-    bolt(g, 0.92, 0.55, 34)
+  advancedMixer(g, w, h) {
+    drawMixer(g, PALETTE.counterBody, w, h, true)
   },
 
   autoLidHammer(g) {
@@ -658,8 +657,8 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
     crate(g, ART_HEIGHTS.supplyCrate, BRANDS.sheens)
   },
 
-  mixer(g) {
-    drawMixer(g, PALETTE.mixerBody)
+  mixer(g, w, h) {
+    drawMixer(g, PALETTE.mixerBody, w, h, false)
   },
 
   lidStation(g) {
@@ -1056,18 +1055,34 @@ export function cartridgeRackPosts(g: Graphics, w: number): void {
 }
 
 /**
- * The mixer: a glossy cabinet on a dark plinth, with a dispensing alcove and nozzle on the front,
- * a control panel (a little screen and two knobs) on the side and vents (its canisters are drawn
- * by `supplyArt.ts`, 6.5).
+ * The mixer (playtest: two tiles long, with room on top): a long glossy cabinet on a dark plinth
+ * over its whole footprint, along u (`w` ≥ `h`) or v. Along its back as seen (the north or west
+ * edge) a rack stands on its top: a backboard and a raised shelf the ingredient canisters stand
+ * on (drawn with their levels by `supplyArt.ts`, 6.5; `MIXER_RACK`), so they stand clear of the
+ * can in front of them. On the long front face, a dispensing alcove with a nozzle in the middle,
+ * vents to one side and a control panel (a little screen and two knobs) to the other; an advanced
+ * mixer has a lightning bolt on its end.
  */
-function drawMixer(g: Graphics, body: number): void {
-  shadow(g, 0, 0, 1, 1)
+function drawMixer(g: Graphics, body: number, w: number, h: number, advanced: boolean): void {
+  const alongU = w >= h
+  const length = alongU ? w : h
+  const depth = alongU ? h : w
+  /** A box given along the mixer's length (`a`) and across it from the back (`c`). */
+  const box = (a0: number, a1: number, c0: number, c1: number) =>
+    alongU ? { u0: a0, u1: a1, v0: c0, v1: c1 } : { u0: c0, u1: c1, v0: a0, v1: a1 }
+  /** A quad on the long front face as seen (south, or east), at `c` across. */
+  const front = (a0: number, a1: number, c: number, z0: number, z1: number) =>
+    alongU ? southFace(a0, a1, c, z0, z1) : eastFace(c, a0, a1, z0, z1)
+  const at = (a: number, c: number, z: number) =>
+    alongU ? worldToScreen(a, c, z) : worldToScreen(c, a, z)
   const top = ART_HEIGHTS.mixer
+  const inA = 0.06
+  const inC = 0.1
+  const frontC = depth - inC
+  const mid = length / 2
+  shadow(g, 0, 0, w, h)
   block(g, {
-    u0: 0.12,
-    v0: 0.12,
-    u1: 0.88,
-    v1: 0.88,
+    ...box(inA + 0.02, length - inA - 0.02, inC + 0.02, frontC - 0.02),
     h: 8,
     r: 0.08,
     top: shade(body, 0.5),
@@ -1075,46 +1090,82 @@ function drawMixer(g: Graphics, body: number): void {
     outline: 2,
   })
   block(g, {
-    u0: 0.1,
-    v0: 0.1,
-    u1: 0.9,
-    v1: 0.9,
+    ...box(inA, length - inA, inC, frontC),
     z0: 6,
     h: top - 6,
     r: 0.1,
     material: painted(body, tint(body, 0.45)),
   })
-  // The dispensing alcove: a dark recess with a nozzle and a drip of tint.
-  panel(g, southFace(0.32, 0.68, 0.9, 14, 44), shade(body, 0.6), 1.5)
-  g.poly(southFace(0.34, 0.66, 0.9, 14, 18)).fill(PALETTE.metal)
-  const nozzle = worldToScreen(0.5, 0.9, 42)
+  // The dispensing alcove under the can: a dark recess with a nozzle and a drip of tint.
+  panel(g, front(mid - 0.2, mid + 0.2, frontC, 14, 46), shade(body, 0.6), 1.5)
+  g.poly(front(mid - 0.18, mid + 0.18, frontC, 14, 18)).fill(PALETTE.metal)
+  const nozzle = at(mid, frontC, 44)
   g.roundRect(nozzle.x - 4, nozzle.y - 2, 8, 9, 2)
     .fill(PALETTE.metal)
     .stroke({ width: 1.2, color: EDGE })
-  const drip = worldToScreen(0.5, 0.9, 24)
+  const drip = at(mid, frontC, 25)
   g.ellipse(drip.x, drip.y - 2, 2.5, 4).fill(PALETTE.pigments[0])
-  // Control panel on the east face: screen and knobs.
-  panel(g, eastFace(0.9, 0.24, 0.76, 34, 54), shade(body, 0.45), 1.5)
-  g.poly(eastFace(0.9, 0.3, 0.56, 40, 50)).fill(PALETTE.screen)
-  g.poly(eastFace(0.9, 0.32, 0.42, 46, 48)).fill({ color: 0xffffff, alpha: 0.6 })
-  for (const [v, color] of [
-    [0.63, PALETTE.doorLock],
-    [0.71, PALETTE.focusWarning],
+  // The control panel towards the far end: a screen and two knobs.
+  const p0 = mid + 0.36
+  const p1 = length - inA - 0.18
+  panel(g, front(p0, p1, frontC, 30, 54), shade(body, 0.45), 1.5)
+  g.poly(front(p0 + 0.05, p0 + (p1 - p0) * 0.62, frontC, 36, 50)).fill(PALETTE.screen)
+  g.poly(front(p0 + 0.07, p0 + (p1 - p0) * 0.3, frontC, 45, 47)).fill({
+    color: 0xffffff,
+    alpha: 0.6,
+  })
+  for (const [share, color] of [
+    [0.76, PALETTE.doorLock],
+    [0.9, PALETTE.focusWarning],
   ] as const) {
-    const k = worldToScreen(0.9, v, 45)
+    const k = at(p0 + (p1 - p0) * share, frontC, 43)
     g.circle(k.x, k.y, 3.2).fill(color).stroke({ width: 1, color: EDGE })
   }
-  // Vents low on the east face.
-  for (let i = 0; i < 4; i++) {
-    const a0 = worldToScreen(0.9, 0.3 + i * 0.12, 14)
-    const a1 = worldToScreen(0.9, 0.38 + i * 0.12, 14)
-    g.moveTo(a0.x, a0.y).lineTo(a1.x, a1.y)
-    const b0 = worldToScreen(0.9, 0.3 + i * 0.12, 19)
-    const b1 = worldToScreen(0.9, 0.38 + i * 0.12, 19)
-    g.moveTo(b0.x, b0.y).lineTo(b1.x, b1.y)
+  // Vents towards the near end.
+  for (let i = 0; i < 5; i++) {
+    const a = inA + 0.22 + i * 0.12
+    for (const z of [16, 22]) {
+      const v0 = at(a, frontC, z)
+      const v1 = at(a + 0.08, frontC, z)
+      g.moveTo(v0.x, v0.y).lineTo(v1.x, v1.y)
+    }
   }
   g.stroke({ width: 1.5, color: shade(body, 0.5), cap: 'round' })
-  // 6.5: the ingredient canisters on top show their levels, so they're drawn with them
+  if (advanced) {
+    const end = at(length - inA, depth * 0.55, 34)
+    boltAt(g, end)
+  }
+  // The canister rack along the back: a backboard, two end brackets and the shelf.
+  const rack = MIXER_RACK
+  const shelfFront = rack.back + rack.radius + 0.1
+  const board = shade(body, 0.3)
+  block(g, {
+    ...box(inA + 0.04, length - inA - 0.04, inC + 0.02, inC + 0.08),
+    z0: top,
+    h: rack.shelf + rack.glass + rack.cap - 6 - top,
+    r: 0.02,
+    material: painted(board, tint(board, 0.25)),
+    outline: 2,
+  })
+  for (const a of [inA + 0.06, length - inA - 0.14]) {
+    block(g, {
+      ...box(a, a + 0.08, inC + 0.08, shelfFront - 0.04),
+      z0: top,
+      h: rack.shelf - 5 - top,
+      r: 0.02,
+      material: MATERIALS.steel,
+      outline: 1.5,
+    })
+  }
+  block(g, {
+    ...box(inA + 0.04, length - inA - 0.04, inC + 0.04, shelfFront),
+    z0: rack.shelf - 5,
+    h: 5,
+    r: 0.03,
+    material: MATERIALS.steel,
+    outline: 2,
+  })
+  // 6.5: the canisters on the shelf show their levels, so they're drawn with them
   // (`supplyArt.ts`).
 }
 
@@ -1181,9 +1232,13 @@ function drawShaker(g: Graphics, u: number, v: number, body: number): void {
     .stroke({ width: 1.5, color: EDGE })
 }
 
-/** A lightning bolt on a machine's east face (the express shaker, the advanced mixer). */
+/** A lightning bolt on a machine's face at (`u`, `v`, `z`) (the express shaker). */
 function bolt(g: Graphics, u: number, v: number, z: number): void {
-  const p = worldToScreen(u, v, z)
+  boltAt(g, worldToScreen(u, v, z))
+}
+
+/** A lightning bolt centred on a point of the image (the advanced mixer's end). */
+function boltAt(g: Graphics, p: { x: number; y: number }): void {
   g.poly([
     p.x - 3,
     p.y - 12,

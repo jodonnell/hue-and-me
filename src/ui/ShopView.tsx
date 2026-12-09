@@ -473,7 +473,7 @@ export function EquipmentTab({
           : 'New machines go in the open area behind the front desk: '}
         {room === 0
           ? 'it is full.'
-          : `room for ${room} more ${room === 1 ? 'machine' : 'machines'} (a dual shaker takes two).`}
+          : `room for ${room} more ${room === 1 ? 'machine' : 'machines'} (a dual shaker or a mixer takes two).`}
       </p>
       <ul className="shop-products">
         {shop.machines

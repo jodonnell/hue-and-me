@@ -159,7 +159,7 @@ describe('arranging machines in networked play', () => {
     })
     guest.sendPanel({
       kind: 'moveMachine',
-      move: { step, stationId: 'shelf-1', x: 5, y: 3, facing: 'west' },
+      move: { step, stationId: 'shelf-1', x: 6, y: 3, facing: 'west' },
     })
     pair.host.sendPanel({
       kind: 'moveMachine',
@@ -168,7 +168,7 @@ describe('arranging machines in networked play', () => {
     await pair.run(400)
     const host = pair.host.state.layout
     expect(placeOf(host, 'mixer-1')).toEqual([3, 3, 'south'])
-    expect(placeOf(host, 'shelf-1')).toEqual([5, 3, 'west'])
+    expect(placeOf(host, 'shelf-1')).toEqual([6, 3, 'west'])
     expect(placeOf(host, 'can-cases')).toEqual([16, 5, 'north'])
     // The cans go with their stations, on both screens.
     expect(pair.host.state.cans.map((c) => c.location)).toEqual([

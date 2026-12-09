@@ -1,11 +1,8 @@
 import {
   CONFIG,
-  INGREDIENT_IDS,
-  canistersOf,
   isCartridge,
   isSheenProduct,
   productName,
-  toUnits,
   type Config,
   type GameState,
   type PlayerId,
@@ -15,20 +12,12 @@ import {
 import { PALETTE } from './palette'
 
 /*
- * What the mixers' canisters and the players carrying a case or cartridge show (5.10), worked
- * out from sim state alone so it can be tested without PixiJS (drawn by `supplyViews.ts`). The
- * can and sheen supplies have no tag: their stock is drawn unit by unit (6.5, `supplyStock.ts`).
+ * What the players carrying a case or cartridge show (5.10), worked out from sim state alone so it
+ * can be tested without PixiJS (drawn by `supplyViews.ts`). Supplies have no tag: their stock is
+ * drawn unit by unit (6.5, `supplyStock.ts`), and the mixers' canisters show their levels with no
+ * words (playtest: "remove any extra warnings, i want it to be all visual"; the HUD's stock
+ * warnings stay).
  */
-
-export type SupplyLevel = 'ok' | 'low' | 'out'
-
-export interface CanisterGauge {
-  stationId: string
-  /** "Empty" if a canister is empty, else "Low" if one is low, else `null`. */
-  word: 'Empty' | 'Low' | null
-  /** The words under the row: "Empty: Y", "Low: W R", or `null`. */
-  text: string | null
-}
 
 export interface CarriedSupply {
   playerId: PlayerId
@@ -40,33 +29,13 @@ export interface CarriedSupply {
 }
 
 export interface SupplyLabels {
-  gauges: CanisterGauge[]
   carried: CarriedSupply[]
 }
 
-/** What the mixers and carriers show (see the module comment). */
+/** What the carriers show (see the module comment). */
 export function supplyLabels(state: GameState, base: Config = CONFIG): SupplyLabels {
   // 6.9: the front's limits as the store's upgrades make them.
   const config = upgradedConfig(base, state.upgrades)
-  const { front } = state
-  const gauges: CanisterGauge[] = []
-  const lowCanister = toUnits(config.front.low.canisterOunces)
-  for (const station of state.layout.stations) {
-    if (station.type === 'mixer') {
-      const ounces = canistersOf(front, station.id)
-      const unlocked = INGREDIENT_IDS.filter((id) => state.unlocks.ingredients.includes(id))
-      const short = (id: string) => config.ingredients.find((i) => i.id === id)?.shortId ?? id
-      const empty = unlocked.filter((id) => ounces[id] <= 0)
-      const low = unlocked.filter((id) => ounces[id] > 0 && ounces[id] <= lowCanister)
-      const word = empty.length > 0 ? 'Empty' : low.length > 0 ? 'Low' : null
-      const which = empty.length > 0 ? empty : low
-      gauges.push({
-        stationId: station.id,
-        word,
-        text: word ? `${word}: ${which.map(short).join(' ')}` : null,
-      })
-    }
-  }
   const carried: CarriedSupply[] = []
   for (const player of state.players) {
     const product = player.carrying
@@ -85,5 +54,5 @@ export function supplyLabels(state: GameState, base: Config = CONFIG): SupplyLab
           : PALETTE.can,
     })
   }
-  return { gauges, carried }
+  return { carried }
 }

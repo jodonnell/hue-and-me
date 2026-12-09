@@ -6,7 +6,6 @@ import {
   isCartridge,
   stockAmount,
   shelfProducts,
-  toUnits,
   type Config,
   type FrontStock,
   type GameState,
@@ -20,9 +19,14 @@ import {
   type Unlocks,
   upgradedConfig,
 } from '@/src/sim'
-import { ART_HEIGHTS, CARTRIDGE_RACK, MIXER_CANISTERS, WAREHOUSE_SHELF } from './artHeights'
+import {
+  ART_HEIGHTS,
+  CARTRIDGE_RACK,
+  MIXER_RACK,
+  WAREHOUSE_SHELF,
+  mixerCanisterSpots,
+} from './artHeights'
 import { PALETTE } from './palette'
-import type { SupplyLevel } from './supplyLabels'
 
 /*
  * Supplies you can see (6.5, from the user: "visualize how low you are on supplies, ideally it
@@ -34,8 +38,9 @@ import type { SupplyLevel } from './supplyLabels'
  *   holds (the front ones first, so a low supply still shows them); the rest are bare spots.
  * - The sheen supply: a row per unlocked sheen, one tub per unit it holds, banded in the sheen's
  *   colour.
- * - Each mixer: a clear tube per unlocked ingredient's canister on top, filled to its level in the
- *   ingredient's colour; low and empty ones are marked.
+ * - Each mixer: a canister per unlocked ingredient in a row along the back of its top, all the
+ *   same size and evenly spread (`MIXER_RACK`), each filled to its level in the ingredient's
+ *   colour under a cap in that colour. The fill says it all (playtest: no warning colours).
  * - The warehouse shelves: a case (or cartridge) per case's worth of stock (rounded up, so any
  *   stock shows at least one, and none shows none), up to the shelf's room, less the cases players
  *   are carrying. Cases fill the lower level first. A shelf with several products (sheens,
@@ -58,16 +63,16 @@ export interface StockSpot {
   color: number
 }
 
-/** A mixer canister on top of its mixer. */
+/** A mixer canister on its mixer's rack. */
 export interface CanisterTube {
   ingredient: IngredientId
+  /** Its centre, in tiles from the station's north corner. */
   u: number
   v: number
-  /** Height of the tube in world pixels, above the mixer's top. */
-  h: number
+  /** Radius in tiles (the same for every canister). */
+  r: number
   /** 0 (empty) to 1 (full). */
   fraction: number
-  level: SupplyLevel
   swatch: number
   symbol: IngredientDefinition['symbol']
 }
@@ -103,8 +108,6 @@ export const SHEEN_BANDS: Record<SheenId, number> = {
 const CRATE_INSET = 0.08
 /** How much of a grid cell a can or tub fills across. */
 const CELL_FILL = 0.84
-/** Radius of a mixer canister tube, in tiles. */
-const TUBE_RADIUS = 0.11
 /** Sheen cases that fit along one tile of a shelf level. */
 const SHEEN_CASES_PER_TILE = 2
 /** Cartridges per ingredient in the rack: two along the shelf, two deep. */
@@ -114,10 +117,6 @@ const RACK_CLUSTER = [
   { along: -0.12, across: -0.13 },
   { along: 0.12, across: -0.13 },
 ] as const
-
-function levelOf(amount: number, low: number): SupplyLevel {
-  return amount <= 0 ? 'out' : amount <= low ? 'low' : 'ok'
-}
 
 const byDepth = (a: StockSpot, b: StockSpot) => a.level - b.level || a.u + a.v - (b.u + b.v)
 
@@ -212,25 +211,19 @@ function mixerStock(
 ): StationStock {
   const ounces = canistersOf(front, station.id)
   const full = canisterUnits(config)
-  const low = toUnits(config.front.low.canisterOunces)
-  const tubes: CanisterTube[] = []
-  config.ingredients.forEach((ingredient, i) => {
-    if (!unlocks.ingredients.includes(ingredient.id)) return
-    const spot = MIXER_CANISTERS[i % MIXER_CANISTERS.length]
-    const amount = ounces[ingredient.id]
-    tubes.push({
-      ingredient: ingredient.id,
-      u: spot.u,
-      v: spot.v,
-      h: spot.h,
-      fraction: full > 0 ? Math.max(0, Math.min(1, amount / full)) : 0,
-      level: levelOf(amount, low),
-      swatch: ingredient.swatch,
-      symbol: ingredient.symbol,
-    })
-  })
+  const shown = config.ingredients.filter((i) => unlocks.ingredients.includes(i.id))
+  const spots = mixerCanisterSpots(shown.length, station.width, station.height)
+  const tubes: CanisterTube[] = shown.map((ingredient, i) => ({
+    ingredient: ingredient.id,
+    u: spots[i].u,
+    v: spots[i].v,
+    r: MIXER_RACK.radius,
+    fraction: full > 0 ? Math.max(0, Math.min(1, ounces[ingredient.id] / full)) : 0,
+    swatch: ingredient.swatch,
+    symbol: ingredient.symbol,
+  }))
   tubes.sort((a, b) => a.u + a.v - (b.u + b.v))
-  return finish(station, 'mixer', TUBE_RADIUS, tubes, [])
+  return finish(station, 'mixer', MIXER_RACK.radius, tubes, [])
 }
 
 /**
@@ -354,7 +347,7 @@ function finish(
     station.width,
     station.height,
     spots.map((s) => `${s.product}${s.filled ? 1 : 0}`).join(),
-    tubes.map((t) => `${t.ingredient}${t.fraction.toFixed(3)}${t.level}`).join(),
+    tubes.map((t) => `${t.ingredient}${t.fraction.toFixed(3)}`).join(),
   ].join('/')
   return {
     stationId: station.id,

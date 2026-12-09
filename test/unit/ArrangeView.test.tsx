@@ -74,7 +74,8 @@ describe('the arrange tab', () => {
     expect(status()).toMatch(/^Holding Mixer/)
     hover(3, 3)
     expect(ghost()).toHaveClass('fits')
-    expect(ghost()).toHaveStyle({ gridColumn: '4 / 5', gridRow: '4 / 5' })
+    // Two tiles long (playtest).
+    expect(ghost()).toHaveStyle({ gridColumn: '4 / 6', gridRow: '4 / 5' })
     expect(screen.getByText('Fits here')).toBeInTheDocument()
     expect(status()).toBe(
       'Mixer fits here, worked from the bottom (desk) side. Click or press Enter to put it down.'
@@ -287,13 +288,14 @@ describe('the arrange tab and the host (6.8)', () => {
     expect(onMove).toHaveBeenCalledWith(
       expect.objectContaining({ stationId: 'shaker-1', x: 7, y: 3, facing: 'south' })
     )
-    // B: click the mixer, Esc, arrow to the lid station, Enter (Space too): the lid station is
-    // picked up, not the mixer.
+    // B: click the mixer, Esc, arrow to the lid station (past the mixer's second tile), Enter
+    // (Space too): the lid station is picked up, not the mixer.
     const mixer = within(plan()).getByRole('button', { name: 'Pick up Mixer' })
     mixer.focus()
     fireEvent.click(mixer)
     fireEvent.keyDown(mixer, { key: 'Escape' })
     expect(ghost()).toBeNull()
+    fireEvent.keyDown(mixer, { key: 'ArrowRight' })
     fireEvent.keyDown(mixer, { key: 'ArrowRight' })
     expect(fireEvent.keyDown(mixer, { key: ' ' })).toBe(false)
     expect(status()).toMatch(/^Holding Lid station/)

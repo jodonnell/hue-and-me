@@ -820,7 +820,8 @@ describe('format 10: machine places', () => {
     expect(parsed.ok && parsed.save.campaign.machines).toEqual([
       { kind: 'shaker', id: 'shaker-2', x: 8, y: 3, facing: 'west' },
       { kind: 'dualShaker', id: 'dual-shaker-1', x: 10, y: 3, facing: 'west' },
-      { kind: 'mixer', id: 'mixer-2', x: 8, y: 4, facing: 'west' },
+      // Two tiles long now (playtest): no room left in the equipment area, so elsewhere.
+      { kind: 'mixer', id: 'mixer-2', x: 3, y: 3, facing: 'east' },
     ])
   })
 

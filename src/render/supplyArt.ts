@@ -1,5 +1,5 @@
 import type { Graphics } from 'pixi.js'
-import { ART_HEIGHTS, CARTRIDGE_RACK, WAREHOUSE_SHELF } from './artHeights'
+import { CARTRIDGE_RACK, MIXER_RACK, WAREHOUSE_SHELF } from './artHeights'
 import { worldToScreen } from './iso'
 import { isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
 import { PALETTE, shade, tint } from './palette'
@@ -23,11 +23,11 @@ import type { CanisterTube, StationStock, StockSpot } from './supplyStock'
 const INK = PALETTE.ink
 /** A bare spot: a faint outline where a can, tub, case or cartridge would stand. */
 const BARE = { width: 1.5, color: INK, alpha: 0.35 }
-/** Mixer canisters: the glass, and where the symbol's label sits below the tube's top. */
-const GLASS = 0x2e3a46
-const LABEL_FROM_TOP = 10
-const LABEL_HALF_HEIGHT = 7
-const WARNING = { low: PALETTE.orange, out: PALETTE.focusWarning } as const
+/**
+ * A mixer canister's empty glass: the same frosted glass on every canister, hatched, so an empty
+ * part never reads as paint (white paint included), and its level marks.
+ */
+const CANISTER_GLASS = { fill: 0xe3eaef, hatch: 0x9aa6b2, tick: 0x6b7784 } as const
 
 /** Draws `stock` into `g` (cleared first). */
 export function drawStationStock(g: Graphics, stock: Readonly<StationStock>): void {
@@ -40,7 +40,7 @@ export function drawStationStock(g: Graphics, stock: Readonly<StationStock>): vo
       for (const spot of stock.spots) drawSupplyItem(g, spot, stock.size, 15, PALETTE.cream)
       break
     case 'mixer':
-      for (const tube of stock.tubes) drawTube(g, tube, stock.size)
+      for (const tube of stock.tubes) drawTube(g, tube)
       break
     case 'canCases':
     case 'sheenCases':
@@ -178,58 +178,84 @@ function drawCartridge(g: Graphics, spot: StockSpot, r: number): void {
 }
 
 /**
- * A mixer canister: a clear tube standing on the mixer, filled to its level in the ingredient's
- * colour, its symbol on a label near the top (the Mixing spec: never by colour alone). A low one's
- * outline is orange, an empty one's red and thicker.
+ * A mixer canister (playtest: every one the same size, its level readable at a glance): a glass
+ * tube on the mixer's rack, its empty part frosted and hatched the same on every canister, its
+ * paint a solid column in the ingredient's colour outlined in ink up to its level, with level
+ * marks at each quarter, under a cap in the ingredient's colour carrying its symbol (the Mixing
+ * spec: never by colour alone). No warning colours: the fill says it all.
  */
-function drawTube(g: Graphics, tube: CanisterTube, radius: number): void {
-  const { rx, ry } = isoCircleRadii(radius)
-  const base = worldToScreen(tube.u, tube.v, ART_HEIGHTS.mixer)
-  const topY = base.y - tube.h
-  // The glass, dark so a pale paint shows in it.
-  g.ellipse(base.x, base.y, rx, ry).fill({ color: GLASS, alpha: 0.75 })
-  g.rect(base.x - rx, topY, rx * 2, tube.h).fill({ color: GLASS, alpha: 0.75 })
-  // The paint, up to its level.
-  const level = Math.round(tube.fraction * tube.h)
+function drawTube(g: Graphics, tube: CanisterTube): void {
+  const { rx, ry } = isoCircleRadii(tube.r)
+  const { glass, cap } = MIXER_RACK
+  const base = worldToScreen(tube.u, tube.v, MIXER_RACK.shelf)
+  const glassTop = base.y - glass
+  const capTop = glassTop - cap
+  const line = { width: 2, color: INK }
+  const level = Math.round(tube.fraction * glass)
+  const surface = base.y - level
+  // The empty glass, hatched down to the paint.
+  g.ellipse(base.x, base.y, rx, ry).fill(CANISTER_GLASS.fill)
+  g.rect(base.x - rx, glassTop, rx * 2, glass).fill(CANISTER_GLASS.fill)
+  for (let y = glassTop + 7; y + 4 <= surface - ry; y += 6) {
+    g.moveTo(base.x - rx + 1.5, y + 3).lineTo(base.x + rx - 1.5, y - 3)
+  }
+  g.stroke({ width: 1.2, color: CANISTER_GLASS.hatch })
+  // The paint, up to its level, rounded (lit on the left, in shade on the right) and outlined.
   if (level > 0) {
-    const surface = base.y - level
-    const inset = 2
-    g.ellipse(base.x, base.y, rx - inset, ry - inset / 2).fill(tube.swatch)
-    g.rect(base.x - rx + inset, surface, (rx - inset) * 2, level).fill(tube.swatch)
-    g.ellipse(base.x, surface, rx - inset, ry - inset / 2)
-      .fill(tint(tube.swatch, 0.3))
-      .stroke({ width: 1, color: shade(tube.swatch, 0.45) })
+    g.ellipse(base.x, base.y, rx, ry).fill(tube.swatch)
+    g.rect(base.x - rx, surface, rx * 2, level).fill(tube.swatch)
+    g.rect(base.x + rx * 0.35, surface, rx * 0.65, level).fill({
+      color: shade(tube.swatch, 0.5),
+      alpha: 0.35,
+    })
+    g.ellipse(base.x, surface, rx, ry)
+      .fill(tint(tube.swatch, 0.35))
+      .stroke({ width: 2, color: INK })
   }
+  // Level marks at each quarter.
+  for (const q of [0.25, 0.5, 0.75]) {
+    const y = base.y - glass * q
+    g.moveTo(base.x - rx, y).lineTo(base.x - rx * 0.3, y)
+  }
+  g.stroke({ width: 1.5, color: CANISTER_GLASS.tick })
   // A glint down the glass.
-  g.rect(base.x - rx * 0.6, topY + 2, rx * 0.28, tube.h - 2).fill({ color: 0xffffff, alpha: 0.35 })
-  // The outline: ink, or the warning colour for a low or empty canister.
-  const warn = tube.level === 'ok' ? null : WARNING[tube.level]
-  const stroke = {
-    width: tube.level === 'out' ? 4 : tube.level === 'low' ? 3 : 2,
-    color: warn ?? INK,
-  }
-  g.moveTo(base.x - rx, base.y)
-    .lineTo(base.x - rx, topY)
-    .moveTo(base.x + rx, base.y)
-    .lineTo(base.x + rx, topY)
-    .stroke(stroke)
-  // The bottom's front half.
+  g.rect(base.x - rx * 0.62, glassTop + 3, rx * 0.22, glass - 6).fill({
+    color: 0xffffff,
+    alpha: 0.35,
+  })
+  // The outline: both sides and the bottom's front half.
+  g.moveTo(base.x - rx, base.y).lineTo(base.x - rx, glassTop)
+  g.moveTo(base.x + rx, base.y).lineTo(base.x + rx, glassTop)
   const steps = 12
   g.moveTo(base.x + rx, base.y)
   for (let i = 1; i <= steps; i++) {
     const a = (i / steps) * Math.PI
     g.lineTo(base.x + rx * Math.cos(a), base.y + ry * Math.sin(a))
   }
-  g.stroke(stroke)
-  g.ellipse(base.x, topY, rx, ry).stroke(stroke)
-  // The symbol's label near the top.
-  const labelY = topY + LABEL_FROM_TOP
-  const inset = 1.5
-  g.rect(
-    base.x - rx + inset,
-    labelY - LABEL_HALF_HEIGHT,
-    (rx - inset) * 2,
-    LABEL_HALF_HEIGHT * 2
-  ).fill(PALETTE.cream)
-  ingredientSymbol(g, tube.symbol, base.x, labelY, rx * 1.5, tube.swatch)
+  g.stroke(line)
+  // The cap, in the ingredient's colour, with its symbol on a round label.
+  const capRx = rx + 1
+  g.ellipse(base.x, glassTop, capRx, ry + 0.5).fill(shade(tube.swatch, 0.2))
+  g.rect(base.x - capRx, capTop, capRx * 2, cap).fill(tube.swatch)
+  g.rect(base.x + capRx * 0.35, capTop, capRx * 0.65, cap).fill({
+    color: shade(tube.swatch, 0.5),
+    alpha: 0.3,
+  })
+  g.moveTo(base.x - capRx, glassTop)
+    .lineTo(base.x - capRx, capTop)
+    .moveTo(base.x + capRx, glassTop)
+    .lineTo(base.x + capRx, capTop)
+  g.moveTo(base.x + capRx, glassTop)
+  for (let i = 1; i <= steps; i++) {
+    const a = (i / steps) * Math.PI
+    g.lineTo(base.x + capRx * Math.cos(a), glassTop + (ry + 0.5) * Math.sin(a))
+  }
+  g.stroke(line)
+  g.ellipse(base.x, capTop, capRx, ry + 0.5)
+    .fill(tint(tube.swatch, 0.25))
+    .stroke(line)
+  const labelY = capTop + cap / 2 + 1
+  const labelR = Math.min(capRx - 1, cap / 2)
+  g.circle(base.x, labelY, labelR).fill(PALETTE.cream).stroke({ width: 1, color: INK })
+  ingredientSymbol(g, tube.symbol, base.x, labelY, labelR * 1.9, tube.swatch)
 }

@@ -1,12 +1,13 @@
 import {
   ART_HEIGHTS,
   EFFECTS_CONFIG,
-  MIXER_CANISTERS,
+  MIXER_CANISTER_TOP,
   bounceAt,
   createEffectTracker,
   effectDuration,
   effectEvents,
   hammerBlowTicks,
+  mixerCanisterSpots,
   pourPoint,
   pourStreams,
   slotSpot,
@@ -239,8 +240,10 @@ describe('poured paint and bounces', () => {
       players: base.players.map((p, i) => (i === 0 ? { ...p, mixerLock: lock } : p)),
     }
     const mixer = station(base, 'mixer-1')
-    const blueIndex = CONFIG.ingredients.findIndex((i) => i.id === 'blue')
-    const canister = MIXER_CANISTERS[blueIndex]
+    // Blue's canister among the unlocked ones, in order, on the two-tile mixer.
+    const shown = CONFIG.ingredients.filter((i) => pouring.unlocks.ingredients.includes(i.id))
+    const blueIndex = shown.findIndex((i) => i.id === 'blue')
+    const canister = mixerCanisterSpots(shown.length, mixer.width, mixer.height)[blueIndex]
     const can = slotSpot(mixer, 0)
     const [stream] = pourStreams(pouring)
     expect(pourStreams(pouring)).toHaveLength(1)
@@ -249,7 +252,7 @@ describe('poured paint and bounces', () => {
       from: {
         x: mixer.x + canister.u,
         y: mixer.y + canister.v,
-        z: ART_HEIGHTS.mixer + canister.h,
+        z: MIXER_CANISTER_TOP,
       },
       to: { ...can, z: can.z + ART_HEIGHTS.can },
       ingredient: 'blue',

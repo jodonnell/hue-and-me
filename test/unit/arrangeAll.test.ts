@@ -141,7 +141,8 @@ describe('moving everything inside between days', () => {
     state = moved(state, 'can-supply', 9, 3, 'west')
     state = moved(state, 'sheen-supply', 10, 3, 'north')
     state = moved(state, 'disposal-bin', 18, 6, 'east')
-    expect(place(state.layout, 'mixer-1')).toEqual([3, 3, 1, 1, 'south'])
+    // The mixer is two tiles long (playtest).
+    expect(place(state.layout, 'mixer-1')).toEqual([3, 3, 2, 1, 'south'])
     expect(place(state.layout, 'lid-station-1')).toEqual([6, 3, 1, 1, 'west'])
     expect(place(state.layout, 'shaker-1')).toEqual([15, 4, 1, 1, 'north'])
     expect(place(state.layout, 'can-supply')).toEqual([9, 3, 1, 1, 'west'])
@@ -226,12 +227,12 @@ describe('moving everything inside between days', () => {
     // Beside the bulk supply room's doorway, before that room is built.
     expect(problem(state, 'mixer-1', 19, 2, 'west')).toBe('It would block a doorway.')
     // Where a shelf upgrade builds a unit, or works it from.
-    expect(problem(state, 'mixer-1', 3, 1, 'south')).toBe("That's kept clear for a shelf upgrade.")
+    expect(problem(state, 'mixer-1', 6, 1, 'south')).toBe("That's kept clear for a shelf upgrade.")
     expect(problem(state, 'mixer-1', 11, 4, 'west')).toBe("That's kept clear for a shelf upgrade.")
-    expect(problem(state, 'mixer-1', 5, 2, 'south')).toBe(
+    expect(problem(state, 'mixer-1', 4, 2, 'south')).toBe(
       'It would block the way to the lid station.'
     )
-    expect(problem(state, 'mixer-1', 6, 2, 'west')).toBe(
+    expect(problem(state, 'mixer-1', 5, 3, 'north')).toBe(
       "That's where the lid station is worked from."
     )
     expect(problem(state, 'mixer-1', 7, 1, 'south')).toBe('Something is already there.')
@@ -318,13 +319,13 @@ describe('saving the arrangement', () => {
     state = { ...state, cans: [shelfCan], nextCanId: 2 }
     state = { ...state, layout: withMachines(state.layout, ['shaker']).layout }
     state = moved(state, 'mixer-1', 3, 3, 'south')
-    state = moved(state, 'shelf-1', 5, 3, 'west')
+    state = moved(state, 'shelf-1', 6, 3, 'west')
     state = moved(state, 'can-cases', 16, 5, 'north')
     state = moved(state, 'shaker-2', 15, 4, 'north')
     const campaign = captureCampaign(state, lobby())!
     expect(campaign.arranged).toEqual([
       { id: 'mixer-1', x: 3, y: 3, facing: 'south' },
-      { id: 'shelf-1', x: 5, y: 3, facing: 'west' },
+      { id: 'shelf-1', x: 6, y: 3, facing: 'west' },
       { id: 'can-cases', x: 16, y: 5, facing: 'north' },
     ])
     expect(campaign.machines).toEqual([
@@ -377,7 +378,7 @@ describe('the bots in a rearranged store', () => {
       ['can-supply', 3, 3, 'south'],
       ['sheen-supply', 4, 3, 'south'],
       ['mixer-1', 6, 3, 'south'],
-      ['lid-station-1', 7, 3, 'south'],
+      ['lid-station-1', 8, 3, 'south'],
       ['shaker-1', 9, 3, 'south'],
       ['disposal-bin', 1, 1, 'south'],
     ]
@@ -394,6 +395,6 @@ describe('the bots in a rearranged store', () => {
     expect(report.customersServed).toBe(due.length)
     expect(report.lostInQueue + report.lostWaiting).toBe(0)
     // Still where they were put.
-    expect(place(report.state.layout, 'mixer-1')).toEqual([6, 3, 1, 1, 'south'])
+    expect(place(report.state.layout, 'mixer-1')).toEqual([6, 3, 2, 1, 'south'])
   })
 })

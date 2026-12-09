@@ -1,28 +1,18 @@
 import { Container, Graphics, Text } from 'pixi.js'
 import { CONFIG, type Config, type GameState, type PlayerId } from '@/src/sim'
-import { worldToScreen, type ScreenPoint } from './iso'
+import type { ScreenPoint } from './iso'
 import { PALETTE } from './palette'
-import { slotSpot } from './scene'
 import { supplyLabels } from './supplyLabels'
 
 /*
- * The mixers' low canisters and the cases and cartridges carried from the warehouse (5.10),
- * drawn from sim state each frame (the can and sheen supplies need no tag: their stock is drawn
- * unit by unit, `supplyStockViews.ts`):
- * - each mixer: "Empty: Y" or "Low: W R" under it when a canister is (6.5: the canisters on top
- *   show every level, drawn by `supplyStockViews.ts`, so the old row of level bars is gone);
- * - a player carrying a case or a cartridge: it, drawn in front of them, with what it is.
- * The words come from `supplyLabels.ts` (pure, tested without PixiJS).
+ * The cases and cartridges carried from the warehouse (5.10), drawn from sim state each frame: a
+ * player carrying a case or a cartridge has it drawn in front of them, with what it is. The words
+ * come from `supplyLabels.ts` (pure, tested without PixiJS). Supplies and mixers have no tag:
+ * their stock is drawn unit by unit and their canisters' levels show on them (6.5,
+ * `supplyStockViews.ts`; playtest: the mixer's "Low:/Empty:" word is gone, it's all visual).
  */
 
 const FONT = 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
-/** Screen pixels below a mixer's slot spot of its gauge (under the machine tag). */
-const BELOW = 26
-/**
- * Where a mixer's low/empty word goes from its tag spot: under its own state tag ("Free", "Bad
- * mix") and shifted west, clear of the tag of a machine beside it to the east.
- */
-const GAUGE_OFFSET = { x: -40, y: 16 }
 
 interface Entry {
   root: Container
@@ -33,7 +23,7 @@ interface Entry {
 
 export interface SupplyViews {
   /**
-   * Draws the levels for `state`; `playerSpot` gives where a player's hands are on screen (or
+   * Draws what players carry in `state`; `playerSpot` gives where a player's hands are on screen (or
    * `undefined` if they aren't drawn).
    */
   update(
@@ -64,51 +54,10 @@ export function createSupplyViews(layer: Container, config: Config = CONFIG): Su
     }
     return e
   }
-  const pill = (e: Entry, text: string, fill: number, color: number, contrast: boolean) => {
-    e.label.text = text
-    e.label.style.fill = contrast ? 0x000000 : color
-    const w = e.label.width + 14
-    const h = e.label.height + 4
-    e.g
-      .roundRect(-w / 2, -h / 2, w, h, h / 2)
-      .fill(contrast ? 0xffffff : fill)
-      .stroke({ width: contrast ? 3 : 2, color: contrast ? 0x000000 : PALETTE.ink })
-  }
-  const stationSpot = (state: GameState, stationId: string): ScreenPoint | null => {
-    const station = state.layout.stations.find((s) => s.id === stationId)
-    if (!station) return null
-    const spot = slotSpot(station, 0)
-    const p = worldToScreen(spot.x, spot.y, 6)
-    return { x: p.x, y: p.y + BELOW }
-  }
   return {
     update(state, playerSpot, highContrast) {
       const labels = supplyLabels(state, config)
       const live = new Set<string>()
-      for (const gauge of labels.gauges) {
-        // 6.5: the canisters on the mixer show their levels; the word says which are low or out.
-        if (!gauge.word || !gauge.text) continue
-        const p = stationSpot(state, gauge.stationId)
-        if (!p) continue
-        const key = `gauge/${gauge.stationId}`
-        live.add(key)
-        const e = entry(key)
-        const drawn = `${gauge.text}/${highContrast}`
-        if (e.drawn !== drawn) {
-          e.drawn = drawn
-          e.g.clear()
-          const out = gauge.word === 'Empty'
-          pill(
-            e,
-            gauge.text,
-            out ? PALETTE.focusWarning : PALETTE.orange,
-            out ? PALETTE.cream : PALETTE.ink,
-            highContrast
-          )
-        }
-        e.root.position.set(p.x + GAUGE_OFFSET.x, p.y + GAUGE_OFFSET.y)
-        e.root.zIndex = p.y
-      }
       for (const carried of labels.carried) {
         const p = playerSpot(carried.playerId)
         if (!p) continue

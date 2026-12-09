@@ -26,7 +26,7 @@ const PARKED = { x: 11500, y: 4500 }
 const AT_CANS = { x: 1500, y: 2400 }
 const AT_SHEENS = { x: 2500, y: 2400 }
 const AT_MIXER = { x: 4500, y: 2400 }
-const NEAR_MIXER = { x: 4500, y: 2900 }
+const NEAR_MIXER = { x: 3500, y: 2600 }
 
 function game(p1: { x: number; y: number }, p2 = PARKED, cans: Can[] = []): GameState {
   const state = gameWithPlayers(CONFIG, { p1, p2 })
