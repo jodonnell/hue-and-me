@@ -44,7 +44,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Pins in two tabs of one browser (from 2.6).** Default: pins are per browser, so `?seat` tabs share them. Alternative: per seat.
 - **Locked colors in the book (from 2.6).** Default: shown and marked with what unlocks them. Alternative: hidden.
 - **Customers blocking players (from 2.7).** Default: players walk through customers, so nobody gets trapped. Alternative: customers block players too.
-- **Taking an order (from 2.7).** Default: one press, and you can walk away during the 1 s reveal. Alternative: you're held at the register for that second.
+- **Taking an order (from 2.7).** Default: one press, and you can walk away during the reveal (1 s then; 0.35 s since 6.4). Alternative: you're held at the register for that second.
 - **Queue patience variation (from 2.7).** Default: only production patience varies (±5 s). Alternative: vary queue patience too.
 - **Color book and order list together (from 2.8).** Default: they share the right side, so opening one closes the other. Alternative: the list on the left so both can be open.
 - **Choosing tickets by keyboard (from 2.8).** Default: mouse only (click a ticket card or list entry); Q and Esc open and close the list. Alternative: keys to step through tickets and toggle Mine.
@@ -143,6 +143,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Small windows shrink the game HUD (from 6.2).** A window too small for the HUD at your UI scale (e.g. 1024×600 at 150% zoom) gets a slightly smaller HUD and store instead of overlapping boxes. Default: shrink. Alternative: keep the size and accept overlap.
 - **Solo button wording (from 6.3).** Default: solo's button names the action ("Open the store", "Next day", "End day"). Alternative: say "Ready" everywhere for strict sameness.
 - **Host confirm after both ready (from 6.3).** Default: the host still presses "Open the store" / "Next day" once both are ready. Alternative: go on automatically as soon as both are ready.
+- **Order reveal time (from 6.4).** Default: 0.35 s after pressing Interact. Alternative: 0.45 s (also passes the economy targets).
+- **Thinking bubble (from 6.4).** Default: a small static "…" bubble. Alternative: bigger or with bouncing dots (6.6 reworks the bubbles).
 
 ## Defaults to tune in playtesting
 

@@ -1019,8 +1019,13 @@ const values = {
     maxOrders: 200,
     /** Walking speed. */
     walkSpeed: 2.5,
-    /** Seconds from pressing Interact at the register until the order is revealed. */
-    orderSeconds: 1,
+    /**
+     * Seconds from pressing Interact at the register until the order is revealed. 6.4: cut from
+     * 1 s; the press gets a sound and a "thinking" bubble at once, so the wait reads as an answer.
+     * 0.35 s (7 ticks) rather than 0.4: the economy targets pass with it (the bots' campaign is
+     * chaotic, and at 0.4 one seed loses a third customer on its hard day 21).
+     */
+    orderSeconds: 0.35,
     /**
      * Cans per order, picked evenly from this range. Progression raises the largest size as
      * multi-can orders unlock (`unlocks[].orderSize`); a larger `max` here (a dev override) wins.

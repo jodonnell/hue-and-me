@@ -351,13 +351,29 @@ export function startTakingOrder(
   playerId: PlayerId,
   config: Config = CONFIG
 ): Outcome<GameState> {
+  const result = orderTakenBy(state, playerId, config)
+  if (result.ok) {
+    const customer = result.value.customers.find((c) => c.ordering?.playerId === playerId)
+    log.info('Taking order', { playerId, customerId: customer?.id ?? null })
+  }
+  return result
+}
+
+/**
+ * `startTakingOrder` without the log line: the same result, for a guest predicting its own press
+ * (6.4), which works it out again on every refresh until the host answers.
+ */
+export function orderTakenBy(
+  state: GameState,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): Outcome<GameState> {
   if (!state.players.some((p) => p.id === playerId)) return refuse('No such player.')
   const status = registerStatus(state, config)
   if (status.kind !== 'ready') {
     return refuse(registerUnavailableReason(state, playerId, config) ?? 'Nobody to serve.')
   }
   const doneTick = state.tick + secondsToTicks(customerSettings(config).orderSeconds, config)
-  log.info('Taking order', { playerId, customerId: status.customer.id })
   return ok(
     replaceCustomer(state, {
       ...status.customer,

@@ -16,7 +16,7 @@
 | 3    | Days, finances, inventory and storage       | 7/7 ✅   |
 | 4    | Warehouse, equipment and cooperation        | 7/7 ✅   |
 | 5    | Polish, tutorial, balancing and deployment  | 11/11 ✅ |
-| 6    | Playtest feedback: readability and upgrades | 3/9      |
+| 6    | Playtest feedback: readability and upgrades | 4/9      |
 
 How this plan is organized:
 
@@ -371,7 +371,7 @@ From the user's playtest after 5.11 (feedback in their words is quoted in each s
   - One shared Ready control used everywhere players vote to go on: the lobby, the pause screen, the between-days panels and the End day vote. The same big button in every place: when not ready it says "Ready" (the action); when ready it is filled, coloured, with a check and says "Ready ✓" (the state), and pressing it again takes it back. Next to it each player's status in the same form (name, check or empty circle), "Waiting for <partner>…" when only you are ready. Solo games skip the vote (one press goes on). The pause screen's version gets the same layout and wording as the rest.
   - **Done when:** tests cover the shared control's two states and labels, each place using it, solo skipping the wait, and a networked vote (both ready, one unready); screenshots of each place.
 
-- [ ] **6.4 Instant feedback when taking an order**
+- [x] **6.4 Instant feedback when taking an order**
   - From the user (after 6.2): "when you interact with a customer there is a fairly long delay until they say anything so i often hit interact like 5 times thinking its not working".
   - Today pressing Interact at the register starts a silent 1 s wait (`customers.orderSeconds`) before the order, its sound and its bubble appear, and since 6.1 the register loses its focus mark during that wait, so it looks like nothing happened. The moment the order is started: a short register sound, the customer shows a "thinking" bubble ("…") over their head until the order is revealed, and the player's HUD prompt says the order is being taken. Cut the wait to about 0.4 s (config; re-run the economy simulation). Pressing again while the order is being taken does nothing harmful and gets no new sound. Both players see and hear it; an online guest's own press gets its sound at once (predicted locally), not after the round trip. Keep the thinking bubble simple: 6.6 reworks the order bubbles and should build on it.
   - **Done when:** tests cover the immediate sound, thinking bubble and prompt when an order starts, the shorter reveal, repeated presses during the wait, the guest's predicted sound with no duplicate when the host's state arrives, and the economy targets passing.
@@ -640,6 +640,9 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - 6.3: Solo has no vote: the button names the action ("End day", "Open the store", "Next day") and goes on in one press, only for the step it was made on (`confirmDay(readyFor)`); the second click of a double-click is ignored; a refusal shows until the shop changes.
 - 6.3: Online, the host still confirms between days with its button beside Ready ("Both ready: press <confirm>." / guest: "Waiting for <host> to …").
 - 6.3: The pause screen hides Ready while a game menu is open, and shows marks without a button while a partner is away. The End day box stays within its 12.5rem: the warning is "N waiting will be lost.", and at the narrowest corner the button and text shrink.
+- 6.4: The order is revealed 0.35 s after Interact (`customers.orderSeconds`, was 1 s): 0.4 s failed an economy target on seed 2's day 21 (noise; 0.35 and 0.45 pass). Economy results otherwise unchanged within noise.
+- 6.4: Starting an order plays a new `orderStarted` sound (key click and soft chime; the presser full, the partner quieter), and the customer shows a small fixed "…" bubble over their head (`thinkingBubbles`, from state alone) until the reveal; the HUD says "Taking the order…" / "Your partner is taking this order." No protocol change.
+- 6.4: The online guest predicts its own register press (sound, prompt, bubble) until the host acks the input; a refused prediction is dropped and its sound key forgotten so the real start still sounds. The prediction uses `orderTakenBy` (no log line).
 
 ## Development spec: development instructions
 

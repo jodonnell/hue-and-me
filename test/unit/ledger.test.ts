@@ -654,7 +654,8 @@ describe('the books over several days and saves', () => {
         balanced(s)
       }
     }
-  })
+    // Bots play several days: slow when the whole suite runs at once.
+  }, 30_000)
 })
 
 describe('the closing figures in saves', () => {

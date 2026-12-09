@@ -27,6 +27,11 @@ import {
  *   out), the rest picked by a hash of the day, customer and order, so host and guest show the
  *   same line.
  * `speechBubbleViews.ts` draws them in screen space (`placeBubble` keeps them on screen).
+ *
+ * 6.4: while a player takes an order (the customer's `ordering` phase, from the press until the
+ * reveal) the customer shows a small "thinking" bubble ("…") over their head instead, so a press
+ * at the register shows at once. Also from state alone (`thinkingBubbles`). 6.6 reworks the order
+ * bubbles and builds on it.
  */
 
 /** Timings and sizes of the bubbles (rendering only). Durations in ms, sizes in canvas pixels. */
@@ -62,6 +67,14 @@ export const SPEECH_CONFIG = {
   fillAlpha: 0.8,
   /** The whole bubble's opacity while it covers this player's own character. */
   overlapAlpha: 0.35,
+  /** 6.4: the "thinking" bubble over a customer whose order is being taken. */
+  thinking: {
+    text: '…',
+    fontSize: 30,
+    /** Its box: wide enough for the dots, short (the dots sit low in their line). */
+    width: 64,
+    height: 34,
+  },
 } as const
 
 /** What a customer asks for: a catalog color code and a sheen, per can. */
@@ -287,6 +300,22 @@ export interface SpeechBubble {
   durationMs: number
 }
 
+/** A "thinking" bubble to draw this frame (6.4). */
+export interface ThinkingBubble {
+  customerId: string
+  text: string
+}
+
+/**
+ * The "thinking" bubbles in `state`: one over each customer whose order is being taken (from
+ * the press at the register until the order is revealed), whoever is taking it.
+ */
+export function thinkingBubbles(state: Pick<GameState, 'customers'>): ThinkingBubble[] {
+  return state.customers
+    .filter((c) => c.phase === 'ordering' && c.ordering !== null)
+    .map((c) => ({ customerId: c.id, text: SPEECH_CONFIG.thinking.text }))
+}
+
 /** How long the bubble for an order of `cans` cans shows, in ms. */
 export function bubbleDuration(cans: number): number {
   return SPEECH_CONFIG.durationMs + Math.max(0, cans - 1) * SPEECH_CONFIG.extraPerCanMs
@@ -404,8 +433,9 @@ function overlaps(a: Rect, b: Rect): boolean {
 /**
  * Places a `width` × `height` bubble for a customer whose feet are at `feet` and whose badge's
  * top is at `head` (canvas pixels): under them, or over them if there's no room under (the HUD's
- * bands and corner boxes, the view's edges), slid sideways to stay on screen. `null` when the
- * customer is off screen (no bubble then: the ticket has the order).
+ * bands and corner boxes, the view's edges), slid sideways to stay on screen. With `prefer`
+ * `'above'` (the thinking bubble), over them unless under fits better. `null` when the customer
+ * is off screen (no bubble then: the ticket has the order).
  */
 export function placeBubble(
   feet: ScreenPoint,
@@ -414,7 +444,8 @@ export function placeBubble(
   height: number,
   view: { width: number; height: number },
   insets: { top: number; right: number; bottom: number; left: number },
-  obstacles: readonly Rect[] = []
+  obstacles: readonly Rect[] = [],
+  prefer: 'below' | 'above' = 'below'
 ): BubblePlace | null {
   if (feet.x < 0 || feet.x > view.width || head.y > view.height || feet.y < 0) return null
   const { edgeMargin: m, tailHeight, gap, radius, tailWidth } = SPEECH_CONFIG
@@ -439,8 +470,9 @@ export function placeBubble(
     }
     return outside * width + covered
   }
-  // Under them unless over them fits better.
-  const below = misfit(underY) <= misfit(overY)
+  // Under them unless over them fits better (or the other way round).
+  const below =
+    prefer === 'below' ? misfit(underY) <= misfit(overY) : misfit(underY) < misfit(overY)
   const y = Math.max(top, Math.min(below ? underY : overY, bottom - height))
   const box = { x, y, width, height }
   const edge = radius + tailWidth / 2

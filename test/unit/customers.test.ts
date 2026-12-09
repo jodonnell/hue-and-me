@@ -245,7 +245,7 @@ describe('taking orders', () => {
     expect(findFocus(s, 'p1', NO_ARRIVALS)).toBeNull()
   })
 
-  it('reveals a one-can order of unlocked paint about a second after Interact', () => {
+  it('reveals a one-can order of unlocked paint shortly after Interact', () => {
     let s = settle(spawn(quietGame(AT_REGISTER)))
     s = tick(s, { p1: { moveX: 0, moveY: 0, action: 'interact' } }, NO_ARRIVALS)
     const c = s.customers[0]

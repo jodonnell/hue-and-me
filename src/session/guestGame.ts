@@ -13,6 +13,7 @@ import {
   movePlayer,
   movementInput,
   pourAtPanel,
+  orderTakenBy,
   tickDurationMs,
   type Can,
   type Config,
@@ -50,6 +51,12 @@ import { realClock, type Clock, type Timers } from './timers'
  *   pours exactly one tick per input (a tick with no input from the guest waits, see
  *   `PlayerInput.missing`), so the can ends up where the host says (unless the partner used the
  *   same stock first);
+ * - predicts its own press at the register (6.4): while the host hasn't used that input yet, the
+ *   front customer is shown as having their order taken by this player (the sim's own
+ *   `orderTakenBy`: `startTakingOrder` without its log line), so the register sound and the
+ *   "Taking the order…" prompt come at once and pressing again sends nothing; the customer as
+ *   drawn shows it too (their thinking bubble), still walking where the snapshots say. If the
+ *   host refuses the press, the sound director forgets that start (`droppedOrderStarts`);
  * - draws its partner a little in the past, between two snapshots (`snapshotTimeline.ts`).
  *
  * Prediction treats the partner as standing where the newest snapshot has them, and every replay
@@ -131,6 +138,8 @@ interface SentInput {
   unlocks: boolean
   /** The canister key it held at the mixer panel, if any (5.4). */
   pour: IngredientId | null
+  /** It pressed Interact to take the order at the register (6.4: predicted until acked). */
+  takesOrder: boolean
 }
 
 export function createGuestGame({
@@ -208,6 +217,11 @@ export function createGuestGame({
       for (const sent of pending) next = pourAtPanel(next, selfId, sent.pour, config)
       // The predicted lock (what's pouring) goes with the predicted self.
       selfCurrent = { ...selfCurrent, mixerLock: selfOf(next).mixerLock }
+    }
+    if (pending.some((sent) => sent.takesOrder)) {
+      // Refused here (the partner got there first, say): the snapshot's word stands.
+      const started = orderTakenBy(next, selfId, config)
+      if (started.ok) next = started.value
     }
     view = next
     notify()
@@ -305,7 +319,8 @@ export function createGuestGame({
       }
       connection.send(encodeMessage({ t: 'input', input: sent }))
       const unlocks = sent.action === 'mixerCancel' || sent.action === 'mixerTake'
-      pending.push({ seq, move, unlocks, pour: sent.pour ?? null })
+      const takesOrder = sent.seenFocus?.action === 'takeOrder'
+      pending.push({ seq, move, unlocks, pour: sent.pour ?? null, takesOrder })
       if (pending.length > NET_CONFIG.maxUnackedInputs) {
         pending = pending.slice(-NET_CONFIG.maxUnackedInputs)
       }
@@ -355,11 +370,22 @@ export function createGuestGame({
         selfCurrent.mixerLock?.canId ?? null
       )
       // Customers walk between the same two snapshots as the partner; the orders they carry
-      // come from the newer one, so a number never shows before its order.
+      // come from the newer one, so a number never shows before its order. One this player is
+      // taking the order of (predicted, 6.4) shows it at once, still where the snapshots put them.
+      const taking = view.customers.filter(
+        (c) => c.phase === 'ordering' && c.ordering?.playerId === selfId
+      )
+      const customersAt = (at: GameState) =>
+        taking.length === 0
+          ? at.customers
+          : at.customers.map((c) => {
+              const mine = c.phase === 'queueing' && taking.find((t) => t.id === c.id)
+              return mine ? { ...c, phase: mine.phase, ordering: mine.ordering } : c
+            })
       const place = (self: Player, partners: readonly Player[], at: GameState): GameState => ({
         ...view,
         cans,
-        customers: at.customers,
+        customers: customersAt(at),
         orders: to.orders,
         players: view.players.map((p) =>
           p.id === selfId ? self : (partners.find((o) => o.id === p.id) ?? p)

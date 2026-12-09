@@ -10,6 +10,7 @@ import {
   bubbleLook,
   placeBubble,
   speechBubbles,
+  thinkingBubbles,
   type BubbleLook,
   type BubblePlace,
 } from './speechBubbles'
@@ -18,7 +19,8 @@ import {
  * Draws the customers' speech bubbles (`speechBubbles.ts`) in screen space, over the store and
  * under the HTML HUD: fixed-size words whatever the camera's zoom, following the customer as they
  * walk, kept on screen and clear of the HUD. A bubble never takes pointer events, and turns
- * mostly see-through while it covers this player's own character.
+ * mostly see-through while it covers this player's own character. A customer whose order is
+ * being taken shows a small "thinking" bubble over their head (6.4).
  */
 
 const FONT = 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
@@ -109,12 +111,90 @@ export function createSpeechBubbleViews(
     return { root, shape, text, textKey: '', shapeKey: '' }
   }
 
+  const thinking = new Map<string, BubbleSprites>()
+  const createThinking = (): BubbleSprites => {
+    const entry = create()
+    entry.text.style.fontSize = SPEECH_CONFIG.thinking.fontSize
+    entry.text.style.fontWeight = '800'
+    entry.text.style.wordWrap = false
+    entry.text.anchor.set(0.5)
+    return entry
+  }
+
+  /** The thinking bubbles (6.4): fixed size, over the customer's head, no pop or fade. */
+  const updateThinking = (
+    state: GameState,
+    customers: readonly CustomerView[],
+    camera: Camera | null,
+    view: { width: number; height: number },
+    insets: Insets,
+    obstacles: readonly Rect[],
+    highContrast: boolean,
+    selfRect: () => Rect | null
+  ) => {
+    const seen = new Set<string>()
+    for (const bubble of camera ? thinkingBubbles(state) : []) {
+      const customer = customers.find((c) => c.id === bubble.customerId)
+      if (!camera || !customer) continue
+      const feet = applyCamera(camera, worldToScreen(customer.x, customer.y))
+      const head = applyCamera(camera, worldToScreen(customer.x, customer.y, HEAD_LIFT))
+      const { width, height } = SPEECH_CONFIG.thinking
+      const place = placeBubble(feet, head, width, height, view, insets, obstacles, 'above')
+      let entry = thinking.get(bubble.customerId)
+      if (!entry) {
+        entry = createThinking()
+        thinking.set(bubble.customerId, entry)
+      }
+      seen.add(bubble.customerId)
+      if (!place) {
+        entry.root.visible = false
+        continue
+      }
+      const look = bubbleLook(0, 1, true, highContrast)
+      const textKey = `${bubble.text}|${highContrast}`
+      if (entry.textKey !== textKey) {
+        entry.text.text = bubble.text
+        entry.text.style.fill = look.text
+        outline.width = look.textStroke
+        entry.text.style.stroke = outline
+        entry.textKey = textKey
+      }
+      const shapeKey = `${textKey}|${place.below}|${place.tail}|${Math.round(place.box.x - place.tip.x)}|${Math.round(place.box.y - place.tip.y)}|${Math.round(place.baseX - place.tip.x)}`
+      if (entry.shapeKey !== shapeKey) {
+        drawShape(entry.shape, place, look)
+        // The dots sit on the line's baseline: nudged up to look centred.
+        entry.text.position.set(
+          place.box.x - place.tip.x + width / 2,
+          place.box.y - place.tip.y + height / 2 - 5
+        )
+        entry.shapeKey = shapeKey
+      }
+      entry.root.visible = true
+      entry.root.position.set(place.tip.x, place.tip.y)
+      // Mostly see-through while it covers this player's own character, like the others.
+      const self = selfRect()
+      entry.root.alpha =
+        customer.opacity * (self && bubbleCovers(place, self) ? SPEECH_CONFIG.overlapAlpha : 1)
+      // Over the order bubbles: it's the newest thing a customer says.
+      layer.addChild(entry.root)
+    }
+    for (const [id, entry] of thinking) {
+      if (seen.has(id)) continue
+      entry.root.destroy({ children: true })
+      thinking.delete(id)
+    }
+  }
+
   return {
     update({ state, now, customers, camera, view, insets, obstacles, self, still, highContrast }) {
+      // This player's character on screen, asked for once and only if a bubble needs it.
+      let selfCache: { rect: Rect | null } | null = null
+      const selfOnce = () => (selfCache ??= { rect: self() }).rect
+      updateThinking(state, customers, camera, view, insets, obstacles, highContrast, selfOnce)
       const seen = new Set<number>()
       const bubbles = camera ? speechBubbles(state, now, config) : []
       const stack: BubbleSprites[] = []
-      const selfRect = bubbles.length > 0 ? self() : null
+      const selfRect = bubbles.length > 0 ? selfOnce() : null
       // Oldest first, so newer bubbles sit on top.
       for (let i = bubbles.length - 1; i >= 0; i--) {
         const bubble = bubbles[i]
@@ -181,6 +261,8 @@ export function createSpeechBubbleViews(
     destroy() {
       for (const entry of sprites.values()) entry.root.destroy({ children: true })
       sprites.clear()
+      for (const entry of thinking.values()) entry.root.destroy({ children: true })
+      thinking.clear()
     },
   }
 }
