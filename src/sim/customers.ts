@@ -1,4 +1,5 @@
 import type { Outcome } from './cans'
+import { upgradedConfig } from './upgrades'
 import { CONFIG, customerStepPerTick, secondsToTicks, type Config } from './config'
 import { log } from './log'
 import { colorByCode, complexity, recipeOunces } from './paint'
@@ -755,9 +756,11 @@ function freeEntrances(state: GameState, config: Config) {
  */
 export function spawnCustomer(
   state: GameState,
-  config: Config = CONFIG,
+  base: Config = CONFIG,
   orderSize?: number
 ): Outcome<GameState> {
+  // 6.9: their patience as the store's upgrades make it (the debug spawn passes the base config).
+  const config = upgradedConfig(base, state.upgrades)
   const problem = arrivalProblem(state, config)
   if (problem) return refuse(problem)
   return ok(admitCustomer(state, config, orderSize))

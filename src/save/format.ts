@@ -18,7 +18,9 @@ import {
   isMachineId,
   keptValue,
   log,
+  noUpgrades,
   placedMachines,
+  readUpgrades,
   readCanContents,
   readStock,
   readFront,
@@ -487,6 +489,16 @@ function migrateV13(save: Fields): Fields {
   return { ...save, version: 14, campaign: { ...campaign, arranged: [] } }
 }
 
+/**
+ * Format 14 → format 15 (6.9: store upgrades). Format 15 lists the tiers of each store upgrade
+ * bought (`upgrades`); older campaigns had none to buy.
+ */
+function migrateV14(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 15 }
+  return { ...save, version: 15, campaign: { ...campaign, upgrades: noUpgrades() } }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -502,6 +514,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   11: migrateV11,
   12: migrateV12,
   13: migrateV13,
+  14: migrateV14,
 }
 
 export interface FormatOptions {
@@ -764,6 +777,8 @@ function decodeCampaign(value: unknown): CampaignState | null {
     }
   )
   const unlocks = decodeUnlocks(field(value, 'unlocks'))
+  // 6.9: tiers past what an upgrade has now (retuned since) count as all it has.
+  const upgrades = readUpgrades(field(value, 'upgrades'), CONFIG)
   const cash = int(field(value, 'cash'), 0, SAVE_CONFIG.maxMoney)
   const creditOwed = int(field(value, 'creditOwed'), 0, SAVE_CONFIG.maxMoney)
   const stats = decodeStats(field(value, 'stats'))
@@ -778,7 +793,7 @@ function decodeCampaign(value: unknown): CampaignState | null {
   const savedExpansions = int(field(value, 'expansions'), 0, SAVE_CONFIG.maxUnlockEntries)
   const arranged = decodeArranged(field(value, 'arranged'))
   if (!closing || savedCapacity === null || !machines || savedExpansions === null) return null
-  if (!arranged) return null
+  if (!arranged || !upgrades) return null
   const shelfCapacity = fitShelfCapacity(savedCapacity)
   const expansions = Math.min(savedExpansions, CONFIG.expansions.length)
   return {
@@ -788,6 +803,7 @@ function decodeCampaign(value: unknown): CampaignState | null {
     stock,
     front,
     unlocks,
+    upgrades,
     cash,
     creditOwed,
     stats,

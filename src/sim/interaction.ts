@@ -1,5 +1,6 @@
 import { applySheen, canInSlot, carriedCan, takeEmptyCan } from './cans'
 import { CONFIG, disposalConfirmTicks, type Config } from './config'
+import { upgradedConfig } from './upgrades'
 import { productionOpen } from './days'
 import { throwAwayCans } from './ledger'
 import { log } from './log'
@@ -449,8 +450,10 @@ function customerOptions(
 export function findFocus(
   state: GameState,
   playerId: PlayerId,
-  config: Config = CONFIG
+  base: Config = CONFIG
 ): Focus | null {
+  // 6.9: what the store's upgrades make the limits (a bigger can supply takes a case sooner).
+  const config = upgradedConfig(base, state.upgrades)
   const player = state.players.find((p) => p.id === playerId)
   if (!player || player.mixerLock || !productionOpen(state)) return null
   const carried = carriedCan(state, playerId)

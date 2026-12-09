@@ -156,6 +156,12 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Shared undo (from 6.8).** Default: each player undoes only their own moves. Alternative: one shared undo list.
 - **Rotation keys (from 6.8).** Default: R / Shift+R, not remappable. Alternative: remappable in Settings.
 - **More room for machines (from 6.8).** New machines may go on any free staff floor once the equipment area is full (room for 21 at the start instead of 10). Default: allowed. Alternative: keep the old cap of the equipment area.
+- **Store upgrades apply per kind of machine (from 6.9).** Default: a machine upgrade (shaker tune-up, lid station hammer, auto-lid tune-up, quick-pour nozzles) improves every machine of that kind, including ones bought later. Alternative: upgrade one machine at a time.
+- **Carry two cases (from 6.9).** Default: left out: the hands hold one thing, and carrying two would need new carrying rules and art. Alternative: add it as a capacity upgrade.
+- **Door bell chime (from 6.9).** Default: left out: a bell already rings for every customer who walks in. Alternative: a louder or distinct chime as an upgrade.
+- **Upgrade unlock days (from 6.9).** Default: first tiers from days 2–14, second tiers from days 9–17, so something costing at most $400 is on sale every day from day 2. Alternative: tie them to the unlock rules.
+- **Late demand with upgrades (from 6.9).** Upgrades lift what a pair makes flat out by about 4 cans, and their extra patience made nearly every late day gold for the bots, so days 21–25 are 15–17 cans (was 12–14) and days 26+ 17–19. A pair that buys few upgrades will lose more customers late. Default: keep. Alternative: weaker patience upgrades (bench, radio +5/+10 s) and a smaller rise.
+- **Nozzles and pour accuracy (from 6.9).** Faster pouring makes it harder to stop on the exact amount. Default: sold anyway (from day 8); the bots don't buy it. Alternative: drop it, or slow the last ounce.
 
 ## Defaults to tune in playtesting
 

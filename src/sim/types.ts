@@ -323,9 +323,33 @@ export type ProductId = 'emptyCans' | SheenId | IngredientId
  * 0, once; see `credit.ts`), or `machine`, a piece of equipment (its `pack` is the machine's
  * index in `MACHINE_KINDS`, `count` how many; see `equipment.ts`), or `expansion`, a store
  * expansion (its `pack` is its index in `CONFIG.expansions`, once each, in order; see
- * `expansions.ts`).
+ * `expansions.ts`), or `upgrade`, a tier of a store upgrade (6.9: its `pack` is the tier's index in
+ * `upgradeTiers`, once each, in order; see `upgrades.ts`).
  */
-export type CartProduct = ProductId | 'shelf' | 'credit' | 'machine' | 'expansion'
+export type CartProduct = ProductId | 'shelf' | 'credit' | 'machine' | 'expansion' | 'upgrade'
+
+/**
+ * The store upgrades (6.9, `CONFIG.upgrades`, see `upgrades.ts`): cheap, tiered improvements to
+ * the front's capacity, the players' speed, the customers and the machines.
+ */
+export type UpgradeId =
+  | 'canSupply'
+  | 'sheenSupply'
+  | 'canisters'
+  | 'shoes'
+  | 'nozzles'
+  | 'bench'
+  | 'radio'
+  | 'signage'
+  | 'shakerTuneUp'
+  | 'lidHammer'
+  | 'autoLidTuneUp'
+
+/** The groups the shop lists store upgrades under. */
+export type UpgradeGroup = 'capacity' | 'speed' | 'customers' | 'machines'
+
+/** How many tiers of each store upgrade the store has bought (0: none). */
+export type Upgrades = Record<UpgradeId, number>
 
 /**
  * A line in the shared shopping cart: `count` packages of a supply (`pack` 0, its one package
@@ -876,6 +900,8 @@ export interface GameState {
   /** The supplies up front, used up by production (5.10). */
   front: FrontStock
   unlocks: Unlocks
+  /** Tiers of each store upgrade bought (6.9, see `upgrades.ts`). */
+  upgrades: Upgrades
   /** Customers in the store, in arrival order (which is also queue order). */
   customers: Customer[]
   /** Orders taken, in order-number order. */

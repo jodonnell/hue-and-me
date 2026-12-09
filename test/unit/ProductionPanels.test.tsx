@@ -262,6 +262,7 @@ describe('the warehouse shelf picker (5.10)', () => {
       { id: 'yellow' as const, stock: 0, front: null },
       { id: 'blue' as const, stock: 250, front: null },
     ],
+    fillsTo: 800,
   }
 
   it('lists the cartridges with the warehouse stock and takes one by key or click', () => {
@@ -289,11 +290,18 @@ describe('the warehouse shelf picker (5.10)', () => {
         stationId: 'sheen-cases',
         kind: 'sheenCases',
         options: [{ id: 'matte', stock: 8, front: 1 }],
+        fillsTo: 4,
       },
     })
     expect(screen.getByRole('button', { name: /Matte/ })).toHaveTextContent(
       '8 in stock · 1 up front'
     )
+    expect(screen.getByText(/A case fills that sheen/)).toHaveTextContent('up to 4.')
+  })
+
+  it('says what a cartridge fills a canister to, with bigger canisters (6.9)', () => {
+    setup({ ...BASE, supplyPicker: { ...picker, fillsTo: 1200 } })
+    expect(screen.getByText(/A cartridge fills/)).toHaveTextContent('to 12 oz')
   })
 })
 

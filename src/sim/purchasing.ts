@@ -58,6 +58,13 @@ import type {
   Unlocks,
 } from './types'
 import { earnUnlocks, orderSizes } from './unlocks'
+import {
+  cartUpgradeTiers,
+  projectedUpgrades,
+  upgradeTierAt,
+  upgradeTiers,
+  upgradesCartProblem,
+} from './upgrades'
 
 /*
  * Buying supplies between days (the Inventory spec), and the demand forecast that helps decide
@@ -105,6 +112,10 @@ import { earnUnlocks, orderSizes } from './unlocks'
  * cart is bought, in the first free spot of the equipment area. Only unlocked machines can be
  * added, and only as many as there's room for (`cartMachines` must all fit, after any shelf
  * upgrade in the cart); a player standing where a machine goes steps aside.
+ *
+ * Store upgrades (6.9, see `upgrades.ts`) are the product `upgrade`, whose package is a tier
+ * (its index in `upgradeTiers`): each tier once, in order, from its day, charged as equipment and
+ * owned once the cart is bought.
  */
 
 function ok<T>(value: T): Outcome<T> {
@@ -131,6 +142,7 @@ export const CART_PRODUCT_IDS: readonly CartProduct[] = [
   'credit',
   'machine',
   'expansion',
+  'upgrade',
 ]
 
 /** True if `value` names something the cart can hold. */
@@ -142,6 +154,7 @@ export function isCartProduct(value: unknown): value is CartProduct {
 export function productName(product: CartProduct, config: Config = CONFIG): string {
   if (product === 'machine') return 'Machine'
   if (product === 'expansion') return 'Expansion'
+  if (product === 'upgrade') return 'Upgrade'
   if (product === 'shelf') return 'Shelf upgrade'
   if (product === 'credit') return 'Supplier credit'
   if (product === 'emptyCans') return 'Empty cans'
@@ -151,7 +164,13 @@ export function productName(product: CartProduct, config: Config = CONFIG): stri
 
 /** The most package sizes any cart product comes in (shelf upgrades, machines, expansions). */
 export function maxPackSizes(config: Config = CONFIG): number {
-  return Math.max(1, config.storageUpgrades.length, MACHINE_KINDS.length, config.expansions.length)
+  return Math.max(
+    1,
+    config.storageUpgrades.length,
+    MACHINE_KINDS.length,
+    config.expansions.length,
+    upgradeTiers(config).length
+  )
 }
 
 /**
@@ -167,7 +186,9 @@ export function isPack(product: CartProduct, pack: unknown, config: Config = CON
         ? MACHINE_KINDS.length
         : product === 'expansion'
           ? config.expansions.length
-          : 1
+          : product === 'upgrade'
+            ? upgradeTiers(config).length
+            : 1
   return typeof pack === 'number' && Number.isSafeInteger(pack) && pack >= 0 && pack < sizes
 }
 
@@ -177,7 +198,10 @@ export function isPack(product: CartProduct, pack: unknown, config: Config = CON
  */
 export function maxLineCount(product: CartProduct, config: Config = CONFIG): number {
   if (product === 'machine') return equipmentTileCount(config)
-  return product === 'shelf' || product === 'credit' || product === 'expansion'
+  return product === 'shelf' ||
+    product === 'credit' ||
+    product === 'expansion' ||
+    product === 'upgrade'
     ? 1
     : config.purchasing.maxPacksPerLine
 }
@@ -197,6 +221,7 @@ export function lineTotal(line: Readonly<CartLine>, config: Config = CONFIG): nu
   if (line.product === 'expansion') {
     return (config.expansions[line.pack]?.cost ?? 0) * line.count
   }
+  if (line.product === 'upgrade') return (upgradeTierAt(line.pack, config)?.cost ?? 0) * line.count
   return line.pack === 0 ? supplyLinePrice(line.product, line.count, config) : 0
 }
 
@@ -216,7 +241,7 @@ export function cartCategoryTotals(
     const category =
       line.product === 'shelf'
         ? 'storage'
-        : line.product === 'machine' || line.product === 'expansion'
+        : line.product === 'machine' || line.product === 'expansion' || line.product === 'upgrade'
           ? 'equipment'
           : PURCHASE_CATEGORY[productKind(line.product)]
     totals[category] = (totals[category] ?? 0) + lineTotal(line, config)
@@ -467,13 +492,17 @@ export function roomFor(
   return Math.max(0, left)
 }
 
-type CartState = Pick<GameState, 'layout' | 'stock' | 'front' | 'unlocks' | 'cash'>
+type CartState = Pick<
+  GameState,
+  'layout' | 'stock' | 'front' | 'unlocks' | 'cash' | 'upgrades' | 'day'
+>
 
 /**
  * Why `cart` can't be bought, or `null` if it can: a locked product, the supplier credit's kit
  * when the credit isn't offered, more supplies than there's room for (checked only for the kinds
  * the cart brings, so stock already over the limit never blocks buying something else), shelf
- * upgrades out of order or already owned, or more than the cash.
+ * upgrades out of order or already owned, store upgrade tiers out of order, owned or not on sale
+ * yet (6.9), or more than the cash.
  */
 export function cartProblem(
   state: CartState,
@@ -512,6 +541,8 @@ export function cartProblem(
   if (upgrades) return upgrades
   const machines = machinesProblem(state, cart, config)
   if (machines) return machines
+  const storeUpgrades = upgradesCartProblem(state, cart, config)
+  if (storeUpgrades) return storeUpgrades
   if (cartTotal(cart, config) > state.cash) return 'Not enough cash.'
   return null
 }
@@ -547,7 +578,7 @@ function changedCart(
   const count = Math.max(0, (line?.count ?? 0) + delta)
   if (count > most) {
     return refuse(
-      product === 'shelf'
+      product === 'shelf' || product === 'upgrade'
         ? 'That upgrade is in the cart.'
         : product === 'expansion'
           ? 'That expansion is in the cart.'
@@ -559,12 +590,15 @@ function changedCart(
     )
   }
   // Taking a shelf upgrade or an expansion out takes the later ones out too (they're bought in
-  // order).
+  // order), and a store upgrade's tier its line's later tiers (6.9).
   const ordered = product === 'shelf' || product === 'expansion'
+  const tier = product === 'upgrade' ? upgradeTierAt(pack, config) : undefined
+  const later = (l: Readonly<CartLine>) =>
+    l.product === product &&
+    l.pack > pack &&
+    (ordered || (tier !== undefined && upgradeTierAt(l.pack, config)?.id === tier.id))
   const others = day.cart
-    .filter(
-      (l) => l !== line && !(count === 0 && ordered && l.product === product && l.pack > pack)
-    )
+    .filter((l) => l !== line && !(count === 0 && later(l)))
     .map((l) => ({ ...l }))
   const changed = sortCart(count > 0 ? [...others, { product, pack, count }] : others)
   // Taking out an expansion or a supply rack can take away what other lines needed: they go too.
@@ -714,9 +748,13 @@ export function buyCart(state: GameState, config: Config = CONFIG): Outcome<Game
   const newCapacity = projectedShelfCapacity(capacity, cart, config)
   const machines = cartMachines(cart)
   const expansions = cartExpansions(cart)
+  // 6.9: store upgrades are owned from now on (see `upgrades.ts`).
+  const tiers = cartUpgradeTiers(cart, config)
+  for (const tier of tiers) log.info('Upgrade bought', { upgrade: tier.id, tier: tier.tier + 1 })
   const bought: GameState = {
     ...next,
     stock: projectedStock(state.stock, cart, config),
+    upgrades: tiers.length > 0 ? projectedUpgrades(state.upgrades, cart, config) : state.upgrades,
     day: { ...next.day, cart: [] },
   }
   if (newCapacity === capacity && machines.length === 0 && expansions.length === 0) {

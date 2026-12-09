@@ -1,10 +1,18 @@
-import type { ShopExpansionHud, ShopHud, ShopMachineHud, ShopProductHud } from '@/src/session'
+import type {
+  ShopExpansionHud,
+  ShopHud,
+  ShopMachineHud,
+  ShopProductHud,
+  ShopStoreUpgradeHud,
+} from '@/src/session'
 import {
   CONFIG,
   formatOunces,
   productKind,
   productName,
   toUnits,
+  upgradedConfig,
+  type Config,
   type MachineKind,
   type CartProduct,
   type DayStep,
@@ -14,6 +22,7 @@ import {
 import { moneyText } from './dayText'
 import { IngredientSymbol } from './IngredientSymbol'
 import { expansionUnlockNote } from './unlockText'
+import { UPGRADE_GROUPS, upgradeEffectText } from './upgradeText'
 
 /*
  * The shared shop between days (the Inventory spec, made simpler in 5.8): the everyday restock
@@ -304,19 +313,139 @@ export function StorageTab({
   )
 }
 
-/** What each machine does, in a few words (the Warehouse spec's table). */
-const MACHINE_BLURBS: Readonly<Record<MachineKind, string>> = {
-  shaker: `Shakes a sealed can in ${CONFIG.machines.shaker.shakeSeconds} s.`,
-  expressShaker: `Shakes a sealed can in ${CONFIG.machines.expressShaker.shakeSeconds} s.`,
-  dualShaker: `Two cans at once, each on its own ${CONFIG.machines.dualShaker.shakeSeconds} s cycle. Takes two spots.`,
-  mixer: 'Another mixer, so two cans can be mixed at once.',
-  advancedMixer: 'Pours twice as fast. You still enter the formula yourself.',
-  lidStation: 'Another lid station, for hammering two lids at once.',
-  autoLidHammer: `Lids and seals a full can on its own in ${CONFIG.machines.autoLidHammer.sealSeconds} s. Holds one can.`,
-  worktable: `Holds ${CONFIG.machines.worktable.slots} cans for a while. Finished paint still goes on the shelf at night.`,
-  supplyRack: `Room for ${CONFIG.machines.supplyRack.capacity?.emptyCans ?? 0} more empty cans, ${
-    CONFIG.machines.supplyRack.capacity?.sheenUnits ?? 0
-  } more sheen units and ${CONFIG.machines.supplyRack.capacity?.ouncesPerIngredient ?? 0} oz more of each ingredient.`,
+/**
+ * The store upgrades (6.9, under Upgrades): every upgrade, grouped, each on one row with its
+ * tiers (filled dots for those owned, outlined for those in the cart), its one-line effect (now
+ * → with the next tier, or where it stands once every tier is bought), the next tier's price and
+ * an Add button, or when it's sold from. Tiers are bought in order; taking one out of the cart
+ * takes out the line's later ones too.
+ */
+export function StoreUpgradesTab({
+  shop,
+  onChange,
+  disabled,
+}: {
+  shop: ShopHud
+  onChange: CartChangeHandler
+  disabled: boolean
+}) {
+  return (
+    <div className="shop-tab shop-upgrades">
+      {UPGRADE_GROUPS.map(([group, heading]) => {
+        const lines = shop.storeUpgrades.filter((u) => u.group === group)
+        if (lines.length === 0) return null
+        return (
+          <section key={group} className="shop-upgrade-group" aria-label={heading}>
+            <h3>{heading}</h3>
+            <ul>
+              {lines.map((line) => (
+                <StoreUpgradeRow
+                  key={line.id}
+                  line={line}
+                  shop={shop}
+                  onChange={onChange}
+                  disabled={disabled}
+                />
+              ))}
+            </ul>
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+function StoreUpgradeRow({
+  line,
+  shop,
+  onChange,
+  disabled,
+}: {
+  line: ShopStoreUpgradeHud
+  shop: ShopHud
+  onChange: CartChangeHandler
+  disabled: boolean
+}) {
+  const tiers = line.values.length
+  const bought = line.owned + line.inCart
+  const effect = upgradeEffectText(line.id, bought, line.next?.tier ?? null)
+  const { next } = line
+  const label = next && tiers > 1 ? `${line.name} ${next.tier + 1}` : line.name
+  return (
+    <li className="shop-upgrade">
+      <span className="shop-upgrade-name">
+        <strong>{line.name}</strong>
+        {tiers > 1 && (
+          <span
+            className="shop-upgrade-tiers"
+            role="img"
+            aria-label={`${line.owned} of ${tiers} owned${line.inCart > 0 ? `, ${line.inCart} in the cart` : ''}`}
+          >
+            {line.values.map((_, i) => (
+              <span
+                key={i}
+                className={i < line.owned ? 'tier owned' : i < bought ? 'tier in-cart' : 'tier'}
+              />
+            ))}
+          </span>
+        )}
+      </span>
+      <span className="shop-upgrade-effect">{effect}</span>
+      <span className="shop-upgrade-buy">
+        {line.lastInCart !== null && (
+          <button
+            type="button"
+            className="small-button"
+            aria-label={`Remove ${line.name}${tiers > 1 ? ` ${bought}` : ''}`}
+            disabled={disabled}
+            onClick={() => onChange(shop.step, 'upgrade', line.lastInCart ?? 0, -1)}
+          >
+            Remove
+          </button>
+        )}
+        {!next ? (
+          line.inCart === 0 && <span className="shop-owned">Maxed</span>
+        ) : !next.onSale ? (
+          <span className="shop-locked">From day {next.fromDay}</span>
+        ) : (
+          <>
+            <strong className="shop-upgrade-price">{moneyText(next.cost)}</strong>
+            <button
+              type="button"
+              className="small-button"
+              aria-label={`Add ${label}`}
+              title={next.addProblem ?? undefined}
+              disabled={disabled || next.addProblem !== null}
+              onClick={() => onChange(shop.step, 'upgrade', next.pack, 1)}
+            >
+              Add
+            </button>
+          </>
+        )}
+      </span>
+    </li>
+  )
+}
+
+/**
+ * What each machine does, in a few words (the Warehouse spec's table), with the times the store's
+ * upgrades give it (6.9: `config` as they make it).
+ */
+function machineBlurbs(config: Config): Readonly<Record<MachineKind, string>> {
+  const { machines } = config
+  return {
+    shaker: `Shakes a sealed can in ${machines.shaker.shakeSeconds} s.`,
+    expressShaker: `Shakes a sealed can in ${machines.expressShaker.shakeSeconds} s.`,
+    dualShaker: `Two cans at once, each on its own ${machines.dualShaker.shakeSeconds} s cycle. Takes two spots.`,
+    mixer: 'Another mixer, so two cans can be mixed at once.',
+    advancedMixer: 'Pours twice as fast. You still enter the formula yourself.',
+    lidStation: 'Another lid station, for hammering two lids at once.',
+    autoLidHammer: `Lids and seals a full can on its own in ${machines.autoLidHammer.sealSeconds} s. Holds one can.`,
+    worktable: `Holds ${machines.worktable.slots} cans for a while. Finished paint still goes on the shelf at night.`,
+    supplyRack: `Room for ${machines.supplyRack.capacity?.emptyCans ?? 0} more empty cans, ${
+      machines.supplyRack.capacity?.sheenUnits ?? 0
+    } more sheen units and ${machines.supplyRack.capacity?.ouncesPerIngredient ?? 0} oz more of each ingredient.`,
+  }
 }
 
 /**
@@ -335,6 +464,7 @@ export function EquipmentTab({
 }) {
   const room = shop.machineRoom
   const warehouse = shop.expansions.some((e) => e.owned || e.inCart)
+  const blurbs = machineBlurbs(upgradedConfig(CONFIG, shop.projectedUpgrades))
   return (
     <div className="shop-tab">
       <p className="shop-room">
@@ -352,6 +482,7 @@ export function EquipmentTab({
             <MachineRow
               key={machine.kind}
               machine={machine}
+              blurb={blurbs[machine.kind]}
               shop={shop}
               onChange={onChange}
               disabled={disabled}
@@ -364,11 +495,13 @@ export function EquipmentTab({
 
 function MachineRow({
   machine,
+  blurb,
   shop,
   onChange,
   disabled,
 }: {
   machine: ShopMachineHud
+  blurb: string
   shop: ShopHud
   onChange: CartChangeHandler
   disabled: boolean
@@ -382,7 +515,7 @@ function MachineRow({
           Owned {machine.owned}
           {machine.inCart > 0 && <> → {machine.owned + machine.inCart}</>}
         </span>
-        <span className="shop-needed">{MACHINE_BLURBS[machine.kind]}</span>
+        <span className="shop-needed">{blurb}</span>
       </div>
       <div className="shop-packs">
         <div className="shop-pack" role="group" aria-label={label}>

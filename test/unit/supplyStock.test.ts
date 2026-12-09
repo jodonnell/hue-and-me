@@ -4,6 +4,7 @@ import {
   INGREDIENT_IDS,
   SHEEN_IDS,
   createGame,
+  noUpgrades,
   toUnits,
   withCanisters,
   type GameState,
@@ -85,6 +86,24 @@ describe('the can supply', () => {
       expect(drawnCount(stock)).toBe(cans)
       expect(drawnCount(stock, 'emptyCans')).toBe(cans)
     }
+  })
+
+  it('makes room for 8 and 10 cans with the bigger can supply (6.9)', () => {
+    for (const [tiers, cans] of [
+      [1, 8],
+      [2, 10],
+    ]) {
+      const state = { ...withSupplies({ cans }), upgrades: { ...noUpgrades(), canSupply: tiers } }
+      const stock = one(state, 'canSupply')
+      expect(stock.spots).toHaveLength(cans)
+      expect(drawnCount(stock, 'emptyCans')).toBe(cans)
+    }
+    // Deeper sheen bins: room for 6 of each.
+    const sheens = {
+      ...withSupplies({ sheens: { matte: 6 } }),
+      upgrades: { ...noUpgrades(), sheenSupply: 1 },
+    }
+    expect(drawnCount(one(sheens, 'sheenSupply'), 'matte')).toBe(6)
   })
 
   it('fills the front spots first, so a low supply still shows its cans', () => {

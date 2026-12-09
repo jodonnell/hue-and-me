@@ -61,6 +61,8 @@ import {
   shelfTypeFor,
   supplyDestination,
   suppliesOnHand,
+  upgradedConfig,
+  handHammerTicks,
 } from '@/src/sim'
 
 /*
@@ -399,9 +401,13 @@ function moveToward(
   const me = state.players.find((p) => p.id === bot.id)
   if (!me) return IDLE
   const step = Math.round((config.movementSpeed * config.positionScale) / config.tickRate)
+  // Close enough to a centre: within half a step. 6.9: at a speed whose step doesn't divide a
+  // tile (comfy shoes, 220 a tick) a bot can't land on centres, so it settles within half a step
+  // of them rather than stepping back and forth (at 200 a tick it's on them, as before).
+  const near = Math.floor(step / 2)
   const cx = center(tile.x, config)
   const cy = center(tile.y, config)
-  if (Math.abs(me.x - cx) < step && Math.abs(me.y - cy) < step) return null
+  if (Math.abs(me.x - cx) <= near && Math.abs(me.y - cy) <= near) return null
   const here = tileOf(me, config)
   const blocked = new Set(
     state.players
@@ -422,11 +428,11 @@ function moveToward(
   const offX = me.x - center(here.x, config)
   const offY = me.y - center(here.y, config)
   if (next.x !== here.x) {
-    if (Math.abs(offY) >= step) return { moveX: 0, moveY: sign(-offY) }
+    if (Math.abs(offY) > near) return { moveX: 0, moveY: sign(-offY) }
     return { moveX: sign(next.x - here.x), moveY: 0 }
   }
   if (next.y !== here.y) {
-    if (Math.abs(offX) >= step) return { moveX: sign(-offX), moveY: 0 }
+    if (Math.abs(offX) > near) return { moveX: sign(-offX), moveY: 0 }
     return { moveX: 0, moveY: sign(next.y - here.y) }
   }
   // Same tile: straighten up to its centre, the farther axis first.
@@ -654,8 +660,10 @@ export function runBots(
   start: GameState,
   ticks: number,
   options: BotOptions,
-  config: Config = CONFIG
+  baseConfig: Config = CONFIG
 ): BotReport {
+  // 6.9: the bots read the numbers the store's upgrades give (front limits, speeds), each tick.
+  let config = upgradedConfig(baseConfig, start.upgrades)
   const reaction = options.reactionTicks ?? 6
   const perKey = options.panelTicksPerKey ?? 4
   const doRestock = options.restock ?? true
@@ -856,7 +864,9 @@ export function runBots(
     const pause = reaction / config.tickRate
     const walk = (s: Station) => distance(from, workTile(s)) / config.movementSpeed
     const cost = (s: Station) =>
-      isAutoLid(s, config) ? walk(s) * 2 + pause * 2 : walk(s) + config.hammerSeconds + pause
+      isAutoLid(s, config)
+        ? walk(s) * 2 + pause * 2
+        : walk(s) + handHammerTicks(s, config) / config.tickRate + pause
     return stationsOf(state, 'lidStation')
       .filter((s) => !canInSlot(state, s.id, 0) && !claimedBy(bot, 'lid', s.id, ['lid']))
       .sort((a, b) => cost(a) - cost(b))[0]
@@ -1456,6 +1466,7 @@ export function runBots(
       break
     }
     ran += 1
+    config = upgradedConfig(baseConfig, state.upgrades)
     canSupply = station(state, 'canSupply')
     sheenSupply = station(state, 'sheenSupply')
     register = station(state, 'register')

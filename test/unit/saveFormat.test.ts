@@ -214,6 +214,7 @@ describe('parseSave', () => {
           stock: stock(),
           front: JSON.parse(JSON.stringify(emptyFront())),
           unlocks: unlocks(),
+          upgrades: {},
           cash: 150,
           creditOwed: 0,
           stats: sampleSave().campaign.stats,
@@ -301,7 +302,7 @@ describe('parseSave', () => {
         },
       }),
     })
-    expect(SAVE_FORMAT_VERSION).toBe(14)
+    expect(SAVE_FORMAT_VERSION).toBe(15)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -974,7 +975,7 @@ describe('format 14: arranging everything inside (6.8)', () => {
     const parsed = parseSave(v13)
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
-    expect(parsed.save.version).toBe(14)
+    expect(parsed.save.version).toBe(SAVE_FORMAT_VERSION)
     expect(parsed.save.campaign.arranged).toEqual([])
     expect(parsed.save.campaign).toEqual(sampleSave().campaign)
     const kept = parseSave(rawCampaign({ arranged }))

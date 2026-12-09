@@ -25,6 +25,7 @@ import {
   type PlayerInput,
   type Signal,
   type StoreLayout,
+  upgradedConfig,
 } from '@/src/sim'
 import { createFixedStepClock } from './fixedStep'
 import type { GameFrame, NetGame } from './gameFrame'
@@ -156,6 +157,11 @@ export function createGuestGame({
   let layout: StoreLayout = first.layout
   /** The newest snapshot, as a full state. */
   let server: GameState = { ...first.state, layout }
+  /**
+   * The config as the store's upgrades (in the host's newest state) make it (6.9: walking speed,
+   * pour rates), so what this player predicts is what the host does.
+   */
+  const live = () => upgradedConfig(config, server.upgrades)
   let ack = first.ack
   let seq = first.ack
   /** Station moves sent (6.8) the host hasn't acknowledged yet, with their inputs' numbers. */
@@ -219,7 +225,7 @@ export function createGuestGame({
         ...selfCurrent,
         mixerLock: hostLock ?? { ...selfCurrent.mixerLock, pouring: null, flow: null },
       })
-      for (const sent of pending) next = pourAtPanel(next, selfId, sent.pour, config)
+      for (const sent of pending) next = pourAtPanel(next, selfId, sent.pour, live())
       // The predicted lock (what's pouring) goes with the predicted self.
       selfCurrent = { ...selfCurrent, mixerLock: selfOf(next).mixerLock }
     }
@@ -245,7 +251,7 @@ export function createGuestGame({
         self = { ...self, mixerLock: null }
         players = players.map((p) => (p.id === selfId ? self : p))
       }
-      self = movePlayer(layout, players, selfId, movementInput(self, sent.move), config)
+      self = movePlayer(layout, players, selfId, movementInput(self, sent.move), live())
       players = players.map((p) => (p.id === selfId ? self : p))
     }
     return self
@@ -334,7 +340,7 @@ export function createGuestGame({
       // Closing the panel lets the player walk at once, as the host will.
       const self = unlocks ? { ...selfCurrent, mixerLock: null } : selfCurrent
       const players = view.players.map((p) => (p.id === selfId ? self : p))
-      selfCurrent = movePlayer(layout, players, selfId, movementInput(self, move), config)
+      selfCurrent = movePlayer(layout, players, selfId, movementInput(self, move), live())
       refresh()
     },
   })

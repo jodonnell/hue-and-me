@@ -1,5 +1,6 @@
 import { emptyCanContents, startingStock } from '@/src/sim/cans'
 import { startingUnlocks } from '@/src/sim/unlocks'
+import { noUpgrades } from '@/src/sim/upgrades'
 import { CONFIG, type Config } from '@/src/sim/config'
 import { PLAYER_IDS, createGame } from '@/src/sim/game'
 import { newDay } from '@/src/sim/days'
@@ -72,6 +73,7 @@ export function gameWithPlayers(
     stock: supplies.stock,
     front: supplies.front,
     unlocks,
+    upgrades: noUpgrades(),
     customers: [],
     orders: [],
     nextCustomerId: 1,

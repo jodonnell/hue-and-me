@@ -5,6 +5,7 @@ import { ArrangeTab, type ArrangeOptionsSource, type MoveMachineHandler } from '
 import { withoutRefused, type ArrangeRecord } from './arrangeUndo'
 import { dayClockText } from './dayText'
 import { ResultsTable, ShelfReview } from './DayResultsView'
+import { upgradesNewOn } from './upgradeText'
 import { ReadyControl, type ReadyMark } from './ReadyControl'
 import {
   CartSummary,
@@ -12,6 +13,7 @@ import {
   EquipmentTab,
   ExpansionTab,
   StorageTab,
+  StoreUpgradesTab,
   SuppliesView,
   type CartChangeHandler,
 } from './ShopView'
@@ -157,9 +159,10 @@ interface DayPanelProps {
 
 type DayTab = 'results' | 'supplies' | 'upgrades' | 'arrange'
 
-type UpgradeTab = 'machines' | 'shelf' | 'warehouse'
+type UpgradeTab = 'store' | 'machines' | 'shelf' | 'warehouse'
 
 const UPGRADE_TABS: [UpgradeTab, string][] = [
+  ['store', 'Store'],
   ['machines', 'Machines'],
   ['shelf', 'Shelf'],
   ['warehouse', 'Warehouse'],
@@ -193,7 +196,7 @@ function DayPanelContent({
 }: DayPanelProps) {
   const results = day.phase === 'results'
   const [chosenTab, setTab] = useState<DayTab>(results ? 'results' : 'supplies')
-  const [upgradeTab, setUpgradeTab] = useState<UpgradeTab>('machines')
+  const [upgradeTab, setUpgradeTab] = useState<UpgradeTab>('store')
   // This player's moves in the Arrange tab, for Undo: a fresh list each step (6.8).
   const [arrangeHistory, setArrangeHistory] = useState<readonly ArrangeRecord[]>([])
   // A move the host refused never happened: it leaves the history (whatever tab is open).
@@ -388,7 +391,9 @@ function Upgrades({
         ))}
       </div>
       <div id="day-subtab-panel" role="tabpanel" aria-labelledby={`day-subtab-${tab}`}>
-        {tab === 'machines' ? (
+        {tab === 'store' ? (
+          <StoreUpgradesTab shop={shop} onChange={onChange} disabled={disabled} />
+        ) : tab === 'machines' ? (
           <EquipmentTab shop={shop} onChange={onChange} disabled={disabled} />
         ) : tab === 'shelf' ? (
           <StorageTab shop={shop} onChange={onChange} disabled={disabled} />
@@ -410,12 +415,17 @@ function BeforeOpening({
   saveNote: string | null
   tutorial: boolean
 }) {
+  // 6.9: and the store upgrades first sold today.
+  const upgrades = tutorial ? [] : upgradesNewOn(day.number)
   const news = tutorial
     ? []
-    : day.newUnlocks.flatMap((id) => {
-        const rule = unlockRule(id)
-        return rule ? [unlockRuleName(rule)] : []
-      })
+    : [
+        ...day.newUnlocks.flatMap((id) => {
+          const rule = unlockRule(id)
+          return rule ? [unlockRuleName(rule)] : []
+        }),
+        ...(upgrades.length > 0 ? [`in the shop, ${upgrades.join(' and ')}`] : []),
+      ]
   if (news.length === 0 && !saveNote) return null
   return (
     <div className="day-before">

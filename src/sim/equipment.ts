@@ -152,6 +152,14 @@ export function sealTicks(station: Readonly<Station>, config: Config = CONFIG): 
 }
 
 /**
+ * Ticks of holding Interact that hammer a lid shut by hand at this lid station (6.9: the lid
+ * station hammer upgrade shortens it; the standard time, `hammerTicks`, for others).
+ */
+export function handHammerTicks(station: Readonly<Station>, config: Config = CONFIG): number {
+  return secondsToTicks(specOf(station, config)?.hammerSeconds ?? config.hammerSeconds, config)
+}
+
+/**
  * Hundredths of an ounce a mixer pours each tick a canister's key is held (5.4; an advanced mixer
  * pours faster).
  */

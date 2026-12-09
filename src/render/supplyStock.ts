@@ -18,6 +18,7 @@ import {
   type Stock,
   type StoreLayout,
   type Unlocks,
+  upgradedConfig,
 } from '@/src/sim'
 import { ART_HEIGHTS, CARTRIDGE_RACK, MIXER_CANISTERS, WAREHOUSE_SHELF } from './artHeights'
 import { PALETTE } from './palette'
@@ -373,9 +374,11 @@ function finish(
  * (`restocking.ts`), so here it's taken off its shelf: one case per player carrying one.
  */
 export function supplyStock(
-  state: Pick<GameState, 'layout' | 'front' | 'stock' | 'unlocks' | 'players'>,
-  config: Config = CONFIG
+  state: Pick<GameState, 'layout' | 'front' | 'stock' | 'unlocks' | 'players' | 'upgrades'>,
+  base: Config = CONFIG
 ): StationStock[] {
+  // 6.9: the front's limits as the store's upgrades make them (8 or 10 cans on the can supply).
+  const config = upgradedConfig(base, state.upgrades)
   const { layout, front, stock, unlocks } = state
   const carried = new Map<ProductId, number>()
   for (const player of state.players) {

@@ -8,8 +8,6 @@ import {
   type SupplyPickerHud,
 } from '@/src/session'
 import {
-  CONFIG,
-  canisterUnits,
   formatOunces,
   isIngredientProduct,
   isSheenProduct,
@@ -133,8 +131,8 @@ function SupplyPicker({
       <h2>{title}</h2>
       <p className="panel-hint">
         {cartridges
-          ? `A cartridge fills one mixer canister to ${formatOunces(canisterUnits())} oz; whatever was left in it is lost.`
-          : `A case fills that sheen at the sheen supply up to ${CONFIG.front.sheenUnits}.`}
+          ? `A cartridge fills one mixer canister to ${formatOunces(picker.fillsTo)} oz; whatever was left in it is lost.`
+          : `A case fills that sheen at the sheen supply up to ${picker.fillsTo}.`}
       </p>
       <div className="panel-choices">
         {picker.options.map((option, index) => (

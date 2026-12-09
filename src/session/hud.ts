@@ -50,6 +50,14 @@ import {
   deskClaims,
   customersStillWaiting,
   upgradesOwned,
+  upgradedConfig,
+  cartUpgradeTiers,
+  projectedUpgrades,
+  upgradePack,
+  upgradeTierOnSale,
+  type UpgradeGroup,
+  type UpgradeId,
+  type Upgrades,
   sheenUnits,
   stockAmount,
   stockWarnings,
@@ -240,6 +248,11 @@ export interface SupplyPickerHud {
    * sheen, hundredths of an ounce of an ingredient) and, for a sheen, how many are up front.
    */
   options: { id: ProductId; stock: number; front: number | null }[]
+  /**
+   * What one fills up front (6.9: as the store's upgrades make it): a sheen's units at the sheen
+   * supply, or a canister's hundredths of an ounce.
+   */
+  fillsTo: number
 }
 
 export interface PlayerHud {
@@ -540,6 +553,10 @@ export interface ShopHud {
   machineRoom: number
   /** The store's expansions (the expansion tab), in the order they're bought. */
   expansions: ShopExpansionHud[]
+  /** The store upgrades (6.9), in shop order. */
+  storeUpgrades: ShopStoreUpgradeHud[]
+  /** Store upgrade tiers owned once the cart is bought (for what the machines do then). */
+  projectedUpgrades: Upgrades
   /**
    * What "Restock" would add to the cart now (`restockedCart`): packages and their cost in whole
    * dollars (both 0 when the store is stocked for the day, or there's no cash or room), and
@@ -612,6 +629,40 @@ export interface ShopUpgradeHud {
   inCart: boolean
   /** Why adding it to the cart would be refused now, or `null`. */
   addProblem: string | null
+}
+
+/**
+ * A store upgrade in the shop's Upgrades tab (6.9, see `upgrades.ts` in the sim): its tiers, how
+ * many are owned and in the cart, and the next one to add.
+ */
+export interface ShopStoreUpgradeHud {
+  id: UpgradeId
+  group: UpgradeGroup
+  name: string
+  /** Each tier's value (`UpgradeTier.value`), in order. */
+  values: number[]
+  /** Tiers owned. */
+  owned: number
+  /** Tiers in the cart (the ones after those owned). */
+  inCart: number
+  /**
+   * The next tier to add (after those owned and in the cart), or `null` when every tier is owned
+   * or in the cart.
+   */
+  next: {
+    /** Sent with a cart change as the `pack`. */
+    pack: number
+    /** Which tier, from 0. */
+    tier: number
+    cost: number
+    /** The first day it's sold. */
+    fromDay: number
+    onSale: boolean
+    /** Why adding it to the cart would be refused now, or `null`. */
+    addProblem: string | null
+  } | null
+  /** The last tier in the cart (its `pack`, to take it out), or `null`. */
+  lastInCart: number | null
 }
 
 /** Where a can in the review is. */
@@ -933,7 +984,7 @@ function withMoves(day: DayHud, waiting: boolean, refused: MoveRefusal | null): 
 export function selectPlayerHud(
   state: GameState,
   playerId: PlayerId,
-  config: Config = CONFIG,
+  base: Config = CONFIG,
   {
     sheenPickerOpen = false,
     supplyPickerFor = null,
@@ -942,6 +993,8 @@ export function selectPlayerHud(
     moveRefusal = null,
   }: HudOptions = {}
 ): PlayerHud {
+  // 6.9: the numbers the store's upgrades give (front limits, machine times, ...).
+  const config = upgradedConfig(base, state.upgrades)
   const held = carriedCans(state, playerId)
   const can = held[0]
   const focus = findFocus(state, playerId, config)
@@ -982,6 +1035,8 @@ export function selectPlayerHud(
                 : stockAmount(state.stock, id),
               front: isSheenProduct(id) ? state.front.sheens[id] : null,
             })),
+            fillsTo:
+              pickShelf.type === 'cartridgeRack' ? canisterUnits(config) : config.front.sheenUnits,
           }
         : null,
     notice,
@@ -1190,7 +1245,10 @@ export function selectArrangeOptions(
  * machine and expansion against the layout, which takes a while in a big store).
  */
 let shopCache: {
-  state: Pick<GameState, 'layout' | 'stock' | 'front' | 'unlocks' | 'cash' | 'creditOwed' | 'stats'>
+  state: Pick<
+    GameState,
+    'layout' | 'stock' | 'front' | 'unlocks' | 'cash' | 'creditOwed' | 'stats' | 'upgrades'
+  >
   cart: GameState['day']['cart']
   step: DayStep
   config: Config
@@ -1212,6 +1270,7 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
     cached.state.cash === state.cash &&
     cached.state.creditOwed === state.creditOwed &&
     cached.state.stats === state.stats &&
+    cached.state.upgrades === state.upgrades &&
     sameData(cached.cart, state.day.cart) &&
     sameDayStep(cached.step, step)
   ) {
@@ -1227,6 +1286,7 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
       cash: state.cash,
       creditOwed: state.creditOwed,
       stats: state.stats,
+      upgrades: state.upgrades,
     },
     cart: state.day.cart,
     step,
@@ -1291,8 +1351,48 @@ function buildShop(state: GameState, step: DayStep, config: Config): ShopHud {
     machines: selectMachines(state, step, config),
     machineRoom: machineRoom(state, config),
     expansions: selectExpansions(state, step, config),
+    storeUpgrades: selectStoreUpgrades(state, step, config),
+    projectedUpgrades: projectedUpgrades(state.upgrades, cart, config),
     restock: selectRestock(state, config),
   }
+}
+
+function selectStoreUpgrades(
+  state: GameState,
+  step: DayStep,
+  config: Config
+): ShopStoreUpgradeHud[] {
+  const inCart = cartUpgradeTiers(state.day.cart, config)
+  return config.upgrades.map((line): ShopStoreUpgradeHud => {
+    const owned = Math.min(state.upgrades[line.id], line.tiers.length)
+    const carted = inCart.filter((t) => t.id === line.id)
+    const nextTier = owned + carted.length
+    const tier = line.tiers[nextTier]
+    const pack = tier ? upgradePack(line.id, nextTier, config) : -1
+    return {
+      id: line.id,
+      group: line.group,
+      name: line.name,
+      values: line.tiers.map((t) => t.value),
+      owned,
+      inCart: carted.length,
+      next: tier
+        ? {
+            pack,
+            tier: nextTier,
+            cost: tier.cost,
+            fromDay: tier.fromDay,
+            onSale: upgradeTierOnSale(tier, state.day.number),
+            addProblem: cartChangeProblem(
+              state,
+              { step, product: 'upgrade', pack, delta: 1 },
+              config
+            ),
+          }
+        : null,
+      lastInCart: carted.length > 0 ? carted[carted.length - 1].pack : null,
+    }
+  })
 }
 
 /** What stops one more package of a supply being added to the cart (see `ShopProductHud`). */

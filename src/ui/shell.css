@@ -2410,6 +2410,87 @@ html[data-high-contrast='true'] .ready-light.perfect .ready-lamp {
   font-style: italic;
 }
 
+/* Store upgrades (6.9): one row each, grouped; two columns of groups where there's room */
+
+.shop-upgrades {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+  gap: 0 1.2rem;
+}
+
+.shop-upgrade-group h3 {
+  margin: 0;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-soft);
+}
+
+.shop-upgrade-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shop-upgrade {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0 0.5rem;
+  padding: 0.1rem 0;
+  border-top: 1px solid rgb(0 0 0 / 12%);
+}
+
+.shop-upgrade-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.shop-upgrade-effect {
+  grid-column: 1;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.shop-upgrade-buy {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.day-panel .shop-upgrade-buy .shop-locked,
+.day-panel .shop-upgrade-buy .shop-owned {
+  margin: 0;
+}
+
+.shop-upgrade-tiers {
+  display: inline-flex;
+  gap: 0.15rem;
+}
+
+.shop-upgrade-tiers .tier {
+  width: 0.55rem;
+  height: 0.55rem;
+  border: 2px solid var(--teal-dark);
+  border-radius: 50%;
+}
+
+.shop-upgrade-tiers .tier.owned {
+  background: var(--teal-dark);
+}
+
+.shop-upgrade-tiers .tier.in-cart {
+  border-color: var(--orange-dark);
+  background: var(--orange);
+}
+
 .shop-storage {
   width: 100%;
   margin: 0 0 0.5rem;

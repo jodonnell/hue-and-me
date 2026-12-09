@@ -10,6 +10,7 @@ import {
   type GameState,
   type PlayerId,
   type ProductId,
+  upgradedConfig,
 } from '@/src/sim'
 import { PALETTE } from './palette'
 
@@ -57,7 +58,9 @@ function levelOf(amount: number, low: number): SupplyLevel {
 const WORST: SupplyLevel[] = ['ok', 'low', 'out']
 
 /** What the front supplies, mixers and carriers show (see the module comment). */
-export function supplyLabels(state: GameState, config: Config = CONFIG): SupplyLabels {
+export function supplyLabels(state: GameState, base: Config = CONFIG): SupplyLabels {
+  // 6.9: the front's limits as the store's upgrades make them.
+  const config = upgradedConfig(base, state.upgrades)
   const { front } = state
   const tags: SupplyTag[] = []
   const gauges: CanisterGauge[] = []

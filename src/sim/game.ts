@@ -27,6 +27,7 @@ import { emptyFront, fillFront } from './restocking'
 import { advanceTutorial, applyTutorialCommand, startTutorial } from './tutorial'
 import type { GameState, Player, PlayerId, TickInputs } from './types'
 import { earnDayUnlocks, startingUnlocks } from './unlocks'
+import { noUpgrades, upgradedConfig } from './upgrades'
 
 export const PLAYER_IDS: readonly PlayerId[] = ['p1', 'p2']
 
@@ -86,6 +87,7 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
     stock: supplies.stock,
     front: supplies.front,
     unlocks,
+    upgrades: noUpgrades(),
     customers: [],
     orders: [],
     nextCustomerId: 1,
@@ -167,8 +169,13 @@ export function createTutorialGame(
  * work: key, mixer panel and claim commands are refused (players have no focus then), nobody
  * hammers, mixers don't pour and shakers don't run.
  * Players can still walk and mark themselves ready.
+ *
+ * Every rule runs with the config as the store's upgrades make it (6.9, `upgradedConfig`), from
+ * the upgrades owned when the tick starts.
  */
-export function tick(state: GameState, inputs: TickInputs, config: Config = CONFIG): GameState {
+export function tick(state: GameState, inputs: TickInputs, base: Config = CONFIG): GameState {
+  // 6.9: the rules run with the numbers the store's upgrades give (see `upgrades.ts`).
+  const config = upgradedConfig(base, state.upgrades)
   // Anything other than a plain object (null, an array, a primitive) counts as no input.
   const valid = typeof inputs === 'object' && inputs !== null && !Array.isArray(inputs)
   const playerInputs = state.players.map(({ id }) =>

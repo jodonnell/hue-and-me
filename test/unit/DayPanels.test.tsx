@@ -1,7 +1,14 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
 import { createLocalGame, selectDayHud, type DayHud, type ReviewCanHud } from '@/src/session'
-import { CONFIG, createGame, setDayReady, withShelfCapacity, type GameState } from '@/src/sim'
+import {
+  CONFIG,
+  createGame,
+  setDayReady,
+  upgradePack,
+  withShelfCapacity,
+  type GameState,
+} from '@/src/sim'
 import { DayClock, DayPanel, EndDayControl } from '@/src/ui/DayPanels'
 import { clockText, dayClockText } from '@/src/ui/dayText'
 import { HUD_LAYOUT } from '@/src/ui/hudLayout'
@@ -217,7 +224,8 @@ describe('the day panel', () => {
   })
 
   it('counts down once confirmed', () => {
-    panel(day({ secondsLeft: 2 }), true)
+    // Day 1: nothing new in the shop (6.9), so the countdown is the only status.
+    panel(day({ number: 1, secondsLeft: 2 }), true)
     expect(screen.getByRole('status')).toHaveTextContent('Opening in 2…')
     expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull()
   })
@@ -628,7 +636,7 @@ describe('the shop between days', () => {
   }
 
   /** Opens Upgrades, then one of its tabs. */
-  function upgrades(tab: 'Machines' | 'Shelf' | 'Warehouse') {
+  function upgrades(tab: 'Store' | 'Machines' | 'Shelf' | 'Warehouse') {
     fireEvent.click(screen.getByRole('tab', { name: 'Upgrades' }))
     fireEvent.click(screen.getByRole('tab', { name: tab }))
   }
@@ -746,11 +754,12 @@ describe('the shop between days', () => {
     expect(screen.getByRole('button', { name: 'Add Matte' })).toBeEnabled()
   })
 
-  it('keeps machines, the shelf and the warehouse under Upgrades (6.8: Arrange has its own tab)', () => {
+  it('keeps store upgrades, machines, the shelf and the warehouse under Upgrades (6.8: Arrange has its own tab)', () => {
     shopPanel(atResults())
     fireEvent.click(screen.getByRole('tab', { name: 'Upgrades' }))
     const sub = within(screen.getByRole('tablist', { name: 'Upgrades' }))
     expect(sub.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Store',
       'Machines',
       'Shelf',
       'Warehouse',
@@ -868,10 +877,75 @@ describe('the shop between days', () => {
     ])
     expect(screen.getByRole('tab', { name: 'Supplies' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('New today:').closest('p')).toHaveTextContent(
-      /^New today: .*Red.*orders of up to 2 cans/
+      /^New today: .*Red.*orders of up to 2 cans.*, in the shop, Store radio 1\.$/
     )
     expect(document.body).not.toHaveTextContent(/Forecast|Likely|Coming up|Colors:/)
     expect(screen.getByRole('button', { name: 'Add Empty cans' })).toBeEnabled()
+  })
+
+  describe('store upgrades (6.9)', () => {
+    /** Day `day`'s results with `cash`, owning `upgrades`. */
+    function onDay(day: number, cash: number, upgrades: Partial<GameState['upgrades']> = {}) {
+      const base = atResults()
+      return {
+        ...base,
+        cash,
+        upgrades: { ...base.upgrades, ...upgrades },
+        day: { ...base.day, number: day },
+      }
+    }
+
+    const row = (name: string) =>
+      screen.getByText(name, { selector: 'strong' }).closest('li') as HTMLElement
+
+    it('opens on them, in four groups, each with its effect and a price or the day it comes', () => {
+      const { onCartChange } = shopPanel(onDay(2, 1000))
+      fireEvent.click(screen.getByRole('tab', { name: 'Upgrades' }))
+      expect(screen.getByRole('tab', { name: 'Store' })).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+        'Capacity',
+        'Speed',
+        'Customers',
+        'Machines',
+      ])
+      const cans = row('Bigger can supply')
+      expect(cans).toHaveTextContent('Can supply holds 6 cans → 8 cans.')
+      expect(cans).toHaveTextContent('$150')
+      expect(within(cans).getByRole('img')).toHaveAccessibleName('0 of 2 owned')
+      expect(row('Comfy shoes')).toHaveTextContent('From day 3')
+      expect(screen.queryByRole('button', { name: /Add Comfy shoes/ })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Add Bigger can supply 1' }))
+      expect(onCartChange).toHaveBeenCalledWith(
+        { day: 2, step: 'next' },
+        'upgrade',
+        upgradePack('canSupply', 0),
+        1
+      )
+    })
+
+    it('shows a tier in the cart with a Remove, and a maxed upgrade as maxed', () => {
+      const pack = upgradePack('canSupply', 1)
+      const { onCartChange } = shopPanel({
+        ...onDay(12, 1000, { canSupply: 1, autoLidTuneUp: 1 }),
+        day: { ...onDay(12, 1000).day, cart: [{ product: 'upgrade', pack, count: 1 }] },
+      })
+      fireEvent.click(screen.getByRole('tab', { name: 'Upgrades' }))
+      const cans = row('Bigger can supply')
+      expect(within(cans).getByRole('img')).toHaveAccessibleName('1 of 2 owned, 1 in the cart')
+      expect(cans).toHaveTextContent('Can supply holds 10 cans.')
+      expect(within(cans).queryByRole('button', { name: /Add/ })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Bigger can supply 2' }))
+      expect(onCartChange).toHaveBeenCalledWith({ day: 12, step: 'next' }, 'upgrade', pack, -1)
+      expect(row('Auto-lid tune-up')).toHaveTextContent('Maxed')
+      expect(row('Auto-lid tune-up')).toHaveTextContent('Auto-lid seals in 2 s.')
+    })
+
+    it("can't add one the cash doesn't cover", () => {
+      shopPanel(onDay(2, 120))
+      fireEvent.click(screen.getByRole('tab', { name: 'Upgrades' }))
+      expect(screen.getByRole('button', { name: 'Add Waiting bench 1' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Add Bigger can supply 1' })).toBeDisabled()
+    })
   })
 })
 
