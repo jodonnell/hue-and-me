@@ -562,29 +562,42 @@ function shelfFrame(
   }
 }
 
-function crate(g: Graphics, height: number, brand?: string): void {
+/** Heights of a supply stand's two steps. */
+const STAND_LOW = 16
+const STAND_HIGH = 40
+
+/**
+ * A stepped wooden display stand (the front supplies): a low front step and a high back step, the
+ * same row of `items` on each, and the supplier's name on a label across the front.
+ */
+function supplyStand(
+  g: Graphics,
+  brand: string,
+  items: readonly Omit<CylinderSpec, 'v' | 'z0'>[]
+): void {
   shadow(g, 0, 0, 1, 1)
+  const wood = { material: MATERIALS.wood, outline: 2 }
+  block(g, { u0: 0.06, v0: 0.06, u1: 0.94, v1: 0.94, h: STAND_LOW, r: 0.05, ...wood })
   block(g, {
-    u0: 0.08,
-    v0: 0.08,
-    u1: 0.92,
-    v1: 0.92,
-    h: height,
-    r: 0.06,
-    material: MATERIALS.wood,
+    u0: 0.06,
+    v0: 0.06,
+    u1: 0.94,
+    v1: 0.5,
+    z0: STAND_LOW,
+    h: STAND_HIGH - STAND_LOW,
+    r: 0.04,
+    ...wood,
   })
-  for (const z of [height * 0.35, height * 0.7]) {
-    const a = worldToScreen(0.1, 0.92, z)
-    const b = worldToScreen(0.9, 0.92, z)
-    const c = worldToScreen(0.92, 0.1, z)
-    g.moveTo(a.x, a.y).lineTo(b.x, b.y).lineTo(c.x, c.y)
-  }
-  g.stroke({ width: 1.5, color: shade(PALETTE.wood, 0.35) })
-  if (brand) {
-    // A stencilled supplier's name on a label across the front.
-    g.poly(southFace(0.2, 0.8, 0.92, height * 0.38, height * 0.67)).fill(PALETTE.cream)
-    faceText(brand, worldToScreen(0.5, 0.92, height * 0.525), 'south', 6, PALETTE.ink)
-  }
+  cylinders(
+    g,
+    items.map((item) => ({ ...item, v: 0.28, z0: STAND_HIGH }))
+  )
+  cylinders(
+    g,
+    items.map((item) => ({ ...item, v: 0.72, z0: STAND_LOW }))
+  )
+  g.poly(southFace(0.24, 0.76, 0.94, 3, STAND_LOW - 3)).fill(PALETTE.cream)
+  faceText(brand, worldToScreen(0.5, 0.94, STAND_LOW / 2), 'south', 6, PALETTE.ink)
 }
 
 /** Draws cylinders back to front so nearer ones overlap further ones. */
@@ -651,34 +664,26 @@ const STATION_ART: Record<StationType | MachineKind, StationArt> = {
   },
 
   canSupply(g) {
-    crate(g, 30, BRANDS.cans)
-    const can = {
-      r: 0.15,
-      z0: 30,
-      h: 30,
-      body: PALETTE.can,
-      top: PALETTE.canLid,
-      band: PALETTE.teal,
-    }
-    cylinders(g, [
-      { u: 0.32, v: 0.32, ...can },
-      { u: 0.68, v: 0.32, ...can },
-      { u: 0.32, v: 0.68, ...can },
-      { u: 0.68, v: 0.68, ...can },
-    ])
+    // A stepped wooden display stand holding six empty cans, three on each step.
+    const can = { r: 0.11, h: 26, body: PALETTE.can, top: PALETTE.canLid, band: PALETTE.teal }
+    supplyStand(
+      g,
+      BRANDS.cans,
+      [0.22, 0.5, 0.78].map((u) => ({ u, ...can }))
+    )
   },
 
   sheenSupply(g) {
-    crate(g, 30, BRANDS.sheens)
-    const tub = { r: 0.14, z0: 30, h: 20, top: PALETTE.cream }
-    cylinders(g, [
-      { u: 0.3, v: 0.35, body: 0xe6e0d4, band: PALETTE.metalDark, ...tub },
-      { u: 0.7, v: 0.35, body: PALETTE.can, band: PALETTE.orange, ...tub },
-      { u: 0.48, v: 0.7, body: PALETTE.can, band: PALETTE.teal, ...tub },
-    ])
-    // A sparkle for "gloss".
-    const s = worldToScreen(0.75, 0.75, 62)
-    g.star(s.x, s.y, 4, 9, 3).fill(0xffffff).stroke({ width: 1.5, color: EDGE })
+    // The same stand with tubs of sheen, banded by sheen, and a sparkle for gloss.
+    const tub = { r: 0.11, h: 18, top: PALETTE.cream }
+    const bands = [PALETTE.metalDark, PALETTE.orange, PALETTE.teal]
+    supplyStand(
+      g,
+      BRANDS.sheens,
+      bands.map((band, i) => ({ u: 0.22 + i * 0.28, body: PALETTE.can, band, ...tub }))
+    )
+    const s = worldToScreen(0.8, 0.72, 50)
+    g.star(s.x, s.y, 4, 8, 3).fill(0xffffff).stroke({ width: 1.5, color: EDGE })
   },
 
   mixer(g) {
