@@ -3,6 +3,8 @@ export const PALETTE = {
   /** Night outside the store (the lit shop reads as a warm diorama against it). */
   background: 0x262b39,
   ink: 0x2b2420,
+  /** Outline of everything but the characters: softer and warmer than ink. */
+  edge: 0x5b4636,
   shadow: 0x2b2420,
   cream: 0xfffaf2,
   paper: 0xfbf4e8,
@@ -36,9 +38,11 @@ export const PALETTE = {
   door: 0x8a5a3c,
   doorLock: 0xf2c14e,
 
-  wood: 0xd59a62,
-  woodLight: 0xeec28c,
-  counterTop: 0xfff4e2,
+  wood: 0xc07f4c,
+  woodLight: 0xe2ab74,
+  /** Pale marble on the counters, with grey veins. */
+  counterTop: 0xf6f3ee,
+  counterVein: 0xcfc8c0,
   counterBody: 0x2f7f79,
   metal: 0xb7c0c7,
   metalDark: 0x7d8890,

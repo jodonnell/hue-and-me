@@ -38,6 +38,8 @@ export type ArtKey =
   | `floor/${FloorKind}`
   | `wall/back/${WallRun}`
   | 'wall/front'
+  /** A low front wall with a potted plant standing on it (beside the front door). */
+  | 'wall/front/plant'
   | 'door/warehouse'
   /** The locked warehouse door in a low (cut-away) wall. */
   | 'door/warehouseLow'

@@ -53,6 +53,19 @@ export function backWallRun(x: number, y: number): WallRun {
   return y === 0 ? 'north' : 'west'
 }
 
+/**
+ * Whether a low wall tile has a potted plant on it: two tiles either side of a front doorway, with
+ * wall between it and the door.
+ */
+export function ledgePlant(layout: StoreLayout, x: number, y: number): boolean {
+  if (isBackWall(x, y)) return false
+  return [-1, 1].some(
+    (side) =>
+      tileAt(layout, x + side, y)?.kind === 'wall' &&
+      tileAt(layout, x + 2 * side, y)?.kind === 'entrance'
+  )
+}
+
 export function planFloor(layout: StoreLayout): FloorPlan[] {
   const result: FloorPlan[] = []
   for (let y = 0; y < layout.height; y++) {
@@ -77,7 +90,11 @@ export function planObjects(layout: StoreLayout): ObjectPlan[] {
       const tile = tileAt(layout, x, y)
       const footprint = { minX: x, minY: y, maxX: x + 1, maxY: y + 1 }
       if (tile?.kind === 'wall') {
-        const key: ArtKey = isBackWall(x, y) ? `wall/back/${backWallRun(x, y)}` : 'wall/front'
+        const key: ArtKey = isBackWall(x, y)
+          ? `wall/back/${backWallRun(x, y)}`
+          : ledgePlant(layout, x, y)
+            ? 'wall/front/plant'
+            : 'wall/front'
         result.push({ id: `wall-${x}-${y}`, key, footprint })
       } else if (tile?.kind === 'warehouseDoor') {
         const key = isBackWall(x, y) ? 'door/warehouse' : 'door/warehouseLow'

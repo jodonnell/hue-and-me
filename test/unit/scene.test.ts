@@ -3,6 +3,7 @@ import {
   carriedCanOffset,
   backWallRun,
   isBackWall,
+  ledgePlant,
   planFloor,
   planObjects,
   playerFootprint,
@@ -79,7 +80,8 @@ describe('planObjects', () => {
     expect(walls).toHaveLength(wallTiles.length)
     for (const wall of walls) {
       const { minX: x, minY: y } = wall.footprint
-      expect(wall.key).toBe(isBackWall(x, y) ? `wall/back/${backWallRun(x, y)}` : 'wall/front')
+      const low = ledgePlant(layout, x, y) ? 'wall/front/plant' : 'wall/front'
+      expect(wall.key).toBe(isBackWall(x, y) ? `wall/back/${backWallRun(x, y)}` : low)
     }
     expect(objects.find((o) => o.key === 'wall/back/corner')?.footprint).toMatchObject({
       minX: 0,
@@ -90,6 +92,10 @@ describe('planObjects', () => {
     expect(
       objects.find((o) => o.key === 'wall/front' && o.footprint.minY === layout.height - 1)
     ).toBeDefined()
+    // Potted plants stand on the ledge two tiles either side of the front doors (x 6 and 7).
+    expect(
+      objects.filter((o) => o.key === 'wall/front/plant').map((o) => o.footprint.minX)
+    ).toEqual([4, 9])
     // The warehouse door is in the low east wall, behind the desk.
     const doors = objects.filter((o) => o.key.startsWith('door/'))
     expect(doors.map((d) => [d.key, d.footprint.minX, d.footprint.minY])).toEqual([
