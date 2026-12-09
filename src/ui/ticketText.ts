@@ -47,10 +47,10 @@ export function customerLabel(customerId: string): string {
   return match ? `Customer ${match[1]}` : customerId
 }
 
-/** The color's code and name ("BLU-02 Sky Blue"), or the code alone if it isn't in the catalog. */
+/** The color's name as the customer asks for it ("Sky Blue"), or the code if it isn't in the catalog. */
 export function itemColorName(item: Pick<TicketItemHud, 'color'>): string {
   const color = colorByCode(item.color)
-  return color ? `${color.code} ${color.name}` : item.color
+  return color ? color.name : item.color
 }
 
 export function itemSwatch(item: Pick<TicketItemHud, 'color'>): string {

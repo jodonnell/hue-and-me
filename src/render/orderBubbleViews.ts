@@ -10,6 +10,7 @@ import {
   bubbleContentKey,
   bubbleLook,
   bubbleParts,
+  cellWidth,
   cellAlpha,
   highlightPulse,
   inkOn,
@@ -116,7 +117,7 @@ function drawTail(g: Graphics, place: LaidOutBubble, look: BubbleLook): void {
     .stroke({ width: look.borderWidth + 0.5, color: look.border, join: 'round' })
 }
 
-/** Draws one kind of can at (x, y): swatch with count and sheen pill in it, code under it. */
+/** Draws one kind of can at (x, y): swatch with count and sheen pill in it, name under it. */
 function drawCell(
   layer: Container,
   cell: BubbleCell,
@@ -126,8 +127,9 @@ function drawCell(
   look: BubbleLook,
   highContrast: boolean
 ): void {
-  const { swatchInset, swatchHeight: sh, codeSize, codeGap } = BUBBLE_CONFIG.cell
-  const sw = width - swatchInset * 2
+  const { swatchInset, swatchHeight: sh, nameSize, nameGap } = BUBBLE_CONFIG.cell
+  // The swatch keeps its size; a long name only widens the cell around it.
+  const sw = cellWidth({ count: cell.count }) - swatchInset * 2
   const group = new Container()
   group.alpha = cellAlpha(cell)
   const g = new Graphics()
@@ -165,12 +167,12 @@ function drawCell(
     count.position.set(cx + 3, py + (ph - count.height) / 2)
     group.addChild(count)
   }
-  const code = text(codeSize)
-  code.text = cell.code
-  code.style.fill = look.text
-  code.anchor.set(0.5, 0)
-  code.position.set(x + width / 2, y + sh + codeGap - 1)
-  group.addChild(code)
+  const name = text(nameSize)
+  name.text = cell.name
+  name.style.fill = look.text
+  name.anchor.set(0.5, 0)
+  name.position.set(x + width / 2, y + sh + nameGap - 1)
+  group.addChild(name)
   layer.addChild(group)
 }
 
@@ -366,7 +368,8 @@ export function createOrderBubbleViews(
     update(args) {
       const { state, now, customers, camera, view, insets, obstacles, still, highContrast } = args
       const anchors = new Map<string, ScreenPoint>()
-      const bubbles = camera ? orderBubbles(state, args.holder, now, config) : []
+      const bubbles =
+        camera && BUBBLE_CONFIG.showOrders ? orderBubbles(state, args.holder, now, config) : []
       const thoughts = camera ? thinkingBubbles(state) : []
       const views = new Map(customers.map((c) => [c.id, c]))
       const requests: BubbleRequest[] = []

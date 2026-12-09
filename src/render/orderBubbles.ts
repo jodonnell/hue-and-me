@@ -21,9 +21,10 @@ import { SHEEN_BANDS } from './supplyStock'
 /*
  * Glanceable order bubbles (6.6, replacing 5.9's sentence bubbles). From the moment an order is
  * revealed until the customer is served or leaves, a small bubble over their head shows what
- * they still want: one swatch per kind of can in the order's colours, with its code, a sheen
+ * they still want: one swatch per kind of can in the order's colours, with its name, a sheen
  * pill and a "×2" count for repeats, so cans can be matched to customers without opening the
- * tickets. Next to the cans, their mood face and order number (the bubble takes the place of
+ * tickets. Each swatch is labelled with the color's name ("Butter Up"), as the customer asks
+ * for it, not its catalog code. Next to the cans, their mood face and order number (the bubble takes the place of
  * their badge while it shows). The bubble's outline is their patience: a ring that empties back
  * to twelve o'clock and turns from green to red with their mood. If what this player holds
  * would be taken by that customer (the sim's own `planDelivery`, the rule Interact uses), the
@@ -40,6 +41,12 @@ import { SHEEN_BANDS } from './supplyStock'
 
 /** Sizes, timings and looks of the bubbles (rendering only). Sizes in canvas pixels, times in ms. */
 export const BUBBLE_CONFIG = {
+  /**
+   * Whether the order bubbles are drawn at all. Off for now (playtest: they moved about oddly
+   * among the customers); the tickets at the top say what each customer wants, and their mood
+   * badge shows instead. The "thinking" bubble (6.4) still shows.
+   */
+  showOrders: false,
   /** Pops in over this many ms from the reveal (not with reduced motion). */
   popMs: 200,
   /** Scale it pops in from. */
@@ -64,17 +71,19 @@ export const BUBBLE_CONFIG = {
   columnGap: 5,
   cellGap: 4,
   /**
-   * One kind of can: a swatch with the sheen pill in it, the code under it; wider with a count
-   * ("×2") in the swatch as well.
+   * One kind of can: a swatch with the sheen pill in it, the color's name under it; wider with
+   * a count ("×2") in the swatch as well, and with a long name (`nameCharWidth` is an upper
+   * guess at one character of the name's bold type, so the layout needs no text measuring).
    */
   cell: {
     width: 48,
     wideWidth: 62,
     swatchInset: 4,
     swatchHeight: 20,
-    codeSize: 12,
-    codeGap: 2,
-    codeHeight: 14,
+    nameSize: 11,
+    nameCharWidth: 6.6,
+    nameGap: 2,
+    nameHeight: 14,
   },
   /** The patience ring along the outline (`steps`: redrawn only when it moves this much). */
   ring: { width: 3.5, contrastWidth: 5, steps: 72, track: 0xd9cfc3 },
@@ -90,8 +99,10 @@ export const BUBBLE_CONFIG = {
 
 /** One kind of can a customer still wants. */
 export interface BubbleCell {
-  /** Catalog code ("BLU-02"). */
+  /** Catalog code ("BLU-02"): what the cell is, for matching and keys. */
   code: string
+  /** The color's name as the customer asks for it ("Butter Up"); the code if not in the catalog. */
+  name: string
   /** The color's swatch (0xRRGGBB); grey for a code not in the catalog. */
   swatch: number
   sheen: SheenId
@@ -201,6 +212,7 @@ export function orderBubbles(
       }
       cells.push({
         code: item.color,
+        name: colorByCode(item.color, config)?.name ?? item.color,
         swatch: codeSwatch(item.color, config),
         sheen: item.sheen,
         sheenShort: config.sheens.find((s) => s.id === item.sheen)?.shortName ?? item.sheen,
@@ -231,13 +243,16 @@ export function bubbleContentKey(bubble: OrderBubble): string {
   return `${bubble.orderNumber}|${cells.join(',')}`
 }
 
-/** How wide one kind of can's cell is (wider with a count in its swatch). */
-export function cellWidth(cell: Pick<BubbleCell, 'count'>): number {
-  return cell.count > 1 ? BUBBLE_CONFIG.cell.wideWidth : BUBBLE_CONFIG.cell.width
+/** How wide one kind of can's cell is (wider with a count in its swatch, or a long name). */
+export function cellWidth(cell: Pick<BubbleCell, 'count'> & { name?: string }): number {
+  const { width, wideWidth, nameCharWidth, swatchInset } = BUBBLE_CONFIG.cell
+  const base = cell.count > 1 ? wideWidth : width
+  const name = cell.name ? Math.ceil(cell.name.length * nameCharWidth) + swatchInset * 2 : 0
+  return Math.max(base, name)
 }
 
 /** Where each part of a bubble goes, relative to its box's top left, and the box's size. */
-export function bubbleParts(cells: readonly Pick<BubbleCell, 'count'>[]): {
+export function bubbleParts(cells: readonly (Pick<BubbleCell, 'count'> & { name?: string })[]): {
   width: number
   height: number
   face: { x: number; y: number }
@@ -255,7 +270,7 @@ export function bubbleParts(cells: readonly Pick<BubbleCell, 'count'>[]): {
   })
   return {
     width: (cells.length > 0 ? x - cellGap : x) + padX,
-    height: padY * 2 + cell.swatchHeight + cell.codeGap + cell.codeHeight,
+    height: padY * 2 + cell.swatchHeight + cell.nameGap + cell.nameHeight,
     face: { x: padX + face.column / 2, y: padY + face.radius },
     number: { x: padX + face.column / 2, y: padY + face.radius * 2 + 1 },
     cells: placed,

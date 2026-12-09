@@ -4,6 +4,7 @@ import {
   bubbleLook,
   bubbleParts,
   cellAlpha,
+  cellWidth,
   highlightPulse,
   inkOn,
   layoutBubbles,
@@ -141,7 +142,7 @@ function heldCan(
 }
 
 describe('order bubbles: what they show', () => {
-  it('shows a one-can order as one swatch with its code and sheen, the mood and the number', () => {
+  it('shows a one-can order as one swatch with its name and sheen, the mood and the number', () => {
     const [bubble] = orderBubbles(withOrders([order(3, [SKY_MATTE])]), 'p1')
     expect(bubble).toMatchObject({
       orderNumber: 3,
@@ -153,6 +154,7 @@ describe('order bubbles: what they show', () => {
     expect(bubble.cells).toEqual([
       {
         code: 'BLU-02',
+        name: 'Sky Blue',
         swatch: swatchColor(recipeOunces(colorByCode('BLU-02')!)),
         sheen: 'matte',
         sheenShort: 'M',
@@ -482,6 +484,11 @@ describe('order bubbles: looks', () => {
     expect(three.height).toBe(one.height)
     expect(one.width).toBeLessThan(110)
     expect(bubbleParts([1, 1, 1, 1].map((count) => ({ count }))).width).toBeLessThan(260)
+    // A long name widens its cell enough for the name; a short one doesn't change it.
+    expect(cellWidth({ count: 1, name: 'Tan' })).toBe(cellWidth({ count: 1 }))
+    expect(cellWidth({ count: 1, name: 'Mint Condition' })).toBeGreaterThan(
+      14 * BUBBLE_CONFIG.cell.nameCharWidth
+    )
     expect(one.height).toBeLessThan(56)
     // Cells side by side, after the face column, inside the box.
     expect(three.cells[1].x).toBe(three.cells[0].x + three.cells[0].width + BUBBLE_CONFIG.cellGap)

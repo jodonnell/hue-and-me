@@ -128,7 +128,7 @@ const TicketCard = memo(function TicketCard({
           {ticket.items.map((item, index) => (
             <span key={index} className={`ticket-card-item item-${item.status}`}>
               <Swatch item={item} />
-              {item.color}
+              {itemColorName(item)}
               <abbr className="ticket-card-sheen" title={sheenName(item.sheen)}>
                 {SHEEN_SHORT_NAMES[item.sheen]}
               </abbr>

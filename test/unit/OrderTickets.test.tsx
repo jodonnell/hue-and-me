@@ -178,12 +178,13 @@ const ticket = (n: number) =>
   within(panel()).getByText(`Order #${n}`).closest('li.order-ticket') as HTMLElement
 
 describe('the ticket strip', () => {
-  it('shows a card per order with its number, item codes, patience and claims', () => {
+  it('shows a card per order with its number, item color names, patience and claims', () => {
     renderGame()
     const cards = within(strip()).getAllByRole('button')
     expect(cards).toHaveLength(2)
     expect(cards[0]).toHaveTextContent('#1')
-    expect(cards[0]).toHaveTextContent('BLU-02')
+    expect(cards[0]).toHaveTextContent('Sky Blue')
+    expect(cards[0]).not.toHaveTextContent('BLU-02')
     // The sheen, short, with the full name on hover.
     expect(within(cards[0]).getByTitle('Semi-Gloss')).toHaveTextContent('SG')
     expect(
@@ -198,10 +199,10 @@ describe('the ticket strip', () => {
     expect(cards[0]).toHaveAttribute('title', cards[0].getAttribute('aria-label'))
     expect(cards[0]).toHaveTextContent("Theo's")
     expect(cards[0]).toHaveAccessibleName(
-      "Order 1: BLU-02 Sky Blue, Semi-Gloss. In progress. 80 s left · Happy. Theo's"
+      "Order 1: Sky Blue, Semi-Gloss. In progress. 80 s left · Happy. Theo's"
     )
-    expect(cards[1]).toHaveTextContent('WHT-01')
-    expect(cards[1]).toHaveTextContent('YLW-02')
+    expect(cards[1]).toHaveTextContent('White')
+    expect(cards[1]).toHaveTextContent('Butter Up')
     expect(within(cards[1]).getByRole('meter', { name: 'Patience' })).toHaveAttribute(
       'aria-valuetext',
       '15 s left · Angry'
@@ -270,21 +271,21 @@ describe('the order list', () => {
     expect(queryPanel()).toBeNull()
   })
 
-  it('lists each item with swatch, code and name, sheen, price and status, plus totals', () => {
+  it('lists each item with swatch, color name, sheen, price and status, plus totals', () => {
     renderGame()
     press('KeyQ')
     const first = ticket(1)
     expect(first).toHaveTextContent('Order #1 · Customer 1')
-    expect(first).toHaveTextContent('BLU-02 Sky Blue, Semi-Gloss')
+    expect(first).toHaveTextContent('Sky Blue, Semi-Gloss')
     expect(first).toHaveTextContent('$31')
     expect(first).toHaveTextContent('In progress')
     expect(first).toHaveTextContent('Total $31')
     expect(first).toHaveTextContent('80 s left · Happy')
     expect(first.querySelector('.ticket-swatch')).not.toBeNull()
     const second = ticket(2)
-    expect(second).toHaveTextContent('WHT-01 White, Matte')
+    expect(second).toHaveTextContent('White, Matte')
     expect(second).toHaveTextContent('To do')
-    expect(second).toHaveTextContent('YLW-02 Butter Up, Matte')
+    expect(second).toHaveTextContent('Butter Up, Matte')
     expect(second).toHaveTextContent('Ready in pickup')
     expect(second).toHaveTextContent('$20')
     expect(second).toHaveTextContent('Total $46')
@@ -388,7 +389,7 @@ describe('paint kept on the shelf on the tickets', () => {
     expect(tickets.map((t) => t.items[0].onShelf)).toEqual([true, false])
     render(<TicketStrip tickets={tickets} selected={null} onSelect={() => {}} partnerName="Theo" />)
     const card = screen.getByRole('button', {
-      name: /Order 1: BLU-02 Sky Blue, Semi-Gloss \(on the shelf\)/,
+      name: /Order 1: Sky Blue, Semi-Gloss \(on the shelf\)/,
     })
     expect(within(card).getByText('Shelf')).toBeInTheDocument()
   })
