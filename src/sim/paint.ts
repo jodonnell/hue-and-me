@@ -7,7 +7,8 @@ import type { IngredientId, Ounces, SheenId } from './types'
  * numeric (ounces per ingredient, within the mixing tolerances); the swatch is for looks only.
  *
  * Amounts (`Ounces`) are whole hundredths of an ounce (`OUNCE_UNITS`, 5.4): `toOunces` turns
- * ounces as people write them (config, recipes, tests) into them, `ouncesOf` back.
+ * ounces as people write them (config, tests) into them, `ouncesOf` back. Recipes are ratios in
+ * parts (7.1): `recipeForAmount` scales one to an amount, `recipeOunces` to a full can.
  *
  * Matching (5.4): a mix's error against a recipe is, per ingredient, how far it is off in ounces.
  * A mix sells as a color when every ingredient is within `mixing.saleToleranceOunces` of that
@@ -90,9 +91,56 @@ export function colorByCode(code: string, config: Config = CONFIG): CatalogColor
   return config.colors.find((c) => c.code === code)
 }
 
-/** A catalog color's recipe as full ounces. */
-export function recipeOunces(color: Readonly<CatalogColor>): Ounces {
-  return toOunces(color.recipe)
+/** A catalog color's recipe as parts of every ingredient (0 for ingredients not used). */
+export function recipeParts(color: Readonly<CatalogColor>): Record<IngredientId, number> {
+  const parts = noOunces()
+  for (const id of INGREDIENT_IDS) parts[id] = color.recipe[id] ?? 0
+  return parts
+}
+
+/** All of a recipe's parts added up (3 parts White + 1 part Yellow is 4). */
+export function totalParts(color: Readonly<CatalogColor>): number {
+  return INGREDIENT_IDS.reduce((sum, id) => sum + (color.recipe[id] ?? 0), 0)
+}
+
+/**
+ * A recipe scaled to an amount (7.1): `amount` hundredths of an ounce split between the
+ * ingredients by their parts, each `parts / total parts × amount`. The result always adds up to
+ * exactly `amount`: where a share isn't a whole hundredth, the leftover hundredths go to the
+ * largest fractions (ingredient order breaks a tie). Butter Up (3 parts White, 1 part Yellow) at
+ * 4 oz is 3 oz White and 1 oz Yellow; at 2 oz, 1.5 oz and 0.5 oz.
+ */
+export function recipeForAmount(color: Readonly<CatalogColor>, amount: number): Ounces {
+  const ounces = noOunces()
+  const parts = recipeParts(color)
+  const total = totalParts(color)
+  const units = Math.max(0, Math.round(amount))
+  if (!(total > 0)) return ounces
+  const remainders: { id: IngredientId; rest: number }[] = []
+  let left = units
+  for (const id of INGREDIENT_IDS) {
+    const share = parts[id] * units
+    ounces[id] = Math.floor(share / total)
+    left -= ounces[id]
+    remainders.push({ id, rest: share - ounces[id] * total })
+  }
+  if (left === 0) return ounces
+  remainders.sort((a, b) => b.rest - a.rest)
+  for (const { id, rest } of remainders) {
+    if (left <= 0) break
+    if (rest <= 0) continue
+    ounces[id] += 1
+    left -= 1
+  }
+  return ounces
+}
+
+/**
+ * A catalog color's recipe as the ounces of a full can (`canSizeOunces`): every rule that
+ * compares paint with a recipe (matching, perfect mix, prices) reads it this way.
+ */
+export function recipeOunces(color: Readonly<CatalogColor>, config: Config = CONFIG): Ounces {
+  return recipeForAmount(color, recipeUnits(config))
 }
 
 /** How close a mix is to a recipe: per ingredient errors, in hundredths of an ounce. */
@@ -132,7 +180,7 @@ export function mixAccuracy(
   color: Readonly<CatalogColor>,
   config: Config = CONFIG
 ): MixAccuracy {
-  const { max } = mixError(ounces, recipeOunces(color))
+  const { max } = mixError(ounces, recipeOunces(color, config))
   const limits = tolerances(config)
   return max <= limits.perfect ? 'perfect' : max <= limits.sale ? 'good' : 'off'
 }
@@ -150,7 +198,7 @@ function nearestColors(
   let best = Infinity
   let colors: CatalogColor[] = []
   for (const color of config.colors) {
-    const { max, total } = mixError(ounces, recipeOunces(color))
+    const { max, total } = mixError(ounces, recipeOunces(color, config))
     if (sellable && max > sale) continue
     if (total < best) {
       best = total
@@ -174,7 +222,7 @@ export function sellsAs(
   config: Config = CONFIG
 ): boolean {
   if (mixAccuracy(ounces, color, config) === 'off') return false
-  const { total } = mixError(ounces, recipeOunces(color))
+  const { total } = mixError(ounces, recipeOunces(color, config))
   return total <= nearestColors(ounces, config, true).total
 }
 
@@ -238,7 +286,7 @@ export function canStillBecome(ounces: Readonly<Ounces>, config: Config = CONFIG
   const { sale } = tolerances(config)
   const room = canCapacityUnits(config) - totalOunces(ounces)
   return config.colors.filter((color) => {
-    const recipe = recipeOunces(color)
+    const recipe = recipeOunces(color, config)
     let missing = 0
     for (const id of INGREDIENT_IDS) {
       if (ounces[id] > recipe[id] + sale) return false
@@ -280,7 +328,7 @@ export function colorPrice(
   config: Config = CONFIG
 ): number {
   const { pricing } = config
-  const recipe = recipeOunces(color)
+  const recipe = recipeOunces(color, config)
   const premiums = pricing.complexityPremiums
   const premium = premiums[Math.min(complexity(recipe), premiums.length) - 1] ?? 0
   const perOunce = INGREDIENT_IDS.reduce(

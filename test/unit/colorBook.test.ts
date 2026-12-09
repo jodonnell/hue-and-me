@@ -110,6 +110,12 @@ describe('color book entries', () => {
     expect(entry.complexity).toBe(3)
   })
 
+  it('gives each recipe in parts too (7.1), which the book shows', () => {
+    const [entry] = colorBookEntries(query({ search: 'YLW-02' }))
+    expect(entry.parts).toEqual({ white: 3, yellow: 1, blue: 0, red: 0, black: 0 })
+    expect(entry.ounces).toEqual({ white: 300, yellow: 100, blue: 0, red: 0, black: 0 })
+  })
+
   it("prices colors with the chosen sheen using the sim's selling price", () => {
     const price = (code: string, sheen: ColorBookQuery['sheen']) =>
       colorBookEntries(query({ search: code, sheen }))[0].price

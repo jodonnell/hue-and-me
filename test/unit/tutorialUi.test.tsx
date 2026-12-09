@@ -95,6 +95,23 @@ describe('the tutorial card text', () => {
     expect(text('case')).toContain('case shelf')
     expect(text('cartridge')).toContain('throws away whatever was left')
   })
+
+  it('gives recipes in parts (7.1), and the lines a full can pours them to in ounces', () => {
+    const text = (step: TutorialStepId) =>
+      tutorialCardText(step, DEFAULT_KEY_BINDINGS, QWERTY_LAYOUT, {
+        solo: true,
+        host: true,
+        skippedAll: false,
+      })
+        .lines.flat()
+        .filter((part) => typeof part === 'string')
+        .join('')
+    expect(text('colorBook')).toContain('Recipes are in parts')
+    expect(text('colorBook')).toContain('4 oz can')
+    expect(text('mixing')).toContain('3 parts White + 1 part Yellow')
+    expect(text('mixing')).not.toMatch(/\d oz White|\d oz Yellow/)
+    expect(text('mixing')).toContain('White up to the 3 oz line, then Yellow up to 4')
+  })
 })
 
 describe('the canister keys on the cards', () => {

@@ -8,6 +8,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Shelf price growth (playtest: shelves).** Default: every shelf purchase (front, warehouse or upgrade) makes the next one 20% dearer, rounded to $5 (all 15 purchases $3,700–4,750). Alternative: a gentler 10–15%, or growth per kind (front shelves only get dearer with front shelves).
 - **Machine room at the start drops from 20 to 18 (playtest: shelves).** Default: the two warehouse shelf spots are kept clear before they're bought, like the front ones (6.8), so two fewer machine places at the start. Alternative: build a new shelf at the first free spot when bought, keeping 20.
 - **Warehouse shelf spots (playtest: shelves).** Default: two single shelves against the warehouse's east wall, in its two bottom rows. Alternative: one two-tile shelf, or along another wall.
+- **Recipe parts in the mixer panel (7.1).** The panel was stripped to "no words to read"; 7.1 adds one line under the recipe list with the chosen recipe in parts ("3 parts White, 1 part Yellow"). Default: keep it. Alternative: parts only in the cup marks' tooltips.
+- **How parts are written in the color book (7.1).** Default: full words, one ingredient per line ("3 parts White, 1 part Blue"). Alternative: a shorter "3 White : 1 Blue".
 - **Order size (matters in Task 2).** Default: 1 can per order on days 1–4, up to 2 from day 5, up to 3 from day 10.
 - **Mixer after confirming (matters in Task 2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
 - **Pickup area size (matters in Task 2).** Default: holds bundles for up to 3 orders at once (configurable).

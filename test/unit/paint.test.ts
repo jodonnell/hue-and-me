@@ -11,7 +11,10 @@ import {
   matchColor,
   matchMix,
   noOunces,
+  recipeForAmount,
   recipeOunces,
+  recipeParts,
+  recipeUnits,
   roundDollars,
   sameOunces,
   sellingPrice,
@@ -19,6 +22,8 @@ import {
   swatchColor,
   toOunces,
   totalOunces,
+  totalParts,
+  type CatalogColor,
   type Ounces,
   type SheenId,
 } from '@/src/sim'
@@ -345,5 +350,67 @@ describe('display swatches', () => {
   it('give every catalog color a different swatch', () => {
     const swatches = new Set(CONFIG.colors.map((c) => swatchColor(recipeOunces(c))))
     expect(swatches.size).toBe(CONFIG.colors.length)
+  })
+})
+
+describe('recipes in parts (7.1)', () => {
+  const custom = (recipe: CatalogColor['recipe']): CatalogColor => ({
+    code: 'TST-01',
+    name: 'Test',
+    recipe,
+    unlockGroup: 'start',
+  })
+
+  it("keeps every recipe in config as parts, scaled to 4 oz to exactly today's ounces", () => {
+    for (const [code, , ounces] of PHASE_4_TABLE) {
+      const color = colorByCode(code)!
+      // The parts are today's numbers, and a full can of them is today's recipe.
+      expect(color.recipe).toEqual(ounces)
+      expect(totalParts(color)).toBe(4)
+      expect(recipeForAmount(color, toOunces({ white: 4 }).white)).toEqual(toOunces(ounces))
+      expect(recipeOunces(color)).toEqual(toOunces(ounces))
+    }
+    expect(recipeUnits()).toBe(400)
+  })
+
+  it('scales each ingredient to parts / total parts × the amount', () => {
+    const butterUp = colorByCode('YLW-02')!
+    expect(recipeParts(butterUp)).toEqual({ white: 3, yellow: 1, blue: 0, red: 0, black: 0 })
+    expect(recipeForAmount(butterUp, 200)).toEqual(toOunces({ white: 1.5, yellow: 0.5 }))
+    expect(recipeForAmount(butterUp, 100)).toEqual(toOunces({ white: 0.75, yellow: 0.25 }))
+    const guac = colorByCode('GRN-02')!
+    expect(recipeForAmount(guac, 300)).toEqual(toOunces({ white: 0.75, yellow: 1.5, blue: 0.75 }))
+    expect(recipeForAmount(guac, 0)).toEqual(noOunces())
+  })
+
+  it('always adds up to exactly the amount, the leftover hundredths to the largest shares', () => {
+    // 1 oz in thirds: 33.3 each, so one gets the spare hundredth (ingredient order breaks the tie).
+    expect(recipeForAmount(custom({ white: 1, yellow: 1, blue: 1 }), 100)).toEqual({
+      ...noOunces(),
+      white: 34,
+      yellow: 33,
+      blue: 33,
+    })
+    // 2 parts to 1 at 1 oz: 66.7 and 33.3, the larger fraction rounds up.
+    expect(recipeForAmount(custom({ white: 2, black: 1 }), 100)).toEqual({
+      ...noOunces(),
+      white: 67,
+      black: 33,
+    })
+    for (const color of CONFIG.colors) {
+      for (const amount of [1, 33, 100, 250, 399, 400, 500]) {
+        expect(totalOunces(recipeForAmount(color, amount))).toBe(amount)
+      }
+    }
+    // No parts at all: nothing.
+    expect(recipeForAmount(custom({}), 400)).toEqual(noOunces())
+  })
+
+  it('reads the full can from config: a bigger can scales every rule with it', () => {
+    const big = { ...CONFIG, canSizeOunces: 8, mixing: { ...CONFIG.mixing, canCapacityOunces: 10 } }
+    const sky = colorByCode('BLU-02')!
+    expect(recipeOunces(sky, big)).toEqual(toOunces({ white: 6, blue: 2 }))
+    expect(matchColor(toOunces({ white: 6, blue: 2 }), big)).toBe(sky)
+    expect(matchColor(toOunces({ white: 3, blue: 1 }), big)).toBeUndefined()
   })
 })

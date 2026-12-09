@@ -164,7 +164,7 @@ export function offByText(
 ): string {
   const color = colorByCode(code, config)
   if (!color) return ''
-  const recipe = recipeOunces(color)
+  const recipe = recipeOunces(color, config)
   const sale = toUnits(config.mixing.saleToleranceOunces)
   return INGREDIENT_IDS.filter((id) => Math.abs(ounces[id] - recipe[id]) > sale)
     .map((id) => {

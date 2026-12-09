@@ -139,14 +139,16 @@ describe('the color book', () => {
     expect(queryBook()).toBeNull()
   })
 
-  it('lists every color with swatch, code, name, ounces per ingredient and price', () => {
+  it('lists every color with swatch, code, name, parts per ingredient and price', () => {
     renderGame()
     press('Tab')
     expect(listed()).toHaveLength(CONFIG.colors.length)
     const sky = within(book()).getByText('BLU-02').closest('li') as HTMLElement
     expect(sky).toHaveTextContent('BLU-02 Sky Blue')
-    expect(sky).toHaveTextContent('3 oz White')
-    expect(sky).toHaveTextContent('1 oz Blue')
+    // 7.1: recipes are in parts, not ounces.
+    expect(sky).toHaveTextContent('3 parts White')
+    expect(sky).toHaveTextContent('1 part Blue')
+    expect(sky).not.toHaveTextContent(/oz/)
     expect(sky).toHaveTextContent('$26')
     expect(sky.querySelector('.color-swatch')).not.toBeNull()
     expect(sky.querySelectorAll('svg.ingredient-symbol')).toHaveLength(2)

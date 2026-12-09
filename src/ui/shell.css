@@ -1675,6 +1675,11 @@
   color: var(--ink-soft);
 }
 
+/* The chosen recipe in parts (7.1). */
+.dispenser-recipe {
+  margin: 0;
+}
+
 /* A short game screen (for the UI scale): the canisters lie on their side (key and symbol, tank,
    then name and stock) and the measuring cup is shorter, so the mixer panel fits without
    scrolling (6.2). */

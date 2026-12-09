@@ -345,6 +345,11 @@ export function ingredientName(id: IngredientId): string {
   return CONFIG.ingredients.find((i) => i.id === id)?.name ?? id
 }
 
+/** A recipe's share in words (7.1: recipes are in parts, not ounces): "3 parts", "1 part". */
+export function partsText(parts: number): string {
+  return `${parts} ${parts === 1 ? 'part' : 'parts'}`
+}
+
 /** A display color as CSS. */
 export function cssColor(rgb: number | null): string {
   return rgb === null ? 'transparent' : `#${rgb.toString(16).padStart(6, '0')}`

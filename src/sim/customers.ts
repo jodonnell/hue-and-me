@@ -2,7 +2,7 @@ import type { Outcome } from './cans'
 import { upgradedConfig } from './upgrades'
 import { CONFIG, customerStepPerTick, secondsToTicks, type Config } from './config'
 import { log } from './log'
-import { colorByCode, complexity, recipeOunces } from './paint'
+import { colorByCode, complexity, recipeParts } from './paint'
 import { nextInt } from './rng'
 import { customerTiles, isSolidTile, stationAt, tileAt } from './store'
 import type {
@@ -429,7 +429,7 @@ export function productionPatienceSeconds(
   let hardest = 1
   for (const item of items) {
     const color = colorByCode(item.color, config)
-    if (color) hardest = Math.max(hardest, complexity(recipeOunces(color)))
+    if (color) hardest = Math.max(hardest, complexity(recipeParts(color)))
   }
   const base = table[Math.min(hardest, table.length) - 1] ?? 0
   return base + settings.extraCanPatienceSeconds * Math.max(0, items.length - 1)

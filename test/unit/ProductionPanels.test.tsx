@@ -91,6 +91,32 @@ describe('the mixer panel (dispenser)', () => {
     expect(cup.querySelectorAll('.cup-mark')).toHaveLength(2)
   })
 
+  it('gives the chosen recipe in parts (7.1), its marks where a full can reaches in ounces', () => {
+    setup({
+      ...BASE,
+      mixer: {
+        ...MIXER,
+        targets: [
+          ...MIXER.targets,
+          { orderNumber: 4, item: 0, color: 'GRN-02', matched: false, mine: true },
+        ],
+      },
+    })
+    const panel = screen.getByRole('dialog', { name: 'Mixer' })
+    const recipe = () => panel.querySelector('.dispenser-recipe') as HTMLElement
+    expect(recipe()).toHaveTextContent('3 parts White, 1 part Yellow')
+    expect(recipe()).not.toHaveTextContent(/oz/)
+    const marks = () => [...panel.querySelectorAll('.cup-mark')].map((m) => m.getAttribute('title'))
+    expect(marks()).toEqual(['White: 3 parts, up to 3 oz', 'Yellow: 1 part, up to 4 oz'])
+    fireEvent.click(screen.getByRole('radio', { name: /#4 \(mine\) Guac Talk/ }))
+    expect(recipe()).toHaveTextContent('1 part White, 2 parts Yellow, 1 part Blue')
+    expect(marks()).toEqual([
+      'White: 1 part, up to 1 oz',
+      'Yellow: 2 parts, up to 3 oz',
+      'Blue: 1 part, up to 4 oz',
+    ])
+  })
+
   it('draws the stream thickening and thinning with the flow (5.11), the amount live', () => {
     const at = (flow: number, white: number) => {
       const { container, unmount } = setup({

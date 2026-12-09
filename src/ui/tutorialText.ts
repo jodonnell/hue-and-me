@@ -3,6 +3,8 @@ import {
   CONFIG,
   INGREDIENT_IDS,
   colorByCode,
+  formatOunces,
+  recipeOunces,
   type CatalogColor,
   type Config,
   type IngredientId,
@@ -10,7 +12,7 @@ import {
   shakeTicks,
 } from '@/src/sim'
 import { choiceKeyLabel } from './panelKeys'
-import { ingredientName, mainKeyLabel, movementKeysText, sheenName } from './prompts'
+import { ingredientName, mainKeyLabel, movementKeysText, partsText, sheenName } from './prompts'
 
 /*
  * The tutorial's instruction cards (5.5): a title and a few lines per step, naming keys by the
@@ -88,7 +90,9 @@ export function tutorialCardText(
         title: 'Look up the color',
         lines: [
           ['Press ', book, ' to open your color book, and find ', first, '.'],
-          [`Every recipe is ${config.canSizeOunces} oz. The book never pauses the game.`],
+          [
+            `Recipes are in parts: pour them in that ratio to fill a ${config.canSizeOunces} oz can. The book never pauses the game.`,
+          ],
           solo ? [] : ['Each of you opens your own book.'],
         ],
       }
@@ -244,6 +248,7 @@ export function tutorialCardText(
               : []),
             '.',
           ],
+          mix ? [`In a ${can} oz can that's ${fillLines(mix, config)}.`] : [],
         ],
       }
     }
@@ -269,9 +274,27 @@ export function tutorialCardText(
   }
 }
 
-/** "3 oz White + 1 oz Yellow". */
+/**
+ * Where each ingredient of a recipe reaches in a full can, poured in ingredient order: "White up
+ * to the 3 oz line, then Yellow up to 4".
+ */
+function fillLines(color: Readonly<CatalogColor>, config: Config): string {
+  const ounces = recipeOunces(color, config)
+  let reached = 0
+  return INGREDIENT_IDS.filter((id) => ounces[id] > 0)
+    .map((id, i) => {
+      reached += ounces[id]
+      const at = formatOunces(reached)
+      return i === 0
+        ? `${ingredientName(id)} up to the ${at} oz line`
+        : `then ${ingredientName(id)} up to ${at}`
+    })
+    .join(', ')
+}
+
+/** "3 parts White + 1 part Yellow" (7.1: recipes are in parts). */
 function recipeText(color: Readonly<CatalogColor>): string {
   return INGREDIENT_IDS.filter((id) => (color.recipe[id] ?? 0) > 0)
-    .map((id) => `${color.recipe[id]} oz ${ingredientName(id)}`)
+    .map((id) => `${partsText(color.recipe[id] ?? 0)} ${ingredientName(id)}`)
     .join(' + ')
 }

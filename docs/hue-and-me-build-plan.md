@@ -17,7 +17,7 @@
 | 4    | Warehouse, equipment and cooperation        | 7/7 ✅   |
 | 5    | Polish, tutorial, balancing and deployment  | 11/11 ✅ |
 | 6    | Playtest feedback: readability and upgrades | 9/9 ✅   |
-| 7    | Recipes in parts, orders in any size        | 0/3      |
+| 7    | Recipes in parts, orders in any size        | 1/3      |
 
 How this plan is organized:
 
@@ -411,7 +411,7 @@ From the user's playtest after 5.11 (feedback in their words is quoted in each s
 
 From the user, after Task 6: "paint recipes should no longer be expressed in ounces but in parts. butter up is 3 parts white 1 part yellow. and then some customers will ask for smaller quantities. most will say id like 4oz of BLAH. but some might ask for 1-3 oz or whatever. the price scales down for smaller quantities." The user also said save compatibility doesn't matter where it makes code simpler: bump the save format, and old saves may be refused or reset as long as loading never crashes.
 
-- [ ] **7.1 Recipes in parts**
+- [x] **7.1 Recipes in parts**
   - A catalog color's recipe becomes a ratio in parts ("Butter Up: 3 parts White, 1 part Yellow"), not ounces. Today's recipes all total 4, so the parts are the current numbers; keep them in config as parts.
   - Everything that shows a recipe says parts, not ounces: the color book, the mixer panel's recipe list and target marks, the tutorial, prompts and help text. Amounts actually poured are still ounces (the cup's ounce lines, the canisters).
   - The sim reads a recipe as parts scaled to an amount: for an amount `q`, each ingredient should be `parts / total parts × q`. With `q` = 4 oz every rule must work exactly as today (matching, perfect mix, custom mix, prices, material cost), so this subtask changes no gameplay.
@@ -699,6 +699,8 @@ Defaults chosen during building, one line each, with the subtask that chose them
 - Playtest (shelves): a 4-slot shelf has a second tier (`src/sim/shelfTiers.ts`, `slotPlace`): its slots are 2 columns, slots 0–1 on the middle board (so an upgrade never moves cans already there) and 2–3 above them on an upper board; players reach them along the working side in column order (lower, upper, lower, upper), so each has its own spot. The art (`tallShelf` look) is taller: posts to 156 px, the upper board under its cans and over the lower ones (a third image, `stationMid/...`, at the shelf's rank + 0.53; upper cans + 0.54, their marks + 0.535), a cap and the front posts over all. The desk's storage counter just spreads 4 cans along its top. On a tall shelf only upper-tier tags are raised.
 - Playtest (shelves): unbuilt warehouse units are kept clear like front ones (6.8), so the shop's machine room at the start is 18 (was 20). The warehouse is there from day 1, so every unit can be bought from the start (no warehouse check); the shop's upgrade line says "All bought" only once every unit is built and at 4 slots, and with no 2-slot shelf yet it shows the price with Add off and "Buy a shelf first." Bots never bought shelves (their storage buying is supply racks), so they're unchanged; the economy and playtest tests pass as they were.
 - Playtest (shelves): save format 16 keeps `shelves: {id, slots}[]` instead of `shelfCapacity` (`migrateV15`: older shelves aren't carried over, as the user said save compatibility needn't be kept; an older save loads with the starting shelf, and stored cans that no longer fit are thrown away as on any load). Unknown units are left out, slots snap to 2 or 4, the starting shelf is always there. Protocol 34 (shelf packages mean something new; snapshots check every shelf is a known unit with 2 or 4 slots).
+- 7.1: recipes stay in `CatalogColor.recipe`, now meaning parts (`RecipeParts`; today's numbers, all totalling 4). `recipeForAmount(color, hundredths)` scales them to an amount: each ingredient `parts / total × amount`, floored, with the leftover hundredths going to the largest fractions (ingredient order breaks ties) so the total is exact. `recipeOunces` is the full-can case (`canSizeOunces`), so at 4 oz every rule is unchanged.
+- 7.1: the color book shows "3 parts White, 1 part Yellow" with symbols; the mixer panel shows the chosen recipe's parts on one line under the recipe list, and each cup mark's tooltip gives its parts and its line for a full can; the tutorial and How to Play say parts. Amounts actually poured stay in ounces (cup lines, canisters, can tags, "Too far off … (needs 3)", "within ¼ oz").
 
 ## Development spec: development instructions
 
@@ -797,13 +799,13 @@ Adopted from `ideas.md` (ideas 1–3 and 6) before Task 2: paint is mixed **by v
 
 Every customer places an order of one or more cans; each can specifies a color and a sheen. Order size grows with progression (default: 1 can on days 1–4, up to 2 from day 5, up to 3 from day 10, up to 4 from day 26; configurable). Sheen is independent of color.
 
-**Cans and ingredients.** Recipes are 4 oz (fictional units); a can holds up to 5 oz, so there's room to pour a little over. Paint is poured by holding a canister at the mixer (5.4), so amounts are fractional: the sim keeps them in hundredths of an ounce (whole numbers), and the game shows them to a tenth ("3.1 oz"). A can can't be overfilled, and any can with paint in it can be lidded. Ingredients: White, Yellow and Blue from the start; Red unlocks early; Black at the intermediate stage. Later ideas (premixed colors as ingredients, larger cans, alternative recipes) stay in `ideas.md` until adopted. Sheens: Matte and Semi-Gloss initially; Eggshell, Satin and High-Gloss unlock later. Each can uses one empty can (lid included) and one sheen unit; ingredients are used by the ounce.
+**Cans and ingredients.** A full can is 4 oz (fictional units), and recipes in parts are scaled to it; a can holds up to 5 oz, so there's room to pour a little over. Paint is poured by holding a canister at the mixer (5.4), so amounts are fractional: the sim keeps them in hundredths of an ounce (whole numbers), and the game shows them to a tenth ("3.1 oz"). A can can't be overfilled, and any can with paint in it can be lidded. Ingredients: White, Yellow and Blue from the start; Red unlocks early; Black at the intermediate stage. Later ideas (premixed colors as ingredients, larger cans, alternative recipes) stay in `ideas.md` until adopted. Sheens: Matte and Semi-Gloss initially; Eggshell, Satin and High-Gloss unlock later. Each can uses one empty can (lid included) and one sheen unit; ingredients are used by the ounce.
 
-**Mixing rules.** A color's recipe is so many ounces of each ingredient, totalling 4 oz. Primaries mix into secondaries, White lightens, Black darkens. Validation is numeric (ounces per ingredient plus sheen), never visual. Pouring is a skill (5.4): paint sells as the nearest of the catalog colors it's within ±0.75 oz of on every ingredient (nearest by the smallest total error over all five ingredients; a color nearer overall but further off than that in some ingredient doesn't count; a tie counts for whichever color the order wants, and shows as the first in the book). Within ±0.25 oz of every ingredient it's a **perfect mix**, which earns a bonus tip (the Pricing spec). Further off than ±0.75 oz in any ingredient, and no customer will pay for it: a "custom mix" (also any paint lidded before it became a color). Tolerances are in config. Displayed swatches are computed from the ounces for looks only.
+**Mixing rules.** A color's recipe is a ratio in parts (7.1: "Butter Up: 3 parts White, 1 part Yellow"); for an amount `q` each ingredient is `parts / total parts × q` (`recipeForAmount`), and a full 4 oz can is what every rule reads today (every recipe's parts total 4, so a part is 1 oz). Primaries mix into secondaries, White lightens, Black darkens. Validation is numeric (ounces per ingredient plus sheen), never visual. Pouring is a skill (5.4): paint sells as the nearest of the catalog colors it's within ±0.75 oz of on every ingredient (nearest by the smallest total error over all five ingredients; a color nearer overall but further off than that in some ingredient doesn't count; a tie counts for whichever color the order wants, and shows as the first in the book). Within ±0.25 oz of every ingredient it's a **perfect mix**, which earns a bonus tip (the Pricing spec). Further off than ±0.75 oz in any ingredient, and no customer will pay for it: a "custom mix" (also any paint lidded before it became a color). Tolerances are in config. Displayed swatches are computed from the ounces for looks only.
 
-**Colors.** Each catalog color has a code (family + number) and a one- or two-word consumer name. Complexity is the number of different ingredients. Starting catalog (4 oz cans; tune in Task 2):
+**Colors.** Each catalog color has a code (family + number) and a one- or two-word consumer name. Complexity is the number of different ingredients. Starting catalog (recipes in parts, poured into 4 oz cans; tune in Task 2):
 
-| Code   | Name           | Recipe (oz)                     | Complexity | Unlocks with |
+| Code   | Name           | Recipe (parts)                  | Complexity | Unlocks with |
 | ------ | -------------- | ------------------------------- | ---------: | ------------ |
 | WHT-01 | White          | White 4                         |          1 | start        |
 | BLU-02 | Sky Blue       | White 3, Blue 1                 |          2 | start        |
@@ -829,7 +831,7 @@ Every customer places an order of one or more cans; each can specifies a color a
 | PUR-04 | Plum Luck      | Red 2, Blue 1, Black 1          |          3 | Black        |
 | PUR-05 | Drama Queen    | White 1, Red 1, Blue 1, Black 1 |          4 | Black, late  |
 
-These are fictional colors. Both players independently access a searchable color book (recipe book) with swatches, codes, names, ounces per ingredient, prices and pinned colors. Opening it does not pause the game. Recipes are never entered automatically (mixer memory from `ideas.md` would be a later, earned exception).
+These are fictional colors. Both players independently access a searchable color book (recipe book) with swatches, codes, names, parts per ingredient, prices and pinned colors. Opening it does not pause the game. Recipes are never entered automatically (mixer memory from `ideas.md` would be a later, earned exception).
 
 **Colorblind accessibility (core requirement).** Every ingredient has a written name and a distinct symbol or pattern on its canister and in the mixer panel; orders show code and name alongside the swatch; machine states use icons and text as well as color. No task requires telling two colors apart by sight.
 

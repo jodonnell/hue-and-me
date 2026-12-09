@@ -7,6 +7,7 @@ import {
   colorByCode,
   formatOunces,
   recipeOunces,
+  recipeParts,
   swatchColor,
   toUnits,
   totalOunces,
@@ -14,9 +15,10 @@ import {
   type IngredientId,
   type Ounces,
 } from '@/src/sim'
+import { PartsList } from './ColorBook'
 import { IngredientSymbol } from './IngredientSymbol'
 import { choiceKeyLabel, digitOf, ignoredKey, useFocusPanel, type PanelGame } from './panelKeys'
-import { cssColor, ingredientName, keyLabel, mainKeyLabel } from './prompts'
+import { cssColor, ingredientName, keyLabel, mainKeyLabel, partsText } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
 
 /*
@@ -25,12 +27,13 @@ import { useKeyLayout, useSettings } from './settingsContext'
  * canister (5.10: 8 oz, filled by a cartridge from the warehouse; "Low" when it's running out,
  * "Empty" with a hint to fetch one); the can in the middle drawn like a measuring cup with a line
  * every ounce up to the can's capacity, its paint stacked in the ingredients' colors; beside it
- * the recipe being aimed at (an order item for this can's sheen, or a pinned color), how far each
- * ingredient is from it in numbers, and a READY light once the can would sell.
+ * the recipes to aim at (an order item for this can's sheen, or a pinned color) with the chosen
+ * one's parts (7.1: "3 parts White, 1 part Yellow"), whose marks on the cup show where each
+ * ingredient should reach in ounces for a full can.
  *
  * Holding a canister's key (or the mouse button or a finger on it) pours that ingredient until
  * it's let go; the session sends the held canister with each tick's input (`setPour`). Nothing
- * here relies on color alone: every amount is also written out ("3.1 oz of 3").
+ * here relies on color alone: every ingredient has its symbol and name.
  */
 
 /** The Empty button's key. */
@@ -244,6 +247,7 @@ export function MixerPanel({
         <MeasuringCup
           ounces={panel.ounces}
           recipe={recipe}
+          parts={target ? recipeParts(target.color) : null}
           pouring={panel.pouring}
           flow={panel.flow}
         />
@@ -266,6 +270,11 @@ export function MixerPanel({
                 </button>
               ))}
             </div>
+          )}
+          {target && (
+            <p className="dispenser-recipe">
+              <PartsList parts={recipeParts(target.color)} />
+            </p>
           )}
         </div>
       </div>
@@ -307,18 +316,23 @@ function streamWidth(flow: number): number {
 /**
  * The can as a measuring cup: a line every ounce up to the can's capacity, the paint as one
  * mixed color (the sim's `swatchColor`, as the cans in the store are drawn: white with a little
- * blue is a bluer white), the recipe's marks (where each ingredient should reach
- * when poured in that order) as dashed lines, and a stream while pouring, thicker the faster it
- * flows (5.11: it eases up while a canister is held and thins out after it's let go).
+ * blue is a bluer white), the recipe's marks (its parts scaled to a full can: where each
+ * ingredient should reach when poured in that order) as dashed lines, and a stream while
+ * pouring, thicker the faster it flows (5.11: it eases up while a canister is held and thins out
+ * after it's let go).
  */
 function MeasuringCup({
   ounces,
   recipe,
+  parts,
   pouring,
   flow,
 }: {
   ounces: Ounces
+  /** The recipe scaled to the can's amount, in hundredths of an ounce. */
   recipe: Ounces | null
+  /** The same recipe in parts, for the marks' labels. */
+  parts: Readonly<Record<IngredientId, number>> | null
   pouring: IngredientId | null
   flow: number
 }) {
@@ -363,7 +377,12 @@ function MeasuringCup({
           </span>
         ))}
         {marks.map((m) => (
-          <span key={m.id} className="cup-mark" style={{ bottom: share(m.at) }}>
+          <span
+            key={m.id}
+            className="cup-mark"
+            style={{ bottom: share(m.at) }}
+            title={`${ingredientName(m.id)}: ${partsText(parts?.[m.id] ?? 0)}, up to ${formatOunces(m.at)} oz`}
+          >
             <IngredientSymbol ingredient={m.id} />
           </span>
         ))}

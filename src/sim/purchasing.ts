@@ -905,7 +905,10 @@ export function dayForecast(
   const weight = (c: (typeof colors)[number]) => (weighted ? colorWeight(c, day, config) : 1)
   const totalWeight = colors.reduce((sum, c) => sum + weight(c), 0)
   const ingredients = unlocks.ingredients.flatMap((id) => {
-    const used = colors.reduce((sum, c) => sum + weight(c) * ouncesOf(recipeOunces(c)[id]), 0)
+    const used = colors.reduce(
+      (sum, c) => sum + weight(c) * ouncesOf(recipeOunces(c, config)[id]),
+      0
+    )
     if (totalWeight <= 0 || used === 0) return []
     const perCan = used / totalWeight
     return [{ id, min: Math.floor(min * perCan), max: Math.ceil(max * perCan) }]

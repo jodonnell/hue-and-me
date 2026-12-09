@@ -1,5 +1,5 @@
 import { CONFIG, secondsToTicks, type CatalogColor, type Config } from './config'
-import { complexity, recipeOunces } from './paint'
+import { complexity, recipeParts } from './paint'
 import { createRng, nextInt, nextUint32 } from './rng'
 import type { DayArrival, RngState, Unlocks } from './types'
 import { orderSizes } from './unlocks'
@@ -54,7 +54,7 @@ export function colorWeight(
 ): number {
   let row: (typeof config.customers.colorWeights)[number] | undefined
   for (const entry of config.customers.colorWeights) if (day >= entry.fromDay) row = entry
-  const weight = row?.byComplexity[complexity(recipeOunces(color)) - 1] ?? 1
+  const weight = row?.byComplexity[complexity(recipeParts(color)) - 1] ?? 1
   return Number.isFinite(weight) ? Math.max(0, Math.round(weight)) : 1
 }
 

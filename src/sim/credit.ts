@@ -99,7 +99,7 @@ type OfferState = Pick<GameState, 'stock' | 'front' | 'unlocks' | 'cash'>
 function makeableRecipes(state: Pick<GameState, 'unlocks'>, config: Config) {
   return config.colors
     .filter((c) => state.unlocks.colors.includes(c.code))
-    .map(recipeOunces)
+    .map((c) => recipeOunces(c, config))
     .filter((recipe) =>
       INGREDIENT_IDS.every((id) => recipe[id] === 0 || state.unlocks.ingredients.includes(id))
     )

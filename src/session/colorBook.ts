@@ -2,7 +2,9 @@ import {
   CONFIG,
   complexity,
   recipeOunces,
+  recipeParts,
   sellingPrice,
+  type IngredientId,
   type CatalogColor,
   type Config,
   type Ounces,
@@ -21,7 +23,9 @@ import {
 /** One color as the book shows it. */
 export interface ColorBookEntry {
   color: CatalogColor
-  /** The recipe as full ounces (0 for ingredients not used). */
+  /** The recipe as the book shows it: parts per ingredient (7.1; 0 for ingredients not used). */
+  parts: Record<IngredientId, number>
+  /** The recipe scaled to a full can, in hundredths of an ounce (for the swatch and price). */
   ounces: Ounces
   /** Number of different ingredients. */
   complexity: number
@@ -85,9 +89,10 @@ export function colorBookEntries(query: ColorBookQuery, config: Config = CONFIG)
   const entries = config.colors
     .filter((color) => colorMatchesSearch(color, query.search))
     .map((color): ColorBookEntry => {
-      const ounces = recipeOunces(color)
+      const ounces = recipeOunces(color, config)
       return {
         color,
+        parts: recipeParts(color),
         ounces,
         complexity: complexity(ounces),
         unlocked: unlocked.has(color.code),

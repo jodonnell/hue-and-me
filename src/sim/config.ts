@@ -394,14 +394,23 @@ export interface SheenDefinition {
   materialCost: number
 }
 
-/** A catalog color: an exact recipe in ounces totalling `canSizeOunces`. */
+/**
+ * A recipe as a ratio (7.1): whole parts per ingredient, e.g. `{ white: 3, yellow: 1 }` is 3 parts
+ * White to 1 part Yellow. Ingredients not listed are 0 parts.
+ */
+export type RecipeParts = Partial<Record<IngredientId, number>>
+
+/**
+ * A catalog color: a recipe in parts (7.1), poured at any amount by scaling it
+ * (`recipeForAmount`; a full can is `canSizeOunces`).
+ */
 export interface CatalogColor {
   /** Family + number, e.g. `BLU-02`. Unique. */
   code: string
   /** One- or two-word consumer name, unique. */
   name: string
-  /** Ounces per ingredient; ingredients not listed are 0. */
-  recipe: Partial<Ounces>
+  /** Parts per ingredient (a ratio, not ounces); ingredients not listed are 0. */
+  recipe: RecipeParts
   unlockGroup: UnlockGroup
 }
 
@@ -641,7 +650,8 @@ const values = {
   // Paint (the Mixing spec) and its prices (the Pricing spec). Money is whole dollars.
 
   /**
-   * Ounces in a recipe: every catalog color's ounces add up to this (the can's fill line). The can
+   * Ounces in a full can of paint (the fill line): a recipe's parts are scaled to this amount
+   * (`recipeOunces`). Every catalog recipe's parts add up to 4, so a part is 1 oz here. The can
    * itself holds a little more (`mixing.canCapacityOunces`), so pouring by hand can go over.
    */
   canSizeOunces: 4,

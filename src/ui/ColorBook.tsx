@@ -11,28 +11,28 @@ import {
 import {
   CONFIG,
   INGREDIENT_IDS,
-  formatOunces,
   sheenPremium,
   swatchColor,
-  type Ounces,
+  type IngredientId,
   type SheenId,
 } from '@/src/sim'
 import { IngredientSymbol } from './IngredientSymbol'
-import { cssColor, ingredientName, mainKeyLabel, sheenName } from './prompts'
+import { cssColor, ingredientName, mainKeyLabel, partsText, sheenName } from './prompts'
 import { unlockGroupNote } from './unlockText'
 import { useKeyLayout, useSettings, useSettingsStore } from './settingsContext'
 
-/** A recipe as its symbols and ounces, in ingredient order: "3 oz White, 1 oz Blue". */
-export function RecipeParts({ ounces, compact = false }: { ounces: Ounces; compact?: boolean }) {
-  const parts = INGREDIENT_IDS.filter((id) => ounces[id] > 0)
+/**
+ * A recipe as its symbols and parts (7.1: a ratio, not ounces), in ingredient order: "3 parts
+ * White, 1 part Blue".
+ */
+export function PartsList({ parts }: { parts: Readonly<Record<IngredientId, number>> }) {
+  const used = INGREDIENT_IDS.filter((id) => parts[id] > 0)
   return (
     <span className="recipe-parts">
-      {parts.map((id) => (
+      {used.map((id, i) => (
         <span key={id} className="recipe-part">
           <IngredientSymbol ingredient={id} />
-          {compact
-            ? `${formatOunces(ounces[id])} ${ingredientName(id)}`
-            : `${formatOunces(ounces[id])} oz ${ingredientName(id)}`}
+          {`${partsText(parts[id])} ${ingredientName(id)}${i < used.length - 1 ? ', ' : ''}`}
         </span>
       ))}
     </span>
@@ -55,7 +55,7 @@ interface ColorBookProps {
 
 /**
  * This player's color book (the Mixing spec): every catalog color with its swatch, code, name,
- * ounces per ingredient and price with a chosen sheen; pinned colors first. A local reference
+ * parts per ingredient and price with a chosen sheen; pinned colors first. A local reference
  * only: it doesn't pause the game and never fills in the mixer.
  *
  * Opening it puts the cursor in the search box, so typing searches (and the game ignores those
@@ -226,7 +226,7 @@ export function ColorBook({
                 <span className="color-entry-title">
                   <strong className="color-code">{code}</strong> {name}
                 </span>
-                <RecipeParts ounces={entry.ounces} />
+                <PartsList parts={entry.parts} />
                 {!entry.unlocked && (
                   <span className="locked-note">Locked · {unlockGroupNote(entry.unlockGroup)}</span>
                 )}

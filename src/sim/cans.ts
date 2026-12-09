@@ -85,7 +85,7 @@ export function finishedCanContents(
 ): CanContents {
   const color = config.colors.find((c) => c.code === code)
   if (!color) throw new Error(`Unknown color ${code}`)
-  const ounces = recipeOunces(color)
+  const ounces = recipeOunces(color, config)
   return {
     sheen,
     ounces,
