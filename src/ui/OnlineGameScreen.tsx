@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { CharacterLook, GameViewOptions } from '@/src/render'
-import type { HostGame, LobbyView, NetGame, SignalRequest } from '@/src/session'
+import {
+  selectArrangeOptions,
+  type HostGame,
+  type LobbyView,
+  type NetGame,
+  type SignalRequest,
+} from '@/src/session'
 import {
   CONFIG,
   DEFAULT_PLAYER_NAMES,
@@ -130,6 +136,10 @@ export default function OnlineGameScreen({
     [game]
   )
   const restock = useCallback((step: DayStep) => game.sendPanel({ kind: 'restock', step }), [game])
+  const arrangeOptions = useCallback(
+    (stationId: string) => selectArrangeOptions(game.latestState(), stationId),
+    [game]
+  )
   const moveMachine = useCallback(
     (move: MachineMove) => game.sendPanel({ kind: 'moveMachine', move }),
     [game]
@@ -226,6 +236,7 @@ export default function OnlineGameScreen({
       {running && (
         <DayPanel
           day={hud.day}
+          selfName={me?.name ?? DEFAULT_PLAYER_NAMES[game.selfId]}
           partnerName={partnerName}
           confirms={game.role === 'host'}
           hostName={game.role === 'host' ? (me?.name ?? 'the host') : partnerName}
@@ -234,6 +245,7 @@ export default function OnlineGameScreen({
           onCartChange={changeCart}
           onRestock={restock}
           onMoveMachine={moveMachine}
+          arrangeOptions={arrangeOptions}
           saveNote={saveNote}
           onConfirm={game.role === 'host' ? confirmDay : null}
           disabled={paused}
@@ -290,6 +302,7 @@ export default function OnlineGameScreen({
               {hud.day.endDay && (
                 <EndDayControl
                   endDay={hud.day.endDay}
+                  selfName={me?.name ?? DEFAULT_PLAYER_NAMES[game.selfId]}
                   partnerName={partnerName}
                   onVote={voteEndDay}
                   disabled={paused}

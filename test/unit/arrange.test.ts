@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { decodeSaveCode, encodeSaveCode } from '@/src/save'
-import { selectDayHud } from '@/src/session'
+import { selectArrangeOptions, selectDayHud } from '@/src/session'
 import {
   CONFIG,
   MACHINE_KINDS,
@@ -18,6 +18,9 @@ import {
   materialCost,
   toOunces,
   interactionTiles,
+  machinePlacement,
+  isConfigStationId,
+  isMovableStation,
   isSolidTile,
   machineMoveOptions,
   moveMachine,
@@ -95,6 +98,18 @@ function stationOf(layout: StoreLayout, id: string): Station {
   return found
 }
 
+/** Where shakers go, one after another, until there's no room left (`machinePlacement`). */
+function shakerSpots(start: StoreLayout): Station[] {
+  const spots: Station[] = []
+  let layout = start
+  for (;;) {
+    const station = machinePlacement(layout, 'shaker')
+    if (!station) return spots
+    spots.push(station)
+    layout = { ...layout, stations: [...layout.stations, station] }
+  }
+}
+
 function place(layout: StoreLayout, id: string) {
   const s = stationOf(layout, id)
   return [s.x, s.y, s.width, s.height, s.facing]
@@ -149,9 +164,10 @@ describe('moving machines between days', () => {
     expect(place(state.layout, 'dual-shaker-1')).toEqual([8, 3, 1, 2, 'west'])
     const turned = ok(moved(state, 'dual-shaker-1', 9, 4, 'north'))
     expect(place(turned.layout, 'dual-shaker-1')).toEqual([9, 4, 2, 1, 'north'])
-    // Two tiles wide from (10, 4) would stand on the desk's walkway.
+    // Two tiles wide from (10, 4) would stand where the east-wall shelf (a later upgrade) is
+    // worked from.
     expect(moveMachineProblem(state, move(state, 'dual-shaker-1', 10, 4, 'north'))).toBe(
-      'Machines go on the open floor behind the desk.'
+      "That's kept clear for a shelf upgrade."
     )
   })
 
@@ -191,27 +207,29 @@ describe('moving machines between days', () => {
     const state = between(['shaker', 'shaker'])
     const problem = (id: string, x: number, y: number, facing: Direction) =>
       moveMachineProblem(state, move(state, id, x, y, facing))
-    // Off the equipment floor, onto a wall, outside the store.
-    expect(problem('shaker-2', 7, 3, 'west')).toBe('Machines go on the open floor behind the desk.')
-    expect(problem('shaker-2', 0, 0, 'south')).toBe(
-      'Machines go on the open floor behind the desk.'
-    )
-    expect(problem('shaker-2', 200, 3, 'west')).toBe(
-      'Machines go on the open floor behind the desk.'
-    )
+    // 6.8: anywhere on the staff floor, not the customer floor, a wall or outside the store.
+    const staffFloor = 'Only on the staff floor: behind the desk or in the back rooms.'
+    expect(problem('shaker-2', 7, 3, 'west')).toBeNull()
+    expect(problem('shaker-2', 5, 9, 'north')).toBe(staffFloor)
+    expect(problem('shaker-2', 0, 0, 'south')).toBe(staffFloor)
+    expect(problem('shaker-2', 200, 3, 'west')).toBe(staffFloor)
+    // Not where the players start the day, nor in the employee opening.
+    expect(problem('shaker-2', 5, 5, 'north')).toBe("That's where you start the day.")
+    expect(problem('shaker-2', 12, 6, 'north')).toBe('It would block the employee opening.')
     // Onto another machine.
     expect(problem('shaker-2', 8, 4, 'west')).toBe('Something is already there.')
     // Worked from a tile another station is worked from: the shelf now, and shelf units only a
     // later upgrade builds (the desk's storage counter, the east-wall shelf).
     expect(problem('shaker-2', 8, 3, 'north')).toBe("That's where the shelf is worked from.")
-    expect(problem('shaker-2', 10, 4, 'south')).toBe("That's where the shelf is worked from.")
-    expect(problem('shaker-2', 10, 4, 'east')).toBe("That's where the shelf is worked from.")
+    expect(problem('shaker-2', 10, 4, 'south')).toBe("That's kept clear for a shelf upgrade.")
+    expect(problem('shaker-2', 10, 4, 'east')).toBe("That's kept clear for a shelf upgrade.")
     // Worked from inside another machine.
     expect(problem('shaker-3', 9, 3, 'west')).toBe("It couldn't be worked from there.")
-    // The starting machines stay put; unknown ids are refused.
-    expect(problem('shaker-1', 10, 3, 'north')).toBe('The starting machines stay by the supplies.')
-    expect(problem('shelf-1', 10, 3, 'north')).toBe('Unknown machine.')
-    expect(problem('shaker-9', 10, 3, 'north')).toBe('Unknown machine.')
+    // 6.8: the starting machines move too; the desk stays put; unknown ids are refused.
+    expect(problem('shaker-1', 10, 3, 'north')).toBeNull()
+    expect(problem('register', 10, 3, 'north')).toBe('The register stays where it is.')
+    expect(problem('front-counter', 10, 3, 'north')).toBe('The front counter stays where it is.')
+    expect(problem('shaker-9', 10, 3, 'north')).toBe('Unknown station.')
     const refused = moved(state, 'shaker-2', 8, 4, 'west')
     expect(refused.ok).toBe(false)
   })
@@ -229,7 +247,15 @@ describe('moving machines between days', () => {
   })
 
   it('refuses a move that leaves no room for the machines in the cart', () => {
-    const state = between(['shaker'])
+    // The rest of the staff floor is full, so machines bought go in the equipment area.
+    const open = between(['shaker'])
+    const outside = shakerSpots(open.layout).filter(
+      (s) => tileAt(open.layout, s.x, s.y)?.area !== 'equipment'
+    )
+    const state = {
+      ...open,
+      layout: { ...open.layout, stations: [...open.layout.stations, ...outside] },
+    }
     const carted = ok(
       changeCart(state, 'p1', {
         step: dayStep(state.day)!,
@@ -254,7 +280,7 @@ describe('moving machines between days', () => {
     for (const state of [counting, open]) {
       const late = { step, stationId: 'shaker-2', x: 10, y: 3, facing: 'north' as const }
       expect(moveMachineProblem(state, late)).toBe(
-        'Machines can only be moved before opening or at the results.'
+        'Things can only be moved before opening or at the results.'
       )
       // A move sent as a command is ignored too.
       const after = tick(state, {
@@ -372,14 +398,18 @@ describe('placement checks', () => {
     let checked = 0
     for (const combo of combos) {
       const state = between(combo)
-      for (const machine of state.layout.stations.filter((s) => /-\d+$/.test(s.id))) {
+      // Every bought machine, and (6.8) everything else that moves, in the first combo.
+      const movers = state.layout.stations.filter(
+        (s) => /-\d+$/.test(s.id) && (combo === combos[0] || !isConfigStationId(s.id))
+      )
+      for (const machine of movers) {
         const options = machineMoveOptions(state, machine.id, {
           x: 0,
           y: 0,
           width: state.layout.width,
           height: state.layout.height,
         })
-        if (!machine.machine || CONFIG.store.stations.some((s) => s.id === machine.id)) {
+        if (!isMovableStation(machine)) {
           expect(options).toEqual([])
           continue
         }
@@ -387,7 +417,7 @@ describe('placement checks', () => {
           const next = ok(moved(state, machine.id, option.x, option.y, option.facing))
           const label = `${combo.join(',')}: ${machine.id} → ${option.x},${option.y} ${option.facing}`
           for (const t of footprintTiles(stationOf(next.layout, machine.id))) {
-            expect(tileAt(next.layout, t.x, t.y)?.area, label).toBe('equipment')
+            expect(tileAt(next.layout, t.x, t.y)?.zone, label).toBe('employee')
           }
           for (const capacity of shelfCapacities()) {
             const shelved = withShelfCapacity(next.layout, capacity)
@@ -401,30 +431,44 @@ describe('placement checks', () => {
       }
     }
     // Enough places were tried to mean something.
-    expect(checked).toBeGreaterThan(30)
+    expect(checked).toBeGreaterThan(300)
   })
 
-  it('shows the grid and each machine’s places in the HUD only between days', () => {
+  it('shows the plan in the HUD only between days, and where a station picked up may go', () => {
     const state = between(['shaker', 'dualShaker'])
     const arrange = selectDayHud(state, 'p1').arrange!
+    // 6.8: the staff floor and a tile round it (the customer side of the desk).
     expect(arrange).toMatchObject({
       step: { day: 13, step: 'next' },
-      x: 6,
-      y: 1,
-      width: 7,
-      height: 6,
+      x: 0,
+      y: 0,
+      width: 14,
+      height: 8,
     })
+    expect(arrange.tiles).toHaveLength(14 * 8)
     expect(arrange.tiles.filter((t) => t === 'equipment')).toHaveLength(6)
     const shaker = arrange.stations.find((s) => s.id === 'shaker-2')!
     expect(shaker).toMatchObject({ name: 'Shaker 2', movable: true, x: 8, y: 3, facing: 'west' })
-    expect(shaker.options).toHaveLength(7 * 6 * 4)
-    expect(
-      shaker.options.find((o) => o.x === 8 && o.y === 3 && o.facing === 'north')?.problem
-    ).toBe("That's where the shelf is worked from.")
-    // The partner sees the same grid.
+    expect(arrange.stations.find((s) => s.id === 'shaker-1')).toMatchObject({
+      name: 'Shaker 1',
+      movable: true,
+    })
+    expect(arrange.stations.find((s) => s.id === 'register')).toMatchObject({ movable: false })
+    // The aisles on the customer floor are outside the plan.
+    expect(arrange.stations.some((s) => s.id === 'brush-aisle')).toBe(false)
+    const options = selectArrangeOptions(state, 'shaker-2')
+    expect(options).toHaveLength(state.layout.width * state.layout.height * 4)
+    expect(options.find((o) => o.x === 8 && o.y === 3 && o.facing === 'north')?.problem).toBe(
+      "That's where the shelf is worked from."
+    )
+    // Worked out once per layout and station.
+    expect(selectArrangeOptions(state, 'shaker-2')).toBe(options)
+    expect(selectArrangeOptions(state, 'register')).toEqual([])
+    // The partner sees the same plan.
     expect(selectDayHud(state, 'p2').arrange).toEqual(arrange)
     const open = { ...state, day: { ...state.day, phase: 'open' as const, ticksLeft: 100 } }
     expect(selectDayHud(open, 'p1').arrange).toBeNull()
+    expect(selectArrangeOptions(open, 'shaker-2')).toEqual([])
   })
 })
 
@@ -481,10 +525,13 @@ describe('saving the layout', () => {
       ['shaker-3', 10, 3, 'north'],
     ])
     expect(reachProblem(layout)).toBeNull()
-    // More than fit: the rest are left out.
+    // More than fit: the rest are left out (once the equipment area and then the rest of the
+    // staff floor are full).
+    const room = shakerSpots(start).length
+    expect(room).toBeGreaterThan(4)
     const crowded = withPlacedMachines(
       start,
-      Array.from({ length: 6 }, (_, i) => ({
+      Array.from({ length: room + 2 }, (_, i) => ({
         kind: 'shaker' as const,
         id: `shaker-${i + 2}`,
         x: 8,
@@ -493,6 +540,22 @@ describe('saving the layout', () => {
       }))
     )
     expect(crowded.dropped).toEqual(['shaker', 'shaker'])
+  })
+
+  it('puts a machine on the rest of the staff floor once the equipment area is full', () => {
+    const start = createGame(1, BASE).layout
+    const spots = shakerSpots(start)
+    const inArea = (s: { x: number; y: number }) => tileAt(start, s.x, s.y)?.area === 'equipment'
+    expect(spots.some(inArea)).toBe(true)
+    // The equipment area's spots come first, then the others.
+    const firstOutside = spots.findIndex((s) => !inArea(s))
+    expect(firstOutside).toBeGreaterThan(0)
+    expect(spots.slice(firstOutside).every((s) => !inArea(s))).toBe(true)
+    let layout = start
+    for (const spot of spots) {
+      layout = { ...layout, stations: [...layout.stations, spot] }
+      expect(reachProblem(layout)).toBeNull()
+    }
   })
 
   /** A campaign with these machines and a shaking can in each listed shaker. */
@@ -543,28 +606,25 @@ describe('saving the layout', () => {
   })
 
   it('keeps later machines’ ids when an earlier one is left out, and throws its can away once', () => {
-    // shaker-3's place is taken and there's no room left: it's left out, the rest keep theirs.
-    const campaign = campaignWith(
-      [
-        at('shaker-2', 8, 3, 'west'),
-        at('shaker-3', 8, 3, 'west'),
-        at('shaker-4', 8, 4, 'west'),
-        at('shaker-5', 10, 3, 'north'),
-        at('shaker-6', 10, 4, 'west'),
-      ],
-      ['shaker-1', 'shaker-2', 'shaker-3', 'shaker-4', 'shaker-5', 'shaker-6']
-    )
+    // shaker-3's place is taken and there's no room left (every other spot is filled): it's left
+    // out, the rest keep theirs.
+    const spots = shakerSpots(createGame(1, BASE).layout)
+    const [first, ...others] = spots
+    const machines = [
+      at('shaker-2', first.x, first.y, first.facing),
+      at('shaker-3', first.x, first.y, first.facing),
+      ...others.map((s, i) => at(`shaker-${i + 4}`, s.x, s.y, s.facing)),
+    ]
+    const last = machines[machines.length - 1]
+    const ids = ['shaker-1', ...machines.map((m) => m.id)]
+    const campaign = campaignWith(machines, ids)
     const loaded = createGameFromCampaign(4, campaign, BASE)
     expect(loaded.layout.stations.some((s) => s.id === 'shaker-3')).toBe(false)
-    expect(place(loaded.layout, 'shaker-6')).toEqual([10, 4, 1, 1, 'west'])
+    expect(place(loaded.layout, last.id)).toEqual([last.x, last.y, 1, 1, last.facing])
     // Each can is back in its own shaker; shaker-3's had nowhere to go.
-    expect(shakingIn(loaded)).toEqual([
-      ['shaker-1', 40],
-      ['shaker-2', 41],
-      ['shaker-4', 43],
-      ['shaker-5', 44],
-      ['shaker-6', 45],
-    ])
+    expect(shakingIn(loaded)).toEqual(
+      ids.map((id, i) => [id, 40 + i]).filter(([id]) => id !== 'shaker-3')
+    )
     const cost = campaign.storedCans[2].cost
     expect(loaded.stats.waste).toBe(campaign.stats.waste + cost)
     expect(loaded.day.stats.waste).toBe(cost)

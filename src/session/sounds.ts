@@ -32,6 +32,7 @@ import type { SignalFeed } from './signals'
 
 export type SoundCueKind =
   | 'doorBell'
+  | 'orderStarted'
   | 'orderTaken'
   | 'pickup'
   | 'place'
@@ -80,6 +81,7 @@ export const SOUND_CONFIG = {
    */
   cues: {
     doorBell: { volume: 0.5, minGapMs: 400 },
+    orderStarted: { volume: 0.4, minGapMs: 150 },
     orderTaken: { volume: 0.45, minGapMs: 200 },
     pickup: { volume: 0.4, minGapMs: 80 },
     place: { volume: 0.45, minGapMs: 80 },
@@ -133,6 +135,9 @@ export function musicGain(settings: Pick<Settings, 'masterVolume' | 'musicVolume
   return effectsGain({ ...settings, effectsVolume: settings.musicVolume })
 }
 
+/** The once-only key of a customer's order starting. */
+const orderStartKey = (customerId: string) => `orderStart:${customerId}`
+
 const working = (state: GameState) => state.day.phase === 'open' || state.day.phase === 'afterHours'
 
 const spent = (state: GameState) => {
@@ -177,7 +182,7 @@ export function soundCues(
     add('unlock', 'shared', `unlock:${next.day.number}`)
   }
 
-  // Customers: coming in, getting impatient, walking out without their paint.
+  // Customers: coming in, having their order taken, getting impatient, walking out unserved.
   const before = new Map(prev.customers.map((c) => [c.id, c]))
   for (const customer of prev.customers === next.customers ? [] : next.customers) {
     const old = before.get(customer.id)
@@ -190,6 +195,11 @@ export function soundCues(
       continue
     }
     if (customer.phase === 'leaving') continue
+    // 6.4: Interact at the register starts the order: a register sound at once, by whoever
+    // pressed (a customer orders once, so the guest's predicted start and the host's are one).
+    if (customer.phase === 'ordering' && old.phase !== 'ordering') {
+      add('orderStarted', by(customer.ordering?.playerId ?? null), orderStartKey(customer.id))
+    }
     const mood = customerMood(customer, config)
     if (mood === 'impatient' && customerMood(old, config) !== 'impatient') {
       const stage = customer.orderNumber ?? 'queue'
@@ -277,6 +287,20 @@ export function soundCues(
 }
 
 /**
+ * The once-only keys of order starts `next` takes back: a customer shown having their order taken
+ * in `prev` and back in the queue in `next`. The sim never does that; only a guest's predicted
+ * press the host refused does (6.4), so the director forgets that start's sound and plays it
+ * again when the order really starts.
+ */
+export function droppedOrderStarts(prev: GameState, next: GameState): string[] {
+  if (prev.customers === next.customers) return []
+  const was = new Map(prev.customers.map((c) => [c.id, c.phase]))
+  return next.customers
+    .filter((c) => c.phase === 'queueing' && was.get(c.id) === 'ordering')
+    .map((c) => orderStartKey(c.id))
+}
+
+/**
  * The sounds new pings and quick messages make: entries on the board newer than `lastId`
  * (board ids only grow). Returns them with the newest id seen.
  */
@@ -360,6 +384,7 @@ export function createSoundDirector({
         if (state.tick - last.tick <= SOUND_CONFIG.maxGapTicks) {
           cues = soundCues(last, state, selfId, config)
         }
+        for (const key of droppedOrderStarts(last, state)) heard.delete(key)
         last = state
       } else if (!last || state.tick < last.tick - SOUND_CONFIG.maxGapTicks) {
         // The first state, or a different game (the clock went far back): a new baseline.

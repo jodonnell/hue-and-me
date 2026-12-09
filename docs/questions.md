@@ -44,7 +44,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Pins in two tabs of one browser (from 2.6).** Default: pins are per browser, so `?seat` tabs share them. Alternative: per seat.
 - **Locked colors in the book (from 2.6).** Default: shown and marked with what unlocks them. Alternative: hidden.
 - **Customers blocking players (from 2.7).** Default: players walk through customers, so nobody gets trapped. Alternative: customers block players too.
-- **Taking an order (from 2.7).** Default: one press, and you can walk away during the 1 s reveal. Alternative: you're held at the register for that second.
+- **Taking an order (from 2.7).** Default: one press, and you can walk away during the reveal (1 s then; 0.35 s since 6.4). Alternative: you're held at the register for that second.
 - **Queue patience variation (from 2.7).** Default: only production patience varies (±5 s). Alternative: vary queue patience too.
 - **Color book and order list together (from 2.8).** Default: they share the right side, so opening one closes the other. Alternative: the list on the left so both can be open.
 - **Choosing tickets by keyboard (from 2.8).** Default: mouse only (click a ticket card or list entry); Q and Esc open and close the list. Alternative: keys to step through tickets and toggle Mine.
@@ -93,7 +93,6 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Auto-lid hammer unlock (from 4.1).** Default: day 13 with the other advanced machines. Alternative: earlier, since it saves labour.
 - **Machine build order (from 4.1).** Default: cart (shop) order. Alternative: click order (4.2's placement will let players move them anyway).
 - **Third shaker barely helps a pair (from 4.1).** About 22.7 → 23 cans a day: past two shakers a pair is labour-bound (one mixer, one lid station). Default: leave; a second mixer or the auto-lid is the next step up. Alternative: retune demand or targets.
-- **Moving the starting machines (from 4.2).** Default: no, the starting mixer, lid station and shaker stay by the supplies. Alternative: make them movable too.
 - **Placeable floor before the warehouse (from 4.2).** The 3×2 area holds about 4 one-tile machines. Default: unchanged until the warehouse (4.3). Alternative: open more floor now.
 - **Arranging covers the store (from 4.2).** The Arrange grid sits in the day panel over most of the store. Default: keep. Alternative: an in-world overlay later.
 - **Later expansion conditions (from 4.3).** Default: extension day 13, bulk supply room day 16, annex day 18, each with 18 cans sold. Alternative: cash or rating thresholds.
@@ -130,8 +129,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Late machines barely used (from 5.6).** An express shaker bought late sits far away and is rarely the nearest free shaker. Default: leave it as something to spend on. Alternative: make late machines save work (see ideas.md).
 - **Checks left to the user (from 5.7).** Firefox and Safari (main menu; `?solo`, open the store, customers walk in; pour at the mixer; a `&daylen=10` day reaching results; sound after the first click; no console errors; on a dev server `?solo&stress=30&daylen=600` stays smooth). For Safari automation, turn on Develop → Allow Remote Automation. A two-network connection test, with and without a TURN server in `VITE_ICE_SERVERS`.
 - **How much Restock buys (from 5.8).** Default: the forecast's top of range (leftovers carry over). Alternative: a margin above it (the bots buy twice the top).
-- **Speech bubbles off screen (from 5.9).** Default: no bubble when the customer is off camera (the ticket has the order). Alternative: a small edge hint.
-- **Speech bubble text size (from 5.9).** Default: fixed 21 px. Alternative: follow the UI scale setting.
+- **Order bubbles off screen (from 5.9; 6.6 bubbles too).** Default: no bubble when the customer is off camera (the ticket has the order). Alternative: a small edge hint.
+- **Order bubble text size (from 5.9; 6.6 uses 12 px codes).** Default: fixed size. Alternative: follow the UI scale setting.
 - **Demand after physical restocking (from 5.10; user: keep the cut for now).** Days 1–2 are 8–10 cans and the late game 12–14, nearly flat from day 10, so buying machines past the second shaker no longer raises sales. Alternative: upgrades that cut trips (a bigger can supply, bigger canisters) so demand can climb again.
 - **Sheens up front (from 5.10).** Default: 4 of each.
 - **Topping off a partly full canister (from 5.10).** Default: allowed, the leftover is lost as waste.
@@ -141,6 +140,28 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Register look (from 6.1).** Default: the screen leans towards the cashier; customers see its back with an amber price display. Alternative: turn the whole till so the screen is easier to see from the camera.
 - **Debug buttons (from 6.2).** Restock (debug) and Spawn customer (debug) are in the game menu, so using them pauses the game. Default: in the menu. Alternative: a dev-only row back in the top-left box.
 - **Small windows shrink the game HUD (from 6.2).** A window too small for the HUD at your UI scale (e.g. 1024×600 at 150% zoom) gets a slightly smaller HUD and store instead of overlapping boxes. Default: shrink. Alternative: keep the size and accept overlap.
+- **Solo button wording (from 6.3).** Default: solo's button names the action ("Open the store", "Next day", "End day"). Alternative: say "Ready" everywhere for strict sameness.
+- **Host confirm after both ready (from 6.3).** Default: the host still presses "Open the store" / "Next day" once both are ready. Alternative: go on automatically as soon as both are ready.
+- **Order reveal time (from 6.4).** Default: 0.35 s after pressing Interact. Alternative: 0.45 s (also passes the economy targets).
+- **Thinking bubble (from 6.4).** Default: a small static "…" bubble. Alternative: bigger or with bouncing dots (6.6 reworks the bubbles).
+- **Cartridge rack cap (from 6.5).** The rack shows at most 4 cartridges per ingredient, so 32 oz and 64 oz look the same; it starts showing a drop from 3 down. Default: cap at 4. Alternative: scale to storage capacity.
+- **Small sheen tubs (from 6.5).** With 4–5 sheens unlocked the tubs up front are small; the tag carries the numbers. Default: one row per sheen. Alternative: bigger tubs, showing only the low sheens.
+- **Order bubble contents (from 6.6).** Default: the mood face and "#N" stay in the bubble with the cans; no greeting at the reveal. Alternative: cans and patience ring only, or a brief greeting.
+- **Very crowded store (from 6.6).** With 20+ orders on screen some bubbles still partly overlap. Default: show all, stacked. Alternative: shrink them, or show only the nearest or most urgent.
+- **Highlight for unfinished paint (from 6.6).** Default: only paint Interact would hand over lights a bubble. Alternative: also light for mixed but unfinished cans.
+- **Warehouse door position (from 6.7).** Default: (13,5)–(13,6), so its south tile opens next to the desk's employee opening. Alternative: move or shrink shelf unit 4 to centre the door (changes shelf room).
+- **Arrange in the store itself (from 6.8).** Default: a top-down plan in the day panel. Alternative: an in-world isometric arrange mode with a ghost in the store.
+- **Reserved shelf-upgrade spots (from 6.8).** Default: floor for shelf units not bought yet stays clear. Alternative: build a new unit at the first free spot when bought (frees floor, less predictable).
+- **The desk's storage counter (from 6.8).** Default: fixed, as part of the desk. Alternative: movable, leaving a gap in the desk.
+- **Shared undo (from 6.8).** Default: each player undoes only their own moves. Alternative: one shared undo list.
+- **Rotation keys (from 6.8).** Default: R / Shift+R, not remappable. Alternative: remappable in Settings.
+- **More room for machines (from 6.8).** New machines may go on any free staff floor once the equipment area is full (room for 21 at the start instead of 10). Default: allowed. Alternative: keep the old cap of the equipment area.
+- **Store upgrades apply per kind of machine (from 6.9).** Default: a machine upgrade (shaker tune-up, lid station hammer, auto-lid tune-up, quick-pour nozzles) improves every machine of that kind, including ones bought later. Alternative: upgrade one machine at a time.
+- **Carry two cases (from 6.9).** Default: left out: the hands hold one thing, and carrying two would need new carrying rules and art. Alternative: add it as a capacity upgrade.
+- **Door bell chime (from 6.9).** Default: left out: a bell already rings for every customer who walks in. Alternative: a louder or distinct chime as an upgrade.
+- **Upgrade unlock days (from 6.9).** Default: first tiers from days 2–14, second tiers from days 9–17, so something costing at most $400 is on sale every day from day 2. Alternative: tie them to the unlock rules.
+- **Late demand with upgrades (from 6.9).** Upgrades lift what a pair makes flat out by about 4 cans, and their extra patience made nearly every late day gold for the bots, so days 21–25 are 15–17 cans (was 12–14) and days 26+ 17–19. A pair that buys few upgrades will lose more customers late. Default: keep. Alternative: weaker patience upgrades (bench, radio +5/+10 s) and a smaller rise.
+- **Nozzles and pour accuracy (from 6.9).** Faster pouring makes it harder to stop on the exact amount. Default: sold anyway (from day 8); the bots don't buy it. Alternative: drop it, or slow the last ounce.
 
 ## Defaults to tune in playtesting
 
@@ -150,6 +171,8 @@ These were left to judgment; the starting values are in the plan.
 - Demand table, lowered for 3-minute openings and counted in cans; second shaker affordable around rounds 7–9 (the Days spec). 2.10 measured one shaker at about 3.2 cans a minute for two good players (about 12–13 cans in a 4-minute opening) and about 2 for one player; Task 3 can rerun `runBots` per day's demand.
 
 ## Answered
+
+- Moving the starting machines (from 4.2): yes, everything inside except the register, front counter, doors and walls can be arranged (user, Task 6; built in 6.8).
 
 - **Eased pouring (user, after 5.10; became 5.11).** The mixer eases in (pours slower for about a second) and keeps pouring briefly after the button is released.
 

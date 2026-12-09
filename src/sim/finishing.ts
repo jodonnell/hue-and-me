@@ -11,7 +11,7 @@ import {
 } from './cans'
 import type { Outcome } from './cans'
 import { CONFIG, hammerTicks, shakeTicks, type Config } from './config'
-import { isAutoLid, progressStep, sealTicks, shakerTicks } from './equipment'
+import { handHammerTicks, isAutoLid, progressStep, sealTicks, shakerTicks } from './equipment'
 import { log } from './log'
 import { canBeMixed, slotBusyReason } from './mixer'
 import { totalOunces } from './paint'
@@ -204,8 +204,8 @@ export function takeCanFrom(
  * interact this tick with the hammer focus they had at the start of the tick (`null` for the
  * others). Each is re-checked against the state now (an earlier command this tick may have
  * taken the can): the player's hands are empty and the same can still sits in that lid station
- * slot with its lid not yet hammered shut. A can gets at most one tick of progress per tick,
- * however many players hammer it.
+ * slot with its lid not yet hammered shut. A can gets at most one tick's progress per tick,
+ * however many players hammer it (6.9: at the lid station's pace, `handHammerTicks`).
  */
 export function advanceHammering(
   state: GameState,
@@ -222,7 +222,10 @@ export function advanceHammering(
     if (!station || station.type !== 'lidStation' || isAutoLid(station, config)) continue
     const can = canInSlot(next, station.id, focus.slot)
     if (!can || !canBeHammered(can) || done.has(can.id)) continue
-    const result = hammerLid(can, 1, config)
+    // 6.9: a lid station with the hammer upgrade hammers at its own (faster) pace.
+    const step = progressStep(next.tick, hammerTicks(config), handHammerTicks(station, config))
+    if (step < 1) continue
+    const result = hammerLid(can, step, config)
     if (!result.ok) continue
     done.add(can.id)
     next = replaceCan(next, result.value)

@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react'
 import type { LobbyView } from '@/src/session'
 import { DEFAULT_PLAYER_NAMES, type PlayerId } from '@/src/sim'
+import { ReadyControl, type ReadyMark } from './ReadyControl'
 import { SaveExport } from './SaveExport'
 import { savedTime } from './savedTime'
 import { useFocusTrap } from './useFocusTrap'
@@ -114,7 +115,6 @@ export function PausePanel({
 
   const away = pause?.away ?? []
   const ready = pause?.ready ?? []
-  const meReady = ready.includes(selfId)
   const connected = link === 'connected'
   const anyMenu = connected && (pause?.menu.length ?? 0) > 0
   const myMenu = ownMenu
@@ -139,14 +139,22 @@ export function PausePanel({
     status = `${partnerName} is ${partnerDoing}. The game carries on when they're done.`
   } else if (pause?.countdown != null) {
     status = `Carrying on in ${pause.countdown}…`
-  } else if (meReady) {
-    status = `Waiting for ${players
-      .filter((p) => !ready.includes(p.id))
-      .map((p) => p.name)
-      .join(' and ')} to be ready…`
   } else {
-    status = 'Press Ready when you are both set.'
+    status = 'The game is paused.'
   }
+  // The ready marks: hidden while a menu is open (closing it counts as ready), the button only
+  // while everyone is here to vote.
+  const showMarks = !anyMenu && players.length > 0
+  const canVote = onResumeReady !== undefined && !anyMenu && away.length === 0 && connected
+  const marks: ReadyMark[] = [...players]
+    .sort((a, b) => (a.id === selfId ? -1 : b.id === selfId ? 1 : 0))
+    .map((player) => ({
+      id: player.id,
+      name: player.name,
+      ready: ready.includes(player.id),
+      self: player.id === selfId,
+      away: away.includes(player.id),
+    }))
 
   return (
     <section
@@ -158,25 +166,6 @@ export function PausePanel({
     >
       <h2 id="pause-title">{myMenu ? 'Game menu' : 'Paused'}</h2>
       <p role="status">{status}</p>
-      <ul className="lobby-players pause-players" aria-label="Players">
-        {players.map((player) => {
-          const isAway = away.includes(player.id)
-          const isReady = ready.includes(player.id)
-          return (
-            <li key={player.id} className={`lobby-player apron-${player.apron ?? 'none'}`}>
-              <span className="apron-dot" aria-hidden="true" />
-              <span className="lobby-player-name">
-                {player.name}
-                {player.id === selfId && <span className="you-tag"> (you)</span>}
-              </span>
-              <span className="lobby-player-apron" />
-              <span className={isReady ? 'ready-tag is-ready' : 'ready-tag'}>
-                {isAway ? 'Disconnected' : isReady ? 'Ready' : 'Not ready'}
-              </span>
-            </li>
-          )
-        })}
-      </ul>
       <SavedStatus view={view} host={view.role === 'host'} />
       {myMenu && (
         <div className="pause-actions">
@@ -200,17 +189,15 @@ export function PausePanel({
         </div>
       )}
       {myMenu && children}
-      {onResumeReady && !anyMenu && away.length === 0 && connected && (
-        <button
-          type="button"
-          className={meReady ? 'action-button ready-button is-ready' : 'action-button ready-button'}
-          aria-pressed={meReady}
+      {showMarks && (
+        <ReadyControl
+          label="Ready to carry on?"
+          marks={marks}
+          onReady={canVote ? onResumeReady : undefined}
+          allReady={pause?.countdown != null ? null : 'Both ready.'}
           // Ready to go at a key press (Enter), without reaching for the mouse.
           autoFocus
-          onClick={() => onResumeReady(!meReady)}
-        >
-          {meReady ? 'Ready!' : 'Ready'}
-        </button>
+        />
       )}
     </section>
   )

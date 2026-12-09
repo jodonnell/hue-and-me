@@ -1,15 +1,19 @@
 import { memo, useState } from 'react'
 import type { DayHud, EndDayHud, ShopHud } from '@/src/session'
 import { unlockRule, type DayStep } from '@/src/sim'
-import { ArrangeTab, type MoveMachineHandler } from './ArrangeView'
+import { ArrangeTab, type ArrangeOptionsSource, type MoveMachineHandler } from './ArrangeView'
+import { withoutRefused, type ArrangeRecord } from './arrangeUndo'
 import { dayClockText } from './dayText'
 import { ResultsTable, ShelfReview } from './DayResultsView'
+import { upgradesNewOn } from './upgradeText'
+import { ReadyControl, type ReadyMark } from './ReadyControl'
 import {
   CartSummary,
   CreditOffer,
   EquipmentTab,
   ExpansionTab,
   StorageTab,
+  StoreUpgradesTab,
   SuppliesView,
   type CartChangeHandler,
 } from './ShopView'
@@ -20,10 +24,10 @@ import { unlockRuleName } from './unlockText'
  * before opening and after the day, a panel with only what players need then (5.8): what's new
  * today and whether the last day was saved before opening; a short results summary with the rest
  * behind "Details" and the round-end review in one line after the day; the supplies with
- * "Restock" (the everyday shop); and, out of the way under "Upgrades", the machines, shelf,
- * warehouse and the arrange grid, where either player moves the machines they bought. Under every
- * tab: the cart, which the host's confirm buys, and the ready flow (both ready, the host
- * confirms).
+ * "Restock" (the everyday shop); out of the way under "Upgrades", the machines, shelf and
+ * warehouse; and "Arrange" (6.8), the store plan where either player moves and turns anything
+ * inside but the desk. Under every tab: the cart (not while arranging, to leave the plan room),
+ * which the host's confirm buys, and the ready flow (both ready, the host confirms).
  */
 
 /** The clock at the top centre. */
@@ -59,19 +63,36 @@ export const DayClock = memo(function DayClock({
   )
 })
 
+/** This player's and the partner's marks, this player first (the day panel and End day). */
+function pairMarks(
+  selfName: string,
+  selfReady: boolean,
+  partnerName: string,
+  partnerReady: boolean
+): ReadyMark[] {
+  return [
+    { id: 'self', name: selfName, ready: selfReady, self: true },
+    { id: 'partner', name: partnerName, ready: partnerReady },
+  ]
+}
+
 /**
- * After hours, at the top right: "End day" (4.4). Lights out comes once both players have chosen
- * it (solo: one press), so each sees the other's choice and either can take theirs back. Customers
- * still waiting then leave as lost, so the button warns while anyone is.
+ * After hours, at the top right: the End day vote (4.4) with the shared Ready control (6.3).
+ * Lights out comes once both players are ready (solo: one press of "End day"), so each sees the
+ * other's mark and either can take theirs back. Customers still waiting then leave as lost, so it
+ * warns while anyone is.
  */
 export function EndDayControl({
   endDay,
+  selfName = 'You',
   partnerName,
   solo = false,
   onVote,
   disabled = false,
 }: {
   endDay: EndDayHud
+  /** This player's name, for the marks. */
+  selfName?: string
   partnerName: string
   /** Playing alone: one press ends the day, and there's no partner to show. */
   solo?: boolean
@@ -80,53 +101,54 @@ export function EndDayControl({
   disabled?: boolean
 }) {
   const { selfVoted, partnerVoted, waiting } = endDay
-  const people = waiting === 1 ? '1 customer still waiting' : `${waiting} customers still waiting`
+  const people = `${waiting} waiting`
   return (
     <section className="end-day" aria-label="End the day">
-      <button
-        type="button"
-        className={selfVoted ? 'action-button end-day-chosen' : 'action-button'}
-        aria-pressed={selfVoted}
+      <ReadyControl
+        className="ready-control-compact"
+        label="End the day?"
+        marks={pairMarks(selfName, selfVoted, partnerName, partnerVoted)}
+        soloLabel={solo ? 'End day' : undefined}
+        allReady="Both ready: lights out."
+        onReady={(vote) => onVote(endDay.day, vote)}
         disabled={disabled}
-        onClick={() => onVote(endDay.day, !selfVoted)}
-      >
-        {selfVoted ? 'End day ✓' : 'End day'}
-      </button>
-      {!solo && (
-        <p className="end-day-status" aria-live="polite">
-          {selfVoted
-            ? partnerVoted
-              ? 'Both ready: lights out.'
-              : `Waiting for ${partnerName}. Press again to keep working.`
-            : partnerVoted
-              ? `${partnerName} wants to end the day.`
-              : `Both of you must choose it.`}
-        </p>
-      )}
-      {waiting > 0 && <p className="end-day-warning">{people} will leave and count as lost.</p>}
+      />
+      {waiting > 0 && <p className="end-day-warning">{people} will be lost.</p>}
     </section>
   )
 }
 
 interface DayPanelProps {
   day: DayHud
+  /** This player's name, for the ready marks. */
+  selfName?: string
   partnerName: string
+  /**
+   * Playing alone: no vote, one press goes on ("Open the store", "Next day": `onConfirm`, which
+   * marks this player ready first).
+   */
+  solo?: boolean
   /** Who confirms: this player (the host, or solo), or the partner. */
   confirms: boolean
   /** Name of whoever confirms, when it's the partner. */
   hostName: string
   /** Ready (or not) for the step the panel shows (`DayHud.readyFor`). */
   onReady: (ready: boolean, readyFor: DayStep) => void
-  /** The host's confirmation; `null` for the guest. */
-  onConfirm: (() => void) | null
+  /**
+   * The host's confirmation, for the step the panel shows (`DayHud.readyFor`); returns why it was
+   * refused, if it says. `null` for the guest.
+   */
+  onConfirm: ((readyFor: DayStep | null) => string | null | void) | null
   /** A review mark: keep a can or throw it away, at the review of day `day`. */
   onReview?: (canId: string, keep: boolean, day: number) => void
   /** A shop button: packages added to the shared cart, or taken out. */
   onCartChange?: CartChangeHandler
   /** "Restock": the shared cart topped up for the day the shop buys for, at step `step`. */
   onRestock?: (step: DayStep) => void
-  /** The arrange tab: a bought machine moved or turned. */
+  /** The arrange tab: a station moved or turned. */
   onMoveMachine?: MoveMachineHandler
+  /** The arrange tab: where a station picked up may go (see `selectArrangeOptions`). */
+  arrangeOptions?: ArrangeOptionsSource
   /** Before opening: what became of the last day's autosave, or `null`. */
   saveNote?: string | null
   /** Buttons are disabled (the game is paused). */
@@ -135,15 +157,15 @@ interface DayPanelProps {
   tutorial?: boolean
 }
 
-type DayTab = 'results' | 'supplies' | 'upgrades'
+type DayTab = 'results' | 'supplies' | 'upgrades' | 'arrange'
 
-type UpgradeTab = 'machines' | 'shelf' | 'warehouse' | 'arrange'
+type UpgradeTab = 'store' | 'machines' | 'shelf' | 'warehouse'
 
 const UPGRADE_TABS: [UpgradeTab, string][] = [
+  ['store', 'Store'],
   ['machines', 'Machines'],
   ['shelf', 'Shelf'],
   ['warehouse', 'Warehouse'],
-  ['arrange', 'Arrange'],
 ]
 
 /** The panel before opening and with the day's results; nothing at other times. */
@@ -156,7 +178,9 @@ export function DayPanel(props: DayPanelProps) {
 
 function DayPanelContent({
   day,
+  selfName = 'You',
   partnerName,
+  solo = false,
   confirms,
   hostName,
   onReady,
@@ -165,13 +189,30 @@ function DayPanelContent({
   onCartChange,
   onRestock,
   onMoveMachine,
+  arrangeOptions,
   saveNote = null,
   disabled = false,
   tutorial = false,
 }: DayPanelProps) {
   const results = day.phase === 'results'
   const [chosenTab, setTab] = useState<DayTab>(results ? 'results' : 'supplies')
-  const [upgradeTab, setUpgradeTab] = useState<UpgradeTab>('machines')
+  const [upgradeTab, setUpgradeTab] = useState<UpgradeTab>('store')
+  // This player's moves in the Arrange tab, for Undo: a fresh list each step (6.8).
+  const [arrangeHistory, setArrangeHistory] = useState<readonly ArrangeRecord[]>([])
+  // A move the host refused never happened: it leaves the history (whatever tab is open).
+  const refusedMove = day.arrange?.refused ?? null
+  const [seenRefusal, setSeenRefusal] = useState(refusedMove?.id ?? null)
+  if (refusedMove && refusedMove.id !== seenRefusal) {
+    setSeenRefusal(refusedMove.id)
+    setArrangeHistory(withoutRefused(arrangeHistory, refusedMove))
+  }
+  /**
+   * Why the last solo press didn't go on (e.g. the cart can't be bought), with the shop it was
+   * refused for: any change to the shop (the cart fixed) clears it.
+   */
+  const [refused, setRefused] = useState<{ reason: string; shop: string } | null>(null)
+  const shopKey = JSON.stringify(day.shop)
+  const refusal = refused && refused.shop === shopKey ? refused.reason : null
   const counting = day.phase === 'beforeOpening' && day.secondsLeft !== null
   const confirmLabel = results ? 'Next day' : 'Open the store'
   const { shop } = day
@@ -179,14 +220,26 @@ function DayPanelContent({
     ...(results ? [['results', 'Results'] as [DayTab, string]] : []),
     ['supplies', 'Supplies'],
     ...(tutorial ? [] : [['upgrades', 'Upgrades'] as [DayTab, string]]),
+    ...(tutorial || !day.arrange ? [] : [['arrange', 'Arrange'] as [DayTab, string]]),
   ]
   // With the shop closed (the countdown) there's only what's new today.
-  const tab: DayTab = results && (!shop || chosenTab === 'results') ? 'results' : chosenTab
+  const tab: DayTab =
+    results && (!shop || chosenTab === 'results')
+      ? 'results'
+      : chosenTab === 'arrange' && !day.arrange
+        ? 'supplies'
+        : chosenTab
+  const arranging = shop !== null && tab === 'arrange'
   const onChange: CartChangeHandler = onCartChange ?? (() => {})
   return (
-    <section className="day-panel day-panel-wide" aria-labelledby="day-panel-title">
+    <section
+      className={`day-panel day-panel-wide${arranging ? ' day-panel-arranging' : ''}`}
+      aria-labelledby="day-panel-title"
+    >
       <h2 id="day-panel-title">{results ? `Day ${day.number} results` : `Day ${day.number}`}</h2>
-      {!results && <BeforeOpening day={day} saveNote={saveNote} tutorial={tutorial} />}
+      {!results && !arranging && (
+        <BeforeOpening day={day} saveNote={saveNote} tutorial={tutorial} />
+      )}
       {shop && (
         <div className="day-tabs" role="tablist" aria-label="Between days">
           {tabs.map(([id, label]) => (
@@ -232,59 +285,68 @@ function DayPanelContent({
               onRestock={onRestock ?? (() => {})}
               disabled={disabled}
             />
+          ) : tab === 'arrange' && day.arrange ? (
+            <ArrangeTab
+              arrange={day.arrange}
+              optionsFor={arrangeOptions ?? (() => [])}
+              onMove={onMoveMachine ?? (() => {})}
+              history={arrangeHistory}
+              onHistory={setArrangeHistory}
+              disabled={disabled}
+            />
           ) : (
             <Upgrades
-              day={day}
               shop={shop}
               tab={upgradeTab}
               onTab={setUpgradeTab}
               onChange={onChange}
-              onMoveMachine={onMoveMachine}
               disabled={disabled}
             />
           )}
         </div>
       )}
-      {shop && <CreditOffer shop={shop} onChange={onChange} disabled={disabled} />}
-      {shop && <CartSummary shop={shop} />}
+      {shop && !arranging && <CreditOffer shop={shop} onChange={onChange} disabled={disabled} />}
+      {shop && !arranging && <CartSummary shop={shop} />}
       {counting ? (
         <p className="day-countdown" role="status">
           Opening in {day.secondsLeft}…
         </p>
       ) : (
         <>
-          <div className="day-ready-row">
-            <ul className="day-ready" aria-label="Ready">
-              <li>You: {day.selfReady ? 'ready' : 'not ready'}</li>
-              <li>
-                {partnerName}: {day.partnerReady ? 'ready' : 'not ready'}
-              </li>
-            </ul>
-            <div className="pause-actions">
+          <ReadyControl
+            className="day-ready"
+            label={results ? `Ready for day ${day.number + 1}?` : 'Ready to open the store?'}
+            marks={pairMarks(selfName, day.selfReady, partnerName, day.partnerReady)}
+            soloLabel={solo ? confirmLabel : undefined}
+            allReady={
+              !day.canConfirm
+                ? null
+                : confirms
+                  ? `Both ready: press ${confirmLabel}.`
+                  : `Waiting for ${hostName} to ${results ? 'start the next day' : 'open the store'}.`
+            }
+            disabled={disabled || (solo && !onConfirm)}
+            onReady={(ready) => {
+              if (solo) {
+                const reason = onConfirm?.(day.readyFor) || null
+                setRefused(reason ? { reason, shop: shopKey } : null)
+              } else if (day.readyFor) onReady(ready, day.readyFor)
+            }}
+          >
+            {!solo && confirms && onConfirm && (
               <button
                 type="button"
                 className="action-button"
-                disabled={disabled}
-                aria-pressed={day.selfReady}
-                onClick={() => day.readyFor && onReady(!day.selfReady, day.readyFor)}
+                disabled={disabled || !day.canConfirm}
+                onClick={() => onConfirm(day.readyFor)}
               >
-                {day.selfReady ? 'Not ready' : 'Ready'}
+                {confirmLabel}
               </button>
-              {confirms && onConfirm && (
-                <button
-                  type="button"
-                  className="action-button"
-                  disabled={disabled || !day.canConfirm}
-                  onClick={onConfirm}
-                >
-                  {confirmLabel}
-                </button>
-              )}
-            </div>
-          </div>
-          {!confirms && day.canConfirm && (
-            <p className="day-wait" role="status">
-              Waiting for {hostName} to {results ? 'start the next day' : 'open the store'}.
+            )}
+          </ReadyControl>
+          {solo && refusal && (
+            <p className="day-wait" role="alert">
+              {refusal}
             </p>
           )}
         </>
@@ -294,24 +356,20 @@ function DayPanelContent({
 }
 
 /**
- * The Upgrades tab: out of the way of the everyday restock, the machines, the shelf upgrades, the
- * warehouse and the rooms after it, and arranging the machines, one at a time.
+ * The Upgrades tab: out of the way of the everyday restock, the machines, the shelf upgrades, and
+ * the warehouse and the rooms after it, one at a time.
  */
 function Upgrades({
-  day,
   shop,
   tab,
   onTab,
   onChange,
-  onMoveMachine,
   disabled,
 }: {
-  day: DayHud
   shop: ShopHud
   tab: UpgradeTab
   onTab: (tab: UpgradeTab) => void
   onChange: CartChangeHandler
-  onMoveMachine?: MoveMachineHandler
   disabled: boolean
 }) {
   return (
@@ -333,20 +391,14 @@ function Upgrades({
         ))}
       </div>
       <div id="day-subtab-panel" role="tabpanel" aria-labelledby={`day-subtab-${tab}`}>
-        {tab === 'machines' ? (
+        {tab === 'store' ? (
+          <StoreUpgradesTab shop={shop} onChange={onChange} disabled={disabled} />
+        ) : tab === 'machines' ? (
           <EquipmentTab shop={shop} onChange={onChange} disabled={disabled} />
         ) : tab === 'shelf' ? (
           <StorageTab shop={shop} onChange={onChange} disabled={disabled} />
-        ) : tab === 'warehouse' ? (
-          <ExpansionTab shop={shop} onChange={onChange} disabled={disabled} />
         ) : (
-          day.arrange && (
-            <ArrangeTab
-              arrange={day.arrange}
-              onMove={onMoveMachine ?? (() => {})}
-              disabled={disabled}
-            />
-          )
+          <ExpansionTab shop={shop} onChange={onChange} disabled={disabled} />
         )}
       </div>
     </>
@@ -363,12 +415,17 @@ function BeforeOpening({
   saveNote: string | null
   tutorial: boolean
 }) {
+  // 6.9: and the store upgrades first sold today.
+  const upgrades = tutorial ? [] : upgradesNewOn(day.number)
   const news = tutorial
     ? []
-    : day.newUnlocks.flatMap((id) => {
-        const rule = unlockRule(id)
-        return rule ? [unlockRuleName(rule)] : []
-      })
+    : [
+        ...day.newUnlocks.flatMap((id) => {
+          const rule = unlockRule(id)
+          return rule ? [unlockRuleName(rule)] : []
+        }),
+        ...(upgrades.length > 0 ? [`in the shop, ${upgrades.join(' and ')}`] : []),
+      ]
   if (news.length === 0 && !saveNote) return null
   return (
     <div className="day-before">

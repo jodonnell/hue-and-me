@@ -13,16 +13,19 @@ import {
   movePlayer,
   movementInput,
   pourAtPanel,
+  orderTakenBy,
   tickDurationMs,
   type Can,
   type Config,
   type GameState,
   type IngredientId,
+  type MachineMove,
   type Player,
   type PlayerId,
   type PlayerInput,
   type Signal,
   type StoreLayout,
+  upgradedConfig,
 } from '@/src/sim'
 import { createFixedStepClock } from './fixedStep'
 import type { GameFrame, NetGame } from './gameFrame'
@@ -50,6 +53,12 @@ import { realClock, type Clock, type Timers } from './timers'
  *   pours exactly one tick per input (a tick with no input from the guest waits, see
  *   `PlayerInput.missing`), so the can ends up where the host says (unless the partner used the
  *   same stock first);
+ * - predicts its own press at the register (6.4): while the host hasn't used that input yet, the
+ *   front customer is shown as having their order taken by this player (the sim's own
+ *   `orderTakenBy`: `startTakingOrder` without its log line), so the register sound and the
+ *   "Taking the order…" prompt come at once and pressing again sends nothing; the customer as
+ *   drawn shows it too (their thinking bubble), still walking where the snapshots say. If the
+ *   host refuses the press, the sound director forgets that start (`droppedOrderStarts`);
  * - draws its partner a little in the past, between two snapshots (`snapshotTimeline.ts`).
  *
  * Prediction treats the partner as standing where the newest snapshot has them, and every replay
@@ -131,6 +140,8 @@ interface SentInput {
   unlocks: boolean
   /** The canister key it held at the mixer panel, if any (5.4). */
   pour: IngredientId | null
+  /** It pressed Interact to take the order at the register (6.4: predicted until acked). */
+  takesOrder: boolean
 }
 
 export function createGuestGame({
@@ -146,8 +157,15 @@ export function createGuestGame({
   let layout: StoreLayout = first.layout
   /** The newest snapshot, as a full state. */
   let server: GameState = { ...first.state, layout }
+  /**
+   * The config as the store's upgrades (in the host's newest state) make it (6.9: walking speed,
+   * pour rates), so what this player predicts is what the host does.
+   */
+  const live = () => upgradedConfig(config, server.upgrades)
   let ack = first.ack
   let seq = first.ack
+  /** Station moves sent (6.8) the host hasn't acknowledged yet, with their inputs' numbers. */
+  let movesSent: { seq: number; move: MachineMove }[] = []
   let pending: SentInput[] = []
   const selfOf = (state: GameState): Player => {
     const self = state.players.find((p) => p.id === selfId)
@@ -164,6 +182,8 @@ export function createGuestGame({
       sheenPickerOpen: panels.sheenPickerOpen,
       supplyPickerFor: panels.supplyPickerFor,
       notice: panels.notice,
+      moveWaiting: panels.moveWaiting,
+      moveRefusal: panels.moveRefusal,
     })
   const notify = () => {
     const next = shareHud(hud, selectHud())
@@ -205,9 +225,14 @@ export function createGuestGame({
         ...selfCurrent,
         mixerLock: hostLock ?? { ...selfCurrent.mixerLock, pouring: null, flow: null },
       })
-      for (const sent of pending) next = pourAtPanel(next, selfId, sent.pour, config)
+      for (const sent of pending) next = pourAtPanel(next, selfId, sent.pour, live())
       // The predicted lock (what's pouring) goes with the predicted self.
       selfCurrent = { ...selfCurrent, mixerLock: selfOf(next).mixerLock }
+    }
+    if (pending.some((sent) => sent.takesOrder)) {
+      // Refused here (the partner got there first, say): the snapshot's word stands.
+      const started = orderTakenBy(next, selfId, config)
+      if (started.ok) next = started.value
     }
     view = next
     notify()
@@ -226,7 +251,7 @@ export function createGuestGame({
         self = { ...self, mixerLock: null }
         players = players.map((p) => (p.id === selfId ? self : p))
       }
-      self = movePlayer(layout, players, selfId, movementInput(self, sent.move), config)
+      self = movePlayer(layout, players, selfId, movementInput(self, sent.move), live())
       players = players.map((p) => (p.id === selfId ? self : p))
     }
     return self
@@ -304,8 +329,10 @@ export function createGuestGame({
         sent.action = action
       }
       connection.send(encodeMessage({ t: 'input', input: sent }))
+      if (sent.machine) movesSent.push({ seq, move: sent.machine })
       const unlocks = sent.action === 'mixerCancel' || sent.action === 'mixerTake'
-      pending.push({ seq, move, unlocks, pour: sent.pour ?? null })
+      const takesOrder = sent.seenFocus?.action === 'takeOrder'
+      pending.push({ seq, move, unlocks, pour: sent.pour ?? null, takesOrder })
       if (pending.length > NET_CONFIG.maxUnackedInputs) {
         pending = pending.slice(-NET_CONFIG.maxUnackedInputs)
       }
@@ -313,7 +340,7 @@ export function createGuestGame({
       // Closing the panel lets the player walk at once, as the host will.
       const self = unlocks ? { ...selfCurrent, mixerLock: null } : selfCurrent
       const players = view.players.map((p) => (p.id === selfId ? self : p))
-      selfCurrent = movePlayer(layout, players, selfId, movementInput(self, move), config)
+      selfCurrent = movePlayer(layout, players, selfId, movementInput(self, move), live())
       refresh()
     },
   })
@@ -355,11 +382,22 @@ export function createGuestGame({
         selfCurrent.mixerLock?.canId ?? null
       )
       // Customers walk between the same two snapshots as the partner; the orders they carry
-      // come from the newer one, so a number never shows before its order.
+      // come from the newer one, so a number never shows before its order. One this player is
+      // taking the order of (predicted, 6.4) shows it at once, still where the snapshots put them.
+      const taking = view.customers.filter(
+        (c) => c.phase === 'ordering' && c.ordering?.playerId === selfId
+      )
+      const customersAt = (at: GameState) =>
+        taking.length === 0
+          ? at.customers
+          : at.customers.map((c) => {
+              const mine = c.phase === 'queueing' && taking.find((t) => t.id === c.id)
+              return mine ? { ...c, phase: mine.phase, ordering: mine.ordering } : c
+            })
       const place = (self: Player, partners: readonly Player[], at: GameState): GameState => ({
         ...view,
         cans,
-        customers: at.customers,
+        customers: customersAt(at),
         orders: to.orders,
         players: view.players.map((p) =>
           p.id === selfId ? self : (partners.find((o) => o.id === p.id) ?? p)
@@ -409,6 +447,10 @@ export function createGuestGame({
       timeline.add(server)
       ack = Math.max(ack, snapshot.ack)
       pending = pending.filter((sent) => sent.seq > ack)
+      // The host has had these station moves (6.8): made, or refused.
+      const settled = movesSent.filter((sent) => sent.seq <= ack)
+      movesSent = movesSent.filter((sent) => sent.seq > ack)
+      for (const sent of settled) panels.settleMove(sent.move, server)
       selfCurrent = reconcile()
       refresh()
     },

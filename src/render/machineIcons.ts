@@ -18,6 +18,7 @@ import {
   type Config,
   type GameState,
   type MachineStatus,
+  upgradedConfig,
 } from '@/src/sim'
 
 /*
@@ -158,7 +159,9 @@ function ownTicks(progress: number, standard: number, own: number): number {
  * A progress bar for each lid station slot holding a can with a loose or part-hammered lid (an
  * auto-lid hammer's from the moment the can goes on).
  */
-export function lidGauges(state: GameState, config: Config = CONFIG): LidGauge[] {
+export function lidGauges(state: GameState, base: Config = CONFIG): LidGauge[] {
+  // 6.9: machine times as the store's upgrades make them.
+  const config = upgradedConfig(base, state.upgrades)
   const gauges: LidGauge[] = []
   for (const station of state.layout.stations) {
     if (station.type !== 'lidStation') continue
@@ -184,7 +187,9 @@ export function lidGauges(state: GameState, config: Config = CONFIG): LidGauge[]
  * A clock for each shaker slot with a can in it (running, or done and waiting to be taken out),
  * counting this machine's time (an express shaker's clock runs out sooner).
  */
-export function shakerGauges(state: GameState, config: Config = CONFIG): ShakerGauge[] {
+export function shakerGauges(state: GameState, base: Config = CONFIG): ShakerGauge[] {
+  // 6.9: machine times as the store's upgrades make them.
+  const config = upgradedConfig(base, state.upgrades)
   const gauges: ShakerGauge[] = []
   const working = productionOpen(state)
   for (const station of state.layout.stations) {

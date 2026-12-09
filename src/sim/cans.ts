@@ -29,6 +29,7 @@ import type {
   UnlockGroup,
   Unlocks,
 } from './types'
+import { upgradedConfig } from './upgrades'
 
 /*
  * The can model (the Mixing spec): every production step is a validated transition here, and the shared
@@ -683,9 +684,11 @@ function ingredientName(ingredient: IngredientId, config: Config): string {
  * The debug restock (`CONFIG.debug.restock`, dev builds only): every supply in the warehouse goes
  * back up to at least its starting amount, and the front is filled (5.10). Never part of normal
  * play, and not a purchase: it charges no cash and records nothing in the totals (buying goes
- * through `recordPurchase`, 3.4).
+ * through `recordPurchase`, 3.4). The front is filled to the limits the store's upgrades give.
  */
-export function restock(state: GameState, config: Config = CONFIG): GameState {
+export function restock(state: GameState, base: Config = CONFIG): GameState {
+  // 6.9: the front up to the limits the store's upgrades give (8 or 10 cans, 12 oz canisters).
+  const config = upgradedConfig(base, state.upgrades)
   const start = startingStock(config)
   const sheens = { ...state.stock.sheens }
   for (const id of SHEEN_IDS) sheens[id] = Math.max(sheens[id], start.sheens[id])

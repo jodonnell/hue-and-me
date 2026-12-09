@@ -35,7 +35,7 @@ import {
   machinePrice,
   machineUnlocked,
   projectedLayout,
-  withMachine,
+  machineRoomFor,
   bulkDiscountPercent,
   bulkDiscounts,
   packPrice,
@@ -50,6 +50,14 @@ import {
   deskClaims,
   customersStillWaiting,
   upgradesOwned,
+  upgradedConfig,
+  cartUpgradeTiers,
+  projectedUpgrades,
+  upgradePack,
+  upgradeTierOnSale,
+  type UpgradeGroup,
+  type UpgradeId,
+  type Upgrades,
   sheenUnits,
   stockAmount,
   stockWarnings,
@@ -83,7 +91,7 @@ import {
   pourLimits,
   matchItemsToCans,
   toUnits,
-  isMovableMachine,
+  isMovableStation,
   stationTypeName,
   machineMoveOptions,
   tileAt,
@@ -240,6 +248,11 @@ export interface SupplyPickerHud {
    * sheen, hundredths of an ounce of an ingredient) and, for a sheen, how many are up front.
    */
   options: { id: ProductId; stock: number; front: number | null }[]
+  /**
+   * What one fills up front (6.9: as the store's upgrades make it): a sheen's units at the sheen
+   * supply, or a canister's hundredths of an ounce.
+   */
+  fillsTo: number
 }
 
 export interface PlayerHud {
@@ -414,10 +427,10 @@ export type ArrangeTile =
   /** Outside the building (a corner the expansions haven't filled). */
   | 'outside'
 
-/** A station in (or partly in) the arrange grid. */
+/** A station in the arrange grid. */
 export interface ArrangeStationHud {
   id: string
-  /** "Shaker 2", "Shelf", ... */
+  /** "Shaker 2", "Can supply", "Shelf 3", ... */
   name: string
   /** Its footprint's top-left tile and size, in store tiles. */
   x: number
@@ -426,27 +439,51 @@ export interface ArrangeStationHud {
   height: number
   /** The side it's worked from. */
   facing: Direction
-  /** A machine the players bought, which they may move. */
+  /** True if it's worked (players stand on its working side); false for bulk storage. */
+  worked: boolean
+  /** Players may pick it up and move it (6.8: all but the front desk and the retail aisles). */
   movable: boolean
-  /** For a movable machine: every place in the grid and side, and why it can't go there. */
-  options: MachineMoveOption[]
 }
 
 /**
- * The equipment area as the arrange grid shows it (see `arrange.ts` in the sim): a window of the
- * store around the area, its tiles and stations, and where each bought machine may go.
+ * The store as the arrange grid shows it (see `arrange.ts` in the sim): every tile and station,
+ * the warehouse and expansions included. Where a station may go is worked out only for the one
+ * picked up (`selectArrangeOptions`), since checking every station everywhere takes a while.
  */
 export interface ArrangeHud {
   /** The step moves are made at (sent with each). */
   step: DayStep
-  /** The window's top-left tile and size, in store tiles. */
+  /**
+   * The part of the store the plan shows, in store tiles: the staff floor and one tile round it
+   * (the walls, and the customers' side of the desk), since nothing goes anywhere else.
+   */
   x: number
   y: number
   width: number
   height: number
-  /** The window's tiles, row by row. */
+  /** The tiles in it, row by row. */
   tiles: ArrangeTile[]
   stations: ArrangeStationHud[]
+  /**
+   * A move this player made isn't in the layout yet (sent, or on its way to the host): nothing
+   * else is picked up or undone until it is, so the next is checked against the layout it makes.
+   */
+  waiting: boolean
+  /** This player's latest move the sim refused (`id` counts them), or `null`. */
+  refused: MoveRefusal | null
+}
+
+/** A station move of this player's that the sim refused (see `ProductionPanels.settleMove`). */
+export interface MoveRefusal {
+  /** Counts this player's refusals, so the same words twice are still two. */
+  id: number
+  /** The move: the station, and the tile and side it was sent to. */
+  stationId: string
+  x: number
+  y: number
+  facing: Direction
+  /** "Couldn't move the bin: it would block a doorway." */
+  text: string
 }
 
 /** A product in the shop: one package size, bought one package at a time. */
@@ -510,12 +547,16 @@ export interface ShopHud {
   /** The machines the shop sells (the equipment tab), in shop order. */
   machines: ShopMachineHud[]
   /**
-   * One-tile machines there's still room for behind the desk once the cart is bought (a dual
+   * One-tile machines there's still room for on the staff floor once the cart is bought (a dual
    * shaker takes two).
    */
   machineRoom: number
   /** The store's expansions (the expansion tab), in the order they're bought. */
   expansions: ShopExpansionHud[]
+  /** The store upgrades (6.9), in shop order. */
+  storeUpgrades: ShopStoreUpgradeHud[]
+  /** Store upgrade tiers owned once the cart is bought (for what the machines do then). */
+  projectedUpgrades: Upgrades
   /**
    * What "Restock" would add to the cart now (`restockedCart`): packages and their cost in whole
    * dollars (both 0 when the store is stocked for the day, or there's no cash or room), and
@@ -590,6 +631,40 @@ export interface ShopUpgradeHud {
   addProblem: string | null
 }
 
+/**
+ * A store upgrade in the shop's Upgrades tab (6.9, see `upgrades.ts` in the sim): its tiers, how
+ * many are owned and in the cart, and the next one to add.
+ */
+export interface ShopStoreUpgradeHud {
+  id: UpgradeId
+  group: UpgradeGroup
+  name: string
+  /** Each tier's value (`UpgradeTier.value`), in order. */
+  values: number[]
+  /** Tiers owned. */
+  owned: number
+  /** Tiers in the cart (the ones after those owned). */
+  inCart: number
+  /**
+   * The next tier to add (after those owned and in the cart), or `null` when every tier is owned
+   * or in the cart.
+   */
+  next: {
+    /** Sent with a cart change as the `pack`. */
+    pack: number
+    /** Which tier, from 0. */
+    tier: number
+    cost: number
+    /** The first day it's sold. */
+    fromDay: number
+    onSale: boolean
+    /** Why adding it to the cart would be refused now, or `null`. */
+    addProblem: string | null
+  } | null
+  /** The last tier in the cart (its `pack`, to take it out), or `null`. */
+  lastInCart: number | null
+}
+
 /** Where a can in the review is. */
 export type ReviewPlace = StationType | 'hands'
 
@@ -652,9 +727,6 @@ export interface TicketItemHud {
 export interface TicketHud {
   orderNumber: number
   customerId: string
-  /** The game's seed and the day's number (`state.day`): they pick what the customer said. */
-  daySeed: number
-  day: number
   items: TicketItemHud[]
   /** What the order sells for, in whole dollars. */
   total: number
@@ -684,6 +756,10 @@ export interface HudOptions {
   supplyPickerFor?: string | null
   /** A short-lived message from this player's session (see `ProductionPanels.notice`). */
   notice?: string | null
+  /** A station move of this player's is on its way (see `ArrangeHud.waiting`). */
+  moveWaiting?: boolean
+  /** This player's latest refused station move (see `ArrangeHud.refused`). */
+  moveRefusal?: MoveRefusal | null
 }
 
 function colorCode(can: { ounces: Ounces } | undefined, config: Config): string | null {
@@ -857,8 +933,6 @@ export function selectTickets(
     return {
       orderNumber: order.number,
       customerId: order.customerId,
-      daySeed: state.day.seed,
-      day: state.day.number,
       items: order.items.map((item, index) => ({
         color: item.color,
         sheen: item.sheen,
@@ -881,8 +955,6 @@ function sameTicket(a: TicketHud, b: TicketHud): boolean {
   return (
     a.orderNumber === b.orderNumber &&
     a.customerId === b.customerId &&
-    a.daySeed === b.daySeed &&
-    a.day === b.day &&
     a.total === b.total &&
     a.status === b.status &&
     a.patienceSeconds === b.patienceSeconds &&
@@ -903,12 +975,26 @@ function sameTicket(a: TicketHud, b: TicketHud): boolean {
   )
 }
 
+/** The day's arrange grid with this player's own moves on their way or refused (6.8). */
+function withMoves(day: DayHud, waiting: boolean, refused: MoveRefusal | null): DayHud {
+  if (!day.arrange || (!waiting && refused === null)) return day
+  return { ...day, arrange: { ...day.arrange, waiting, refused } }
+}
+
 export function selectPlayerHud(
   state: GameState,
   playerId: PlayerId,
-  config: Config = CONFIG,
-  { sheenPickerOpen = false, supplyPickerFor = null, notice = null }: HudOptions = {}
+  base: Config = CONFIG,
+  {
+    sheenPickerOpen = false,
+    supplyPickerFor = null,
+    notice = null,
+    moveWaiting = false,
+    moveRefusal = null,
+  }: HudOptions = {}
 ): PlayerHud {
+  // 6.9: the numbers the store's upgrades give (front limits, machine times, ...).
+  const config = upgradedConfig(base, state.upgrades)
   const held = carriedCans(state, playerId)
   const can = held[0]
   const focus = findFocus(state, playerId, config)
@@ -949,13 +1035,15 @@ export function selectPlayerHud(
                 : stockAmount(state.stock, id),
               front: isSheenProduct(id) ? state.front.sheens[id] : null,
             })),
+            fillsTo:
+              pickShelf.type === 'cartridgeRack' ? canisterUnits(config) : config.front.sheenUnits,
           }
         : null,
     notice,
     unlocks: { colors: [...state.unlocks.colors], sheens: [...state.unlocks.sheens] },
     tickets: selectTickets(state, playerId, config),
     cash: state.cash,
-    day: selectDayHud(state, playerId, config),
+    day: withMoves(selectDayHud(state, playerId, config), moveWaiting, moveRefusal),
     stockWarnings: stockWarnings(state, config),
     frontWarnings: frontWarnings(state, config),
     storeExpanded: expansionsOwned(state.layout, config) > 0,
@@ -999,9 +1087,9 @@ export function selectDayHud(
   }
 }
 
-/** The last arrange grid worked out, kept while the layout, cart and step stay the same. */
+/** The last arrange grid worked out, kept while the layout and step stay the same. */
 let arrangeCache: {
-  state: Pick<GameState, 'layout'> & { cart: GameState['day']['cart'] }
+  layout: GameState['layout']
   step: DayStep
   config: Config
   hud: ArrangeHud
@@ -1025,9 +1113,21 @@ function stationName(type: StationType): string {
 }
 
 /**
- * The arrange grid (see `ArrangeHud`), or `null` when the shop is closed or the store has no
- * equipment area. The window is the area and two tiles around it, so the stations and walkways
- * next to it show.
+ * A station's name in the arrange grid: a machine's as elsewhere ("Shaker 2"), any other's by its
+ * kind, numbered from its id when the store has more than one of that kind ("Shelf 3").
+ */
+function arrangeName(state: GameState, station: Readonly<Station>, config: Config): string {
+  const machine = machineLabel(state, station, config)
+  if (machine) return machine
+  const name = stationName(station.type)
+  const same = state.layout.stations.filter((s) => s.type === station.type).length
+  const number = same > 1 ? /-(\d+)$/.exec(station.id)?.[1] : undefined
+  return number ? `${name} ${number}` : name
+}
+
+/**
+ * The arrange grid (see `ArrangeHud`), or `null` when the shop is closed (moves are only made
+ * before opening and at the results) or the store has no staff floor.
  */
 export function selectArrange(state: GameState, config: Config = CONFIG): ArrangeHud | null {
   const step = dayStep(state.day)
@@ -1036,8 +1136,7 @@ export function selectArrange(state: GameState, config: Config = CONFIG): Arrang
   if (
     cached &&
     cached.config === config &&
-    cached.state.layout === state.layout &&
-    sameData(cached.state.cart, state.day.cart) &&
+    cached.layout === state.layout &&
     sameDayStep(cached.step, step)
   ) {
     return cached.hud
@@ -1049,7 +1148,8 @@ export function selectArrange(state: GameState, config: Config = CONFIG): Arrang
   let maxY = -Infinity
   for (let y = 0; y < layout.height; y++) {
     for (let x = 0; x < layout.width; x++) {
-      if (tileAt(layout, x, y)?.area !== 'equipment') continue
+      const tile = tileAt(layout, x, y)
+      if (tile?.kind !== 'floor' || tile.zone !== 'employee') continue
       minX = Math.min(minX, x)
       minY = Math.min(minY, y)
       maxX = Math.max(maxX, x)
@@ -1057,14 +1157,11 @@ export function selectArrange(state: GameState, config: Config = CONFIG): Arrang
     }
   }
   if (minX === Infinity) return null
-  const margin = 2
-  const x0 = Math.max(0, minX - margin)
-  const y0 = Math.max(0, minY - margin)
   const window = {
-    x: x0,
-    y: y0,
-    width: Math.min(layout.width - 1, maxX + margin) - x0 + 1,
-    height: Math.min(layout.height - 1, maxY + margin) - y0 + 1,
+    x: Math.max(0, minX - 1),
+    y: Math.max(0, minY - 1),
+    width: Math.min(layout.width - 1, maxX + 1) - Math.max(0, minX - 1) + 1,
+    height: Math.min(layout.height - 1, maxY + 1) - Math.max(0, minY - 1) + 1,
   }
   const tiles: ArrangeTile[] = []
   for (let y = window.y; y < window.y + window.height; y++) {
@@ -1075,23 +1172,72 @@ export function selectArrange(state: GameState, config: Config = CONFIG): Arrang
     window.x < s.x + s.width &&
     s.y < window.y + window.height &&
     window.y < s.y + s.height
-  const stations = layout.stations.filter(inWindow).map((s): ArrangeStationHud => {
-    const movable = isMovableMachine(s, config)
-    return {
-      id: s.id,
-      name: machineLabel(state, s, config) ?? stationName(s.type),
-      x: s.x,
-      y: s.y,
-      width: s.width,
-      height: s.height,
-      facing: s.facing,
-      movable,
-      options: movable ? machineMoveOptions(state, s.id, window, config) : [],
-    }
-  })
-  const hud: ArrangeHud = { step, ...window, tiles, stations }
-  arrangeCache = { state: { layout, cart: state.day.cart }, step, config, hud }
+  const stations = layout.stations.filter(inWindow).map((s): ArrangeStationHud => ({
+    id: s.id,
+    name: arrangeName(state, s, config),
+    x: s.x,
+    y: s.y,
+    width: s.width,
+    height: s.height,
+    facing: s.facing,
+    worked: s.interactive,
+    movable: isMovableStation(s, config),
+  }))
+  const hud: ArrangeHud = { step, ...window, tiles, stations, waiting: false, refused: null }
+  arrangeCache = { layout, step, config, hud }
   return hud
+}
+
+/** The last places worked out for a picked-up station (see `selectArrangeOptions`). */
+let optionsCache: {
+  layout: GameState['layout']
+  cart: GameState['day']['cart']
+  standing: string
+  step: DayStep
+  stationId: string
+  config: Config
+  options: MachineMoveOption[]
+} | null = null
+
+/**
+ * Every place in the store (each tile and working side) the station `stationId` could be put
+ * down now, with why each would be refused (`null` where it fits): what the arrange grid's ghost
+ * shows. Empty for a station that can't be moved, or when it's no time to move one. Kept while
+ * the layout, cart, step, station and the tiles players stand on stay the same.
+ */
+export function selectArrangeOptions(
+  state: GameState,
+  stationId: string,
+  config: Config = CONFIG
+): MachineMoveOption[] {
+  const step = dayStep(state.day)
+  if (!step) return []
+  // Where players stand matters too (a move may not shut anyone in): their tiles, as a key.
+  const scale = config.positionScale
+  const standing = state.players
+    .map((p) => `${Math.floor(p.x / scale)},${Math.floor(p.y / scale)}`)
+    .join(' ')
+  const cached = optionsCache
+  if (
+    cached &&
+    cached.config === config &&
+    cached.stationId === stationId &&
+    cached.layout === state.layout &&
+    sameData(cached.cart, state.day.cart) &&
+    cached.standing === standing &&
+    sameDayStep(cached.step, step)
+  ) {
+    return cached.options
+  }
+  const { layout } = state
+  const options = machineMoveOptions(
+    state,
+    stationId,
+    { x: 0, y: 0, width: layout.width, height: layout.height },
+    config
+  )
+  optionsCache = { layout, cart: state.day.cart, standing, step, stationId, config, options }
+  return options
 }
 
 /**
@@ -1099,7 +1245,10 @@ export function selectArrange(state: GameState, config: Config = CONFIG): Arrang
  * machine and expansion against the layout, which takes a while in a big store).
  */
 let shopCache: {
-  state: Pick<GameState, 'layout' | 'stock' | 'front' | 'unlocks' | 'cash' | 'creditOwed' | 'stats'>
+  state: Pick<
+    GameState,
+    'layout' | 'stock' | 'front' | 'unlocks' | 'cash' | 'creditOwed' | 'stats' | 'upgrades'
+  >
   cart: GameState['day']['cart']
   step: DayStep
   config: Config
@@ -1121,6 +1270,7 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
     cached.state.cash === state.cash &&
     cached.state.creditOwed === state.creditOwed &&
     cached.state.stats === state.stats &&
+    cached.state.upgrades === state.upgrades &&
     sameData(cached.cart, state.day.cart) &&
     sameDayStep(cached.step, step)
   ) {
@@ -1136,6 +1286,7 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
       cash: state.cash,
       creditOwed: state.creditOwed,
       stats: state.stats,
+      upgrades: state.upgrades,
     },
     cart: state.day.cart,
     step,
@@ -1200,8 +1351,48 @@ function buildShop(state: GameState, step: DayStep, config: Config): ShopHud {
     machines: selectMachines(state, step, config),
     machineRoom: machineRoom(state, config),
     expansions: selectExpansions(state, step, config),
+    storeUpgrades: selectStoreUpgrades(state, step, config),
+    projectedUpgrades: projectedUpgrades(state.upgrades, cart, config),
     restock: selectRestock(state, config),
   }
+}
+
+function selectStoreUpgrades(
+  state: GameState,
+  step: DayStep,
+  config: Config
+): ShopStoreUpgradeHud[] {
+  const inCart = cartUpgradeTiers(state.day.cart, config)
+  return config.upgrades.map((line): ShopStoreUpgradeHud => {
+    const owned = Math.min(state.upgrades[line.id], line.tiers.length)
+    const carted = inCart.filter((t) => t.id === line.id)
+    const nextTier = owned + carted.length
+    const tier = line.tiers[nextTier]
+    const pack = tier ? upgradePack(line.id, nextTier, config) : -1
+    return {
+      id: line.id,
+      group: line.group,
+      name: line.name,
+      values: line.tiers.map((t) => t.value),
+      owned,
+      inCart: carted.length,
+      next: tier
+        ? {
+            pack,
+            tier: nextTier,
+            cost: tier.cost,
+            fromDay: tier.fromDay,
+            onSale: upgradeTierOnSale(tier, state.day.number),
+            addProblem: cartChangeProblem(
+              state,
+              { step, product: 'upgrade', pack, delta: 1 },
+              config
+            ),
+          }
+        : null,
+      lastInCart: carted.length > 0 ? carted[carted.length - 1].pack : null,
+    }
+  })
 }
 
 /** What stops one more package of a supply being added to the cart (see `ShopProductHud`). */
@@ -1279,21 +1470,17 @@ function selectMachines(state: GameState, step: DayStep, config: Config): ShopMa
   })
 }
 
-/** How many more one-tile machines fit on the equipment floor once the cart is bought. */
+/**
+ * How many more one-tile machines fit once the cart is bought: in the equipment area, then (6.8:
+ * if players filled it) anywhere else on the staff floor.
+ */
 function machineRoom(state: GameState, config: Config): number {
-  let { layout } = projectedLayout(state, state.day.cart, config)
+  const { layout } = projectedLayout(state, state.day.cart, config)
   // Counted in machines of one tile (the smallest).
   const oneTile = MACHINE_KINDS.find((kind) => config.machines[kind].length === 1)
   if (!oneTile) return 0
-  let room = 0
-  const tiles = layout.tiles.filter((t) => t.area === 'equipment').length
-  for (let i = 0; i < tiles; i++) {
-    const next = withMachine(layout, oneTile, config)
-    if (!next) break
-    layout = next
-    room += 1
-  }
-  return room
+  const tiles = layout.tiles.filter((t) => t.kind === 'floor' && t.zone === 'employee').length
+  return machineRoomFor(layout, oneTile, tiles, config)
 }
 
 function selectCredit(state: GameState, step: DayStep, config: Config): ShopCreditHud {

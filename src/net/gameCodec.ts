@@ -15,6 +15,8 @@ import {
   isShelfCapacity,
   maxLineCount,
   maxPackSizes,
+  readUpgrades,
+  upgradedConfig,
   shelfCapacity,
   collectionSpots,
   isCustomerTile,
@@ -883,7 +885,8 @@ function assignmentsMatchOrders(cans: readonly Can[], orders: readonly Order[]):
 /**
  * The snapshot state (everything but the layout), checked against the layout it belongs to:
  * both players in order and inside the store, cans with unique ids below `nextCanId` and contents
- * the sim could have made, every can in a real slot or a player's hands, no slot or pair of hands
+ * the sim could have made, store upgrades of tiers config has (6.9; the front's limits are
+ * checked with them), every can in a real slot or a player's hands, no slot or pair of hands
  * holding two cans (except a group the sim allows in the pickup area or hands, see
  * `canGroupProblem`), stock and unlocks within bounds, a completed-paint shelf of a capacity its
  * upgrades give, players held only at a mixer, at most one
@@ -894,9 +897,13 @@ function assignmentsMatchOrders(cans: readonly Can[], orders: readonly Order[]):
 export function decodeSnapshotState(
   value: unknown,
   layout: StoreLayout,
-  config: Config = CONFIG
+  base: Config = CONFIG
 ): SnapshotState | null {
   if (!isObject(value)) return null
+  // 6.9: the store upgrades first, since they set limits (the front's) the rest is checked by.
+  const upgrades = readUpgrades(field(value, 'upgrades'), base)
+  if (!upgrades) return null
+  const config = upgradedConfig(base, upgrades)
   const tick = int(field(value, 'tick'), 0, Number.MAX_SAFE_INTEGER)
   const rawRng = field(value, 'rng')
   const seed = isObject(rawRng) ? int(field(rawRng, 'seed'), 0, 0xffffffff) : null
@@ -1035,6 +1042,7 @@ export function decodeSnapshotState(
     stock,
     front,
     unlocks,
+    upgrades,
     customers: visitors.customers,
     orders: visitors.orders,
     nextCustomerId,

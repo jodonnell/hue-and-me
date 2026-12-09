@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { GameViewOptions } from '@/src/render'
-import { createKeyboardInput, createLocalGame } from '@/src/session'
+import { createKeyboardInput, createLocalGame, selectArrangeOptions } from '@/src/session'
 import {
   CONFIG,
   type Config,
@@ -102,6 +102,10 @@ export default function LocalTestScreen({
     [game]
   )
   const restock = useCallback((step: DayStep) => game.sendPanel({ kind: 'restock', step }), [game])
+  const arrangeOptions = useCallback(
+    (stationId: string) => selectArrangeOptions(game.latestState(), stationId, config),
+    [game, config]
+  )
   const moveMachine = useCallback(
     (move: MachineMove) => game.sendPanel({ kind: 'moveMachine', move }),
     [game]
@@ -110,9 +114,7 @@ export default function LocalTestScreen({
     (day: number, vote: boolean) => game.sendPanel({ kind: 'endDay', day, vote }),
     [game]
   )
-  const confirmDay = useCallback(() => {
-    game.confirmDay()
-  }, [game])
+  const confirmDay = useCallback((readyFor: DayStep | null) => game.confirmDay(readyFor), [game])
   const tutorialCommand = useCallback(
     (command: TutorialCommand) => game.sendPanel({ kind: 'tutorial', command }),
     [game]
@@ -171,7 +173,9 @@ export default function LocalTestScreen({
       <div ref={hostRef} className="game-host" data-testid="game-host" />
       <DayPanel
         day={hud.day}
+        selfName={PLAYER_NAMES.p1}
         partnerName={`${PLAYER_NAMES.p2} (stands still)`}
+        solo
         confirms
         hostName={PLAYER_NAMES.p1}
         onReady={readyForDay}
@@ -179,6 +183,7 @@ export default function LocalTestScreen({
         onCartChange={changeCart}
         onRestock={restock}
         onMoveMachine={moveMachine}
+        arrangeOptions={arrangeOptions}
         onConfirm={confirmDay}
         disabled={menuOpen}
         tutorial={hud.tutorial !== null}
@@ -215,6 +220,7 @@ export default function LocalTestScreen({
             {hud.day.endDay && (
               <EndDayControl
                 endDay={hud.day.endDay}
+                selfName={PLAYER_NAMES.p1}
                 partnerName={PLAYER_NAMES.p2}
                 solo
                 onVote={voteEndDay}

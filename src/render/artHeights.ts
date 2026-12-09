@@ -22,6 +22,8 @@ export const ART_HEIGHTS = {
   shelfMiddle: 52,
   /** Supply crates with their stock on top. */
   supply: 60,
+  /** The top of a supply crate, where its cans or tubs stand (6.5). */
+  supplyCrate: 30,
   disposalBin: 50,
   /** A paint can. */
   can: 30,
@@ -44,3 +46,12 @@ export const MIXER_CANISTERS: readonly { u: number; v: number; h: number }[] = [
   v: 0.5 + 0.3 * Math.sin((angle * Math.PI) / 180),
   h,
 }))
+
+/**
+ * A warehouse case shelf (6.5): the heights of its two boards' bottoms and their thickness, in
+ * world pixels; the cases on a level stand on its board's top.
+ */
+export const WAREHOUSE_SHELF = { boards: [0, 44], board: 6, post: 86 } as const
+
+/** The cartridge rack's boards (as `WAREHOUSE_SHELF`); cartridges stand on their tops. */
+export const CARTRIDGE_RACK = { boards: [4, 50], board: 5, post: 92 } as const

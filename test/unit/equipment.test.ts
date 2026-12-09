@@ -221,20 +221,30 @@ describe('buying machines', () => {
     expect(addMachine(locked, 'expressShaker').ok).toBe(false)
     expect(addMachine(locked, 'shaker').ok).toBe(true)
     expect(addMachine(atResults(13, CONFIG.equipment.shaker - 1), 'shaker').ok).toBe(false)
-    // Four one-tile machines fill the area behind the desk; a fifth (or a dual shaker after
-    // three) won't fit.
+    // Four one-tile machines fill the equipment area behind the desk; more go on the rest of the
+    // staff floor (6.8: players may have moved things out of the way), until that's full too.
     let state = inBase(atResults())
     for (let i = 0; i < 4; i++) state = ok(addMachine(state, 'shaker'))
-    const refused = addMachine(state, 'mixer')
-    expect(refused.ok).toBe(false)
-    if (!refused.ok) expect(refused.reason).toMatch(/room/i)
-    let three = inBase(atResults())
-    for (let i = 0; i < 3; i++) three = ok(addMachine(three, 'lidStation'))
-    expect(addMachine(three, 'dualShaker').ok).toBe(false)
-    // A dual shaker first leaves room for two more one-tile machines.
+    let more = 0
+    for (let refused = false; !refused;) {
+      const next = addMachine(state, 'mixer')
+      if (next.ok) {
+        state = next.value
+        more += 1
+      } else {
+        expect(next.reason).toMatch(/room/i)
+        refused = true
+      }
+    }
+    expect(more).toBeGreaterThan(0)
+    const full = confirm(state)
+    const areas = machinesOf(full.layout).map((s) => tileAt(full.layout, s.x, s.y)?.area)
+    expect(areas.slice(0, 4)).toEqual(['equipment', 'equipment', 'equipment', 'equipment'])
+    expect(areas.slice(4).every((area) => area !== 'equipment')).toBe(true)
+    expect(reachProblem(full.layout)).toBeNull()
+    // A dual shaker first leaves room for two more one-tile machines in the equipment area.
     let dual = ok(addMachine(inBase(atResults()), 'dualShaker'))
     dual = ok(addMachine(ok(addMachine(dual, 'shaker')), 'mixer'))
-    expect(addMachine(dual, 'shaker').ok).toBe(false)
     const built = confirm(dual)
     // The shaker takes the first spot; the dual shaker the two tiles at the east side.
     expect(machinesOf(built.layout).map((s) => [s.machine, s.x, s.y, s.width, s.height])).toEqual([
@@ -255,15 +265,17 @@ describe('buying machines', () => {
       unlocked: true,
     })
     expect(shop.machines.find((m) => m.kind === 'shaker')?.owned).toBe(1)
-    expect(shop.machineRoom).toBe(2)
+    // Two more in the equipment area, then the rest of the staff floor (6.8).
+    expect(shop.machineRoom).toBe(7)
     const early = selectDayHud(inBase({ ...atResults(3), unlocks: startingUnlocks() }), 'p1').shop!
     expect(early.machines.find((m) => m.kind === 'autoLidHammer')).toMatchObject({
       unlocked: false,
       addProblem: 'Locked',
     })
-    expect(early.machineRoom).toBe(4)
-    // With the warehouse (from day 1, 5.10) there's room for 6 more on its floor.
-    expect(selectDayHud(atResults(3), 'p1').shop!.machineRoom).toBe(10)
+    // Four in the equipment area and five more on the rest of the staff floor (6.8).
+    expect(early.machineRoom).toBe(9)
+    // With the warehouse (from day 1, 5.10) there's room for more on its floor.
+    expect(selectDayHud(atResults(3), 'p1').shop!.machineRoom).toBe(21)
   })
 
   it('rebuilds bought machines from a campaign, in the order bought', () => {
@@ -317,11 +329,17 @@ describe('where machines go', () => {
 
   it('says when there is no room, and never builds over another station', () => {
     const start = BASE_LAYOUT
-    const fullArea = withMachines(start, ['shaker', 'shaker', 'shaker', 'shaker']).layout
+    // The equipment area full, then the rest of the staff floor (6.8): no room anywhere.
+    let fullArea = withMachines(start, ['shaker', 'shaker', 'shaker', 'shaker']).layout
+    for (let next = withMachine(fullArea, 'shaker'); next; next = withMachine(fullArea, 'shaker')) {
+      fullArea = next
+    }
     expect(machinePlacement(fullArea, 'shaker')).toBeNull()
     expect(withMachine(fullArea, 'mixer')).toBeNull()
+    expect(reachProblem(fullArea)).toBeNull()
     expect(machinesFit(start, ['dualShaker', 'shaker', 'shaker'])).toBe(true)
-    expect(machinesFit(start, ['dualShaker', 'shaker', 'shaker', 'shaker'])).toBe(false)
+    const many = Array.from({ length: 40 }, () => 'shaker' as const)
+    expect(machinesFit(start, many)).toBe(false)
     const tiles = new Set<string>()
     for (const s of fullArea.stations) {
       for (const t of footprintTiles(s)) {

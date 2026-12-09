@@ -116,10 +116,11 @@ describe('planObjects', () => {
     expect(
       objects.filter((o) => o.key === 'wall/front/plant').map((o) => o.footprint.minX)
     ).toEqual([4, 9])
-    // The warehouse door is in the low east wall, behind the desk.
+    // The warehouse door is in the low east wall, behind the desk, two tiles wide (6.7).
     const doors = objects.filter((o) => o.key.startsWith('door/'))
     expect(doors.map((d) => [d.key, d.footprint.minX, d.footprint.minY])).toEqual([
       ['door/warehouseLow', 13, 5],
+      ['door/warehouseLow', 13, 6],
     ])
   })
 

@@ -52,6 +52,11 @@ export interface PingViews {
     view: { width: number; height: number }
     time: number
     still: boolean
+    /**
+     * Where a pin on a customer goes instead (world pixels), if anything is over their head:
+     * just over their order bubble (6.6). `null` (or left out): over their badge.
+     */
+    customerTop?: (customerId: string) => ScreenPoint | null
   }): void
   destroy(): void
 }
@@ -103,7 +108,7 @@ export function createPingViews({
     marker: PingMarker,
     state: GameState,
     customers: readonly CustomerView[]
-  ): { floor: { x: number; y: number }; customer: boolean } | null => {
+  ): { floor: { x: number; y: number }; customer: string | null } | null => {
     const { target } = marker
     // Customers walk: follow them as drawn (between snapshots), not as of the last tick.
     const view =
@@ -112,13 +117,13 @@ export function createPingViews({
         : target.kind === 'order'
           ? customers.find((c) => c.orderNumber === target.orderNumber)
           : undefined
-    if (view) return { floor: { x: view.x, y: view.y }, customer: true }
+    if (view) return { floor: { x: view.x, y: view.y }, customer: view.id }
     const point = pingTargetPoint(state, target, config)
-    return point && { floor: point, customer: false }
+    return point && { floor: point, customer: null }
   }
 
   return {
-    update({ markers, state, customers, camera, view, time, still }) {
+    update({ markers, state, customers, camera, view, time, still, customerTop }) {
       const seen = new Set<number>()
       for (const marker of markers) {
         const at = pointFor(marker, state, customers)
@@ -138,9 +143,10 @@ export function createPingViews({
         entry.ring.position.set(floor.x, floor.y)
         entry.ring.scale.set(pulse)
         entry.ring.alpha = marker.alpha
-        const tip: ScreenPoint = {
+        const top = at.customer !== null ? (customerTop?.(at.customer) ?? null) : null
+        const tip: ScreenPoint = top ?? {
           x: floor.x,
-          y: floor.y - (at.customer ? PIN_LIFT_CUSTOMER : PIN_LIFT),
+          y: floor.y - (at.customer !== null ? PIN_LIFT_CUSTOMER : PIN_LIFT),
         }
         entry.pin.visible = true
         entry.pin.position.set(tip.x, tip.y)

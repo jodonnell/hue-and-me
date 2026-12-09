@@ -9,6 +9,8 @@ import type {
   Station,
   StoreDefinition,
   UnlockGroup,
+  UpgradeGroup,
+  UpgradeId,
 } from './types'
 
 /**
@@ -22,8 +24,10 @@ export const OUNCE_UNITS = 100
  * `#` wall, `W` locked warehouse door, `,` employee floor, `o` employee floor kept open for
  * equipment, `O` employee opening in the front counter, `.` customer floor, `q` customer queue,
  * `E` entrance. North (row 0) is the back wall; customers come in from the south. The warehouse
- * door is in the east wall, behind the desk: the warehouse and the later expansions are built
- * east of the store (see `expansions`), so the store's tiles keep their coordinates.
+ * door is in the east wall, behind the desk, two tiles wide so both players can pass in it (6.7:
+ * rows 5 and 6, beside the desk's employee opening, since a shelf unit stands west of row 4): the
+ * warehouse and the later expansions are built east of the store (see `expansions`), so the
+ * store's tiles keep their coordinates.
  *
  * Stations stand on floor tiles and are solid. `facing` is the side players work from.
  */
@@ -35,7 +39,7 @@ const startingStore: StoreDefinition = {
     '#,,,,,,,ooo,,#',
     '#,,,,,,,ooo,,#',
     '#,,,,,,,,,,,,W',
-    '#,,,,,,,,,,,O#',
+    '#,,,,,,,,,,,OW',
     '#q...........#',
     '#q...........#',
     '#q...........#',
@@ -149,7 +153,9 @@ const startingStore: StoreDefinition = {
  * sheens, the ingredient cartridge rack) along its back wall and open floor for machines (5.10:
  * part of the store from day 1, `startingExpansions`); the extension opens its south wall into more
  * open floor; the bulk supply room (more bulk storage) is through a door in its east wall, and the
- * production annex (the most open floor) south of that, through a door from the extension.
+ * production annex (the most open floor) south of that, through a door from the extension. Every
+ * doorway is two tiles wide (6.7), on tiles no machine could stand beside before, so no placed
+ * machine is ever in a new doorway's way.
  */
 const expansions: ExpansionDefinition[] = [
   {
@@ -165,7 +171,7 @@ const expansions: ExpansionDefinition[] = [
         ' ,oooo,#',
         ' ,oooo,#',
         'D,,,,,,#',
-        ' ,,,,,,#',
+        'D,,,,,,#',
         ' #######',
       ],
     },
@@ -215,7 +221,7 @@ const expansions: ExpansionDefinition[] = [
     cost: 3800,
     tiles: {
       x: 20,
-      rows: [' #####', ' ,,,,#', ' ,,,,#', 'D,,,,#', ' oo,,#', ' oo,,#', ' #####'],
+      rows: [' #####', ' ,,,,#', 'D,,,,#', 'D,,,,#', ' oo,,#', ' oo,,#', ' #####'],
     },
     stations: [
       decor({ id: 'bulk-storage-3', type: 'bulkStorage', x: 21, y: 1, width: 2, facing: 'south' }),
@@ -248,7 +254,7 @@ const expansions: ExpansionDefinition[] = [
         ' ,,,,#',
         ' ,ooo#',
         'D,ooo#',
-        ' ,ooo#',
+        'D,ooo#',
         ' ,,,,#',
         ' #####',
       ],
@@ -304,6 +310,11 @@ export interface MachineSpec {
   pourOuncesPerSecond?: number
   /** Auto-lid hammer: seconds it takes to lid and seal a can on its own. */
   sealSeconds?: number
+  /**
+   * Lid stations worked by hand: seconds of holding Interact that hammer a lid shut here (default
+   * `hammerSeconds`; 6.9: the lid station hammer upgrade shortens it).
+   */
+  hammerSeconds?: number
   /** Sold only once the store has this expansion (the worktable and supply rack: the warehouse). */
   requires?: ExpansionId
   /** Supply rack: what each one adds to the storage limits for supplies. */
@@ -420,9 +431,27 @@ export interface UnlockRule {
   notice?: string
 }
 
+/**
+ * A tier of a store upgrade (6.9): its price in whole dollars, the first day the shop sells it,
+ * and its value (what the line's effect is set to, or adds, see `CONFIG.upgrades`).
+ */
+export interface UpgradeTier {
+  cost: number
+  fromDay: number
+  value: number
+}
+
+/** A store upgrade (6.9): its tiers, bought in order, each once. */
+export interface UpgradeLine {
+  id: UpgradeId
+  group: UpgradeGroup
+  name: string
+  tiers: UpgradeTier[]
+}
+
 /** A line of the emergency supplier credit's kit (see `CONFIG.credit`): a supply package. */
 export interface CreditKitLine {
-  product: Exclude<CartProduct, 'shelf' | 'credit' | 'machine' | 'expansion'>
+  product: Exclude<CartProduct, 'shelf' | 'credit' | 'machine' | 'expansion' | 'upgrade'>
   /** Always 0: each product comes in one package (see `CONFIG.purchasing.packUnits`). */
   pack: number
   /** Packages of it. */
@@ -846,7 +875,8 @@ const values = {
   /**
    * Where a bought machine goes first: the open equipment area behind the front desk (the `o`
    * tiles, 3×2). A new machine goes to the first of these spots where it fits (then to any tile of
-   * the area that fits; between days players move machines anywhere on it, see `arrange.ts`):
+   * the area that fits; between days players move them anywhere on the staff floor, see
+   * `arrange.ts`):
    * its footprint runs from the spot along its working side (south for one worked from the west
    * or east, east for one worked from the north or south) over free equipment-area tiles, and it
    * must leave every station reachable (see `placementProblem` in `equipment.ts`). Each spot's
@@ -864,6 +894,25 @@ const values = {
       { x: 10, y: 4, facing: 'west' },
       { x: 10, y: 3, facing: 'west' },
     ] as MachineSpot[],
+  },
+  /**
+   * Arranging between days (6.8, see `arrange.ts`): everything inside can be picked up, moved and
+   * turned except these stations, which stay where they are: the register, pickup area and front
+   * counter with the rest of the front desk (its decorative end and the storage counter a shelf
+   * upgrade turns it into), and the retail aisles on the customer floor. Doors and walls are tiles,
+   * not stations, so they never move either. Things only stand on staff floor (behind the desk,
+   * the warehouse and the expansions), never on the customer floor.
+   */
+  arrange: {
+    fixedStations: [
+      'register',
+      'pickup-area',
+      'front-counter',
+      'front-desk-end',
+      'shelf-2',
+      'brush-aisle',
+      'sample-aisle',
+    ],
   },
   /**
    * The store's expansions (the Warehouse spec's table), in the order they're bought (each needs
@@ -974,6 +1023,128 @@ const values = {
     { id: 'fourCans', fromDay: 26, orderSize: 4 },
   ] as UnlockRule[],
   /**
+   * Store upgrades (6.9, from the user: "generally more upgrades and cheap upgrades"; see
+   * `upgrades.ts`): tiered improvements bought in the shop's Upgrades tab, each tier once and in
+   * order, a little dearer each, sold from its `fromDay` (spread over the campaign so there's
+   * something affordable to buy most days). Each tier's `value`:
+   *
+   * - `canSupply`: empty cans the can supply holds (`front.emptyCans`, 6);
+   * - `sheenSupply`: units of each sheen the sheen supply holds (`front.sheenUnits`, 4);
+   * - `canisters`: ounces each mixer canister holds (`front.canisterOunces`, 8);
+   * - `shoes`: the players' walking speed (`movementSpeed`, 4 tiles a second);
+   * - `nozzles`: ounces a second added to every mixer's pour (standard 2, advanced 3);
+   * - `bench`: seconds added to queue patience (`customers.queuePatienceSeconds`, 50);
+   * - `radio`: seconds added to production patience (`customers.productionPatienceSeconds`);
+   * - `signage`: whole percent added to each tip band (`pricing.tips`, 10% and 5%);
+   * - `shakerTuneUp`: seconds a shaker and a dual shaker take a can (15);
+   * - `lidHammer`: seconds of hammering by hand at a lid station (`hammerSeconds`, 2.5);
+   * - `autoLidTuneUp`: seconds an auto-lid hammer takes to seal a can (3).
+   *
+   * Machine upgrades apply to every machine of the kinds they name, those bought later too.
+   * Upgrade spending counts as equipment (kept out of operating profit). "Carry two cases" (the
+   * user's example) was left out: it would change the one-thing-in-hand rule (5.10) everywhere;
+   * the bigger supplies and canisters cut the same trips. A door chime was left out too: a bell
+   * already rings for every customer who comes in.
+   */
+  upgrades: [
+    {
+      id: 'canSupply',
+      group: 'capacity',
+      name: 'Bigger can supply',
+      tiers: [
+        { cost: 150, fromDay: 2, value: 8 },
+        { cost: 350, fromDay: 9, value: 10 },
+      ],
+    },
+    {
+      id: 'sheenSupply',
+      group: 'capacity',
+      name: 'Deeper sheen bins',
+      tiers: [
+        { cost: 150, fromDay: 4, value: 6 },
+        { cost: 350, fromDay: 11, value: 8 },
+      ],
+    },
+    {
+      id: 'canisters',
+      group: 'capacity',
+      name: 'Bigger canisters',
+      tiers: [
+        { cost: 250, fromDay: 6, value: 12 },
+        { cost: 500, fromDay: 14, value: 16 },
+      ],
+    },
+    {
+      id: 'shoes',
+      group: 'speed',
+      name: 'Comfy shoes',
+      tiers: [
+        { cost: 200, fromDay: 3, value: 4.4 },
+        { cost: 450, fromDay: 12, value: 4.8 },
+      ],
+    },
+    {
+      id: 'nozzles',
+      group: 'speed',
+      name: 'Quick-pour nozzles',
+      tiers: [
+        { cost: 250, fromDay: 8, value: 0.4 },
+        { cost: 500, fromDay: 16, value: 0.8 },
+      ],
+    },
+    {
+      id: 'bench',
+      group: 'customers',
+      name: 'Waiting bench',
+      tiers: [
+        { cost: 100, fromDay: 2, value: 10 },
+        { cost: 300, fromDay: 10, value: 20 },
+      ],
+    },
+    {
+      id: 'radio',
+      group: 'customers',
+      name: 'Store radio',
+      tiers: [
+        { cost: 200, fromDay: 5, value: 10 },
+        { cost: 400, fromDay: 13, value: 20 },
+      ],
+    },
+    {
+      id: 'signage',
+      group: 'customers',
+      name: 'Better signage',
+      tiers: [
+        { cost: 300, fromDay: 7, value: 2 },
+        { cost: 600, fromDay: 17, value: 4 },
+      ],
+    },
+    {
+      id: 'shakerTuneUp',
+      group: 'machines',
+      name: 'Shaker tune-up',
+      tiers: [
+        { cost: 400, fromDay: 9, value: 13 },
+        { cost: 700, fromDay: 15, value: 11 },
+      ],
+    },
+    {
+      id: 'lidHammer',
+      group: 'machines',
+      name: 'Lid station hammer',
+      tiers: [
+        { cost: 300, fromDay: 6, value: 2 },
+        { cost: 550, fromDay: 13, value: 1.5 },
+      ],
+    },
+    {
+      id: 'autoLidTuneUp',
+      group: 'machines',
+      name: 'Auto-lid tune-up',
+      tiers: [{ cost: 500, fromDay: 14, value: 2 }],
+    },
+  ] as UpgradeLine[],
+  /**
    * Emergency supplier credit (the Pricing spec's starting default), so a campaign can't get
    * stuck: offered in the shop between days when the players can't make any unlocked color from
    * their supplies and can't afford what they'd need to. Taking it adds `kit` to the cart, paid
@@ -1019,8 +1190,13 @@ const values = {
     maxOrders: 200,
     /** Walking speed. */
     walkSpeed: 2.5,
-    /** Seconds from pressing Interact at the register until the order is revealed. */
-    orderSeconds: 1,
+    /**
+     * Seconds from pressing Interact at the register until the order is revealed. 6.4: cut from
+     * 1 s; the press gets a sound and a "thinking" bubble at once, so the wait reads as an answer.
+     * 0.35 s (7 ticks) rather than 0.4: the economy targets pass with it (the bots' campaign is
+     * chaotic, and at 0.4 one seed loses a third customer on its hard day 21).
+     */
+    orderSeconds: 0.35,
     /**
      * Cans per order, picked evenly from this range. Progression raises the largest size as
      * multi-can orders unlock (`unlocks[].orderSize`); a larger `max` here (a dev override) wins.
@@ -1114,6 +1290,11 @@ const values = {
      * takes a human-speed pair's bots 20–40% of their time, capping them at about 13–15 cans a day
      * whatever they own (the old 18–22 lost a quarter of the customers). The table was cut to about
      * what a pair makes with the trips: 8–10 on days 1–2 rising to 12–14 from day 21.
+     * 6.9: the store upgrades (bought mostly over days 13–28) lift what a human-speed pair with
+     * three shakers makes flat out on day 26 from about 17 cans to 20 (a slow pair's 11 to 15), and
+     * the extra patience (bench, radio) lifted nearly every late day to gold for human-speed bots;
+     * days 21–25 now ask for 15–17 cans and days 26+ for 17–19 (a can or two more, 13–15 and
+     * 14–16, still left 8–9 of 10 late days gold).
      */
     demand: [
       { fromDay: 1, cans: { min: 8, max: 10 } },
@@ -1123,7 +1304,8 @@ const values = {
       { fromDay: 10, cans: { min: 11, max: 13 } },
       { fromDay: 13, cans: { min: 11, max: 13 } },
       { fromDay: 16, cans: { min: 11, max: 13 } },
-      { fromDay: 21, cans: { min: 12, max: 14 } },
+      { fromDay: 21, cans: { min: 15, max: 17 } },
+      { fromDay: 26, cans: { min: 17, max: 19 } },
     ],
   },
   /**

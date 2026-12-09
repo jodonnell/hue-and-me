@@ -17,6 +17,7 @@ import {
   type CampaignState,
   type Can,
   type GameState,
+  noUpgrades,
 } from '../../src/sim'
 
 function lobby() {
@@ -78,6 +79,7 @@ describe('captureCampaign', () => {
       stock,
       front: base.front,
       unlocks,
+      upgrades: noUpgrades(),
       cash: 205,
       creditOwed: 0,
       stats,
@@ -86,6 +88,7 @@ describe('captureCampaign', () => {
       // 5.10: the warehouse is part of every store.
       expansions: 1,
       machines: [],
+      arranged: [],
       day: 1,
     })
   })
@@ -114,6 +117,8 @@ describe('createGameFromCampaign', () => {
     shelfCapacity: 2,
     expansions: 1,
     machines: [],
+    arranged: [],
+    upgrades: noUpgrades(),
     day: 1,
   }
 
@@ -342,6 +347,7 @@ describe('saving unfinished business', () => {
       stock: startingStock(),
       front: emptyFront(),
       unlocks: startingUnlocks(),
+      upgrades: noUpgrades(),
       cash: 234,
       creditOwed: 0,
       stats,
@@ -349,6 +355,7 @@ describe('saving unfinished business', () => {
       shelfCapacity: 2,
       expansions: 0,
       machines: [],
+      arranged: [],
       day: 1,
     })
     expect(game.cash).toBe(234)

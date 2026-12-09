@@ -1,4 +1,5 @@
 import type { Outcome } from './cans'
+import { upgradedConfig } from './upgrades'
 import { CONFIG, customerStepPerTick, secondsToTicks, type Config } from './config'
 import { log } from './log'
 import { colorByCode, complexity, recipeOunces } from './paint'
@@ -351,13 +352,29 @@ export function startTakingOrder(
   playerId: PlayerId,
   config: Config = CONFIG
 ): Outcome<GameState> {
+  const result = orderTakenBy(state, playerId, config)
+  if (result.ok) {
+    const customer = result.value.customers.find((c) => c.ordering?.playerId === playerId)
+    log.info('Taking order', { playerId, customerId: customer?.id ?? null })
+  }
+  return result
+}
+
+/**
+ * `startTakingOrder` without the log line: the same result, for a guest predicting its own press
+ * (6.4), which works it out again on every refresh until the host answers.
+ */
+export function orderTakenBy(
+  state: GameState,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): Outcome<GameState> {
   if (!state.players.some((p) => p.id === playerId)) return refuse('No such player.')
   const status = registerStatus(state, config)
   if (status.kind !== 'ready') {
     return refuse(registerUnavailableReason(state, playerId, config) ?? 'Nobody to serve.')
   }
   const doneTick = state.tick + secondsToTicks(customerSettings(config).orderSeconds, config)
-  log.info('Taking order', { playerId, customerId: status.customer.id })
   return ok(
     replaceCustomer(state, {
       ...status.customer,
@@ -739,9 +756,11 @@ function freeEntrances(state: GameState, config: Config) {
  */
 export function spawnCustomer(
   state: GameState,
-  config: Config = CONFIG,
+  base: Config = CONFIG,
   orderSize?: number
 ): Outcome<GameState> {
+  // 6.9: their patience as the store's upgrades make it (the debug spawn passes the base config).
+  const config = upgradedConfig(base, state.upgrades)
   const problem = arrivalProblem(state, config)
   if (problem) return refuse(problem)
   return ok(admitCustomer(state, config, orderSize))

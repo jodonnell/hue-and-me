@@ -163,6 +163,13 @@ let glug = 0
 export const SOUND_RECIPES: Record<SoundCueKind, SoundRecipe> = {
   // A shop door bell: ding-dong.
   doorBell: (v) => max(bell(v, N.E6, 0, 0.35, 0.7), bell(v, N.C6, 0.16, 0.32, 0.9)),
+  // 6.4: Interact at the register: a key press and a soft drawer chime, at once.
+  orderStarted: (v) =>
+    max(
+      noise(v, { filter: 'bandpass', freq: 2400, q: 2, peak: 0.25, decay: 0.03 }),
+      tone(v, { type: 'square', freq: N.E5, start: 0.02, peak: 0.12, decay: 0.07 }),
+      tone(v, { type: 'triangle', freq: N.G5, start: 0.05, peak: 0.22, decay: 0.12 })
+    ),
   // A ticket printed: two quick, bright blips.
   orderTaken: (v) =>
     max(

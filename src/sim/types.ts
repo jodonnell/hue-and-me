@@ -268,8 +268,9 @@ export interface Player {
  * `restock` tops the shared cart up for the day the shop buys for (`PlayerInput.restock`, the step
  * it was pressed at; see `restockCart` in `purchasing.ts`), at the same times as `cartChange`.
  *
- * `moveMachine` moves or turns a bought machine in the equipment area (`PlayerInput.machine`, see
- * `arrange.ts`), at the same times as the cart; it needs no focus and is ignored at any other step.
+ * `moveMachine` moves or turns a station (6.8: anything inside but the desk; `PlayerInput.machine`,
+ * see `arrange.ts`), at the same times as the cart; it needs no focus and is ignored at any other
+ * step.
  *
  * `endDay` chooses (or unchooses) to end the day early (`PlayerInput.endDay`, see `days.ts`):
  * only after hours of the day it names; once every player has chosen it, lights out comes at once.
@@ -322,9 +323,33 @@ export type ProductId = 'emptyCans' | SheenId | IngredientId
  * 0, once; see `credit.ts`), or `machine`, a piece of equipment (its `pack` is the machine's
  * index in `MACHINE_KINDS`, `count` how many; see `equipment.ts`), or `expansion`, a store
  * expansion (its `pack` is its index in `CONFIG.expansions`, once each, in order; see
- * `expansions.ts`).
+ * `expansions.ts`), or `upgrade`, a tier of a store upgrade (6.9: its `pack` is the tier's index in
+ * `upgradeTiers`, once each, in order; see `upgrades.ts`).
  */
-export type CartProduct = ProductId | 'shelf' | 'credit' | 'machine' | 'expansion'
+export type CartProduct = ProductId | 'shelf' | 'credit' | 'machine' | 'expansion' | 'upgrade'
+
+/**
+ * The store upgrades (6.9, `CONFIG.upgrades`, see `upgrades.ts`): cheap, tiered improvements to
+ * the front's capacity, the players' speed, the customers and the machines.
+ */
+export type UpgradeId =
+  | 'canSupply'
+  | 'sheenSupply'
+  | 'canisters'
+  | 'shoes'
+  | 'nozzles'
+  | 'bench'
+  | 'radio'
+  | 'signage'
+  | 'shakerTuneUp'
+  | 'lidHammer'
+  | 'autoLidTuneUp'
+
+/** The groups the shop lists store upgrades under. */
+export type UpgradeGroup = 'capacity' | 'speed' | 'customers' | 'machines'
+
+/** How many tiers of each store upgrade the store has bought (0: none). */
+export type Upgrades = Record<UpgradeId, number>
 
 /**
  * A line in the shared shopping cart: `count` packages of a supply (`pack` 0, its one package
@@ -351,8 +376,9 @@ export interface CartChange {
 }
 
 /**
- * With `moveMachine`: put the bought machine `stationId` with its footprint's top-left tile at
- * (`x`, `y`), worked from `facing` (turning it is a move to the same tile with another facing).
+ * With `moveMachine`: put the station `stationId` (6.8: any that moves, not just a bought machine)
+ * with its footprint's top-left tile at (`x`, `y`), worked from `facing` (turning it is a move to
+ * the same tile with another facing).
  * `step` is the step the move was made at (before opening or the results of a day); at any other
  * it's ignored.
  */
@@ -874,6 +900,8 @@ export interface GameState {
   /** The supplies up front, used up by production (5.10). */
   front: FrontStock
   unlocks: Unlocks
+  /** Tiers of each store upgrade bought (6.9, see `upgrades.ts`). */
+  upgrades: Upgrades
   /** Customers in the store, in arrival order (which is also queue order). */
   customers: Customer[]
   /** Orders taken, in order-number order. */

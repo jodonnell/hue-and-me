@@ -4,34 +4,42 @@ import { dayStep, sameDayStep } from './days'
 import {
   DIRECTIONS,
   isDirection,
-  isMovableMachine,
-  machineFootprint,
+  isMovableStation,
   placementProblem,
+  stationLabel,
+  turnedFootprint,
 } from './equipment'
 import { log } from './log'
 import { cartMachines, projectedLayout } from './purchasing'
 import { clearPlayersFromStations } from './storage'
-import type { Direction, GameState, MachineMove, PlayerId, StoreLayout } from './types'
+import { footprintTiles, reachableTiles } from './store'
+import type { Direction, GameState, MachineMove, PlayerId, Station, StoreLayout } from './types'
 
 /*
- * Arranging the equipment between days (the Warehouse spec): grid-based placement in the open
- * area behind the front desk.
+ * Arranging the store between days (the Warehouse spec's grid-based placement; 6.8: everything
+ * inside, not just the machines bought).
  *
  * When. At the same times as the shared cart: before opening (until the countdown starts) and at
  * the results, never during a day. A move carries the step it was made at (`MachineMove.step`)
- * and is ignored at any other, so a late click can't move a machine once the day has started.
+ * and is ignored at any other, so a late click can't move anything once the day has started.
  *
- * What. Either player moves or turns any machine they bought (`moveMachine`, a player command the
- * host checks): its footprint's top-left tile goes to a tile of the grid and it's worked from the
- * side given (turning is a move to the same tile with another side). The starting mixer, lid
- * station and shaker stay where they are, by the supplies. A machine moves with whatever is in
- * it: cans in a machine belong to its slots, wherever it stands, and its work carries on.
+ * What. Either player moves or turns any station that isn't part of the front desk or the retail
+ * aisles (`isMovableStation`, `CONFIG.arrange.fixedStations`): the machines (the starting mixer,
+ * lid station and shaker too), the can and sheen supplies, the bin, worktables, supply racks, the
+ * storage shelves and the warehouse's shelves and racks. A move is one player command the host
+ * checks (`moveMachine`, the command's old name): the station's footprint's top-left tile goes to
+ * a tile and it's worked from the side given (turning is a move to the same tile with another
+ * side; a station keeps its length along its working side, `turnedFootprint`). A station moves
+ * with whatever is in or on it: cans belong to its slots wherever it stands (a mixer keeps its
+ * canisters), and work carries on. Undo is the same command back to where it was (the arrange
+ * view keeps each player's own moves), so the host checks it like any other.
  *
- * Checks. The machine must fit where it goes (`placementProblem`: free equipment floor, its own
- * working spot, every station, the opening and the door still reachable, whatever shelf upgrades
- * come later), and the machines in the cart must still fit once it's there. A refused move
- * changes nothing and says why. A player standing where it goes steps aside. A move clears both
- * ready marks, like a cart change, so both players agree to the layout the day opens with.
+ * Checks. The station must fit where it goes (`placementProblem`: free staff floor, never the
+ * customer floor; its own working spot; every station, the opening and every door still reachable,
+ * whatever shelf upgrades and expansions come later; nobody shut in where they stand), and the
+ * machines in the cart must still fit once it's there. Nothing moves during the tutorial. A refused move changes nothing and says why. A player standing where it goes
+ * steps aside. A move clears both ready marks, like a cart change, so both players agree to the
+ * layout the day opens with.
  */
 
 function ok<T>(value: T): Outcome<T> {
@@ -48,20 +56,22 @@ function movedLayout(
   move: Readonly<MachineMove>,
   config: Config
 ): Outcome<StoreLayout> {
+  if (state.tutorial) return refuse('Things can be moved once the tutorial is over.')
   const step = dayStep(state.day)
-  if (!step) return refuse('Machines can only be moved before opening or at the results.')
+  if (!step) return refuse('Things can only be moved before opening or at the results.')
   if (!sameDayStep(move.step, step)) return refuse('That move was made for an earlier step.')
   const station = state.layout.stations.find((s) => s.id === move.stationId)
-  if (!station?.machine) return refuse('Unknown machine.')
-  if (!isMovableMachine(station, config)) {
-    return refuse('The starting machines stay by the supplies.')
+  if (!station) return refuse('Unknown station.')
+  if (!isMovableStation(station, config)) {
+    const name = stationLabel(station, config)
+    return refuse(`${name.charAt(0).toUpperCase()}${name.slice(1)} stays where it is.`)
   }
   const { x, y, facing } = move
   if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !isDirection(facing)) {
     return refuse('Invalid place.')
   }
   if (station.x === x && station.y === y && station.facing === facing) return ok(state.layout)
-  const moved = { ...station, ...machineFootprint(station.machine, { x, y, facing }, config) }
+  const moved = { ...station, ...turnedFootprint(station, { x, y, facing }) }
   const others = { ...state.layout, stations: state.layout.stations.filter((s) => s !== station) }
   const problem = placementProblem(others, moved, config)
   if (problem) return refuse(problem)
@@ -69,11 +79,36 @@ function movedLayout(
     ...state.layout,
     stations: state.layout.stations.map((s) => (s === station ? moved : s)),
   }
+  if (shutsSomeoneIn(state, layout, moved, config)) return refuse('It would shut someone in.')
   const { cart } = state.day
   if (cartMachines(cart).length > 0 && projectedLayout({ layout }, cart, config).dropped.length) {
     return refuse('The machines in the cart would have no room.')
   }
   return ok(layout)
+}
+
+/**
+ * Whether a player who could walk out (to the spawns, so to everything else) couldn't once
+ * `layout` is the store's: one left standing in a pocket the move closes off. A player standing
+ * where the station now goes steps aside to a tile that can be walked to (`clearPlayersFromStations`).
+ */
+function shutsSomeoneIn(
+  state: GameState,
+  layout: StoreLayout,
+  moved: Readonly<Station>,
+  config: Config
+): boolean {
+  const scale = config.positionScale
+  const tiles = state.players
+    .map((p) => ({ x: Math.floor(p.x / scale), y: Math.floor(p.y / scale) }))
+    .filter((t) => !footprintTiles(moved).some((f) => f.x === t.x && f.y === t.y))
+  if (tiles.length === 0) return false
+  const after = reachableTiles(layout, config)
+  const cut = tiles.filter((t) => !after.has(`${t.x},${t.y}`))
+  if (cut.length === 0) return false
+  // Someone already shut in (it can't happen, but never make it worse) doesn't stop a move.
+  const before = reachableTiles(state.layout, config)
+  return cut.some((t) => before.has(`${t.x},${t.y}`))
 }
 
 /**
@@ -90,7 +125,7 @@ export function moveMachineProblem(
 }
 
 /**
- * A player moves or turns a bought machine (see the top of the file). A move that changes
+ * A player moves or turns a station (see the top of the file). A move that changes
  * nothing changes nothing; one that's made clears both ready marks and moves anyone standing
  * where the machine now is to the nearest free tile.
  */
@@ -105,7 +140,7 @@ export function moveMachine(
   if (!moved.ok) return moved
   const layout = moved.value
   if (layout === state.layout) return ok(state)
-  log.info('Machine moved', {
+  log.info('Station moved', {
     playerId,
     stationId: move.stationId,
     x: move.x,
@@ -117,7 +152,7 @@ export function moveMachine(
   )
 }
 
-/** A place a machine could be moved to, and why it can't (or `null` if it can). */
+/** A place a station could be moved to, and why it can't (or `null` if it can). */
 export interface MachineMoveOption {
   x: number
   y: number
@@ -126,9 +161,9 @@ export interface MachineMoveOption {
 }
 
 /**
- * Every place in the given tiles (and every working side) the machine `stationId` could be moved
+ * Every place in the given tiles (and every working side) the station `stationId` could be moved
  * to now, with why each would be refused (`null` where it can go, and where it already is).
- * Empty for a machine that can't be moved or when it's no time to move one.
+ * Empty for a station that can't be moved or when it's no time to move one.
  */
 export function machineMoveOptions(
   state: GameState,
@@ -138,7 +173,7 @@ export function machineMoveOptions(
 ): MachineMoveOption[] {
   const step = dayStep(state.day)
   const station = state.layout.stations.find((s) => s.id === stationId)
-  if (!step || !station || !isMovableMachine(station, config)) return []
+  if (!step || !station || !isMovableStation(station, config)) return []
   const options: MachineMoveOption[] = []
   for (let y = tiles.y; y < tiles.y + tiles.height; y++) {
     for (let x = tiles.x; x < tiles.x + tiles.width; x++) {

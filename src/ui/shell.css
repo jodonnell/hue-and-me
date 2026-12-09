@@ -463,7 +463,7 @@
 
 .lobby-player {
   display: grid;
-  grid-template-columns: auto 1fr auto auto;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 0.6rem;
   padding: 0.5rem 0.75rem;
@@ -505,19 +505,6 @@
   color: var(--ink-soft);
   font-weight: 400;
   font-size: 0.9rem;
-}
-
-.ready-tag {
-  font-size: 0.85rem;
-  font-weight: 700;
-  padding: 0.1rem 0.5rem;
-  border-radius: 999px;
-  border: 2px solid var(--line);
-}
-
-.ready-tag.is-ready {
-  border-color: var(--teal-dark);
-  color: var(--teal-dark);
 }
 
 .lobby-controls {
@@ -564,19 +551,197 @@
   opacity: 0.5;
 }
 
-.ready-button {
-  justify-self: start;
-  background: var(--paper);
+/* The one Ready control (6.3): the lobby, the pause screen, the day panel and End day. Before
+   it's pressed it says the action on a plain button; pressed, it's filled teal with a check. */
+
+.ready-control {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.ready-control p.ready-control-label,
+.ready-control p.ready-control-note {
+  margin: 0;
+}
+
+.day-panel .day-ready {
+  margin-top: 0.6rem;
+}
+
+.ready-control-label {
+  font-weight: 700;
+}
+
+.ready-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.ready-control-button {
+  cursor: pointer;
+  min-width: 8.5rem;
+  padding: 0.6rem 1.4rem;
+  font: inherit;
+  font-size: 1.2rem;
+  font-weight: 800;
   color: var(--ink);
+  background: #fff;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 0 4px 0 var(--ink);
 }
 
-.ready-button.is-ready {
+.ready-control-button:hover:not(:disabled),
+.ready-control-button:focus-visible {
+  background: var(--line);
+}
+
+.ready-control-button.is-ready {
+  color: #fff;
   background: var(--teal);
-  color: #fff;
+  border-color: var(--teal-dark);
+  box-shadow: 0 4px 0 var(--teal-dark);
 }
 
-.ready-button:hover:not(:disabled) {
+.ready-control-button.is-ready:hover:not(:disabled),
+.ready-control-button.is-ready:focus-visible {
+  background: var(--teal-dark);
+}
+
+.ready-control-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.ready-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ready-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* An empty circle until ready; then a filled one with a check. */
+.ready-mark-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  font-size: 0.8rem;
+  line-height: 1;
+  border: 2px solid var(--ink-soft);
+  border-radius: 50%;
+}
+
+.ready-mark.is-ready .ready-mark-icon {
   color: #fff;
+  background: var(--teal);
+  border-color: var(--teal-dark);
+}
+
+.ready-mark.is-away {
+  color: var(--ink-soft);
+}
+
+.ready-mark.is-away .ready-mark-icon {
+  border-style: dashed;
+}
+
+.ready-control-note {
+  font-weight: 700;
+  color: var(--teal-dark);
+}
+
+/* The HUD's End day box: right-aligned, smaller, and the question beside the button so it fits
+   its modelled height (hudLayout's afterHoursHeight). */
+.ready-control-compact {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  text-align: right;
+}
+
+.ready-control-compact .ready-control-row {
+  display: contents;
+}
+
+.end-day .ready-control-compact {
+  justify-self: stretch;
+}
+
+.ready-control-compact .ready-control-label {
+  font-size: 0.9rem;
+  line-height: 1.2;
+}
+
+.ready-control-compact .ready-control-button {
+  min-width: 6.5rem;
+  padding: 0.35rem 0.9rem;
+  font-size: 1.05rem;
+}
+
+.ready-control-compact :is(.ready-marks, .ready-control-note) {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
+.ready-control-compact .ready-marks {
+  flex-wrap: nowrap;
+  font-size: 0.85rem;
+}
+
+/* Long names stay on one line here (the box has a fixed height). */
+.ready-control-compact :is(.ready-mark-name, .ready-control-note) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ready-control-compact :is(.ready-marks, .ready-mark, .ready-mark-name, .ready-control-note) {
+  min-width: 0;
+}
+
+/* The narrowest top corner (hudLayout's cornerMinWidth): a slimmer button, so the question keeps
+   to two lines, and a smaller warning, so it keeps to one. */
+.hud-top-right .end-day {
+  container-type: inline-size;
+}
+
+@container (max-width: 13rem) {
+  .ready-control-compact .ready-control-button {
+    min-width: 0;
+    padding: 0.35rem 0.6rem;
+  }
+
+  .ready-control-compact .ready-control-label {
+    font-size: 0.85rem;
+  }
+
+  .end-day .end-day-warning {
+    font-size: 0.8rem;
+  }
+}
+
+/* Centred in the panels (the pause screen and the day panel), like their other lines. */
+:is(.pause-panel, .day-panel) .ready-control {
+  justify-items: center;
+}
+
+:is(.pause-panel, .day-panel) .ready-control-row {
+  justify-content: center;
 }
 
 .start-row {
@@ -1858,13 +2023,6 @@ html[data-high-contrast='true'] .ready-light.perfect .ready-lamp {
   color: var(--ink-soft);
 }
 
-.order-ticket-line {
-  margin: 0;
-  font-size: 0.8rem;
-  font-style: italic;
-  line-height: 1.3;
-}
-
 .order-ticket-footer {
   display: grid;
   grid-template-columns: 5rem 1fr auto;
@@ -2250,6 +2408,87 @@ html[data-high-contrast='true'] .ready-light.perfect .ready-lamp {
   margin: 0.2rem 0 0;
   font-size: 0.85rem;
   font-style: italic;
+}
+
+/* Store upgrades (6.9): one row each, grouped; two columns of groups where there's room */
+
+.shop-upgrades {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+  gap: 0 1.2rem;
+}
+
+.shop-upgrade-group h3 {
+  margin: 0;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-soft);
+}
+
+.shop-upgrade-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shop-upgrade {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0 0.5rem;
+  padding: 0.1rem 0;
+  border-top: 1px solid rgb(0 0 0 / 12%);
+}
+
+.shop-upgrade-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.shop-upgrade-effect {
+  grid-column: 1;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.shop-upgrade-buy {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.day-panel .shop-upgrade-buy .shop-locked,
+.day-panel .shop-upgrade-buy .shop-owned {
+  margin: 0;
+}
+
+.shop-upgrade-tiers {
+  display: inline-flex;
+  gap: 0.15rem;
+}
+
+.shop-upgrade-tiers .tier {
+  width: 0.55rem;
+  height: 0.55rem;
+  border: 2px solid var(--teal-dark);
+  border-radius: 50%;
+}
+
+.shop-upgrade-tiers .tier.owned {
+  background: var(--teal-dark);
+}
+
+.shop-upgrade-tiers .tier.in-cart {
+  border-color: var(--orange-dark);
+  background: var(--orange);
 }
 
 .shop-storage {
@@ -2727,28 +2966,6 @@ html[data-high-contrast='true'] .day-celebration {
   font-weight: 800;
 }
 
-.day-ready-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem 1rem;
-}
-
-.day-ready-row .pause-actions {
-  margin: 0;
-}
-
-.day-ready {
-  display: flex;
-  justify-content: center;
-  gap: 1.25rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-weight: 700;
-}
-
 .day-countdown {
   font-size: 1.2rem;
   font-weight: 800;
@@ -2759,41 +2976,140 @@ html[data-high-contrast='true'] .day-celebration {
   font-weight: 600;
 }
 
-/* Arranging machines between days (4.2): a top-down grid of the equipment area */
+/* Arranging between days (4.2; 6.8: everything inside): a top-down plan of the whole store */
+
+/* The panel widens for the plan, and the plan takes the room the cart would. */
+.day-panel-wide.day-panel-arranging {
+  width: min(64rem, calc(100vw - 2rem));
+}
 
 .arrange {
+  /* The height of everything in the window but the plan (the HUD above, the panel round it). */
+  --arrange-chrome: 25.5rem;
+  /* The width beside the plan (its buttons, in a short window). */
+  --arrange-side: 0rem;
+
   container-type: inline-size;
   text-align: left;
+}
+
+/*
+ * A short window (a small laptop, browser zoom or a big UI scale): the plan takes the room the help
+ * would (the status line says what to do), its buttons go in a column beside it, the heading is
+ * smaller and Ready sits beside its question.
+ */
+@container game (max-height: 40rem) {
+  .day-panel-arranging .arrange {
+    --arrange-chrome: 16.25rem;
+    --arrange-side: 8.5rem;
+
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 0.6rem;
+    align-items: center;
+  }
+
+  .day-panel-arranging .arrange .arrange-help,
+  .day-panel-arranging .arrange .arrange-note {
+    display: none;
+  }
+
+  .day-panel-arranging .arrange-board {
+    grid-area: 1 / 1;
+  }
+
+  .day-panel-arranging .arrange-controls {
+    grid-area: 1 / 2;
+    flex-direction: column;
+    align-items: stretch;
+    width: var(--arrange-side);
+  }
+
+  .day-panel-arranging .arrange .arrange-status {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+
+  .day-panel-arranging > h2 {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  .day-panel-arranging .day-ready {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    column-gap: 0.75rem;
+    margin-top: 0.2rem;
+  }
+
+  .day-panel-arranging .day-ready .ready-control-button {
+    padding: 0.35rem 1rem;
+    font-size: 1.05rem;
+  }
+}
+
+/* Shorter still (a small window zoomed in): the status line in smaller type, to keep to one line. */
+@container game (max-height: 26rem) {
+  .day-panel-arranging .arrange .arrange-status {
+    font-size: 0.8rem;
+  }
 }
 
 .arrange p {
   margin: 0 0 0.4rem;
 }
 
+.arrange .arrange-help {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.arrange kbd {
+  padding: 0 0.25rem;
+  font: inherit;
+  font-weight: 800;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+}
+
+.arrange-board {
+  display: flex;
+  justify-content: center;
+}
+
 .arrange-grid {
-  /* Tiles up to 3.2rem, smaller when the store is too wide for the panel (all columns fit). */
+  /*
+   * Tiles up to 3.2rem, smaller when the store is too wide for the panel or too tall for the
+   * window (every tile always shows; nothing scrolls).
+   */
   --arrange-tile: min(
     3.2rem,
-    calc((100cqi - (var(--arrange-columns, 1) - 1) * 2px) / var(--arrange-columns, 1))
+    calc(
+      (100cqi - var(--arrange-side) - (var(--arrange-columns, 1) - 1) * 2px) /
+        var(--arrange-columns, 1)
+    ),
+    calc(
+      (100dvh - var(--arrange-chrome) - (var(--arrange-rows, 1) - 1) * 2px) / var(--arrange-rows, 1)
+    )
   );
+  position: relative;
   display: grid;
   gap: 2px;
-  justify-content: safe center;
-  max-width: 100%;
-  overflow-x: auto;
-  margin: 0.4rem 0;
+  margin: 0.2rem 0;
+  touch-action: none;
+  border-radius: 6px;
+}
+
+.arrange-grid:focus-visible {
+  outline: 3px solid var(--teal-dark);
+  outline-offset: 3px;
 }
 
 .arrange-tile {
-  padding: 0;
-  font: inherit;
-  border: 2px solid transparent;
-  border-radius: 4px;
+  border-radius: 3px;
   background: #e9dfcb;
-}
-
-.arrange-tile:not(:disabled) {
-  cursor: pointer;
 }
 
 .arrange-tile.tile-wall,
@@ -2814,13 +3130,16 @@ html[data-high-contrast='true'] .day-celebration {
 }
 
 .arrange-tile.tile-equipment {
-  background: #f8f1e3;
-  border: 2px dashed var(--line);
+  background: #f3ead8;
 }
 
-.arrange-tile.tile-equipment.fits {
-  border: 2px solid var(--teal-dark);
-  box-shadow: inset 0 0 0 2px #bfe5dd;
+/* Where the piece picked up fits (its top-left tile, turned as it is now). */
+.arrange-grid.holding .arrange-tile.fits {
+  background: #cdebd9;
+}
+
+.arrange-tile.cursor {
+  box-shadow: inset 0 0 0 3px var(--teal-dark);
 }
 
 .arrange-station {
@@ -2828,77 +3147,252 @@ html[data-high-contrast='true'] .day-celebration {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 3px;
-  padding: 0.1rem;
+  min-width: 0;
+  min-height: 0;
+  margin: 2px;
+  padding: 0.05rem;
   overflow: hidden;
-  font-size: 0.7rem;
-  font-weight: 700;
-  line-height: 1.1;
+  font: inherit;
+  font-size: clamp(0.45rem, calc(var(--arrange-tile) * 0.2), 0.72rem);
+  font-weight: 800;
+  line-height: 1.05;
   text-align: center;
+  overflow-wrap: break-word;
+  hyphens: auto;
   color: var(--ink);
-  pointer-events: none;
   background: #d8c6a7;
   border: 2px solid #9c8a6e;
-  border-radius: 6px;
+  border-radius: 5px;
+}
+
+.arrange-station span {
+  display: -webkit-box;
+  max-height: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/*
+ * Small tiles show a short name, tiny ones an initial and number (the full name is in the tooltip
+ * and the status line); the ghost too.
+ */
+.arrange-station,
+.arrange-ghost {
+  container-type: size;
+}
+
+.arrange-ghost span {
+  display: -webkit-box;
+  max-height: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.arrange-station .arrange-name-short,
+.arrange-station .arrange-name-tiny,
+.arrange-ghost .arrange-name-short,
+.arrange-ghost .arrange-name-tiny {
+  display: none;
+}
+
+@container (max-width: 2.1rem) or (max-height: 1.6rem) {
+  .arrange-station .arrange-name-long,
+  .arrange-ghost .arrange-name-long {
+    display: none;
+  }
+
+  .arrange-station .arrange-name-short,
+  .arrange-ghost .arrange-name-short {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+  }
+}
+
+@container (max-width: 1.5rem) or (max-height: 1rem) {
+  .arrange-station .arrange-name-short,
+  .arrange-ghost .arrange-name-short {
+    display: none;
+  }
+
+  .arrange-station .arrange-name-tiny {
+    display: block;
+    white-space: nowrap;
+  }
+
+  /* The ghost's note and the status line name it. */
+  .arrange-ghost .arrange-name-short {
+    display: none;
+  }
+}
+
+/* Too small for even that (a tiny window): a plain block, named on hover and in the status line. */
+@container (max-height: 0.6rem) {
+  .arrange-station .arrange-name-tiny {
+    display: none;
+  }
 }
 
 .arrange-station.movable {
-  pointer-events: auto;
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.7rem;
-  font-weight: 800;
+  cursor: grab;
   background: #ffe2bf;
   border-color: var(--orange-dark);
 }
 
-.arrange-station.selected {
-  color: var(--paper);
-  background: var(--orange-dark);
+.arrange-station.movable:hover {
+  background: #ffd29c;
+}
+
+/* The desk and aisles don't move: hatched, no pointer. */
+.arrange-station.fixed {
+  cursor: not-allowed;
+  color: #5d5043;
+  background: repeating-linear-gradient(135deg, #d8c6a7 0 5px, #cbb796 5px 10px);
+}
+
+.arrange-station.unworked {
+  border-style: dashed;
+}
+
+/* Picked up: its old place shows faintly under the ghost. */
+.arrange-station.lifted {
+  opacity: 0.35;
+  border-style: dashed;
+}
+
+/* While something is held, the mouse goes to the tiles under the stations. */
+.arrange-grid.holding .arrange-station {
+  pointer-events: none;
+}
+
+.arrange-grid.holding {
+  cursor: grabbing;
 }
 
 /* The side a station is worked from: a thick edge. */
-.arrange-station.facing-north {
+.arrange-station.facing-north,
+.arrange-ghost.facing-north {
   border-top-width: 6px;
 }
 
-.arrange-station.facing-south {
+.arrange-station.facing-south,
+.arrange-ghost.facing-south {
   border-bottom-width: 6px;
 }
 
-.arrange-station.facing-east {
+.arrange-station.facing-east,
+.arrange-ghost.facing-east {
   border-right-width: 6px;
 }
 
-.arrange-station.facing-west {
+.arrange-station.facing-west,
+.arrange-ghost.facing-west {
   border-left-width: 6px;
+}
+
+/* The piece picked up, where it would go: green where it fits, red where it can't. */
+.arrange-ghost {
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  margin: 1px;
+  overflow: hidden;
+  font-size: clamp(0.45rem, calc(var(--arrange-tile) * 0.2), 0.72rem);
+  font-weight: 800;
+  line-height: 1.05;
+  text-align: center;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  pointer-events: none;
+  border: 3px solid;
+  border-radius: 5px;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 25%);
+}
+
+.arrange-ghost.fits {
+  color: #0f3d2a;
+  background: rgb(110 205 150 / 85%);
+  border-color: #1d7a4b;
+}
+
+.arrange-ghost.blocked {
+  color: #fff;
+  background: rgb(214 69 55 / 85%);
+  border-color: #8f1f14;
+}
+
+/* Where players stand to work it. */
+.arrange-work {
+  z-index: 2;
+  margin: 28%;
+  pointer-events: none;
+  border-radius: 50%;
+  background: #1d7a4b;
+}
+
+.arrange-work.blocked {
+  background: #8f1f14;
+}
+
+/* The ghost's reason (or "Fits here"), beside it on the plan. */
+.arrange-ghost-note {
+  position: absolute;
+  z-index: 4;
+  max-width: 16rem;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
+  border-radius: 6px;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 25%);
+}
+
+.arrange-ghost-note[style*='bottom'] {
+  transform: translate(-50%, -4px);
+}
+
+.arrange-ghost-note.fits {
+  color: #fff;
+  background: #1d7a4b;
+}
+
+.arrange-ghost-note.blocked {
+  color: #fff;
+  background: #a3261b;
+}
+
+.arrange .arrange-status {
+  min-height: 1.3em;
+  margin: 0.3rem 0;
+  font-weight: 800;
+  text-align: center;
+}
+
+.arrange .arrange-status.fits {
+  color: #1d6b43;
+}
+
+.arrange .arrange-status.refused {
+  color: #a3261b;
 }
 
 .arrange-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem 1rem;
+  gap: 0.4rem 0.6rem;
   align-items: center;
   justify-content: center;
 }
 
-.arrange-selected {
-  flex-basis: 100%;
-  text-align: center;
-}
-
-.arrange-controls [aria-pressed='true'] {
-  color: var(--paper);
-  background: var(--teal-dark);
-}
-
-.arrange .arrange-message {
-  min-height: 1.2em;
-  font-weight: 800;
-  color: #a3261b;
-}
-
-.arrange .shop-cart-note {
+.arrange .arrange-note {
   font-size: 0.8rem;
   color: var(--ink-soft);
 }
@@ -2908,8 +3402,8 @@ html[data-high-contrast='true'] .day-celebration {
 .end-day {
   display: grid;
   justify-items: end;
-  gap: 0.3rem;
-  padding: 0.5rem 0.75rem;
+  gap: 0.2rem;
+  padding: 0.4rem 0.75rem;
   text-align: right;
   background: var(--paper);
   border: 2px solid var(--ink);
@@ -2920,10 +3414,6 @@ html[data-high-contrast='true'] .day-celebration {
 .end-day p {
   margin: 0;
   font-size: 0.85rem;
-}
-
-.end-day .end-day-chosen {
-  background: var(--teal-dark);
 }
 
 .end-day-warning {

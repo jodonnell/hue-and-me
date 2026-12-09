@@ -46,10 +46,11 @@ function show(
   return { onLeave, onResumeReady, onRetry }
 }
 
+/** Each player's mark as read out: name, then ready, not ready or disconnected. */
 function statuses() {
-  return within(screen.getByRole('list', { name: 'Players' }))
+  return within(screen.getByRole('list', { name: 'Who is ready' }))
     .getAllByRole('listitem')
-    .map((item) => item.textContent)
+    .map((item) => item.textContent?.replace(/^[✓✕]/, ''))
 }
 
 describe('pause panel', () => {
@@ -65,7 +66,7 @@ describe('pause panel', () => {
     })
     expect(screen.getByRole('heading', { name: 'Paused' })).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Theo lost the connection')
-    expect(statuses()).toEqual(['Rosa (you)Not ready', 'TheoDisconnected'])
+    expect(statuses()).toEqual(['Rosa (you): not ready', 'Theo: disconnected'])
     expect(screen.queryByRole('button', { name: /Ready/ })).toBeNull()
   })
 
@@ -73,9 +74,13 @@ describe('pause panel', () => {
     const { onResumeReady } = show({
       pause: { away: [], ready: ['p2'], countdown: null, menu: [], settings: [] },
     })
-    expect(screen.getByRole('status')).toHaveTextContent('Press Ready when you are both set.')
-    expect(statuses()).toEqual(['Rosa (you)Not ready', 'TheoReady'])
+    expect(screen.getByRole('status')).toHaveTextContent('The game is paused.')
+    // The shared Ready control (6.3): the same layout and words as the lobby and day panel.
+    expect(screen.getByRole('region', { name: 'Ready to carry on?' })).toBeInTheDocument()
+    expect(statuses()).toEqual(['Rosa (you): not ready', 'Theo: ready'])
     const ready = screen.getByRole('button', { name: 'Ready' })
+    expect(ready).toHaveAttribute('aria-pressed', 'false')
+    // Enter presses it: it has the focus.
     expect(ready).toHaveFocus()
     fireEvent.click(ready)
     expect(onResumeReady).toHaveBeenCalledWith(true)
@@ -85,8 +90,12 @@ describe('pause panel', () => {
     const { onResumeReady } = show({
       pause: { away: [], ready: ['p1'], countdown: null, menu: [], settings: [] },
     })
-    expect(screen.getByRole('status')).toHaveTextContent('Waiting for Theo to be ready…')
-    fireEvent.click(screen.getByRole('button', { name: 'Ready!' }))
+    expect(screen.getByText('Waiting for Theo…')).toBeInTheDocument()
+    expect(statuses()).toEqual(['Rosa (you): ready', 'Theo: not ready'])
+    const ready = screen.getByRole('button', { name: 'Ready ✓' })
+    expect(ready).toHaveAttribute('aria-pressed', 'true')
+    expect(ready).toHaveClass('is-ready')
+    fireEvent.click(ready)
     expect(onResumeReady).toHaveBeenCalledWith(false)
   })
 

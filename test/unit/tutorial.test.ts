@@ -414,7 +414,8 @@ describe('the tutorial and campaigns', () => {
     const d = createDriver(opened)
     d.takeOrder('p1')
     d.takeOrder('p1')
-    expect(d.state.tick).toBe(1076)
+    // 6.4: 13 ticks sooner than 1076 with the shorter order reveal (0.35 s, was 1 s).
+    expect(d.state.tick).toBe(1063)
     expect(d.state.rng).toEqual({ seed: 503953285 })
     expect(d.state.orders.map((o) => [o.customerId, o.items])).toEqual([
       ['customer-1', [{ color: 'WHT-01', sheen: 'semiGloss', status: 'toDo' }]],

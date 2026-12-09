@@ -114,7 +114,8 @@ describe('playtest bots', () => {
     expect(duoLost).toBe(0)
     expect(duoServed).toBeGreaterThan(soloServed)
     expect(soloLost).toBeGreaterThan(0)
-  })
+    // Bots play whole days: slow when the whole suite runs at once.
+  }, 30_000)
 
   it('still throws paint away with a reaction longer than the confirm window', () => {
     // Customers give up quickly (35 s, about one can's best time with slow presses), so bots are

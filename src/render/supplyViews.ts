@@ -10,8 +10,8 @@ import { supplyLabels, type SupplyLevel } from './supplyLabels'
  * drawn from sim state each frame:
  * - the can supply: a tag "Cans 4/6", and the sheen supply one with each unlocked sheen's units
  *   ("M4 E1 S0"); orange when low, red when out, with a word ("Low", "Out") as well as the color;
- * - each mixer: a row of small level bars, one per unlocked ingredient, in the ingredient's color
- *   with its short id under it, and an "Empty" or "Low" word under the row when one is;
+ * - each mixer: "Empty: Y" or "Low: W R" under it when a canister is (6.5: the canisters on top
+ *   show every level, drawn by `supplyStockViews.ts`, so the old row of level bars is gone);
  * - a player carrying a case or a cartridge: it, drawn in front of them, with what it is.
  * The words come from `supplyLabels.ts` (pure, tested without PixiJS).
  */
@@ -22,13 +22,13 @@ const LEVEL_COLORS: Record<SupplyLevel, { fill: number; text: number }> = {
   low: { fill: PALETTE.orange, text: PALETTE.ink },
   out: { fill: PALETTE.focusWarning, text: PALETTE.cream },
 }
-const BAR_WIDTH = 9
-const BAR_HEIGHT = 22
-const BAR_GAP = 3
 /** Screen pixels below a station's slot spot of its tag or gauge (under the machine tag). */
 const BELOW = 26
-/** Further down for a mixer's gauge, whose box reaches up above its anchor. */
-const GAUGE_DROP = 20
+/**
+ * Where a mixer's low/empty word goes from its tag spot: under its own state tag ("Free", "Bad
+ * mix") and shifted west, clear of the tag of a machine beside it to the east.
+ */
+const GAUGE_OFFSET = { x: -40, y: 16 }
 
 interface Entry {
   root: Container
@@ -109,56 +109,27 @@ export function createSupplyViews(layer: Container, config: Config = CONFIG): Su
         e.root.zIndex = p.y
       }
       for (const gauge of labels.gauges) {
+        // 6.5: the canisters on the mixer show their levels; the word says which are low or out.
+        if (!gauge.word || !gauge.text) continue
         const p = stationSpot(state, gauge.stationId)
         if (!p) continue
         const key = `gauge/${gauge.stationId}`
         live.add(key)
         const e = entry(key)
-        const bars = gauge.bars.map((b) => `${b.short}${b.fraction.toFixed(2)}`).join()
-        const drawn = `${bars}/${gauge.text}/${highContrast}`
+        const drawn = `${gauge.text}/${highContrast}`
         if (e.drawn !== drawn) {
           e.drawn = drawn
           e.g.clear()
-          const n = gauge.bars.length
-          const width = n * BAR_WIDTH + (n - 1) * BAR_GAP
-          const left = -width / 2
-          e.g
-            .roundRect(left - 5, -BAR_HEIGHT - 5, width + 10, BAR_HEIGHT + 10, 5)
-            .fill(highContrast ? 0xffffff : PALETTE.cream)
-            .stroke({ width: 2, color: highContrast ? 0x000000 : PALETTE.ink })
-          gauge.bars.forEach((bar, i) => {
-            const x = left + i * (BAR_WIDTH + BAR_GAP)
-            e.g.rect(x, -BAR_HEIGHT, BAR_WIDTH, BAR_HEIGHT).fill(PALETTE.metalDark)
-            const h = Math.round(bar.fraction * BAR_HEIGHT)
-            if (h > 0) e.g.rect(x, -h, BAR_WIDTH, h).fill(bar.swatch)
-            e.g.rect(x, -BAR_HEIGHT, BAR_WIDTH, BAR_HEIGHT).stroke({ width: 1, color: PALETTE.ink })
-          })
-          e.label.text = gauge.text ?? ''
-          e.label.visible = gauge.word !== null
-          e.label.style.fill = highContrast ? 0x000000 : PALETTE.cream
-          if (gauge.word) {
-            const w = e.label.width + 12
-            const h = e.label.height + 2
-            e.g
-              .roundRect(-w / 2, 6, w, h, h / 2)
-              .fill(
-                highContrast
-                  ? 0xffffff
-                  : gauge.word === 'Empty'
-                    ? PALETTE.focusWarning
-                    : PALETTE.orange
-              )
-              .stroke({ width: 2, color: highContrast ? 0x000000 : PALETTE.ink })
-            e.label.style.fill = highContrast
-              ? 0x000000
-              : gauge.word === 'Low'
-                ? PALETTE.ink
-                : PALETTE.cream
-            e.label.position.set(0, 6 + h / 2)
-          }
+          const out = gauge.word === 'Empty'
+          pill(
+            e,
+            gauge.text,
+            out ? PALETTE.focusWarning : PALETTE.orange,
+            out ? PALETTE.cream : PALETTE.ink,
+            highContrast
+          )
         }
-        // Clear of the machine's own state tag ("Free", "Bad mix") just above.
-        e.root.position.set(p.x, p.y + GAUGE_DROP)
+        e.root.position.set(p.x + GAUGE_OFFSET.x, p.y + GAUGE_OFFSET.y)
         e.root.zIndex = p.y
       }
       for (const carried of labels.carried) {

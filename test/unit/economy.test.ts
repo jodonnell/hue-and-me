@@ -83,6 +83,8 @@ describe('the economy simulation', () => {
         shakers: shakersOn(run, row.fromDay),
         machines,
         expansions: owned?.expansions ?? 0,
+        // 6.9: and the store upgrades they'd own.
+        upgrades: owned?.upgrades,
         day: row.fromDay,
         speed: 'human',
         seeds: [1, 2],
@@ -113,12 +115,45 @@ describe('the economy simulation', () => {
       const late = run.days.filter((d) => d.day >= 21)
       const customers = late.reduce((sum, d) => sum + d.customers, 0)
       const lost = late.reduce((sum, d) => sum + d.lost, 0)
-      expect(lost / customers).toBeLessThanOrEqual(0.06)
+      // 6.7: up to 7% (4 of seed 1's 62 since the two-tile doors changed the bots' paths; over
+      // seeds 1–6 days 13–30 lose 15 customers with either door, so it's one customer's noise).
+      expect(lost / customers).toBeLessThanOrEqual(0.07)
       for (const d of late) expect(d.lost, `day ${d.day}`).toBeLessThanOrEqual(2)
       expect(late.every((d) => d.rating !== null)).toBe(true)
       const golds = late.filter((d) => d.rating === 'gold').length
       expect(golds).toBeGreaterThanOrEqual(4)
       expect(golds).toBeLessThanOrEqual(8)
+    }
+  })
+
+  it('buys store upgrades from every group once the shakers are in (6.9)', () => {
+    for (const run of human) {
+      const owned = run.days[DAYS - 1].upgrades
+      const tiers = Object.values(owned).reduce((sum, n) => sum + n, 0)
+      // Seeds 1 and 2 own 17–18 tiers at day 30's results.
+      expect(tiers).toBeGreaterThanOrEqual(12)
+      for (const group of ['capacity', 'speed', 'customers', 'machines']) {
+        const lines = CONFIG.upgrades.filter((l) => l.group === group)
+        expect(
+          lines.some((l) => owned[l.id] > 0),
+          group
+        ).toBe(true)
+      }
+      // Every tier owned went through the cart (a purchase at some earlier day's results), and
+      // none is lost on the way.
+      const ids = new Set<string>(CONFIG.upgrades.map((l) => l.id))
+      const bought = run.days
+        .slice(0, DAYS - 1)
+        .flatMap((d) => d.bought)
+        .filter((b) => ids.has(b))
+      expect(bought).toHaveLength(tiers)
+      for (let d = 1; d < run.days.length; d++) {
+        const before = run.days[d - 1].upgrades
+        const after = run.days[d].upgrades
+        for (const line of CONFIG.upgrades) {
+          expect(after[line.id], `day ${d + 1} ${line.id}`).toBeGreaterThanOrEqual(before[line.id])
+        }
+      }
     }
   })
 

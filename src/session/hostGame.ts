@@ -138,6 +138,8 @@ export function createHostGame({
       sheenPickerOpen: panels.sheenPickerOpen,
       supplyPickerFor: panels.supplyPickerFor,
       notice: panels.notice,
+      moveWaiting: panels.moveWaiting,
+      moveRefusal: panels.moveRefusal,
     })
   const updateHud = () => {
     const next = shareHud(hud, selectHud())
@@ -156,6 +158,9 @@ export function createHostGame({
       previous = current
       const own = panels.next(input.read(), current)
       current = tick(current, { [selfId]: own, [guestId]: guestInputs.next() }, config)
+      if (own.action === 'moveMachine' && own.machine) {
+        panels.settleMove(own.machine, current)
+      }
       if (current.tick % snapshotEvery === 0) snapshotDue = true
       updateHud()
       if (previous.day.phase !== 'results' && current.day.phase === 'results') onResults?.(current)

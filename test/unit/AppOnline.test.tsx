@@ -75,8 +75,19 @@ describe('online lobby screens', () => {
     )
 
     // Both ready up; the host starts.
-    fireEvent.click(hostView.getByRole('button', { name: 'Ready up' }))
-    fireEvent.click(guestView.getByRole('button', { name: 'Ready up' }))
+    fireEvent.click(hostView.getByRole('button', { name: 'Ready' }))
+    await settle(network)
+    // The shared Ready control (6.3): the host sees whom it waits for, the guest the host's check.
+    expect(hostView.getByRole('button', { name: 'Ready ✓' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(hostView.getByText('Waiting for Theo…')).toBeInTheDocument()
+    expect(
+      within(guestView.getByRole('list', { name: 'Who is ready' })).getByText('Player 1')
+        .parentElement
+    ).toHaveClass('is-ready')
+    fireEvent.click(guestView.getByRole('button', { name: 'Ready' }))
     await settle(network)
     expect(guestView.getByText('Waiting for the host to start…')).toBeInTheDocument()
     fireEvent.click(hostView.getByRole('button', { name: 'Start game' }))

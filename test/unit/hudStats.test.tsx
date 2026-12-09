@@ -184,8 +184,6 @@ describe('the HUD layout on screen', () => {
         {
           orderNumber: 1,
           customerId: 'customer-1',
-          daySeed: 1,
-          day: 1,
           items: [],
           total: 30,
           status: 'toDo',
@@ -211,7 +209,8 @@ describe('the HUD layout on screen', () => {
     expect(within(box('top-centre')).getByRole('region', { name: 'Order tickets' })).toBeVisible()
     // Top right: served, lost, satisfaction, and End day after hours.
     expect(within(box('top-right')).getByRole('group', { name: "Today's customers" })).toBeVisible()
-    expect(within(box('top-right')).getByRole('button', { name: 'End day' })).toBeVisible()
+    expect(within(box('top-right')).getByRole('button', { name: 'Ready' })).toBeVisible()
+    expect(within(box('top-right')).getByRole('region', { name: 'End the day?' })).toBeVisible()
     // Bottom left: the player. Bottom right: stock warnings and the shortcuts.
     expect(within(box('bottom-left')).getByRole('region', { name: 'Player status' })).toBeVisible()
     expect(

@@ -14,8 +14,14 @@ import {
   machineMoveOptions,
   machineOf,
   moveMachine,
+  noUpgrades,
+  upgradePack,
+  upgradeTierAt,
+  upgradeTierOnSale,
   type ExpansionId,
   type MachineKind,
+  type UpgradeId,
+  type Upgrades,
   type ProductId,
   dayDemand,
   daySchedule,
@@ -79,8 +85,9 @@ export type BotSpeed = keyof typeof BOT_SPEEDS
 /** Cash kept back after tomorrow's supplies before buying equipment, in dollars (default). */
 export const DEFAULT_RESERVE = 100
 
-/** Something the bots may buy between days besides supplies. */
-export type Purchase = { machine: MachineKind } | { expansion: ExpansionId }
+/** Something the bots may buy between days besides supplies (6.9: store upgrades too). */
+export type Purchase =
+  { machine: MachineKind } | { expansion: ExpansionId } | { upgrade: UpgradeId }
 
 /**
  * What the bots buy, in order (4.7): each machine entry is one more of that machine than the
@@ -93,7 +100,26 @@ export const WISHLIST: readonly Purchase[] = [
   { machine: 'shaker' },
   { expansion: 'warehouse' },
   { machine: 'shaker' },
+  { upgrade: 'canSupply' },
+  { upgrade: 'bench' },
+  { upgrade: 'sheenSupply' },
+  { upgrade: 'shoes' },
+  { upgrade: 'canisters' },
+  { upgrade: 'lidHammer' },
+  { upgrade: 'radio' },
+  { upgrade: 'canSupply' },
+  { upgrade: 'shakerTuneUp' },
+  { upgrade: 'signage' },
+  { upgrade: 'bench' },
+  { upgrade: 'sheenSupply' },
+  { upgrade: 'shoes' },
+  { upgrade: 'radio' },
+  { upgrade: 'lidHammer' },
+  { upgrade: 'canisters' },
+  { upgrade: 'shakerTuneUp' },
   { machine: 'autoLidHammer' },
+  { upgrade: 'autoLidTuneUp' },
+  { upgrade: 'signage' },
   { machine: 'mixer' },
   { machine: 'expressShaker' },
   { machine: 'advancedMixer' },
@@ -176,6 +202,8 @@ export interface EconomyDay {
   unlocks: GameState['unlocks']
   /** The day's "New today" rules (`DayState.newUnlocks`). */
   newUnlocks: string[]
+  /** Store upgrades owned at the day's results (6.9; tonight's buys come tomorrow). */
+  upgrades: Upgrades
 }
 
 export interface EconomyRun {
@@ -243,6 +271,7 @@ export function storeAway(state: GameState, config: Config = CONFIG): GameState 
 
 /** A purchase's name, for the report. */
 function purchaseName(purchase: Purchase): string {
+  if ('upgrade' in purchase) return purchase.upgrade
   return 'machine' in purchase ? purchase.machine : purchase.expansion
 }
 
@@ -267,21 +296,38 @@ function buyEquipment(
     if (expansions === 0) room.push({ expansion: 'warehouse' })
     else if (owned.supplyRack < MAX_SUPPLY_RACKS) room.push({ machine: 'supplyRack' })
   }
-  // Each wishlist entry wants one more of its machine than the entries before it (and the store
-  // started with).
+  // Each wishlist entry wants one more of its machine (or tier of its upgrade) than the entries
+  // before it (and the store started with).
   const wanted: Record<MachineKind, number> = { ...start }
+  const tiers: Record<UpgradeId, number> = noUpgrades()
   const list = [
-    ...room.map((purchase) => ({ purchase, have: false })),
+    ...room.map((purchase) => ({ purchase, have: false, tier: 0 })),
     ...wishlist.map((purchase) => {
-      if (!('machine' in purchase)) return { purchase, have: false }
+      if ('upgrade' in purchase) {
+        const tier = tiers[purchase.upgrade]++
+        return { purchase, have: state.upgrades[purchase.upgrade] > tier, tier }
+      }
+      if (!('machine' in purchase)) return { purchase, have: false, tier: 0 }
       wanted[purchase.machine] += 1
-      return { purchase, have: owned[purchase.machine] >= wanted[purchase.machine] }
+      return { purchase, have: owned[purchase.machine] >= wanted[purchase.machine], tier: 0 }
     }),
   ]
   let next = state
   const bought: Purchase[] = []
-  for (const { purchase, have } of list) {
+  for (const { purchase, have, tier } of list) {
     if (have) continue
+    if ('upgrade' in purchase) {
+      // 6.9: the next tier of a store upgrade, once it's on sale (passed over till then).
+      const pack = upgradePack(purchase.upgrade, tier, config)
+      const sold = upgradeTierAt(pack, config)
+      if (!sold || !upgradeTierOnSale(sold, next.day.number)) continue
+      if (sold.cost > next.cash - cartTotal(next.day.cart, config) - reserve) break
+      const added = changeCart(next, 'p1', { step, product: 'upgrade', pack, delta: 1 }, config)
+      if (!added.ok) continue
+      next = added.value
+      bought.push(purchase)
+      continue
+    }
     if (!('machine' in purchase)) {
       const index = config.expansions.findIndex((e) => e.id === purchase.expansion)
       if (index < expansions || bought.some((b) => purchaseName(b) === purchase.expansion)) continue
@@ -378,6 +424,7 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
     }
     expected = { machines: { ...counts }, expansions: expansions }
     for (const purchase of bought) {
+      if ('upgrade' in purchase) continue
       if ('machine' in purchase) expected.machines[purchase.machine]++
       else expected.expansions++
     }
@@ -415,6 +462,7 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
       rating: dayRating(stats, config),
       unlocks,
       newUnlocks: [...day.newUnlocks],
+      upgrades: { ...state.upgrades },
     })
   }
   return { days, shakerBoughtAfterDay: boughtAfter, state }
@@ -443,6 +491,8 @@ export function saturatedCapacity(
     shakers: number
     machines?: readonly MachineKind[]
     expansions?: number
+    /** Store upgrades owned (6.9; default none). */
+    upgrades?: Readonly<Upgrades>
     day: number
     speed: BotSpeed
     seeds: readonly number[]
@@ -466,11 +516,12 @@ export function saturatedCapacity(
   const machines = options.machines ?? []
   let cans = 0
   for (const seed of options.seeds) {
-    const store = withEquipment(
+    const equipped = withEquipment(
       withShakers(createGame(seed, busy), options.shakers),
       { machines, expansions: options.expansions },
       busy
     )
+    const store = options.upgrades ? { ...equipped, upgrades: { ...options.upgrades } } : equipped
     const report = runBots(
       store,
       DAY_TICKS,

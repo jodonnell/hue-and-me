@@ -98,14 +98,16 @@ export function supplyLinePrice(
 }
 
 /**
- * True if the players may buy `product`: empty cans, shelf upgrades and the supplier credit (when
- * offered) always, sheens and ingredients once unlocked, machines and expansions once any is
+ * True if the players may buy `product`: empty cans, shelf upgrades, store upgrades (each tier
+ * from its day) and the supplier credit (when offered) always, sheens and ingredients once unlocked, machines and expansions once any is
  * (which one is checked by the cart, see `machineUnlocked` and `expansionUnlocked`).
  */
 export function productUnlocked(unlocks: Readonly<Unlocks>, product: CartProduct): boolean {
   if (product === 'machine') return unlocks.machines.length > 0
   if (product === 'expansion') return unlocks.expansions.length > 0
   if (product === 'emptyCans' || product === 'shelf' || product === 'credit') return true
+  // 6.9: store upgrades are sold by tier, each from its day (see `upgrades.ts`).
+  if (product === 'upgrade') return true
   return isSheenProduct(product)
     ? unlocks.sheens.includes(product)
     : unlocks.ingredients.includes(product as IngredientId)
