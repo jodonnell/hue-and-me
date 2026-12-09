@@ -1589,6 +1589,14 @@
   left: 0;
   right: 0;
   border-top: 1px solid rgba(0, 0, 0, 0.25);
+  /* The mix shifts color as each pour blends in. */
+  transition: background-color 150ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cup-paint {
+    transition: none;
+  }
 }
 
 .cup-line {

@@ -10,6 +10,7 @@ import {
   mixAccuracy,
   recipeOunces,
   sellsAs,
+  swatchColor,
   toUnits,
   totalOunces,
   type CatalogColor,
@@ -404,8 +405,9 @@ function streamWidth(flow: number): number {
 }
 
 /**
- * The can as a measuring cup: a line every ounce up to the can's capacity, the paint stacked in
- * ingredient order in each one's color, the recipe's marks (where each ingredient should reach
+ * The can as a measuring cup: a line every ounce up to the can's capacity, the paint as one
+ * mixed color (the sim's `swatchColor`, as the cans in the store are drawn: white with a little
+ * blue is a bluer white), the recipe's marks (where each ingredient should reach
  * when poured in that order) as dashed lines, and a stream while pouring, thicker the faster it
  * flows (5.11: it eases up while a canister is held and thins out after it's let go).
  */
@@ -423,11 +425,7 @@ function MeasuringCup({
   const capacity = canCapacityUnits()
   const lines = Array.from({ length: CONFIG.mixing.canCapacityOunces }, (_, i) => i + 1)
   const share = (units: number) => `${(Math.min(units, capacity) / capacity) * 100}%`
-  const segments = stacked(ounces).map(({ id, from, to }) => ({
-    id,
-    bottom: from,
-    height: to - from,
-  }))
+  const mixed = swatchColor(ounces)
   const marks = recipe ? stacked(recipe).map(({ id, to }) => ({ id, at: to })) : []
   const total = totalOunces(ounces)
   return (
@@ -448,17 +446,12 @@ function MeasuringCup({
         />
       )}
       <div className="cup-body">
-        {segments.map((s) => (
+        {mixed !== null && (
           <span
-            key={s.id}
             className="cup-paint"
-            style={{
-              bottom: share(s.bottom),
-              height: share(s.height),
-              background: ingredientColor(s.id),
-            }}
+            style={{ bottom: 0, height: share(total), background: cssColor(mixed) }}
           />
-        ))}
+        )}
         {lines.map((oz) => (
           <span
             key={oz}

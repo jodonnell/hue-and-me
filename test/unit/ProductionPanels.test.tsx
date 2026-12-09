@@ -9,7 +9,7 @@ import {
   type PlayerHud,
   createSignalChannel,
 } from '../../src/session'
-import { createGame, toOunces } from '../../src/sim'
+import { createGame, swatchColor, toOunces, type Ounces } from '../../src/sim'
 import OnlineGameScreen from '../../src/ui/OnlineGameScreen'
 import { ProductionPanels } from '../../src/ui/ProductionPanels'
 
@@ -114,6 +114,37 @@ describe('the mixer panel (dispenser)', () => {
     expect(tail.text).toContain('White 2.3 oz of 3')
     const { container } = setup({ ...BASE, mixer: MIXER })
     expect(container.querySelector('.cup-stream')).toBeNull()
+  })
+
+  it('shows the paint in the cup as one mixed color, bluer as blue is added', () => {
+    const cup = (ounces: Ounces) => {
+      const { container, unmount } = setup({ ...BASE, mixer: { ...MIXER, ounces } })
+      const paint = [...container.querySelectorAll<HTMLElement>('.cup-paint')].map((p) => ({
+        background: p.style.background,
+        height: p.style.height,
+      }))
+      unmount()
+      return paint
+    }
+    const rgb = (css: string) => css.match(/\d+/g)!.map(Number)
+    expect(cup(toOunces({}))).toEqual([])
+    const white = cup(toOunces({ white: 3 }))
+    const tinted = cup(toOunces({ white: 3, blue: 0.5 }))
+    const bluer = cup(toOunces({ white: 3, blue: 1.5 }))
+    // One fill, not a layer per ingredient, as high as all the paint.
+    expect(tinted).toHaveLength(1)
+    expect(tinted[0].height).toBe(`${(3.5 / 5) * 100}%`)
+    // The sim's own mix color, the one the cans in the store are drawn in.
+    const channels = (c: number) => [c >> 16, (c >> 8) & 0xff, c & 0xff]
+    expect(rgb(white[0].background)).toEqual(channels(swatchColor(toOunces({ white: 3 }))!))
+    expect(rgb(tinted[0].background)).toEqual(
+      channels(swatchColor(toOunces({ white: 3, blue: 0.5 }))!)
+    )
+    // More blue: less red, so a bluer white each time.
+    const [w, t, b] = [white, tinted, bluer].map((c) => rgb(c[0].background))
+    expect(t[0]).toBeLessThan(w[0])
+    expect(b[0]).toBeLessThan(t[0])
+    expect(b[2]).toBeGreaterThan(b[0])
   })
 
   it('pours while a canister key is held and stops when it is let go', () => {
