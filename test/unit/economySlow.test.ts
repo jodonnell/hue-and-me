@@ -35,7 +35,11 @@ describe('the economy simulation with a slow pair', () => {
   it('still affords the second and third shakers and machines past them', () => {
     for (const run of slow) {
       expect(run.shakerBoughtAfterDay[0]).toBeLessThanOrEqual(9)
-      expect(run.shakerBoughtAfterDay[1]).toBeLessThanOrEqual(16)
+      // 7.2: 16 → 17 (seed 1 buys it after day 17, 16 with only full cans ordered). Small cans
+      // have tighter tolerances, and this pair's slips are whole tenths of an ounce whatever the
+      // can, so it spoils more of them: over seeds 1–6 it loses 22% of its customers instead of
+      // 20%, and saves up more slowly. 7.3's lower prices for small cans won't fix that.
+      expect(run.shakerBoughtAfterDay[1]).toBeLessThanOrEqual(17)
       const bought = run.days.flatMap((d) => d.bought)
       // 5.10: the warehouse comes with the store; the cash goes on machines beyond shakers.
       expect(bought).not.toContain('warehouse')

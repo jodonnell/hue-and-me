@@ -513,6 +513,16 @@ function migrateV15(save: Fields): Fields {
   return { ...save, version: 16, campaign: { ...rest, shelves } }
 }
 
+/**
+ * Format 16 → format 17 (7.2: orders in any size). Nothing changes shape: a kept can's paint
+ * already records its ounces, and from 17 on it fills an item of any amount it sells at (a can
+ * just under a full one may now also count as 3 oz). Saves hold no orders, so the bump only marks
+ * the new meaning.
+ */
+function migrateV16(save: Fields): Fields {
+  return { ...save, version: 17 }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -530,6 +540,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   13: migrateV13,
   14: migrateV14,
   15: migrateV15,
+  16: migrateV16,
 }
 
 export interface FormatOptions {

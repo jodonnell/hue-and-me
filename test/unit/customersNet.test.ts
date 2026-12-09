@@ -64,7 +64,7 @@ function stateWithCustomers(): GameState {
       {
         number: 1,
         customerId: 'customer-2',
-        items: [{ color: 'BLU-02', sheen: 'matte', status: 'toDo' }],
+        items: [{ color: 'BLU-02', sheen: 'matte', amount: 400, status: 'toDo' }],
         placedTick: 0,
         status: 'open',
         claims: [],

@@ -4,7 +4,7 @@ import {
   canInSlot,
   hammerTicks,
   isAutoLid,
-  matchMix,
+  matchCan,
   sealTicks,
   shakerTicks,
   formatOunces,
@@ -47,12 +47,14 @@ export function mixerIcons(state: GameState, config: Config = CONFIG): MixerIcon
   const working = productionOpen(state)
   for (const station of state.layout.stations) {
     if (station.type !== 'mixer') continue
-    const target = canInSlot(state, station.id, 0)?.ounces
-    if (!target || totalOunces(target) === 0) continue
-    const match = matchMix(target, config)
+    const can = canInSlot(state, station.id, 0)
+    const target = can?.ounces
+    if (!can || !target || totalOunces(target) === 0) continue
+    // 7.2: while it's being mixed, only a full can is named as a color (see `matchCan`).
+    const match = matchCan(can, config)
     const text =
       match.kind === 'color'
-        ? `${match.color.code} ${match.color.name}${match.accuracy === 'perfect' ? ' ★' : ''}`
+        ? `${formatOunces(match.amount)} oz ${match.color.code} ${match.color.name}${match.accuracy === 'perfect' ? ' ★' : ''}`
         : match.kind === 'custom'
           ? 'Custom mix'
           : `${formatOunces(totalOunces(target))} oz`

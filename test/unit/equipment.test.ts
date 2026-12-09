@@ -599,7 +599,8 @@ describe('machine states', () => {
       [
         testCan('can-1', inSlot('mixer-1'), {
           sheen: 'matte',
-          ounces: toOunces({ white: 1 }),
+          // 7.2: short of any amount of any color (1 oz of White would be 1 oz White).
+          ounces: toOunces({ white: 1.6 }),
           state: 'mixing',
         }),
         testCan(

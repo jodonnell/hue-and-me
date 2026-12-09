@@ -69,6 +69,7 @@ import {
   type TileKind,
   type TileZone,
   type Unlocks,
+  orderAmounts,
 } from '@/src/sim'
 import { NET_CONFIG } from './config'
 
@@ -529,7 +530,10 @@ function decodeOrderItem(value: unknown, config: Config): OrderItem | null {
   const color = config.colors.find((c) => c.code === rawColor)?.code
   const sheen = oneOf(SHEEN_IDS, field(value, 'sheen'))
   const status = oneOf(ORDER_ITEM_STATUSES, field(value, 'status'))
-  return color && sheen && status ? { color, sheen, status } : null
+  // 7.2: one of the order amounts, in hundredths of an ounce.
+  const rawAmount = field(value, 'amount')
+  const amount = orderAmounts(config).find((a) => a === rawAmount)
+  return color && sheen && status && amount !== undefined ? { color, sheen, amount, status } : null
 }
 
 /**

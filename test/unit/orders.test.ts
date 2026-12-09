@@ -26,7 +26,7 @@ const SCALE = CONFIG.positionScale
 const center = (t: number) => t * SCALE + SCALE / 2
 
 function item(color: string, sheen: OrderItem['sheen'] = 'matte'): OrderItem {
-  return { color, sheen, status: 'toDo' }
+  return { color, sheen, amount: 400, status: 'toDo' }
 }
 
 function order(number: number, items: OrderItem[], customerId = `customer-${number}`): Order {
@@ -92,7 +92,16 @@ describe('ticket contents', () => {
       {
         orderNumber: 1,
         customerId: 'customer-1',
-        items: [{ color: 'BLU-02', sheen: 'semiGloss', price: 31, status: 'toDo', onShelf: false }],
+        items: [
+          {
+            color: 'BLU-02',
+            sheen: 'semiGloss',
+            amount: 400,
+            price: 31,
+            status: 'toDo',
+            onShelf: false,
+          },
+        ],
         total: 31,
         status: 'toDo',
         patienceSeconds: Math.ceil(1000 / CONFIG.tickRate),

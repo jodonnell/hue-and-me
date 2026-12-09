@@ -8,8 +8,11 @@ import {
   TICKET_STATUS_LABELS,
   claimText,
   customerLabel,
+  itemAmountText,
   itemColorName,
+  itemText,
   itemSwatch,
+  smallAmount,
   patienceShare,
   patienceText,
 } from './ticketText'
@@ -100,7 +103,7 @@ const TicketCard = memo(function TicketCard({
 }: TicketCardProps) {
   const claim = claimText(ticket, partnerName)
   const description = `Order ${ticket.orderNumber}: ${ticket.items
-    .map((i) => `${itemColorName(i)}, ${sheenName(i.sheen)}${i.onShelf ? ' (on the shelf)' : ''}`)
+    .map((i) => `${itemText(i)}, ${sheenName(i.sheen)}${i.onShelf ? ' (on the shelf)' : ''}`)
     .join('; ')}. ${TICKET_STATUS_LABELS[ticket.status]}. ${patienceText(ticket)}${
     claim ? `. ${claim}` : ''
   }`
@@ -128,6 +131,9 @@ const TicketCard = memo(function TicketCard({
           {ticket.items.map((item, index) => (
             <span key={index} className={`ticket-card-item item-${item.status}`}>
               <Swatch item={item} />
+              <span className={`ticket-card-amount${smallAmount(item) ? ' is-small' : ''}`}>
+                {itemAmountText(item)}
+              </span>
               {itemColorName(item)}
               <abbr className="ticket-card-sheen" title={sheenName(item.sheen)}>
                 {SHEEN_SHORT_NAMES[item.sheen]}
@@ -249,8 +255,15 @@ export function OrdersPanel({
                       <Swatch item={item} />
                       <span className="order-item-body">
                         <span>
-                          <strong className="color-code">{itemColorName(item)}</strong>,{' '}
-                          {sheenName(item.sheen)}
+                          <strong className="color-code">
+                            <span
+                              className={`order-item-amount${smallAmount(item) ? ' is-small' : ''}`}
+                            >
+                              {itemAmountText(item)}
+                            </span>{' '}
+                            {itemColorName(item)}
+                          </strong>
+                          , {sheenName(item.sheen)}
                         </span>
                         <span className="order-item-status">
                           <span aria-hidden="true">{ITEM_STATUS_MARKS[item.status]} </span>

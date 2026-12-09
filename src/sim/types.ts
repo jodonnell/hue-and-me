@@ -778,6 +778,12 @@ export interface OrderItem {
   /** Catalog color code. */
   color: string
   sheen: SheenId
+  /**
+   * The amount of paint asked for (7.2), in hundredths of an ounce: one of `orderAmountsOunces`
+   * (most a full can). Only a can that sells as the item's color at this amount fills it
+   * (`canMatchesItem`).
+   */
+  amount: number
   status: OrderItemStatus
 }
 

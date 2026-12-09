@@ -2,11 +2,11 @@ import { CONFIG, type Config } from './config'
 import { collectionSpotOf, collectionSpots, type CollectionSpot } from './customers'
 import {
   bundleSlotOf,
-  canMatchesItem,
   carriedCans,
   deliverableOrder,
   handOver,
   onCustomerFloor,
+  pairCansWithItems,
   planDelivery,
 } from './delivery'
 import { interactionPoint } from './interaction'
@@ -78,10 +78,11 @@ function onDesk(state: Pick<GameState, 'layout'>, can: Readonly<Can>): boolean {
 /**
  * The finished cans on front counter or pickup area slots that waiting customers will collect
  * (see the top of the file; a bundle set aside in the pickup area is `ready`, not `finished`,
- * and goes to its own order), in can order (cans don't record when they were set down): each
- * goes to the oldest waiting order with an item it matches exactly that's neither delivered,
- * set aside in the pickup area, nor taken by an earlier desk can. Paint no waiting order wants
- * stays where it is.
+ * and goes to its own order), in can order (cans don't record when they were set down): the
+ * oldest waiting order takes first, as many desk cans as it can each to an item it matches
+ * exactly that's neither delivered nor set aside in the pickup area (7.2: `pairCansWithItems`,
+ * so a can that sells at two amounts doesn't take the item another can needs; earlier cans
+ * first), then the next order from what's left. Paint no waiting order wants stays where it is.
  */
 export function deskClaims(state: GameState, config: Config = CONFIG): DeskClaim[] {
   if (state.orders.length === 0) return []
@@ -90,21 +91,26 @@ export function deskClaims(state: GameState, config: Config = CONFIG): DeskClaim
   const waiting = waitingCustomers(state)
   const taken = assignedItemKeys(state)
   const claims: DeskClaim[] = []
-  for (const can of counterCans) {
-    for (const { customer, order } of waiting) {
-      const item = order.items.findIndex(
-        (it, i) =>
-          it.status !== 'delivered' &&
-          !taken.has(`${order.number}/${i}`) &&
-          canMatchesItem(can, it, config)
-      )
-      if (item < 0) continue
-      taken.add(`${order.number}/${item}`)
-      claims.push({ canId: can.id, customerId: customer.id, order: order.number, item })
-      break
+  let left = counterCans
+  for (const { customer, order } of waiting) {
+    if (left.length === 0) break
+    const free = order.items.flatMap((it, i) =>
+      it.status !== 'delivered' && !taken.has(`${order.number}/${i}`) ? [i] : []
+    )
+    // 7.2: the most of its items filled, a can that sells at two amounts on the one it's shown
+    // as (`pairCansWithItems`), not the first it fits.
+    const pairs = pairCansWithItems(left, order, free, config)
+    for (const [c, item] of pairs) {
+      claims.push({ canId: left[c].id, customerId: customer.id, order: order.number, item })
     }
+    const used = new Set(pairs.map(([c]) => left[c].id))
+    left = left.filter((can) => !used.has(can.id))
   }
-  return claims
+  return claims.sort(
+    (a, b) =>
+      counterCans.findIndex((c) => c.id === a.canId) -
+      counterCans.findIndex((c) => c.id === b.canId)
+  )
 }
 
 /** Where a customer should collect: a spot of one station, or any spot, near `from`. */

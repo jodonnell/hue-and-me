@@ -359,7 +359,7 @@ describe('the color book', () => {
         />
       </SettingsContext>
     )
-    const pinned = screen.getByRole('radio', { name: /Pinned Sky Blue/ })
+    const pinned = screen.getByRole('radio', { name: /Pinned 4 oz Sky Blue/ })
     expect(pinned).toBeChecked()
     fireEvent.click(pinned)
     // Its recipe's marks (White, then Blue) are on the measuring cup.

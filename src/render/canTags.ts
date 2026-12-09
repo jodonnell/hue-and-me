@@ -27,8 +27,8 @@ import {
 export interface CanTag {
   canId: string
   /**
-   * The catalog code ("BLU-02"), "Custom", or a part-filled can's ounces ("W1 B1 · 2/4 oz"); on a
-   * shelf followed by the sheen's short name ("BLU-02 SG").
+   * The amount and catalog code ("4 oz BLU-02"), "Custom", or a part-filled can's ounces ("W1 B1 ·
+   * 2/4 oz"); on a shelf followed by the sheen's short name ("4 oz BLU-02 SG").
    */
   text: string
   /** Display color of the paint (looks only). */
@@ -48,9 +48,10 @@ export interface CanTag {
 }
 
 /**
- * What a can's tag says: the catalog code of the color it sells as, with a star for a perfect mix
- * ("BLU-02 ★", 5.4), "Custom" for paint that can't be sold, and for a can still being mixed that
- * isn't a color yet its ounces by short ingredient id and the total ("W1.2 B0.9 · 2.1 oz").
+ * What a can's tag says: the amount it's shown as (`matchCan`) and the catalog code of the color it
+ * sells as (7.2: "2 oz BLU-02"), with a star for a perfect mix ("4 oz BLU-02 ★", 5.4), "Custom"
+ * for paint that can't be sold, and for a can still being mixed that isn't a full can of a color
+ * its ounces by short ingredient id and the total ("W1.2 B0.9 · 2.1 oz").
  * Nothing for an empty can.
  */
 export function canTagText(
@@ -59,7 +60,9 @@ export function canTagText(
 ): string | null {
   const match = matchCan({ ounces: can.ounces, state: can.state ?? 'mixing' }, config)
   if (match.kind === 'color') {
-    return match.accuracy === 'perfect' ? `${match.color.code} ★` : match.color.code
+    // 7.2: the amount it's shown as comes first ("2 oz BLU-02").
+    const text = `${formatOunces(match.amount)} oz ${match.color.code}`
+    return match.accuracy === 'perfect' ? `${text} ★` : text
   }
   if (match.kind === 'custom') return 'Custom'
   if (match.kind !== 'partial') return null
@@ -122,7 +125,7 @@ export function canTags(state: GameState, config: Config = CONFIG): CanTag[] {
  */
 export interface ShelfCard {
   canId: string
-  /** "BLU-02 Sky Blue", "Custom mix" or "W1.2 B0.9 · 2.1 oz". */
+  /** "4 oz BLU-02 Sky Blue", "Custom mix" or "W1.2 B0.9 · 2.1 oz". */
   title: string
   /** The sheen's name ("Semi-Gloss"), or "No sheen", and the can's state if it isn't finished. */
   detail: string
@@ -149,7 +152,7 @@ export function shelfCard(
   const match = matchCan(can, config)
   const title =
     match.kind === 'color'
-      ? `${match.color.code} ${match.color.name}`
+      ? `${formatOunces(match.amount)} oz ${match.color.code} ${match.color.name}`
       : match.kind === 'custom'
         ? 'Custom mix'
         : (canTagText(can, config) ?? 'Empty can')

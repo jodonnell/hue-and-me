@@ -409,7 +409,9 @@ describe('lights out', () => {
       orders: [1, 2].map((number) => ({
         number,
         customerId: `customer-${number + 1}`,
-        items: [{ color: 'WHT-01', sheen: 'matte' as const, status: 'ready' as const }],
+        items: [
+          { color: 'WHT-01', sheen: 'matte' as const, amount: 400, status: 'ready' as const },
+        ],
         placedTick: 0,
         status: 'open' as const,
         claims: [],

@@ -77,7 +77,7 @@ export function sheenName(sheen: SheenId): string {
 
 /**
  * "Empty can", "Empty can (Matte)", "W1.2 B0.9 (2.1 oz), Matte (mixing)", "Custom mix, Matte
- * (loose lid)", "BLU-02 Sky Blue, Satin (finished)". Colors are named by code and name, never by
+ * (loose lid)", "4 oz BLU-02 Sky Blue, Satin (finished)" (7.2: its amount). Colors are named by code and name, never by
  * look alone.
  */
 export function describeCan(can: {
@@ -90,7 +90,7 @@ export function describeCan(can: {
   const match = matchCan(can)
   const paint =
     match.kind === 'color'
-      ? `${match.color.code} ${match.color.name}`
+      ? `${formatOunces(match.amount)} oz ${match.color.code} ${match.color.name}`
       : match.kind === 'custom'
         ? 'Custom mix'
         : `${ouncesText(can.ounces)} (${formatOunces(totalOunces(can.ounces))} oz)`

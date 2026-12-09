@@ -72,7 +72,9 @@ describe('each step', () => {
       d.state.layout.stations.filter((s) => s.type === 'register').map((s) => s.id)
     )
     d.takeOrder('p1')
-    expect(d.state.orders[0].items).toEqual([{ color: 'WHT-01', sheen: 'matte', status: 'toDo' }])
+    expect(d.state.orders[0].items).toEqual([
+      { color: 'WHT-01', sheen: 'matte', amount: 400, status: 'toDo' },
+    ])
     d.step()
     expect(step(d.state)).toBe('colorBook')
   })
@@ -418,8 +420,8 @@ describe('the tutorial and campaigns', () => {
     expect(d.state.tick).toBe(1063)
     expect(d.state.rng).toEqual({ seed: 503953285 })
     expect(d.state.orders.map((o) => [o.customerId, o.items])).toEqual([
-      ['customer-1', [{ color: 'WHT-01', sheen: 'semiGloss', status: 'toDo' }]],
-      ['customer-2', [{ color: 'WHT-01', sheen: 'semiGloss', status: 'toDo' }]],
+      ['customer-1', [{ color: 'WHT-01', sheen: 'semiGloss', amount: 400, status: 'toDo' }]],
+      ['customer-2', [{ color: 'WHT-01', sheen: 'semiGloss', amount: 400, status: 'toDo' }]],
     ])
   })
 })

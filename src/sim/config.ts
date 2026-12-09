@@ -656,6 +656,15 @@ const values = {
    */
   canSizeOunces: 4,
   /**
+   * The amounts (ounces, ascending) a can in an order may ask for (7.2: "most will say I'd like 4 oz
+   * of Butter Up, but some might ask for 1–3 oz"). The last is a full can (`canSizeOunces`). A can
+   * fills an item when it sells as the item's color at the item's amount (`sellsAs`): a full can
+   * doesn't fill a 2 oz order, and two 2 oz cans don't make a 4 oz one. It's shown as the amount
+   * nearest its total it sells at (`matchMix`). How often customers ask for each is
+   * `customers.amountWeights`.
+   */
+  orderAmountsOunces: [1, 2, 3, 4],
+  /**
    * Hold-to-pour mixing (5.4, from the user's sketch). Ounces in cans and stock are kept in whole
    * hundredths of an ounce (`OUNCE_UNITS`), so pouring is exact on every machine.
    */
@@ -695,6 +704,15 @@ const values = {
      * any ingredient and no customer will pay for it.
      */
     saleToleranceOunces: 0.75,
+    /**
+     * 7.2: both tolerances are for a full can and scale with the amount (`amount / canSizeOunces`
+     * of each: ±0.375 and ±0.125 oz at 2 oz), but never below these, which only a 1 oz can
+     * reaches (±0.19 / ±0.06 oz scaled). The perfect band stays a little wider than one tap of a
+     * canister (about 0.06 oz). The sale band must stay under one part at 1 oz (0.25 oz), or
+     * paint missing an ingredient altogether would sell (0.7 oz of White as 1 oz of Sky Blue).
+     */
+    minSaleToleranceOunces: 0.2,
+    minPerfectToleranceOunces: 0.08,
   },
   /** Seconds of holding Interact at the lid station to hammer a loose lid sealed. */
   hammerSeconds: 2.5,
@@ -1258,6 +1276,18 @@ const values = {
       fromDay: number
       byComplexity: number[]
     }[],
+    /**
+     * How often each can in an order asks for each amount (7.2), by its ounces (each one of
+     * `orderAmountsOunces`; an amount left out weighs 0), from day `fromDay` on (rows in day
+     * order; before the first row every can is a full one). Weights are relative and whole. From
+     * the start 3 in 4 cans are 4 oz (12 of 16) and the rest spread over 1–3 oz (3 oz a little
+     * more often); from day 16 small cans get a little more common (10 of 16 full). The tutorial's
+     * customers always ask for a full can. See `amountWeights` in `demand.ts`.
+     */
+    amountWeights: [
+      { fromDay: 1, byOunces: { 1: 1, 2: 1, 3: 2, 4: 12 } },
+      { fromDay: 16, byOunces: { 1: 2, 2: 2, 3: 2, 4: 10 } },
+    ] as { fromDay: number; byOunces: Record<number, number> }[],
     /**
      * Queue patience: from arriving until their order is taken. 5.10: 45 → 50 s, since whoever
      * would take the order is now often in the warehouse fetching a case or a cartridge.

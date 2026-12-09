@@ -111,7 +111,7 @@ function order(number: number, color: string, placedTick: number): Order {
   return {
     number,
     customerId: `customer-${number}`,
-    items: [{ color, sheen: 'matte', status: 'inProgress' }],
+    items: [{ color, sheen: 'matte', amount: 400, status: 'inProgress' }],
     placedTick,
     status: 'open',
     claims: [],

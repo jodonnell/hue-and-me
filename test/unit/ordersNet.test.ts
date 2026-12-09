@@ -4,6 +4,7 @@ import { createGuestInputQueue } from '@/src/session'
 import {
   CONFIG,
   createGame,
+  finishedCanContents,
   materialCost,
   toOunces,
   type Config,
@@ -44,7 +45,7 @@ function storeWithOrders(): GameState {
   const order = (n: number, color: string): Order => ({
     number: n,
     customerId: `customer-${n}`,
-    items: [{ color, sheen: 'matte', status: 'toDo' }],
+    items: [{ color, sheen: 'matte', amount: 400, status: 'toDo' }],
     placedTick: 0,
     status: 'open',
     claims: [],
@@ -224,5 +225,71 @@ describe('tickets in networked play', () => {
     expect(pair.host.state.orders.map((o) => o.items[0].status)).toEqual(['toDo', 'toDo'])
     expect(pair.guest.getHud().tickets.map((t) => t.items[0].status)).toEqual(['toDo', 'toDo'])
     expect(pair.guest.getFrame().current.orders).toEqual(pair.host.state.orders)
+  })
+
+  it('carries a 2 oz order to the guest, who completes it with a 2 oz can, paid once (7.2)', async () => {
+    const start = storeWithOrders()
+    const small = (ounces: Parameters<typeof toOunces>[0]) => ({
+      ...finishedCanContents('BLU-02', 'matte'),
+      ounces: toOunces(ounces),
+      cost: materialCost(toOunces(ounces), 'matte'),
+    })
+    // Customer #1 wants 2 oz of Sky Blue. The host stands by them with a full can, the guest with
+    // a 2 oz one.
+    const initialState: GameState = {
+      ...start,
+      orders: start.orders.map((o) =>
+        o.number === 1 ? { ...o, items: [{ ...o.items[0], amount: 200 }] } : o
+      ),
+      players: start.players.map((p) =>
+        p.id === 'p2'
+          ? { ...p, x: center(4), y: center(8) - 400 }
+          : { ...p, x: center(4), y: center(8) + 400 }
+      ),
+      cans: [
+        testCan('can-1', { kind: 'player', playerId: 'p1' }, small({ white: 3, blue: 1 })),
+        testCan('can-2', { kind: 'player', playerId: 'p2' }, small({ white: 1.5, blue: 0.5 })),
+      ],
+      nextCanId: 3,
+    }
+    const pair = await netGamePair({ initialState })
+    await pair.run(1000)
+    expect(pair.guest.getHud().tickets[0].items[0]).toMatchObject({ color: 'BLU-02', amount: 200 })
+    expect(pair.guest.getFrame().current.orders).toEqual(pair.host.state.orders)
+    // The full can doesn't fill it: refused, nothing paid.
+    const cash = pair.host.state.cash
+    expect(pair.host.getHud().focus?.action).toBe('unavailable')
+    pair.hostKeys.press('interact')
+    await pair.run(300)
+    expect(pair.host.state.cash).toBe(cash)
+    expect(pair.host.state.cans.map((c) => c.id)).toEqual(['can-1', 'can-2'])
+    // The guest's 2 oz can is taken and paid for, once.
+    expect(pair.guest.getHud().focus?.action).toBe('deliver')
+    pair.guestKeys.press('interact')
+    await pair.run(300)
+    expect(pair.host.state.cans.map((c) => c.id)).toEqual(['can-1'])
+    expect(pair.host.state.orders.map((o) => o.number)).toEqual([2])
+    expect(pair.host.state.stats.cansSold).toBe(1)
+    expect(pair.host.state.cash).toBeGreaterThan(cash)
+    const paid = pair.host.state.cash
+    await pair.run(300)
+    expect(pair.host.state.cash).toBe(paid)
+    expect(pair.guest.getHud().tickets.map((t) => t.orderNumber)).toEqual([2])
+  })
+
+  it('refuses an order item of an amount no order may ask for', () => {
+    const { layout, ...rest } = storeWithOrders()
+    const order = rest.orders[0]
+    const withAmount = (amount: unknown) => ({
+      ...rest,
+      orders: [{ ...order, items: [{ ...order.items[0], amount }] }, rest.orders[1]],
+    })
+    const good = withAmount(100)
+    expect(decodeSnapshotState(json(good), layout)).toEqual(good)
+    for (const amount of [250, 0, 500, '200', undefined]) {
+      const bad = withAmount(amount)
+      expect(() => decodeSnapshotState(json(bad), layout)).not.toThrow()
+      expect(decodeSnapshotState(json(bad), layout)).toBeNull()
+    }
   })
 })

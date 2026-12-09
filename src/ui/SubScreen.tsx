@@ -23,7 +23,10 @@ export function SubScreen({ screen, onBack }: SubScreenProps) {
         ready.
       </p>
       <ul className="how-to-list">
-        <li>Customers queue at the register and ask for a paint color and sheen.</li>
+        <li>
+          Customers queue at the register and ask for a paint color and sheen, most for a full 4 oz
+          can, some for less: pour just the amount on their ticket.
+        </li>
         <li>
           Grab an empty can, pick a sheen, mix the color from its recipe in parts, hammer a lid on,
           then let the shaker do its work.

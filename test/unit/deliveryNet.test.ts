@@ -51,6 +51,7 @@ function order(number: number, count = 1, status: 'toDo' | 'ready' = 'toDo'): Or
     items: Array.from({ length: count }, () => ({
       color: 'BLU-02',
       sheen: 'matte' as const,
+      amount: 400,
       status,
     })),
     placedTick: 0,
@@ -170,7 +171,10 @@ describe('delivery in snapshots', () => {
       {
         cans: [],
         orders: [
-          { ...order(1, 1), items: [{ color: 'BLU-02', sheen: 'matte', status: 'delivered' }] },
+          {
+            ...order(1, 1),
+            items: [{ color: 'BLU-02', sheen: 'matte', amount: 400, status: 'delivered' }],
+          },
         ],
       },
       { cans: [], customers: [] },
@@ -226,7 +230,9 @@ describe('a full order in networked play', () => {
     await pair.run(1500)
     expect(pair.host.state.orders).toHaveLength(1)
     const placed = pair.host.state.orders[0]
-    expect(placed.items).toEqual([{ color: 'WHT-01', sheen: 'matte', status: 'inProgress' }])
+    expect(placed.items).toEqual([
+      { color: 'WHT-01', sheen: 'matte', amount: 400, status: 'inProgress' },
+    ])
     expect(pair.guest.getHud().tickets[0]).toMatchObject({ orderNumber: placed.number })
 
     const customer = pair.host.state.customers[0]

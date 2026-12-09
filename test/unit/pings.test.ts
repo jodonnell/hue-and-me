@@ -63,7 +63,7 @@ function order(n: number, status: Order['status'] = 'open'): Order {
   return {
     number: n,
     customerId: `customer-${n}`,
-    items: [{ color: 'BLU-02', sheen: 'matte', status: 'toDo' }],
+    items: [{ color: 'BLU-02', sheen: 'matte', amount: 400, status: 'toDo' }],
     placedTick: 0,
     status,
     claims: [],

@@ -11,6 +11,9 @@ import {
 } from '../../src/save'
 import {
   CONFIG,
+  canAmount,
+  canMatchesItem,
+  toOunces,
   emptyStats,
   emptyCanContents,
   hammerTicks,
@@ -303,7 +306,7 @@ describe('parseSave', () => {
         },
       }),
     })
-    expect(SAVE_FORMAT_VERSION).toBe(16)
+    expect(SAVE_FORMAT_VERSION).toBe(17)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -1062,5 +1065,26 @@ describe('format 14: arranging everything inside (6.8)', () => {
         error: 'invalid',
       })
     }
+  })
+})
+
+describe('format 17: orders in any size (7.2)', () => {
+  it('loads a format 16 save as it is', () => {
+    expect(SAVE_FORMAT_VERSION).toBe(17)
+    expect(parseSave(raw({ version: 16 }))).toEqual({ ok: true, save: sampleSave() })
+  })
+
+  it('keeps a small can’s amount on the shelf: it loads as the 2 oz can it was', () => {
+    const ounces = toOunces({ white: 1.5, blue: 0.5 })
+    const small = { ...storedCan(), ounces, cost: materialCost(ounces, 'matte') }
+    const loaded = parseSave(rawCampaign({ storedCans: [small] }))
+    expect(loaded.ok).toBe(true)
+    if (!loaded.ok) return
+    const game = createGameFromCampaign(1, loaded.save.campaign)
+    const [can] = game.cans
+    expect(can.ounces).toEqual(ounces)
+    expect(canAmount(can.ounces)).toBe(200)
+    expect(canMatchesItem(can, { color: 'BLU-02', sheen: 'matte', amount: 200 })).toBe(true)
+    expect(canMatchesItem(can, { color: 'BLU-02', sheen: 'matte', amount: 400 })).toBe(false)
   })
 })

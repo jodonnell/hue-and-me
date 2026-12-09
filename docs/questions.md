@@ -10,6 +10,9 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Warehouse shelf spots (playtest: shelves).** Default: two single shelves against the warehouse's east wall, in its two bottom rows. Alternative: one two-tile shelf, or along another wall.
 - **Recipe parts in the mixer panel (7.1).** The panel was stripped to "no words to read"; 7.1 adds one line under the recipe list with the chosen recipe in parts ("3 parts White, 1 part Yellow"). Default: keep it. Alternative: parts only in the cup marks' tooltips.
 - **How parts are written in the color book (7.1).** Default: full words, one ingredient per line ("3 parts White, 1 part Blue"). Alternative: a shorter "3 White : 1 Blue".
+- **Order amounts (7.2).** Default: about 3 in 4 cans are 4 oz, the rest 1–3 oz (small ones a bit more common from day 16). Alternative: other weights, or small amounts only later in the campaign.
+- **Tolerance on small cans (7.2).** Default: how close a mix must be scales with the amount (a 2 oz can allows half the 4 oz tolerance), down to ±0.2 oz at 1 oz, so small cans take more care. Alternative: the same ±0.75 / ±0.25 oz at every amount (easy small cans, but 0.7 oz of plain White would sell as 1 oz of Sky Blue).
+- **Size on every tag (7.2).** Default: every can's tag and ticket line shows its size, "4 oz" included. Alternative: show only sizes under 4 oz.
 - **Order size (matters in Task 2).** Default: 1 can per order on days 1–4, up to 2 from day 5, up to 3 from day 10.
 - **Mixer after confirming (matters in Task 2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
 - **Pickup area size (matters in Task 2).** Default: holds bundles for up to 3 orders at once (configurable).

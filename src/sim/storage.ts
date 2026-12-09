@@ -3,10 +3,10 @@ import { tileCenter } from './game'
 import { log } from './log'
 import { isPlayerPlacementFree } from './movement'
 import { matchItemsToCans } from './orders'
-import { colorByCode, sellsAs } from './paint'
+import { canMatchesItem } from './delivery'
 import { isOnShelf } from './review'
 import { footprintTiles, isSolidTile, reachableTiles } from './store'
-import type { GameState, Ounces, Player, Station, StoreLayout, TilePoint } from './types'
+import type { GameState, Player, Station, StoreLayout, TilePoint } from './types'
 
 /*
  * The completed-paint shelf and its upgrades (the Leftover paint spec; playtest: shelves of 2
@@ -342,15 +342,9 @@ export function storedPaintMatches(state: GameState, config: Config = CONFIG): S
     if (!can || can.state !== 'finished' || !isOnShelf(can, state.layout)) continue
     const order = state.orders.find((o) => o.number === match.orderNumber)
     const item = order?.items[match.item]
-    if (!item || item.sheen !== can.sheen || !sellsAsCode(can.ounces, item.color, config)) continue
+    if (!item || !canMatchesItem(can, item, config)) continue
     result.push(match)
   }
   const rank = (m: StoredPaintMatch) => state.orders.findIndex((o) => o.number === m.orderNumber)
   return result.sort((a, b) => rank(a) - rank(b) || a.item - b.item)
-}
-
-/** True if the paint sells as the catalog color with this code (see `sellsAs` in `paint.ts`). */
-function sellsAsCode(ounces: Readonly<Ounces>, code: string, config: Config): boolean {
-  const color = colorByCode(code, config)
-  return color !== undefined && sellsAs(ounces, color, config)
 }

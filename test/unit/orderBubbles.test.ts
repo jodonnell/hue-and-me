@@ -103,9 +103,19 @@ function order(number: number, items: Order['items'], placedTick = 10): Order {
   return { number, customerId: `customer-${number}`, items, placedTick, status: 'open', claims: [] }
 }
 
-const SKY_MATTE = { color: 'BLU-02', sheen: 'matte' as const, status: 'toDo' as const }
-const BUTTER_SATIN = { color: 'YLW-02', sheen: 'satin' as const, status: 'toDo' as const }
-const WHITE_EGG = { color: 'WHT-01', sheen: 'eggshell' as const, status: 'toDo' as const }
+const SKY_MATTE = { color: 'BLU-02', sheen: 'matte' as const, amount: 400, status: 'toDo' as const }
+const BUTTER_SATIN = {
+  color: 'YLW-02',
+  sheen: 'satin' as const,
+  amount: 400,
+  status: 'toDo' as const,
+}
+const WHITE_EGG = {
+  color: 'WHT-01',
+  sheen: 'eggshell' as const,
+  amount: 400,
+  status: 'toDo' as const,
+}
 
 /** A store at tick `now` with these orders, each customer waiting in the store. */
 function withOrders(orders: Order[], now = 100): GameState {
@@ -154,7 +164,8 @@ describe('order bubbles: what they show', () => {
     expect(bubble.cells).toEqual([
       {
         code: 'BLU-02',
-        name: 'Sky Blue',
+        name: '4 oz Sky Blue',
+        amount: 400,
         swatch: swatchColor(recipeOunces(colorByCode('BLU-02')!)),
         sheen: 'matte',
         sheenShort: 'M',

@@ -3,18 +3,20 @@ import { CONFIG, secondsToTicks, type Config } from './config'
 import { collectionSpotOf } from './customers'
 import { addStats, recordMixBonus, recordSale, recordTip, zeroStats, type Sale } from './ledger'
 import { log } from './log'
-import { assignedItemKeys, orderItemPrice, orderTotal } from './orders'
+import { assignedItemKeys, canCountsForItem, orderItemPrice, orderTotal } from './orders'
 import {
   INGREDIENT_IDS,
+  canAmount,
   colorByCode,
   formatOunces,
   matchMix,
   mixAccuracy,
   closestColor,
-  recipeOunces,
+  recipeForAmount,
+  recipeUnits,
   roundDollars,
   sellsAs,
-  toUnits,
+  tolerancesAt,
 } from './paint'
 import { tileAt } from './store'
 import type {
@@ -125,14 +127,21 @@ export function canGroupProblem(
   return sameBundle || allLeftover ? null : 'mixed group'
 }
 
-/** True if the can sells as the item's color, in its sheen (state not checked; see `sellsAs`). */
+/**
+ * True if the can sells as the item's color at the item's amount (7.2), in its sheen (state not
+ * checked; see `sellsAs`).
+ */
 export function canMatchesItem(
   can: Readonly<Pick<Can, 'ounces' | 'sheen'>>,
-  item: Readonly<Pick<OrderItem, 'color' | 'sheen'>>,
+  item: Readonly<Pick<OrderItem, 'color' | 'sheen' | 'amount'>>,
   config: Config = CONFIG
 ): boolean {
   const color = colorByCode(item.color, config)
-  return color !== undefined && can.sheen === item.sheen && sellsAs(can.ounces, color, config)
+  return (
+    color !== undefined &&
+    can.sheen === item.sheen &&
+    sellsAs(can.ounces, color, config, item.amount)
+  )
 }
 
 /**
@@ -141,11 +150,11 @@ export function canMatchesItem(
  */
 export function mixBonusFor(
   can: Readonly<Pick<Can, 'ounces'>>,
-  item: Readonly<Pick<OrderItem, 'color' | 'sheen'>>,
+  item: Readonly<Pick<OrderItem, 'color' | 'sheen' | 'amount'>>,
   config: Config = CONFIG
 ): number {
   const color = colorByCode(item.color, config)
-  if (!color || mixAccuracy(can.ounces, color, config) !== 'perfect') return 0
+  if (!color || mixAccuracy(can.ounces, color, config, item.amount) !== 'perfect') return 0
   const percent = Number.isFinite(config.pricing.perfectMixBonusPercent)
     ? Math.max(0, config.pricing.perfectMixBonusPercent)
     : 0
@@ -154,24 +163,51 @@ export function mixBonusFor(
 }
 
 /**
- * How a mix is off a recipe, for a refusal: the ingredients furthest off, e.g. "White 3.9 oz
- * (needs 3), Yellow 0.2 oz (needs 1)".
+ * How a mix is off a recipe at `amount` (default a full can), for a refusal: the ingredients
+ * further off than the sale tolerance at that amount, e.g. "White 3.9 oz (needs 3), Yellow 0.2 oz
+ * (needs 1)".
  */
 export function offByText(
   ounces: Readonly<Can['ounces']>,
   code: string,
-  config: Config = CONFIG
+  config: Config = CONFIG,
+  amount: number = recipeUnits(config)
 ): string {
   const color = colorByCode(code, config)
   if (!color) return ''
-  const recipe = recipeOunces(color, config)
-  const sale = toUnits(config.mixing.saleToleranceOunces)
+  const recipe = recipeForAmount(color, amount)
+  const { sale } = tolerancesAt(amount, config)
   return INGREDIENT_IDS.filter((id) => Math.abs(ounces[id] - recipe[id]) > sale)
     .map((id) => {
       const name = config.ingredients.find((i) => i.id === id)?.name ?? id
       return `${name} ${formatOunces(ounces[id])} oz (needs ${formatOunces(recipe[id])})`
     })
     .join(', ')
+}
+
+/**
+ * The refusal for paint of the right color (and with `sameSheen`, the right sheen) but not the
+ * amount any of `items` asks for (7.2), or `null`: "Wrong amount: they asked for 2 oz of Sky
+ * Blue, this can is 4 oz." Only for paint that sells as a color (`matchMix`; the amount it's
+ * shown as).
+ */
+function wrongAmountReason(
+  can: Readonly<Pick<Can, 'ounces' | 'sheen'>>,
+  items: readonly OrderItem[],
+  sameSheen: boolean,
+  config: Config
+): string | null {
+  const match = matchMix(can.ounces, config)
+  if (match.kind !== 'color') return null
+  const item = items.find(
+    (i) =>
+      i.color === match.color.code &&
+      (!sameSheen || i.sheen === can.sheen) &&
+      !canMatchesItem(can, i, config)
+  )
+  if (!item) return null
+  const name = colorLabel(item.color, config)
+  return `Wrong amount: they asked for ${formatOunces(item.amount)} oz of ${name}, this can is ${formatOunces(match.amount)} oz.`
 }
 
 /** Indices of an order's items that are neither delivered nor set aside. */
@@ -181,6 +217,87 @@ function freeItems(order: Readonly<Order>, assigned: ReadonlySet<string>): numbe
     if (item.status !== 'delivered' && !assigned.has(`${order.number}/${index}`)) free.push(index)
   })
   return free
+}
+
+/**
+ * Pairs cans with an order's items (7.2): a can may sell at two neighbouring amounts, so taking
+ * the first item it fits can leave another can with nothing (3.6 oz of Sky Blue fits a 3 oz and a
+ * 4 oz item, a 3.0 oz one only the 3 oz). Tries every pairing of `items` (an order holds at most
+ * a few) with `cans` and keeps the one that places the most cans; then the one that leaves the
+ * most of the other items to `others` (the store's other cans, counted as `canCountsForItem` does:
+ * a can handed over alone shouldn't take the item another can on the shelf needs); then the most
+ * cans at the amount they're shown as (`matchMix`); among equals, earlier cans to earlier items.
+ * Each pair is `[index into cans, item index]`, in item order.
+ */
+export function pairCansWithItems(
+  cans: readonly Readonly<Pick<Can, 'ounces' | 'sheen'>>[],
+  order: Readonly<Order>,
+  items: readonly number[],
+  config: Config = CONFIG,
+  others: readonly Readonly<Can>[] = []
+): [number, number][] {
+  const fits = items.map((i) => cans.map((can) => canMatchesItem(can, order.items[i], config)))
+  // Only cans that fit something are worth the search (a desk may hold many that don't).
+  const useful = cans.map((_, c) => fits.some((row) => row[c]))
+  if (!useful.some(Boolean)) return []
+  const shown = cans.map((can, c) => {
+    if (!useful[c]) return null
+    const match = matchMix(can.ounces, config)
+    return match.kind === 'color' ? match.amount : null
+  })
+  const otherFits = items.map((i) =>
+    others.map((can) => canCountsForItem(can, order.items[i], config))
+  )
+  const helpful = others.map((_, o) => otherFits.some((row) => row[o]))
+  /** How many of the items `open` (indices into `items`) the other cans can still go to. */
+  const covered = (open: readonly number[]): number => {
+    if (!helpful.some(Boolean)) return 0
+    const owner = new Array<number>(others.length).fill(-1)
+    const take = (k: number, seen: boolean[]): boolean => {
+      for (let o = 0; o < others.length; o++) {
+        if (!helpful[o] || seen[o] || !otherFits[k][o]) continue
+        seen[o] = true
+        if (owner[o] === -1 || take(owner[o], seen)) {
+          owner[o] = k
+          return true
+        }
+      }
+      return false
+    }
+    return open.filter((k) => take(k, new Array<boolean>(others.length).fill(false))).length
+  }
+  let best: [number, number][] = []
+  let bestScore = [0, -1, 0]
+  const used = new Set<number>()
+  const chosen: [number, number][] = []
+  const open: number[] = []
+  const search = (k: number, placed: number, atShown: number) => {
+    if (k === items.length) {
+      const score = [placed, covered(open), atShown]
+      const i = score.findIndex((v, j) => v !== bestScore[j])
+      if (i >= 0 && score[i] > bestScore[i]) {
+        bestScore = score
+        best = [...chosen]
+      }
+      return
+    }
+    // Even placing a can on every item left can't beat the most placed so far: stop.
+    if (placed + items.length - k < bestScore[0]) return
+    const item = items[k]
+    for (let c = 0; c < cans.length; c++) {
+      if (!useful[c] || used.has(c) || !fits[k][c]) continue
+      used.add(c)
+      chosen.push([c, item])
+      search(k + 1, placed + 1, atShown + (shown[c] === order.items[item].amount ? 1 : 0))
+      chosen.pop()
+      used.delete(c)
+    }
+    open.push(k)
+    search(k + 1, placed, atShown)
+    open.pop()
+  }
+  search(0, 0, 0)
+  return best
 }
 
 /** The pickup slot holding (part of) an order's bundle, if any. */
@@ -242,8 +359,12 @@ export function pickupPlacement(
     return { kind: 'refused', reason: 'Only finished paint goes in the pickup area.' }
   }
   const assigned = assignedItemKeys(state)
+  // The store's other cans that may yet fill an item (7.2; not this one, nor paint set aside).
+  const others = state.cans.filter((c) => c.id !== can.id && c.state !== 'ready')
+  // Of the free items it fits, the one that leaves the rest to the other cans, then the one of
+  // the amount it's shown as.
   const firstMatch = (order: Order) =>
-    freeItems(order, assigned).find((i) => canMatchesItem(can, order.items[i], config))
+    pairCansWithItems([can], order, freeItems(order, assigned), config, others)[0]?.[1]
   if (here.length > 0) {
     const orderNumber = here[0].assignment?.order
     const order = state.orders.find((o) => o.number === orderNumber && o.status === 'open')
@@ -271,6 +392,12 @@ export function pickupPlacement(
     return { kind: 'assign', assignment: { order: order.number, item } }
   }
   if (blocked !== null) return { kind: 'refused', reason: blocked }
+  // The right color and sheen for an order, but not its amount (7.2).
+  const wanted = state.orders
+    .filter((o) => o.status === 'open')
+    .flatMap((o) => freeItems(o, assigned).map((i) => o.items[i]))
+  const wrongAmount = wrongAmountReason(can, wanted, true, config)
+  if (wrongAmount) return { kind: 'refused', reason: wrongAmount }
   if (matchMix(can.ounces, config).kind !== 'color') {
     return { kind: 'refused', reason: 'Too far off any color to sell.' }
   }
@@ -388,16 +515,20 @@ function refusalFor(
   const items = free.map((i) => order.items[i])
   const sameColor = items.find((item) => {
     const color = colorByCode(item.color, config)
-    return color !== undefined && sellsAs(can.ounces, color, config)
+    return color !== undefined && sellsAs(can.ounces, color, config, item.amount)
   })
   if (sameColor) return `Wrong sheen: ${sheenLabel(sameColor.sheen, config)} needed.`
+  const wrongAmount = wrongAmountReason(can, items, false, config)
+  if (wrongAmount) return wrongAmount
   if (matchMix(can.ounces, config).kind !== 'color') {
-    // Too far off any color (5.4). Nearest a color they want: say how it's off; else it's just a
-    // custom mix.
+    // Too far off any color (5.4). Nearest a color they want: say how it's off (at the amount it
+    // nearly is, if they want that); else it's just a custom mix.
     const closest = closestColor(can.ounces, config)
-    const wanted = items.find((item) => item.color === closest?.code)
+    const amount = canAmount(can.ounces, config)
+    const near = items.filter((item) => item.color === closest?.code)
+    const wanted = near.find((item) => item.amount === amount) ?? near[0]
     if (!wanted) return "Custom mixes can't be sold."
-    const off = offByText(can.ounces, wanted.color, config)
+    const off = offByText(can.ounces, wanted.color, config, wanted.amount)
     const name = colorLabel(wanted.color, config)
     return `Too far off ${name} to sell${off ? `: ${off}` : ''}. They won't pay for it.`
   }
@@ -452,15 +583,17 @@ export function planHandOver(
     return ok(deliveries)
   }
   const free = freeItems(order, assignedItemKeys(state))
-  const left = [...free]
-  const deliveries: Delivery[] = []
-  for (const can of carried) {
-    if (can.state !== 'finished') continue
-    const index = left.findIndex((i) => canMatchesItem(can, order.items[i], config))
-    if (index < 0) continue
-    deliveries.push({ canId: can.id, item: left[index] })
-    left.splice(index, 1)
-  }
+  // The most cans each to an item it fills (7.2: not just the first it fits).
+  const finished = carried.filter((can) => can.state === 'finished')
+  const others = state.cans.filter(
+    (c) => c.state !== 'ready' && !carried.some((held) => held.id === c.id)
+  )
+  const deliveries: Delivery[] = pairCansWithItems(finished, order, free, config, others)
+    .map(([c, item]) => ({ canId: finished[c].id, item }))
+    .sort(
+      (a, b) =>
+        carried.findIndex((c) => c.id === a.canId) - carried.findIndex((c) => c.id === b.canId)
+    )
   if (deliveries.length > 0) return ok(deliveries)
   return refuse(refusalFor(carried[0], order, free, config))
 }

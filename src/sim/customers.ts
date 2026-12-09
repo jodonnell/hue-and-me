@@ -2,7 +2,7 @@ import type { Outcome } from './cans'
 import { upgradedConfig } from './upgrades'
 import { CONFIG, customerStepPerTick, secondsToTicks, type Config } from './config'
 import { log } from './log'
-import { colorByCode, complexity, recipeParts } from './paint'
+import { colorByCode, complexity, recipeParts, recipeUnits } from './paint'
 import { nextInt } from './rng'
 import { customerTiles, isSolidTile, stationAt, tileAt } from './store'
 import type {
@@ -18,7 +18,7 @@ import type {
   TilePoint,
 } from './types'
 import { orderSizes } from './unlocks'
-import { colorWeight } from './demand'
+import { colorWeight, orderItemAmount } from './demand'
 
 /*
  * Customers (the Customers spec): they come in from outside the entrance, line up on the queue
@@ -437,7 +437,8 @@ export function productionPatienceSeconds(
 
 /**
  * The customer reveals their order: the cans they came for (`Customer.orderSize`), each an
- * unlocked color (by the day's weights, see `colorWeight`) and sheen picked by the RNG. Their
+ * unlocked color (by the day's weights, see `colorWeight`) and sheen picked by the RNG, and an
+ * amount (7.2, `orderItemAmount`). Their
  * production patience starts, and they head for a free spot by an aisle (or to the side).
  */
 function placeOrder(
@@ -460,7 +461,10 @@ function placeOrder(
   const items: OrderItem[] = []
   // A tutorial's customers order what its script says (see `tutorial.ts`).
   const scripted = state.tutorial?.customers.find((c) => c.customerId === customer.id)
-  if (scripted) items.push({ color: scripted.color, sheen: scripted.sheen, status: 'toDo' })
+  const full = recipeUnits(config)
+  if (scripted) {
+    items.push({ color: scripted.color, sheen: scripted.sheen, amount: full, status: 'toDo' })
+  }
   // Colors are picked by weight (`colorWeight`): evenly unless the day favours some (or every
   // weight is 0).
   const weights = colors.map((code) => {
@@ -477,10 +481,15 @@ function placeOrder(
     }
     return colors[colors.length - 1]
   }
+  // Each can's amount (7.2) is drawn on its own (`orderItemAmount`); a tutorial's are full cans.
+  const amountOf = (i: number) =>
+    state.tutorial
+      ? full
+      : orderItemAmount(state.day.seed, state.day.number, state.nextOrderNumber, i, config)
   for (let i = items.length; i < size; i++) {
     const color = pickColor()
     const sheen = sheens[draw(0, sheens.length)]
-    items.push({ color, sheen, status: 'toDo' })
+    items.push({ color, sheen, amount: amountOf(i), status: 'toDo' })
   }
   const variation = settings.patienceVariationSeconds
   const seconds = productionPatienceSeconds(items, config) + draw(-variation, variation + 1)

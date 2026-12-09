@@ -153,19 +153,19 @@ describe('prompt text', () => {
       describeCan({ state, sheen, ounces: { ...NO_PAINT, ...ounces } })
     expect(can('empty', {}, null)).toBe('Empty can')
     expect(can('empty')).toBe('Empty can (Matte)')
-    expect(can('mixing', { white: 210, blue: 34 })).toBe('W2.1 B0.3 (2.4 oz), Matte (mixing)')
+    expect(can('mixing', { white: 160, blue: 4 })).toBe('W1.6 B0.1 (1.6 oz), Matte (mixing)')
     expect(can('mixing', { white: 100, red: 300 }, 'semiGloss')).toBe(
       'Custom mix, Semi-Gloss (mixing)'
     )
     expect(can('hammering', { white: 300, blue: 100 })).toBe(
-      'BLU-02 Sky Blue, Matte (part hammered)'
+      '4 oz BLU-02 Sky Blue, Matte (part hammered)'
     )
     // Within the sale tolerance: it sells as the color.
     expect(can('finished', { white: 380, blue: 30 }, 'highGloss')).toBe(
-      'WHT-01 White, High-Gloss (finished)'
+      '4 oz WHT-01 White, High-Gloss (finished)'
     )
     // Lidded short of any color: a custom mix.
-    expect(can('looseLid', { white: 200 })).toBe('Custom mix, Matte (loose lid)')
+    expect(can('looseLid', { white: 160 })).toBe('Custom mix, Matte (loose lid)')
   })
 
   it('shows the bound key for the focus command', () => {

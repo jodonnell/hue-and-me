@@ -52,7 +52,7 @@ function order(number: number): Order {
   return {
     number,
     customerId: `customer-${number}`,
-    items: [{ color: 'BLU-02', sheen: 'matte', status: 'toDo' }],
+    items: [{ color: 'BLU-02', sheen: 'matte', amount: 400, status: 'toDo' }],
     placedTick: 0,
     status: 'open',
     claims: [],

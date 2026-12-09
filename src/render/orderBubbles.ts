@@ -3,6 +3,7 @@ import {
   carriedCans,
   colorByCode,
   customerMood,
+  formatOunces,
   patienceShare,
   planDelivery,
   recipeOunces,
@@ -101,8 +102,13 @@ export const BUBBLE_CONFIG = {
 export interface BubbleCell {
   /** Catalog code ("BLU-02"): what the cell is, for matching and keys. */
   code: string
-  /** The color's name as the customer asks for it ("Butter Up"); the code if not in the catalog. */
+  /**
+   * The amount and the color's name as the customer asks for it ("4 oz Butter Up", 7.2); the code
+   * instead of the name if it isn't in the catalog.
+   */
   name: string
+  /** The amount asked for, in hundredths of an ounce (cells of different amounts aren't merged). */
+  amount: number
   /** The color's swatch (0xRRGGBB); grey for a code not in the catalog. */
   swatch: number
   sheen: SheenId
@@ -204,7 +210,11 @@ export function orderBubbles(
       const match = matched.has(index)
       const same = cells.find(
         (c) =>
-          c.code === item.color && c.sheen === item.sheen && c.ready === ready && c.match === match
+          c.code === item.color &&
+          c.amount === item.amount &&
+          c.sheen === item.sheen &&
+          c.ready === ready &&
+          c.match === match
       )
       if (same) {
         same.count++
@@ -212,7 +222,8 @@ export function orderBubbles(
       }
       cells.push({
         code: item.color,
-        name: colorByCode(item.color, config)?.name ?? item.color,
+        name: `${formatOunces(item.amount)} oz ${colorByCode(item.color, config)?.name ?? item.color}`,
+        amount: item.amount,
         swatch: codeSwatch(item.color, config),
         sheen: item.sheen,
         sheenShort: config.sheens.find((s) => s.id === item.sheen)?.shortName ?? item.sheen,

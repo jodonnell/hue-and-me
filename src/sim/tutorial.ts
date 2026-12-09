@@ -4,7 +4,7 @@ import { spawnCustomer } from './customers'
 import { openStore } from './days'
 import { log } from './log'
 import { releaseAllMixerLocks } from './mixer'
-import { INGREDIENT_IDS, matchColor } from './paint'
+import { INGREDIENT_IDS, matchMix, recipeUnits } from './paint'
 import type {
   Can,
   CanState,
@@ -241,7 +241,8 @@ function milestoneShows(
             CAN_PROGRESS[c.state] >= CAN_PROGRESS.looseLid ||
             (c.state === 'mixing' &&
               !inMixer(state, c) &&
-              matchColor(c.ounces, config) !== undefined)
+              // 7.2: the tutorial's customers ask for full cans.
+              matchMix(c.ounces, config, [recipeUnits(config)]).kind === 'color')
         )
       )
     case 'sealed':

@@ -361,7 +361,7 @@ describe('hold to pour (5.4)', () => {
     expect(Math.abs(white - 300)).toBeLessThanOrEqual(5)
     expect(Math.abs(blue - 100)).toBeLessThanOrEqual(5)
     expect(canOf(state).cost).toBe(materialCost(canOf(state).ounces, 'matte'))
-    expect(mixerIcons(state)[0].text).toBe('BLU-02 Sky Blue ★')
+    expect(mixerIcons(state)[0].text).toBe('4 oz BLU-02 Sky Blue ★')
   })
 
   it('stops once the tail after letting go has run out', () => {
@@ -650,11 +650,15 @@ describe('mixer icon', () => {
         paused: false,
       },
     ])
-    // Still pouring during the tail, then done.
+    // Still pouring during the tail, then done. 7.2: about 1 oz of White would sell as 1 oz of
+    // White, but while it's being mixed the icon shows only what's been poured.
     state = step(state)
     expect(mixerIcons(state)[0].pouring).toBe(true)
     state = steps(state, TAIL_TICKS)
-    expect(mixerIcons(state)[0]).toMatchObject({ text: '0.9 oz', pouring: false })
+    expect(mixerIcons(state)[0]).toMatchObject({
+      text: expect.stringMatching(/^0\.\d oz$|^1 oz$/),
+      pouring: false,
+    })
   })
 
   it('says "Custom mix" for paint that sells as no color, and the ounces otherwise', () => {
@@ -665,10 +669,16 @@ describe('mixer icon', () => {
     const close = game(AT_MIXER, PARKED, [
       mixerCan({ ounces: toOunces({ white: 3.5, blue: 1 }), state: 'mixing' }),
     ])
-    expect(mixerIcons(close)[0].text).toBe('BLU-02 Sky Blue')
+    expect(mixerIcons(close)[0].text).toBe('4 oz BLU-02 Sky Blue')
     const partial = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ white: 2.4 }), state: 'mixing' }),
+      mixerCan({ ounces: toOunces({ white: 1.6 }), state: 'mixing' }),
     ])
-    expect(mixerIcons(partial)[0].text).toBe('2.4 oz')
+    expect(mixerIcons(partial)[0].text).toBe('1.6 oz')
+    // 7.2: while it's being mixed, a small amount shows what's been poured, even one that would
+    // sell as 2 oz of Sky Blue.
+    const small = game(AT_MIXER, PARKED, [
+      mixerCan({ ounces: toOunces({ white: 1.5, blue: 0.5 }), state: 'mixing' }),
+    ])
+    expect(mixerIcons(small)[0].text).toBe('2 oz')
   })
 })

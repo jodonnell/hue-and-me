@@ -457,11 +457,12 @@ describe('the forecast', () => {
         { id: 'matte', min: 4, max: 5 },
         { id: 'semiGloss', min: 4, max: 5 },
       ],
-      // The three start colors use 10, 1 and 1 oz of White, Yellow and Blue.
+      // The three start colors use 10, 1 and 1 oz of White, Yellow and Blue in full cans; 7.2:
+      // a can asks for 57/64 of a full one on average (3 in 4 full, the rest 1–3 oz).
       ingredients: [
-        { id: 'white', min: 26, max: 34 },
-        { id: 'yellow', min: 2, max: 4 },
-        { id: 'blue', min: 2, max: 4 },
+        { id: 'white', min: 23, max: 30 },
+        { id: 'yellow', min: 2, max: 3 },
+        { id: 'blue', min: 2, max: 3 },
       ],
     })
     // Two-can orders unlock on day 5.
@@ -491,6 +492,8 @@ describe('the forecast', () => {
       customers: {
         ...CONFIG.customers,
         colorWeights: [{ fromDay: 1, byComplexity: [0, 0, 0, 1] }],
+        // Full cans only.
+        amountWeights: [],
       },
     }
     const max = dayDemand(21).cans.max

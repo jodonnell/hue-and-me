@@ -1994,6 +1994,20 @@
   color: var(--ink-soft);
 }
 
+/* 7.2: the amount asked for; a small can (under a full one) stands out so it isn't missed. */
+.ticket-card-amount {
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.ticket-card-amount.is-small,
+.order-item-amount.is-small {
+  padding: 0 0.25rem;
+  border-radius: 0.3rem;
+  background: var(--ink);
+  color: var(--paper, #fff);
+}
+
 .ticket-card-sheen {
   font-size: 0.7rem;
   font-weight: 800;

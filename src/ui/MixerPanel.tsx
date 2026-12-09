@@ -6,8 +6,9 @@ import {
   canCapacityUnits,
   colorByCode,
   formatOunces,
-  recipeOunces,
+  recipeForAmount,
   recipeParts,
+  recipeUnits,
   swatchColor,
   toUnits,
   totalOunces,
@@ -29,7 +30,8 @@ import { useKeyLayout, useSettings } from './settingsContext'
  * every ounce up to the can's capacity, its paint stacked in the ingredients' colors; beside it
  * the recipes to aim at (an order item for this can's sheen, or a pinned color) with the chosen
  * one's parts (7.1: "3 parts White, 1 part Yellow"), whose marks on the cup show where each
- * ingredient should reach in ounces for a full can.
+ * ingredient should reach in ounces for the amount the order asks for (7.2; a pinned color is a
+ * full can).
  *
  * Holding a canister's key (or the mouse button or a finger on it) pours that ingredient until
  * it's let go; the session sends the held canister with each tick's input (`setPour`). Nothing
@@ -43,6 +45,8 @@ const EMPTY_KEY = 'Backspace'
 interface TargetOption {
   key: string
   color: CatalogColor
+  /** The amount to pour (7.2), in hundredths of an ounce: the order item's, or a full can. */
+  amount: number
   /** "#3 Sky Blue" or "Pinned". */
   label: string
   /** The sim already counts this can for that order item. */
@@ -57,13 +61,22 @@ function targetOptions(panel: Readonly<MixerPanelHud>, pinned: readonly string[]
     options.push({
       key: `order:${t.orderNumber}/${t.item}`,
       color,
+      amount: t.amount,
       label: `#${t.orderNumber}${t.mine ? ' (mine)' : ''}`,
       matched: t.matched,
     })
   }
   for (const code of pinned) {
     const color = colorByCode(code)
-    if (color) options.push({ key: `pin:${code}`, color, label: 'Pinned', matched: false })
+    if (color) {
+      options.push({
+        key: `pin:${code}`,
+        color,
+        amount: recipeUnits(),
+        label: 'Pinned',
+        matched: false,
+      })
+    }
   }
   return options
 }
@@ -96,7 +109,9 @@ export function MixerPanel({
   const held = useRef<IngredientId | null>(null)
   const targets = targetOptions(panel, pinnedColors)
   const target = targets.find((t) => t.key === choice) ?? targets[0] ?? null
-  const recipe = target ? recipeOunces(target.color) : null
+  // 7.2: the marks are the recipe scaled to the chosen order's amount (2 oz of Butter Up: White
+  // up to 1.5, then Yellow to 2).
+  const recipe = target ? recipeForAmount(target.color, target.amount) : null
   const inCan = totalOunces(panel.ounces)
 
   const pour = (id: IngredientId | null) => {
@@ -265,6 +280,7 @@ export function MixerPanel({
                   onClick={() => setChoice(t.key)}
                 >
                   <span className="dispenser-target-for">{t.label}</span>{' '}
+                  <span className="dispenser-target-amount">{formatOunces(t.amount)} oz</span>{' '}
                   <strong>{t.color.name}</strong>
                   {t.matched ? <span className="dispenser-target-note"> · this can</span> : null}
                 </button>
@@ -316,7 +332,7 @@ function streamWidth(flow: number): number {
 /**
  * The can as a measuring cup: a line every ounce up to the can's capacity, the paint as one
  * mixed color (the sim's `swatchColor`, as the cans in the store are drawn: white with a little
- * blue is a bluer white), the recipe's marks (its parts scaled to a full can: where each
+ * blue is a bluer white), the recipe's marks (its parts scaled to the target's amount: where each
  * ingredient should reach when poured in that order) as dashed lines, and a stream while
  * pouring, thicker the faster it flows (5.11: it eases up while a canister is held and thins out
  * after it's let go).

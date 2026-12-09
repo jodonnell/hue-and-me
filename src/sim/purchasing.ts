@@ -16,7 +16,7 @@ import {
   machineUnlocked,
   withMachines,
 } from './equipment'
-import { colorWeight, dayDemand } from './demand'
+import { averageAmountShare, colorWeight, dayDemand } from './demand'
 import {
   expansionUnlocked,
   expansionsOwned,
@@ -883,8 +883,8 @@ export function forecastDayNumber(day: Readonly<Pick<DayState, 'number' | 'phase
 /**
  * The forecast for day `day` with these unlocks: the demand table's range of cans, and an even
  * share of it for each unlocked sheen, and the unlocked colors' average ounces per can of each
- * unlocked ingredient (weighted as customers pick them, see `colorWeight`) times it (rounded
- * outwards). Never uses the seeded schedule.
+ * unlocked ingredient (weighted as customers pick them, see `colorWeight`, and by the amounts they
+ * ask for, `averageAmountShare`) times it (rounded outwards). Never uses the seeded schedule.
  */
 export function dayForecast(
   day: number,
@@ -910,7 +910,8 @@ export function dayForecast(
       0
     )
     if (totalWeight <= 0 || used === 0) return []
-    const perCan = used / totalWeight
+    // 7.2: cans asking for less than a full can use less of everything.
+    const perCan = (used / totalWeight) * averageAmountShare(day, config)
     return [{ id, min: Math.floor(min * perCan), max: Math.ceil(max * perCan) }]
   })
   return {

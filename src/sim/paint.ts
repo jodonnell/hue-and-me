@@ -16,6 +16,14 @@ import type { IngredientId, Ounces, SheenId } from './types'
  * when every ingredient is within `mixing.perfectToleranceOunces`. The color a mix is shown as is
  * the closest such color (catalog order breaks a tie); a customer whose color ties for closest
  * takes it.
+ *
+ * Amounts (7.2): orders ask for a can of 1, 2, 3 or 4 oz (`orderAmountsOunces`). Every rule above
+ * is read at an amount: the recipe scaled to it, with both tolerances scaled with it
+ * (`tolerancesAt`). A can fills an order item when it sells as the item's color at the item's
+ * amount (`sellsAs` with that amount), so a full can never fills a 2 oz order and two 2 oz cans
+ * never make a 4 oz one. A mix may sell at two neighbouring amounts (3.5 oz of Butter Up is
+ * within the tolerances of both 3 and 4 oz) and then fills either. What a can is shown as
+ * (`matchMix`, tags and labels) is the amount nearest its total ounces that it sells at.
  */
 
 /** Every ingredient, in display order. */
@@ -143,6 +151,29 @@ export function recipeOunces(color: Readonly<CatalogColor>, config: Config = CON
   return recipeForAmount(color, recipeUnits(config))
 }
 
+/**
+ * The amounts an order may ask for (`orderAmountsOunces`, and always a full can), in hundredths of
+ * an ounce, ascending.
+ */
+export function orderAmounts(config: Config = CONFIG): number[] {
+  const amounts = config.orderAmountsOunces.map(toUnits).filter((a) => a > 0)
+  // A full can is always one of them.
+  return [...new Set([...amounts, recipeUnits(config)])].sort((a, b) => a - b)
+}
+
+/**
+ * The order amount nearest a can's total ounces, the larger of two equally near (hundredths of an
+ * ounce): only what it's shown as (see `matchMix`), never whether it sells.
+ */
+export function canAmount(ounces: Readonly<Ounces>, config: Config = CONFIG): number {
+  return amountsByNearness(totalOunces(ounces), config)[0]
+}
+
+/** The order amounts, nearest `total` first (of two equally near, the larger first). */
+function amountsByNearness(total: number, config: Config): number[] {
+  return orderAmounts(config).sort((a, b) => Math.abs(total - a) - Math.abs(total - b) || b - a)
+}
+
 /** How close a mix is to a recipe: per ingredient errors, in hundredths of an ounce. */
 export interface MixError {
   /** The largest error of any one ingredient. */
@@ -166,39 +197,60 @@ export function mixError(ounces: Readonly<Ounces>, recipe: Readonly<Ounces>): Mi
 /** How well a mix matches a color: `perfect` (bonus), `good` (sells), `off` (nobody pays). */
 export type MixAccuracy = 'perfect' | 'good' | 'off'
 
-/** The tolerances in hundredths of an ounce. */
-function tolerances(config: Config): { perfect: number; sale: number } {
+/**
+ * The tolerances at an amount (7.2), in hundredths of an ounce: the full can's
+ * (`mixing.perfectToleranceOunces`, `mixing.saleToleranceOunces`) scaled by `amount / full can`,
+ * but never below `mixing.minPerfectToleranceOunces` / `mixing.minSaleToleranceOunces` (nor above
+ * the full can's).
+ */
+export function tolerancesAt(
+  amount: number,
+  config: Config = CONFIG
+): { perfect: number; sale: number } {
+  const full = recipeUnits(config)
+  const share = full > 0 ? Math.min(1, Math.max(0, amount / full)) : 1
+  const scaled = (ounces: number, min: number) => {
+    const top = toUnits(ounces)
+    return Math.min(top, Math.max(toUnits(min), Math.round(top * share)))
+  }
+  const { mixing } = config
   return {
-    perfect: toUnits(config.mixing.perfectToleranceOunces),
-    sale: toUnits(config.mixing.saleToleranceOunces),
+    perfect: scaled(mixing.perfectToleranceOunces, mixing.minPerfectToleranceOunces),
+    sale: scaled(mixing.saleToleranceOunces, mixing.minSaleToleranceOunces),
   }
 }
 
-/** How well `ounces` matches `color`'s recipe, by the largest error of any one ingredient. */
+/**
+ * How well `ounces` matches `color`'s recipe at `amount` (default a full can), by the largest
+ * error of any one ingredient against the recipe scaled to it.
+ */
 export function mixAccuracy(
   ounces: Readonly<Ounces>,
   color: Readonly<CatalogColor>,
-  config: Config = CONFIG
+  config: Config = CONFIG,
+  amount: number = recipeUnits(config)
 ): MixAccuracy {
-  const { max } = mixError(ounces, recipeOunces(color, config))
-  const limits = tolerances(config)
+  const { max } = mixError(ounces, recipeForAmount(color, amount))
+  const limits = tolerancesAt(amount, config)
   return max <= limits.perfect ? 'perfect' : max <= limits.sale ? 'good' : 'off'
 }
 
 /**
- * The catalog colors nearest to a mix (smallest total error), in catalog order, and that error;
- * with `sellable`, only among the colors it's within the sale tolerance of on every ingredient.
+ * The catalog colors nearest to a mix (smallest total error) at `amount`, in catalog order, and
+ * that error; with `sellable`, only among the colors it's within the sale tolerance of on every
+ * ingredient.
  */
 function nearestColors(
   ounces: Readonly<Ounces>,
   config: Config,
-  sellable: boolean
+  sellable: boolean,
+  amount: number
 ): { colors: CatalogColor[]; total: number } {
-  const { sale } = tolerances(config)
+  const { sale } = tolerancesAt(amount, config)
   let best = Infinity
   let colors: CatalogColor[] = []
   for (const color of config.colors) {
-    const { max, total } = mixError(ounces, recipeOunces(color, config))
+    const { max, total } = mixError(ounces, recipeForAmount(color, amount))
     if (sellable && max > sale) continue
     if (total < best) {
       best = total
@@ -211,27 +263,31 @@ function nearestColors(
 }
 
 /**
- * True if a mix sells as `color`: every ingredient within the sale tolerance of its recipe, and
- * no other color it's within the tolerance of is nearer (smaller total error; a tie counts for
- * `color`). A color nearer overall but out of tolerance doesn't count. Never checks the can's
- * total or state.
+ * True if a mix sells as `color` at `amount` (7.2; default a full can): every ingredient within
+ * the sale tolerance at that amount of the recipe scaled to it, and no other color it's within
+ * the tolerance of at that amount is nearer (smaller total error; a tie counts for `color`). A
+ * color nearer overall but out of tolerance doesn't count. Never checks the can's state.
  */
 export function sellsAs(
   ounces: Readonly<Ounces>,
   color: Readonly<CatalogColor>,
-  config: Config = CONFIG
+  config: Config = CONFIG,
+  amount: number = recipeUnits(config)
 ): boolean {
-  if (mixAccuracy(ounces, color, config) === 'off') return false
-  const { total } = mixError(ounces, recipeOunces(color, config))
-  return total <= nearestColors(ounces, config, true).total
+  if (mixAccuracy(ounces, color, config, amount) === 'off') return false
+  const { total } = mixError(ounces, recipeForAmount(color, amount))
+  return total <= nearestColors(ounces, config, true, amount).total
 }
 
-/** The catalog color nearest a mix, whatever the tolerance (catalog order breaks a tie). */
+/**
+ * The catalog color nearest a mix at the amount nearest its total, whatever the tolerance
+ * (catalog order breaks a tie).
+ */
 export function closestColor(
   ounces: Readonly<Ounces>,
   config: Config = CONFIG
 ): CatalogColor | undefined {
-  return nearestColors(ounces, config, false).colors[0]
+  return nearestColors(ounces, config, false, canAmount(ounces, config)).colors[0]
 }
 
 /** What a mix is, as far as the catalog is concerned. */
@@ -243,8 +299,16 @@ export type MixMatch =
    * paint (no ingredient over the recipe by more than the sale tolerance), in catalog order.
    */
   | { kind: 'partial'; candidates: CatalogColor[] }
-  /** Sells as `color` (see `sellsAs`); `accuracy` is `perfect` or `good`. */
-  | { kind: 'color'; color: CatalogColor; accuracy: Exclude<MixAccuracy, 'off'> }
+  /**
+   * Sells as `color` (see `sellsAs`) at `amount` (hundredths of an ounce: of the amounts it
+   * sells at, the nearest its total); `accuracy` is `perfect` or `good` at that amount.
+   */
+  | {
+      kind: 'color'
+      color: CatalogColor
+      accuracy: Exclude<MixAccuracy, 'off'>
+      amount: number
+    }
   /** Sells as no color and can't become one by adding paint: a custom mix. Can't be sold. */
   | { kind: 'custom' }
   /** More than a can holds, or not whole hundredths: never a valid mix. */
@@ -262,38 +326,53 @@ export function recipeUnits(config: Config = CONFIG): number {
 
 /**
  * Matches a mix against the whole catalog (locked colors included: a color is what its ounces
- * say, whatever is unlocked): the color it sells as, else the colors it can still become.
+ * say, whatever is unlocked): the color it sells as, else the colors it can still become (at any
+ * order amount). Of the `amounts` (default every order amount) it sells at, the one nearest its
+ * total ounces is the one it's shown as (7.2).
  */
-export function matchMix(ounces: Readonly<Ounces>, config: Config = CONFIG): MixMatch {
+export function matchMix(
+  ounces: Readonly<Ounces>,
+  config: Config = CONFIG,
+  amounts: readonly number[] = orderAmounts(config)
+): MixMatch {
   const valid = INGREDIENT_IDS.every((id) => Number.isSafeInteger(ounces[id]) && ounces[id] >= 0)
   const total = valid ? totalOunces(ounces) : -1
   if (!valid || total > canCapacityUnits(config)) return { kind: 'invalid' }
   if (total === 0) return { kind: 'empty' }
-  const color = nearestColors(ounces, config, true).colors[0]
-  if (color) {
-    const accuracy = mixAccuracy(ounces, color, config) as Exclude<MixAccuracy, 'off'>
-    return { kind: 'color', color, accuracy }
+  for (const amount of amountsByNearness(total, config)) {
+    if (!amounts.includes(amount)) continue
+    const color = nearestColors(ounces, config, true, amount).colors[0]
+    if (!color) continue
+    const accuracy = mixAccuracy(ounces, color, config, amount) as Exclude<MixAccuracy, 'off'>
+    return { kind: 'color', color, accuracy, amount }
   }
   const candidates = canStillBecome(ounces, config)
   return candidates.length > 0 ? { kind: 'partial', candidates } : { kind: 'custom' }
 }
 
 /**
- * The catalog colors a mix can still become by adding paint: no ingredient already over the
- * recipe by more than the sale tolerance, and room left in the can for what's missing.
+ * The catalog colors a mix can still become by adding paint, at `amount` (7.2), or at any order
+ * amount if none is given: no ingredient already over the recipe scaled to the amount by more
+ * than its sale tolerance, and room left in the can for what's missing. In catalog order.
  */
-export function canStillBecome(ounces: Readonly<Ounces>, config: Config = CONFIG): CatalogColor[] {
-  const { sale } = tolerances(config)
+export function canStillBecome(
+  ounces: Readonly<Ounces>,
+  config: Config = CONFIG,
+  amount?: number
+): CatalogColor[] {
   const room = canCapacityUnits(config) - totalOunces(ounces)
-  return config.colors.filter((color) => {
-    const recipe = recipeOunces(color, config)
+  const amounts = amount === undefined ? orderAmounts(config) : [amount]
+  const reachable = (color: Readonly<CatalogColor>, at: number) => {
+    const { sale } = tolerancesAt(at, config)
+    const recipe = recipeForAmount(color, at)
     let missing = 0
     for (const id of INGREDIENT_IDS) {
       if (ounces[id] > recipe[id] + sale) return false
       missing += Math.max(0, recipe[id] - sale - ounces[id])
     }
     return missing <= room
-  })
+  }
+  return config.colors.filter((color) => amounts.some((at) => reachable(color, at)))
 }
 
 /** The catalog color a mix sells as, or `undefined` (custom, partial, empty, invalid). */
@@ -424,14 +503,17 @@ export function swatchColor(ounces: Readonly<Ounces>, config: Config = CONFIG): 
 
 /**
  * What a can's paint is (`matchMix`), counting its lid: once the lid is on nothing more can be
- * poured, so paint that isn't a color yet is a custom mix.
+ * poured, so paint that isn't a color yet is a custom mix. 7.2: while it's still open (being
+ * mixed) it's only called a color as a full can: on the way to 4 oz of Butter Up, 1 oz of White
+ * is 1 oz of White, but saying so would only mislead; a smaller amount shows as what's been
+ * poured until the lid goes on.
  */
 export function matchCan(
   can: Readonly<{ ounces: Ounces; state: string }>,
   config: Config = CONFIG
 ): MixMatch {
-  const match = matchMix(can.ounces, config)
   const open = can.state === 'empty' || can.state === 'mixing'
+  const match = matchMix(can.ounces, config, open ? [recipeUnits(config)] : undefined)
   return match.kind === 'partial' && !open ? { kind: 'custom' } : match
 }
 

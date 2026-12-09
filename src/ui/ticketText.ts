@@ -1,7 +1,9 @@
 import type { TicketHud, TicketItemHud } from '@/src/session'
 import {
   colorByCode,
+  formatOunces,
   recipeOunces,
+  recipeUnits,
   swatchColor,
   type CustomerMood,
   type OrderItemStatus,
@@ -51,6 +53,21 @@ export function customerLabel(customerId: string): string {
 export function itemColorName(item: Pick<TicketItemHud, 'color'>): string {
   const color = colorByCode(item.color)
   return color ? color.name : item.color
+}
+
+/** The amount asked for, as the customer says it (7.2): "4 oz". */
+export function itemAmountText(item: Pick<TicketItemHud, 'amount'>): string {
+  return `${formatOunces(item.amount)} oz`
+}
+
+/** True for a can smaller than a full one (7.2), which the tickets make stand out. */
+export function smallAmount(item: Pick<TicketItemHud, 'amount'>): boolean {
+  return item.amount < recipeUnits()
+}
+
+/** What the customer asks for, in words: "4 oz Butter Up" (7.2). */
+export function itemText(item: Pick<TicketItemHud, 'amount' | 'color'>): string {
+  return `${itemAmountText(item)} ${itemColorName(item)}`
 }
 
 export function itemSwatch(item: Pick<TicketItemHud, 'color'>): string {

@@ -31,6 +31,8 @@ import {
   pourRate,
   holdTicksFor,
   recipeOunces,
+  recipeForAmount,
+  tolerancesAt,
   registerStatus,
   productionOpen,
   restock,
@@ -787,24 +789,25 @@ export function runBots(
     state: GameState,
     lock: NonNullable<GameState['players'][number]['mixerLock']>,
     code: string,
+    amount: number,
     job: Job
   ): Step | undefined {
     const can = canInSlot(state, lock.stationId, lock.slot)
     const color = colorByCode(code, config)
     const mixer = stationOf(state, lock.stationId)
-    if (!can || !color || !mixer || sellsAs(can.ounces, color, config)) return undefined
+    if (!can || !color || !mixer || sellsAs(can.ounces, color, config, amount)) return undefined
     if ((job.fixes ?? 0) >= 2) return undefined
     job.fixes = (job.fixes ?? 0) + 1
     job.paused = 0
-    const recipe = recipeOunces(color)
-    const sale = toUnits(config.mixing.saleToleranceOunces)
+    // 7.2: the order's amount, with the tolerances at that amount.
+    const recipe = recipeForAmount(color, amount)
+    const { sale, perfect } = tolerancesAt(amount, config)
     if (INGREDIENT_IDS.some((id) => can.ounces[id] > recipe[id] + sale)) {
       mixesRedone += 1
       job.pours = undefined
       return { kind: 'input', input: { ...IDLE, action: 'mixerEmpty' } }
     }
     const rate = pourRate(mixer, config)
-    const perfect = toUnits(config.mixing.perfectToleranceOunces)
     job.pours = INGREDIENT_IDS.filter((id) => can.ounces[id] < recipe[id] - perfect).map(
       (ingredient) => ({
         ingredient,
@@ -819,16 +822,18 @@ export function runBots(
   }
 
   /**
-   * The pours a bot makes for `color` at `mixer`: each recipe ingredient, held for the ticks its
+   * The pours a bot makes for `amount` of `color` at `mixer`: each recipe ingredient (scaled to the
+   * amount), held for the ticks its
    * ounces take at the mixer's rate, give or take the bot's error. 5.11: the pour eases in and
    * keeps running a moment after the key is let go, so the bot lets go early by the tail
    * (`holdTicksFor`).
    */
-  function plannedPours(color: string, mixer: Station | undefined) {
+  function plannedPours(color: string, amount: number, mixer: Station | undefined) {
     const catalog = colorByCode(color, config)
     if (!catalog || !mixer) return []
     const rate = pourRate(mixer, config)
-    const recipe = recipeOunces(catalog)
+    // 7.2: each order's own amount.
+    const recipe = recipeForAmount(catalog, amount)
     return (Object.keys(recipe) as IngredientId[])
       .filter((id) => recipe[id] > 0)
       .map((ingredient) => ({
@@ -1106,7 +1111,11 @@ export function runBots(
         if (me?.mixerLock) {
           job.panelTicks = (job.panelTicks ?? 0) + 1
           if (!item) return { kind: 'input', input: { ...IDLE, action: 'mixerTake' } }
-          job.pours ??= plannedPours(item.color, stationOf(state, me.mixerLock.stationId))
+          job.pours ??= plannedPours(
+            item.color,
+            item.amount,
+            stationOf(state, me.mixerLock.stationId)
+          )
           // A moment to find each canister's key, then hold it as long as planned.
           const next = job.pours[0]
           // 5.11: after letting go, watch the pour run out before the next key or the READY light.
@@ -1130,7 +1139,7 @@ export function runBots(
           }
           // A look at the READY light (twice at most): short of the recipe, top it up; over it,
           // pour it away and start again.
-          const fix = fixMix(state, me.mixerLock, item.color, job)
+          const fix = fixMix(state, me.mixerLock, item.color, item.amount, job)
           if (fix) return fix
           // Off to the lid station with it if one is free. Else wait a moment (2 s) at the panel for
           // one, then leave it in the mixer for now (holding it would keep the bot from loading

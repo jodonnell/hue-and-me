@@ -101,7 +101,7 @@ describe('the player panel', () => {
     const panel = screen.getByRole('region', { name: 'Player status' })
     expect(panel).toHaveClass('apron-orange')
     expect(panel).toHaveTextContent('Theo')
-    expect(panel).toHaveTextContent('Carrying: BLU-02 Sky Blue, Matte')
+    expect(panel).toHaveTextContent('Carrying: 4 oz BLU-02 Sky Blue, Matte')
     // With a swatch of its paint.
     expect(panel.querySelector('.carry-swatch')).not.toBeNull()
     expect(panel).toHaveTextContent('Nothing to do here')

@@ -87,7 +87,7 @@ describe('sound cues from state changes', () => {
     const order = {
       number: 1,
       customerId: 'customer-1',
-      items: [{ color: 'BLU-02', sheen: 'matte' as const, status: 'toDo' as const }],
+      items: [{ color: 'BLU-02', sheen: 'matte' as const, amount: 400, status: 'toDo' as const }],
       placedTick: 101,
       status: 'open' as const,
       claims: [],

@@ -31,7 +31,7 @@ const MIXER: MixerPanelHud = {
   ],
   pouring: null,
   flow: 0,
-  targets: [{ orderNumber: 3, item: 0, color: 'YLW-02', matched: false, mine: false }],
+  targets: [{ orderNumber: 3, item: 0, color: 'YLW-02', amount: 400, matched: false, mine: false }],
 }
 
 function setup(hud: PlayerHud, disabled = false) {
@@ -84,7 +84,7 @@ describe('the mixer panel (dispenser)', () => {
 
   it('shows the recipe to aim at and a measuring cup with 1 oz lines', () => {
     setup({ ...BASE, mixer: MIXER })
-    expect(screen.getByRole('radio', { name: /#3 Butter Up/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /#3 4 oz Butter Up/ })).toBeChecked()
     const cup = screen.getByRole('img', { name: 'The can: 0 oz of 5' })
     expect(cup).toHaveTextContent(/1 oz.*2 oz.*3 oz.*4 oz.*5 oz/)
     // Butter Up's marks: White, then Yellow.
@@ -98,7 +98,7 @@ describe('the mixer panel (dispenser)', () => {
         ...MIXER,
         targets: [
           ...MIXER.targets,
-          { orderNumber: 4, item: 0, color: 'GRN-02', matched: false, mine: true },
+          { orderNumber: 4, item: 0, color: 'GRN-02', amount: 400, matched: false, mine: true },
         ],
       },
     })
@@ -108,13 +108,39 @@ describe('the mixer panel (dispenser)', () => {
     expect(recipe()).not.toHaveTextContent(/oz/)
     const marks = () => [...panel.querySelectorAll('.cup-mark')].map((m) => m.getAttribute('title'))
     expect(marks()).toEqual(['White: 3 parts, up to 3 oz', 'Yellow: 1 part, up to 4 oz'])
-    fireEvent.click(screen.getByRole('radio', { name: /#4 \(mine\) Guac Talk/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /#4 \(mine\) 4 oz Guac Talk/ }))
     expect(recipe()).toHaveTextContent('1 part White, 2 parts Yellow, 1 part Blue')
     expect(marks()).toEqual([
       'White: 1 part, up to 1 oz',
       'Yellow: 2 parts, up to 3 oz',
       'Blue: 1 part, up to 4 oz',
     ])
+  })
+
+  it('scales the marks to the chosen order’s amount: 2 oz of Butter Up (7.2)', () => {
+    setup({
+      ...BASE,
+      mixer: {
+        ...MIXER,
+        targets: [
+          { orderNumber: 5, item: 1, color: 'YLW-02', amount: 200, matched: false, mine: false },
+        ],
+      },
+    })
+    const panel = screen.getByRole('dialog', { name: 'Mixer' })
+    expect(screen.getByRole('radio', { name: /#5 2 oz Butter Up/ })).toBeChecked()
+    // White up to 1.5, then Yellow to 2.
+    const marks = [...panel.querySelectorAll('.cup-mark')]
+    expect(marks.map((m) => m.getAttribute('title'))).toEqual([
+      'White: 3 parts, up to 1.5 oz',
+      'Yellow: 1 part, up to 2 oz',
+    ])
+    // Drawn at 1.5 and 2 of the cup's 5 oz.
+    expect(marks.map((m) => (m as HTMLElement).style.bottom)).toEqual(['30%', '40%'])
+    // The recipe itself stays in parts.
+    expect(panel.querySelector('.dispenser-recipe')).toHaveTextContent(
+      '3 parts White, 1 part Yellow'
+    )
   })
 
   it('draws the stream thickening and thinning with the flow (5.11), the amount live', () => {

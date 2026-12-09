@@ -1,7 +1,7 @@
 import type { Outcome } from './cans'
 import { CONFIG, OUNCE_UNITS, type CatalogColor, type Config } from './config'
 import { log } from './log'
-import { canStillBecome, colorByCode, colorPrice, sellsAs, totalOunces } from './paint'
+import { canStillBecome, colorByCode, colorPrice, recipeUnits, sellsAs, totalOunces } from './paint'
 import type { Can, GameState, Order, OrderItem, OrderItemStatus, Ounces, PlayerId } from './types'
 
 /*
@@ -11,12 +11,13 @@ import type { Can, GameState, Order, OrderItem, OrderItemStatus, Ounces, PlayerI
  * An item's status is `toDo` until a can in the store is on its way to it, then `inProgress`.
  * The sim works that out from the cans every tick (`refreshOrderStatuses`), so both players see
  * the same thing without anyone having to say which can is for which order: a can counts for an
- * item when it has the item's sheen and at least one ounce of paint, and that paint can still
- * become the item's color (no ingredient over the recipe by more than the sale tolerance; see
- * `canStillBecome`) while the can is open, or sells as it (`sellsAs`) once the lid is on. That
- * includes a partly poured can on its way and a can of the color at any later step (lid,
- * hammer, shaker, shelf); an empty can with only a sheen doesn't count yet. Each can counts for at most one item: cans are
- * shared out by a maximum matching that serves older orders (and earlier items) first and
+ * item when it has the item's sheen and at least a quarter of the item's amount of paint (1 oz of
+ * a full can), and that paint can still become the item's color at the item's amount (7.2: no
+ * ingredient over the recipe scaled to the amount by more than the sale tolerance; see
+ * `canStillBecome`) while the can is open, or sells as it at that amount (`sellsAs`) once the lid
+ * is on. That includes a partly poured can on its way and a can of the color at any later step
+ * (lid, hammer, shaker, shelf); an empty can with only a sheen doesn't count yet. Each can counts
+ * for at most one item: cans are shared out by a maximum matching that serves older orders (and earlier items) first and
  * prefers finished paint of exactly the item (kept on the shelf, say), then older cans, so it's
  * deterministic and two items never claim the same can.
  *
@@ -105,7 +106,7 @@ interface CanPaint {
 
 function canPaint(can: Readonly<Can>): CanPaint | null {
   if (can.state === 'ready' || can.sheen === null) return null
-  if (totalOunces(can.ounces) < OUNCE_UNITS) return null
+  if (totalOunces(can.ounces) === 0) return null
   return { sheen: can.sheen, ounces: can.ounces, open: can.state === 'mixing' }
 }
 
@@ -113,26 +114,35 @@ function paintFits(
   paint: CanPaint,
   sheen: OrderItem['sheen'],
   color: Readonly<CatalogColor>,
+  amount: number,
   config: Config
 ): boolean {
   if (paint.sheen !== sheen) return false
-  if (sellsAs(paint.ounces, color, config)) return true
-  return paint.open && canStillBecome(paint.ounces, config).some((c) => c.code === color.code)
+  // Too little paint yet to say: under a quarter of the amount (1 oz of a full can).
+  if (totalOunces(paint.ounces) * recipeUnits(config) < amount * OUNCE_UNITS) return false
+  if (sellsAs(paint.ounces, color, config, amount)) return true
+  return (
+    paint.open && canStillBecome(paint.ounces, config, amount).some((c) => c.code === color.code)
+  )
 }
 
 /**
- * Whether a can counts towards an item: the item's sheen, at least one ounce of paint, and paint
- * that sells as its color, or (with no lid yet) can still become it. Cans in the pickup area are
- * spoken for.
+ * Whether a can counts towards an item: the item's sheen, at least a quarter of the item's amount
+ * of paint, and paint that sells as its color at its amount (7.2), or (with no lid yet) can still
+ * become it. Cans in the pickup area are spoken for.
  */
 export function canCountsForItem(
   can: Readonly<Can>,
-  item: Readonly<Pick<OrderItem, 'color' | 'sheen'>>,
+  item: Readonly<Pick<OrderItem, 'color' | 'sheen' | 'amount'>>,
   config: Config = CONFIG
 ): boolean {
   const color = colorByCode(item.color, config)
   const paint = canPaint(can)
-  return color !== undefined && paint !== null && paintFits(paint, item.sheen, color, config)
+  return (
+    color !== undefined &&
+    paint !== null &&
+    paintFits(paint, item.sheen, color, item.amount, config)
+  )
 }
 
 /** `"order/item"` keys of the items a `ready` can is set aside for. */
@@ -168,9 +178,10 @@ function readyToSell(
   can: Readonly<Can>,
   paint: CanPaint,
   color: Readonly<CatalogColor>,
+  amount: number,
   config: Config
 ) {
-  return can.state === 'finished' && sellsAs(paint.ounces, color, config)
+  return can.state === 'finished' && sellsAs(paint.ounces, color, config, amount)
 }
 
 /**
@@ -194,12 +205,13 @@ export function matchItemsToCans(state: GameState, config: Config = CONFIG): Ite
     c: number,
     paint: CanPaint,
     sheen: OrderItem['sheen'],
-    color: CatalogColor
+    color: CatalogColor,
+    amount: number
   ) => {
-    const key = `${c}/${color.code}/${sheen}`
+    const key = `${c}/${color.code}/${sheen}/${amount}`
     let fit = fits.get(key)
     if (fit === undefined) {
-      fit = paintFits(paint, sheen, color, config)
+      fit = paintFits(paint, sheen, color, amount, config)
       fits.set(key, fit)
     }
     return fit
@@ -218,9 +230,9 @@ export function matchItemsToCans(state: GameState, config: Config = CONFIG): Ite
       const ready: number[] = []
       const others: number[] = []
       paints.forEach((paint, c) => {
-        if (!paint || !fitsColor(c, paint, item.sheen, color)) return
+        if (!paint || !fitsColor(c, paint, item.sheen, color, item.amount)) return
         const can = state.cans[c]
-        if (!readyToSell(can, paint, color, config)) others.push(c)
+        if (!readyToSell(can, paint, color, item.amount, config)) others.push(c)
         else if (shelves.has(slotStation(can))) shelved.push(c)
         else ready.push(c)
       })

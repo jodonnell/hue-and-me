@@ -4,6 +4,7 @@ import {
   CONFIG,
   pourUnitsPerTick,
   secondsToTicks,
+  type CatalogColor,
   type Config,
   type MachineSpec,
   type MachineSpot,
@@ -12,7 +13,16 @@ import {
 import { expansionRows, expansionsOwned } from './expansions'
 import { log } from './log'
 import { canistersOf } from './restocking'
-import { matchMix, recipeUnits, totalOunces } from './paint'
+import {
+  canStillBecome,
+  colorByCode,
+  matchCan,
+  matchMix,
+  recipeUnits,
+  sellsAs,
+  totalOunces,
+} from './paint'
+import { assignedItemKeys, matchItemsToCans } from './orders'
 import {
   TILE_LEGEND,
   footprintTiles,
@@ -27,6 +37,7 @@ import type {
   Direction,
   GameState,
   MachineKind,
+  OrderItem,
   Station,
   StationType,
   StoreLayout,
@@ -922,11 +933,47 @@ function mixerStatus(state: GameState, station: Readonly<Station>, slot: number,
   )?.mixerLock
   if (lock?.pouring) return 'processing'
   const poured = totalOunces(can.ounces)
-  const match = matchMix(can.ounces, config)
+  const match = matchCan(can, config)
   if (match.kind === 'custom') return 'invalid'
-  if (!lock && match.kind === 'color') return 'complete'
-  if (!lock && onHand < recipe - poured) return 'missingIngredients'
+  if (lock) return 'occupied'
+  const wanted = itemsForMixerCan(state, can, config)
+  const fills = wanted.some(({ item, color }) => sellsAs(can.ounces, color, config, item.amount))
+  if (match.kind === 'color' || fills) return 'complete'
+  // Short of the canisters only if they can't top it up to a full can, nor to the smallest open
+  // item it could still become (7.2: a 2 oz order needs only 2 oz).
+  const goals = wanted
+    .filter(({ item, color }) => canStillBecome(can.ounces, config, item.amount).includes(color))
+    .map(({ item }) => item.amount)
+  const goal = Math.min(recipe, ...goals)
+  if (onHand < goal - poured) return 'missingIngredients'
   return 'occupied'
+}
+
+/**
+ * The open order items a can in a mixer may be for (7.2), with their catalog colors: of its sheen,
+ * not delivered, not set aside in the pickup area, and not matched to another can
+ * (`matchItemsToCans`).
+ */
+function itemsForMixerCan(
+  state: GameState,
+  can: Readonly<Can>,
+  config: Config
+): { item: OrderItem; color: CatalogColor }[] {
+  const taken = assignedItemKeys(state)
+  for (const m of matchItemsToCans(state, config)) {
+    if (m.canId !== can.id) taken.add(`${m.orderNumber}/${m.item}`)
+  }
+  const result: { item: OrderItem; color: CatalogColor }[] = []
+  for (const order of state.orders) {
+    if (order.status !== 'open') continue
+    order.items.forEach((item, i) => {
+      if (item.status === 'delivered' || item.status === 'ready') return
+      if (item.sheen !== can.sheen || taken.has(`${order.number}/${i}`)) return
+      const color = colorByCode(item.color, config)
+      if (color) result.push({ item, color })
+    })
+  }
+  return result
 }
 
 /** True if a can's paint can never be sold: a custom mix, or a lidded can that sells as nothing. */

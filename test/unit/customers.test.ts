@@ -12,6 +12,7 @@ import {
   findFocus,
   openStore,
   nextStep,
+  orderItemAmount,
   queueSpots,
   recipeOunces,
   registerStatus,
@@ -293,6 +294,35 @@ describe('taking orders', () => {
     s = tick(s, { p1: { moveX: 0, moveY: 0, action: 'interact' } }, config)
     s = run(s, ORDER_TICKS, config)
     expect(s.orders[0].items).toHaveLength(3)
+  })
+
+  it('asks for each can’s amount by the day’s weights (7.2)', () => {
+    const config: Config = {
+      ...NO_ARRIVALS,
+      customers: { ...NO_ARRIVALS.customers, orderSize: { min: 8, max: 8 } },
+    }
+    const place = (c: Config) => {
+      let s = settle(spawn(quietGame(AT_REGISTER), c), c)
+      s = tick(s, { p1: { moveX: 0, moveY: 0, action: 'interact' } }, c)
+      return run(s, ORDER_TICKS, c)
+    }
+    const s = place(config)
+    const [order] = s.orders
+    // Each item's amount is drawn from the seed, the order number and the item alone.
+    expect(order.items.map((i) => i.amount)).toEqual(
+      order.items.map((_, i) => orderItemAmount(s.day.seed, s.day.number, order.number, i, config))
+    )
+    for (const i of order.items) expect([100, 200, 300, 400]).toContain(i.amount)
+    // Only 2 oz cans when the weights say so.
+    const halves: Config = {
+      ...config,
+      customers: { ...config.customers, amountWeights: [{ fromDay: 1, byOunces: { 2: 1 } }] },
+    }
+    expect(place(halves).orders[0].items.map((i) => i.amount)).toEqual(Array(8).fill(200))
+    // Drawing amounts leaves the colors and sheens as they were.
+    expect(place(halves).orders[0].items.map((i) => [i.color, i.sheen])).toEqual(
+      order.items.map((i) => [i.color, i.sheen])
+    )
   })
 
   it('picks colors by the weights for their complexity from the day the weights start', () => {

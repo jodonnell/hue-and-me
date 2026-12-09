@@ -228,6 +228,8 @@ export interface MixerTargetHud {
   item: number
   /** Catalog color code. */
   color: string
+  /** The amount asked for (7.2), in hundredths of an ounce: the cup's marks are scaled to it. */
+  amount: number
   /** True if the sim already counts this can for the item (see `matchItemsToCans`). */
   matched: boolean
   /** True if this player marked the order as theirs. */
@@ -732,6 +734,8 @@ export interface TicketItemHud {
   /** Catalog color code. */
   color: string
   sheen: SheenId
+  /** The amount asked for (7.2), in hundredths of an ounce. */
+  amount: number
   /** Selling price in whole dollars. */
   price: number
   status: OrderItemStatus
@@ -922,6 +926,7 @@ function mixerTargets(
         orderNumber: order.number,
         item: index,
         color: item.color,
+        amount: item.amount,
         matched: isMatched,
         mine: order.claims.includes(playerId),
       })
@@ -955,6 +960,7 @@ export function selectTickets(
       items: order.items.map((item, index) => ({
         color: item.color,
         sheen: item.sheen,
+        amount: item.amount,
         price: orderItemPrice(item, config),
         status: item.status,
         onShelf: stored.has(`${order.number}/${index}`),
@@ -987,6 +993,7 @@ function sameTicket(a: TicketHud, b: TicketHud): boolean {
       (x, y) =>
         x.color === y.color &&
         x.sheen === y.sheen &&
+        x.amount === y.amount &&
         x.price === y.price &&
         x.status === y.status &&
         x.onShelf === y.onShelf
@@ -1720,6 +1727,7 @@ function sameMixer(a: MixerPanelHud | null, b: MixerPanelHud | null): boolean {
           x.orderNumber === y.orderNumber &&
           x.item === y.item &&
           x.color === y.color &&
+          x.amount === y.amount &&
           x.matched === y.matched &&
           x.mine === y.mine
       ))

@@ -1,5 +1,5 @@
 import { CONFIG, secondsToTicks, type CatalogColor, type Config } from './config'
-import { complexity, recipeParts } from './paint'
+import { complexity, orderAmounts, ouncesOf, recipeParts, recipeUnits } from './paint'
 import { createRng, nextInt, nextUint32 } from './rng'
 import type { DayArrival, RngState, Unlocks } from './types'
 import { orderSizes } from './unlocks'
@@ -56,6 +56,68 @@ export function colorWeight(
   for (const entry of config.customers.colorWeights) if (day >= entry.fromDay) row = entry
   const weight = row?.byComplexity[complexity(recipeParts(color)) - 1] ?? 1
   return Number.isFinite(weight) ? Math.max(0, Math.round(weight)) : 1
+}
+
+/**
+ * How often a can in an order on day `day` asks for each amount (7.2): for each order amount
+ * (`orderAmounts`, ascending), the whole, non-negative weight the last `customers.amountWeights`
+ * row the day has reached gives its ounces (0 if the row leaves it out; a weight for ounces no
+ * order may ask for is ignored). Before the first row, or if every weight is 0, only full cans.
+ */
+export function amountWeights(
+  day: number,
+  config: Config = CONFIG
+): { amount: number; weight: number }[] {
+  let row: (typeof config.customers.amountWeights)[number] | undefined
+  for (const entry of config.customers.amountWeights) if (day >= entry.fromDay) row = entry
+  const full = recipeUnits(config)
+  const amounts = orderAmounts(config)
+  const weights = amounts.map((amount) => {
+    const raw = row?.byOunces[ouncesOf(amount)] ?? 0
+    return { amount, weight: Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0 }
+  })
+  if (!row || weights.every((w) => w.weight === 0)) {
+    return amounts.map((amount) => ({ amount, weight: amount === full ? 1 : 0 }))
+  }
+  return weights
+}
+
+/**
+ * The average amount a can in an order on day `day` asks for, as a share of a full can (7.2: 1 if
+ * every can is full; about 0.89 with the starting weights).
+ */
+export function averageAmountShare(day: number, config: Config = CONFIG): number {
+  const weights = amountWeights(day, config)
+  const total = weights.reduce((sum, w) => sum + w.weight, 0)
+  const full = recipeUnits(config)
+  if (total <= 0 || full <= 0) return 1
+  return weights.reduce((sum, w) => sum + w.weight * w.amount, 0) / (total * full)
+}
+
+/**
+ * The amount an order's item asks for (7.2), drawn by the day's weights (`amountWeights`) from
+ * the game's seed, the order number and the item's index alone, so drawing it leaves the game's
+ * own random sequence (colors, sheens, patience, looks) as it was.
+ */
+export function orderItemAmount(
+  seed: number,
+  day: number,
+  orderNumber: number,
+  item: number,
+  config: Config = CONFIG
+): number {
+  const weights = amountWeights(day, config).filter((w) => w.weight > 0)
+  const full = recipeUnits(config)
+  if (weights.length === 0) return full
+  if (weights.length === 1) return weights[0].amount
+  const total = weights.reduce((sum, w) => sum + w.weight, 0)
+  const mixed = (seed ^ Math.imul(orderNumber, 0x85ebca6b) ^ Math.imul(item + 1, 0xc2b2ae35)) >>> 0
+  let roll = nextInt(nextUint32(createRng(mixed)).rng, 0, total).value
+  for (const w of weights) {
+    roll -= w.weight
+    if (roll < 0) return w.amount
+  }
+  return weights[weights.length - 1].amount
 }
 
 /** A seed for one day's schedule, mixed from the game's seed and the day number. */

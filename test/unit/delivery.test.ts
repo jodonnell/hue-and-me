@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   CONFIG,
+  planDelivery,
   zeroStats,
   canGroupProblem,
   createGame,
@@ -53,7 +54,7 @@ const HELD = (playerId: PlayerId = 'p1'): CanLocation => ({ kind: 'player', play
 const PICKUP = (slot: number): CanLocation => ({ kind: 'slot', stationId: 'pickup-area', slot })
 
 function item(color: string, sheen: SheenId = 'matte'): OrderItem {
-  return { color, sheen, status: 'toDo' }
+  return { color, sheen, amount: 400, status: 'toDo' }
 }
 
 function finished(id: string, location: CanLocation, color = 'BLU-02', sheen: SheenId = 'matte') {
@@ -738,6 +739,182 @@ describe('how close the mix is (5.4)', () => {
     const halfway = deliver(mixed({ white: 3.5, blue: 0.5 }), whiteOrder)
     expect(halfway.done.cans).toEqual([])
     expect(halfway.done.stats.cansSold).toBe(1)
+  })
+})
+
+describe('orders in any size (7.2)', () => {
+  const small = (ounces: Parameters<typeof toOunces>[0]) => {
+    const paint = toOunces(ounces)
+    return testCan('can-1', HELD(), {
+      ...finishedCanContents('BLU-02', 'matte'),
+      ounces: paint,
+      cost: materialCost(paint, 'matte'),
+    })
+  }
+  const twoOunces: OrderItem = { color: 'BLU-02', sheen: 'matte', amount: 200, status: 'toDo' }
+
+  it('completes a 2 oz order with a 2 oz can, paid once', () => {
+    const start = shop({
+      p1: AT_CUSTOMER_1,
+      cans: [small({ white: 1.5, blue: 0.5 })],
+      orders: [order(1, [twoOunces])],
+    })
+    expect(findFocus(start, 'p1', NO_ARRIVALS)?.action).toBe('deliver')
+    const done = act(start, { p1: 'interact' })
+    expect(done.cans).toEqual([])
+    expect(done.orders).toEqual([])
+    expect(done.stats).toMatchObject({ cansSold: 1, customersServed: 1 })
+    // 7.2 leaves prices as they are (7.3 scales them): the $26 sale, the $3 tip and $1 walk-out.
+    expect(done.cash).toBe(start.cash + SKY_BLUE_MATTE + 3 + 1)
+    expect(done.customers[0]).toMatchObject({ phase: 'leaving', exit: 'happy' })
+    expect(act(done, { p1: 'interact' }).cash).toBe(done.cash)
+  })
+
+  it('refuses a full can for a 2 oz order, and a 2 oz can for a full one, saying so', () => {
+    const cases: [Can, OrderItem, string][] = [
+      [
+        small({ white: 3, blue: 1 }),
+        twoOunces,
+        'Wrong amount: they asked for 2 oz of Sky Blue, this can is 4 oz.',
+      ],
+      [
+        small({ white: 1.5, blue: 0.5 }),
+        item('BLU-02'),
+        'Wrong amount: they asked for 4 oz of Sky Blue, this can is 2 oz.',
+      ],
+      // Sells as Sky Blue at 3 oz (within ±0.56 oz of W2.25 B0.75) though nearer 2 oz.
+      [
+        small({ white: 1.9, blue: 0.5 }),
+        twoOunces,
+        'Wrong amount: they asked for 2 oz of Sky Blue, this can is 3 oz.',
+      ],
+      // 2 oz of Sky Blue too far off (Blue past ±0.38 oz) and no other amount either: how it's
+      // off at the amount they want.
+      [
+        small({ white: 1.5, blue: 0.9 }),
+        twoOunces,
+        "Too far off Sky Blue to sell: Blue 0.9 oz (needs 0.5). They won't pay for it.",
+      ],
+    ]
+    for (const [can, wanted, reason] of cases) {
+      const state = shop({ p1: AT_CUSTOMER_1, cans: [can], orders: [order(1, [wanted])] })
+      const focus = findFocus(state, 'p1', NO_ARRIVALS)
+      expect(focus?.action).toBe('unavailable')
+      expect(unavailableReason(state, 'p1', focus, NO_ARRIVALS)).toBe(reason)
+      const after = act(state, { p1: 'interact' })
+      expect(after.cans).toEqual(state.cans)
+      expect(after.cash).toBe(state.cash)
+    }
+  })
+
+  it('sets a small can aside in the pickup area only for an item of its amount', () => {
+    const start = shop({
+      p1: AT_PICKUP_0,
+      cans: [small({ white: 1.5, blue: 0.5 })],
+      orders: [order(1, [item('BLU-02')]), order(2, [twoOunces])],
+      customers: [waiting(1, 4), waiting(2, 10)],
+    })
+    const placed = act(start, { p1: 'interact' })
+    expect(placed.cans[0]).toMatchObject({ state: 'ready', assignment: { order: 2, item: 0 } })
+  })
+
+  it('refuses the right color and sheen in the wrong amount at the pickup area, saying so', () => {
+    const state = shop({
+      p1: AT_PICKUP_0,
+      cans: [small({ white: 1.5, blue: 0.5 })],
+      orders: [order(1, [item('BLU-02')])],
+      customers: [waiting(1, 4)],
+    })
+    const focus = findFocus(state, 'p1', NO_ARRIVALS)
+    expect(unavailableReason(state, 'p1', focus, NO_ARRIVALS)).toBe(
+      'Wrong amount: they asked for 4 oz of Sky Blue, this can is 2 oz.'
+    )
+    expect(act(state, { p1: 'interact' }).cans).toEqual(state.cans)
+    // The wrong sheen isn't an amount problem.
+    const glossy = shop({
+      p1: AT_PICKUP_0,
+      cans: [small({ white: 1.5, blue: 0.5 })],
+      orders: [order(1, [item('BLU-02', 'semiGloss')])],
+      customers: [waiting(1, 4)],
+    })
+    expect(unavailableReason(glossy, 'p1', findFocus(glossy, 'p1', NO_ARRIVALS), NO_ARRIVALS)).toBe(
+      'No open order needs this paint.'
+    )
+  })
+  describe('a can that sells at two amounts', () => {
+    const can = (id: string, ounces: Parameters<typeof toOunces>[0], location: CanLocation) => {
+      const paint = toOunces(ounces)
+      return testCan(id, location, {
+        ...finishedCanContents('BLU-02', 'matte'),
+        ounces: paint,
+        cost: materialCost(paint, 'matte'),
+      })
+    }
+    const amount = (oz: number): OrderItem => ({ ...twoOunces, amount: oz * 100 })
+    const SHELF: CanLocation = { kind: 'slot', stationId: 'shelf-1', slot: 0 }
+    // Sky Blue at 3 and 4 oz (shown as 4 oz, its total being 3.6), and at 3 oz only.
+    const both = (location: CanLocation) => can('can-1', { white: 2.6, blue: 1 }, location)
+    const threeOnly = (location: CanLocation) => can('can-2', { white: 2.2, blue: 0.75 }, location)
+    // Sky Blue at 3 and 4 oz but shown as 3 oz (3.4 oz in all).
+    const shownThree = (location: CanLocation) => can('can-1', { white: 2.5, blue: 0.9 }, location)
+
+    function handTwo(first: Can, second: Can) {
+      const start = shop({
+        p1: AT_CUSTOMER_1,
+        cans: [first, second],
+        orders: [order(1, [amount(3), amount(4)])],
+      })
+      const once = act(start, { p1: 'interact' })
+      expect(once.orders[0].items.map((i) => i.status)).toEqual(['inProgress', 'delivered'])
+      const held = once.cans.map((c) => (c.id === 'can-2' ? { ...c, location: HELD() } : c))
+      const twice = act({ ...once, cans: held }, { p1: 'interact' })
+      expect(twice.orders).toEqual([])
+      expect(twice.stats).toMatchObject({ cansSold: 2, customersServed: 1 })
+    }
+
+    it('hands it over for the item of the amount it is shown as, leaving the other for the next can', () => {
+      handTwo(both(HELD()), threeOnly(SHELF))
+    })
+
+    it('hands it over for the item the store matched it to when another can needs the nearer one', () => {
+      handTwo(shownThree(HELD()), threeOnly(SHELF))
+      // Alone, it fills the 3 oz item it's shown as.
+      const alone = shop({
+        p1: AT_CUSTOMER_1,
+        cans: [shownThree(HELD())],
+        orders: [order(1, [amount(3), amount(4)])],
+      })
+      expect(planDelivery(alone, 'p1', alone.customers[0], NO_ARRIVALS)).toEqual({
+        ok: true,
+        value: [{ canId: 'can-1', item: 0 }],
+      })
+    })
+
+    it('sets it aside in the pickup area for the item the other can can’t fill', () => {
+      for (const first of [both(HELD()), shownThree(HELD())]) {
+        const start = shop({
+          p1: AT_PICKUP_0,
+          cans: [first, threeOnly(SHELF)],
+          orders: [order(1, [amount(3), amount(4)])],
+        })
+        const placed = act(start, { p1: 'interact' })
+        expect(placed.cans.find((c) => c.id === 'can-1')).toMatchObject({
+          state: 'ready',
+          assignment: { order: 1, item: 1 },
+        })
+      }
+    })
+
+    it('pays the perfect-mix bonus by the item it fills', () => {
+      // Perfect as 4 oz of Sky Blue (within ±0.25 of W3 B1), only good as 3 oz (White 0.55 over).
+      const perfectAtFour = can('can-1', { white: 2.8, blue: 0.8 }, HELD())
+      const deliver = (items: OrderItem[]) => {
+        const start = shop({ p1: AT_CUSTOMER_1, cans: [perfectAtFour], orders: [order(1, items)] })
+        return act(start, { p1: 'interact' }, WITH_BONUS).moneyEvents.map((e) => e.kind)
+      }
+      expect(deliver([amount(3), amount(4)])).toContain('perfect')
+      expect(deliver([amount(3)])).not.toContain('perfect')
+    })
   })
 })
 
