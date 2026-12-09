@@ -127,7 +127,11 @@ export function tutorialCardText(
             baseKey(2),
             ` ${firstScoops} time${firstScoops === 1 ? '' : 's'} for ${firstSheen}, as the ticket says.`,
           ],
-          ['Take the can (', { key: 'Enter' }, ') and put it in the shaker.'],
+          [
+            'Take the can (',
+            { key: 'Enter' },
+            ') and put it in the shaker. Empty pours a wrong base away.',
+          ],
         ],
       }
     case 'baseShake':
@@ -136,7 +140,7 @@ export function tutorialCardText(
         lines: [
           [`The base only needs a short shake: ${baseSeconds} s.`],
           ['Take it out with ', interact, ' once it says Done. Now it has its sheen.'],
-          ['More powder makes it more matte; Empty pours a wrong base away.'],
+          ['More powder makes it more matte.'],
         ],
       }
     case 'pour':

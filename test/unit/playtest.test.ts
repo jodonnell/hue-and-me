@@ -79,8 +79,8 @@ describe('playtest bots', () => {
       { bots: ['p1', 'p2'], untilResults: true },
       BUSY
     )
-    // 8.1: the base station and the base's shake take the first can past the happy mark
-    // (about 36 s at best, 71% of the patience left); 8.5 retunes to bring the top tip back.
+    // 8.1: the base station and the base's shake took the first can past the happy mark; 8.5's
+    // longer production patience brings the top tip back.
     const happy = report.patienceLeft.filter((share) => share >= CONFIG.customers.moods.happy)
     expect(happy.length).toBeGreaterThan(0)
     expect(report.state.day.stats.tips).toBeGreaterThan(0)

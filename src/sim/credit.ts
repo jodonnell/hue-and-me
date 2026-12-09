@@ -1,6 +1,6 @@
 import { CONFIG, type Config } from './config'
 import type { PurchaseCategory } from './ledger'
-import { frontLimit } from './restocking'
+import { suppliesOnHand } from './restocking'
 import {
   INGREDIENT_IDS,
   amountParts,
@@ -11,8 +11,8 @@ import {
   scoopsForSheen,
   toUnits,
 } from './paint'
-import { isProductId, packUnits, productKind, supplyLinePrice } from './products'
-import type { CartLine, GameState, IngredientId, ProductId, Stock } from './types'
+import { isProductId, packUnits, productKind, stockAmount, supplyLinePrice } from './products'
+import type { CartLine, GameState, ProductId, Stock } from './types'
 
 /*
  * Emergency supplier credit (the Pricing spec's starting default), so a campaign can't get stuck.
@@ -136,50 +136,20 @@ function fewestScoops(state: Pick<GameState, 'unlocks'>, config: Config): number
 type SupplyState = Pick<GameState, 'stock' | 'front' | 'unlocks'>
 
 /**
- * 8.5: the most of a canister product (resin, or an ingredient, in hundredths of an ounce) one can
- * could get: what's in its canister up front (the base station's, or the fullest mixer's), or a
- * cartridge from the warehouse (a canister's worth at most). The two don't add up: a cartridge
- * replaces what's left in the canister, and can't go in while the canister holds more than it.
- */
-function usableUnits(state: SupplyState, product: 'resin' | IngredientId, config: Config): number {
-  const front =
-    product === 'resin'
-      ? state.front.resin
-      : Math.max(0, ...state.front.canisters.map((c) => c.ounces[product]))
-  const warehouse = product === 'resin' ? state.stock.resin : state.stock.ounces[product]
-  return Math.max(front, Math.min(frontLimit(product, config), warehouse))
-}
-
-/**
  * True if the supplies make at least one unlocked color: an empty can, a full can's resin and the
  * powder for an unlocked sheen (8.1), and the pigments of an unlocked color. 5.10: what's up front
- * counts too. 8.5: empty cans and powder add up (a case or a bag tops its supply up), but resin
- * and each pigment count only as much as one canister can hold at once (`usableUnits`).
+ * counts too (the warehouse refills it): what's left in a canister and a cartridge from the
+ * warehouse add up, since a cartridge goes in once the canister is poured dry, with the can
+ * still in the station.
  */
 export function canMakePaint(state: SupplyState, config: Config = CONFIG): boolean {
-  const { stock, front } = state
+  const stock = suppliesOnHand(state)
   const scoops = fewestScoops(state, config)
-  if (stock.emptyCans + front.emptyCans < 1) return false
-  if (scoops === null || stock.powder + front.powder < scoops) return false
-  if (usableUnits(state, 'resin', config) < baseResin(config)) return false
+  if (stock.emptyCans < 1 || scoops === null || stock.powder < scoops) return false
+  if (stock.resin < baseResin(config)) return false
   return makeableRecipes(state, config).some((recipe) =>
-    INGREDIENT_IDS.every((id) => recipe[id] === 0 || usableUnits(state, id, config) >= recipe[id])
+    INGREDIENT_IDS.every((id) => stock.ounces[id] >= recipe[id])
   )
-}
-
-/**
- * Hundredths of an ounce of a canister product to buy so one can gets `need` (`usableUnits`): none
- * if it already can, else enough that the warehouse fills a cartridge with it.
- */
-function unitsToBuy(
-  state: SupplyState,
-  product: 'resin' | IngredientId,
-  need: number,
-  config: Config
-): number {
-  if (need <= 0 || usableUnits(state, product, config) >= need) return 0
-  const warehouse = product === 'resin' ? state.stock.resin : state.stock.ounces[product]
-  return need - warehouse
 }
 
 /** What the fewest packages of `product` holding at least `units` cost, in whole dollars. */
@@ -192,22 +162,23 @@ function cheapestFor(product: ProductId, units: number, config: Config): number 
 /**
  * The least the shop would charge for what's missing to make one unlocked color (an empty can, a
  * base's resin and powder, 8.1, and the pigments), in whole dollars; `Infinity` if nothing
- * unlocked can be made at all. 8.5: counts what's up front as `canMakePaint` does.
+ * unlocked can be made at all. 8.5: counts what's up front as `canMakePaint` does (empty cans and
+ * powder too, which it missed).
  */
 export function basicsCost(state: SupplyState, config: Config = CONFIG): number {
-  const { stock, front, unlocks } = state
-  const can = stock.emptyCans + front.emptyCans >= 1 ? 0 : cheapestFor('emptyCans', 1, config)
+  const { unlocks } = state
+  const stock = suppliesOnHand(state)
+  const can = stock.emptyCans >= 1 ? 0 : cheapestFor('emptyCans', 1, config)
   const scoops = fewestScoops({ unlocks }, config)
   if (scoops === null) return Infinity
-  const resin = unitsToBuy(state, 'resin', baseResin(config), config)
   const base =
-    cheapestFor('resin', ouncesOf(resin), config) +
-    cheapestFor('powder', scoops - stock.powder - front.powder, config)
+    cheapestFor('resin', ouncesOf(baseResin(config) - stock.resin), config) +
+    cheapestFor('powder', scoops - stock.powder, config)
   let paint = Infinity
   for (const recipe of makeableRecipes(state, config)) {
     let cost = 0
     for (const id of INGREDIENT_IDS) {
-      cost += cheapestFor(id, ouncesOf(unitsToBuy(state, id, recipe[id], config)), config)
+      cost += cheapestFor(id, ouncesOf(recipe[id]) - stockAmount(stock, id), config)
     }
     paint = Math.min(paint, cost)
   }

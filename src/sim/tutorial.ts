@@ -180,7 +180,7 @@ export function startTutorial(
     }
     return { stationId: c.stationId, ounces }
   })
-  // 8.5: and a low powder hopper (the bag step tops it up).
+  // 8.5: and a powder hopper short of full (`tutorial.frontPowder`, the bag step tops it up).
   const powder = Math.min(game.front.powder, t.frontPowder)
   back.powder += game.front.powder - powder
   const front = { ...game.front, emptyCans: cans, canisters, powder }

@@ -438,14 +438,9 @@ describe('buying the cart', () => {
       })
       s = report.state
       expect(s.day).toMatchObject({ number: day, phase: 'results' })
-      // 8.1: the base step slows the bots enough to lose a few customers (three on day 4) whatever
-      // the stock; 8.4's trips for resin and powder five on day 4. Never short of supplies, so
-      // everyone else is served. 8.5 restores 0.
-      const lost = report.lostInQueue + report.lostWaiting
-      expect(lost, `day ${day}`).toBe(0)
-      expect(s.day.stats.customersServed).toBe(
-        daySchedule(s.day.seed, day, s.unlocks).length - lost
-      )
+      // Never short of supplies, so everyone is served.
+      expect(report.lostInQueue + report.lostWaiting, `day ${day}`).toBe(0)
+      expect(s.day.stats.customersServed).toBe(daySchedule(s.day.seed, day, s.unlocks).length)
       // The host's side of the results: the bots' shopping, both ready, confirm.
       s = ok(confirmDay(readyBoth(shopFor(s))))
       expect(s.day.cart).toEqual([])

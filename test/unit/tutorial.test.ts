@@ -16,6 +16,7 @@ import {
   tutorialTargets,
   type GameState,
   baseShakeTicks,
+  scoopsForSheen,
 } from '@/src/sim'
 import { createDriver, doTutorialStep, playTutorialUntil } from './tutorialDriver'
 
@@ -176,6 +177,28 @@ describe('each step', () => {
     expect(step(d.state)).toBe('pour')
   })
 
+  it('pour: an overpoured first can can be emptied and redone without a bag (8.5)', () => {
+    const d = playUntil('pour')
+    const held = () => d.state.cans.find((c) => c.location.kind === 'player')
+    d.standAt('p1', 'mixer')
+    d.interact('p1', 'place')
+    // Far too much White, then Empty: the paint and the base under it go.
+    for (let i = 0; i < 80; i++) d.step({ p1: { moveX: 0, moveY: 0, pour: 'white' } })
+    for (let i = 0; i < 10; i++) d.step({ p1: { moveX: 0, moveY: 0 } })
+    d.step({ p1: { moveX: 0, moveY: 0, action: 'mixerEmpty' } })
+    d.step({ p1: { moveX: 0, moveY: 0, action: 'mixerTake' } })
+    expect(held()?.state).toBe('empty')
+    // The hopper still has another Matte base's scoops in it.
+    const sheen = CONFIG.tutorial.firstOrder.sheen
+    expect(d.state.front.powder).toBeGreaterThanOrEqual(scoopsForSheen(sheen))
+    d.pourBase('p1', sheen)
+    doStep(d, 'baseShake', ['p1'])
+    expect(held()).toMatchObject({ state: 'baseMixed', sheen })
+    doStep(d, 'pour', ['p1'])
+    d.step()
+    expect(step(d.state)).toBe('lid')
+  })
+
   it('deliver: the customer collecting from the counter moves on', () => {
     const d = playUntil('deliver')
     expect(tutorialTargets(d.state, 'p1').customers).toEqual([
@@ -256,7 +279,7 @@ describe('each step', () => {
         (id) => s.layout.stations.find((st) => st.id === id)?.type
       )
     d.until((s) => s.day.phase === 'open', 'the store open again')
-    // Two bases' scoops (Matte's 4) came out of the tutorial's short hopper.
+    // The tutorial's hopper starts short of full, less the first base's scoops (Matte's 4).
     expect(d.state.front.powder).toBeLessThan(CONFIG.front.powderScoops)
     expect(types(d.state)).toEqual(['baseShelf'])
     d.standAt('p1', 'baseShelf')

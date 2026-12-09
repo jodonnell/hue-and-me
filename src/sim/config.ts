@@ -1514,10 +1514,13 @@ const values = {
      */
     frontCans: 2,
     /**
-     * 8.5: scoops in the base station's powder hopper when the tutorial starts: enough for its
-     * two bases (Matte and Semi-Gloss) but low, so the bag step has a hopper to top up.
+     * 8.5: scoops in the base station's powder hopper when the tutorial starts: three Matte bases'
+     * (4 each), so an overpoured first can can be emptied at the mixer (which pours its base away
+     * too) and its base made again before the bag step teaches topping it up, but short of a full
+     * hopper (`front.powderScoops`), so that step has one to top up. The Semi-Gloss base comes after
+     * the bag step.
      */
-    frontPowder: 6,
+    frontPowder: 12,
     /** A finished can left on the front counter for the storage step (a customer's leftover). */
     leftover: { color: 'WHT-01', sheen: 'semiGloss' as SheenId },
     /** The color-mixing step: what it unlocks, and the order its customer places. */
