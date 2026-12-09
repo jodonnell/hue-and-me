@@ -4,10 +4,10 @@ import {
   canisterUnits,
   frontLimit,
   isCartridge,
-  packUnits,
   toUnits,
   stockAmount,
   shelfProducts,
+  stockCapacity,
   type Config,
   type FrontStock,
   type GameState,
@@ -26,8 +26,10 @@ import {
   CARTRIDGE_RACK,
   MIXER_RACK,
   WAREHOUSE_SHELF,
+  baseTankSpots,
   mixerCanisterSpots,
 } from './artHeights'
+import type { BaseIngredientId } from './baseLook'
 import { PALETTE } from './palette'
 
 /*
@@ -38,8 +40,10 @@ import { PALETTE } from './palette'
  *
  * - The can supply: one spot per can it can hold on its crate, an empty can on as many as it
  *   holds (the front ones first, so a low supply still shows them); the rest are bare spots.
- * - The base station (8.1): a row of resin jugs and a row of powder tubs, one per pack's worth
- *   in the warehouse (it draws straight from there), up to `BASE_ROW`.
+ * - The base station (8.2): its water tank (always full: water is free), resin canister and
+ *   matting powder hopper in a row along its back (`BASE_RACK`), the same size and evenly spread,
+ *   each filled to its level. Until 8.4 gives the station its own stock, resin and powder come
+ *   straight from the warehouse, so their levels are the warehouse's share of its storage room.
  * - Each mixer: a canister per unlocked ingredient in a row along the back of its top, all the
  *   same size and evenly spread (`MIXER_RACK`), each filled to its level in the ingredient's
  *   colour under a cap in that colour. The fill says it all (playtest: no warning colours).
@@ -79,6 +83,16 @@ export interface CanisterTube {
   symbol: IngredientDefinition['symbol']
 }
 
+/** A container on the base station (8.2): water, resin or the powder hopper. */
+export interface BaseTank {
+  id: BaseIngredientId
+  /** Its centre, in tiles from the station's north corner. */
+  u: number
+  v: number
+  /** 0 (empty) to 1 (full). */
+  fraction: number
+}
+
 export type StockKind = 'canSupply' | 'baseStation' | 'mixer' | 'canCases' | 'cartridgeRack'
 
 export interface StationStock {
@@ -90,6 +104,8 @@ export interface StationStock {
   spots: StockSpot[]
   /** A mixer's canisters, back to front (empty for the rest). */
   tubes: CanisterTube[]
+  /** The base station's containers, in panel order (empty for the rest). */
+  tanks: BaseTank[]
   /** Radius (tiles) of a can, tub or cartridge here; a case's half size along the shelf. */
   size: number
   /** Changes whenever anything drawn changes (what's drawn is redrawn only then). */
@@ -109,10 +125,6 @@ export const SHEEN_BANDS: Record<SheenId, number> = {
 const CRATE_INSET = 0.08
 /** How much of a grid cell a can or tub fills across. */
 const CELL_FILL = 0.84
-/** Jugs of resin, or tubs of powder, in a row on the base station (8.1). */
-const BASE_ROW = 4
-/** Band colours of the base station's resin jugs and powder tubs (render only). */
-const BASE_BANDS = { resin: PALETTE.orange, powder: PALETTE.metalDark } as const
 /** Cartridges per ingredient in the rack: two along the shelf, two deep. */
 const RACK_CLUSTER = [
   { along: -0.12, across: 0.13 },
@@ -180,30 +192,29 @@ function canSupplyStock(station: Station, front: FrontStock, config: Config): St
 }
 
 /**
- * The base station (8.1): a back row of resin jugs and a front row of powder tubs, one per pack
- * the warehouse holds (rounded up, so any shows one), up to `BASE_ROW` each.
+ * The base station (8.2): water always full, resin and powder at the warehouse's share of its
+ * storage room (see the module comment).
  */
-function baseStationStock(station: Station, stock: Readonly<Stock>, config: Config): StationStock {
-  const span = 1 - 2 * CRATE_INSET
-  const radius = (span / BASE_ROW / 2) * CELL_FILL
-  const products = ['resin', 'powder'] as const
-  const spots: StockSpot[] = products.flatMap((product, r) => {
-    const units = packUnits(product, 0, config)
-    const pack = Math.max(1, product === 'resin' ? toUnits(units) : units)
-    const amount = product === 'resin' ? stock.resin : stock.powder
-    const cells = Array.from({ length: BASE_ROW }, (_, c) => ({
-      u: CRATE_INSET + ((c + 0.5) * span) / BASE_ROW,
-      v: CRATE_INSET + ((r + 0.5) * span) / products.length,
-    }))
-    return filledFrontFirst(cells, Math.ceil(amount / pack)).map((s) => ({
-      ...s,
-      product,
-      z: ART_HEIGHTS.supplyCrate,
-      level: 0,
-      color: BASE_BANDS[product],
-    }))
-  })
-  return finish(station, 'baseStation', radius, [], spots)
+function baseStationStock(
+  station: Station,
+  stock: Readonly<Stock>,
+  layout: Pick<GameState, 'layout'>,
+  config: Config
+): StationStock {
+  const room = stockCapacity(layout, config)
+  const share = (amount: number, of: number) => (of > 0 ? Math.max(0, Math.min(1, amount / of)) : 0)
+  const fractions: Record<BaseIngredientId, number> = {
+    water: 1,
+    resin: share(stock.resin, toUnits(room.resinOunces)),
+    powder: share(stock.powder, room.powderScoops),
+  }
+  const spots = baseTankSpots(station.width, station.height, station.facing)
+  const tanks = (['water', 'resin', 'powder'] as const).map((id, i) => ({
+    id,
+    ...spots[i],
+    fraction: fractions[id],
+  }))
+  return finish(station, 'baseStation', 0, [], [], tanks)
 }
 
 function mixerStock(
@@ -314,7 +325,8 @@ function finish(
   kind: StockKind,
   size: number,
   tubes: CanisterTube[],
-  spots: StockSpot[]
+  spots: StockSpot[],
+  tanks: BaseTank[] = []
 ): StationStock {
   const key = [
     kind,
@@ -322,6 +334,8 @@ function finish(
     station.height,
     spots.map((s) => `${s.product}${s.filled ? 1 : 0}`).join(),
     tubes.map((t) => `${t.ingredient}${t.fraction.toFixed(3)}`).join(),
+    tanks.map((t) => `${t.id}${t.fraction.toFixed(3)}`).join(),
+    station.facing,
   ].join('/')
   return {
     stationId: station.id,
@@ -330,6 +344,7 @@ function finish(
     height: station.height,
     spots,
     tubes,
+    tanks,
     size,
     key,
   }
@@ -377,7 +392,7 @@ export function supplyStock(
         result.push(canSupplyStock(station, front, config))
         break
       case 'baseStation':
-        result.push(baseStationStock(station, stock, config))
+        result.push(baseStationStock(station, stock, state, config))
         break
       case 'mixer':
         result.push(mixerStock(station, front, unlocks, config))

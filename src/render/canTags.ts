@@ -7,6 +7,7 @@ import {
   matchCan,
   mixText,
   mixTotal,
+  sheenForScoops,
   storedPaintMatches,
   swatchColor,
   totalOunces,
@@ -64,12 +65,17 @@ export function canTagText(
 ): string | null {
   const state = can.state ?? 'mixing'
   // 8.1: a base before pigments: what's in it, and its scoops of powder ("Base · Water 1 ·
-  // Resin 1 · 4 sc"), or once mixed its sheen comes from the scoops ("Base 2 oz").
+  // Resin 1 · 4 sc"), or once mixed its amount and the sheen its scoops made ("Base 2 oz Matte",
+  // 8.2: so bases stocked in advance tell apart at a glance).
   if (state === 'base' || state === 'baseShaking') {
     const scoops = can.scoops ? ` · ${can.scoops} sc` : ''
     return `Base · ${mixText(can, config)}${scoops}`
   }
-  if (state === 'baseMixed') return `Base ${formatOunces(mixTotal(can))} oz`
+  if (state === 'baseMixed') {
+    const sheenId = sheenForScoops(can.scoops ?? 0, config)
+    const sheen = config.sheens.find((x) => x.id === sheenId)?.name
+    return `Base ${formatOunces(mixTotal(can))} oz${sheen ? ` ${sheen}` : ''}`
+  }
   const match = matchCan({ ...can, state }, config)
   if (match.kind === 'color') {
     // 7.2: the amount it's shown as comes first ("2 oz BLU-02").
@@ -118,7 +124,11 @@ export function canTags(state: GameState, config: Config = CONFIG): CanTag[] {
     const text = canTagText(can, config)
     if (text === null) continue
     const shelf = station?.type === 'shelf' ? station : null
-    const sheen = shelf && can.sheen ? config.sheens.find((s) => s.id === can.sheen) : undefined
+    // A mixed base's tag names its sheen already.
+    const sheen =
+      shelf && can.sheen && can.state !== 'baseMixed'
+        ? config.sheens.find((s) => s.id === can.sheen)
+        : undefined
     tags.push({
       canId: can.id,
       // The sheen after the code, a perfect mix's star last ("BLU-02 M ★").

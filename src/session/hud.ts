@@ -9,6 +9,7 @@ import {
   cansInSlot,
   matchColor,
   sheenForScoops,
+  stockCapacity,
   pickupPlacement,
   planDelivery,
   customerMood,
@@ -205,6 +206,13 @@ export interface MixerPanelHud {
   resinInStock: number
   powderInStock: number
   /**
+   * 8.2: the store's room for resin (hundredths of an ounce) and powder (scoops), so the base
+   * station's resin canister and powder hopper show how full they are (until 8.4 gives the station
+   * its own stock).
+   */
+  resinCapacity: number
+  powderCapacity: number
+  /**
    * The unlocked ingredients, in display order: the hundredths of an ounce left in this mixer's
    * canister (5.10), how much a full one holds (for the canister's level) and whether it's low
    * (`CONFIG.front.low`).
@@ -223,7 +231,9 @@ export interface MixerPanelHud {
   /**
    * Order items this can could be poured for (5.4: the recipe to aim at): open items in the can's
    * sheen not yet ready or delivered, the one the sim already counts this can for first, then the
-   * player's own ("mine") orders, then oldest first; at most `MAX_MIXER_TARGETS`.
+   * player's own ("mine") orders, then oldest first; at most `MAX_MIXER_TARGETS`. 8.2: at the base
+   * station (the can has no sheen yet), the open items no can is on yet, in any sheen: their
+   * amount sets the base's marks and their sheen the scoops.
    */
   targets: MixerTargetHud[]
 }
@@ -250,6 +260,8 @@ export interface MixerTargetHud {
   color: string
   /** The amount asked for (7.2), in hundredths of an ounce: the cup's marks are scaled to it. */
   amount: number
+  /** The sheen asked for (8.2: the base station aims its scoops at it). */
+  sheen: SheenId
   /** True if the sim already counts this can for the item (see `matchItemsToCans`). */
   matched: boolean
   /** True if this player marked the order as theirs. */
@@ -886,6 +898,7 @@ function mixerHud(state: GameState, playerId: PlayerId, config: Config): MixerPa
   const base = state.layout.stations.some(
     (s) => s.id === lock.stationId && s.type === 'baseStation'
   )
+  const room = stockCapacity(state, config)
   return {
     kind: base ? 'base' : 'mixer',
     stationId: lock.stationId,
@@ -899,6 +912,8 @@ function mixerHud(state: GameState, playerId: PlayerId, config: Config): MixerPa
     scoopSheen: sheenForScoops(can.scoops, config),
     resinInStock: state.stock.resin,
     powderInStock: state.stock.powder,
+    resinCapacity: toUnits(room.resinOunces),
+    powderCapacity: room.powderScoops,
     ingredients: (base ? [] : limits.ingredients).map((i) => ({
       id: i.id,
       available: i.available,
@@ -908,7 +923,7 @@ function mixerHud(state: GameState, playerId: PlayerId, config: Config): MixerPa
     })),
     pouring: lock.pouring,
     flow: lock.flow ? lock.flow.level / POUR_FLOW_FULL : 0,
-    targets: base ? [] : mixerTargets(state, playerId, can, config),
+    targets: base ? baseTargets(state, playerId) : mixerTargets(state, playerId, can, config),
   }
 }
 
@@ -939,11 +954,41 @@ function mixerTargets(
         item: index,
         color: item.color,
         amount: item.amount,
+        sheen: item.sheen,
         matched: isMatched,
         mine: order.claims.includes(playerId),
       })
     })
   }
+  return rankTargets(targets)
+}
+
+/**
+ * The order items a base at the base station could be for (8.2): every open item no can is on
+ * yet, the player's own orders first, then oldest first.
+ */
+function baseTargets(state: GameState, playerId: PlayerId): MixerTargetHud[] {
+  const targets: MixerTargetHud[] = []
+  for (const order of state.orders) {
+    if (order.status !== 'open') continue
+    order.items.forEach((item, index) => {
+      if (item.status !== 'toDo') return
+      targets.push({
+        orderNumber: order.number,
+        item: index,
+        color: item.color,
+        amount: item.amount,
+        sheen: item.sheen,
+        matched: false,
+        mine: order.claims.includes(playerId),
+      })
+    })
+  }
+  return rankTargets(targets)
+}
+
+/** The can's own item first, then the player's own, then oldest; at most `MAX_MIXER_TARGETS`. */
+function rankTargets(targets: readonly MixerTargetHud[]): MixerTargetHud[] {
   const rank = (t: MixerTargetHud) => (t.matched ? 0 : t.mine ? 1 : 2)
   return targets
     .map((t, i) => ({ t, i }))

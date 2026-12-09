@@ -1,5 +1,6 @@
 import type { CanState, Direction, MachineKind, StationType, TileArea, TileZone } from '@/src/sim'
 import { hasUpperTier } from '@/src/sim'
+import { baseLookKey } from './baseLook'
 
 /**
  * What a station is drawn as: its machine (an express shaker looks different), else its type; a
@@ -60,6 +61,8 @@ export type ArtKey =
   /** A customer: one of `CONFIG.customers.looks` placeholder looks, no apron. */
   | `customer/${number}/${CharacterView}`
   | `can/${CanState}`
+  /** 8.2: a can with a base in it, and how its base looks (`baseLookKey`). */
+  | `can/${CanState}/${string}`
   /** A poster or sign flat on a back wall's inside face. */
   | `decor/${DecorKind}/${DecorFace}`
   /** One sliding glass leaf of the front door; the west one carries the open/closed sign. */
@@ -115,9 +118,23 @@ export function customerKey(look: number, view: CharacterView): ArtKey {
   return `customer/${look}/${view}`
 }
 
-/** A can's image shows its production state (the Store spec: cans reflect their state). */
-export function canKey(can: { state: CanState }): ArtKey {
-  return `can/${can.state}`
+/**
+ * A can's image shows its production state (the Store spec: cans reflect their state), and 8.2 a
+ * base's look: its liquids and powder until it's mixed, then its cloudiness.
+ */
+export function canKey(can: {
+  state: CanState
+  water?: number
+  resin?: number
+  scoops?: number
+}): ArtKey {
+  const look = baseLookKey({
+    state: can.state,
+    water: can.water ?? 0,
+    resin: can.resin ?? 0,
+    scoops: can.scoops ?? 0,
+  })
+  return look === null ? `can/${can.state}` : `can/${can.state}/${look}`
 }
 
 /**

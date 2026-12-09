@@ -99,6 +99,8 @@ describe('mixer panel canisters', () => {
     scoopSheen: 'matte',
     resinInStock: 2400,
     powderInStock: 60,
+    resinCapacity: 3200,
+    powderCapacity: 60,
     ingredients: [
       { id: 'white', available: 500, capacity: 3200, low: true, inWarehouse: 0 },
       { id: 'yellow', available: 1, capacity: 3200, low: true, inWarehouse: 0 },

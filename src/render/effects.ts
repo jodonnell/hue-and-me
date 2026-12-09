@@ -6,9 +6,16 @@ import {
   productionOpen,
   type Config,
   type GameState,
-  type IngredientId,
+  type PourId,
 } from '@/src/sim'
-import { ART_HEIGHTS, MIXER_CANISTER_TOP, mixerCanisterSpots } from './artHeights'
+import {
+  ART_HEIGHTS,
+  BASE_TANK_TOP,
+  MIXER_CANISTER_TOP,
+  baseTankSpots,
+  mixerCanisterSpots,
+} from './artHeights'
+import { BASE_INGREDIENTS } from './baseLook'
 import { hammerBlows } from './machineIcons'
 import { slotSpot, type WorldSpot } from './scene'
 
@@ -225,7 +232,8 @@ export interface PourStream {
   from: WorldSpot
   /** The top of the can it pours into. */
   to: WorldSpot
-  ingredient: IngredientId
+  /** A pigment, or (8.2) the base station's water or resin. */
+  ingredient: PourId
   color: number
   /** How fast it pours (5.11): the share of the mixer's full rate, above 0 and up to 1. */
   flow: number
@@ -233,7 +241,7 @@ export interface PourStream {
 
 /**
  * The mixers pouring right now: a canister's key held at the panel on the last tick (5.4), only
- * while production runs.
+ * while production runs; 8.2: the base station's water or resin too.
  */
 export function pourStreams(state: GameState, config: Config = CONFIG): PourStream[] {
   const pours = activePours(state)
@@ -241,7 +249,21 @@ export function pourStreams(state: GameState, config: Config = CONFIG): PourStre
   const streams: PourStream[] = []
   for (const pour of pours) {
     const station = state.layout.stations.find((s) => s.id === pour.stationId)
-    // 8.1: only a mixer's canisters stream (the base station's pour is drawn by its panel).
+    // 8.2: the base station's water and resin pour from their containers too.
+    const liquid = BASE_INGREDIENTS.findIndex((i) => i.id === pour.ingredient)
+    if (station?.type === 'baseStation' && liquid >= 0) {
+      const tank = baseTankSpots(station.width, station.height, station.facing)[liquid]
+      const can = slotSpot(station, pour.slot)
+      streams.push({
+        stationId: station.id,
+        from: { x: station.x + tank.u, y: station.y + tank.v, z: BASE_TANK_TOP },
+        to: { ...can, z: can.z + ART_HEIGHTS.can },
+        ingredient: pour.ingredient,
+        color: BASE_INGREDIENTS[liquid].color,
+        flow: pour.flow,
+      })
+      continue
+    }
     const ingredient = config.ingredients.find((i) => i.id === pour.ingredient)?.id
     if (!station || station.type !== 'mixer' || !ingredient) continue
     const index = config.ingredients.findIndex((i) => i.id === ingredient)

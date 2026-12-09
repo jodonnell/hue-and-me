@@ -12,6 +12,7 @@ import {
 import { createGame, swatchColor, toOunces, type Ounces } from '../../src/sim'
 import OnlineGameScreen from '../../src/ui/OnlineGameScreen'
 import { ProductionPanels } from '../../src/ui/ProductionPanels'
+import { baseMarks, scoopText } from '../../src/ui/baseText'
 
 vi.mock('../../src/ui/useGameCanvas', () => ({
   useGameCanvas: () => ({ hostRef: { current: null }, error: null }),
@@ -33,6 +34,8 @@ const MIXER: MixerPanelHud = {
   scoopSheen: 'matte',
   resinInStock: 2400,
   powderInStock: 60,
+  resinCapacity: 3200,
+  powderCapacity: 60,
   ingredients: [
     { id: 'white', available: 3200, capacity: 3200, low: false, inWarehouse: 0 },
     { id: 'yellow', available: 600, capacity: 3200, low: true, inWarehouse: 0 },
@@ -40,7 +43,17 @@ const MIXER: MixerPanelHud = {
   ],
   pouring: null,
   flow: 0,
-  targets: [{ orderNumber: 3, item: 0, color: 'YLW-02', amount: 400, matched: false, mine: false }],
+  targets: [
+    {
+      orderNumber: 3,
+      item: 0,
+      color: 'YLW-02',
+      amount: 400,
+      sheen: 'matte',
+      matched: false,
+      mine: false,
+    },
+  ],
 }
 
 function setup(hud: PlayerHud, disabled = false) {
@@ -106,7 +119,15 @@ describe('the mixer panel (dispenser)', () => {
         ...MIXER,
         targets: [
           ...MIXER.targets,
-          { orderNumber: 4, item: 0, color: 'GRN-02', amount: 400, matched: false, mine: true },
+          {
+            orderNumber: 4,
+            item: 0,
+            color: 'GRN-02',
+            amount: 400,
+            sheen: 'matte',
+            matched: false,
+            mine: true,
+          },
         ],
       },
     })
@@ -131,7 +152,15 @@ describe('the mixer panel (dispenser)', () => {
       mixer: {
         ...MIXER,
         targets: [
-          { orderNumber: 5, item: 1, color: 'YLW-02', amount: 200, matched: false, mine: false },
+          {
+            orderNumber: 5,
+            item: 1,
+            color: 'YLW-02',
+            amount: 200,
+            sheen: 'matte',
+            matched: false,
+            mine: false,
+          },
         ],
       },
     })
@@ -304,7 +333,7 @@ describe('the mixer panel (dispenser)', () => {
   })
 })
 
-describe('the base station panel (8.1)', () => {
+describe('the base station panel (8.1, redrawn in 8.2)', () => {
   /** The base station's panel on a new empty can. */
   const BASE_PANEL: MixerPanelHud = {
     ...MIXER,
@@ -319,11 +348,44 @@ describe('the base station panel (8.1)', () => {
     ingredients: [],
     targets: [],
   }
+  const dialog = () => screen.getByRole('dialog', { name: 'Base station' })
+  const marks = () =>
+    [...dialog().querySelectorAll('.cup-mark')].map((m) => m.getAttribute('title'))
+  const pips = () =>
+    [...dialog().querySelectorAll('.base-scoop-pip')].map(
+      (p) =>
+        `${p.classList.contains('in') ? 'in' : '-'}${p.classList.contains('wanted') ? '*' : ''}`
+    )
 
   it('opens for a base station lock instead of the mixer panel', () => {
     setup({ ...BASE, mixer: BASE_PANEL })
-    expect(screen.getByRole('dialog', { name: 'Base station' })).toBeInTheDocument()
+    expect(dialog()).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Mixer' })).toBeNull()
+  })
+
+  it('shows water, resin and the powder hopper with their symbols and levels (8.2)', () => {
+    setup({ ...BASE, mixer: { ...BASE_PANEL, resinInStock: 800, powderInStock: 15 } })
+    const water = screen.getByRole('button', { name: /^Water: free, always full/ })
+    const resin = screen.getByRole('button', { name: /^Resin: 8 oz of 32/ })
+    const powder = screen.getByRole('button', { name: /^Matting powder: 15 scoops of 60/ })
+    const symbol = (el: HTMLElement) =>
+      el.querySelector('.base-symbol')?.getAttribute('data-symbol')
+    expect([water, resin, powder].map(symbol)).toEqual(['wave', 'hexagon', 'grains'])
+    const level = (el: HTMLElement) =>
+      (el.querySelector('.canister-level') as HTMLElement).style.height
+    expect([water, resin, powder].map(level)).toEqual(['100%', '25%', '25%'])
+    // All visual: no hints to read, and only the mixer's warning when a container is empty.
+    expect(dialog().querySelector('.panel-hint')).toBeNull()
+    expect(dialog()).not.toHaveTextContent(/Empty$|in stock/)
+  })
+
+  it('says a container is empty like the mixer does', () => {
+    setup({ ...BASE, mixer: { ...BASE_PANEL, resinInStock: 0, powderInStock: 0 } })
+    expect(screen.getByRole('button', { name: /^Resin: .*empty/ })).toHaveTextContent('Empty')
+    expect(screen.getByRole('button', { name: /^Matting powder: .*empty/ })).toHaveTextContent(
+      'Empty'
+    )
+    expect(screen.getByRole('button', { name: /^Water/ })).not.toHaveTextContent('Empty')
   })
 
   it('pours water or resin while its key or the mouse is held', () => {
@@ -338,18 +400,28 @@ describe('the base station panel (8.1)', () => {
     expect(game.setPour).toHaveBeenLastCalledWith('resin')
     release('Digit2')
     expect(game.setPour).toHaveBeenLastCalledWith(null)
-    const water = screen.getByRole('button', { name: /Water/ })
+    const water = screen.getByRole('button', { name: /^Water/ })
     fireEvent.pointerDown(water, { button: 0, pointerId: 1 })
     expect(game.setPour).toHaveBeenLastCalledWith('water')
     fireEvent.pointerUp(water, { button: 0, pointerId: 1 })
     expect(game.setPour).toHaveBeenLastCalledWith(null)
-    const resin = screen.getByRole('button', { name: /Resin/ })
+    const resin = screen.getByRole('button', { name: /^Resin/ })
     fireEvent.pointerDown(resin, { button: 0, pointerId: 2 })
     expect(game.setPour).toHaveBeenLastCalledWith('resin')
     expect(game.sendPanel).not.toHaveBeenCalled()
   })
 
-  it('adds a scoop with key 3 or its button, showing the scoops and the sheen they make', () => {
+  it('draws the stream in the pouring liquid', () => {
+    setup({
+      ...BASE,
+      mixer: { ...BASE_PANEL, state: 'base', water: 50, pouring: 'water', flow: 1 },
+    })
+    const stream = dialog().querySelector('.cup-stream') as HTMLElement
+    expect(stream).toHaveClass('base-stream-water')
+    expect(stream.dataset.flow).toBe('100')
+  })
+
+  it('adds one scoop per press of key 3 or click, and says plainly what the scoops make', () => {
     const { game, unmount } = setup({
       ...BASE,
       mixer: {
@@ -361,18 +433,16 @@ describe('the base station panel (8.1)', () => {
         scoopSheen: 'satin',
       },
     })
-    const scoop = screen.getByRole('button', { name: /Add a scoop/ })
-    expect(scoop).toHaveTextContent('2 scoops (Satin) · 60 in stock')
-    expect(screen.getByRole('button', { name: /Water/ })).toHaveTextContent('1 oz in the can')
-    expect(screen.getByRole('button', { name: /Resin/ })).toHaveTextContent(
-      '1 oz in the can · 24 oz in stock'
-    )
+    expect(dialog().querySelector('.base-scoops-text')).toHaveTextContent('2 scoops · Satin')
+    expect(pips()).toEqual(['in', 'in', '-', '-'])
+    const scoop = screen.getByRole('button', { name: /^Matting powder/ })
     press('Digit3')
+    press('Digit3', true)
     fireEvent.click(scoop)
     expect(game.sendPanel.mock.calls).toEqual([[{ kind: 'baseScoop' }], [{ kind: 'baseScoop' }]])
     unmount()
-    // No more than 4 scoops, and none with no powder left.
-    // The button says why, in the sim's words (`scoopProblem`).
+    // No more than 4 scoops, and none with no powder left: the button says why, in the sim's
+    // words (`scoopProblem`).
     for (const [mixer, why] of [
       [
         { ...BASE_PANEL, state: 'base' as const, scoops: 4, scoopSheen: 'matte' as const },
@@ -381,7 +451,7 @@ describe('the base station panel (8.1)', () => {
       [{ ...BASE_PANEL, powderInStock: 0 }, 'Out of matting powder.'],
     ] as const) {
       const other = setup({ ...BASE, mixer })
-      const button = screen.getByRole('button', { name: /Add a scoop/ })
+      const button = screen.getByRole('button', { name: /^Matting powder/ })
       expect(button).toBeDisabled()
       expect(button).toHaveAttribute('title', why)
       press('Digit3')
@@ -390,10 +460,105 @@ describe('the base station panel (8.1)', () => {
     }
   })
 
+  it('labels each scoop count with its sheen', () => {
+    expect(scoopText(0, 'highGloss')).toBe('0 scoops · High-Gloss')
+    expect(scoopText(1, 'semiGloss')).toBe('1 scoop · Semi-Gloss')
+    expect(scoopText(3, 'eggshell')).toBe('3 scoops · Eggshell')
+    expect(scoopText(4, 'matte')).toBe('4 scoops · Matte')
+    expect(scoopText(5, null)).toBe('5 scoops')
+  })
+
+  it('marks a full can’s base with no orders, and the chosen order’s amount and sheen', () => {
+    const { unmount } = setup({ ...BASE, mixer: BASE_PANEL })
+    expect(screen.getByRole('radio', { name: 'Full can 4 oz' })).toBeChecked()
+    // 4 oz: water to 1 oz, then resin to 2 oz; no sheen chosen, so no pips to fill.
+    expect(marks()).toEqual(['Water up to 1 oz', 'Resin up to 2 oz'])
+    expect(pips()).toEqual(['-', '-', '-', '-'])
+    unmount()
+    setup({
+      ...BASE,
+      mixer: {
+        ...BASE_PANEL,
+        scoops: 1,
+        targets: [
+          {
+            orderNumber: 3,
+            item: 0,
+            color: 'YLW-02',
+            amount: 400,
+            sheen: 'satin',
+            matched: false,
+            mine: true,
+          },
+          {
+            orderNumber: 5,
+            item: 1,
+            color: 'BLU-02',
+            amount: 200,
+            sheen: 'matte',
+            matched: false,
+            mine: false,
+          },
+        ],
+      },
+    })
+    // A full can is always offered last, to prepare a base in advance.
+    expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual([
+      '#3 (mine) 4 oz Satin',
+      '#5 2 oz Matte',
+      'Full can 4 oz',
+    ])
+    expect(screen.getByRole('radio', { name: '#3 (mine) 4 oz Satin' })).toBeChecked()
+    expect(pips()).toEqual(['in*', '-*', '-', '-'])
+    fireEvent.click(screen.getByRole('radio', { name: '#5 2 oz Matte' }))
+    expect(marks()).toEqual(['Water up to 0.5 oz', 'Resin up to 1 oz'])
+    expect(pips()).toEqual(['in*', '-*', '-*', '-*'])
+    fireEvent.click(screen.getByRole('radio', { name: 'Full can 4 oz' }))
+    expect(marks()).toEqual(['Water up to 1 oz', 'Resin up to 2 oz'])
+    expect(pips()).toEqual(['in', '-', '-', '-'])
+    expect(baseMarks(100)).toEqual([
+      { id: 'water', at: 25 },
+      { id: 'resin', at: 50 },
+    ])
+  })
+
+  it('shows the base distinct until it’s mixed, then one off-white, cloudier with more powder', () => {
+    const cup = () => dialog().querySelector('.base-cup') as HTMLElement
+    const { unmount } = setup({
+      ...BASE,
+      mixer: { ...BASE_PANEL, state: 'base', water: 100, resin: 100, scoops: 2 },
+    })
+    expect([...cup().querySelectorAll('.base-layer')].map((l) => l.className)).toEqual([
+      'cup-paint base-layer base-layer-water',
+      'cup-paint base-layer base-layer-resin',
+    ])
+    expect(cup().querySelector('.base-powder')).toHaveAttribute('data-scoops', '2')
+    expect(cup().querySelector('.base-mixed')).toBeNull()
+    expect(cup()).toHaveAccessibleName('The can: 2 oz of 5, 2 scoops of powder')
+    unmount()
+    const mixed = (scoops: number) => {
+      const view = setup({
+        ...BASE,
+        mixer: { ...BASE_PANEL, state: 'baseMixed', water: 100, resin: 100, scoops },
+      })
+      const paint = cup().querySelector('.base-mixed') as HTMLElement
+      expect(cup().querySelector('.base-layer')).toBeNull()
+      expect(cup().querySelector('.base-powder')).toBeNull()
+      const look = { opacity: Number(paint.dataset.opacity), gloss: Number(paint.dataset.gloss) }
+      view.unmount()
+      return look
+    }
+    const gloss = mixed(0)
+    const matte = mixed(4)
+    expect(matte.opacity).toBeGreaterThan(gloss.opacity)
+    expect(matte.gloss).toBeLessThan(gloss.gloss)
+    expect(gloss.opacity).toBeLessThan(1)
+  })
+
   it('cannot pour resin with none in stock', () => {
     setup({ ...BASE, mixer: { ...BASE_PANEL, resinInStock: 0 } })
-    expect(screen.getByRole('button', { name: /Resin/ })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /Water/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Resin/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Water/ })).toBeEnabled()
   })
 
   it('takes the can with Enter, empties it with Backspace and leaves with Esc', () => {

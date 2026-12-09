@@ -1680,6 +1680,79 @@
   margin: 0;
 }
 
+/* The base station's panel (8.2): the mixer's dispenser with a water tank, a resin canister and
+   a powder hopper, and the base in the cup. The tanks and the cup have faint hatching on their
+   back wall, which shows through clear water, hardly through resin, and less through a mixed
+   base the more powder it has. */
+.base-tank,
+.base-cup .cup-body {
+  background: repeating-linear-gradient(135deg, #fff 0 5px, #dfe5ea 5px 6.5px);
+}
+
+/* The hopper is square, not a round-topped canister. */
+.base-tank-powder {
+  border-radius: 3px;
+}
+
+.base-layer {
+  transition: none;
+}
+
+.base-powder {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid rgba(0, 0, 0, 0.18);
+}
+
+/* A mixed base's shine on its surface: strong when glossy, nearly gone when matte. */
+.base-gloss {
+  position: absolute;
+  top: 3px;
+  left: 10%;
+  width: 55%;
+  height: 5px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 40%, rgba(255, 255, 255, 0));
+}
+
+.base-scoops {
+  display: grid;
+  gap: 0.3rem;
+  justify-items: start;
+  margin-top: 0.2rem;
+}
+
+.base-scoops-pips {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.base-scoop-pip {
+  width: 1.1rem;
+  height: 1.1rem;
+  background: #fff;
+  border: 2px solid var(--line);
+  border-radius: 4px;
+}
+
+/* The chosen order's scoops: outlined, to fill. */
+.base-scoop-pip.wanted {
+  border: 2px dashed var(--ink);
+}
+
+/* A scoop in the can: white powder with fine specks. */
+.base-scoop-pip.in {
+  background-color: #fdfdfb;
+  background-image: radial-gradient(#b9b3a5 0.8px, transparent 1.2px);
+  background-size: 4px 4px;
+  border: 2px solid var(--ink);
+}
+
+.base-scoops-text {
+  font-size: 1rem;
+}
+
 /* A short game screen (for the UI scale): the canisters lie on their side (key and symbol, tank,
    then name and stock) and the measuring cup is shorter, so the mixer panel fits without
    scrolling (6.2). */

@@ -1,17 +1,19 @@
 import type { Graphics } from 'pixi.js'
-import { CARTRIDGE_RACK, MIXER_RACK, WAREHOUSE_SHELF } from './artHeights'
+import { BASE_RACK, CARTRIDGE_RACK, MIXER_RACK, WAREHOUSE_SHELF } from './artHeights'
+import { POWDER_SPECK, baseIngredient, type BaseIngredientId } from './baseLook'
 import { worldToScreen } from './iso'
-import { isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
+import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
 import { PALETTE, shade, tint } from './palette'
 import { block, cylinder } from './art/kit'
 import {
+  baseSymbol,
   cartridgeRackBoard,
   cartridgeRackPosts,
   ingredientSymbol,
   warehouseShelfBoard,
   warehouseShelfPosts,
 } from './placeholderArt'
-import type { CanisterTube, StationStock, StockSpot } from './supplyStock'
+import type { BaseTank, CanisterTube, StationStock, StockSpot } from './supplyStock'
 
 /*
  * Draws what stands on a supply station (6.5, laid out by `supplyStock.ts`) into one Graphics in
@@ -37,7 +39,7 @@ export function drawStationStock(g: Graphics, stock: Readonly<StationStock>): vo
       for (const spot of stock.spots) drawSupplyItem(g, spot, stock.size, 24, PALETTE.canLid)
       break
     case 'baseStation':
-      for (const spot of stock.spots) drawSupplyItem(g, spot, stock.size, 18, PALETTE.cream)
+      for (const tank of stock.tanks) drawBaseTank(g, tank)
       break
     case 'mixer':
       for (const tube of stock.tubes) drawTube(g, tube)
@@ -257,4 +259,206 @@ function drawTube(g: Graphics, tube: CanisterTube): void {
   const labelR = Math.min(capRx - 1, cap / 2)
   g.circle(base.x, labelY, labelR).fill(PALETTE.cream).stroke({ width: 1, color: INK })
   ingredientSymbol(g, tube.symbol, base.x, labelY, labelR * 1.9, tube.swatch)
+}
+
+/**
+ * The colour of each base container's cap (8.2), so the three tell apart at a glance; the symbol
+ * on its label says which it is without colour.
+ */
+const BASE_CAPS: Record<BaseIngredientId, number> = {
+  water: 0x4f9fc8,
+  resin: 0xd9a441,
+  powder: PALETTE.metal,
+}
+
+/**
+ * A container on the base station (8.2), the same size as its neighbours: the water tank and the
+ * resin canister are glass tubes like a mixer canister's, the powder hopper a square glass bin.
+ * The empty part is frosted and hatched as on the mixer. Water is clear (the hatching shows
+ * through it, only tinted), resin milky white and opaque, the powder a white heap with specks.
+ */
+function drawBaseTank(g: Graphics, tank: BaseTank): void {
+  if (tank.id === 'powder') drawHopper(g, tank)
+  else drawLiquidTank(g, tank)
+}
+
+function drawLiquidTank(g: Graphics, tank: BaseTank): void {
+  const look = baseIngredient(tank.id)
+  const { rx, ry } = isoCircleRadii(BASE_RACK.radius)
+  const { glass, cap } = BASE_RACK
+  const base = worldToScreen(tank.u, tank.v, BASE_RACK.shelf)
+  const glassTop = base.y - glass
+  const line = { width: 2, color: INK }
+  const level = Math.round(tank.fraction * glass)
+  const surface = base.y - level
+  const clear = look.opacity < 0.5
+  // The frosted glass, hatched: all the way down behind clear water, down to the resin otherwise.
+  g.ellipse(base.x, base.y, rx, ry).fill(CANISTER_GLASS.fill)
+  g.rect(base.x - rx, glassTop, rx * 2, glass).fill(CANISTER_GLASS.fill)
+  const hatchTo = clear ? base.y : surface - ry
+  for (let y = glassTop + 7; y + 4 <= hatchTo; y += 6) {
+    g.moveTo(base.x - rx + 1.5, y + 3).lineTo(base.x + rx - 1.5, y - 3)
+  }
+  g.stroke({ width: 1.2, color: CANISTER_GLASS.hatch })
+  if (level > 0) {
+    const body = { color: look.color, alpha: clear ? 0.45 : look.opacity }
+    g.ellipse(base.x, base.y, rx, ry).fill(body)
+    g.rect(base.x - rx, surface, rx * 2, level).fill(body)
+    g.rect(base.x + rx * 0.35, surface, rx * 0.65, level).fill({
+      color: shade(look.color, 0.5),
+      alpha: clear ? 0.12 : 0.22,
+    })
+    g.ellipse(base.x, surface, rx, ry)
+      .fill({ color: tint(look.color, 0.4), alpha: clear ? 0.7 : 1 })
+      .stroke({ width: 2, color: INK })
+    // Water glints: a couple of bright ripples on its surface.
+    if (clear) {
+      g.moveTo(base.x - rx * 0.5, surface - 1).quadraticCurveTo(
+        base.x - rx * 0.2,
+        surface - 3,
+        base.x + rx * 0.1,
+        surface - 1
+      )
+      g.stroke({ width: 1.5, color: 0xffffff, alpha: 0.9, cap: 'round' })
+    }
+  }
+  tankMarks(g, base.x - rx, base.y)
+  g.rect(base.x - rx * 0.62, glassTop + 3, rx * 0.22, glass - 6).fill({
+    color: 0xffffff,
+    alpha: 0.35,
+  })
+  g.moveTo(base.x - rx, base.y).lineTo(base.x - rx, glassTop)
+  g.moveTo(base.x + rx, base.y).lineTo(base.x + rx, glassTop)
+  halfEllipse(g, base.x, base.y, rx, ry)
+  g.stroke(line)
+  // The cap, with the symbol on a round label.
+  const color = BASE_CAPS[tank.id]
+  const capRx = rx + 1
+  const capTop = glassTop - cap
+  g.ellipse(base.x, glassTop, capRx, ry + 0.5).fill(shade(color, 0.2))
+  g.rect(base.x - capRx, capTop, capRx * 2, cap).fill(color)
+  g.rect(base.x + capRx * 0.35, capTop, capRx * 0.65, cap).fill({
+    color: shade(color, 0.5),
+    alpha: 0.3,
+  })
+  g.moveTo(base.x - capRx, glassTop).lineTo(base.x - capRx, capTop)
+  g.moveTo(base.x + capRx, glassTop).lineTo(base.x + capRx, capTop)
+  halfEllipse(g, base.x, glassTop, capRx, ry + 0.5)
+  g.stroke(line)
+  g.ellipse(base.x, capTop, capRx, ry + 0.5)
+    .fill(tint(color, 0.25))
+    .stroke(line)
+  capLabel(g, tank.id, base.x, capTop + cap / 2 + 1, Math.min(capRx - 1, cap / 2))
+}
+
+/** The powder hopper: a square glass bin with a lid, the powder heaped inside to its level. */
+function drawHopper(g: Graphics, tank: BaseTank): void {
+  const look = baseIngredient('powder')
+  const r = BASE_RACK.radius * 0.9
+  const u0 = tank.u - r
+  const u1 = tank.u + r
+  const v0 = tank.v - r
+  const v1 = tank.v + r
+  const z0 = BASE_RACK.shelf
+  const z1 = z0 + BASE_RACK.glass
+  const zLevel = z0 + Math.round(tank.fraction * BASE_RACK.glass)
+  const line = { width: 2, color: INK }
+  // The glass's two seen faces, frosted.
+  g.poly(southFace(u0, u1, v1, z0, z1)).fill(CANISTER_GLASS.fill)
+  g.poly(eastFace(u1, v0, v1, z0, z1)).fill(shade(CANISTER_GLASS.fill, 0.06))
+  // Hatching above the powder, along the faces.
+  for (let z = zLevel + 7; z + 3 <= z1; z += 6) {
+    const a = worldToScreen(u0, v1, z)
+    const b = worldToScreen(u1, v1, z)
+    const c = worldToScreen(u1, v0, z)
+    g.moveTo(a.x + 2, a.y)
+      .lineTo(b.x, b.y)
+      .lineTo(c.x, c.y - 1)
+  }
+  g.stroke({ width: 1.2, color: CANISTER_GLASS.hatch, alpha: 0.8 })
+  if (zLevel > z0) {
+    g.poly(southFace(u0, u1, v1, z0, zLevel)).fill(look.color)
+    g.poly(eastFace(u1, v0, v1, z0, zLevel)).fill(shade(look.color, 0.12))
+    // The heap's top, slightly mounded in the middle.
+    const top = isoRoundedRect(u0, v0, u1, v1, zLevel, 0.01)
+    g.poly(top).fill(tint(look.color, 0.5)).stroke({ width: 1.5, color: INK })
+    const mid = worldToScreen(tank.u, tank.v, zLevel + 3)
+    g.ellipse(mid.x, mid.y, 8, 3.5).fill(0xffffff)
+    // Fine specks through the powder on the front.
+    const specks = [
+      [0.2, 0.25],
+      [0.55, 0.15],
+      [0.8, 0.4],
+      [0.35, 0.6],
+      [0.7, 0.75],
+      [0.15, 0.85],
+      [0.5, 0.45],
+    ]
+    for (const [a, k] of specks) {
+      const z = z0 + (zLevel - z0) * k
+      if (z > zLevel - 2) continue
+      const p = worldToScreen(u0 + (u1 - u0) * a, v1, z)
+      g.circle(p.x, p.y, 1).fill(POWDER_SPECK)
+    }
+  }
+  tankMarks(g, worldToScreen(u0, v1, z0).x + 1, worldToScreen(u0, v1, z0).y)
+  // A glint down the front glass.
+  g.poly(southFace(u0 + 0.03, u0 + 0.06, v1, z0 + 3, z1 - 3)).fill({ color: 0xffffff, alpha: 0.35 })
+  // The outline: the seen edges.
+  const p = (u: number, v: number, z: number) => worldToScreen(u, v, z)
+  const corners = [p(u0, v1, z0), p(u1, v1, z0), p(u1, v0, z0)]
+  g.moveTo(corners[0].x, corners[0].y)
+    .lineTo(corners[1].x, corners[1].y)
+    .lineTo(corners[2].x, corners[2].y)
+  for (const [u, v] of [
+    [u0, v1],
+    [u1, v1],
+    [u1, v0],
+  ]) {
+    const a = p(u, v, z0)
+    const b = p(u, v, z1)
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y)
+  }
+  g.stroke(line)
+  // The lid: a low block overhanging the bin, the label on its front.
+  const color = BASE_CAPS.powder
+  block(g, {
+    u0: u0 - 0.012,
+    v0: v0 - 0.012,
+    u1: u1 + 0.012,
+    v1: v1 + 0.012,
+    z0: z1,
+    h: BASE_RACK.cap,
+    r: 0.01,
+    top: tint(color, 0.25),
+    side: color,
+    outline: 2,
+  })
+  const label = worldToScreen(tank.u, v1 + 0.012, z1 + BASE_RACK.cap / 2)
+  capLabel(g, 'powder', label.x - 4, label.y + 2, BASE_RACK.cap / 2)
+}
+
+/** Level marks at each quarter up a base container's glass, from its bottom-left (`x`, `y`). */
+function tankMarks(g: Graphics, x: number, y: number): void {
+  for (const q of [0.25, 0.5, 0.75]) {
+    const at = y - BASE_RACK.glass * q
+    g.moveTo(x, at).lineTo(x + 6, at)
+  }
+  g.stroke({ width: 1.5, color: CANISTER_GLASS.tick })
+}
+
+/** The front half of an ellipse's outline (a tube's bottom edge). */
+function halfEllipse(g: Graphics, x: number, y: number, rx: number, ry: number): void {
+  const steps = 12
+  g.moveTo(x + rx, y)
+  for (let i = 1; i <= steps; i++) {
+    const a = (i / steps) * Math.PI
+    g.lineTo(x + rx * Math.cos(a), y + ry * Math.sin(a))
+  }
+}
+
+/** A round cream label with a base ingredient's symbol. */
+function capLabel(g: Graphics, id: BaseIngredientId, x: number, y: number, r: number): void {
+  g.circle(x, y, r).fill(PALETTE.cream).stroke({ width: 1, color: INK })
+  baseSymbol(g, baseIngredient(id).symbol, x, y, r * 1.9, BASE_CAPS[id])
 }

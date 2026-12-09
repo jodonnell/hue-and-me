@@ -22,7 +22,14 @@ import {
 import { worldToScreen } from './iso'
 import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes'
 import { PALETTE, mix, shade, tint } from './palette'
-import { ART_HEIGHTS, CARTRIDGE_RACK, MIXER_RACK, WAREHOUSE_SHELF } from './artHeights'
+import { ART_HEIGHTS, BASE_RACK, CARTRIDGE_RACK, MIXER_RACK, WAREHOUSE_SHELF } from './artHeights'
+import {
+  POWDER_SPECK,
+  baseIngredient,
+  mixedBaseLook,
+  parseBaseLookKey,
+  type BaseSymbol,
+} from './baseLook'
 import { shelfParts, type ShelfPart } from './shelfArt'
 import {
   EDGE,
@@ -117,8 +124,10 @@ function drawInto(g: Graphics, key: ArtKey): void {
     drawDecor(g, kind, face)
   } else if (key.startsWith('door/front/'))
     drawDoorLeaf(g, key.slice('door/front/'.length) as DoorSign | 'plain')
-  else if (key.startsWith('can/')) drawCan(g, key.slice('can/'.length) as CanState)
-  else if (key.startsWith('customer/')) {
+  else if (key.startsWith('can/')) {
+    const [, state, look] = key.split('/')
+    drawCan(g, state as CanState, look)
+  } else if (key.startsWith('customer/')) {
     const [, look, view] = key.split('/') as [string, string, CharacterView]
     drawCustomer(g, Number(look), view)
   } else if (key.startsWith('player/')) {
@@ -206,6 +215,63 @@ export function ingredientSymbol(
       g.roundRect(x - 6 * s, y - 6 * s, 12 * s, 12 * s, 1.5 * s)
         .fill(fill)
         .stroke(stroke)
+      break
+  }
+}
+
+/**
+ * A base ingredient's symbol (8.2; the same shapes as the panel's `BaseSymbol`): water's three
+ * waves, resin's hexagon, matting powder's grains. `size` pixels across, centred on (x, y).
+ */
+export function baseSymbol(
+  g: Graphics,
+  symbol: BaseSymbol,
+  x: number,
+  y: number,
+  size: number,
+  fill: number
+): void {
+  const s = size / 20
+  const stroke = { width: Math.max(1, 1.5 * s), color: EDGE, join: 'round' as const }
+  const at = (px: number, py: number): [number, number] => [x + (px - 10) * s, y + (py - 10) * s]
+  switch (symbol) {
+    case 'wave': {
+      // Three waves, an ink outline under a stroke in the fill colour.
+      const waves = () => {
+        for (const py of [6, 10.5, 15]) {
+          g.moveTo(...at(3, py))
+            .quadraticCurveTo(...at(5.75, py - 3), ...at(8.5, py))
+            .quadraticCurveTo(...at(11.25, py + 3), ...at(14, py))
+            .quadraticCurveTo(...at(15.5, py - 1.6), ...at(17, py - 0.4))
+        }
+      }
+      waves()
+      g.stroke({ width: Math.max(2, 3.6 * s), color: EDGE, cap: 'round' })
+      waves()
+      g.stroke({ width: Math.max(1, 1.8 * s), color: fill, cap: 'round' })
+      break
+    }
+    case 'hexagon': {
+      const points: number[] = []
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI / 6 + (i * Math.PI) / 3
+        points.push(...at(10 + Math.cos(a) * 7, 10 + Math.sin(a) * 7))
+      }
+      g.poly(points).fill(fill).stroke(stroke)
+      break
+    }
+    case 'grains':
+      for (const [px, py, r] of [
+        [10, 5.5, 2.3],
+        [5.5, 10, 2.3],
+        [14.5, 10, 2.3],
+        [7.5, 15, 2.3],
+        [12.5, 15, 2.3],
+      ] as const) {
+        g.circle(...at(px, py), r * s)
+          .fill(fill)
+          .stroke(stroke)
+      }
       break
   }
 }
@@ -663,10 +729,8 @@ const STATION_ART: Record<StationLook, StationArt> = {
     crate(g, ART_HEIGHTS.supplyCrate, BRANDS.cans)
   },
 
-  baseStation(g) {
-    // 8.1 placeholder (8.2 draws it properly): a crate with the resin jugs and powder tubs on top
-    // following the warehouse's stock (`supplyArt.ts`).
-    crate(g, ART_HEIGHTS.supplyCrate, BRANDS.sheens)
+  baseStation(g, w, h, facing) {
+    drawBaseStation(g, w, h, facing)
   },
 
   mixer(g, w, h) {
@@ -1189,6 +1253,120 @@ function drawMixer(g: Graphics, body: number, w: number, h: number, advanced: bo
   // (`supplyArt.ts`).
 }
 
+/** The base station's cabinet colour (8.2): a soft sage, apart from the mixer's blue. */
+const BASE_STATION_BODY = 0x8fb8a4
+
+/**
+ * The base station (8.2): a cabinet the mixer's height, the can standing on its top in front of a
+ * raised shelf along its back (`BASE_RACK`) that holds the water tank, the resin canister and the
+ * powder hopper (drawn with their levels by `supplyArt.ts`). On its front, a drip tray under the
+ * can and a little scoop hanging on a hook, for the powder.
+ */
+function drawBaseStation(g: Graphics, w: number, h: number, facing: Direction): void {
+  const alongU = !(facing === 'east' || facing === 'west')
+  const length = alongU ? w : h
+  const depth = alongU ? h : w
+  const box = (a0: number, a1: number, c0: number, c1: number) =>
+    alongU ? { u0: a0, u1: a1, v0: c0, v1: c1 } : { u0: c0, u1: c1, v0: a0, v1: a1 }
+  const front = (a0: number, a1: number, c: number, z0: number, z1: number) =>
+    alongU ? southFace(a0, a1, c, z0, z1) : eastFace(c, a0, a1, z0, z1)
+  const at = (a: number, c: number, z: number) =>
+    alongU ? worldToScreen(a, c, z) : worldToScreen(c, a, z)
+  const body = BASE_STATION_BODY
+  const top = BASE_RACK.top
+  const inA = 0.04
+  const inC = 0.08
+  const frontC = depth - inC
+  const mid = length / 2
+  shadow(g, 0, 0, w, h)
+  block(g, {
+    ...box(inA + 0.02, length - inA - 0.02, inC + 0.02, frontC - 0.02),
+    h: 8,
+    r: 0.06,
+    top: shade(body, 0.5),
+    side: shade(body, 0.55),
+    outline: 2,
+  })
+  block(g, {
+    ...box(inA, length - inA, inC, frontC),
+    z0: 6,
+    h: top - 6,
+    r: 0.08,
+    material: painted(body, tint(body, 0.45)),
+  })
+  // Two cupboard doors on the front, with round knobs.
+  for (const [a0, a1] of [
+    [inA + 0.1, mid - 0.03],
+    [mid + 0.03, length - inA - 0.1],
+  ]) {
+    panel(g, front(a0, a1, frontC, 14, top - 14), shade(body, 0.12), 1.5)
+  }
+  for (const a of [mid - 0.08, mid + 0.08]) {
+    const k = at(a, frontC, top - 26)
+    g.circle(k.x, k.y, 2.6).fill(PALETTE.metal).stroke({ width: 1, color: EDGE })
+  }
+  // A drip tray on the top, under the can.
+  const tray = alongU
+    ? {
+        u0: mid - 0.2,
+        u1: mid + 0.2,
+        v0: BASE_RACK.can * depth - 0.17,
+        v1: BASE_RACK.can * depth + 0.17,
+      }
+    : {
+        u0: BASE_RACK.can * depth - 0.17,
+        u1: BASE_RACK.can * depth + 0.17,
+        v0: mid - 0.2,
+        v1: mid + 0.2,
+      }
+  g.poly(isoRoundedRect(tray.u0, tray.v0, tray.u1, tray.v1, top, 0.04))
+    .fill(PALETTE.metal)
+    .stroke({ width: 1.5, color: EDGE })
+  g.poly(
+    isoRoundedRect(tray.u0 + 0.03, tray.v0 + 0.03, tray.u1 - 0.03, tray.v1 - 0.03, top, 0.03)
+  ).fill(shade(PALETTE.metal, 0.18))
+  // The scoop on a hook at the near end of the front.
+  const hook = at(length - inA - 0.08, frontC, top - 8)
+  g.moveTo(hook.x, hook.y - 4)
+    .lineTo(hook.x, hook.y + 4)
+    .stroke({ width: 2, color: PALETTE.metalDark, cap: 'round' })
+  g.roundRect(hook.x - 1.5, hook.y + 3, 3, 8, 1.5).fill(PALETTE.metalDark)
+  g.ellipse(hook.x, hook.y + 15, 5, 4.5)
+    .fill(PALETTE.metal)
+    .stroke({ width: 1.5, color: EDGE })
+  g.ellipse(hook.x, hook.y + 13.5, 3.2, 2).fill(0xffffff)
+  // The shelf along the back: a backboard, two end brackets and the shelf board.
+  const shelfFront = BASE_RACK.back + BASE_RACK.radius + 0.06
+  const board = shade(body, 0.3)
+  block(g, {
+    ...box(inA + 0.03, length - inA - 0.03, inC + 0.01, inC + 0.06),
+    z0: top,
+    h: BASE_RACK.shelf + BASE_RACK.glass + BASE_RACK.cap - 4 - top,
+    r: 0.02,
+    material: painted(board, tint(board, 0.25)),
+    outline: 2,
+  })
+  for (const a of [inA + 0.04, length - inA - 0.1]) {
+    block(g, {
+      ...box(a, a + 0.06, inC + 0.06, shelfFront - 0.03),
+      z0: top,
+      h: BASE_RACK.shelf - 5 - top,
+      r: 0.02,
+      material: MATERIALS.steel,
+      outline: 1.5,
+    })
+  }
+  block(g, {
+    ...box(inA + 0.03, length - inA - 0.03, inC + 0.03, shelfFront),
+    z0: BASE_RACK.shelf - 5,
+    h: 5,
+    r: 0.03,
+    material: MATERIALS.steel,
+    outline: 2,
+  })
+  // The containers on the shelf show their levels, so they're drawn with them (`supplyArt.ts`).
+}
+
 /**
  * One shaker on the tile at (`u`, `v`) of a station's footprint, like a little washing machine: a
  * glossy body on feet, a clamp plate on top, a chrome-ringed porthole on the front and a control
@@ -1505,9 +1683,12 @@ function drawCustomer(g: Graphics, lookIndex: number, view: CharacterView): void
 /**
  * A paint can, its bottom centre at (0, 0): white body with a teal label and a wire handle. Open
  * (a metal rim around what's inside: bare metal when empty, pale paint otherwise) until a lid
- * goes on: a loose lid sits askew on top, a hammered one sits flat with a rim of dents.
+ * goes on: a loose lid sits askew on top, a hammered one sits flat with a rim of dents. 8.2: a
+ * base shows what's in it (`look`, from `baseLookKey`): clear water over the bare metal, a milky
+ * swirl of resin and a little white heap of powder until it's mixed, then a uniform off-white,
+ * cloudier and duller the more powder it has.
  */
-function drawCan(g: Graphics, state: CanState): void {
+function drawCan(g: Graphics, state: CanState, look?: string): void {
   const r = 0.14
   const h = ART_HEIGHTS.can
   cylinder(g, {
@@ -1522,6 +1703,7 @@ function drawCan(g: Graphics, state: CanState): void {
   })
   const top = worldToScreen(0, 0, h)
   const { rx, ry } = isoCircleRadii(r)
+  const base = look ? parseBaseLookKey(look) : null
   if (canBeHammered({ state })) {
     // Paint shows round the edge of a lid sitting crooked on top.
     g.ellipse(top.x, top.y, rx * 0.78, ry * 0.78).fill(PALETTE.whitePaint)
@@ -1541,6 +1723,8 @@ function drawCan(g: Graphics, state: CanState): void {
       color: 0xffffff,
       alpha: 0.8,
     })
+  } else if (base) {
+    drawBaseInCan(g, top, rx * 0.78, ry * 0.78, state === 'baseMixed', base)
   } else {
     g.ellipse(top.x, top.y, rx * 0.78, ry * 0.78)
       .fill(state === 'empty' ? shade(PALETTE.canLid, 0.15) : PALETTE.whitePaint)
@@ -1553,6 +1737,81 @@ function drawCan(g: Graphics, state: CanState): void {
   g.moveTo(top.x - rx, top.y)
     .quadraticCurveTo(top.x, top.y - h * 0.75, top.x + rx, top.y)
     .stroke({ width: 2, color: EDGE, cap: 'round' })
+}
+
+/**
+ * A base seen from above in an open can (8.2), in the ellipse at `c` with radii `rx`, `ry`.
+ * Unmixed, each part shows: the bare metal through clear water, a milky swirl of resin, and a
+ * small white heap of powder with fine specks, bigger with more scoops. Mixed, it's one uniform
+ * off-white over the metal at the base's opacity, its glint as strong as its gloss.
+ */
+function drawBaseInCan(
+  g: Graphics,
+  c: { x: number; y: number },
+  rx: number,
+  ry: number,
+  mixed: boolean,
+  base: { water: boolean; resin: boolean; scoops: number }
+): void {
+  const rim = { width: 1.5, color: shade(PALETTE.canLid, 0.25) }
+  const metal = shade(PALETTE.canLid, 0.15)
+  g.ellipse(c.x, c.y, rx, ry).fill(metal)
+  if (mixed) {
+    const look = mixedBaseLook(base.scoops)
+    g.ellipse(c.x, c.y, rx, ry).fill({ color: look.color, alpha: look.opacity }).stroke(rim)
+    g.ellipse(c.x - rx * 0.32, c.y - ry * 0.25, rx * 0.34, ry * 0.22).fill({
+      color: 0xffffff,
+      alpha: look.gloss,
+    })
+    g.ellipse(c.x + rx * 0.3, c.y + ry * 0.3, rx * 0.14, ry * 0.08).fill({
+      color: 0xffffff,
+      alpha: look.gloss * 0.7,
+    })
+    return
+  }
+  const water = baseIngredient('water')
+  const resin = baseIngredient('resin')
+  if (base.water) {
+    g.ellipse(c.x, c.y, rx, ry).fill({ color: water.color, alpha: 0.45 })
+  }
+  if (base.resin) {
+    if (base.water) {
+      // A milky cloud of resin swirling in the clear water.
+      g.ellipse(c.x - rx * 0.22, c.y + ry * 0.05, rx * 0.5, ry * 0.5).fill({
+        color: resin.color,
+        alpha: resin.opacity,
+      })
+      g.moveTo(c.x + rx * 0.2, c.y - ry * 0.2)
+        .quadraticCurveTo(c.x + rx * 0.5, c.y + ry * 0.2, c.x + rx * 0.05, c.y + ry * 0.35)
+        .stroke({ width: 2, color: resin.color, alpha: 0.9, cap: 'round' })
+    } else {
+      g.ellipse(c.x, c.y, rx, ry).fill({ color: resin.color, alpha: resin.opacity })
+    }
+  }
+  g.ellipse(c.x, c.y, rx, ry).stroke(rim)
+  if (base.water || base.resin) {
+    // Liquid shines.
+    g.ellipse(c.x - rx * 0.3, c.y - ry * 0.3, rx * 0.26, ry * 0.16).fill({
+      color: 0xffffff,
+      alpha: 0.8,
+    })
+  }
+  if (base.scoops > 0) {
+    // The powder sits in a heap on top, a little bigger with each scoop.
+    const k = Math.min(4, base.scoops)
+    const hx = c.x + rx * 0.22
+    const hy = c.y + ry * 0.05
+    const hr = rx * (0.18 + 0.06 * k)
+    g.ellipse(hx, hy, hr, hr * 0.55)
+      .fill(baseIngredient('powder').color)
+      .stroke({ width: 1, color: POWDER_SPECK })
+    g.ellipse(hx - hr * 0.2, hy - hr * 0.15, hr * 0.45, hr * 0.22).fill(0xffffff)
+    for (let i = 0; i < 3 + k * 2; i++) {
+      const a = i * 2.4
+      const d = 0.35 + ((i * 37) % 10) / 16
+      g.circle(hx + Math.cos(a) * hr * d, hy + Math.sin(a) * hr * 0.55 * d, 0.8).fill(POWDER_SPECK)
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1587,7 +1846,6 @@ const BRANDS = {
   poster: 'SWIRLOO!',
   primer: 'PRIMLY',
   cans: 'TWIRLWELL',
-  sheens: 'GLAZEBY',
   cartons: ['SWIRLOO', 'DABBLETON'],
 } as const
 

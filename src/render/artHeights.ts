@@ -96,3 +96,61 @@ export const WAREHOUSE_SHELF = { boards: [0, 44], board: 6, post: 86 } as const
 
 /** The cartridge rack's boards (as `WAREHOUSE_SHELF`); cartridges stand on their tops. */
 export const CARTRIDGE_RACK = { boards: [4, 50], board: 5, post: 92 } as const
+
+/**
+ * The base station (8.2): a cabinet the height of the mixer with a raised shelf along its back,
+ * like the mixer's rack, holding three containers the same size, evenly spread so their levels
+ * read at a glance: the water tank, the resin canister and the matting powder hopper (in panel
+ * order, from the west or north end). The can stands in front of them. Heights in world pixels,
+ * distances in tiles.
+ */
+export const BASE_RACK = {
+  /** Top of the cabinet, where the can stands. */
+  top: ART_HEIGHTS.mixer,
+  /** Top of the shelf the containers stand on. */
+  shelf: ART_HEIGHTS.mixer + 22,
+  /** Radius of each container (the hopper is a square this wide). */
+  radius: 0.115,
+  /** The clear part of a container, where its level shows. */
+  glass: 50,
+  /** The cap (or the hopper's lid) on top, carrying the ingredient's symbol. */
+  cap: 14,
+  /** From the back edge to the row's centre line. */
+  back: 0.26,
+  /** Room left at each end of the row. */
+  end: 0.06,
+  /** Where the can stands across the station: this share of its depth from the back. */
+  can: 0.68,
+} as const
+
+/** How many containers stand on the base station: water, resin and powder. */
+export const BASE_TANKS = 3
+
+/**
+ * Where the base station's containers stand, in tiles from its north corner: evenly spread in a
+ * row along its back as seen (the north edge, or the west edge for one turned to face east or
+ * west), water first.
+ */
+export function baseTankSpots(
+  width: number,
+  height: number,
+  facing: string
+): { u: number; v: number }[] {
+  const alongU = !(facing === 'east' || facing === 'west')
+  const length = alongU ? width : height
+  const step = (length - 2 * BASE_RACK.end) / BASE_TANKS
+  return Array.from({ length: BASE_TANKS }, (_, i) => {
+    const along = BASE_RACK.end + (i + 0.5) * step
+    return alongU ? { u: along, v: BASE_RACK.back } : { u: BASE_RACK.back, v: along }
+  })
+}
+
+/** Where the can stands on the base station, as shares of its width and height. */
+export function baseCanSpot(facing: string): { u: number; v: number } {
+  return facing === 'east' || facing === 'west'
+    ? { u: BASE_RACK.can, v: 0.5 }
+    : { u: 0.5, v: BASE_RACK.can }
+}
+
+/** The top of a base station container: where its liquid pours from. */
+export const BASE_TANK_TOP = BASE_RACK.shelf + BASE_RACK.glass + BASE_RACK.cap

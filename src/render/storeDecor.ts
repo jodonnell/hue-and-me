@@ -54,7 +54,8 @@ export const WINDOW = {
 /**
  * Wall lamps hang on every back wall tile `along % LAMP_SPACING === LAMP_PHASE` (high on the wall,
  * above any poster), so a grown store gets lamps along its new walls too; not where the sign or a
- * plant hangs (they reach up into the lamp's place).
+ * plant hangs (they reach up into the lamp's place), nor (8.2) over the base station's tanks or a
+ * mixer's canisters (`TALL_MACHINES`).
  */
 export const LAMP_SPACING = 3
 const LAMP_PHASE = 2
@@ -139,6 +140,7 @@ export function planLamps(layout: StoreLayout): LampPlan[] {
   for (const [face, length] of runs) {
     for (let along = LAMP_PHASE; along < length; along += LAMP_SPACING) {
       if (!fitsOnBackWall(layout, face, along, 1) || underTallDecor(face, along)) continue
+      if (overTallMachine(layout, face, along)) continue
       lamps.push({
         id: `lamp-${face}-${along}`,
         key: decorKey('lamp', face),
@@ -149,6 +151,23 @@ export function planLamps(layout: StoreLayout): LampPlan[] {
     }
   }
   return lamps
+}
+
+/**
+ * Machines whose containers stand tall against the back wall, up where a lamp hangs (8.2: the
+ * base station's tanks; the mixer's canisters): a lamp there would hide their levels.
+ */
+const TALL_MACHINES: ReadonlySet<string> = new Set(['baseStation', 'mixer'])
+
+/** Whether a tall machine (`TALL_MACHINES`) stands against this back wall tile. */
+function overTallMachine(layout: StoreLayout, face: DecorFace, along: number): boolean {
+  return layout.stations.some((s) =>
+    !TALL_MACHINES.has(s.type)
+      ? false
+      : face === 'south'
+        ? s.y === 1 && along >= s.x && along < s.x + s.width
+        : s.x === 1 && along >= s.y && along < s.y + s.height
+  )
 }
 
 /** Decorations that reach up to where a lamp would hang. */

@@ -18,7 +18,7 @@
 | 5    | Polish, tutorial, balancing and deployment  | 11/11 ✅ |
 | 6    | Playtest feedback: readability and upgrades | 9/9 ✅   |
 | 7    | Recipes in parts, orders in any size        | 3/3 ✅   |
-| 8    | Paint base preparation                      | 1/5      |
+| 8    | Paint base preparation                      | 2/5      |
 
 How this plan is organized:
 
@@ -450,7 +450,7 @@ Defaults (log in questions.md): sheen units, the sheen supply and the sheen case
   - Save format bump; protocol bump.
   - **Done when:** tests cover sheen from scoops, matching with base ingredients at 1–4 oz (base off, pigments off, both right), the stage transitions and their refusals (empty can at the mixer, mixed base at the base station, lidded base), resin and powder used and bought, the open-can base shake, a base stored on a shelf and used later, saves and a networked base preparation.
 
-- [ ] **8.2 The base preparation station**
+- [x] **8.2 The base preparation station**
   - A new front machine (replacing the sheen supply's spot or nearby; layout tests still pass) with two pouring canisters, Water (unlimited, clear) and Resin (milky white, a level from its station canister, refilled by a warehouse cartridge), and a matting powder hopper (fine white powder, its level in scoops, refilled from a warehouse bag).
   - Its panel follows the simplified mixer panel: canisters poured by holding a key or the mouse, the same eased flow; a powder button (and key) adds one scoop per click, with the scoop count and the sheen it makes ("2 scoops · Satin") shown plainly; the cup shows water clear, resin milky and the powder as a fine white layer on top, distinct until mixed. Target marks for the base of the chosen order's amount (or a full can).
   - A mixed base looks uniform, slightly translucent off-white; more scoops look cloudier and less reflective (in the panel cup, the carried can and the world).

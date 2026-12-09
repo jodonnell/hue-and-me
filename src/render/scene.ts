@@ -7,7 +7,7 @@ import {
   type StationType,
   type StoreLayout,
 } from '@/src/sim'
-import { ART_HEIGHTS, mixerCanSpot } from './artHeights'
+import { ART_HEIGHTS, BASE_RACK, baseCanSpot, mixerCanSpot } from './artHeights'
 import {
   customerKey,
   floorKind,
@@ -216,6 +216,7 @@ const CAN_SPOTS: Partial<Record<StationType, { z: number; u?: number; v?: number
   pickupArea: { z: ART_HEIGHTS.counter },
   shelf: { z: ART_HEIGHTS.shelfMiddle },
   mixer: { z: ART_HEIGHTS.mixer },
+  baseStation: { z: BASE_RACK.top },
   lidStation: { z: ART_HEIGHTS.lidStack, u: 0.36, v: 0.44 },
   shaker: { z: ART_HEIGHTS.shakerClamp },
 }
@@ -223,7 +224,6 @@ const CAN_SPOTS: Partial<Record<StationType, { z: number; u?: number; v?: number
 /** Top of each station's art, for things drawn above stations without slots. */
 const STATION_TOPS: Partial<Record<StationType, number>> = {
   canSupply: ART_HEIGHTS.supply,
-  baseStation: ART_HEIGHTS.supply,
   disposalBin: ART_HEIGHTS.disposalBin,
 }
 
@@ -243,7 +243,13 @@ export function slotSpot(station: Readonly<Station>, slot: number | null): World
     ? ART_HEIGHTS.counter
     : (spot?.z ?? STATION_TOPS[station.type] ?? ART_HEIGHTS.counter)
   // A mixer's can stands in front of its canister rack (playtest: two tiles long).
-  const mixer = station.type === 'mixer' ? mixerCanSpot(station.width, station.height) : null
+  // 8.2: the base station's can stands in front of its containers.
+  const mixer =
+    station.type === 'mixer'
+      ? mixerCanSpot(station.width, station.height)
+      : station.type === 'baseStation'
+        ? baseCanSpot(station.facing)
+        : null
   let u = mixer?.u ?? spot?.u ?? 0.5
   let v = mixer?.v ?? spot?.v ?? 0.5
   let lift = z

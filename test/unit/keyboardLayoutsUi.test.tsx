@@ -164,6 +164,8 @@ const MIXER: MixerPanelHud = {
   scoopSheen: 'matte',
   resinInStock: 2400,
   powderInStock: 60,
+  resinCapacity: 3200,
+  powderCapacity: 60,
   ingredients: [
     { id: 'white', available: 3200, capacity: 3200, low: false, inWarehouse: 0 },
     { id: 'yellow', available: 1600, capacity: 3200, low: false, inWarehouse: 0 },
@@ -228,7 +230,7 @@ describe('panels and HUD on other layouts', () => {
     const game = panels({ ...BASE, mixer: base }, 'azerty')
     expect(screen.getByRole('button', { name: /Water/ })).toHaveTextContent(/^1/)
     expect(screen.getByRole('button', { name: /Resin/ })).toHaveTextContent(/^2/)
-    expect(screen.getByRole('button', { name: /Add a scoop/ })).toHaveTextContent(/^3/)
+    expect(screen.getByRole('button', { name: /Matting powder/ })).toHaveTextContent(/^3/)
     press('Numpad2')
     expect(game.setPour).toHaveBeenLastCalledWith('resin')
     press('Digit3')

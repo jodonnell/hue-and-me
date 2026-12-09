@@ -4,12 +4,21 @@ import {
   INGREDIENT_IDS,
   createGame,
   noUpgrades,
+  stockCapacity,
   toUnits,
   withCanisters,
   type GameState,
   type IngredientId,
 } from '@/src/sim'
-import { MIXER_RACK, mixerCanSpot, mixerCanisterSpots } from '@/src/render/artHeights'
+import {
+  BASE_RACK,
+  MIXER_RACK,
+  baseCanSpot,
+  baseTankSpots,
+  mixerCanSpot,
+  mixerCanisterSpots,
+} from '@/src/render/artHeights'
+import { slotSpot } from '@/src/render/scene'
 import { IN_STATION_DEPTH } from '@/src/render/depth'
 import { supplyLabels } from '@/src/render/supplyLabels'
 import {
@@ -124,34 +133,47 @@ describe('the can supply', () => {
 })
 
 describe('the base station', () => {
-  it('draws a resin jug and a powder tub per pack in the warehouse, up to four each (8.1)', () => {
-    const packResin = toUnits(CONFIG.purchasing.packUnits.resin)
-    const packPowder = CONFIG.purchasing.packUnits.powder
+  it('shows its water tank full, and its resin and powder at the warehouse’s share of its room (8.2)', () => {
+    const room = stockCapacity(createGame(1))
     const stockOf = (stockResin: number, stockPowder: number) =>
       one(withSupplies({ stockResin, stockPowder }), 'baseStation')
-    // Two rows of four spots, one for each.
-    const empty = stockOf(0, 0)
-    expect(empty.spots.filter((s) => s.product === 'resin')).toHaveLength(4)
-    expect(empty.spots.filter((s) => s.product === 'powder')).toHaveLength(4)
-    expect(drawnCount(empty)).toBe(0)
-    // A pack's worth or any part of one shows a jug or tub (rounded up).
-    const some = stockOf(packResin * 2 + 1, packPowder)
-    expect(drawnCount(some, 'resin')).toBe(3)
-    expect(drawnCount(some, 'powder')).toBe(1)
-    // Never more than four of each.
-    const plenty = stockOf(packResin * 20, packPowder * 20)
-    expect(drawnCount(plenty, 'resin')).toBe(4)
-    expect(drawnCount(plenty, 'powder')).toBe(4)
-    // Each keeps its own row (one v each) and its own colour.
-    for (const product of ['resin', 'powder'] as const) {
-      const row = plenty.spots.filter((s) => s.product === product)
-      expect(new Set(row.map((s) => s.v)).size).toBe(1)
-      expect(new Set(row.map((s) => s.color)).size).toBe(1)
+    const level = (stock: StationStock) => stock.tanks.map((t) => [t.id, t.fraction])
+    expect(level(stockOf(0, 0))).toEqual([
+      ['water', 1],
+      ['resin', 0],
+      ['powder', 0],
+    ])
+    expect(level(stockOf(toUnits(room.resinOunces) / 2, room.powderScoops / 4))).toEqual([
+      ['water', 1],
+      ['resin', 0.5],
+      ['powder', 0.25],
+    ])
+    // Never over full; no jugs or tubs any more.
+    const plenty = stockOf(toUnits(room.resinOunces) * 3, room.powderScoops * 3)
+    expect(plenty.tanks.map((t) => t.fraction)).toEqual([1, 1, 1])
+    expect(plenty.spots).toEqual([])
+  })
+
+  it('stands its three containers the same distance apart along its back, the can in front', () => {
+    const state = createGame(1)
+    const station = state.layout.stations.find((s) => s.type === 'baseStation')
+    if (!station) throw new Error('no base station')
+    const { tanks } = one(state, 'baseStation')
+    expect(tanks.map((t) => t.id)).toEqual(['water', 'resin', 'powder'])
+    expect(new Set(tanks.map((t) => t.v)).size).toBe(1)
+    const gaps = tanks.slice(1).map((t, i) => t.u - tanks[i].u)
+    expect(gaps[0]).toBeCloseTo(gaps[1])
+    for (const t of tanks) {
+      expect(t.u - BASE_RACK.radius).toBeGreaterThan(0)
+      expect(t.u + BASE_RACK.radius).toBeLessThan(station.width)
     }
-    // Starting stock: 24 oz of resin (3 packs) and 60 scoops (8 packs, so four).
-    const start = one(createGame(1), 'baseStation')
-    expect(drawnCount(start, 'resin')).toBe(3)
-    expect(drawnCount(start, 'powder')).toBe(4)
+    const can = slotSpot(station, 0)
+    expect(can.y - station.y).toBeGreaterThan(tanks[0].v + BASE_RACK.radius)
+    expect(can.z).toBe(BASE_RACK.top)
+    // Turned to face east: the row runs along its west edge instead, the can east of it.
+    const turned = baseTankSpots(1, 1, 'east')
+    expect(new Set(turned.map((t) => t.u)).size).toBe(1)
+    expect(baseCanSpot('east').u).toBeGreaterThan(turned[0].u + BASE_RACK.radius)
   })
 })
 
@@ -315,7 +337,7 @@ describe('redrawing', () => {
     expect(key(c, 'canSupply')).not.toBe(key(a, 'canSupply'))
     expect(key(c, 'canCases')).not.toBe(key(a, 'canCases'))
     expect(key(c, 'mixer')).toBe(key(a, 'mixer'))
-    // 8.1: the base station's jugs follow the warehouse's resin.
+    // 8.2: the base station's resin canister follows the warehouse's resin.
     const d = supplyStock(withSupplies({ cans: 3, stockCans: 10, stockResin: toUnits(8) }))
     expect(key(d, 'baseStation')).not.toBe(key(a, 'baseStation'))
     expect(key(d, 'canSupply')).toBe(key(a, 'canSupply'))

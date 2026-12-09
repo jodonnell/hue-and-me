@@ -54,12 +54,25 @@ describe('can tags (code text on cans)', () => {
     expect(canTagText(mixOf(0, 0, {}))).toBeNull()
   })
 
-  it('names a base by what is in it, and a mixed one by its amount (8.1)', () => {
+  it('names a base by what is in it, and a mixed one by its amount and sheen (8.1, 8.2)', () => {
     expect(canTagText({ ...mixOf(100, 100, {}), state: 'base', scoops: 4 })).toBe(
       'Base · Water 1 · Resin 1 · 4 sc'
     )
     expect(canTagText({ ...mixOf(100, 0, {}), state: 'base', scoops: 0 })).toBe('Base · Water 1')
-    expect(canTagText(mixedBaseContents('matte'))).toBe('Base 2 oz')
+    expect(canTagText(mixedBaseContents('matte'))).toBe('Base 2 oz Matte')
+    expect(canTagText(mixedBaseContents('highGloss'))).toBe('Base 2 oz High-Gloss')
+    expect(canTagText({ ...mixedBaseContents('satin'), water: 50, resin: 50 })).toBe(
+      'Base 1 oz Satin'
+    )
+    // On a shelf the sheen isn't added twice.
+    const shelved = withCans([
+      testCan(
+        'can-1',
+        { kind: 'slot', stationId: 'shelf-1', slot: 0 },
+        mixedBaseContents('eggshell')
+      ),
+    ])
+    expect(canTags(shelved).map((t) => t.text)).toEqual(['Base 2 oz Eggshell'])
   })
 
   it('tags carried and placed cans, but not one in the mixer (its icon names the color)', () => {
