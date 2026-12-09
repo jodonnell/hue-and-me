@@ -33,7 +33,8 @@ import type {
  * moves the tutorial on. Either player can skip a step or the whole tutorial.
  *
  * The steps: walk; take the first customer's order (White, Matte); open the color book; take a
- * can and give it a sheen; pour White to the line; lid and hammer; shake; set it on the counter
+ * can and prepare its base (8.1: water, resin and the scoops for Matte at the base station, then
+ * a short shake in the shaker; 8.5 teaches it properly); pour White to the line; lid and hammer; shake; set it on the counter
  * (or hand it over); put a leftover can on the shelf; buy something in the shop (the store closes
  * for it, as before a day, and opens again when the host confirms); fetch a case of empty cans from
  * the warehouse for the short can supply, and a Yellow cartridge for the mixer (5.10); then a
@@ -179,6 +180,9 @@ export function startTutorial(
 /** How far along production a can is (empty 0 … finished 6). */
 const CAN_PROGRESS: Record<CanState, number> = {
   empty: 0,
+  base: 0,
+  baseShaking: 0,
+  baseMixed: 0,
   mixing: 1,
   looseLid: 2,
   hammering: 3,
@@ -216,7 +220,7 @@ function customerOrdered(state: GameState, tutorial: TutorialState, index: numbe
 function purchases(state: GameState): number {
   const s = state.stats
   return (
-    s.spentOnCans + s.spentOnSheens + s.spentOnIngredients + s.spentOnStorage + s.spentOnEquipment
+    s.spentOnCans + s.spentOnBase + s.spentOnIngredients + s.spentOnStorage + s.spentOnEquipment
   )
 }
 
@@ -242,7 +246,7 @@ function milestoneShows(
             (c.state === 'mixing' &&
               !inMixer(state, c) &&
               // 7.2: the tutorial's customers ask for full cans.
-              matchMix(c.ounces, config, [recipeUnits(config)]).kind === 'color')
+              matchMix(c, config, [recipeUnits(config)]).kind === 'color')
         )
       )
     case 'sealed':
@@ -547,14 +551,19 @@ export function tutorialTargets(state: GameState, playerId: PlayerId): TutorialT
       return { stations: carrying ? of('mixer') : of('cartridgeRack'), customers: [] }
     case 'takeOrder':
       return { stations: of('register'), customers: scripted(0) }
-    case 'canAndSheen':
-      return {
-        stations:
-          held && held.state === 'empty' && held.sheen === null
-            ? of('sheenSupply')
-            : of('canSupply'),
-        customers: [],
-      }
+    case 'canAndSheen': {
+      // 8.1: the can's base: the base station, then the shaker to mix it.
+      const inShaker = state.cans.some((c) => c.state === 'baseShaking')
+      const station =
+        held?.state === 'empty'
+          ? 'baseStation'
+          : held?.state === 'base' || inShaker
+            ? 'shaker'
+            : held
+              ? 'baseStation'
+              : 'canSupply'
+      return { stations: of(station), customers: [] }
+    }
     case 'pour':
       return { stations: of('mixer'), customers: [] }
     case 'lid':

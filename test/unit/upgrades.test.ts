@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   CONFIG,
+  baseShakeTicks,
   buyCart,
   canInSlot,
   canisterUnits,
@@ -12,6 +13,7 @@ import {
   frontLimit,
   handHammerTicks,
   hammerTicks,
+  mixedBaseContents,
   movePerTick,
   noUpgrades,
   pourRate,
@@ -21,6 +23,7 @@ import {
   sealTicks,
   secondsToTicks,
   setDayReady,
+  shakeTicks,
   shakerTicks,
   spawnCustomer,
   tick,
@@ -37,7 +40,7 @@ import {
   type UpgradeId,
   type Upgrades,
 } from '@/src/sim'
-import { materialCost, toOunces } from '@/src/sim/paint'
+import { finishedCanContents } from '@/src/sim/cans'
 import { gameWithPlayers, openGame, testCan } from './simHelpers'
 import { upgradeEffectText } from '@/src/ui/upgradeText'
 import { createDriver } from './tutorialDriver'
@@ -232,7 +235,8 @@ describe('buying upgrades', () => {
     if (!confirmed.ok) throw new Error(confirmed.reason)
     expect(confirmed.value.day.number).toBe(5)
     expect(confirmed.value.upgrades.shoes).toBe(1)
-    expect(confirmed.value.cash).toBe(5000 - CONFIG.upgrades[3].tiers[0].cost)
+    const shoes = CONFIG.upgrades.find((u) => u.id === 'shoes')!
+    expect(confirmed.value.cash).toBe(5000 - shoes.tiers[0].cost)
   })
 })
 
@@ -249,7 +253,6 @@ describe('the config as upgrades make it', () => {
 
   it.each([
     ['canSupply', (c: typeof CONFIG) => c.front.emptyCans, [6, 8, 10]],
-    ['sheenSupply', (c: typeof CONFIG) => c.front.sheenUnits, [4, 6, 8]],
     ['canisters', (c: typeof CONFIG) => c.front.canisterOunces, [8, 12, 16]],
     ['shoes', (c: typeof CONFIG) => c.movementSpeed, [4, 4.4, 4.8]],
     ['nozzles', (c: typeof CONFIG) => c.machines.mixer.pourOuncesPerSecond, [2, 2.4, 2.8]],
@@ -316,18 +319,6 @@ describe('each upgrade in play', () => {
     d.standAt('p1', 'canSupply')
     d.interact('p1', 'unloadCase')
     expect(d.state.front.emptyCans).toBe(8)
-  })
-
-  it('deeper sheen bins: a case fills a sheen to 6', () => {
-    const d = playing(owning('sheenSupply'), (s) => ({
-      ...s,
-      front: { ...s.front, sheens: { ...s.front.sheens, matte: 1 } },
-    }))
-    d.standAt('p1', 'sheenCases')
-    d.interact('p1', 'takeSupply', { supply: 'matte' })
-    d.standAt('p1', 'sheenSupply')
-    d.interact('p1', 'unloadCase')
-    expect(d.state.front.sheens.matte).toBe(6)
   })
 
   it('bigger canisters: a cartridge fills a canister to 12 oz', () => {
@@ -399,17 +390,14 @@ describe('each upgrade in play', () => {
     expect(shakerTicks(shaker, upgradedConfig(CONFIG, owning('shakerTuneUp')))).toBe(260)
     expect(shakerTicks(shaker, upgradedConfig(CONFIG, owning('shakerTuneUp', 2)))).toBe(220)
     // In play: a sealed can put in the shaker is done 13 s later.
-    const ounces = toOunces({ white: 4 })
     const sealed = testCan(
       'can-1',
       { kind: 'slot', stationId: shaker.id, slot: 0 },
       {
-        sheen: 'matte',
-        ounces,
+        ...finishedCanContents('WHT-01', 'matte'),
         state: 'shaking',
         hammerTicks: hammerTicks(),
         shakeTicks: 0,
-        cost: materialCost(ounces, 'matte'),
       }
     )
     let state: GameState = {
@@ -425,15 +413,45 @@ describe('each upgrade in play', () => {
     expect(canInSlot(state, shaker.id, 0)?.shakeTicks).toBe(300)
   })
 
+  it('shaker tune-up: an open base shakes for less time, in proportion (8.1)', () => {
+    const shaker = station(createGame(1), 'shaker')
+    // 6 s of a 15 s shake; tuned up to 13 s, the base takes 6 × 13 / 15 = 5.2 s.
+    const base = baseShakeTicks()
+    expect(base).toBe(120)
+    const tuned = Math.round((base * 260) / shakeTicks())
+    expect(tuned).toBe(104)
+    const unmixed = testCan(
+      'can-1',
+      { kind: 'slot', stationId: shaker.id, slot: 0 },
+      { ...mixedBaseContents('satin'), state: 'baseShaking', sheen: null, shakeTicks: 0 }
+    )
+    let state: GameState = {
+      ...openGame(1),
+      upgrades: owning('shakerTuneUp'),
+      cans: [unmixed],
+      nextCanId: 2,
+    }
+    state = { ...state, day: { ...state.day, arrivals: [] } }
+    for (let i = 0; i < tuned - 1; i++) state = tick(state, {})
+    expect(canInSlot(state, shaker.id, 0)?.shakeTicks).toBeLessThan(base)
+    state = tick(state, {})
+    // Its progress counts toward the standard 6 s: done after 104 ticks, not 120.
+    expect(canInSlot(state, shaker.id, 0)).toMatchObject({ state: 'baseShaking', shakeTicks: base })
+  })
+
   it('lid station hammer: hammering by hand seals a lid in 2 s, then 1.5 s', () => {
     const lid = station(createGame(1), 'lidStation')
     expect(handHammerTicks(lid)).toBe(hammerTicks())
     expect(handHammerTicks(lid, upgradedConfig(CONFIG, owning('lidHammer', 2)))).toBe(30)
-    const ounces = toOunces({ white: 4 })
     const loose = testCan(
       'can-1',
       { kind: 'slot', stationId: lid.id, slot: 0 },
-      { sheen: 'matte', ounces, state: 'looseLid', cost: materialCost(ounces, 'matte') }
+      {
+        ...finishedCanContents('WHT-01', 'matte'),
+        state: 'looseLid',
+        hammerTicks: 0,
+        shakeTicks: 0,
+      }
     )
     const base = gameWithPlayers(CONFIG, { p1: { x: 5500, y: 2400 }, p2: { x: 11500, y: 4500 } })
     let state: GameState = { ...base, upgrades: owning('lidHammer'), cans: [loose], nextCanId: 2 }
@@ -455,12 +473,11 @@ describe('the debug restock', () => {
     const base = createGame(1)
     const low = {
       ...base,
-      upgrades: { ...owning('canSupply', 2), sheenSupply: 1, canisters: 1 },
+      upgrades: { ...owning('canSupply', 2), canisters: 1 },
       front: { ...base.front, emptyCans: 0 },
     }
     const full = restock(low)
     expect(full.front.emptyCans).toBe(10)
-    expect(full.front.sheens.matte).toBe(6)
     expect(full.front.canisters.every((c) => c.ounces.white === toUnits(12))).toBe(true)
     expect(restock({ ...low, upgrades: noUpgrades() }).front.emptyCans).toBe(6)
   })
@@ -485,7 +502,6 @@ describe("the shop's effect lines", () => {
     const lines: [UpgradeId, number, number | null, string][] = [
       ['canSupply', 0, 0, 'Can supply holds 6 cans → 8 cans.'],
       ['canSupply', 2, null, 'Can supply holds 10 cans.'],
-      ['sheenSupply', 1, 1, 'Each sheen up front holds 6 → 8.'],
       ['canisters', 0, 0, 'Canisters hold 8 oz → 12 oz.'],
       ['shoes', 1, 1, 'Walk 4.4 tiles/s → 4.8 tiles/s.'],
       ['nozzles', 0, 0, 'Mixers pour 2 oz/s → 2.4 oz/s.'],

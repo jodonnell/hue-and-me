@@ -2,14 +2,12 @@ import { decodeSnapshotState } from '@/src/net'
 import {
   CONFIG,
   INGREDIENT_IDS,
-  SHEEN_IDS,
   createGame,
   noUpgrades,
   toUnits,
   withCanisters,
   type GameState,
   type IngredientId,
-  type SheenId,
 } from '@/src/sim'
 import { MIXER_RACK, mixerCanSpot, mixerCanisterSpots } from '@/src/render/artHeights'
 import { IN_STATION_DEPTH } from '@/src/render/depth'
@@ -33,26 +31,20 @@ const full = toUnits(CONFIG.front.canisterOunces)
 function withSupplies(
   options: {
     cans?: number
-    sheens?: Partial<Record<SheenId, number>>
     ounces?: Partial<Record<IngredientId, number>>
     stockCans?: number
-    stockSheens?: Partial<Record<SheenId, number>>
     stockOunces?: Partial<Record<IngredientId, number>>
+    /** Resin in the warehouse, in hundredths of an ounce (8.1). */
+    stockResin?: number
+    /** Scoops of matting powder in the warehouse (8.1). */
+    stockPowder?: number
     ingredients?: IngredientId[]
-    unlockedSheens?: SheenId[]
   } = {}
 ): GameState {
   const base = createGame(1)
   const unlocks = {
     ...base.unlocks,
     ingredients: options.ingredients ?? [...INGREDIENT_IDS],
-    sheens: options.unlockedSheens ?? base.unlocks.sheens,
-  }
-  const sheens = {} as Record<SheenId, number>
-  const stockSheens = {} as Record<SheenId, number>
-  for (const id of SHEEN_IDS) {
-    sheens[id] = options.sheens?.[id] ?? 0
-    stockSheens[id] = options.stockSheens?.[id] ?? 0
   }
   const ounces = {} as Record<IngredientId, number>
   const stockOunces = {} as Record<IngredientId, number>
@@ -60,7 +52,7 @@ function withSupplies(
     ounces[id] = options.ounces?.[id] ?? 0
     stockOunces[id] = options.stockOunces?.[id] ?? 0
   }
-  let front = { emptyCans: options.cans ?? 0, sheens, canisters: base.front.canisters.slice(0, 0) }
+  let front = { emptyCans: options.cans ?? 0, canisters: base.front.canisters.slice(0, 0) }
   for (const s of base.layout.stations) {
     if (s.type === 'mixer') front = withCanisters(front, base.layout, s.id, ounces)
   }
@@ -68,7 +60,12 @@ function withSupplies(
     ...base,
     unlocks,
     front,
-    stock: { emptyCans: options.stockCans ?? 0, sheens: stockSheens, ounces: stockOunces },
+    stock: {
+      emptyCans: options.stockCans ?? 0,
+      ounces: stockOunces,
+      resin: options.stockResin ?? 0,
+      powder: options.stockPowder ?? 0,
+    },
   }
 }
 
@@ -98,12 +95,6 @@ describe('the can supply', () => {
       expect(stock.spots).toHaveLength(cans)
       expect(drawnCount(stock, 'emptyCans')).toBe(cans)
     }
-    // Deeper sheen bins: room for 6 of each.
-    const sheens = {
-      ...withSupplies({ sheens: { matte: 6 } }),
-      upgrades: { ...noUpgrades(), sheenSupply: 1 },
-    }
-    expect(drawnCount(one(sheens, 'sheenSupply'), 'matte')).toBe(6)
   })
 
   it('fills the front spots first, so a low supply still shows its cans', () => {
@@ -132,29 +123,35 @@ describe('the can supply', () => {
   })
 })
 
-describe('the sheen supply', () => {
-  it('draws a row per unlocked sheen with a tub per unit', () => {
-    const unlockedSheens: SheenId[] = ['matte', 'semiGloss', 'eggshell']
-    const stock = one(
-      withSupplies({
-        unlockedSheens,
-        sheens: { matte: CONFIG.front.sheenUnits, semiGloss: 1, eggshell: 0, satin: 3 },
-      }),
-      'sheenSupply'
-    )
-    expect(stock.spots).toHaveLength(unlockedSheens.length * CONFIG.front.sheenUnits)
-    expect(drawnCount(stock, 'matte')).toBe(CONFIG.front.sheenUnits)
-    expect(drawnCount(stock, 'semiGloss')).toBe(1)
-    expect(drawnCount(stock, 'eggshell')).toBe(0)
-    // A locked sheen isn't drawn.
-    expect(drawnCount(stock, 'satin')).toBe(0)
-    expect(stock.spots.some((s) => s.product === 'satin')).toBe(false)
-    // Each sheen keeps its own row (one v per sheen), and its own colour.
-    for (const sheen of unlockedSheens) {
-      const row = stock.spots.filter((s) => s.product === sheen)
+describe('the base station', () => {
+  it('draws a resin jug and a powder tub per pack in the warehouse, up to four each (8.1)', () => {
+    const packResin = toUnits(CONFIG.purchasing.packUnits.resin)
+    const packPowder = CONFIG.purchasing.packUnits.powder
+    const stockOf = (stockResin: number, stockPowder: number) =>
+      one(withSupplies({ stockResin, stockPowder }), 'baseStation')
+    // Two rows of four spots, one for each.
+    const empty = stockOf(0, 0)
+    expect(empty.spots.filter((s) => s.product === 'resin')).toHaveLength(4)
+    expect(empty.spots.filter((s) => s.product === 'powder')).toHaveLength(4)
+    expect(drawnCount(empty)).toBe(0)
+    // A pack's worth or any part of one shows a jug or tub (rounded up).
+    const some = stockOf(packResin * 2 + 1, packPowder)
+    expect(drawnCount(some, 'resin')).toBe(3)
+    expect(drawnCount(some, 'powder')).toBe(1)
+    // Never more than four of each.
+    const plenty = stockOf(packResin * 20, packPowder * 20)
+    expect(drawnCount(plenty, 'resin')).toBe(4)
+    expect(drawnCount(plenty, 'powder')).toBe(4)
+    // Each keeps its own row (one v each) and its own colour.
+    for (const product of ['resin', 'powder'] as const) {
+      const row = plenty.spots.filter((s) => s.product === product)
       expect(new Set(row.map((s) => s.v)).size).toBe(1)
       expect(new Set(row.map((s) => s.color)).size).toBe(1)
     }
+    // Starting stock: 24 oz of resin (3 packs) and 60 scoops (8 packs, so four).
+    const start = one(createGame(1), 'baseStation')
+    expect(drawnCount(start, 'resin')).toBe(3)
+    expect(drawnCount(start, 'powder')).toBe(4)
   })
 })
 
@@ -244,14 +241,12 @@ describe('mixer canisters', () => {
 
 describe('warehouse shelves', () => {
   const caseCans = CONFIG.front.emptyCans
-  const caseSheen = CONFIG.front.sheenUnits
 
   it('counts a case per case of stock, rounded up', () => {
     const state = withSupplies({ stockCans: caseCans * 2 + 1, stockOunces: { white: full } })
     expect(casesInStock(state.stock, 'emptyCans')).toBe(3)
     expect(casesInStock(state.stock, 'white')).toBe(1)
     expect(casesInStock(state.stock, 'yellow')).toBe(0)
-    expect(casesInStock(state.stock, 'matte')).toBe(0)
   })
 
   it('draws the can cases following stock, up to the shelf room', () => {
@@ -273,47 +268,6 @@ describe('warehouse shelves', () => {
     const lower = shelf.spots.find((s) => s.level === 0)!
     const upper = shelf.spots.find((s) => s.level === 1)!
     expect(upper.z).toBeGreaterThan(lower.z)
-  })
-
-  it('gives each unlocked sheen its share of the sheen shelf', () => {
-    const unlockedSheens: SheenId[] = ['matte', 'semiGloss']
-    const state = withSupplies({
-      unlockedSheens,
-      stockSheens: { matte: caseSheen * 20, semiGloss: caseSheen + 1, eggshell: 99 },
-    })
-    const shelf = one(state, 'sheenCases')
-    const share = shelf.spots.length / unlockedSheens.length
-    expect(shelf.spots.filter((s) => s.product === 'matte')).toHaveLength(share)
-    expect(drawnCount(shelf, 'matte')).toBe(share)
-    expect(drawnCount(shelf, 'semiGloss')).toBe(2)
-    expect(drawnCount(shelf, 'eggshell')).toBe(0)
-    const empty = one(withSupplies({ unlockedSheens }), 'sheenCases')
-    expect(drawnCount(empty)).toBe(0)
-    expect(empty.spots).toHaveLength(shelf.spots.length)
-  })
-
-  it('gives every sheen the same share however many are unlocked', () => {
-    const shelfOf = (unlockedSheens: SheenId[]) =>
-      one(withSupplies({ unlockedSheens, stockSheens: { matte: 99, highGloss: 99 } }), 'sheenCases')
-    for (const unlockedSheens of [
-      ['matte'],
-      ['matte', 'semiGloss'],
-      [...SHEEN_IDS],
-    ] as SheenId[][]) {
-      const shelf = shelfOf(unlockedSheens)
-      const shares = unlockedSheens.map((id) => shelf.spots.filter((s) => s.product === id).length)
-      expect(new Set(shares).size).toBe(1)
-      // At least one case on each level, so a sheen shows going from plenty to low to out.
-      expect(shares[0]).toBeGreaterThanOrEqual(2)
-    }
-    const all = shelfOf([...SHEEN_IDS])
-    expect(drawnCount(all, 'highGloss')).toBe(drawnCount(all, 'matte'))
-    expect(drawnCount(all, 'satin')).toBe(0)
-    // The cases stay inside the shelf.
-    for (const spot of all.spots) {
-      expect(spot.u - all.size).toBeGreaterThan(0)
-      expect(spot.u + all.size).toBeLessThan(all.width)
-    }
   })
 
   it('takes a case a player is carrying off its shelf', () => {
@@ -361,14 +315,18 @@ describe('redrawing', () => {
     expect(key(c, 'canSupply')).not.toBe(key(a, 'canSupply'))
     expect(key(c, 'canCases')).not.toBe(key(a, 'canCases'))
     expect(key(c, 'mixer')).toBe(key(a, 'mixer'))
+    // 8.1: the base station's jugs follow the warehouse's resin.
+    const d = supplyStock(withSupplies({ cans: 3, stockCans: 10, stockResin: toUnits(8) }))
+    expect(key(d, 'baseStation')).not.toBe(key(a, 'baseStation'))
+    expect(key(d, 'canSupply')).toBe(key(a, 'canSupply'))
   })
 })
 
 describe('both screens', () => {
   it("draws the same on the guest's screen from the host's snapshot", () => {
     for (const options of [
-      { cans: 6, sheens: { matte: 4 }, ounces: { white: full }, stockCans: 20 },
-      { cans: 2, sheens: { matte: 1 }, ounces: { white: toUnits(1) }, stockCans: 3 },
+      { cans: 6, ounces: { white: full }, stockCans: 20, stockResin: 2400, stockPowder: 60 },
+      { cans: 2, ounces: { white: toUnits(1) }, stockCans: 3, stockResin: 50, stockPowder: 1 },
       {},
     ]) {
       const host = withSupplies({ ...options, ingredients: ['white'] })

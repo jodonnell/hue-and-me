@@ -152,10 +152,18 @@ describe('Settings with keyboard layouts', () => {
 const BASE: PlayerHud = selectPlayerHud(createGame(1), 'p1')
 
 const MIXER: MixerPanelHud = {
+  kind: 'mixer',
   stationId: 'mixer-1',
   canId: 'can-1',
   sheen: 'matte',
+  state: 'baseMixed',
   ounces: toOunces({}),
+  water: 100,
+  resin: 100,
+  scoops: 4,
+  scoopSheen: 'matte',
+  resinInStock: 2400,
+  powderInStock: 60,
   ingredients: [
     { id: 'white', available: 3200, capacity: 3200, low: false, inWarehouse: 0 },
     { id: 'yellow', available: 1600, capacity: 3200, low: false, inWarehouse: 0 },
@@ -171,7 +179,6 @@ function panels(hud: PlayerHud, layout: 'azerty' | 'dvorak' | 'colemak' | 'qwert
   store.update({ keyboardLayout: layout })
   const game = {
     sendPanel: vi.fn(),
-    closeSheenPicker: vi.fn(),
     closeSupplyPicker: vi.fn(),
     setPour: vi.fn(),
   }
@@ -205,20 +212,27 @@ describe('panels and HUD on other layouts', () => {
     }
   )
 
-  it('labels the sheen picker’s keys too', () => {
-    panels(
-      {
-        ...BASE,
-        sheenPicker: {
-          options: [
-            { id: 'matte', stock: 3 },
-            { id: 'semiGloss', stock: 3 },
-          ],
-        },
-      },
-      'azerty'
-    )
-    expect(screen.getByRole('button', { name: /Semi-Gloss/ })).toHaveTextContent(/^2/)
+  it('labels the base station panel’s keys too (8.1)', () => {
+    const base: MixerPanelHud = {
+      ...MIXER,
+      kind: 'base',
+      stationId: 'base-station',
+      sheen: null,
+      state: 'empty',
+      water: 0,
+      resin: 0,
+      scoops: 0,
+      scoopSheen: 'highGloss',
+      ingredients: [],
+    }
+    const game = panels({ ...BASE, mixer: base }, 'azerty')
+    expect(screen.getByRole('button', { name: /Water/ })).toHaveTextContent(/^1/)
+    expect(screen.getByRole('button', { name: /Resin/ })).toHaveTextContent(/^2/)
+    expect(screen.getByRole('button', { name: /Add a scoop/ })).toHaveTextContent(/^3/)
+    press('Numpad2')
+    expect(game.setPour).toHaveBeenLastCalledWith('resin')
+    press('Digit3')
+    expect(game.sendPanel).toHaveBeenCalledWith({ kind: 'baseScoop' })
   })
 
   it('the HUD prompt and shortcut hints use the layout', () => {

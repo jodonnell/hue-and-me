@@ -53,9 +53,11 @@ export function PlayerHudPanel({ name, apron = 'teal', hud, bindings }: PlayerHu
       ) : (
         <p className="player-hud-prompt" aria-live="polite">
           {hud.mixer ? (
-            'At the mixer panel'
-          ) : hud.sheenPicker ? (
-            'Choosing a sheen'
+            hud.mixer.kind === 'base' ? (
+              'At the base station'
+            ) : (
+              'At the mixer panel'
+            )
           ) : hud.supplyPicker ? (
             hud.supplyPicker.kind === 'cartridgeRack' ? (
               'Choosing a cartridge'

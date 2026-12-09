@@ -122,7 +122,6 @@ export function createLocalGame({
   const listeners = new Set<() => void>()
   const selectHud = () =>
     selectPlayerHud(current, playerId, config, {
-      sheenPickerOpen: panels.sheenPickerOpen,
       supplyPickerFor: panels.supplyPickerFor,
       notice: panels.notice,
       moveWaiting: panels.moveWaiting,
@@ -177,7 +176,6 @@ export function createLocalGame({
     },
     sendPanel: (command) => panels.send(command),
     setPour: (ingredient) => panels.setPour(ingredient),
-    closeSheenPicker: () => panels.closeSheenPicker(),
     closeSupplyPicker: () => panels.closeSupplyPicker(),
     signals: signals.board,
     sendSignal(request) {

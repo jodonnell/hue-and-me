@@ -258,7 +258,7 @@ describe('signals on the wire', () => {
     { kind: 'ping', target: { kind: 'station', stationId: 'shelf-1', slot: 1 } },
     { kind: 'ping', target: { kind: 'station', stationId: 'shaker-1', slot: null } },
     { kind: 'ping', target: { kind: 'order', orderNumber: 3 } },
-    { kind: 'ping', target: { kind: 'shortage', product: 'semiGloss' } },
+    { kind: 'ping', target: { kind: 'shortage', product: 'powder' } },
     { kind: 'ping', target: { kind: 'location', x: 0, y: 12 } },
     ...QUICK_MESSAGE_IDS.map((message): Signal => ({ kind: 'message', message, target: null })),
     {

@@ -1,6 +1,7 @@
 import {
   CAN_ID,
   CONFIG,
+  BASE_LIQUID_IDS,
   INGREDIENT_IDS,
   POUR_FLOW_FULL,
   MACHINE_KINDS,
@@ -29,6 +30,7 @@ import {
   zeroStats,
   type Axis,
   type Can,
+  type PourId,
   type CanAssignment,
   type CanLocation,
   type CartLine,
@@ -134,7 +136,7 @@ const STATION_TYPES = members<StationType>({
   frontCounter: true,
   counter: true,
   canSupply: true,
-  sheenSupply: true,
+  baseStation: true,
   mixer: true,
   lidStation: true,
   shaker: true,
@@ -146,7 +148,6 @@ const STATION_TYPES = members<StationType>({
   supplyRack: true,
   bulkStorage: true,
   canCases: true,
-  sheenCases: true,
   cartridgeRack: true,
 })
 const AXES: readonly Axis[] = [-1, 0, 1]
@@ -295,13 +296,17 @@ function decodeSlotRef(
 
 function decodeMixerLock(value: unknown, layout: StoreLayout): MixerLock | null {
   if (!isObject(value)) return null
-  const where = decodeSlotRef(value, layout, 'mixer')
+  // 8.1: the base station's panel is a mixer lock too, pouring water and resin.
+  const where = decodeSlotRef(value, layout)
+  const type = where && layout.stations.find((s) => s.id === where.stationId)?.type
+  if (type !== 'mixer' && type !== 'baseStation') return null
+  const pours = type === 'mixer' ? INGREDIENT_IDS : BASE_LIQUID_IDS
   const canId = id(field(value, 'canId'))
   const rawPouring = field(value, 'pouring')
-  const pouring = rawPouring === null ? null : oneOf(INGREDIENT_IDS, rawPouring)
+  const pouring = rawPouring === null ? null : oneOf<PourId>(pours, rawPouring)
   if (!where || canId === null || pouring === undefined) return null
   const rawFlow = field(value, 'flow')
-  const flow = rawFlow === null ? null : decodePourFlow(rawFlow)
+  const flow = rawFlow === null ? null : decodePourFlow(rawFlow, pours)
   if (flow === undefined) return null
   // What poured on the last tick is what flows (5.11): a pour waiting for input pours nothing.
   if (pouring !== null && flow?.ingredient !== pouring) return null
@@ -309,9 +314,9 @@ function decodeMixerLock(value: unknown, layout: StoreLayout): MixerLock | null 
 }
 
 /** A mixer's flow (5.11): an ingredient and a level from 1 to the full rate, or `undefined`. */
-function decodePourFlow(value: unknown): PourFlow | undefined {
+function decodePourFlow(value: unknown, pours: readonly PourId[]): PourFlow | undefined {
   if (!isObject(value)) return undefined
-  const ingredient = oneOf(INGREDIENT_IDS, field(value, 'ingredient'))
+  const ingredient = oneOf(pours, field(value, 'ingredient'))
   const level = int(field(value, 'level'), 1, POUR_FLOW_FULL)
   return ingredient === undefined || level === null ? undefined : { ingredient, level }
 }
@@ -1005,7 +1010,13 @@ export function decodeSnapshotState(
     ) {
       return null
     }
-    if ((lock.pouring !== null || lock.flow !== null) && can.state !== 'mixing') return null
+    // A pour has already put something in: 8.1: a base at the base station, paint at a mixer.
+    const pourable: Can['state'] = layout.stations.some(
+      (s) => s.id === lock.stationId && s.type === 'baseStation'
+    )
+      ? 'base'
+      : 'mixing'
+    if ((lock.pouring !== null || lock.flow !== null) && can.state !== pourable) return null
   }
   const visitors = decodeCustomersAndOrders(
     field(value, 'customers'),

@@ -1,11 +1,22 @@
-import { canInSlot, pourIngredient, pourOut, type Outcome } from './cans'
+import {
+  baseOpen,
+  canInSlot,
+  pigmentProblem,
+  pourBaseLiquid,
+  pourIngredient,
+  pourOut,
+  readyForPigments,
+  scoopPowder,
+  type Outcome,
+} from './cans'
 import { CONFIG, flowUnits, POUR_FLOW_FULL, pourEase, type Config } from './config'
 import { pourRate } from './equipment'
 import { recordWaste } from './ledger'
 import { log } from './log'
-import { canCapacityUnits, noOunces, totalOunces } from './paint'
+import { BASE_LIQUID_IDS, INGREDIENT_IDS, canCapacityUnits, mixTotal, noOunces } from './paint'
 import { canistersOf } from './restocking'
 import type {
+  BaseLiquidId,
   Can,
   CanContents,
   GameState,
@@ -15,6 +26,8 @@ import type {
   PlayerId,
   PlayerInput,
   PourFlow,
+  PourId,
+  Station,
 } from './types'
 
 /*
@@ -23,6 +36,12 @@ import type {
  * such a can in the mixer opens it again, however it's going (it may pass through another color on
  * the way to its own); a can filled to the brim is picked up instead, as is any can taken with
  * the panel's Take the can (see `actionsAt` in `interaction.ts`). The panel holds the player in place (`Player.mixerLock`);
+ *
+ * The base station (8.1) works the same way through the same lock: an empty can (or a base not
+ * yet mixed) put in it opens its panel, where `water` and `resin` pour like canisters (water
+ * without limit, resin from the warehouse's stock) and `baseScoop` adds a scoop of matting
+ * powder. The mixer only takes a can whose base is mixed ("Prepare a base first", "Mix the base
+ * first").
  * nobody else can use or empty that mixer, or take its can, meanwhile.
  *
  * Pouring is held input, not a command: each tick a player at the panel holds a canister's key
@@ -77,7 +96,7 @@ export interface ActivePour {
   stationId: string
   slot: number
   canId: string
-  ingredient: IngredientId
+  ingredient: PourId
   playerId: PlayerId
   /** How fast it pours (5.11): the share of the mixer's full rate, above 0 and up to 1. */
   flow: number
@@ -128,20 +147,51 @@ export function slotBusyReason(
   return null
 }
 
-/** True if the can can go through the mixer panel (it has a sheen and no lid). */
-export function canBeMixed(can: Readonly<Pick<CanContents, 'sheen' | 'state'>>): boolean {
-  return can.sheen !== null && (can.state === 'empty' || can.state === 'mixing')
+/** True if the can can go through the mixer panel (8.1: its base is mixed, and no lid). */
+export function canBeMixed(can: Readonly<Pick<CanContents, 'state'>>): boolean {
+  return readyForPigments(can)
+}
+
+/** True for the stations with a panel the player is held at: mixers and the base station. */
+export function hasPanel(station: Readonly<Pick<Station, 'type'>>): boolean {
+  return station.type === 'mixer' || station.type === 'baseStation'
 }
 
 /**
- * True if the can in the mixer could take more paint through the panel (see `canBeMixed`): below
- * the can's capacity.
+ * True if `station`'s panel works on the can (8.1): the base station a can whose base isn't mixed
+ * yet, a mixer one whose base is (and no lid).
+ */
+export function panelTakes(
+  station: Readonly<Pick<Station, 'type'>>,
+  can: Readonly<Pick<CanContents, 'state'>>
+): boolean {
+  if (station.type === 'baseStation') return baseOpen(can)
+  return station.type === 'mixer' && canBeMixed(can)
+}
+
+/**
+ * True if the can in the mixer (or base station, 8.1) could take more through the panel (see
+ * `panelTakes`): below the can's capacity. 8.1: an unmixed base at the base station always can,
+ * since a scoop of powder takes no room.
  */
 export function canTakeMorePaint(
-  can: Readonly<Pick<CanContents, 'sheen' | 'state' | 'ounces'>>,
-  config: Config = CONFIG
+  can: Readonly<Pick<CanContents, 'state' | 'ounces' | 'water' | 'resin'>>,
+  config: Config = CONFIG,
+  station: Readonly<Pick<Station, 'type'>> = { type: 'mixer' }
 ): boolean {
-  return canBeMixed(can) && totalOunces(can.ounces) < canCapacityUnits(config)
+  if (!panelTakes(station, can)) return false
+  return station.type === 'baseStation' || mixTotal(can) < canCapacityUnits(config)
+}
+
+/** Why the station's panel won't take the can (8.1), or `null` if it will. */
+export function panelProblem(
+  station: Readonly<Pick<Station, 'type'>>,
+  can: Readonly<Pick<CanContents, 'state'>>
+): string | null {
+  if (station.type === 'mixer') return pigmentProblem(can)
+  if (baseOpen(can)) return null
+  if (can.state === 'baseShaking') return 'The base is in the shaker.'
+  return canBeMixed(can) ? 'The base is already mixed.' : 'The lid is already on.'
 }
 
 /** Opens the mixer panel for the can in a mixer slot and holds the player there. */
@@ -153,7 +203,7 @@ export function openMixer(
 ): Outcome<GameState> {
   const player = findPlayer(state, playerId)
   const station = state.layout.stations.find((s) => s.id === stationId)
-  if (!player || !station || station.type !== 'mixer') return refuse('No mixer here.')
+  if (!player || !station || !hasPanel(station)) return refuse('No mixer here.')
   if (player.mixerLock) return refuse('The mixer panel is already open.')
   if (state.cans.some((c) => c.location.kind === 'player' && c.location.playerId === playerId)) {
     return refuse('Put the can down first.')
@@ -162,8 +212,8 @@ export function openMixer(
   if (!can) return refuse('The mixer is empty.')
   const busy = slotBusyReason(state, stationId, slot, playerId)
   if (busy) return refuse(busy)
-  if (can.sheen === null) return refuse('Choose a sheen first.')
-  if (!canBeMixed(can)) return refuse('The lid is already on.')
+  const problem = panelProblem(station, can)
+  if (problem) return refuse(problem)
   return ok(setLock(state, playerId, { stationId, slot, canId: can.id, pouring: null, flow: null }))
 }
 
@@ -235,7 +285,9 @@ function ingredientName(id: IngredientId, config: Config): string {
 export interface PourLimits {
   /** Hundredths of an ounce already in the can. */
   ounces: Readonly<Can['ounces']>
-  sheen: Can['sheen']
+  water: number
+  resin: number
+  state: Can['state']
   /** The unlocked ingredients, in display order, with the hundredths of an ounce in stock. */
   ingredients: readonly { id: IngredientId; available: number }[]
 }
@@ -249,7 +301,9 @@ export function pourLimits(state: GameState, can: Readonly<Can>): PourLimits {
   const canisters = where.kind === 'slot' ? canistersOf(state.front, where.stationId) : noOunces()
   return {
     ounces: can.ounces,
-    sheen: can.sheen,
+    water: can.water,
+    resin: can.resin,
+    state: can.state,
     ingredients: state.unlocks.ingredients.map((id) => ({
       id,
       available: Math.max(0, canisters[id]),
@@ -258,16 +312,18 @@ export function pourLimits(state: GameState, can: Readonly<Can>): PourLimits {
 }
 
 /**
- * Why holding `ingredient`'s key at the panel would pour nothing now (no sheen, the can full, the
- * ingredient locked or out of stock), or `null` if it would pour. Shared by the sim and the panel.
+ * Why holding `ingredient`'s key at the panel would pour nothing now (no mixed base, the can full,
+ * the ingredient locked or out of stock), or `null` if it would pour. Shared by the sim and the
+ * panel.
  */
 export function pourProblem(
   limits: Readonly<PourLimits>,
   ingredient: IngredientId,
   config: Config = CONFIG
 ): string | null {
-  if (limits.sheen === null) return 'Choose a sheen first.'
-  if (totalOunces(limits.ounces) >= canCapacityUnits(config)) return 'The can is full.'
+  const pigments = pigmentProblem(limits)
+  if (pigments) return pigments
+  if (mixTotal(limits) >= canCapacityUnits(config)) return 'The can is full.'
   const entry = limits.ingredients.find((i) => i.id === ingredient)
   if (!entry) return `${ingredientName(ingredient, config)} is locked.`
   if (entry.available < 1) return `The ${ingredientName(ingredient, config)} canister is empty.`
@@ -282,7 +338,7 @@ export function pourProblem(
  */
 export function nextPourFlow(
   flow: Readonly<PourFlow> | null,
-  held: IngredientId | null,
+  held: PourId | null,
   config: Config = CONFIG
 ): PourFlow | null {
   const ease = pourEase(config)
@@ -341,7 +397,7 @@ export function holdTicksFor(units: number, rate: number, config: Config = CONFI
 export function pourAtPanel(
   state: GameState,
   playerId: PlayerId,
-  ingredient: IngredientId | null,
+  ingredient: PourId | null,
   config: Config = CONFIG
 ): GameState {
   const lock = mixerLockOf(state, playerId)
@@ -354,9 +410,19 @@ export function pourAtPanel(
   if (flow === null) return stopped
   const can = lockedCan(state, lock)
   const station = state.layout.stations.find((s) => s.id === lock.stationId)
-  if (!can || !station || !canBeMixed(can)) return stopped
+  if (!can || !station || !panelTakes(station, can)) return stopped
   const units = flowUnits(pourRate(station, config), flow.level)
-  const result = pourIngredient(stopped, can.id, flow.ingredient, units, config)
+  // 8.1: water and resin pour at the base station, pigments at a mixer; nothing else does.
+  const liquid = BASE_LIQUID_IDS.find((id) => id === flow.ingredient)
+  const pigment = INGREDIENT_IDS.find((id) => id === flow.ingredient)
+  const result =
+    station.type === 'baseStation'
+      ? liquid
+        ? pourBaseLiquid(stopped, can.id, liquid, units, config)
+        : refuse<{ state: GameState; poured: number }>('Only water and resin pour here.')
+      : pigment
+        ? pourIngredient(stopped, can.id, pigment, units, config)
+        : refuse<{ state: GameState; poured: number }>('That pours at the base station.')
   if (!result.ok) {
     if (lock.pouring !== null) {
       log.debug('Pour stopped', { playerId, canId: can.id, reason: result.reason })
@@ -411,9 +477,50 @@ export function applyMixerCommand(
       log.debug('Command rejected', { playerId, action: input.action, reason: result.reason })
       return releaseMixerLock(state, playerId)
     }
+    case 'baseScoop': {
+      const result = scoopAtPanel(state, playerId, config)
+      if (result.ok) return result.value
+      log.debug('Command rejected', { playerId, action: input.action, reason: result.reason })
+      return state
+    }
     default:
       return state
   }
+}
+
+/** Adds a scoop of matting powder to the can at the player's open base station panel (8.1). */
+export function scoopAtPanel(
+  state: GameState,
+  playerId: PlayerId,
+  config: Config = CONFIG
+): Outcome<GameState> {
+  const lock = mixerLockOf(state, playerId)
+  if (!lock) return refuse('The panel is not open.')
+  const station = state.layout.stations.find((s) => s.id === lock.stationId)
+  if (!station || station.type !== 'baseStation')
+    return refuse('Powder goes in at the base station.')
+  const can = lockedCan(state, lock)
+  if (!can) return refuse('The can is gone.')
+  const result = scoopPowder(state, can.id, config)
+  if (result.ok) log.info('Powder scooped', { playerId, canId: can.id, scoops: can.scoops + 1 })
+  return result
+}
+
+/**
+ * Why holding a base liquid's key at the base station's panel would pour nothing now (8.1: the
+ * base already mixed, the can full, out of resin), or `null` if it would pour. Shared by the sim
+ * and the panel.
+ */
+export function basePourProblem(
+  can: Readonly<Pick<CanContents, 'state' | 'ounces' | 'water' | 'resin'>>,
+  liquid: BaseLiquidId,
+  resinInStock: number,
+  config: Config = CONFIG
+): string | null {
+  if (!baseOpen(can)) return panelProblem({ type: 'baseStation' }, can)
+  if (mixTotal(can) >= canCapacityUnits(config)) return 'The can is full.'
+  if (liquid === 'resin' && resinInStock < 1) return 'Out of resin. Buy more between days.'
+  return null
 }
 
 /** Lets go of players whose mixer panel's can is no longer in that mixer. */

@@ -104,7 +104,6 @@ export function createGuestInputQueue({
       seenFocus: input.seenFocus,
       ...hold,
     }
-    if (input.sheen !== undefined) result.sheen = input.sheen
     if (input.supply !== undefined) result.supply = input.supply
     if (input.claim !== undefined) result.claim = { ...input.claim }
     if (input.ready !== undefined) result.ready = input.ready

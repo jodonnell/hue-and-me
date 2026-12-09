@@ -25,7 +25,7 @@ import type { Direction, GameState, MachineMove, PlayerId, Station, StoreLayout 
  *
  * What. Either player moves or turns any station that isn't part of the front desk or the retail
  * aisles (`isMovableStation`, `CONFIG.arrange.fixedStations`): the machines (the starting mixer,
- * lid station and shaker too), the can and sheen supplies, the bin, worktables, supply racks, the
+ * lid station and shaker too), the can supply and base station, the bin, worktables, supply racks, the
  * storage shelves and the warehouse's shelves and racks. A move is one player command the host
  * checks (`moveMachine`, the command's old name): the station's footprint's top-left tile goes to
  * a tile and it's worked from the side given (turning is a move to the same tile with another

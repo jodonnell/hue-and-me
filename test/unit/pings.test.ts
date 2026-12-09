@@ -271,7 +271,7 @@ describe('where a ping’s marker goes', () => {
       x: 1.5,
       y: 1.5,
     })
-    expect(pingTargetPoint(state, { kind: 'shortage', product: 'matte' })).toEqual({
+    expect(pingTargetPoint(state, { kind: 'shortage', product: 'resin' })).toEqual({
       x: 2.5,
       y: 1.5,
     })
@@ -301,7 +301,7 @@ describe('what players call a ping’s target', () => {
     [{ kind: 'station', stationId: 'disposal-bin', slot: null }, 'the bin'],
     [{ kind: 'customer', customerId: 'customer-1' }, 'a customer in the queue'],
     [{ kind: 'order', orderNumber: 4 }, 'order #4'],
-    [{ kind: 'shortage', product: 'semiGloss' }, 'the Semi-Gloss shortage'],
+    [{ kind: 'shortage', product: 'powder' }, 'the Matting powder shortage'],
     [{ kind: 'location', x: 15, y: 3 }, 'a spot in the warehouse'],
   ])('%j is "%s"', (target, words) => {
     expect(describePingTarget(twoShakers, target)).toBe(words)

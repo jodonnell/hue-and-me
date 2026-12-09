@@ -1,21 +1,20 @@
 import { useEffect, useRef } from 'react'
 import type { KeyLayoutMap, PanelCommand } from '@/src/session'
-import type { IngredientId } from '@/src/sim'
+import type { PourId } from '@/src/sim'
 import { keyLabel } from './prompts'
 
 /*
- * What the production panels (sheen picker, mixer) share: what they need from the game, and their
+ * What the production panels (mixer, base station, cartridge picker) share: what they need from the game, and their
  * numbered keys.
  */
 
 /** What the panels need from the game: their buttons' commands and the held canister. */
 export interface PanelGame {
   sendPanel(command: PanelCommand): void
-  closeSheenPicker(): void
   /** Closes the warehouse shelf picker (5.10) with nothing chosen. */
   closeSupplyPicker(): void
-  /** The mixer canister held down (hold to pour), or `null` once it's let go. */
-  setPour(ingredient: IngredientId | null): void
+  /** The mixer canister (or base liquid, 8.1) held down, or `null` once it's let go. */
+  setPour(ingredient: PourId | null): void
 }
 
 /**

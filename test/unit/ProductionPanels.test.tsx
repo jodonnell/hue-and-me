@@ -19,11 +19,20 @@ vi.mock('../../src/ui/useGameCanvas', () => ({
 
 const BASE: PlayerHud = selectPlayerHud(createGame(1), 'p1')
 
+/** The mixer panel on a mixed Matte base (1 oz of water, 1 oz of resin, 4 scoops). */
 const MIXER: MixerPanelHud = {
+  kind: 'mixer',
   stationId: 'mixer-1',
   canId: 'can-1',
   sheen: 'matte',
+  state: 'baseMixed',
   ounces: toOunces({}),
+  water: 100,
+  resin: 100,
+  scoops: 4,
+  scoopSheen: 'matte',
+  resinInStock: 2400,
+  powderInStock: 60,
   ingredients: [
     { id: 'white', available: 3200, capacity: 3200, low: false, inWarehouse: 0 },
     { id: 'yellow', available: 600, capacity: 3200, low: true, inWarehouse: 0 },
@@ -37,7 +46,6 @@ const MIXER: MixerPanelHud = {
 function setup(hud: PlayerHud, disabled = false) {
   const game = {
     sendPanel: vi.fn(),
-    closeSheenPicker: vi.fn(),
     closeSupplyPicker: vi.fn(),
     setPour: vi.fn(),
   }
@@ -296,34 +304,111 @@ describe('the mixer panel (dispenser)', () => {
   })
 })
 
-describe('the sheen picker', () => {
-  const picker = {
-    options: [
-      { id: 'matte' as const, stock: 0 },
-      { id: 'semiGloss' as const, stock: 3 },
-    ],
+describe('the base station panel (8.1)', () => {
+  /** The base station's panel on a new empty can. */
+  const BASE_PANEL: MixerPanelHud = {
+    ...MIXER,
+    kind: 'base',
+    stationId: 'base-station',
+    sheen: null,
+    state: 'empty',
+    water: 0,
+    resin: 0,
+    scoops: 0,
+    scoopSheen: 'highGloss',
+    ingredients: [],
+    targets: [],
   }
 
-  it('lists the unlocked sheens with their stock and picks one by key or click', () => {
-    const { game } = setup({ ...BASE, sheenPicker: picker })
-    expect(screen.getByRole('button', { name: /Matte/ })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /Matte/ })).toHaveTextContent(
-      'Out up front: fetch a case'
-    )
-    press('Digit1')
-    expect(game.sendPanel).not.toHaveBeenCalled()
-    press('Digit2')
-    fireEvent.click(screen.getByRole('button', { name: /Semi-Gloss/ }))
-    expect(game.sendPanel).toHaveBeenCalledTimes(2)
-    expect(game.sendPanel).toHaveBeenCalledWith({ kind: 'chooseSheen', sheen: 'semiGloss' })
+  it('opens for a base station lock instead of the mixer panel', () => {
+    setup({ ...BASE, mixer: BASE_PANEL })
+    expect(screen.getByRole('dialog', { name: 'Base station' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Mixer' })).toBeNull()
   })
 
-  it('closes with nothing chosen on Esc or Cancel', () => {
-    const { game } = setup({ ...BASE, sheenPicker: picker })
-    press('Escape')
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel (Esc)' }))
-    expect(game.closeSheenPicker).toHaveBeenCalledTimes(2)
+  it('pours water or resin while its key or the mouse is held', () => {
+    const { game } = setup({ ...BASE, mixer: BASE_PANEL })
+    press('Digit1')
+    press('Digit1', true)
+    expect(game.setPour).toHaveBeenLastCalledWith('water')
+    expect(game.setPour).toHaveBeenCalledTimes(1)
+    release('Digit1')
+    expect(game.setPour).toHaveBeenLastCalledWith(null)
+    press('Digit2')
+    expect(game.setPour).toHaveBeenLastCalledWith('resin')
+    release('Digit2')
+    expect(game.setPour).toHaveBeenLastCalledWith(null)
+    const water = screen.getByRole('button', { name: /Water/ })
+    fireEvent.pointerDown(water, { button: 0, pointerId: 1 })
+    expect(game.setPour).toHaveBeenLastCalledWith('water')
+    fireEvent.pointerUp(water, { button: 0, pointerId: 1 })
+    expect(game.setPour).toHaveBeenLastCalledWith(null)
+    const resin = screen.getByRole('button', { name: /Resin/ })
+    fireEvent.pointerDown(resin, { button: 0, pointerId: 2 })
+    expect(game.setPour).toHaveBeenLastCalledWith('resin')
     expect(game.sendPanel).not.toHaveBeenCalled()
+  })
+
+  it('adds a scoop with key 3 or its button, showing the scoops and the sheen they make', () => {
+    const { game, unmount } = setup({
+      ...BASE,
+      mixer: {
+        ...BASE_PANEL,
+        state: 'base',
+        water: 100,
+        resin: 100,
+        scoops: 2,
+        scoopSheen: 'satin',
+      },
+    })
+    const scoop = screen.getByRole('button', { name: /Add a scoop/ })
+    expect(scoop).toHaveTextContent('2 scoops (Satin) · 60 in stock')
+    expect(screen.getByRole('button', { name: /Water/ })).toHaveTextContent('1 oz in the can')
+    expect(screen.getByRole('button', { name: /Resin/ })).toHaveTextContent(
+      '1 oz in the can · 24 oz in stock'
+    )
+    press('Digit3')
+    fireEvent.click(scoop)
+    expect(game.sendPanel.mock.calls).toEqual([[{ kind: 'baseScoop' }], [{ kind: 'baseScoop' }]])
+    unmount()
+    // No more than 4 scoops, and none with no powder left.
+    // The button says why, in the sim's words (`scoopProblem`).
+    for (const [mixer, why] of [
+      [
+        { ...BASE_PANEL, state: 'base' as const, scoops: 4, scoopSheen: 'matte' as const },
+        'No more than 4 scoops in a base.',
+      ],
+      [{ ...BASE_PANEL, powderInStock: 0 }, 'Out of matting powder.'],
+    ] as const) {
+      const other = setup({ ...BASE, mixer })
+      const button = screen.getByRole('button', { name: /Add a scoop/ })
+      expect(button).toBeDisabled()
+      expect(button).toHaveAttribute('title', why)
+      press('Digit3')
+      expect(other.game.sendPanel).not.toHaveBeenCalled()
+      other.unmount()
+    }
+  })
+
+  it('cannot pour resin with none in stock', () => {
+    setup({ ...BASE, mixer: { ...BASE_PANEL, resinInStock: 0 } })
+    expect(screen.getByRole('button', { name: /Resin/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Water/ })).toBeEnabled()
+  })
+
+  it('takes the can with Enter, empties it with Backspace and leaves with Esc', () => {
+    const { game } = setup({
+      ...BASE,
+      mixer: { ...BASE_PANEL, state: 'base', water: 100, scoops: 1, scoopSheen: 'semiGloss' },
+    })
+    press('Enter')
+    press('Backspace')
+    press('Escape')
+    expect(game.sendPanel.mock.calls).toEqual([
+      [{ kind: 'mixerTake' }],
+      [{ kind: 'mixerEmpty' }],
+      [{ kind: 'mixerCancel' }],
+    ])
   })
 })
 
@@ -357,22 +442,6 @@ describe('the warehouse shelf picker (5.10)', () => {
     expect(game.closeSupplyPicker).toHaveBeenCalledTimes(1)
   })
 
-  it('offers sheen cases with what is in the warehouse and up front', () => {
-    setup({
-      ...BASE,
-      supplyPicker: {
-        stationId: 'sheen-cases',
-        kind: 'sheenCases',
-        options: [{ id: 'matte', stock: 8, front: 1 }],
-        fillsTo: 4,
-      },
-    })
-    expect(screen.getByRole('button', { name: /Matte/ })).toHaveTextContent(
-      '8 in stock · 1 up front'
-    )
-    expect(screen.getByText(/A case fills that sheen/)).toHaveTextContent('up to 4.')
-  })
-
   it('says what a cartridge fills a canister to, with bigger canisters (6.9)', () => {
     setup({ ...BASE, supplyPicker: { ...picker, fillsTo: 1200 } })
     expect(screen.getByText(/A cartridge fills/)).toHaveTextContent('to 12 oz')
@@ -395,7 +464,6 @@ describe('the online game screen with a panel open', () => {
       getHud: () => hud,
       subscribe: () => () => {},
       sendPanel,
-      closeSheenPicker: () => {},
       closeSupplyPicker: () => {},
       setPour: () => {},
       signals: createSignalChannel({ selfId: 'p1', now: () => 0 }).board,

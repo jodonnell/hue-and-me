@@ -1,7 +1,6 @@
 import {
   CONFIG,
   isCartridge,
-  isSheenProduct,
   productName,
   type Config,
   type GameState,
@@ -47,11 +46,7 @@ export function supplyLabels(state: GameState, base: Config = CONFIG): SupplyLab
       product,
       cartridge,
       text: product === 'emptyCans' ? 'Cans' : productName(product, config),
-      swatch: cartridge
-        ? (ingredient?.swatch ?? PALETTE.metal)
-        : isSheenProduct(product)
-          ? PALETTE.woodLight
-          : PALETTE.can,
+      swatch: cartridge ? (ingredient?.swatch ?? PALETTE.metal) : PALETTE.can,
     })
   }
   return { carried }

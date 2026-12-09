@@ -4,6 +4,7 @@ import {
   CONFIG,
   addLobbyPlayer,
   applyReview,
+  baseShakeTicks,
   captureCampaign,
   confirmDay,
   createGame,
@@ -16,6 +17,9 @@ import {
   emptyMixerCan,
   finishedCanContents,
   handOver,
+  isCompletedPaint,
+  materialCost,
+  mixedBaseContents,
   reviewCan,
   reviewProblem,
   satisfactionPoints,
@@ -23,6 +27,7 @@ import {
   shakeTicks,
   storedValue,
   tick,
+  toOunces,
   zeroStats,
   type Can,
   type CanLocation,
@@ -134,6 +139,18 @@ const finished = (id: string, code: string, location: CanLocation): Can => ({
 
 const SKY_BLUE = finishedCanContents('BLU-02', 'matte').cost
 const WHITE = finishedCanContents('WHT-01', 'matte').cost
+const BUTTER_UP = finishedCanContents('YLW-02', 'matte').cost
+
+/** 8.1: the part-mixed can: a full Matte base and 1 oz of White. */
+const PART_MIXED = {
+  ...mixedBaseContents('matte'),
+  state: 'mixing' as const,
+  ounces: toOunces({ white: 1 }),
+}
+/** What pouring it out wastes: everything but the empty can (8.1: the base and powder too). */
+const POURED = materialCost(PART_MIXED) - CONFIG.pricing.canCost
+/** The empty can it leaves. */
+const EMPTY = CONFIG.pricing.canCost
 
 function deliver(state: GameState, canId: string, customerId: string, walkedOut: boolean) {
   const can = state.cans.find((c) => c.id === canId)!
@@ -147,7 +164,8 @@ function deliver(state: GameState, canId: string, customerId: string, walkedOut:
  * The scripted day: day 1 opens; three customers are waiting (orders 1 and 2 were placed 200 and
  * 300 ticks ago, order 3 just now). Customer 1 gets Sky Blue across the desk with 1500 of 1900
  * patience left; customer 2 gets White by walking out with 1000 of 1900 left; customer 3 is still
- * waiting at lights out. Paint poured out at the mixer wastes 2 oz of White. Left in the store:
+ * waiting at lights out. A part-mixed can poured out at the mixer wastes its base and 1 oz of
+ * White. Left in the store:
  * Sky Blue on the shelf, White in the pickup area, Butter Up (which nobody ordered, so no customer
  * comes for it) on the counter, a part-mixed can in the mixer and Sky Blue shaken and waiting in
  * the shaker.
@@ -171,12 +189,7 @@ function scriptedDay(): GameState {
       finished('can-3', 'BLU-02', slot('shelf-1', 0)),
       finished('can-4', 'WHT-01', slot('pickup-area', 0)),
       finished('can-5', 'YLW-02', slot('front-counter', 1)),
-      testCan('can-6', slot('mixer-1'), {
-        sheen: 'matte',
-        state: 'mixing',
-        ounces: { white: 200, yellow: 0, blue: 0, red: 0, black: 0 },
-        cost: 3 + 2 + 2,
-      }),
+      testCan('can-6', slot('mixer-1'), { ...PART_MIXED, cost: materialCost(PART_MIXED) }),
       {
         ...finished('can-7', 'BLU-02', slot('shaker-1')),
         state: 'shaking',
@@ -187,7 +200,8 @@ function scriptedDay(): GameState {
   }
   s = deliver(s, 'can-1', 'customer-1', false)
   s = deliver(s, 'can-2', 'customer-2', true)
-  // Pour the part-mixed can out: 2 oz of White ($2) wasted.
+  // Pour the part-mixed can out: its base (1 oz of resin, $1, and 4 scoops of powder, $4) and 1 oz
+  // of White ($1) wasted.
   s = {
     ...s,
     players: s.players.map((p) =>
@@ -231,8 +245,11 @@ describe('the day records what the results need', () => {
 describe('the end-of-day results', () => {
   it('gives every number for a scripted day', () => {
     const s = scriptedDay()
-    expect(SKY_BLUE).toBe(10)
-    expect(WHITE).toBe(9)
+    // 8.1: $3 can + 4 scoops $4 + 1 oz resin $1 + the pigments.
+    expect(SKY_BLUE).toBe(11)
+    expect(WHITE).toBe(10)
+    expect(BUTTER_UP).toBe(11)
+    expect(POURED).toBe(6)
     expect(s.day.stats).toEqual({
       ...zeroStats(),
       cansSold: 2,
@@ -246,7 +263,7 @@ describe('the end-of-day results', () => {
       customersServed: 2,
       customersLost: 1,
       materialCost: SKY_BLUE + WHITE,
-      waste: 2,
+      waste: POURED,
       fulfilmentTicks: 200 + 300,
       // In basis points: 1500 / 1900 is happy (fully satisfied); 1000 / 1900 counts in proportion
       // to the happy share, 0.5263 / 0.75; customer 3 counts 0.
@@ -262,17 +279,18 @@ describe('the end-of-day results', () => {
       cansSold: 2,
       sales: 46,
       tips: 10,
-      materialCost: 19,
-      // $2 poured out, plus the two cans the review throws away.
-      waste: 2 + SKY_BLUE + SKY_BLUE,
+      materialCost: 21,
+      // $6 poured out, plus the two cans the review throws away.
+      waste: POURED + BUTTER_UP + SKY_BLUE,
       storedValue: SKY_BLUE + WHITE,
-      // The poured-out can is kept as an empty Matte can ($5): work in progress.
-      workInProgress: 3 + 2,
+      // The poured-out can is kept as an empty can ($3; 8.1: its base went with the paint): work
+      // in progress.
+      workInProgress: EMPTY,
       // 500 ticks over 2 customers is 12.5 s, rounded up to 13.
       averageFulfilmentSeconds: Math.round((200 + 300) / 2 / SHORT.tickRate),
       // 17018 / 3 is 56.73%, rounded down once (never shown above what the ratings compare).
       satisfactionPercent: 56,
-      operatingProfit: 46 + 10 - 19 - 22,
+      operatingProfit: 46 + 10 - 21 - (POURED + BUTTER_UP + SKY_BLUE),
       cash: CONFIG.pricing.startingCash + 46 + 10,
       lifetimeSales: 46,
       creditOwed: 0,
@@ -386,10 +404,11 @@ describe('the round-end review', () => {
     s = mark(s, 'p1', 'can-6', false)
     expect(s.day.discard).toEqual(['can-3', 'can-5', 'can-6'])
     expect(reviewProblem(s, s.day.discard, SHORT)).toBeNull()
+    const waste = POURED + SKY_BLUE + BUTTER_UP + EMPTY
     expect(dayResults(s, SHORT)).toMatchObject({
-      waste: 2 + SKY_BLUE + SKY_BLUE + 5,
+      waste,
       storedValue: WHITE + SKY_BLUE,
-      operatingProfit: 46 + 10 - 19 - 27,
+      operatingProfit: 46 + 10 - 21 - waste,
     })
 
     // Confirming carries it out once: thrown cans gone (their cost is waste), kept completed paint
@@ -400,7 +419,7 @@ describe('the round-end review', () => {
       ['can-4', 'finished', slot('shelf-1', 0)],
       ['can-7', 'finished', slot('shelf-1', 1)],
     ])
-    expect(s.stats.waste).toBe(27)
+    expect(s.stats.waste).toBe(waste)
     expect(s.stats.sales).toBe(46)
     expect(s.day.stats).toEqual(zeroStats())
     expect(storedValue(s, SHORT)).toBe(WHITE + SKY_BLUE)
@@ -412,7 +431,7 @@ describe('the round-end review', () => {
     s = {
       ...s,
       cans: [
-        testCan('can-1', slot('shelf-1', 0), { sheen: 'matte', cost: 3 + 2 }),
+        testCan('can-1', slot('shelf-1', 0), mixedBaseContents('matte')),
         finished('can-2', 'BLU-02', slot('front-counter', 0)),
         finished('can-3', 'WHT-01', hands('p2')),
         {
@@ -438,7 +457,28 @@ describe('the round-end review', () => {
       ['can-4', 'shaking', slot('shaker-1')],
     ])
     expect(s.cans[2].shakeTicks).toBe(10)
-    expect(s.stats.waste).toBe(3 + 2)
+    expect(s.stats.waste).toBe(mixedBaseContents('matte').cost)
+  })
+
+  it('leaves a base whose base shake is done in the shaker: a base, not completed paint (8.1)', () => {
+    let s = runUntil(runUntil(confirmed(ready(createGame(3, SHORT))), 'open'), 'results')
+    const shaken: Can = testCan('can-1', slot('shaker-1'), {
+      ...mixedBaseContents('satin'),
+      state: 'baseShaking',
+      sheen: null,
+      shakeTicks: baseShakeTicks(SHORT),
+    })
+    s = { ...s, cans: [shaken], nextCanId: 2 }
+    expect(isCompletedPaint(shaken, SHORT)).toBe(false)
+    s = { ...s, day: { ...s.day, discard: defaultDiscards(s, SHORT) } }
+    expect(s.day.discard).toEqual([])
+    expect(storedValue(s, SHORT)).toBe(0)
+    s = confirmed(ready(s))
+    // Not moved onto the shelf still shaking: it waits in the shaker to be taken out.
+    expect(s.cans.map((c) => [c.id, c.state, c.location, c.shakeTicks])).toEqual([
+      ['can-1', 'baseShaking', slot('shaker-1'), baseShakeTicks(SHORT)],
+    ])
+    expect(s.stats.waste).toBe(0)
   })
 
   it('throws away a can left in the mixer, and only ever empties the review', () => {
@@ -490,7 +530,11 @@ describe('saving between days', () => {
     const restored = createGameFromCampaign(9, parsed.save.campaign, SHORT)
     expect(restored.day).toMatchObject({ number: 2, phase: 'beforeOpening', discard: [] })
     expect(restored.stats).toEqual(s.stats)
-    expect(restored.stats).toMatchObject({ sales: 46, materialCost: 19, waste: 22 })
+    expect(restored.stats).toMatchObject({
+      sales: 46,
+      materialCost: SKY_BLUE + WHITE,
+      waste: POURED + BUTTER_UP + SKY_BLUE,
+    })
     expect(restored.cash).toBe(s.cash)
     expect(restored.cans.map((c) => [c.state, c.location, c.cost])).toEqual(
       s.cans.map((c) => [c.state, c.location, c.cost])
@@ -502,6 +546,43 @@ describe('saving between days', () => {
     ])
   })
 
+  it('restores a base mid-shake into its shaker, still shaking (8.1)', () => {
+    let s = runUntil(runUntil(confirmed(ready(createGame(3, SHORT))), 'open'), 'results')
+    const shaking = testCan('can-1', slot('shaker-1'), {
+      ...mixedBaseContents('satin'),
+      state: 'baseShaking',
+      sheen: null,
+      shakeTicks: 40,
+    })
+    s = confirmed(ready({ ...s, cans: [shaking], nextCanId: 2 }))
+    const campaign = captureCampaign(s, lobby(), SHORT)!
+    const parsed = parseSave(
+      JSON.parse(
+        JSON.stringify({
+          version: SAVE_FORMAT_VERSION,
+          id: '0123456789abcdef',
+          label: 'Rosa & Theo',
+          createdAt: 1,
+          savedAt: 2,
+          roomCode: null,
+          selfId: 'p1',
+          fromPartner: false,
+          campaign,
+        })
+      )
+    )
+    if (!parsed.ok) throw new Error(parsed.error)
+    const restored = createGameFromCampaign(9, parsed.save.campaign, SHORT)
+    expect(restored.cans.map((c) => [c.state, c.location, c.shakeTicks, c.scoops])).toEqual([
+      ['baseShaking', slot('shaker-1'), 40, 2],
+    ])
+    // And the shaker carries on with it once the store opens.
+    const open = runUntil(confirmed(ready(restored)), 'open')
+    const later = runUntil(open, 'afterHours')
+    expect(later.cans[0]).toMatchObject({ state: 'baseShaking', location: slot('shaker-1') })
+    expect(later.cans[0].shakeTicks).toBe(baseShakeTicks(SHORT))
+  })
+
   it('carries out the review when saved at the results, or the default one at lights out', () => {
     const results = scriptedDay()
     const atResults = captureCampaign(mark(results, 'p2', 'can-4', false), lobby(), SHORT)!
@@ -511,7 +592,7 @@ describe('saving between days', () => {
       ['shelf-1', 0],
       ['mixer-1', 0],
     ])
-    expect(atResults.stats.waste).toBe(2 + WHITE + SKY_BLUE + SKY_BLUE)
+    expect(atResults.stats.waste).toBe(POURED + WHITE + BUTTER_UP + SKY_BLUE)
 
     let s = scriptedDay()
     // Back to lights out with the same cans: the review the results would start with.
@@ -523,7 +604,7 @@ describe('saving between days', () => {
       ['shelf-1', 1, 'finished'],
       ['mixer-1', 0, 'empty'],
     ])
-    expect(atLightsOut.stats.waste).toBe(2 + SKY_BLUE + SKY_BLUE)
+    expect(atLightsOut.stats.waste).toBe(POURED + BUTTER_UP + SKY_BLUE)
   })
 
   it('records waste for a can thrown in the bin during the day', () => {

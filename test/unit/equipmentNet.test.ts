@@ -4,10 +4,11 @@ import {
   CONFIG,
   MACHINE_KINDS,
   createGame,
+  finishedCanContents,
+  mixedBaseContents,
   hammerTicks,
   interactionTiles,
   machineCounts,
-  materialCost,
   shakingDone,
   startingUnlocks,
   toOunces,
@@ -46,15 +47,12 @@ function atResults(cash = 5000): GameState {
 }
 
 function sealedCan(id: string, playerId: 'p1' | 'p2'): Can {
-  const ounces = toOunces({ white: CONFIG.canSizeOunces })
   return {
     id,
-    sheen: 'matte',
-    ounces,
+    ...finishedCanContents('WHT-01', 'matte'),
     state: 'sealed',
     hammerTicks: hammerTicks(CONFIG),
     shakeTicks: 0,
-    cost: materialCost(ounces, 'matte'),
     location: { kind: 'player', playerId },
     assignment: null,
   }
@@ -284,12 +282,11 @@ describe('machines in networked play', () => {
   })
 
   it('lets the guest pour at the advanced mixer panel, twice as fast', async () => {
-    const empty: Can = {
-      ...sealedCan('can-2', 'p2'),
-      state: 'empty',
-      ounces: toOunces({}),
-      hammerTicks: 0,
-      cost: materialCost(toOunces({}), 'matte'),
+    const base: Can = {
+      id: 'can-2',
+      ...mixedBaseContents('matte'),
+      location: held('p2'),
+      assignment: null,
     }
     const stood = standing(
       ['advancedMixer'],
@@ -297,7 +294,7 @@ describe('machines in networked play', () => {
         p1: { x: 4, y: 3 },
         p2: interactionTiles(stationIn(layout, 'advanced-mixer-1'))[0],
       }),
-      [empty]
+      [base]
     )
     // A bought mixer's canisters start empty (5.10): a White cartridge installed.
     const initialState = {

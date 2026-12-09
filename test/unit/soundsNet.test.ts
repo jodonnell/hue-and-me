@@ -9,8 +9,9 @@ import {
 } from '@/src/session'
 import {
   CONFIG,
+  finishedCanContents,
   hammerTicks,
-  materialCost,
+  mixedBaseContents,
   secondsToTicks,
   shakeTicks,
   type Config,
@@ -24,9 +25,6 @@ const CONFIG_FAST: Config = {
   ...CONFIG,
   customers: { ...CONFIG.customers, queuePatienceSeconds: 4 },
 }
-
-const NO_PAINT = { white: 0, yellow: 0, blue: 0, red: 0, black: 0 }
-const WHITE = { ...NO_PAINT, white: 400 }
 
 /** The store open for 8 more seconds: two customers due, a can in the mixer, one nearly shaken. */
 function busyState(): GameState {
@@ -44,22 +42,13 @@ function busyState(): GameState {
       ],
     },
     cans: [
-      testCan(
-        'can-1',
-        { kind: 'slot', stationId: 'mixer-1', slot: 0 },
-        {
-          sheen: 'matte',
-          cost: materialCost(NO_PAINT, 'matte'),
-        }
-      ),
+      testCan('can-1', { kind: 'slot', stationId: 'mixer-1', slot: 0 }, mixedBaseContents('matte')),
       testCan(
         'can-2',
         { kind: 'slot', stationId: 'shaker-1', slot: 0 },
         {
-          sheen: 'matte',
+          ...finishedCanContents('WHT-01', 'matte'),
           state: 'shaking',
-          ounces: WHITE,
-          cost: materialCost(WHITE, 'matte'),
           hammerTicks: hammerTicks(CONFIG_FAST),
           shakeTicks: shakeTicks(CONFIG_FAST) - 30,
         }

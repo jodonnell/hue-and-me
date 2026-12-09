@@ -1,6 +1,6 @@
 import { CONFIG, type Config } from './config'
 import { PLAYER_IDS, createGame } from './game'
-import { canBeHammered, canId, contentsOf } from './cans'
+import { canBeHammered, canId, contentsOf, inShaker } from './cans'
 import { newDay, settleReview } from './days'
 import { canGroupProblem } from './delivery'
 import {
@@ -85,7 +85,7 @@ export interface CampaignState {
   /** The warehouse's stock (where purchases land). */
   stock: Stock
   /**
-   * The supplies up front (5.10): the can and sheen supplies and each mixer's canisters. A case
+   * The supplies up front (5.10): the can supply and each mixer's canisters. A case
    * or cartridge in a player's hands isn't saved: its stock never left the warehouse.
    */
   front: FrontStock
@@ -195,8 +195,8 @@ export function captureCampaign(
 }
 
 /**
- * Whether a restored can may go into a slot already holding `others`: a shaking can only into a
- * shaker (and nothing else into one), a lid station only what it would take or a can sealed there
+ * Whether a restored can may go into a slot already holding `others`: a shaking can (paint or a
+ * base, 8.1) only into a shaker (and nothing else into one), a lid station only what it would take or a can sealed there
  * (an auto-lid hammer only a can it lidded), the pickup area a group of finished paint, any other
  * slot one can.
  */
@@ -206,7 +206,8 @@ function fitsSlot(
   others: readonly CanContents[],
   config: Config
 ): boolean {
-  if ((can.state === 'shaking') !== (station.type === 'shaker')) return false
+  // 8.1: a base mid-shake (`baseShaking`) belongs in a shaker too.
+  if (inShaker(can) !== (station.type === 'shaker')) return false
   if (station.type === 'lidStation') {
     // A sealed can waits there to be taken (it was sealed in place). The auto-lid hammer only
     // ever holds a can it has lidded: anything else would never be sealed.

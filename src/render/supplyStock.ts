@@ -4,6 +4,8 @@ import {
   canisterUnits,
   frontLimit,
   isCartridge,
+  packUnits,
+  toUnits,
   stockAmount,
   shelfProducts,
   type Config,
@@ -36,15 +38,15 @@ import { PALETTE } from './palette'
  *
  * - The can supply: one spot per can it can hold on its crate, an empty can on as many as it
  *   holds (the front ones first, so a low supply still shows them); the rest are bare spots.
- * - The sheen supply: a row per unlocked sheen, one tub per unit it holds, banded in the sheen's
- *   colour.
+ * - The base station (8.1): a row of resin jugs and a row of powder tubs, one per pack's worth
+ *   in the warehouse (it draws straight from there), up to `BASE_ROW`.
  * - Each mixer: a canister per unlocked ingredient in a row along the back of its top, all the
  *   same size and evenly spread (`MIXER_RACK`), each filled to its level in the ingredient's
  *   colour under a cap in that colour. The fill says it all (playtest: no warning colours).
  * - The warehouse shelves: a case (or cartridge) per case's worth of stock (rounded up, so any
  *   stock shows at least one, and none shows none), up to the shelf's room, less the cases players
- *   are carrying. Cases fill the lower level first. A shelf with several products (sheens,
- *   ingredients) gives each the same number of spots of its own.
+ *   are carrying. Cases fill the lower level first. A shelf with several products (ingredients)
+ *   gives each the same number of spots of its own.
  *
  * Positions are in tiles from the station's north corner (`u` east, `v` south) with `z` the
  * height they stand at in world pixels, like the placeholder art's.
@@ -77,8 +79,7 @@ export interface CanisterTube {
   symbol: IngredientDefinition['symbol']
 }
 
-export type StockKind =
-  'canSupply' | 'sheenSupply' | 'mixer' | 'canCases' | 'sheenCases' | 'cartridgeRack'
+export type StockKind = 'canSupply' | 'baseStation' | 'mixer' | 'canCases' | 'cartridgeRack'
 
 export interface StationStock {
   stationId: string
@@ -108,8 +109,10 @@ export const SHEEN_BANDS: Record<SheenId, number> = {
 const CRATE_INSET = 0.08
 /** How much of a grid cell a can or tub fills across. */
 const CELL_FILL = 0.84
-/** Sheen cases that fit along one tile of a shelf level. */
-const SHEEN_CASES_PER_TILE = 2
+/** Jugs of resin, or tubs of powder, in a row on the base station (8.1). */
+const BASE_ROW = 4
+/** Band colours of the base station's resin jugs and powder tubs (render only). */
+const BASE_BANDS = { resin: PALETTE.orange, powder: PALETTE.metalDark } as const
 /** Cartridges per ingredient in the rack: two along the shelf, two deep. */
 const RACK_CLUSTER = [
   { along: -0.12, across: 0.13 },
@@ -176,31 +179,31 @@ function canSupplyStock(station: Station, front: FrontStock, config: Config): St
   )
 }
 
-function sheenSupplyStock(
-  station: Station,
-  front: FrontStock,
-  unlocks: Unlocks,
-  config: Config
-): StationStock {
-  const sheens = shelfProducts('sheenCases', unlocks) as SheenId[]
-  const room = config.front.sheenUnits
+/**
+ * The base station (8.1): a back row of resin jugs and a front row of powder tubs, one per pack
+ * the warehouse holds (rounded up, so any shows one), up to `BASE_ROW` each.
+ */
+function baseStationStock(station: Station, stock: Readonly<Stock>, config: Config): StationStock {
   const span = 1 - 2 * CRATE_INSET
-  const rows = Math.max(1, sheens.length)
-  const radius = (Math.min(span / Math.max(1, room), span / rows) / 2) * CELL_FILL
-  const spots: StockSpot[] = sheens.flatMap((sheen, r) => {
-    const cells = Array.from({ length: room }, (_, c) => ({
-      u: CRATE_INSET + ((c + 0.5) * span) / room,
-      v: CRATE_INSET + ((r + 0.5) * span) / rows,
+  const radius = (span / BASE_ROW / 2) * CELL_FILL
+  const products = ['resin', 'powder'] as const
+  const spots: StockSpot[] = products.flatMap((product, r) => {
+    const units = packUnits(product, 0, config)
+    const pack = Math.max(1, product === 'resin' ? toUnits(units) : units)
+    const amount = product === 'resin' ? stock.resin : stock.powder
+    const cells = Array.from({ length: BASE_ROW }, (_, c) => ({
+      u: CRATE_INSET + ((c + 0.5) * span) / BASE_ROW,
+      v: CRATE_INSET + ((r + 0.5) * span) / products.length,
     }))
-    return filledFrontFirst(cells, front.sheens[sheen]).map((s) => ({
+    return filledFrontFirst(cells, Math.ceil(amount / pack)).map((s) => ({
       ...s,
-      product: sheen,
+      product,
       z: ART_HEIGHTS.supplyCrate,
       level: 0,
-      color: SHEEN_BANDS[sheen],
+      color: BASE_BANDS[product],
     }))
   })
-  return finish(station, 'sheenSupply', radius, [], spots)
+  return finish(station, 'baseStation', radius, [], spots)
 }
 
 function mixerStock(
@@ -260,7 +263,7 @@ function caseSpot(
     product,
     z: WAREHOUSE_SHELF.boards[cell.level] + WAREHOUSE_SHELF.board,
     filled,
-    color: product === 'emptyCans' ? PALETTE.teal : SHEEN_BANDS[product as SheenId],
+    color: PALETTE.teal,
   }
 }
 
@@ -276,35 +279,6 @@ function canShelfStock(station: Station, cases: number): StationStock {
     }
   })
   return finish(station, 'canCases', 0.38, [], spots.sort(byDepth))
-}
-
-/**
- * The sheen case shelf: a column per unlocked sheen, all the same width, with the same number of
- * spots on each level (two while two columns share a tile, else one), lower level first, so every
- * sheen gets the same share and shows running low the same way.
- */
-function sheenShelfStock(
-  station: Station,
-  cases: ReadonlyMap<ProductId, number>,
-  sheens: readonly ProductId[]
-): StationStock {
-  const { along, across, at } = shelfAxes(station)
-  const n = Math.max(1, sheens.length)
-  const column = along / n
-  const perLevel = Math.max(1, Math.floor((along * SHEEN_CASES_PER_TILE) / n))
-  const spots: StockSpot[] = []
-  sheens.forEach((sheen, i) => {
-    const count = cases.get(sheen) ?? 0
-    let k = 0
-    WAREHOUSE_SHELF.boards.forEach((_, level) => {
-      for (let j = 0; j < perLevel; j++) {
-        const a = i * column + ((j + 0.5) * column) / perLevel
-        spots.push(caseSpot({ ...at(a, across / 2), level }, sheen, k++ < count))
-      }
-    })
-  })
-  const half = Math.min(0.2, (column / perLevel / 2) * 0.88)
-  return finish(station, 'sheenCases', half, [], spots.sort(byDepth))
 }
 
 /** The cartridge rack: each ingredient's place (as the art had them), up to four cartridges. */
@@ -379,7 +353,7 @@ export function supplyStock(
   }
   // Each warehouse product's cases, used up by its shelves in layout order (one of each today).
   const left = new Map<ProductId, number>()
-  const take = (type: 'canCases' | 'sheenCases' | 'cartridgeRack', station: Station) => {
+  const take = (type: 'canCases' | 'cartridgeRack', station: Station) => {
     const products = shelfProducts(type, unlocks)
     for (const p of products) {
       if (!left.has(p))
@@ -389,9 +363,7 @@ export function supplyStock(
     const result =
       type === 'cartridgeRack'
         ? rackStock(station, cases, unlocks, config)
-        : type === 'canCases'
-          ? canShelfStock(station, cases.get('emptyCans') ?? 0)
-          : sheenShelfStock(station, cases, products)
+        : canShelfStock(station, cases.get('emptyCans') ?? 0)
     for (const p of products) {
       const shown = result.spots.filter((s) => s.product === p && s.filled).length
       left.set(p, Math.max(0, (left.get(p) ?? 0) - shown))
@@ -404,14 +376,13 @@ export function supplyStock(
       case 'canSupply':
         result.push(canSupplyStock(station, front, config))
         break
-      case 'sheenSupply':
-        result.push(sheenSupplyStock(station, front, unlocks, config))
+      case 'baseStation':
+        result.push(baseStationStock(station, stock, config))
         break
       case 'mixer':
         result.push(mixerStock(station, front, unlocks, config))
         break
       case 'canCases':
-      case 'sheenCases':
       case 'cartridgeRack':
         result.push(take(station.type, station))
         break

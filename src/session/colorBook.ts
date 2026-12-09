@@ -1,7 +1,9 @@
 import {
   CONFIG,
   complexity,
+  paintTarget,
   recipeOunces,
+  recipeUnits,
   recipeParts,
   sellingPrice,
   type IngredientId,
@@ -99,7 +101,8 @@ export function colorBookEntries(query: ColorBookQuery, config: Config = CONFIG)
         unlockGroup: color.unlockGroup,
         pinned: pinOrder.has(color.code),
         // Every catalog recipe is a full can, so it always has a price.
-        price: sellingPrice(ounces, query.sheen, config) ?? 0,
+        price:
+          sellingPrice(paintTarget(color, recipeUnits(config), config), query.sheen, config) ?? 0,
       }
     })
     .filter((entry) => showLocked || entry.unlocked || entry.pinned)

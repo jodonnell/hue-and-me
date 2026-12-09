@@ -36,7 +36,7 @@ function day(patch: Partial<DayHud> = {}): DayHud {
       waste: 0,
       walkOutTips: 0,
       spentOnCans: 0,
-      spentOnSheens: 0,
+      spentOnBase: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
       spentOnEquipment: 0,
@@ -57,7 +57,7 @@ function day(patch: Partial<DayHud> = {}): DayHud {
       waste: 0,
       walkOutTips: 0,
       spentOnCans: 0,
-      spentOnSheens: 0,
+      spentOnBase: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
       spentOnEquipment: 0,
@@ -655,11 +655,12 @@ describe('the shop between days', () => {
     const { onCartChange } = shopPanel(nearlyFull)
     fireEvent.click(screen.getByRole('tab', { name: 'Supplies' }))
     const rows = within(screen.getByRole('list', { name: 'Supplies' })).getAllByRole('listitem')
-    // Day 2: cans, the two starting sheens and the three starting ingredients; nothing locked.
+    // Day 2: cans, resin and matting powder (8.1) and the three starting ingredients; nothing
+    // locked.
     expect(rows.map((r) => r.querySelector('strong')?.textContent)).toEqual([
       'Empty cans',
-      'Matte',
-      'Semi-Gloss',
+      'Resin',
+      'Matting powder',
       'White',
       'Yellow',
       'Blue',
@@ -668,6 +669,12 @@ describe('the shop between days', () => {
     expect(rows[3]).toHaveTextContent('White · 8 oz')
     expect(rows[3]).toHaveTextContent('You have 40 oz in the warehouse, 8 oz up front')
     expect(rows[3]).toHaveTextContent('$8 each')
+    // 8.1: resin and powder are only in the warehouse (the base station draws from there).
+    expect(rows[1]).toHaveTextContent('Resin for bases · 8 oz')
+    expect(rows[1]).toHaveTextContent('You have 24 oz in the warehouse')
+    expect(rows[1]).toHaveTextContent('$8 each')
+    expect(rows[2]).toHaveTextContent('You have 60 in the warehouse')
+    expect(rows[2]).toHaveTextContent('$8 each')
     const panelText = screen.getByRole('tabpanel').textContent
     expect(panelText).not.toMatch(/Needed|Forecast|Likely|about|→|On hand|Locked|keeps up to/)
     const line = screen.getByRole('group', { name: 'Empty cans' })
@@ -711,7 +718,7 @@ describe('the shop between days', () => {
     const base = atResults()
     const state = {
       ...base,
-      stock: { ...base.stock, emptyCans: 2, sheens: { ...base.stock.sheens, matte: 0 } },
+      stock: { ...base.stock, emptyCans: 2, powder: 0 },
     }
     const onRestock = vi.fn()
     render(
@@ -746,10 +753,13 @@ describe('the shop between days', () => {
   it("doesn't list locked supplies", () => {
     shopPanel(atResults())
     fireEvent.click(screen.getByRole('tab', { name: 'Supplies' }))
-    expect(screen.queryByText('Eggshell')).toBeNull()
     expect(screen.queryByText('Red')).toBeNull()
+    expect(screen.queryByText('Black')).toBeNull()
     expect(screen.queryByText(/Locked/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Add Matte' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Add White, 8 oz' })).toBeEnabled()
+    // 8.1: resin and matting powder are always sold.
+    expect(screen.getByRole('button', { name: 'Add Resin, 8 oz' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Add Matting powder, 8 scoops' })).toBeEnabled()
   })
 
   it('keeps store upgrades, machines, the shelf and the warehouse under Upgrades (6.8: Arrange has its own tab)', () => {
@@ -858,16 +868,18 @@ describe('the shop between days', () => {
     const state = { ...atResults(), cash: 5 }
     const shop = selectDayHud(state, 'p1').shop!
     const by = (id: string) => shop.products.find((p) => p.id === id)!.blockedBy
-    expect([by('emptyCans'), by('matte'), by('white'), by('yellow'), by('red')]).toEqual([
+    expect([by('emptyCans'), by('resin'), by('powder'), by('white'), by('red')]).toEqual([
       null,
-      null,
+      'cash',
       'cash',
       'cash',
       'other',
     ])
     shopPanel(state)
     fireEvent.click(screen.getByRole('tab', { name: 'Supplies' }))
-    expect(screen.getByText('Not enough cash for more White, Yellow, Blue.')).toBeInTheDocument()
+    expect(
+      screen.getByText('Not enough cash for more Resin, Matting powder, White, Yellow, Blue.')
+    ).toBeInTheDocument()
     expect(screen.queryByText(/No room for more/)).toBeNull()
   })
 
@@ -1016,15 +1028,33 @@ describe('stock warnings', () => {
       <StockWarnings
         warnings={[]}
         front={[
-          { product: 'matte', stationId: null, amount: 0, level: 'out', inWarehouse: 0 },
+          { product: 'emptyCans', stationId: null, amount: 0, level: 'out', inWarehouse: 0 },
           { product: 'white', stationId: 'mixer-1', amount: 0, level: 'out', inWarehouse: 40 },
           { product: 'white', stationId: 'mixer-2', amount: 100, level: 'low', inWarehouse: 40 },
         ]}
       />
     )
     expect(items()).toEqual([
-      'Matte out up front: buy more',
+      'Cans out up front: buy more',
       'White canister empty (2 mixers): fetch a cartridge',
+    ])
+  })
+
+  it('name resin by the ounce and matting powder by the scoop (8.1)', () => {
+    render(
+      <StockWarnings
+        warnings={[
+          { product: 'resin', amount: 3.5, level: 'low' },
+          { product: 'powder', amount: 0, level: 'out' },
+        ]}
+      />
+    )
+    const items = within(screen.getByRole('region', { name: 'Stock warnings' }))
+      .getAllByRole('listitem')
+      .map((li) => li.textContent)
+    expect(items).toEqual([
+      'Out Matting powder in the warehouse',
+      'Low Resin (3.5 oz) in the warehouse',
     ])
   })
 
@@ -1032,18 +1062,18 @@ describe('stock warnings', () => {
     const { rerender } = render(
       <StockWarnings
         warnings={[
-          { product: 'matte', amount: 0, level: 'out' },
+          { product: 'emptyCans', amount: 0, level: 'out' },
           { product: 'blue', amount: 0, level: 'out' },
         ]}
-        front={[{ product: 'matte', stationId: null, amount: 0, level: 'out', inWarehouse: 0 }]}
+        front={[{ product: 'emptyCans', stationId: null, amount: 0, level: 'out', inWarehouse: 0 }]}
       />
     )
     const items = () =>
       within(screen.getByRole('region', { name: 'Stock warnings' }))
         .getAllByRole('listitem')
         .map((li) => li.textContent)
-    // The warehouse's Matte goes without saying: the front one says to buy more.
-    expect(items()).toEqual(['Matte out up front: buy more', 'Out Blue in the warehouse'])
+    // The warehouse's empty cans go without saying: the front one says to buy more.
+    expect(items()).toEqual(['Cans out up front: buy more', 'Out Blue in the warehouse'])
     rerender(
       <StockWarnings
         warnings={[
@@ -1064,17 +1094,19 @@ describe('stock warnings', () => {
     const onPing = vi.fn()
     render(
       <StockWarnings
-        warnings={[{ product: 'matte', amount: 0, level: 'out' }]}
-        front={[{ product: 'matte', stationId: null, amount: 0, level: 'out', inWarehouse: 0 }]}
+        warnings={[{ product: 'emptyCans', amount: 0, level: 'out' }]}
+        front={[{ product: 'emptyCans', stationId: null, amount: 0, level: 'out', inWarehouse: 0 }]}
         onPing={onPing}
       />
     )
     const item = within(screen.getByRole('region', { name: 'Stock warnings' })).getByRole(
       'listitem'
     )
-    expect(item).toHaveTextContent('Matte out up front: buy more')
-    fireEvent.click(screen.getByRole('button', { name: 'Ping the Matte shortage to your partner' }))
-    expect(onPing).toHaveBeenCalledWith('matte')
+    expect(item).toHaveTextContent('Cans out up front: buy more')
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Ping the Empty cans shortage to your partner' })
+    )
+    expect(onPing).toHaveBeenCalledWith('emptyCans')
   })
 
   it('show what is out before what is low, front first at the same level', () => {

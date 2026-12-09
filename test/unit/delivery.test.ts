@@ -8,6 +8,7 @@ import {
   customerQueue,
   finishedCanContents,
   findFocus,
+  mixedBaseContents,
   orderItemPrice,
   queueSpots,
   secondsToTicks,
@@ -27,7 +28,7 @@ import {
   type SheenId,
   type TickInputs,
 } from '@/src/sim'
-import { materialCost, toOunces } from '@/src/sim/paint'
+import { materialCost, toOunces, toUnits } from '@/src/sim/paint'
 import { isPlainJson, testCan, openDay } from './simHelpers'
 
 /** No arrivals, and no perfect-mix bonus (5.4): that has its own tests, with `WITH_BONUS`. */
@@ -59,6 +60,23 @@ function item(color: string, sheen: SheenId = 'matte'): OrderItem {
 
 function finished(id: string, location: CanLocation, color = 'BLU-02', sheen: SheenId = 'matte') {
   return testCan(id, location, finishedCanContents(color, sheen))
+}
+
+/** Ounces of water, resin and each pigment, as people write them. */
+type PaintOunces = Parameters<typeof toOunces>[0] & { water: number; resin: number }
+
+/**
+ * A finished Matte can of exactly this paint (8.1: water, resin and pigments, in ounces), costing
+ * what it holds.
+ */
+function paintCan(id: string, location: CanLocation, { water, resin, ...pigments }: PaintOunces) {
+  const contents = {
+    ...finishedCanContents('BLU-02', 'matte'),
+    ounces: toOunces(pigments),
+    water: toUnits(water),
+    resin: toUnits(resin),
+  }
+  return testCan(id, location, { ...contents, cost: materialCost(contents) })
 }
 
 /** A waiting customer with order `number`, standing by the aisles at tile (x, 8). */
@@ -160,9 +178,11 @@ describe('delivering a can straight to the customer', () => {
     const extra = 1
     expect(done.cans).toEqual([])
     expect(done.cash).toBe(CONFIG.pricing.startingCash + SKY_BLUE_MATTE + tip + extra)
-    // The can's material cost is the cost of goods sold; 100 ticks since the order was placed;
-    // 1500 of 1900 patience left is over three quarters (happy), so full satisfaction (kept in basis points).
-    expect(start.cans[0].cost).toBe(10)
+    // The can's material cost is the cost of goods sold: $3 for the can, 4 scoops of powder for
+    // Matte ($4), 1 oz of resin ($1), 1.5 oz of White ($1.50) and 0.5 oz of Blue ($1), $10.50 so
+    // $11 (8.1). 100 ticks since the order was placed; 1500 of 1900 patience left is over three
+    // quarters (happy), so full satisfaction (kept in basis points).
+    expect(start.cans[0].cost).toBe(11)
     expect(done.stats).toEqual({
       ...zeroStats(),
       cansSold: 1,
@@ -171,7 +191,7 @@ describe('delivering a can straight to the customer', () => {
       walkOutTips: extra,
       customersServed: 1,
       customersLost: 0,
-      materialCost: 10,
+      materialCost: 11,
       waste: 0,
       fulfilmentTicks: 100,
       satisfaction: 10_000,
@@ -210,12 +230,13 @@ describe('delivering a can straight to the customer', () => {
       [finished('can-1', HELD(), 'BLU-02', 'semiGloss'), 'Wrong sheen: Matte needed.'],
       [finished('can-1', HELD(), 'WHT-01'), 'Wrong color: Sky Blue needed.'],
       [
-        testCan('can-1', HELD(), {
-          ...finishedCanContents('BLU-02', 'matte'),
-          ounces: toOunces({ white: 2, yellow: 2 }),
-          cost: 3 + 2 + 2 + 4,
-        }),
+        paintCan('can-1', HELD(), { water: 1, resin: 1, white: 1, yellow: 1 }),
         "Custom mixes can't be sold.",
+      ],
+      // 8.1: a mixed base with no pigments in it yet.
+      [
+        testCan('can-1', HELD(), mixedBaseContents('matte')),
+        "That's only a base: it still needs pigments, a lid, hammering and shaking.",
       ],
       [
         testCan('can-1', HELD(), {
@@ -678,24 +699,19 @@ describe('customers who give up', () => {
 })
 
 describe('how close the mix is (5.4)', () => {
-  /** Finished Matte paint of exactly these ounces, in p1's hands. */
-  const mixed = (ounces: Parameters<typeof toOunces>[0]) => {
-    const paint = toOunces(ounces)
-    return testCan('can-1', HELD(), {
-      ...finishedCanContents('BLU-02', 'matte'),
-      ounces: paint,
-      cost: materialCost(paint, 'matte'),
-    })
-  }
+  /** Finished Matte paint of exactly these pigments (ounces), on a full can's base (8.1). */
+  const mixed = (paint: Partial<PaintOunces>) =>
+    paintCan('can-1', HELD(), { water: 1, resin: 1, ...paint })
   const deliver = (can: Can, orders = [order(1, [item('BLU-02')])]) => {
     const start = shop({ p1: AT_CUSTOMER_1, cans: [can], orders })
     return { start, done: act(start, { p1: 'interact' }, WITH_BONUS) }
   }
   // $26 Sky Blue: a 10% tip ($3), $1 for walking out; a perfect mix adds 10% ($2.60, so $3).
   const paid = 26 + 3 + 1
+  // Sky Blue in a full can (8.1): Water 1, Resin 1, White 1.5, Blue 0.5.
 
-  it('pays a bonus tip for a perfect mix (every ingredient within ±0.25 oz)', () => {
-    const { start, done } = deliver(mixed({ white: 3.2, blue: 0.8 }))
+  it('pays a bonus tip for a perfect mix (every part within ±0.125 oz)', () => {
+    const { start, done } = deliver(mixed({ white: 1.6, blue: 0.4, resin: 1.1 }))
     expect(done.cans).toEqual([])
     expect(done.cash).toBe(start.cash + paid + 3)
     expect(done.stats).toMatchObject({
@@ -707,56 +723,63 @@ describe('how close the mix is (5.4)', () => {
     expect(done.moneyEvents.map((e) => [e.kind, e.amount])).toContainEqual(['perfect', 3])
   })
 
-  it('sells a mix within ±0.75 oz at the normal price, with no bonus', () => {
-    const { start, done } = deliver(mixed({ white: 3.6, blue: 1 }))
-    expect(done.cans).toEqual([])
-    expect(done.cash).toBe(start.cash + paid)
-    expect(done.stats).toMatchObject({ cansSold: 1, perfectMixes: 0, mixBonuses: 0 })
-    expect(done.moneyEvents.map((e) => e.kind)).not.toContain('perfect')
+  it('sells a mix within ±0.375 oz at the normal price, with no bonus', () => {
+    for (const paint of [{ white: 1.8 }, { water: 1.3 }, { resin: 0.7 }]) {
+      const { start, done } = deliver(mixed({ white: 1.5, blue: 0.5, ...paint }))
+      expect(done.cans).toEqual([])
+      expect(done.cash).toBe(start.cash + paid)
+      expect(done.stats).toMatchObject({ cansSold: 1, perfectMixes: 0, mixBonuses: 0 })
+      expect(done.moneyEvents.map((e) => e.kind)).not.toContain('perfect')
+    }
   })
 
-  it('is refused when any ingredient is further off: they won’t pay, and keep waiting', () => {
-    const { start, done } = deliver(mixed({ white: 3.8, blue: 1 }))
-    const focus = findFocus(start, 'p1', WITH_BONUS)
-    expect(focus?.action).toBe('unavailable')
-    expect(unavailableReason(start, 'p1', focus, WITH_BONUS)).toBe(
-      "Too far off Sky Blue to sell: White 3.8 oz (needs 3). They won't pay for it."
-    )
-    expect(done.cans).toEqual(start.cans)
-    expect(done.cash).toBe(start.cash)
-    expect(done.customers.map((c) => [c.id, c.phase])).toEqual([['customer-1', 'waiting']])
-    expect(done.orders[0].items[0].status).not.toBe('delivered')
+  it('is refused when any part is further off: they won’t pay, and keep waiting', () => {
+    const cases: [Partial<PaintOunces>, string][] = [
+      [{ white: 1.9, blue: 0.5 }, 'White 1.9 oz (needs 1.5)'],
+      // 8.1: the base counts as much as the pigments, and comes first.
+      [{ white: 1.5, blue: 0.5, resin: 1.6 }, 'Resin 1.6 oz (needs 1)'],
+      [{ white: 1.9, blue: 0.5, water: 0.5 }, 'Water 0.5 oz (needs 1), White 1.9 oz (needs 1.5)'],
+    ]
+    for (const [paint, off] of cases) {
+      const { start, done } = deliver(mixed(paint))
+      const focus = findFocus(start, 'p1', WITH_BONUS)
+      expect(focus?.action).toBe('unavailable')
+      expect(unavailableReason(start, 'p1', focus, WITH_BONUS)).toBe(
+        `Too far off Sky Blue to sell: ${off}. They won't pay for it.`
+      )
+      expect(done.cans).toEqual(start.cans)
+      expect(done.cash).toBe(start.cash)
+      expect(done.customers.map((c) => [c.id, c.phase])).toEqual([['customer-1', 'waiting']])
+      expect(done.orders[0].items[0].status).not.toBe('delivered')
+    }
   })
 
   it('sells paint as the closest color in the catalog, a tie counting for either', () => {
     const whiteOrder = [order(1, [item('WHT-01')])]
-    // Within 0.75 oz of White, but nearer Sky Blue: that's what it is.
-    const nearer = deliver(mixed({ white: 3.4, blue: 0.6 }), whiteOrder)
+    // Within 0.375 oz of White (W2), but nearer Sky Blue: that's what it is.
+    const nearer = deliver(mixed({ white: 1.7, blue: 0.3 }), whiteOrder)
     expect(
       unavailableReason(nearer.start, 'p1', findFocus(nearer.start, 'p1', WITH_BONUS), WITH_BONUS)
     ).toBe('Wrong color: White needed.')
     expect(nearer.done.cash).toBe(nearer.start.cash)
-    const halfway = deliver(mixed({ white: 3.5, blue: 0.5 }), whiteOrder)
+    const halfway = deliver(mixed({ white: 1.75, blue: 0.25 }), whiteOrder)
     expect(halfway.done.cans).toEqual([])
     expect(halfway.done.stats.cansSold).toBe(1)
   })
 })
 
 describe('orders in any size (7.2)', () => {
-  const small = (ounces: Parameters<typeof toOunces>[0]) => {
-    const paint = toOunces(ounces)
-    return testCan('can-1', HELD(), {
-      ...finishedCanContents('BLU-02', 'matte'),
-      ounces: paint,
-      cost: materialCost(paint, 'matte'),
-    })
-  }
+  /** A can of these parts (ounces), in p1's hands. */
+  const small = (paint: PaintOunces) => paintCan('can-1', HELD(), paint)
+  /** Sky Blue made right at `amount` (hundredths of an ounce), in p1's hands. */
+  const skyBlue = (amount: number) =>
+    testCan('can-1', HELD(), finishedCanContents('BLU-02', 'matte', CONFIG, amount))
   const twoOunces: OrderItem = { color: 'BLU-02', sheen: 'matte', amount: 200, status: 'toDo' }
 
   it('completes a 2 oz order with a 2 oz can, paid once', () => {
     const start = shop({
       p1: AT_CUSTOMER_1,
-      cans: [small({ white: 1.5, blue: 0.5 })],
+      cans: [skyBlue(200)],
       orders: [order(1, [twoOunces])],
     })
     expect(findFocus(start, 'p1', NO_ARRIVALS)?.action).toBe('deliver')
@@ -788,11 +811,11 @@ describe('orders in any size (7.2)', () => {
     const cases: [Can, OrderItem, number, number, number, number][] = [
       // [can, item, price, patience tip, perfect bonus, walk-out tip]
       // 1 oz: 10% of $13 is $1.30 for the tip and the bonus; 5% is $0.65, so $1.
-      [small({ white: 0.75, blue: 0.25 }), oneOunce, 13, 1, 1, 1],
+      [skyBlue(100), oneOunce, 13, 1, 1, 1],
       // 3 oz: 10% of $22 is $2.20, so $2 each; 5% is $1.10, so $1.
-      [small({ white: 2.25, blue: 0.75 }), threeOunces, 22, 2, 2, 1],
-      // 2 oz, sold but not perfect (Blue 0.2 oz off, beyond the ±0.13 oz at 2 oz): no bonus.
-      [small({ white: 1.5, blue: 0.7 }), twoOunces, 17, 2, 0, 1],
+      [skyBlue(300), threeOunces, 22, 2, 2, 1],
+      // 2 oz, sold but not perfect (Blue 0.15 oz over, beyond the ±0.08 oz at 2 oz): no bonus.
+      [small({ water: 0.5, resin: 0.5, white: 0.75, blue: 0.4 }), twoOunces, 17, 2, 0, 1],
     ]
     for (const [can, orderItem, price, tip, bonus, walkOut] of cases) {
       const start = shop({ p1: AT_CUSTOMER_1, cans: [can], orders: [order(1, [orderItem])] })
@@ -814,7 +837,7 @@ describe('orders in any size (7.2)', () => {
     }
     const start = shop({
       p1: AT_CUSTOMER_1,
-      cans: [small({ white: 0.75, blue: 0.25 })],
+      cans: [skyBlue(100)],
       orders: [order(1, [oneOunce])],
     })
     expect(act(start, { p1: 'interact' }, generous).stats.mixBonuses).toBe(5)
@@ -822,28 +845,26 @@ describe('orders in any size (7.2)', () => {
 
   it('refuses a full can for a 2 oz order, and a 2 oz can for a full one, saying so', () => {
     const cases: [Can, OrderItem, string][] = [
+      [skyBlue(400), twoOunces, 'Wrong amount: they asked for 2 oz of Sky Blue, this can is 4 oz.'],
       [
-        small({ white: 3, blue: 1 }),
-        twoOunces,
-        'Wrong amount: they asked for 2 oz of Sky Blue, this can is 4 oz.',
-      ],
-      [
-        small({ white: 1.5, blue: 0.5 }),
+        skyBlue(200),
         item('BLU-02'),
         'Wrong amount: they asked for 4 oz of Sky Blue, this can is 2 oz.',
       ],
-      // Sells as Sky Blue at 3 oz (within ±0.56 oz of W2.25 B0.75) though nearer 2 oz.
+      // 2.4 oz in all, so nearer 2 oz, but White is 0.25 oz over 2 oz's W0.75 (past ±0.19 oz):
+      // it sells as Sky Blue only at 3 oz (within ±0.29 oz of everything in W1.13 B0.38 on
+      // Water 0.75 and Resin 0.75).
       [
-        small({ white: 1.9, blue: 0.5 }),
+        small({ water: 0.55, resin: 0.55, white: 1, blue: 0.3 }),
         twoOunces,
         'Wrong amount: they asked for 2 oz of Sky Blue, this can is 3 oz.',
       ],
-      // 2 oz of Sky Blue too far off (Blue past ±0.38 oz) and no other amount either: how it's
+      // 2 oz of Sky Blue too far off (Water past ±0.19 oz) and no other amount either: how it's
       // off at the amount they want.
       [
-        small({ white: 1.5, blue: 0.9 }),
+        small({ water: 0.8, resin: 0.5, white: 0.75, blue: 0.25 }),
         twoOunces,
-        "Too far off Sky Blue to sell: Blue 0.9 oz (needs 0.5). They won't pay for it.",
+        "Too far off Sky Blue to sell: Water 0.8 oz (needs 0.5). They won't pay for it.",
       ],
     ]
     for (const [can, wanted, reason] of cases) {
@@ -860,7 +881,7 @@ describe('orders in any size (7.2)', () => {
   it('sets a small can aside in the pickup area only for an item of its amount', () => {
     const start = shop({
       p1: AT_PICKUP_0,
-      cans: [small({ white: 1.5, blue: 0.5 })],
+      cans: [skyBlue(200)],
       orders: [order(1, [item('BLU-02')]), order(2, [twoOunces])],
       customers: [waiting(1, 4), waiting(2, 10)],
     })
@@ -871,7 +892,7 @@ describe('orders in any size (7.2)', () => {
   it('refuses the right color and sheen in the wrong amount at the pickup area, saying so', () => {
     const state = shop({
       p1: AT_PICKUP_0,
-      cans: [small({ white: 1.5, blue: 0.5 })],
+      cans: [skyBlue(200)],
       orders: [order(1, [item('BLU-02')])],
       customers: [waiting(1, 4)],
     })
@@ -883,7 +904,7 @@ describe('orders in any size (7.2)', () => {
     // The wrong sheen isn't an amount problem.
     const glossy = shop({
       p1: AT_PICKUP_0,
-      cans: [small({ white: 1.5, blue: 0.5 })],
+      cans: [skyBlue(200)],
       orders: [order(1, [item('BLU-02', 'semiGloss')])],
       customers: [waiting(1, 4)],
     })
@@ -892,21 +913,20 @@ describe('orders in any size (7.2)', () => {
     )
   })
   describe('a can that sells at two amounts', () => {
-    const can = (id: string, ounces: Parameters<typeof toOunces>[0], location: CanLocation) => {
-      const paint = toOunces(ounces)
-      return testCan(id, location, {
-        ...finishedCanContents('BLU-02', 'matte'),
-        ounces: paint,
-        cost: materialCost(paint, 'matte'),
-      })
-    }
+    const can = (id: string, paint: PaintOunces, location: CanLocation) =>
+      paintCan(id, location, paint)
     const amount = (oz: number): OrderItem => ({ ...twoOunces, amount: oz * 100 })
     const SHELF: CanLocation = { kind: 'slot', stationId: 'shelf-1', slot: 0 }
-    // Sky Blue at 3 and 4 oz (shown as 4 oz, its total being 3.6), and at 3 oz only.
-    const both = (location: CanLocation) => can('can-1', { white: 2.6, blue: 1 }, location)
-    const threeOnly = (location: CanLocation) => can('can-2', { white: 2.2, blue: 0.75 }, location)
-    // Sky Blue at 3 and 4 oz but shown as 3 oz (3.4 oz in all).
-    const shownThree = (location: CanLocation) => can('can-1', { white: 2.5, blue: 0.9 }, location)
+    // Sky Blue at 3 oz is Water 0.75, Resin 0.75, W1.13 B0.38 (±0.29 oz); at 4 oz Water 1,
+    // Resin 1, W1.5 B0.5 (±0.375 oz). Sky Blue at 3 and 4 oz, shown as 4 oz (3.6 oz in all)...
+    const both = (location: CanLocation) =>
+      can('can-1', { water: 0.9, resin: 0.9, white: 1.35, blue: 0.45 }, location)
+    // ...at 3 oz only (Water and Resin 0.28 short of 4 oz's)...
+    const threeOnly = (location: CanLocation) =>
+      can('can-2', { water: 0.72, resin: 0.72, white: 1.1, blue: 0.37 }, location)
+    // ...and at 3 and 4 oz but shown as 3 oz (3.45 oz in all).
+    const shownThree = (location: CanLocation) =>
+      can('can-1', { water: 0.85, resin: 0.85, white: 1.3, blue: 0.45 }, location)
 
     function handTwo(first: Can, second: Can) {
       const start = shop({
@@ -956,8 +976,13 @@ describe('orders in any size (7.2)', () => {
     })
 
     it('pays the perfect-mix bonus by the item it fills', () => {
-      // Perfect as 4 oz of Sky Blue (within ±0.25 of W3 B1), only good as 3 oz (White 0.55 over).
-      const perfectAtFour = can('can-1', { white: 2.8, blue: 0.8 }, HELD())
+      // Perfect as 4 oz of Sky Blue (within ±0.125 oz of everything), only good as 3 oz (Water
+      // and Resin 0.2 oz over, White 0.27).
+      const perfectAtFour = can(
+        'can-1',
+        { water: 0.95, resin: 0.95, white: 1.4, blue: 0.45 },
+        HELD()
+      )
       const deliver = (items: OrderItem[]) => {
         const start = shop({ p1: AT_CUSTOMER_1, cans: [perfectAtFour], orders: [order(1, items)] })
         return act(start, { p1: 'interact' }, WITH_BONUS).moneyEvents.map((e) => e.kind)

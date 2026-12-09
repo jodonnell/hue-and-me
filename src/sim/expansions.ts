@@ -160,11 +160,17 @@ export function storageBonus(
   layout: Readonly<StoreLayout>,
   config: Config = CONFIG
 ): StockCapacityBonus {
-  const bonus: StockCapacityBonus = { emptyCans: 0, sheenUnits: 0, ouncesPerIngredient: 0 }
+  const bonus: StockCapacityBonus = {
+    emptyCans: 0,
+    resinOunces: 0,
+    powderScoops: 0,
+    ouncesPerIngredient: 0,
+  }
   const add = (extra: Readonly<StockCapacityBonus> | undefined) => {
     if (!extra) return
     bonus.emptyCans += extra.emptyCans
-    bonus.sheenUnits += extra.sheenUnits
+    bonus.resinOunces += extra.resinOunces
+    bonus.powderScoops += extra.powderScoops
     bonus.ouncesPerIngredient += extra.ouncesPerIngredient
   }
   for (const expansion of config.expansions.slice(0, expansionsOwned(layout, config))) {

@@ -1,7 +1,7 @@
 import { CONFIG, diagonalMovePerTick, movePerTick, type Config } from './config'
 import { FOCUS_ACTIONS } from './interaction'
 import { log } from './log'
-import { INGREDIENT_IDS, SHEEN_IDS } from './paint'
+import { BASE_LIQUID_IDS, INGREDIENT_IDS } from './paint'
 import { isDirection } from './equipment'
 import { isProductId } from './products'
 import { isSolidTile } from './store'
@@ -45,6 +45,7 @@ const ACTIONS: readonly PlayerAction[] = [
   'mixerCancel',
   'mixerEmpty',
   'mixerTake',
+  'baseScoop',
   'claimOrder',
   'dayReady',
   'reviewCan',
@@ -189,10 +190,10 @@ function toAction(value: unknown): PlayerAction | null {
  * Turns untrusted input (e.g. from the guest) into a valid `PlayerInput`: each axis becomes -1, 0
  * or 1 by sign; anything that isn't a finite number becomes 0. A missing or unknown action becomes
  * `none`. `hold` is kept only when it is exactly `true`, and `pour` only when it names a known
- * ingredient (anything else there is dropped, pouring nothing). `sheen` and `supply` (a product,
- * 5.10) are kept only with `interact`, `claim` only with `claimOrder`, and `ready` (a boolean) and
+ * ingredient or base liquid (8.1; anything else there is dropped, pouring nothing). `supply` (a
+ * product, 5.10) is kept only with `interact`, `claim` only with `claimOrder`, and `ready` (a boolean) and
  * `readyFor` (a day step) only with `dayReady`, `review` only with `reviewCan`, and `cart` only
- * with `cartChange`, `restock` (a day step) only with `restock`; an unknown sheen or supply, a
+ * with `cartChange`, `restock` (a day step) only with `restock`; an unknown supply, a
  * malformed claim, ready mark, review mark, cart change, machine move (`machine`, only with
  * `moveMachine`) or end-day vote (`endDay`, only with `endDay`) or tutorial command (`tutorial`,
  * only with `tutorial`) drop the command.
@@ -223,14 +224,6 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
       input.seenFocus = seenFocus
     }
   }
-  if (input.action === 'interact' && Object.hasOwn(record, 'sheen') && record.sheen !== undefined) {
-    const sheen = SHEEN_IDS.find((s) => s === record.sheen)
-    if (sheen) input.sheen = sheen
-    else {
-      log.warn('Invalid sheen; command ignored', { sheen: typeof record.sheen })
-      input.action = 'none'
-    }
-  }
   if (
     input.action === 'interact' &&
     Object.hasOwn(record, 'supply') &&
@@ -245,7 +238,7 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
   if (Object.hasOwn(record, 'hold') && record.hold === true) input.hold = true
   if (Object.hasOwn(record, 'missing') && record.missing === true) input.missing = true
   if (Object.hasOwn(record, 'pour') && record.pour !== undefined) {
-    const pour = INGREDIENT_IDS.find((i) => i === record.pour)
+    const pour = [...INGREDIENT_IDS, ...BASE_LIQUID_IDS].find((i) => i === record.pour)
     if (pour) input.pour = pour
     else log.warn('Invalid pour ignored', { pour: typeof record.pour })
   }

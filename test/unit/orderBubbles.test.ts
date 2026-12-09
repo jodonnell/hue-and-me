@@ -34,8 +34,9 @@ import {
   type Order,
   type PlayerId,
   type TickInputs,
-  materialCost,
+  finishedCanContents,
   normalizeCanProgress,
+  type SheenId,
   waitSpots,
 } from '@/src/sim'
 import { netGamePair } from './netGameHelpers'
@@ -129,25 +130,22 @@ function withOrders(orders: Order[], now = 100): GameState {
   }
 }
 
-/** A finished can of `code` in `sheen` (exactly the recipe) in `playerId`'s hands. */
+/** A full can of `code` in `sheen` (exactly the recipe, on its base) in `playerId`'s hands. */
 function heldCan(
   code: string,
-  sheen: Can['sheen'],
+  sheen: SheenId,
   playerId: PlayerId = 'p1',
   state: Can['state'] = 'finished'
 ): Can {
-  const ounces = recipeOunces(colorByCode(code)!)
   // Progress and cost as the sim would have them (snapshots check them).
   return normalizeCanProgress({
+    ...finishedCanContents(code, sheen),
     id: `can-${code}-${sheen}-${playerId}`,
     location: { kind: 'player', playerId },
     assignment: null,
-    sheen,
-    ounces,
     state,
     hammerTicks: 0,
     shakeTicks: 0,
-    cost: materialCost(ounces, sheen),
   })
 }
 

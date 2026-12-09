@@ -42,7 +42,9 @@ function usedUp(day = 1, cart: CartLine[] = []): GameState {
     front: emptyFront(),
     stock: {
       emptyCans: 3,
-      sheens: { ...base.stock.sheens, matte: 1, semiGloss: 0 },
+      // 8.1: 3 oz of resin (hundredths of an ounce) and 5 scoops of powder.
+      resin: 300,
+      powder: 5,
       ounces: { ...base.stock.ounces, white: 650, yellow: 0, blue: 425 },
     },
     day: { ...base.day, number: day, phase: 'results', ticksLeft: null, cart },
@@ -67,11 +69,14 @@ describe('what restock aims for', () => {
     expect(forecast.day).toBe(2)
     expect(restockTargets(state)).toEqual([
       { product: 'emptyCans', units: forecast.cans.max },
-      ...forecast.sheens.map((s) => ({ product: s.id, units: s.max })),
+      // 8.1: resin (in ounces) and matting powder (in scoops) from the forecast.
+      { product: 'resin', units: forecast.resin.max },
+      { product: 'powder', units: forecast.powder.max },
       ...forecast.ingredients.map((i) => ({ product: i.id, units: i.max })),
     ])
-    // Nothing locked: Eggshell and Red aren't sold on day 2.
-    expect(restockTargets(state).map((t) => t.product)).not.toContain('eggshell')
+    expect(forecast.resin.max).toBeGreaterThan(0)
+    expect(forecast.powder.max).toBeGreaterThan(0)
+    // Nothing locked: Red isn't sold on day 2.
     expect(restockTargets(state).map((t) => t.product)).not.toContain('red')
   })
 
@@ -83,11 +88,14 @@ describe('what restock aims for', () => {
       const have = stockAmount(after, product)
       expect(have, product).toBeGreaterThanOrEqual(units)
       // At most one package over.
-      const pack = product === 'emptyCans' || product === 'matte' || product === 'semiGloss' ? 1 : 8
+      const pack = product === 'emptyCans' ? 1 : 8
       if (stockAmount(state.stock, product) < units && product !== 'blue') {
         expect(have - units, product).toBeLessThan(pack)
       }
     }
+    // 8.1: resin and powder were short, so the cart brings them.
+    expect(cart.find((l) => l.product === 'resin')?.count).toBeGreaterThan(0)
+    expect(cart.find((l) => l.product === 'powder')?.count).toBeGreaterThan(0)
     // Never takes anything out: the 3 packages of Blue stay, though the stock didn't need them.
     expect(cart.find((l) => l.product === 'blue')?.count).toBe(3)
     expect(cartTotal(cart)).toBeLessThanOrEqual(state.cash)
@@ -122,8 +130,8 @@ describe('what restock aims for', () => {
     // Every supply that's short and costs at most $8 a package gets one before any gets three.
     const count = (product: string) => cart.find((l) => l.product === product)?.count ?? 0
     expect(count('emptyCans')).toBeGreaterThanOrEqual(1)
-    expect(count('matte')).toBeGreaterThanOrEqual(1)
-    expect(count('semiGloss')).toBeGreaterThanOrEqual(1)
+    expect(count('resin')).toBeGreaterThanOrEqual(1)
+    expect(count('powder')).toBeGreaterThanOrEqual(1)
     expect(Math.max(...cart.map((l) => l.count))).toBeLessThanOrEqual(3)
     const hud = selectDayHud(state, 'p1').shop!
     expect(hud.restock).toEqual({
@@ -137,10 +145,18 @@ describe('what restock aims for', () => {
     // The warehouse (owned from day 1, 5.10) adds no room here.
     const small: Config = {
       ...CONFIG,
-      stockCapacity: { ...CONFIG.stockCapacity, emptyCans: 6, ouncesPerIngredient: 20 },
+      stockCapacity: {
+        emptyCans: 6,
+        resinOunces: 12,
+        powderScoops: 14,
+        ouncesPerIngredient: 20,
+      },
       expansions: CONFIG.expansions.map((e) =>
         e.id === 'warehouse'
-          ? { ...e, capacity: { emptyCans: 0, sheenUnits: 0, ouncesPerIngredient: 0 } }
+          ? {
+              ...e,
+              capacity: { emptyCans: 0, resinOunces: 0, powderScoops: 0, ouncesPerIngredient: 0 },
+            }
           : e
       ),
     }
@@ -154,6 +170,10 @@ describe('what restock aims for', () => {
     // 3 cans on hand, room for 3 more; White had 6.5 oz: one 8 oz package fits in 20, two don't.
     expect(cart.find((l) => l.product === 'emptyCans')?.count).toBe(3)
     expect(cart.find((l) => l.product === 'white')?.count).toBe(1)
+    // 8.1: 3 oz of resin and 5 scoops of powder on hand: one package of each fits (11 oz of 12,
+    // 13 scoops of 14), a second doesn't, though the forecast wants more.
+    expect(cart.find((l) => l.product === 'resin')?.count).toBe(1)
+    expect(cart.find((l) => l.product === 'powder')?.count).toBe(1)
   })
 
   it('aims for today before opening, with what is unlocked today', () => {
@@ -260,15 +280,15 @@ describe('restock from the guest', () => {
       restock: { packages: 0, stocked: true },
     })
 
-    // The host takes a can back out, the guest adds Matte: both count.
+    // The host takes a can back out, the guest adds matting powder: both count.
     host.sendPanel({ kind: 'cartChange', step, product: 'emptyCans', pack: 0, delta: -1 })
     await pair.run(100)
-    guest.sendPanel({ kind: 'cartChange', step, product: 'matte', pack: 0, delta: 1 })
+    guest.sendPanel({ kind: 'cartChange', step, product: 'powder', pack: 0, delta: 1 })
     await pair.run(200)
     const cans = restocked.find((l) => l.product === 'emptyCans')!.count
-    const matte = restocked.find((l) => l.product === 'matte')!.count
+    const powder = restocked.find((l) => l.product === 'powder')!.count
     expect(host.state.day.cart.find((l) => l.product === 'emptyCans')?.count).toBe(cans - 1)
-    expect(host.state.day.cart.find((l) => l.product === 'matte')?.count).toBe(matte + 1)
+    expect(host.state.day.cart.find((l) => l.product === 'powder')?.count).toBe(powder + 1)
     const cart = host.state.day.cart
     const total = cartTotal(cart)
 

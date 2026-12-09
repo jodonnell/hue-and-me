@@ -46,10 +46,10 @@ export type CartChangeHandler = (
   delta: number
 ) => void
 
-/** A product's units after a number: "cans", "units" or "oz". */
+/** A product's units after a number: "cans", "scoops" or "oz". */
 function unitWord(kind: ProductKind, amount: number): string {
-  if (kind === 'ingredient') return 'oz'
-  if (kind === 'sheen') return amount === 1 ? 'unit' : 'units'
+  if (kind === 'ingredient' || kind === 'resin') return 'oz'
+  if (kind === 'powder') return amount === 1 ? 'scoop' : 'scoops'
   return amount === 1 ? 'can' : 'cans'
 }
 
@@ -61,20 +61,41 @@ function shopDay(shop: ShopHud): number {
 /** A product's bulk discounts in words, e.g. "5% off from 5, 10% off from 10". */
 function discountText(product: ShopProductHud): string {
   return product.discounts
-    .map((d) => `${d.percent}% off from ${d.minUnits}${product.kind === 'ingredient' ? ' oz' : ''}`)
+    .map((d) => `${d.percent}% off from ${d.minUnits} ${unitWord(product.kind, d.minUnits)}`)
     .join(', ')
 }
 
-/** A small mark beside a supply's name: an empty can, a sheen's shine, an ingredient's symbol. */
+/**
+ * A small mark beside a supply's name: an empty can, a drop of resin or a heap of powder (8.1), an
+ * ingredient's symbol.
+ */
 function SupplyMark({ product }: { product: ShopProductHud }) {
   if (product.kind === 'ingredient') {
     return <IngredientSymbol ingredient={product.id as IngredientId} />
   }
-  if (product.kind === 'sheen') {
+  if (product.kind === 'resin') {
     return (
       <svg className="shop-mark" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-        <circle cx="10" cy="10" r="7" fill="#d9d2c5" stroke="#2b2620" strokeWidth="1.5" />
-        <path d="M6.5 8.5a4 4 0 0 1 3-3" fill="none" stroke="#fff" strokeWidth="2" />
+        <path
+          d="M10 3c3 4.5 5 7 5 9.5a5 5 0 0 1-10 0C5 10 7 7.5 10 3z"
+          fill="#f0b46a"
+          stroke="#2b2620"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+      </svg>
+    )
+  }
+  if (product.kind === 'powder') {
+    return (
+      <svg className="shop-mark" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+        <path
+          d="M3 16c1.5-5 4-8 7-8s5.5 3 7 8z"
+          fill="#ece7dc"
+          stroke="#2b2620"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
       </svg>
     )
   }
@@ -111,7 +132,9 @@ function SupplyRow({
   const name = productName(product.id)
   // Ingredients in stock may be fractional (5.4): shown to a tenth of an ounce.
   const amount = (n: number) =>
-    product.kind === 'ingredient' ? `${formatOunces(toUnits(n))} oz` : String(n)
+    product.kind === 'ingredient' || product.kind === 'resin'
+      ? `${formatOunces(toUnits(n))} oz`
+      : String(n)
   const pack = `${product.packUnits} ${unitWord(product.kind, product.packUnits)}`
   const label = product.packUnits === 1 ? name : `${name}, ${pack}`
   const discounts = discountText(product)
@@ -120,7 +143,9 @@ function SupplyRow({
       <span className="shop-supply-name">
         <SupplyMark product={product} />
         <strong>{name}</strong>
-        {product.kind === 'sheen' && <span className="shop-supply-kind"> sheen</span>}
+        {(product.kind === 'resin' || product.kind === 'powder') && (
+          <span className="shop-supply-kind"> for bases</span>
+        )}
         {product.packUnits !== 1 && <span className="shop-supply-kind"> · {pack}</span>}
       </span>
       <span className="shop-have">
@@ -471,8 +496,8 @@ function machineBlurbs(config: Config): Readonly<Record<MachineKind, string>> {
     autoLidHammer: `Lids and seals a full can on its own in ${machines.autoLidHammer.sealSeconds} s. Holds one can.`,
     worktable: `Holds ${machines.worktable.slots} cans for a while. Finished paint still goes on the shelf at night.`,
     supplyRack: `Room for ${machines.supplyRack.capacity?.emptyCans ?? 0} more empty cans, ${
-      machines.supplyRack.capacity?.sheenUnits ?? 0
-    } more sheen units and ${machines.supplyRack.capacity?.ouncesPerIngredient ?? 0} oz more of each ingredient.`,
+      machines.supplyRack.capacity?.resinOunces ?? 0
+    } oz more resin, ${machines.supplyRack.capacity?.powderScoops ?? 0} more scoops of powder and ${machines.supplyRack.capacity?.ouncesPerIngredient ?? 0} oz more of each ingredient.`,
   }
 }
 
@@ -583,10 +608,13 @@ function MachineRow({
 
 /** "Bulk storage: room for 20 more empty cans, …", or `null` for an expansion without any. */
 function capacityText(capacity: ShopExpansionHud['capacity']): string | null {
-  if (capacity.emptyCans + capacity.sheenUnits + capacity.ouncesPerIngredient === 0) return null
+  const total =
+    capacity.emptyCans + capacity.resinOunces + capacity.powderScoops + capacity.ouncesPerIngredient
+  if (total === 0) return null
   return (
-    `Bulk storage: room for ${capacity.emptyCans} more empty cans, ${capacity.sheenUnits} more ` +
-    `sheen units and ${capacity.ouncesPerIngredient} oz more of each ingredient.`
+    `Bulk storage: room for ${capacity.emptyCans} more empty cans, ${capacity.resinOunces} oz ` +
+    `more resin, ${capacity.powderScoops} more scoops of powder and ` +
+    `${capacity.ouncesPerIngredient} oz more of each ingredient.`
   )
 }
 
@@ -683,13 +711,13 @@ export function ExpansionTab({
   )
 }
 
-/** "5 empty cans, 5 Matte, 16 oz White": the supplier credit's kit in words. */
+/** "5 empty cans, 8 oz Resin, 8 scoops Matting powder, 8 oz White": the kit in words. */
 function kitText(kit: ShopHud['credit']['kit']): string {
   return kit
     .map(({ product, units }) => {
       const kind = productKind(product)
-      if (kind === 'ingredient') return `${units} oz ${productName(product)}`
-      if (kind === 'sheen') return `${units} ${productName(product)}`
+      if (kind === 'ingredient' || kind === 'resin') return `${units} oz ${productName(product)}`
+      if (kind === 'powder') return `${units} scoops ${productName(product)}`
       return `${units} empty ${units === 1 ? 'can' : 'cans'}`
     })
     .join(', ')

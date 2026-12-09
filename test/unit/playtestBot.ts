@@ -30,8 +30,12 @@ import {
   INGREDIENT_IDS,
   pourRate,
   holdTicksFor,
-  recipeOunces,
   recipeForAmount,
+  recipeOunces,
+  recipeUnits,
+  amountParts,
+  paintTarget,
+  scoopsForSheen,
   tolerancesAt,
   registerStatus,
   productionOpen,
@@ -51,6 +55,7 @@ import {
   type PlayerAction,
   type PlayerId,
   type PlayerInput,
+  type PourId,
   type ProductId,
   type SheenId,
   type Station,
@@ -62,7 +67,6 @@ import {
   isCartridge,
   shelfTypeFor,
   supplyDestination,
-  suppliesOnHand,
   upgradedConfig,
   handHammerTicks,
 } from '@/src/sim'
@@ -74,6 +78,8 @@ import {
  * human cutting corners), presses the same single interact key a keyboard player does, waits a
  * "reaction time" after each press, and spends a few ticks per key in the mixer panel. At the lid
  * station it presses and keeps holding (one hold lids and hammers), as a player would. At the
+ * base station (8.1) it pours the base's water and resin the same way and adds the sheen's scoops,
+ * then mixes the base in a free shaker slot (waiting there for it). At the
  * mixer (5.4) it holds each canister's key for as long as the recipe's ounces take to pour, and
  * lets go a little early or late as a person would (`PourAim`, from a seeded random source), so
  * some cans come out perfect and most sell. Then it looks at the READY light, as a player would:
@@ -85,7 +91,7 @@ import {
  * sealed can into a free shaker slot, take an order, lid and hammer a poured can, or start a new
  * can for an order item no can is on yet. The bots use every machine in the store, bought ones
  * included (4.7): every shaker slot (the nearest free one), every mixer (the free one nearest the
- * sheen supply) and every lid station (the one that costs the least time: an auto-lid hammer
+ * base station) and every lid station (the one that costs the least time: an auto-lid hammer
  * seals the can by itself, so the bot puts the can in and goes on to something else, but someone
  * walks back for it later).
  * Cans are always delivered straight to the customer (multi-can orders one can at a time):
@@ -117,6 +123,8 @@ export interface BotOptions {
   pourAim?: PourAim
   /** Seeds the bots' pouring errors (default: the game's seed). */
   seed?: number
+  /** Called with each tick's new state (diagnostics). */
+  onTick?: (state: GameState) => void
   /** Refill supplies for free whenever one runs low (the debug restock). Default true. */
   restock?: boolean
   /** Buy supplies between days (before opening and at the results, see `shopFor`). Default false. */
@@ -258,7 +266,11 @@ interface Job {
   /** Ticks spent in the mixer panel so far. */
   panelTicks?: number
   /** For `start`: the pours to make at the panel (ticks to hold each canister), worked out once. */
-  pours?: { ingredient: IngredientId; ticks: number }[]
+  pours?: { ingredient: PourId; ticks: number }[]
+  /** For `start` (8.1): the base's pours at the base station, worked out once. */
+  basePours?: { ingredient: PourId; ticks: number }[]
+  /** For `start` (8.1): times the bot checked the base and fixed it. */
+  baseFixes?: number
   /** For `start`: ticks held of the current pour, and ticks waited before its key. */
   held?: number
   paused?: number
@@ -266,7 +278,7 @@ interface Job {
   fixes?: number
   /** For `start`: ticks waited at the panel, the mix done, for a lid station to come free. */
   waitedForLid?: number
-  /** For `unload` and `load`: the shaker slot. */
+  /** For `unload` and `load`: the shaker slot; for `start` (8.1), where its base is mixed. */
   target?: SlotRef
   /** For `start` and `clearMixer`: the mixer; for `lid`: the mixer the can comes from, if any. */
   mixer?: string
@@ -319,13 +331,12 @@ type Step =
       command: KeyCommand
       expect: FocusAction
       stationId: string
-      sheen?: SheenId
       supply?: ProductId
     }
   | { kind: 'hold'; tile: TilePoint }
   | { kind: 'input'; input: PlayerInput }
   /** Hold a canister's key at the mixer panel this tick (no reaction pause after it). */
-  | { kind: 'pour'; ingredient: IngredientId }
+  | { kind: 'pour'; ingredient: PourId }
   | { kind: 'wait' }
   /** Wait, stepping off any machine's working tile first (see `stepAside`). */
   | { kind: 'aside' }
@@ -540,9 +551,13 @@ function customerFor(state: GameState, can: Can, config: Config) {
  */
 function canMake(state: GameState, color: string, sheen: SheenId, config: Config): boolean {
   const catalog = colorByCode(color, config)
-  if (!catalog || suppliesOnHand(state).sheens[sheen] <= 0) return false
+  if (!catalog) return false
+  // 8.1: the base's resin and the sheen's scoops, from the warehouse.
+  const full = recipeUnits(config)
+  if (state.stock.resin < amountParts(full, config).resin + 50) return false
+  if (state.stock.powder < scoopsForSheen(sheen, config)) return false
   if (state.front.emptyCans + state.stock.emptyCans <= 0) return false
-  const recipe = recipeOunces(catalog)
+  const recipe = paintTarget(catalog, full, config).ounces
   return (Object.keys(recipe) as IngredientId[]).every((id) => {
     if (recipe[id] === 0) return true
     if (!state.unlocks.ingredients.includes(id)) return false
@@ -576,7 +591,8 @@ function stockLow(state: GameState): boolean {
   const s = state.stock
   return (
     s.emptyCans < 2 ||
-    state.unlocks.sheens.some((sheen) => s.sheens[sheen] < 2) ||
+    s.resin < 400 ||
+    s.powder < 8 ||
     state.unlocks.ingredients.some((i) => s.ounces[i] < 800)
   )
 }
@@ -584,8 +600,7 @@ function stockLow(state: GameState): boolean {
 /**
  * How much of each unlocked supply the bots' shopping (`shopFor`) aims to hold, from the forecast
  * the shop shows (at the results, tomorrow's, with what tomorrow unlocks): twice the forecast's
- * high estimate (empty cans: the forecast's cans; sheens and ingredients: their share), each sheen
- * at most an even share of the store's sheen storage.
+ * high estimate (empty cans: the forecast's cans; resin, powder and ingredients: their share).
  */
 export function supplyTargets(state: GameState, config: Config = CONFIG): Map<ProductId, number> {
   const forecastDay = forecastDayNumber(state.day)
@@ -597,9 +612,8 @@ export function supplyTargets(state: GameState, config: Config = CONFIG): Map<Pr
   const room = cartStockCapacity(state, state.day.cart, config)
   const target = (product: ProductId): number => {
     if (product === 'emptyCans') return forecast.cans.max * 2
-    const sheen = forecast.sheens.find((x) => x.id === product)
-    // All sheens share their storage: keep no more than an even share of it of each.
-    if (sheen) return Math.min(sheen.max * 2, Math.floor(room.sheenUnits / forecast.sheens.length))
+    if (product === 'resin') return Math.min(forecast.resin.max * 2, room.resinOunces)
+    if (product === 'powder') return Math.min(forecast.powder.max * 2, room.powderScoops)
     return (forecast.ingredients.find((x) => x.id === product)?.max ?? 0) * 2
   }
   return new Map(
@@ -625,10 +639,11 @@ export function shortOfRoom(state: GameState, config: Config = CONFIG): ProductI
   const wanted = (product: ProductId) =>
     product === 'emptyCans'
       ? forecast.cans.max
-      : ((
-          forecast.sheens.find((x) => x.id === product) ??
-          forecast.ingredients.find((x) => x.id === product)
-        )?.max ?? 0)
+      : product === 'resin'
+        ? forecast.resin.max
+        : product === 'powder'
+          ? forecast.powder.max
+          : (forecast.ingredients.find((x) => x.id === product)?.max ?? 0)
   return [...supplyTargets(state, config).keys()].filter(
     (product) =>
       stockAmount(projected, product) < wanted(product) &&
@@ -653,8 +668,8 @@ export function shopFor(state: GameState, config: Config = CONFIG): GameState {
     const taken = changeCart(next, 'p1', { step, product: 'credit', pack: 0, delta: 1 }, config)
     if (taken.ok) next = taken.value
   }
-  // One package per product per pass, so a shared limit (all sheens share their storage) is
-  // split fairly instead of going to whichever comes first.
+  // One package per product per pass, so the cash is split fairly instead of going to whichever
+  // comes first.
   const targets = supplyTargets(next, config)
   const products = [...targets.keys()]
   const full = new Set<ProductId>()
@@ -712,7 +727,7 @@ export function runBots(
 
   // Where they stand now (6.8: players move them between days; refreshed each tick).
   let canSupply = station(start, 'canSupply')
-  let sheenSupply = station(start, 'sheenSupply')
+  let baseStation = station(start, 'baseStation')
   let register = station(start, 'register')
   let bin = station(start, 'disposalBin')
 
@@ -774,7 +789,12 @@ export function runBots(
     const free = shakerSlots(state).filter(
       (ref) =>
         !canInSlot(state, ref.stationId, ref.slot) &&
-        !bots.some((b) => b !== bot && b.job?.kind === 'load' && sameSlot(b.job.target, ref))
+        !bots.some(
+          (b) =>
+            b !== bot &&
+            (b.job?.kind === 'load' || b.job?.kind === 'start') &&
+            sameSlot(b.job.target, ref)
+        )
     )
     const cost = (ref: SlotRef) => {
       const s = stationOf(state, ref.stationId) as Station
@@ -789,13 +809,13 @@ export function runBots(
   }
 
   /** True if a can's paint sells as some catalog color (whether right for its order or not). */
-  const sellable = (can: Can) => matchMix(can.ounces, config).kind === 'color'
+  const sellable = (can: Can) => matchMix(can, config).kind === 'color'
   /**
    * True if a can was poured to the end (it sells as a color, or it's too far off to become one):
    * a bot lids it either way. Not for paint stopped part way (by lights out).
    */
   const pouredOut = (can: Can) => {
-    const kind = matchMix(can.ounces, config).kind
+    const kind = matchMix(can, config).kind
     return kind === 'color' || kind === 'custom'
   }
 
@@ -815,16 +835,20 @@ export function runBots(
     const can = canInSlot(state, lock.stationId, lock.slot)
     const color = colorByCode(code, config)
     const mixer = stationOf(state, lock.stationId)
-    if (!can || !color || !mixer || sellsAs(can.ounces, color, config, amount)) return undefined
+    if (!can || !color || !mixer || sellsAs(can, color, config, amount)) return undefined
     if ((job.fixes ?? 0) >= 2) return undefined
     job.fixes = (job.fixes ?? 0) + 1
     job.paused = 0
-    // 7.2: the order's amount, with the tolerances at that amount.
-    const recipe = recipeForAmount(color, amount)
+    // 7.2: the order's amount, with the tolerances at that amount; 8.1: the pigments' share.
+    const recipe = paintTarget(color, amount, config).ounces
     const { sale, perfect } = tolerancesAt(amount, config)
     if (INGREDIENT_IDS.some((id) => can.ounces[id] > recipe[id] + sale)) {
+      // 8.1: Empty pours the base away too, so the can starts again at the base station.
       mixesRedone += 1
       job.pours = undefined
+      job.basePours = undefined
+      job.baseFixes = undefined
+      job.target = undefined
       return { kind: 'input', input: { ...IDLE, action: 'mixerEmpty' } }
     }
     const rate = pourRate(mixer, config)
@@ -852,8 +876,8 @@ export function runBots(
     const catalog = colorByCode(color, config)
     if (!catalog || !mixer) return []
     const rate = pourRate(mixer, config)
-    // 7.2: each order's own amount.
-    const recipe = recipeForAmount(catalog, amount)
+    // 7.2: each order's own amount; 8.1: the pigments' share of it.
+    const recipe = recipeForAmount(catalog, amountParts(amount, config).pigments)
     return (Object.keys(recipe) as IngredientId[])
       .filter((id) => recipe[id] > 0)
       .map((ingredient) => ({
@@ -865,9 +889,106 @@ export function runBots(
   /** Ounces in a can. */
   const pouredOunces = (can: Can) => Object.values(can.ounces).reduce((a, b) => a + b, 0)
 
-  /** A mixer with no can and no other bot heading for it, nearest the sheen supply. */
+  /**
+   * The base's pours at `at` (8.1): water and resin for `amount`, each held for the ticks its
+   * ounces take, give or take the bot's error.
+   */
+  function plannedBasePours(amount: number, at: Station) {
+    const rate = pourRate(at, config)
+    const parts = amountParts(amount, config)
+    return (['water', 'resin'] as const).map((ingredient) => ({
+      ingredient,
+      ticks: Math.max(1, holdTicksFor(parts[ingredient], rate, config) + pourError(aim, random)),
+    }))
+  }
+
+  /**
+   * The next of `pours` at a panel: a moment to find the key, then holding it as long as planned
+   * (5.11: after letting go, watching the pour run out first). `null` once they're all poured.
+   */
+  function nextPour(
+    pours: { ingredient: PourId; ticks: number }[],
+    flowing: boolean,
+    job: Job
+  ): Step | null {
+    const next = pours[0]
+    const tail = flowing && (job.held ?? 0) === 0
+    if (!next) {
+      if ((job.paused ?? 0) < perKey || tail) {
+        job.paused = (job.paused ?? 0) + 1
+        return { kind: 'wait' }
+      }
+      return null
+    }
+    if ((job.paused ?? 0) < perKey || tail) {
+      job.paused = (job.paused ?? 0) + 1
+      return { kind: 'wait' }
+    }
+    job.held = (job.held ?? 0) + 1
+    if (job.held >= next.ticks) {
+      pours.shift()
+      job.held = 0
+      job.paused = 0
+    }
+    return { kind: 'pour', ingredient: next.ingredient }
+  }
+
+  /**
+   * At the base station's panel (8.1): pour the base's water and resin, add the sheen's scoops,
+   * check the base (topping up what's short, pouring it away and starting again if over, twice at
+   * most) and take the can, for the shaker.
+   */
+  function baseStep(
+    state: GameState,
+    lock: NonNullable<GameState['players'][number]['mixerLock']>,
+    item: { amount: number; sheen: SheenId } | undefined,
+    job: Job
+  ): Step {
+    const can = canInSlot(state, lock.stationId, lock.slot)
+    const at = stationOf(state, lock.stationId)
+    if (!item || !can || !at || (can.state !== 'empty' && can.state !== 'base')) {
+      return { kind: 'input', input: { ...IDLE, action: 'mixerTake' } }
+    }
+    job.basePours ??= plannedBasePours(item.amount, at)
+    const pour = nextPour(job.basePours, lock.flow !== null, job)
+    if (pour) return pour
+    const want = scoopsForSheen(item.sheen, config)
+    const parts = amountParts(item.amount, config)
+    const { sale, perfect } = tolerancesAt(item.amount, config)
+    const over =
+      can.scoops > want || can.water > parts.water + sale || can.resin > parts.resin + sale
+    if (over && (job.baseFixes ?? 0) < 2) {
+      job.baseFixes = (job.baseFixes ?? 0) + 1
+      job.basePours = undefined
+      job.paused = 0
+      mixesRedone += 1
+      return { kind: 'input', input: { ...IDLE, action: 'mixerEmpty' } }
+    }
+    const short = (['water', 'resin'] as const).filter(
+      (id) => can[id] < parts[id] - perfect && (id === 'water' || state.stock.resin > 0)
+    )
+    if (short.length > 0 && (job.baseFixes ?? 0) < 2) {
+      job.baseFixes = (job.baseFixes ?? 0) + 1
+      const rate = pourRate(at, config)
+      job.basePours = short.map((ingredient) => ({
+        ingredient,
+        ticks: Math.max(
+          1,
+          holdTicksFor(parts[ingredient] - can[ingredient], rate, config) + pourError(aim, random)
+        ),
+      }))
+      return { kind: 'wait' }
+    }
+    if (can.scoops < want && state.stock.powder > 0) {
+      job.paused = 0
+      return { kind: 'input', input: { ...IDLE, action: 'baseScoop' } }
+    }
+    return { kind: 'input', input: { ...IDLE, action: 'mixerTake' } }
+  }
+
+  /** A mixer with no can and no other bot heading for it, nearest the base station. */
   function freeMixer(state: GameState, bot: Bot): Station | undefined {
-    const from = workTile(sheenSupply)
+    const from = workTile(baseStation)
     return stationsOf(state, 'mixer')
       .filter(
         (m) =>
@@ -909,14 +1030,13 @@ export function runBots(
   }
 
   /** A press at a station (interact), expecting `expect` as the focus there. */
-  function press(at: Station, expect: FocusAction, sheen?: SheenId, supply?: ProductId): Step {
+  function press(at: Station, expect: FocusAction, supply?: ProductId): Step {
     return {
       kind: 'act',
       tile: workTile(at),
       command: 'interact',
       expect,
       stationId: at.id,
-      ...(sheen ? { sheen } : {}),
       ...(supply ? { supply } : {}),
     }
   }
@@ -938,23 +1058,21 @@ export function runBots(
   }
 
   /**
-   * What has to be fetched before a can of `color` and `sheen` can be made at `mixer` (5.10): a
-   * case of cans, a case of the sheen, a cartridge of an ingredient its canister is short of
-   * (the recipe and half an ounce to spare). `null` if nothing is missing; `'wait'` if something
+   * What has to be fetched before a can of `color` can be made at `mixer` (5.10): a case of
+   * cans, a cartridge of an ingredient its canister is short of (the recipe and half an ounce to
+   * spare). 8.1: the base's resin and powder come straight from the warehouse. `null` if nothing is missing; `'wait'` if something
    * is but it can't be fetched now (another bot is on it).
    */
   function missingFor(
     state: GameState,
     bot: Bot,
     color: string,
-    sheen: SheenId,
     mixer: Station
   ): Job | 'wait' | null {
     const need: ProductId[] = []
     if (state.front.emptyCans < 1) need.push('emptyCans')
-    if (state.front.sheens[sheen] < 1) need.push(sheen)
     const catalog = colorByCode(color, config)
-    const recipe = catalog ? recipeOunces(catalog) : undefined
+    const recipe = catalog ? paintTarget(catalog, recipeUnits(config), config).ounces : undefined
     const canisters = canistersOf(state.front, mixer.id)
     for (const id of INGREDIENT_IDS) {
       if (recipe && recipe[id] > 0 && canisters[id] < recipe[id] + 50) need.push(id)
@@ -975,11 +1093,6 @@ export function runBots(
   function topUpJob(state: GameState, bot: Bot): Job | null {
     if (state.front.emptyCans <= config.front.emptyCans / 2) {
       const job = fetchJob(state, bot, 'emptyCans')
-      if (job) return job
-    }
-    for (const sheen of state.unlocks.sheens) {
-      if (state.front.sheens[sheen] > config.front.low.sheenUnits) continue
-      const job = fetchJob(state, bot, sheen)
       if (job) return job
     }
     for (const m of stationsOf(state, 'mixer')) {
@@ -1005,9 +1118,10 @@ export function runBots(
         if (me.carrying === null) {
           // Delivered (or not taken yet): take it from its shelf once.
           if (job.carried) return { kind: 'done' }
-          const shelf = stationsOf(state, shelfTypeFor(product))[0]
+          const type = shelfTypeFor(product)
+          const shelf = type ? stationsOf(state, type)[0] : undefined
           if (!shelf || stockAmount(state.stock, product) <= 0) return { kind: 'done' }
-          return press(shelf, 'takeSupply', undefined, product)
+          return press(shelf, 'takeSupply', product)
         }
         job.carried = true
         const type = supplyDestination(product)
@@ -1019,7 +1133,8 @@ export function runBots(
         // Can't go in now (full meanwhile, or the warehouse ran out): put it back.
         if (focus?.stationId === to.id && focus.action === 'unavailable') job.returning = true
         if (job.returning) {
-          const shelf = stationsOf(state, shelfTypeFor(product))[0]
+          const type = shelfTypeFor(product)
+          const shelf = type ? stationsOf(state, type)[0] : undefined
           return shelf ? press(shelf, 'returnSupply') : { kind: 'done' }
         }
         return press(to, isCartridge(product) ? 'installCartridge' : 'unloadCase')
@@ -1077,6 +1192,11 @@ export function runBots(
       }
       case 'lid': {
         let dest = stationOf(state, job.lid)
+        if (held && (held.state !== 'mixing' || pouredOunces(held) === 0)) {
+          // 8.1: not paint to lid (a base taken from the mixer by mistake): throw it away.
+          job.kind = 'bin'
+          return { kind: 'wait' }
+        }
         if (held) {
           if (!dest || canInSlot(state, dest.id, 0)) {
             // Its lid station was taken: another free one, else wait for one.
@@ -1102,6 +1222,10 @@ export function runBots(
         const source = stationOf(state, job.mixer)
         const inMixer = source && canInSlot(state, source.id, 0)
         if (!source || !inMixer || mixerWorking(state, source.id)) return { kind: 'done' }
+        // 8.1: only poured paint is lidded (another bot's base may have gone in meanwhile).
+        if (!pouredOut(inMixer) || bots.some((b) => b.job?.canId === inMixer.id)) {
+          return { kind: 'done' }
+        }
         return press(source, canTakeMorePaint(inMixer, config) ? 'openMixer' : 'pickUp')
       }
       case 'clearMixer': {
@@ -1114,10 +1238,19 @@ export function runBots(
         const me = state.players.find((p) => p.id === bot.id)
         if (me?.mixerLock) return { kind: 'input', input: { ...IDLE, action: 'mixerTake' } }
         const mixer = stationOf(state, job.mixer)
-        if (!mixer || !canInSlot(state, mixer.id, 0) || mixerWorking(state, mixer.id)) {
-          return { kind: 'done' }
+        // 8.1: a base left in a shaker: taken out once mixed.
+        if (mixer?.type === 'shaker' && job.target) {
+          const left = canInSlot(state, mixer.id, job.target.slot)
+          if (!left || (left.state !== 'baseShaking' && left.state !== 'baseMixed')) {
+            return { kind: 'done' }
+          }
+          if (!shakingDone(left, config)) return { kind: 'goto', tile: workTile(mixer) }
+          return press(mixer, 'pickUp')
         }
-        return press(mixer, 'openMixer')
+        const left = mixer && canInSlot(state, mixer.id, 0)
+        if (!mixer || !left || mixerWorking(state, mixer.id)) return { kind: 'done' }
+        // 8.1: a can poured away at the mixer (an empty can) doesn't open its panel: picked up.
+        return press(mixer, canTakeMorePaint(left, config, mixer) ? 'openMixer' : 'pickUp')
       }
       case 'bin': {
         if (!held) return { kind: 'done' }
@@ -1128,35 +1261,25 @@ export function runBots(
         const order = state.orders.find((o) => o.number === job.item?.order)
         const item = job.item && order?.items[job.item.index]
         const me = state.players.find((p) => p.id === bot.id)
+        const lockAt = me?.mixerLock ? stationOf(state, me.mixerLock.stationId) : undefined
+        if (me?.mixerLock && lockAt?.type === 'baseStation') {
+          return baseStep(state, me.mixerLock, item, job)
+        }
         if (me?.mixerLock) {
           job.panelTicks = (job.panelTicks ?? 0) + 1
-          if (!item) return { kind: 'input', input: { ...IDLE, action: 'mixerTake' } }
+          const inPanel = canInSlot(state, me.mixerLock.stationId, me.mixerLock.slot)
+          // 8.1: poured away (Empty takes the base too): take it back to the base station.
+          if (!item || (inPanel && inPanel.state !== 'baseMixed' && inPanel.state !== 'mixing')) {
+            job.panelTicks = undefined
+            return { kind: 'input', input: { ...IDLE, action: 'mixerTake' } }
+          }
           job.pours ??= plannedPours(
             item.color,
             item.amount,
             stationOf(state, me.mixerLock.stationId)
           )
-          // A moment to find each canister's key, then hold it as long as planned.
-          const next = job.pours[0]
-          // 5.11: after letting go, watch the pour run out before the next key or the READY light.
-          const tail = me.mixerLock.flow !== null && (job.held ?? 0) === 0
-          if (next) {
-            if ((job.paused ?? 0) < perKey || tail) {
-              job.paused = (job.paused ?? 0) + 1
-              return { kind: 'wait' }
-            }
-            job.held = (job.held ?? 0) + 1
-            if (job.held >= next.ticks) {
-              job.pours.shift()
-              job.held = 0
-              job.paused = 0
-            }
-            return { kind: 'pour', ingredient: next.ingredient }
-          }
-          if ((job.paused ?? 0) < perKey || tail) {
-            job.paused = (job.paused ?? 0) + 1
-            return { kind: 'wait' }
-          }
+          const pour = nextPour(job.pours, me.mixerLock.flow !== null, job)
+          if (pour) return pour
           // A look at the READY light (twice at most): short of the recipe, top it up; over it,
           // pour it away and start again.
           const fix = fixMix(state, me.mixerLock, item.color, item.amount, job)
@@ -1181,18 +1304,51 @@ export function runBots(
           return held ? { kind: 'wait' } : { kind: 'done' }
         }
         let mixer = stationOf(state, job.mixer)
-        const inMixer = mixer && canInSlot(state, mixer.id, 0)
         if (!held) {
-          if (job.canId && mixer && inMixer?.id === job.canId) return press(mixer, 'openMixer')
-          if (job.canId) return { kind: 'done' }
-          // 5.10: gone from the front meanwhile (the partner took the last): pick again.
-          if (state.front.emptyCans < 1 || state.front.sheens[item.sheen] < 1) {
+          const mine = job.canId ? state.cans.find((c) => c.id === job.canId) : undefined
+          if (job.canId && mine?.location.kind !== 'slot') return { kind: 'done' }
+          if (mine && mine.location.kind === 'slot') {
+            const at = stationOf(state, mine.location.stationId)
+            if (at?.type === 'shaker') {
+              // 8.1: its base mixing: wait in front of the shaker, then take it out.
+              if (!shakingDone(mine, config)) return { kind: 'goto', tile: workTile(at) }
+              return press(at, 'pickUp')
+            }
+            if (at && (at.type === 'mixer' || at.type === 'baseStation')) {
+              if (mixerWorking(state, at.id)) return { kind: 'done' }
+              return press(at, canTakeMorePaint(mine, config, at) ? 'openMixer' : 'pickUp')
+            }
             return { kind: 'done' }
           }
+          // 5.10: gone from the front meanwhile (the partner took the last): pick again.
+          if (state.front.emptyCans < 1) return { kind: 'done' }
           return press(canSupply, 'takeCan')
         }
         job.canId = held.id
-        if (held.sheen === null) return press(sheenSupply, 'chooseSheen', item.sheen)
+        if (held.state === 'empty') {
+          // 8.1: the base first, at the base station (its panel opens as the can goes in).
+          const there = canInSlot(state, baseStation.id, 0)
+          if (there || mixerWorking(state, baseStation.id)) return { kind: 'aside' }
+          return press(baseStation, 'place')
+        }
+        if (held.state === 'base') {
+          // Then mixed in a shaker: the slot it was heading for while still free, else the
+          // nearest free one.
+          const kept =
+            job.target && !canInSlot(state, job.target.stationId, job.target.slot)
+              ? job.target
+              : undefined
+          job.target = kept ?? freeShakerSlot(state, bot, hereOf(state, bot))
+          const shaker = job.target && stationOf(state, job.target.stationId)
+          if (!shaker) return { kind: 'aside' }
+          return press(shaker, 'place')
+        }
+        if (held.state !== 'baseMixed' && held.state !== 'mixing') {
+          job.kind = 'bin'
+          return { kind: 'wait' }
+        }
+        job.target = undefined
+        const inMixer = mixer && canInSlot(state, mixer.id, 0)
         if (!mixer || (inMixer && inMixer.id !== held.id) || mixerWorking(state, mixer.id)) {
           // Its mixer was taken meanwhile: another free one, else wait out of the way.
           const other = freeMixer(state, bot)
@@ -1295,7 +1451,7 @@ export function runBots(
         continue
       }
       const item = freeItems(state, claimed, config).find((i) => i.sheen === inMixer.sheen)
-      const missing = item && missingFor(state, bot, item.color, item.sheen, m)
+      const missing = item && missingFor(state, bot, item.color, m)
       if (pouredOunces(inMixer) === 0 && missing === 'wait') continue
       if (pouredOunces(inMixer) === 0 && item && missing && missing !== 'wait') return missing
       if (pouredOunces(inMixer) === 0 && item && !missing) {
@@ -1308,16 +1464,53 @@ export function runBots(
       }
       return { kind: 'clearMixer', mixer: m.id }
     }
-    const mixer = !me?.mixerLock ? freeMixer(state, bot) : undefined
+    // 8.1: a base left at the base station or in a shaker (lights out mid-job) that no bot's job
+    // is on: take it out (and throw it away).
+    const onIt = (can: Can) => bots.some((b) => b.job?.canId === can.id)
+    for (const at of [...stationsOf(state, 'baseStation'), ...stationsOf(state, 'shaker')]) {
+      for (let slot = 0; slot < at.slots; slot++) {
+        const left = canInSlot(state, at.id, slot)
+        if (!left || onIt(left) || mixerWorking(state, at.id)) continue
+        const base = ['empty', 'base', 'baseShaking', 'baseMixed'].includes(left.state)
+        if (!base || claimedBy(bot, 'mixer', at.id, ['clearMixer'])) continue
+        return { kind: 'clearMixer', mixer: at.id, target: { stationId: at.id, slot } }
+      }
+    }
+    // 8.1: a new can starts at the base station while few enough other bots have a base on the
+    // way (see `inFlight`, so bases never wait on each other for the shaker); its mixer is chosen once the base is mixed (a free one then), so the mixers aren't held
+    // through the base's shake.
+    const preparing = bots.filter((b) => {
+      if (b === bot || b.job?.kind !== 'start') return false
+      const can = b.job.canId ? state.cans.find((c) => c.id === b.job?.canId) : undefined
+      // A mixed base counts until it's in a mixer (held, it waits for one).
+      return (
+        !can ||
+        ['empty', 'base', 'baseShaking'].includes(can.state) ||
+        (can.state === 'baseMixed' && can.location.kind === 'player')
+      )
+    }).length
+    // As many as leave a shaker slot over (at least one), so bases never block the shaker.
+    const inFlight = Math.max(1, shakerSlots(state).length - 1)
+    const baseFree =
+      preparing < inFlight &&
+      !canInSlot(state, baseStation.id, 0) &&
+      !mixerWorking(state, baseStation.id) &&
+      !me?.mixerLock
+    const mixer = baseFree
+      ? (freeMixer(state, bot) ??
+        stationsOf(state, 'mixer').sort(
+          (a, b) => distance(here, workTile(a)) - distance(here, workTile(b))
+        )[0])
+      : undefined
     if (mixer) {
       // 5.10: of the oldest few items, start one the front already has everything for (as a
       // player would rather than throw away a canister's last ounces); else fetch what the
       // oldest one is missing.
       let fetch: Job | null = null
       for (const item of freeItems(state, claimed, config).slice(0, 3)) {
-        const missing = missingFor(state, bot, item.color, item.sheen, mixer)
+        const missing = missingFor(state, bot, item.color, mixer)
         if (missing === null) {
-          return { kind: 'start', item: { order: item.order, index: item.index }, mixer: mixer.id }
+          return { kind: 'start', item: { order: item.order, index: item.index } }
         }
         if (missing !== 'wait') fetch ??= missing
       }
@@ -1331,7 +1524,7 @@ export function runBots(
     'lidStation',
     'shaker',
     'canSupply',
-    'sheenSupply',
+    'baseStation',
     'register',
   ]
 
@@ -1492,7 +1685,6 @@ export function runBots(
         ...IDLE,
         action,
         ...(lidHold ? { hold: true } : {}),
-        ...(step.sheen ? { sheen: step.sheen } : {}),
         ...(step.supply ? { supply: step.supply } : {}),
       }
     }
@@ -1519,7 +1711,7 @@ export function runBots(
     ran += 1
     config = upgradedConfig(baseConfig, state.upgrades)
     canSupply = station(state, 'canSupply')
-    sheenSupply = station(state, 'sheenSupply')
+    baseStation = station(state, 'baseStation')
     register = station(state, 'register')
     bin = station(state, 'disposalBin')
     if (doRestock && stockLow(state)) state = restock(state, config)
@@ -1575,6 +1767,7 @@ export function runBots(
       }
     }
     state = tick(state, inputs, config)
+    options.onTick?.(state)
     // A cartridge put in a mixer: out of the bot's hands, and the warehouse's ounces went down.
     for (const p of before.players) {
       const product = p.carrying
@@ -1603,7 +1796,8 @@ export function runBots(
     const slots = shakerSlots(state)
     const shaking = slots.filter((ref) => {
       const can = canInSlot(state, ref.stationId, ref.slot)
-      return can?.state === 'shaking' && !shakingDone(can, config)
+      // 8.1: the base's open shake counts too.
+      return (can?.state === 'shaking' || can?.state === 'baseShaking') && !shakingDone(can, config)
     }).length
     report.shakerBusyTicks += shaking / Math.max(1, slots.length)
     const inShaker = slots[0] && canInSlot(state, slots[0].stationId, slots[0].slot)

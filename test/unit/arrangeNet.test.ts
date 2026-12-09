@@ -6,6 +6,7 @@ import {
   createGame,
   startingUnlocks,
   materialCost,
+  mixedBaseContents,
   toOunces,
   withMachines,
   type Direction,
@@ -141,13 +142,13 @@ describe('arranging machines in networked play', () => {
     const shelfCan = testCan(
       'can-1',
       { kind: 'slot', stationId: 'shelf-1', slot: 1 },
-      { sheen: 'matte', cost: materialCost(toOunces({}), 'matte') }
+      mixedBaseContents('matte')
     )
-    const poured = toOunces({ white: 2 })
+    const poured = { ...mixedBaseContents('matte'), ounces: toOunces({ white: 1 }) }
     const mixerCan = testCan(
       'can-2',
       { kind: 'slot', stationId: 'mixer-1', slot: 0 },
-      { sheen: 'matte', ounces: poured, state: 'mixing', cost: materialCost(poured, 'matte') }
+      { ...poured, state: 'mixing', cost: materialCost(poured) }
     )
     const initialState = { ...base, cans: [shelfCan, mixerCan], nextCanId: 3 }
     const pair = await netGamePair({ initialState, config: CONFIG })

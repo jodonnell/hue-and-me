@@ -6,6 +6,7 @@ import {
   createGame,
   finishedCanContents,
   materialCost,
+  mixedBaseContents,
   toOunces,
   type Config,
   type Customer,
@@ -193,8 +194,8 @@ describe('tickets in networked play', () => {
 
   it('keeps item statuses in sync as cans are made and thrown away', async () => {
     const start = storeWithOrders()
-    // The host holds a Matte can with an ounce of White at the disposal bin: it counts for #1
-    // (BLU-02 Matte), the oldest order it can still become.
+    // The host holds a Matte can with half an ounce of White on its base at the disposal bin: it
+    // counts for #1 (BLU-02 Matte), the oldest order it can still become.
     const initialState: GameState = {
       ...start,
       players: start.players.map((p) => (p.id === 'p1' ? { ...p, x: center(12), y: 2400 } : p)),
@@ -203,10 +204,10 @@ describe('tickets in networked play', () => {
           'can-1',
           { kind: 'player', playerId: 'p1' },
           {
-            sheen: 'matte',
+            ...mixedBaseContents('matte'),
             state: 'mixing',
-            ounces: toOunces({ white: 1 }),
-            cost: materialCost(toOunces({ white: 1 }), 'matte'),
+            ounces: toOunces({ white: 0.5 }),
+            cost: materialCost({ ...mixedBaseContents('matte'), ounces: toOunces({ white: 0.5 }) }),
           }
         ),
       ],
@@ -229,11 +230,6 @@ describe('tickets in networked play', () => {
 
   it('carries a 2 oz order to the guest, who completes it with a 2 oz can, paid once (7.2)', async () => {
     const start = storeWithOrders()
-    const small = (ounces: Parameters<typeof toOunces>[0]) => ({
-      ...finishedCanContents('BLU-02', 'matte'),
-      ounces: toOunces(ounces),
-      cost: materialCost(toOunces(ounces), 'matte'),
-    })
     // Customer #1 wants 2 oz of Sky Blue. The host stands by them with a full can, the guest with
     // a 2 oz one.
     const initialState: GameState = {
@@ -247,8 +243,16 @@ describe('tickets in networked play', () => {
           : { ...p, x: center(4), y: center(8) + 400 }
       ),
       cans: [
-        testCan('can-1', { kind: 'player', playerId: 'p1' }, small({ white: 3, blue: 1 })),
-        testCan('can-2', { kind: 'player', playerId: 'p2' }, small({ white: 1.5, blue: 0.5 })),
+        testCan(
+          'can-1',
+          { kind: 'player', playerId: 'p1' },
+          finishedCanContents('BLU-02', 'matte')
+        ),
+        testCan(
+          'can-2',
+          { kind: 'player', playerId: 'p2' },
+          finishedCanContents('BLU-02', 'matte', CONFIG, 200)
+        ),
       ],
       nextCanId: 3,
     }

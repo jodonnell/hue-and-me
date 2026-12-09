@@ -5,7 +5,6 @@ import {
   PLAYER_IDS,
   PRODUCT_IDS,
   QUICK_MESSAGE_IDS,
-  SHEEN_IDS,
   isProductId,
   cleanName,
   toCanReview,
@@ -16,6 +15,7 @@ import {
   toDayStep,
   toMachineMove,
   INGREDIENT_IDS,
+  BASE_LIQUID_IDS,
   type Apron,
   type Axis,
   type CanReview,
@@ -25,7 +25,7 @@ import {
   type EndDayVote,
   type TutorialCommand,
   type Focus,
-  type IngredientId,
+  type PourId,
   type LobbyError,
   type LobbyPlayer,
   type LobbyRequest,
@@ -95,7 +95,7 @@ export interface GuestInput {
    * The canister key held at the mixer panel (5.4: hold to pour); sent every tick it's down, like
    * `hold`. The host pours one tick of it if the guest is at the panel.
    */
-  pour?: IngredientId
+  pour?: PourId
   /**
    * True if the guest's pour was still flowing when it sent this input (5.11: it eases to a stop
    * over the inputs after the key is let go). Like a held key, such an input is never merged
@@ -210,7 +210,12 @@ type Fields = Record<string, unknown>
 
 const LOBBY_ERRORS: readonly LobbyError[] = ['unknownPlayer', 'emptyName', 'apronTaken', 'noApron']
 const COMMANDS: readonly PlayerAction[] = ['interact']
-const PANEL_COMMANDS: readonly PlayerAction[] = ['mixerCancel', 'mixerEmpty', 'mixerTake']
+const PANEL_COMMANDS: readonly PlayerAction[] = [
+  'mixerCancel',
+  'mixerEmpty',
+  'mixerTake',
+  'baseScoop',
+]
 const AXES: readonly Axis[] = [-1, 0, 1]
 
 /** Parses a JSON object from untrusted data, or returns `null`. */
@@ -391,7 +396,7 @@ function decodeGuestInput(value: unknown): GuestInput | null {
   const flowing = field(value, 'flowing')
   if (flowing !== undefined && typeof flowing !== 'boolean') return null
   const rawPour = field(value, 'pour')
-  const pour = INGREDIENT_IDS.find((i) => i === rawPour)
+  const pour = [...INGREDIENT_IDS, ...BASE_LIQUID_IDS].find((i) => i === rawPour)
   if (rawPour !== undefined && !pour) return null
   const input = decodeInputCommand(value)
   if (!input) return null
@@ -470,10 +475,6 @@ function decodeInputCommand(value: Fields): GuestInput | null {
   const seenFocus = decodeFocus(field(value, 'seenFocus'))
   if (!action || !seenFocus) return null
   if (seenFocus.action === 'unavailable') return null
-  if (seenFocus.action === 'chooseSheen') {
-    const sheen = SHEEN_IDS.find((s) => s === field(value, 'sheen'))
-    return sheen ? { seq, moveX, moveY, action, seenFocus, sheen } : null
-  }
   if (seenFocus.action === 'takeSupply') {
     // 5.10: the case or cartridge chosen in the warehouse shelf's picker (none for can cases).
     const supply = field(value, 'supply')

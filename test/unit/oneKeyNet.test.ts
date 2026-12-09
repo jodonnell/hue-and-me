@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   CONFIG,
+  baseShakeTicks,
   canInSlot,
-  emptyCanContents,
+  holdTicksFor,
   materialCost,
+  mixedBaseContents,
   mixerLockOf,
+  pourUnitsPerTick,
   orderItemPrice,
   queueSpots,
   shakeTicks,
@@ -17,7 +20,8 @@ import { netGamePair, positionOf } from './netGameHelpers'
 
 /*
  * 2.11: the whole loop played with the one interact key (E) in networked play. The host takes
- * the order; the guest makes the can (can, sheen, mixer, lid and hammer in one hold, shaker)
+ * the order; the guest makes the can (can, base station, the shaker for the base, mixer, lid and
+ * hammer in one hold, shaker)
  * and hands it to the customer, pressing nothing but Interact and the panels' buttons.
  */
 
@@ -81,24 +85,48 @@ describe('the full loop with one interact key, networked', () => {
     await press()
     expect(guestHud().carrying?.state).toBe('empty')
 
-    // Sheen supply: E opens the picker; choosing sends the sheen.
-    await walkTo({ x: 2500 })
-    expect(guestHud().focus?.action).toBe('chooseSheen')
-    await press()
-    expect(guestHud().sheenPicker).not.toBeNull()
-    pair.guest.sendPanel({ kind: 'chooseSheen', sheen: 'matte' })
-    await pair.run(300)
-    expect(guestHud().carrying?.sheen).toBe('matte')
+    /** Holds a key at the open panel long enough to pour about `units` (tail included). */
+    const pour = async (what: 'water' | 'resin' | 'white', units: number) => {
+      pair.guest.setPour(what)
+      await pair.run(holdTicksFor(units, pourUnitsPerTick()) * TICK_MS)
+      pair.guest.setPour(null)
+      await pair.run(400)
+    }
 
-    // Mixer: one E puts the can in and opens the panel; holding White pours; Enter takes it.
+    // Base station (8.1): one E puts the can in and opens the panel; holding Water and Resin
+    // pours a full can's base, and four scoops make it Matte; Take the can.
+    await walkTo({ x: 2500 })
+    expect(guestHud().focus).toMatchObject({ stationId: 'base-station', action: 'place' })
+    await press()
+    expect(guestHud().mixer).toMatchObject({ kind: 'base' })
+    await pour('water', 100)
+    await pour('resin', 100)
+    for (let i = 0; i < 4; i++) {
+      pair.guest.sendPanel({ kind: 'baseScoop' })
+      await pair.run(TICK_MS * 3)
+    }
+    pair.guest.sendPanel({ kind: 'mixerTake' })
+    await pair.run(300)
+    expect(guestHud().mixer).toBeNull()
+    expect(guestHud().carrying).toMatchObject({ state: 'base', sheen: null })
+
+    // Shaker: E puts the open base in for its short shake; E again once done takes it out mixed.
+    await walkTo({ x: 7500 })
+    expect(guestHud().focus).toMatchObject({ stationId: 'shaker-1', action: 'place' })
+    await press()
+    expect(canInSlot(host(), 'shaker-1', 0)?.state).toBe('baseShaking')
+    await pair.run(baseShakeTicks() * TICK_MS + 300)
+    expect(guestHud().focus).toMatchObject({ stationId: 'shaker-1', action: 'pickUp' })
+    await press()
+    expect(guestHud().carrying).toMatchObject({ state: 'baseMixed', sheen: 'matte' })
+
+    // Mixer: one E puts the can in and opens the panel; holding White pours a full can's 2 oz of
+    // pigments; Enter takes it.
     await walkTo({ x: 4500 })
     expect(guestHud().focus).toMatchObject({ stationId: 'mixer-1', action: 'place' })
     await press()
-    expect(guestHud().mixer).not.toBeNull()
-    pair.guest.setPour('white')
-    await pair.run(2000)
-    pair.guest.setPour(null)
-    await pair.run(200)
+    expect(guestHud().mixer).toMatchObject({ kind: 'mixer' })
+    await pour('white', 200)
     pair.guest.sendPanel({ kind: 'mixerTake' })
     await pair.run(300)
     expect(guestHud().mixer).toBeNull()
@@ -155,13 +183,14 @@ describe('the full loop with one interact key, networked', () => {
     expect(host().stats).toMatchObject({ cansSold: 1, customersServed: 1 })
     expect(host().cash).toBe(before + price + host().stats.tips)
     expect(guestHud().cash).toBe(host().cash)
-  })
+  }, 30_000)
 })
 
 describe("the mixer panel's Take the can, networked", () => {
   it('hands the guest its partly filled can and lets it walk at once', async () => {
     const start = openGame(22)
-    const ounces = { white: 2, yellow: 0, blue: 0, red: 0, black: 0 }
+    const ounces = { white: 100, yellow: 0, blue: 0, red: 0, black: 0 }
+    const contents = { ...mixedBaseContents('matte'), ounces, state: 'mixing' as const }
     const initialState: GameState = {
       ...start,
       players: start.players.map((p) =>
@@ -170,11 +199,8 @@ describe("the mixer panel's Take the can, networked", () => {
       cans: [
         {
           id: 'can-1',
-          ...emptyCanContents(),
-          sheen: 'matte',
-          ounces,
-          state: 'mixing',
-          cost: materialCost(ounces, 'matte'),
+          ...contents,
+          cost: materialCost(contents),
           location: { kind: 'slot', stationId: 'mixer-1', slot: 0 },
           assignment: null,
         },

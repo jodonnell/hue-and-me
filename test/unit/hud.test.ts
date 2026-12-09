@@ -1,5 +1,6 @@
 import { playerHudEqual, selectPlayerHud, shareHud, type PlayerHud } from '@/src/session/hud'
 import { startingUnlocks } from '@/src/sim/unlocks'
+import { mixedBaseContents } from '@/src/sim/cans'
 import { CONFIG } from '@/src/sim/config'
 import { zeroStats } from '@/src/sim/ledger'
 import type { GameState } from '@/src/sim/types'
@@ -27,7 +28,6 @@ describe('selectPlayerHud', () => {
         detail: null,
       },
       mixer: null,
-      sheenPicker: null,
       supplyPicker: null,
       notice: null,
       unlocks: { colors: startingUnlocks(CONFIG).colors, sheens: ['matte', 'semiGloss'] },
@@ -64,15 +64,21 @@ describe('selectPlayerHud', () => {
   it('shows the carried can and why the shaker refuses it', () => {
     const hud = selectPlayerHud(
       game({ x: 7500, y: 2400 }, [
-        testCan('can-4', { kind: 'player', playerId: 'p1' }, { sheen: 'matte' }),
+        testCan(
+          'can-4',
+          { kind: 'player', playerId: 'p1' },
+          { ...mixedBaseContents('matte'), ounces: { ...ZERO, white: 50 }, state: 'mixing' }
+        ),
       ]),
       'p1'
     )
     expect(hud.carrying).toEqual({
       id: 'can-4',
       sheen: 'matte',
-      ounces: { white: 0, yellow: 0, blue: 0, red: 0, black: 0 },
-      state: 'empty',
+      ounces: { white: 50, yellow: 0, blue: 0, red: 0, black: 0 },
+      water: 100,
+      resin: 100,
+      state: 'mixing',
       count: 1,
       orderNumber: null,
     })
@@ -99,6 +105,8 @@ describe('playerHudEqual', () => {
       id: 'can-1',
       sheen: null,
       ounces: { ...ZERO },
+      water: 0,
+      resin: 0,
       state: 'empty',
       count: 1,
       orderNumber: null,
@@ -109,6 +117,8 @@ describe('playerHudEqual', () => {
       { ...can, id: 'can-2' },
       { ...can, sheen: 'matte' as const },
       { ...can, ounces: { ...ZERO, blue: 1 } },
+      { ...can, water: 100 },
+      { ...can, resin: 100 },
       { ...can, state: 'mixing' as const },
     ]) {
       expect(playerHudEqual(carrying, { ...carrying, carrying: changed })).toBe(false)

@@ -4,6 +4,12 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 
 ## Open
 
+- **Pouring tolerances with bases (8.1).** Default: halved for a full can (perfect ±0.125 oz, sale ±0.375 oz, at least ±0.08 / ±0.1 oz on small cans), since the pigments are now half the can and the old ±0.75 oz would let a can missing a pigment sell. This makes the bots redo many more mixes and is the main reason the economy targets are loosened until 8.5. Alternative: keep today's ±0.25 / ±0.75 oz (the bots then do much better) and accept looser color matching.
+- **Base station panel keys (8.1).** Default: hold 1 for Water, 2 for Resin, 3 adds a scoop, Backspace empties the can, Enter takes it. 8.2 redraws the panel.
+- **A base with only water, or only resin (8.1).** Default: the shaker takes any base with some water or resin (only a can with just powder is refused, "Pour the base first."); a wrong base simply won't sell. Alternative: refuse a base missing either liquid.
+- **Old saves (8.1).** Default: format 17 and older saves load without the cans they kept (their paint has no base), with the starting resin and powder; sheen units are dropped.
+- **Resin and powder before 8.4 (8.1).** Default: the base station draws them straight from warehouse stock (no front level or restocking trip yet); 8.4 adds shelves, front levels and restocking.
+
 - **Which shelf an upgrade goes to (playtest: shelves).** Default: the first 2-slot shelf in config order (the starting shelf, then the front shelves, then the warehouse ones); the shop says how many are at 4 slots. Alternative: pick the shelf to upgrade (in the shop or by standing at it).
 - **Shelf price growth (playtest: shelves).** Default: every shelf purchase (front, warehouse or upgrade) makes the next one 20% dearer, rounded to $5 (all 15 purchases $3,700–4,750). Alternative: a gentler 10–15%, or growth per kind (front shelves only get dearer with front shelves).
 - **Machine room at the start drops from 20 to 18 (playtest: shelves).** Default: the two warehouse shelf spots are kept clear before they're bought, like the front ones (6.8), so two fewer machine places at the start. Alternative: build a new shelf at the first free spot when bought, keeping 20.

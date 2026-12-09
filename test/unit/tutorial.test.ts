@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  holdTicksFor,
+  pourUnitsPerTick,
   CONFIG,
   TUTORIAL_STEPS,
   captureCampaign,
@@ -108,17 +110,28 @@ describe('each step', () => {
     expect(targets(d.state)).toEqual(['canSupply'])
     d.standAt('p1', 'canSupply')
     d.interact('p1', 'takeCan')
-    expect(targets(d.state)).toEqual(['sheenSupply'])
+    // 8.1: the base station, then the shaker to mix the base, then the mixer.
+    expect(targets(d.state)).toEqual(['baseStation'])
     expect(step(d.state)).toBe('canAndSheen')
-    d.standAt('p1', 'sheenSupply')
-    d.interact('p1', 'chooseSheen', { sheen: 'matte' })
+    d.standAt('p1', 'baseStation')
+    d.interact('p1', 'place')
+    d.step({ p1: { moveX: 0, moveY: 0, pour: 'water' } })
+    d.step({ p1: { moveX: 0, moveY: 0, action: 'mixerTake' } })
+    expect(targets(d.state)).toEqual(['shaker'])
+    expect(step(d.state)).toBe('canAndSheen')
+    d.step({ p1: { moveX: 0, moveY: 0, action: 'mixerEmpty' } })
+    d.prepareBase('p1', 'matte')
     d.step()
     expect(step(d.state)).toBe('pour')
     expect(targets(d.state)).toEqual(['mixer'])
 
     d.standAt('p1', 'mixer')
     d.interact('p1', 'place')
-    for (let i = 0; i < 40; i++) d.step({ p1: { moveX: 0, moveY: 0, pour: 'white' } })
+    // 8.1: a full can's 2 oz of White on its base.
+    for (let i = 0; i < holdTicksFor(200, pourUnitsPerTick()); i++) {
+      d.step({ p1: { moveX: 0, moveY: 0, pour: 'white' } })
+    }
+    for (let i = 0; i < 10; i++) d.step()
     // Poured, but still in the mixer: not yet.
     expect(step(d.state)).toBe('pour')
     d.step({ p1: { moveX: 0, moveY: 0, action: 'mixerTake' } })
@@ -285,8 +298,7 @@ describe('the whole tutorial', () => {
     // A can with a sheen while still at the walking step.
     d.standAt('p1', 'canSupply')
     d.interact('p1', 'takeCan')
-    d.standAt('p1', 'sheenSupply')
-    d.interact('p1', 'chooseSheen', { sheen: 'matte' })
+    d.prepareBase('p1', 'matte')
     expect(d.state.tutorial?.reached).toContain('sheen')
     expect(step(d.state)).toBe('move')
     d.walk('p1', tutorialMoveTicks() * 2)

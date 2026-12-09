@@ -170,13 +170,20 @@ describe('snapshot messages', () => {
       { cans: [{ ...inSlot, ounces: { ...inSlot.ounces, red: 101 } }] }, // over the can (5 oz)
       { cans: [{ ...inSlot, ounces: { ...inSlot.ounces, white: 0.5 } }] },
       { cans: [{ ...inSlot, ounces: { ...inSlot.ounces, red: undefined as never } }] },
+      { cans: [{ ...inSlot, resin: -1 }] },
+      { cans: [{ ...inSlot, water: 0, resin: 0 }] }, // paint without a base
+      { cans: [{ ...inSlot, scoops: 9 }] },
+      { cans: [{ ...inSlot, sheen: 'matte' }] }, // not the sheen its scoops make
+      { cans: [{ ...carried, water: 50 }] }, // empty with a base
       { cans: [{ ...inSlot, hammerTicks: 3 }] },
       { cans: [{ ...inSlot, cost: -1 }] },
       { cans: [{ ...inSlot, cost: inSlot.cost + 1 }] }, // not the contents' cost
       { cans: [{ ...carried, ounces: { ...carried.ounces, white: 1 } }] }, // empty with paint
       { stock: { ...game.stock, emptyCans: -1 } },
       { stock: { ...game.stock, emptyCans: NET_CONFIG.maxStockAmount + 1 } },
-      { stock: { ...game.stock, sheens: { ...game.stock.sheens, satin: 1.5 } } },
+      { stock: { ...game.stock, resin: 1.5 } },
+      { stock: { ...game.stock, powder: -1 } },
+      { stock: { ...game.stock, resin: undefined as never } },
       { stock: { ...game.stock, ounces: { white: 1 } as never } },
       { stock: undefined as never },
       { unlocks: { ...game.unlocks, colors: ['NOPE-01'] } },

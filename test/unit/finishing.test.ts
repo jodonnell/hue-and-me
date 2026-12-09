@@ -1,6 +1,6 @@
-import { finishedCanContents } from '@/src/sim/cans'
-import { CONFIG, hammerTicks, shakeTicks } from '@/src/sim/config'
-import { placeProblem } from '@/src/sim/finishing'
+import { finishedCanContents, mixedBaseContents } from '@/src/sim/cans'
+import { CONFIG, baseShakeTicks, hammerTicks, shakeTicks } from '@/src/sim/config'
+import { advanceShakers, placeProblem } from '@/src/sim/finishing'
 import { tick } from '@/src/sim/game'
 import { canInSlot, carriedCan, findFocus, unavailableReason } from '@/src/sim/interaction'
 import { materialCost, toOunces } from '@/src/sim/paint'
@@ -29,6 +29,7 @@ const LID_SLOT = { kind: 'slot', stationId: 'lid-station-1', slot: 0 } as const
 const SHAKER_SLOT = { kind: 'slot', stationId: 'shaker-1', slot: 0 } as const
 const HAMMER = hammerTicks(CONFIG)
 const SHAKE = shakeTicks(CONFIG)
+const BASE_SHAKE = baseShakeTicks(CONFIG)
 
 function station(id: string): Station {
   const found = CONFIG.store.stations.find((s) => s.id === id)
@@ -40,10 +41,10 @@ function game(p1: { x: number; y: number }, p2 = PARKED, cans: Can[] = []): Game
   return { ...gameWithPlayers(CONFIG, { p1, p2 }), cans, nextCanId: cans.length + 1 }
 }
 
-/** A full can of White with a sheen: what the mixer makes, ready for a lid. */
+/** A full can of White on a Matte base: what the mixer makes, ready for a lid. */
 function fullContents(extra: Partial<CanContents> = {}): Partial<CanContents> {
-  const ounces = toOunces({ white: 4 })
-  return { sheen: 'matte', ounces, state: 'mixing', cost: materialCost(ounces, 'matte'), ...extra }
+  const paint = finishedCanContents('WHT-01', 'matte')
+  return { ...paint, state: 'mixing', hammerTicks: 0, shakeTicks: 0, ...extra }
 }
 
 function held(playerId: PlayerId, contents: Partial<CanContents> = {}, id = 'can-1'): Can {
@@ -81,18 +82,20 @@ function shakerCan(state: GameState): Can | undefined {
 }
 
 describe('the lid station', () => {
-  it('takes 2.5 s (50 ticks) of hammering, the shaker 15 s (300 ticks)', () => {
+  it('takes 2.5 s (50 ticks) of hammering, the shaker 15 s (300 ticks), 6 s for a base', () => {
     expect(HAMMER).toBe(50)
     expect(SHAKE).toBe(300)
+    expect(BASE_SHAKE).toBe(120)
   })
 
   it.each([
-    ['an empty can without a sheen', {}, 'Needs a sheen.'],
+    ['an empty can', {}, 'Pour some paint first.'],
     [
-      'an empty can with a sheen',
-      { sheen: 'matte', cost: materialCost(toOunces({}), 'matte') },
-      'Pour some paint first.',
+      'an unmixed base',
+      { ...mixedBaseContents('matte'), sheen: null, state: 'base' },
+      'Mix the base first.',
     ],
+    ['a mixed base', mixedBaseContents('matte'), 'Add pigments at the mixer first.'],
     ['a sealed can', sealedContents(), 'Already sealed.'],
   ] as [string, Partial<CanContents>, string][])(
     'refuses %s, saying why, and keeps it in the player’s hands',
@@ -109,11 +112,12 @@ describe('the lid station', () => {
   )
 
   it('lids any can with paint in it (5.4): how much is up to the player', () => {
-    const partial = {
-      sheen: 'matte' as const,
-      state: 'mixing' as const,
-      ounces: toOunces({ white: 3.2 }),
-      cost: materialCost(toOunces({ white: 3.2 }), 'matte'),
+    const ounces = toOunces({ white: 1.6 })
+    const partial: Partial<CanContents> = {
+      ...mixedBaseContents('matte'),
+      state: 'mixing',
+      ounces,
+      cost: materialCost({ ...mixedBaseContents('matte'), ounces }),
     }
     const state = game(AT_LID, PARKED, [held('p1', partial)])
     expect(findFocus(state, 'p1')?.action).toBe('place')
@@ -321,17 +325,25 @@ describe('holding interact never does anything but hammer', () => {
 
 describe('the shaker', () => {
   it.each([
-    ['an empty can', {}],
-    ['a can being mixed', fullContents()],
-    ['a loose lid', fullContents({ state: 'looseLid' })],
-    ['a part-hammered lid', fullContents({ state: 'hammering', hammerTicks: 10 })],
-  ] as [string, Partial<CanContents>][])('refuses %s: seal the can first', (_name, contents) => {
-    const state = game(AT_SHAKER, PARKED, [held('p1', contents)])
-    const focus = findFocus(state, 'p1')
-    expect(focus).toEqual({ stationId: 'shaker-1', slot: 0, action: 'unavailable' })
-    expect(unavailableReason(state, 'p1', focus)).toBe('Seal the can first.')
-    expect(step(state, { p1: { action: 'interact' } }).cans).toEqual(state.cans)
-  })
+    ['an empty can', {}, 'Prepare a base first.'],
+    ['a mixed base', mixedBaseContents('matte'), 'The base is already mixed.'],
+    ['a can being mixed', fullContents(), 'Seal the can first.'],
+    ['a loose lid', fullContents({ state: 'looseLid' }), 'Seal the can first.'],
+    [
+      'a part-hammered lid',
+      fullContents({ state: 'hammering', hammerTicks: 10 }),
+      'Seal the can first.',
+    ],
+  ] as [string, Partial<CanContents>, string][])(
+    'refuses %s, saying why',
+    (_name, contents, reason) => {
+      const state = game(AT_SHAKER, PARKED, [held('p1', contents)])
+      const focus = findFocus(state, 'p1')
+      expect(focus).toEqual({ stationId: 'shaker-1', slot: 0, action: 'unavailable' })
+      expect(unavailableReason(state, 'p1', focus)).toBe(reason)
+      expect(step(state, { p1: { action: 'interact' } }).cans).toEqual(state.cans)
+    }
+  )
 
   it('refuses finished paint', () => {
     const can = testCan(
@@ -342,6 +354,34 @@ describe('the shaker', () => {
     expect(placeProblem(station('shaker-1'), can)).toBe('Already shaken.')
     const state = game(AT_SHAKER, PARKED, [can])
     expect(unavailableReason(state, 'p1', findFocus(state, 'p1'))).toBe('Already shaken.')
+  })
+
+  it('mixes an open base in its own short shake, its scoops giving it its sheen (8.1)', () => {
+    const unmixed = { ...mixedBaseContents('satin'), sheen: null, state: 'base' as const }
+    let state = game(AT_SHAKER, PARKED, [held('p1', unmixed)])
+    expect(findFocus(state, 'p1')?.action).toBe('place')
+    state = step(state, { p1: { action: 'interact' } })
+    expect(shakerCan(state)).toMatchObject({ state: 'baseShaking', shakeTicks: 0 })
+    state = run(state, BASE_SHAKE - 1)
+    expect(unavailableReason(state, 'p1', findFocus(state, 'p1'))).toBe('Still shaking.')
+    state = step(state)
+    state = step(state, { p1: { action: 'interact' } })
+    expect(carriedCan(state, 'p1')).toMatchObject({
+      id: 'can-1',
+      state: 'baseMixed',
+      sheen: 'satin',
+      scoops: 2,
+    })
+  })
+
+  it('only shakes cans in a shaker: a shaking can left anywhere else stays as it is', () => {
+    const onShelf = testCan(
+      'can-1',
+      { kind: 'slot', stationId: 'shelf-1', slot: 0 },
+      { ...mixedBaseContents('satin'), sheen: null, state: 'baseShaking', shakeTicks: 5 }
+    )
+    const state = game(AT_SHAKER, PARKED, [onShelf])
+    expect(advanceShakers(state, state).cans).toEqual(state.cans)
   })
 
   it('says it is busy to a player carrying another can', () => {
@@ -431,7 +471,7 @@ describe('the shaker', () => {
     state = step(state, { p1: { action: 'interact' } })
     const can = carriedCan(state, 'p1')
     expect(can).toMatchObject({ id: 'can-1', state: 'finished' })
-    expect(can?.cost).toBe(materialCost(toOunces({ white: 4 }), 'matte'))
+    expect(can?.cost).toBe(finishedCanContents('WHT-01', 'matte').cost)
     expect(state.cans).toHaveLength(1)
   })
 })

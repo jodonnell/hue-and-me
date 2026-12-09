@@ -22,6 +22,10 @@ import {
   TUTORIAL_STEPS,
   createTutorialGame,
   holdTicksFor,
+  amountParts,
+  baseShakeTicks,
+  recipeUnits,
+  scoopsForSheen,
   pourUnitsPerTick,
   toUnits,
   tutorialMoveTicks,
@@ -52,7 +56,15 @@ export interface Driver {
   tutorial(id: PlayerId, command: TutorialCommand): void
   /** Takes the first queueing customer's order at the register. */
   takeOrder(id: PlayerId): void
-  /** Makes a can of `ounces` in `sheen` and shakes it, ending with it in `id`'s hands. */
+  /**
+   * Prepares a full can's base for `sheen` (8.1: water, resin and its scoops at the base station,
+   * mixed in the shaker), ending with the mixed base in `id`'s hands.
+   */
+  prepareBase(id: PlayerId, sheen: SheenId): void
+  /**
+   * Makes a can with `ounces` of pigments on a base for `sheen` and shakes it, ending with it in
+   * `id`'s hands.
+   */
   makePaint(id: PlayerId, sheen: SheenId, ounces: Partial<Record<IngredientId, number>>): void
   /** Sets the carried can on the front counter and waits for its customer to take it. */
   setOnCounter(id: PlayerId): void
@@ -147,14 +159,38 @@ export function createDriver(start: GameState, config: Config = CONFIG): Driver 
       driver.interact(id, 'takeOrder')
       driver.until((s) => s.nextOrderNumber > before, 'the order revealed')
     },
+    prepareBase(id, sheen) {
+      const held = () =>
+        driver.state.cans.find((c) => c.location.kind === 'player' && c.location.playerId === id)
+      const me = () => driver.state.players.find((p) => p.id === id)
+      driver.standAt(id, 'baseStation')
+      driver.interact(id, 'place')
+      if (!me()?.mixerLock) throw new Error('The base station panel did not open')
+      const parts = amountParts(recipeUnits(config), config)
+      for (const liquid of ['water', 'resin'] as const) {
+        const ticks = holdTicksFor(parts[liquid], pourUnitsPerTick(config), config)
+        for (let i = 0; i < ticks; i++) driver.step({ [id]: { ...IDLE, pour: liquid } })
+        while (me()?.mixerLock?.flow) driver.step({ [id]: IDLE })
+      }
+      for (let i = 0; i < scoopsForSheen(sheen, config); i++) {
+        driver.step({ [id]: { ...IDLE, action: 'baseScoop' } })
+      }
+      driver.step({ [id]: { ...IDLE, action: 'mixerTake' } })
+      if (held()?.state !== 'base') throw new Error(`No base: ${held()?.state}`)
+      driver.standAt(id, 'shaker')
+      driver.interact(id, 'place')
+      for (let i = 0; i < baseShakeTicks(config) + 2; i++) driver.step()
+      driver.interact(id, 'pickUp')
+      if (held()?.state !== 'baseMixed' || held()?.sheen !== sheen) {
+        throw new Error(`Base not mixed: ${held()?.state} ${held()?.sheen}`)
+      }
+    },
     makePaint(id, sheen, ounces) {
       const held = () =>
         driver.state.cans.find((c) => c.location.kind === 'player' && c.location.playerId === id)
       driver.standAt(id, 'canSupply')
       driver.interact(id, 'takeCan')
-      driver.standAt(id, 'sheenSupply')
-      driver.interact(id, 'chooseSheen', { sheen })
-      if (held()?.sheen !== sheen) throw new Error('No sheen on the can')
+      driver.prepareBase(id, sheen)
       driver.standAt(id, 'mixer')
       driver.interact(id, 'place')
       const me = () => driver.state.players.find((p) => p.id === id)
@@ -237,13 +273,13 @@ export function doTutorialStep(d: Driver, id: TutorialStepId, players: ('p1' | '
     case 'canAndSheen':
       d.standAt('p1', 'canSupply')
       d.interact('p1', 'takeCan')
-      d.standAt('p1', 'sheenSupply')
-      d.interact('p1', 'chooseSheen', { sheen: c.firstOrder.sheen })
+      d.prepareBase('p1', c.firstOrder.sheen)
       return
     case 'pour':
       d.standAt('p1', 'mixer')
       d.interact('p1', 'place')
-      for (let i = 0; i < holdTicksFor(400, pourUnitsPerTick()); i++) {
+      // 8.1: a full can's pigments are 2 oz (on its 2 oz base).
+      for (let i = 0; i < holdTicksFor(200, pourUnitsPerTick()); i++) {
         d.step({ p1: { moveX: 0, moveY: 0, pour: 'white' } })
       }
       // The tail after letting go (5.11).
@@ -298,7 +334,7 @@ export function doTutorialStep(d: Driver, id: TutorialStepId, players: ('p1' | '
     case 'mixing':
       d.until((s) => s.day.phase === 'open', 'the store open again')
       d.takeOrder('p1')
-      d.makePaint('p1', c.mixOrder.sheen, { white: 3, yellow: 1 })
+      d.makePaint('p1', c.mixOrder.sheen, { white: 1.5, yellow: 0.5 })
       d.setOnCounter('p1')
       d.until((s) => step(s) === 'done', 'the mixing customer leaving happy')
       return

@@ -32,7 +32,6 @@ import type { CartLine, GameState, MachineKind, UpgradeId, Upgrades } from './ty
 /** Every store upgrade, in shop order. */
 export const UPGRADE_IDS: readonly UpgradeId[] = [
   'canSupply',
-  'sheenSupply',
   'canisters',
   'shoes',
   'nozzles',
@@ -201,12 +200,10 @@ export function upgradedConfig(config: Config, upgrades: Readonly<Upgrades> | un
 
 function applyUpgrades(base: Config, value: (id: UpgradeId) => number | null): Config {
   const cans = value('canSupply')
-  const sheens = value('sheenSupply')
   const canister = value('canisters')
   const front = {
     ...base.front,
     emptyCans: cans ?? base.front.emptyCans,
-    sheenUnits: sheens ?? base.front.sheenUnits,
     canisterOunces: canister ?? base.front.canisterOunces,
   }
 

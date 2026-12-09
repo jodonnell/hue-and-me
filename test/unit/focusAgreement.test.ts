@@ -7,6 +7,7 @@ import {
   interactionPoint,
   unavailableReason,
 } from '@/src/sim/interaction'
+import { finishedCanContents, mixedBaseContents } from '@/src/sim/cans'
 import { toOunces } from '@/src/sim/paint'
 import type { Can, CanContents, GameState, ProductId } from '@/src/sim/types'
 import { gameWithPlayers, testCan } from './simHelpers'
@@ -45,19 +46,20 @@ type Held =
 const HELD: Record<string, Held> = {
   nothing: { kind: 'nothing' },
   'a new empty can': { kind: 'can', contents: {} },
-  'an empty can with a sheen': { kind: 'can', contents: { sheen: 'matte' } },
+  'an unmixed base': {
+    kind: 'can',
+    contents: { ...mixedBaseContents('matte'), sheen: null, state: 'base' },
+  },
+  'a mixed base': { kind: 'can', contents: mixedBaseContents('matte') },
   'a can being mixed': {
     kind: 'can',
-    contents: { sheen: 'matte', ounces: toOunces({ white: 2 }), state: 'mixing' },
+    contents: { ...mixedBaseContents('matte'), ounces: toOunces({ white: 1 }), state: 'mixing' },
   },
   'a sealed can': {
     kind: 'can',
-    contents: { sheen: 'matte', ounces: toOunces({ white: 4 }), state: 'sealed' },
+    contents: { ...finishedCanContents('WHT-01', 'matte'), state: 'sealed', shakeTicks: 0 },
   },
-  'a finished can': {
-    kind: 'can',
-    contents: { sheen: 'matte', ounces: toOunces({ white: 4 }), state: 'finished' },
-  },
+  'a finished can': { kind: 'can', contents: finishedCanContents('WHT-01', 'matte') },
   'a case of cans': { kind: 'supply', product: 'emptyCans' },
   'a white cartridge': { kind: 'supply', product: 'white' },
 }
@@ -103,7 +105,7 @@ const PLACES: Record<string, Place> = {
     ],
   },
   'the empty shaker': { at: standAt('shaker-1', 0), cans: [] },
-  'the sheen supply': { at: standAt('sheen-supply', null), cans: [] },
+  'the base station': { at: standAt('base-station', 0), cans: [] },
   'an empty can supply': {
     at: standAt('can-supply', null),
     cans: [],
@@ -132,10 +134,7 @@ function scene(placeName: string, heldName: string): GameState {
 /** Interact at `state` with the focus the sim works out (a picker's choice made, where needed). */
 function interact(state: GameState): GameState {
   const focus = findFocus(state, 'p1')
-  return applyAction(state, 'p1', 'interact', focus, CONFIG, {
-    sheen: 'matte',
-    supply: 'emptyCans',
-  })
+  return applyAction(state, 'p1', 'interact', focus, CONFIG, { supply: 'emptyCans' })
 }
 
 describe('the focus agrees with what Interact does (6.1)', () => {
@@ -183,9 +182,8 @@ describe('the focus agrees with what Interact does (6.1)', () => {
     expect(markedFocus(findFocus(scene('a full front counter', 'nothing'), 'p1'))).toMatchObject({
       action: 'pickUp',
     })
-    // Choosing a sheen needs a can, and an empty can supply has none: no mark, but the HUD
-    // still says why.
-    for (const place of ['the sheen supply', 'an empty can supply']) {
+    // An empty can supply has no can to take: no mark, but the HUD still says why.
+    for (const place of ['an empty can supply']) {
       const state = scene(place, 'nothing')
       const focus = findFocus(state, 'p1')
       expect(focus?.action).toBe('unavailable')
@@ -196,8 +194,11 @@ describe('the focus agrees with what Interact does (6.1)', () => {
 
   it('marks no machine that refuses what the player holds, but still says why', () => {
     const refusals: [string, string, string][] = [
-      ['the mixer', 'a new empty can', 'Choose a sheen first.'],
-      ['the empty shaker', 'a new empty can', 'Seal the can first.'],
+      ['the mixer', 'a new empty can', 'Prepare a base first.'],
+      ['the mixer', 'an unmixed base', 'Mix the base first.'],
+      ['the base station', 'a mixed base', ''],
+      ['the empty shaker', 'a new empty can', 'Prepare a base first.'],
+      ['the empty shaker', 'a can being mixed', 'Seal the can first.'],
       ['the empty shaker', 'a finished can', 'Already shaken.'],
       ['a busy shaker', 'a sealed can', ''],
       ['the mixer', 'a case of cans', ''],
@@ -214,9 +215,10 @@ describe('the focus agrees with what Interact does (6.1)', () => {
       else expect(said).toBeTruthy()
     }
     // The same machine marked once it would take the item.
-    expect(
-      markedFocus(findFocus(scene('the mixer', 'an empty can with a sheen'), 'p1'))
-    ).toMatchObject({ stationId: 'mixer-1', action: 'place' })
+    expect(markedFocus(findFocus(scene('the mixer', 'a mixed base'), 'p1'))).toMatchObject({
+      stationId: 'mixer-1',
+      action: 'place',
+    })
     expect(
       markedFocus(findFocus(scene('a mixer with empty canisters', 'a white cartridge'), 'p1'))
     ).toMatchObject({ stationId: 'mixer-1', action: 'installCartridge' })

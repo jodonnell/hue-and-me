@@ -8,6 +8,7 @@ import {
   captureCampaign,
   createLobbyAs,
   finishedCanContents,
+  mixedBaseContents,
   changeCart,
   confirmDay,
   createGame,
@@ -47,7 +48,7 @@ import {
   type BuiltShelf,
 } from '@/src/sim'
 import { fullShelves, sampleShelfStages, slotsOf } from './shelfHelpers'
-import { materialCost, toOunces } from '@/src/sim/paint'
+import { toOunces } from '@/src/sim/paint'
 import { decodeLayout } from '@/src/net/gameCodec'
 import { promptText } from '@/src/ui/prompts'
 import { reviewCanPlace } from '@/src/ui/dayText'
@@ -163,10 +164,10 @@ function canOf(state: GameState, id: string): Can {
   return can
 }
 
-/** A full can of White with a sheen (what the mixer makes), with these changes. */
+/** A full can of White on a Matte base (what the mixer makes), with these changes. */
 function full(extra: Partial<CanContents> = {}): Partial<CanContents> {
-  const ounces = toOunces({ white: CONFIG.canSizeOunces })
-  return { sheen: 'matte', ounces, state: 'mixing', cost: materialCost(ounces, 'matte'), ...extra }
+  const paint = finishedCanContents('WHT-01', 'matte')
+  return { ...paint, state: 'mixing', hammerTicks: 0, shakeTicks: 0, ...extra }
 }
 
 const inSlot = (stationId: string, slot = 0) => ({ kind: 'slot', stationId, slot }) as const
@@ -364,7 +365,7 @@ describe('where machines go', () => {
             ? full({ state: 'sealed', hammerTicks: hammerTicks(CONFIG) })
             : s.type === 'lidStation'
               ? full()
-              : { sheen: 'matte' }
+              : mixedBaseContents('matte')
         for (const spot of interactionTiles(s)) {
           const state: GameState = {
             ...base,
@@ -505,10 +506,7 @@ describe('how each machine works', () => {
           canisters: [...opened.front.canisters, { stationId: id, ounces: toOunces({ white: 8 }) }],
         },
       }
-      const can = testCan('can-1', inSlot(id), {
-        sheen: 'matte',
-        cost: materialCost(toOunces({}), 'matte'),
-      })
+      const can = testCan('can-1', inSlot(id), mixedBaseContents('matte'))
       let s = step(standAt({ ...state, cans: [can], nextCanId: 2 }, 'p1', station(state, id)), {
         p1: { action: 'interact' },
       })
@@ -593,14 +591,14 @@ describe('machine states', () => {
       ['lid-station-1', 'lidStation', 'available'],
       ['shaker-1', 'shaker', 'available'],
     ])
-    const custom = toOunces({ white: 2, yellow: 2 })
+    const custom = toOunces({ white: 1, yellow: 1 })
     const states = openWith(
       ['dualShaker'],
       [
         testCan('can-1', inSlot('mixer-1'), {
-          sheen: 'matte',
-          // 7.2: short of any amount of any color (1 oz of White would be 1 oz White).
-          ounces: toOunces({ white: 1.6 }),
+          ...mixedBaseContents('matte'),
+          // 7.2: short of any amount of any color.
+          ounces: toOunces({ white: 0.8 }),
           state: 'mixing',
         }),
         testCan(
@@ -735,5 +733,14 @@ describe('cans in bought machines', () => {
       'at lid station 2',
       'in shaker 1',
     ])
+  })
+
+  it('names a can left at the base station in the round-end review (8.1)', () => {
+    const state: GameState = {
+      ...openWith([]),
+      cans: [testCan('can-1', inSlot('base-station'), mixedBaseContents('satin'))],
+    }
+    const review = selectReview({ ...state, day: { ...state.day, phase: 'results' } }, 'p1')
+    expect(review.cans.map((c) => reviewCanPlace(c, 'Theo'))).toEqual(['at the base station'])
   })
 })

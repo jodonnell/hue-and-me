@@ -7,6 +7,7 @@ import {
   easedPourUnits,
   emptyCanContents,
   materialCost,
+  mixedBaseContents,
   mixerLockOf,
   pourUnitsPerTick,
   tick,
@@ -19,15 +20,14 @@ import { openGame } from './simHelpers'
 
 const TICK_MS = 1000 / CONFIG.tickRate
 const AT_MIXER = { x: 4500, y: 2400 }
-const AT_SHEENS = { x: 2500, y: 2400 }
+const AT_BASE = { x: 2500, y: 2400 }
 const ASIDE = { x: 5500, y: 4500 }
 
+/** A mixed Matte base in the mixer. */
 function mixerCan(): Can {
   return {
     id: 'can-1',
-    ...emptyCanContents(),
-    sheen: 'matte',
-    cost: materialCost(toOunces({}), 'matte'),
+    ...mixedBaseContents('matte'),
     location: { kind: 'slot', stationId: 'mixer-1', slot: 0 },
     assignment: null,
   }
@@ -56,7 +56,7 @@ describe('mixer messages', () => {
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(30)
   })
 
-  it('round-trip panel commands and a chosen sheen', () => {
+  it('round-trip panel commands and held keys', () => {
     const inputs: GuestInput[] = [
       { seq: 1, moveX: 0, moveY: 0, action: 'mixerCancel', seenFocus: null },
       { seq: 2, moveX: 0, moveY: 0, action: 'mixerEmpty', seenFocus: null },
@@ -64,16 +64,11 @@ describe('mixer messages', () => {
       // A held canister key (5.4), alone or with a panel command.
       { seq: 3, moveX: 0, moveY: 0, action: 'none', seenFocus: null, pour: 'white' },
       { seq: 6, moveX: 0, moveY: 0, action: 'mixerEmpty', seenFocus: null, pour: 'blue' },
+      // 8.1: the base station's water and resin keys, and a scoop of powder.
+      { seq: 12, moveX: 0, moveY: 0, action: 'none', seenFocus: null, pour: 'water' },
+      { seq: 13, moveX: 0, moveY: 0, action: 'baseScoop', seenFocus: null, pour: 'resin' },
       // 5.11: a tick of a pour easing to a stop after its key was let go.
       { seq: 11, moveX: 0, moveY: 0, action: 'none', seenFocus: null, flowing: true },
-      {
-        seq: 4,
-        moveX: 0,
-        moveY: 0,
-        action: 'interact',
-        seenFocus: { stationId: 'sheen-supply', slot: null, action: 'chooseSheen' },
-        sheen: 'matte',
-      },
       // 5.10: a case or cartridge chosen at a warehouse shelf, or none (the can cases).
       {
         seq: 7,
@@ -82,14 +77,6 @@ describe('mixer messages', () => {
         action: 'interact',
         seenFocus: { stationId: 'cartridge-rack', slot: null, action: 'takeSupply' },
         supply: 'yellow',
-      },
-      {
-        seq: 8,
-        moveX: 0,
-        moveY: 0,
-        action: 'interact',
-        seenFocus: { stationId: 'sheen-cases', slot: null, action: 'takeSupply' },
-        supply: 'semiGloss',
       },
       {
         seq: 9,
@@ -129,18 +116,26 @@ describe('mixer messages', () => {
       { action: 'mixerTake', seenFocus: { stationId: 'mixer-1', slot: 0, action: 'pickUp' } },
     ],
     [
-      'choosing without a sheen',
+      'the old Choose a sheen (8.1: sheens come from scoops)',
       {
         action: 'interact',
         seenFocus: { stationId: 'sheen-supply', slot: null, action: 'chooseSheen' },
+        sheen: 'matte',
       },
     ],
     [
-      'an unknown sheen',
+      'a sheen case (8.1: no more sheen units)',
       {
         action: 'interact',
-        seenFocus: { stationId: 'sheen-supply', slot: null, action: 'chooseSheen' },
-        sheen: 'velvet',
+        seenFocus: { stationId: 'cartridge-rack', slot: null, action: 'takeSupply' },
+        supply: 'semiGloss',
+      },
+    ],
+    [
+      'a scoop with a focus',
+      {
+        action: 'baseScoop',
+        seenFocus: { stationId: 'base-station', slot: 0, action: 'openMixer' },
       },
     ],
     [
@@ -183,7 +178,7 @@ describe('mixer messages', () => {
     const state: GameState = {
       ...game,
       players: game.players.map((p) => (p.id === 'p1' ? { ...p, mixerLock: lock } : p)),
-      cans: [{ ...can, cost: materialCost(can.ounces, 'matte') }],
+      cans: [{ ...can, cost: materialCost(can) }],
       nextCanId: 2,
     }
     const { layout, ...rest } = state
@@ -208,16 +203,49 @@ describe('mixer messages', () => {
       withLock({ ...lock, flow: { ingredient: 'blue', level: 500 } }),
       withLock({ ...lock, flow: null }),
       withLock({ ...lock, flow: 'white' }),
+      // A flow into a base with no pigments yet can't be: a flow only starts with a pour.
       { ...withLock({ ...lock, pouring: null }), cans: [mixerCan()] },
-      // Pouring into a can with nothing in it yet can't be: a pour always leaves paint.
+      // Pouring into a can with no pigments in it yet can't be: a pour always leaves paint.
       { ...withLock(lock), cans: [mixerCan()] },
+      // 8.1: water and resin pour only at the base station.
+      withLock({ ...lock, pouring: 'water', flow: { ingredient: 'water', level: 1000 } }),
       // Two players at one panel.
       { ...rest, players: rest.players.map((p) => ({ ...p, mixerLock: lock })) },
     ]
-    for (const bad of broken) expect(decodeSnapshotState(json(bad), layout)).toBeNull()
+    broken.forEach((bad, i) =>
+      expect(decodeSnapshotState(json(bad), layout), `case ${i}`).toBeNull()
+    )
     // A pour waiting for the player's next input: flowing, but nothing went in on the last tick.
     const waiting = withLock({ ...lock, pouring: null })
     expect(decodeSnapshotState(json(waiting), layout)).toEqual(waiting)
+    // 8.1: a lock at the base station, pouring resin into a base.
+    const baseLock = {
+      stationId: 'base-station',
+      slot: 0,
+      canId: 'can-1',
+      pouring: 'resin' as const,
+      flow: { ingredient: 'resin' as const, level: 1000 },
+    }
+    const base = { ...emptyCanContents(), state: 'base' as const, water: 100, resin: 10 }
+    const atBase = {
+      ...withLock(baseLock),
+      cans: [
+        {
+          ...base,
+          cost: materialCost(base),
+          id: 'can-1',
+          location: { kind: 'slot' as const, stationId: 'base-station', slot: 0 },
+          assignment: null,
+        },
+      ],
+    }
+    expect(decodeSnapshotState(json(atBase), layout)).toEqual(atBase)
+    for (const bad of [
+      withLock({ ...baseLock, pouring: 'white', flow: { ingredient: 'white', level: 1000 } }),
+      { ...atBase, cans: [{ ...atBase.cans[0], ...mixedBaseContents('matte') }] },
+    ]) {
+      expect(decodeSnapshotState(json(bad), layout)).toBeNull()
+    }
   })
 
   it('never merges or drops a tick of a pour easing to a stop (5.11)', () => {
@@ -339,7 +367,7 @@ describe('mixer messages', () => {
     }
   })
 
-  it('keeps sheens with commands when the input queue catches up', () => {
+  it('keeps panel commands when the input queue catches up', () => {
     const queue = createGuestInputQueue({
       holdTicks: 3,
       maxQueued: 10,
@@ -355,8 +383,8 @@ describe('mixer messages', () => {
 })
 
 describe('the mixer in networked play', () => {
-  it('lets the guest choose a sheen through the picker', async () => {
-    const state = withPlayers(ASIDE, AT_SHEENS, [
+  it('lets the guest prepare a base at the base station: water, resin and scoops', async () => {
+    const state = withPlayers(ASIDE, AT_BASE, [
       {
         id: 'can-1',
         ...emptyCanContents(),
@@ -366,18 +394,58 @@ describe('the mixer in networked play', () => {
     ])
     const pair = await netGamePair({ initialState: state, conditions: { latencyMs: 40 } })
     await pair.run(200)
-    expect(pair.guest.getHud().focus?.action).toBe('chooseSheen')
+    expect(pair.guest.getHud().focus?.action).toBe('place')
+    // Placing the empty can opens the base station's panel at once.
     pair.guestKeys.press('interact')
-    await pair.run(TICK_MS * 2)
-    expect(pair.guest.getHud().sheenPicker).not.toBeNull()
-    pair.guest.sendPanel({ kind: 'chooseSheen', sheen: 'semiGloss' })
     await pair.run(300)
-    expect(pair.guest.getHud().sheenPicker).toBeNull()
-    expect(pair.host.getFrame().current.cans[0].sheen).toBe('semiGloss')
-    expect(pair.host.getFrame().current.front.sheens.semiGloss).toBe(
-      state.front.sheens.semiGloss - 1
-    )
-    expect(pair.guest.getHud().carrying?.sheen).toBe('semiGloss')
+    expect(mixerLockOf(pair.host.state, 'p2')).toMatchObject({ stationId: 'base-station' })
+    expect(pair.guest.getHud().mixer).toMatchObject({
+      kind: 'base',
+      canId: 'can-1',
+      state: 'empty',
+    })
+    pair.guest.setPour('water')
+    await pair.run(TICK_MS * 20)
+    pair.guest.setPour(null)
+    await pair.run(400)
+    pair.guest.setPour('resin')
+    await pair.run(TICK_MS * 20)
+    pair.guest.setPour(null)
+    await pair.run(400)
+    for (let i = 0; i < 2; i++) {
+      pair.guest.sendPanel({ kind: 'baseScoop' })
+      await pair.run(TICK_MS * 3)
+    }
+    await pair.run(300)
+    const can = pair.host.state.cans[0]
+    const holds = Array.from({ length: 80 }, (_, n) => easedPourUnits(n + 1, pourUnitsPerTick()))
+    expect(can).toMatchObject({ state: 'base', scoops: 2, sheen: null })
+    expect(holds).toContain(can.water)
+    expect(holds).toContain(can.resin)
+    // Resin and powder from the warehouse; water is free.
+    expect(pair.host.state.stock).toEqual({
+      ...state.stock,
+      resin: state.stock.resin - can.resin,
+      powder: state.stock.powder - 2,
+    })
+    expect(pair.guest.getHud().mixer).toMatchObject({
+      water: can.water,
+      resin: can.resin,
+      scoops: 2,
+      scoopSheen: 'satin',
+      pouring: null,
+    })
+    expect(pair.guest.getFrame().current.cans[0]).toEqual(can)
+    // Take the can: the guest walks off with the base, as the host has it.
+    pair.guest.sendPanel({ kind: 'mixerTake' })
+    await pair.run(300)
+    expect(pair.guest.getHud().mixer).toBeNull()
+    expect(pair.host.state.cans[0]).toEqual({
+      ...can,
+      location: { kind: 'player', playerId: 'p2' },
+    })
+    expect(pair.guest.getFrame().current.cans).toEqual(pair.host.state.cans)
+    expect(pair.guest.getFrame().current.stock).toEqual(pair.host.state.stock)
   })
 
   it('holds the guest in place at the panel, and pours on the host for as long as it holds a canister', async () => {
@@ -388,7 +456,11 @@ describe('the mixer in networked play', () => {
     pair.guestKeys.press('interact')
     await pair.run(300)
     expect(mixerLockOf(pair.host.state, 'p2')).not.toBeNull()
-    expect(pair.guest.getHud().mixer).toMatchObject({ canId: 'can-1', sheen: 'matte' })
+    expect(pair.guest.getHud().mixer).toMatchObject({
+      kind: 'mixer',
+      canId: 'can-1',
+      sheen: 'matte',
+    })
     // Held in place, on the host and in the guest's own prediction.
     const before = positionOf(pair.guest.getFrame().current, 'p2')
     pair.guestKeys.walk(0, 1)
@@ -414,7 +486,7 @@ describe('the mixer in networked play', () => {
     const holds = Array.from({ length: 80 }, (_, n) => easedPourUnits(n + 1, pourUnitsPerTick()))
     expect(holds).toContain(poured.white)
     expect(holds).toContain(poured.yellow)
-    expect(poured.white).toBeGreaterThanOrEqual(toOunces({ white: 2.5 }).white)
+    expect(poured.white).toBeGreaterThanOrEqual(toOunces({ white: 1.5 }).white)
     expect(pair.guest.getFrame().current.cans[0].ounces).toEqual(poured)
     expect(pair.guest.getHud().mixer?.ounces).toEqual(poured)
     expect(pair.guest.getHud().mixer?.pouring).toBeNull()
@@ -490,7 +562,7 @@ describe('the mixer in networked play', () => {
     await pair.run(400)
     expect(mixerLockOf(pair.host.state, 'p2')).not.toBeNull()
     for (const [ingredient, ms] of [
-      ['white', 1500],
+      ['white', 800],
       ['blue', 300],
       ['white', 200],
     ] as const) {

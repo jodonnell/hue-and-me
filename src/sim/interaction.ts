@@ -1,4 +1,4 @@
-import { applySheen, canInSlot, carriedCan, takeEmptyCan } from './cans'
+import { canInSlot, carriedCan, takeEmptyCan } from './cans'
 import { CONFIG, disposalConfirmTicks, type Config } from './config'
 import { upgradedConfig } from './upgrades'
 import { productionOpen } from './days'
@@ -32,7 +32,7 @@ import {
   planDelivery,
   takeFromPickup,
 } from './delivery'
-import { canTakeMorePaint, openMixer } from './mixer'
+import { canTakeMorePaint, hasPanel, openMixer } from './mixer'
 import { slotPlace } from './shelfTiers'
 import {
   deliverSupply,
@@ -57,7 +57,6 @@ import type {
   PlayerAction,
   PlayerId,
   ProductId,
-  SheenId,
   Station,
 } from './types'
 
@@ -85,7 +84,6 @@ export const FOCUS_ACTIONS: readonly FocusAction[] = [
   'takeCan',
   'pickUp',
   'place',
-  'chooseSheen',
   'openMixer',
   'putLid',
   'takeOrder',
@@ -210,11 +208,6 @@ interface FocusOption {
   action: FocusAction
 }
 
-/** True if any unlocked sheen is still in stock. */
-function sheenInStock(state: GameState): boolean {
-  return state.unlocks.sheens.some((s) => state.front.sheens[s] > 0)
-}
-
 /**
  * What a player's interact would do at a station right now, per slot (or `null` for the station
  * itself): at most one action for each slot, so one key always means one thing.
@@ -222,7 +215,8 @@ function sheenInStock(state: GameState): boolean {
  * Carrying a can, an empty slot takes it (`place`), unless the station won't (the mixer, lid
  * station and shaker are choosy) and says why (`unavailable`); a full shaker says it's busy.
  * Empty-handed, a can in a slot is picked up, except: at the mixer, a can still being mixed opens
- * the panel (`openMixer`: any can with room for more), and a full one is picked up; at the lid station, a loose
+ * the panel (`openMixer`: any can with room for more), and a full one is picked up (8.1: the
+ * same at the base station, for a base not yet mixed); at the lid station, a loose
  * lid is hammered (a sealed can is picked up); a can that's pouring, in the partner's panel or
  * still shaking can't be touched (`unavailable`).
  */
@@ -266,7 +260,7 @@ function actionsAt(
       // Pouring, the partner has the panel open, or still shaking: hands off, and say why.
       if (slotLockedReason(state, station, slot, player.id, config) !== null) {
         result.push({ slot, action: 'unavailable' })
-      } else if (station.type === 'mixer' && canTakeMorePaint(inSlot, config)) {
+      } else if (hasPanel(station) && canTakeMorePaint(inSlot, config, station)) {
         result.push({ slot, action: 'openMixer' })
       } else if (station.type === 'lidStation') {
         result.push({ slot, action: lidAction(inSlot) })
@@ -280,10 +274,6 @@ function actionsAt(
     case 'canSupply':
       if (carried) return []
       return [{ slot: null, action: state.front.emptyCans > 0 ? 'takeCan' : 'unavailable' }]
-    case 'sheenSupply': {
-      const ready = carried?.state === 'empty' && carried.sheen === null && sheenInStock(state)
-      return [{ slot: null, action: ready ? 'chooseSheen' : 'unavailable' }]
-    }
     case 'register': {
       // Only the first customer in the queue can be served, once they're at the register.
       const status = registerStatus(state, config)
@@ -322,7 +312,7 @@ function supplyActionsAt(
     if (status.kind === 'none') return []
     return [{ slot: null, action: status.kind === 'ready' ? 'takeOrder' : 'unavailable' }]
   }
-  if (station.type === 'canSupply' || station.type === 'sheenSupply' || station.type === 'mixer') {
+  if (station.type === 'canSupply' || station.type === 'baseStation' || station.type === 'mixer') {
     return [{ slot: null, action: 'unavailable' }]
   }
   return []
@@ -438,7 +428,7 @@ function customerOptions(
 /**
  * The player's focus: what their interact would act on, the nearest slot, station or customer
  * within `interactionReach` that offers an action with what they're holding (an empty slot when
- * carrying, an occupied one when not, the can supply when empty-handed, the sheen supply, the
+ * carrying, an occupied one when not, the can supply when empty-handed, the base station, the
  * mixer, the disposal bin when carrying, a waiting customer when carrying paint). The player
  * must stand on a station's working side. Each spot offers one action (see `actionsAt`).
  * Serving a customer (`deliver`, `handOver`) wins over another action at the same station
@@ -555,13 +545,6 @@ export function unavailableReason(
   switch (station.type) {
     case 'canSupply':
       return 'Out of empty cans.'
-    case 'sheenSupply': {
-      const carried = carriedCan(state, playerId)
-      if (!carried) return 'Bring an empty can to choose its sheen.'
-      if (carried.state !== 'empty') return 'Sheen goes in before the paint.'
-      if (carried.sheen !== null) return 'This can already has a sheen.'
-      return 'Out of sheens.'
-    }
     case 'register':
       return registerUnavailableReason(state, playerId, config)
     default:
@@ -597,7 +580,7 @@ export function applyAction(
   action: PlayerAction,
   focus: Focus | null,
   config: Config = CONFIG,
-  { sheen, supply }: { sheen?: SheenId; supply?: ProductId } = {}
+  { supply }: { supply?: ProductId } = {}
 ): GameState {
   if (action === 'none') return state
   if (!isKeyCommand(action)) {
@@ -675,18 +658,6 @@ export function applyAction(
       }
       log.info('Can created', { playerId, canId: taken.value.can.id })
       return taken.value.state
-    }
-    case 'chooseSheen': {
-      if (station.type !== 'sheenSupply' || !carried || sheen === undefined) {
-        reject(playerId, action, !carried ? 'no can' : 'no sheen chosen')
-        return state
-      }
-      const result = applySheen(state, carried.id, sheen, config)
-      if (!result.ok) {
-        reject(playerId, action, result.reason)
-        return state
-      }
-      return result.value
     }
     case 'openMixer': {
       if (focus.slot === null) {
@@ -792,9 +763,10 @@ export function applyAction(
         reject(playerId, action, placed.reason)
         return state
       }
-      // Into the mixer, a can that can still take paint opens the panel at once.
+      // Into the mixer (or the base station, 8.1), a can that can still take something opens the
+      // panel at once.
       const can = canInSlot(placed.value, station.id, slot)
-      if (station.type === 'mixer' && can && canTakeMorePaint(can, config)) {
+      if (hasPanel(station) && can && canTakeMorePaint(can, config, station)) {
         const opened = openMixer(placed.value, playerId, station.id, slot)
         if (opened.ok) return opened.value
         reject(playerId, action, opened.reason)

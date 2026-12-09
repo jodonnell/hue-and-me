@@ -109,6 +109,8 @@ describe('the HUD', () => {
         id: 'can-1',
         sheen: null,
         ounces: { white: 0, yellow: 0, blue: 0, red: 0, black: 0 },
+        water: 0,
+        resin: 0,
         state: 'empty' as const,
         count: 1,
         orderNumber: null,

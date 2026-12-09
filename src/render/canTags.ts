@@ -5,7 +5,8 @@ import {
   slotPlace,
   formatOunces,
   matchCan,
-  ouncesText,
+  mixText,
+  mixTotal,
   storedPaintMatches,
   swatchColor,
   totalOunces,
@@ -55,10 +56,21 @@ export interface CanTag {
  * Nothing for an empty can.
  */
 export function canTagText(
-  can: Readonly<Pick<Can, 'ounces'>> & { state?: Can['state'] },
+  can: Readonly<Pick<Can, 'ounces' | 'water' | 'resin'>> & {
+    state?: Can['state']
+    scoops?: number
+  },
   config: Config = CONFIG
 ): string | null {
-  const match = matchCan({ ounces: can.ounces, state: can.state ?? 'mixing' }, config)
+  const state = can.state ?? 'mixing'
+  // 8.1: a base before pigments: what's in it, and its scoops of powder ("Base · Water 1 ·
+  // Resin 1 · 4 sc"), or once mixed its sheen comes from the scoops ("Base 2 oz").
+  if (state === 'base' || state === 'baseShaking') {
+    const scoops = can.scoops ? ` · ${can.scoops} sc` : ''
+    return `Base · ${mixText(can, config)}${scoops}`
+  }
+  if (state === 'baseMixed') return `Base ${formatOunces(mixTotal(can))} oz`
+  const match = matchCan({ ...can, state }, config)
   if (match.kind === 'color') {
     // 7.2: the amount it's shown as comes first ("2 oz BLU-02").
     const text = `${formatOunces(match.amount)} oz ${match.color.code}`
@@ -66,7 +78,7 @@ export function canTagText(
   }
   if (match.kind === 'custom') return 'Custom'
   if (match.kind !== 'partial') return null
-  return `${ouncesText(can.ounces, config)} · ${formatOunces(totalOunces(can.ounces))} oz`
+  return `${mixText(can, config)} · ${formatOunces(mixTotal(can))} oz`
 }
 
 /** Whether the tag of the can in `slot` of a shelf is raised (see `CanTag.raised`). */

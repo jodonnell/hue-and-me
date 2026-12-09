@@ -1,5 +1,5 @@
 import { MACHINE_KINDS } from './machineKinds'
-import { canInSlot } from './cans'
+import { canInSlot, shakingDone } from './cans'
 import {
   CONFIG,
   pourUnitsPerTick,
@@ -14,6 +14,7 @@ import { expansionRows, expansionsOwned } from './expansions'
 import { log } from './log'
 import { canistersOf } from './restocking'
 import {
+  amountParts,
   canStillBecome,
   colorByCode,
   matchCan,
@@ -398,7 +399,7 @@ const STATION_NAMES: Readonly<Record<StationType, string>> = {
   frontCounter: 'front counter',
   counter: 'counter',
   canSupply: 'can supply',
-  sheenSupply: 'sheen supply',
+  baseStation: 'base station',
   mixer: 'mixer',
   lidStation: 'lid station',
   shaker: 'shaker',
@@ -410,7 +411,6 @@ const STATION_NAMES: Readonly<Record<StationType, string>> = {
   supplyRack: 'supply rack',
   bulkStorage: 'bulk storage',
   canCases: 'can case shelf',
-  sheenCases: 'sheen case shelf',
   cartridgeRack: 'cartridge rack',
 }
 
@@ -927,7 +927,9 @@ function mixerStatus(state: GameState, station: Readonly<Station>, slot: number,
   const can = canInSlot(state, station.id, slot)
   const onHand = ouncesOnHand(state, station.id)
   const recipe = recipeUnits(config)
-  if (!can) return onHand < recipe ? 'missingIngredients' : 'available'
+  // 8.1: the canisters only give a can's pigments, half of it.
+  const pigmentsFor = (amount: number) => amountParts(amount, config).pigments
+  if (!can) return onHand < pigmentsFor(recipe) ? 'missingIngredients' : 'available'
   const lock = state.players.find(
     (p) => p.mixerLock?.stationId === station.id && p.mixerLock.slot === slot
   )?.mixerLock
@@ -937,15 +939,15 @@ function mixerStatus(state: GameState, station: Readonly<Station>, slot: number,
   if (match.kind === 'custom') return 'invalid'
   if (lock) return 'occupied'
   const wanted = itemsForMixerCan(state, can, config)
-  const fills = wanted.some(({ item, color }) => sellsAs(can.ounces, color, config, item.amount))
+  const fills = wanted.some(({ item, color }) => sellsAs(can, color, config, item.amount))
   if (match.kind === 'color' || fills) return 'complete'
   // Short of the canisters only if they can't top it up to a full can, nor to the smallest open
   // item it could still become (7.2: a 2 oz order needs only 2 oz).
   const goals = wanted
-    .filter(({ item, color }) => canStillBecome(can.ounces, config, item.amount).includes(color))
+    .filter(({ item, color }) => canStillBecome(can, config, item.amount).includes(color))
     .map(({ item }) => item.amount)
   const goal = Math.min(recipe, ...goals)
-  if (onHand < goal - poured) return 'missingIngredients'
+  if (onHand < pigmentsFor(goal) - poured) return 'missingIngredients'
   return 'occupied'
 }
 
@@ -978,8 +980,9 @@ function itemsForMixerCan(
 
 /** True if a can's paint can never be sold: a custom mix, or a lidded can that sells as nothing. */
 function unsellable(can: Readonly<Can>, config: Config): boolean {
-  if (can.state === 'empty') return false
-  const match = matchMix(can.ounces, config)
+  // 8.1: a base (mixed or not) is never paint yet.
+  if (['empty', 'base', 'baseShaking', 'baseMixed'].includes(can.state)) return false
+  const match = matchMix(can, config)
   return match.kind === 'custom' || (can.state !== 'mixing' && match.kind !== 'color')
 }
 
@@ -1000,9 +1003,9 @@ export function machineSlotStatus(
       ? 'processing'
       : 'occupied'
   }
-  // A shaker.
-  if (can.state !== 'shaking') return 'occupied'
-  return can.shakeTicks >= secondsToTicks(config.shakeSeconds, config) ? 'complete' : 'processing'
+  // A shaker: paint, or an open base's short shake (8.1).
+  if (can.state !== 'shaking' && can.state !== 'baseShaking') return 'occupied'
+  return shakingDone(can, config) ? 'complete' : 'processing'
 }
 
 /**

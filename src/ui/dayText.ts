@@ -46,6 +46,9 @@ export function ratingText(medal: 'gold' | 'silver' | 'bronze' | null): string {
 
 const STATE_LABELS: Record<CanState, string> = {
   empty: 'empty',
+  base: 'a base, not mixed',
+  baseShaking: 'a base in the shaker',
+  baseMixed: 'a mixed base',
   mixing: 'being mixed',
   looseLid: 'lid on, not hammered',
   hammering: 'half hammered',
@@ -59,6 +62,7 @@ const STATE_LABELS: Record<CanState, string> = {
 const PLACE_LABELS: Partial<Record<ReviewCanHud['place'], string>> = {
   shelf: 'on the shelf',
   mixer: 'in the mixer',
+  baseStation: 'at the base station',
   lidStation: 'at the lid station',
   shaker: 'in the shaker',
   frontCounter: 'on the counter',

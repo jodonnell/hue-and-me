@@ -1,6 +1,6 @@
 import { shakingDone } from './cans'
 import { CONFIG, type Config } from './config'
-import { totalOunces } from './paint'
+import { mixTotal } from './paint'
 import type { Can, PlayerId } from './types'
 
 /*
@@ -23,9 +23,9 @@ export interface CanChange {
   shakeStarted: boolean
   /** Finished shaking in this step. */
   shaken: boolean
-  /** Ounces went in. */
+  /** Ounces went in (water, resin or pigments). */
   poured: boolean
-  /** A sheen went in (the first pour of a new can). */
+  /** 8.1: a scoop of matting powder went in (the sheen comes from them). */
   sheenAdded: boolean
 }
 
@@ -36,8 +36,11 @@ export function canHolder(can: Readonly<Pick<Can, 'location'>>): PlayerId | null
 
 /** Whether a can has its lid on (loose, being hammered, sealed or further). */
 export function canHasLid(can: Readonly<Pick<Can, 'state'>>): boolean {
-  return can.state !== 'empty' && can.state !== 'mixing'
+  return !OPEN_STATES.includes(can.state)
 }
+
+/** States with no lid on (8.1: a base, mixed or not, is open). */
+const OPEN_STATES: readonly Can['state'][] = ['empty', 'base', 'baseShaking', 'baseMixed', 'mixing']
 
 /**
  * The change from `old` to `can` (the same can in the next state). `old` undefined means the can
@@ -67,9 +70,11 @@ export function canChange(
     putDownBy: from && !to ? from : null,
     lidded: !canHasLid(old) && canHasLid(can),
     sealed: can.state === 'sealed' && (old.state === 'looseLid' || old.state === 'hammering'),
-    shakeStarted: can.state === 'shaking' && old.state !== 'shaking',
+    shakeStarted:
+      (can.state === 'shaking' && old.state !== 'shaking') ||
+      (can.state === 'baseShaking' && old.state !== 'baseShaking'),
     shaken: shakingDone(can, config) && !shakingDone(old, config),
-    poured: totalOunces(can.ounces) > totalOunces(old.ounces),
-    sheenAdded: can.sheen !== null && old.sheen === null,
+    poured: mixTotal(can) > mixTotal(old),
+    sheenAdded: can.scoops > old.scoops,
   }
 }

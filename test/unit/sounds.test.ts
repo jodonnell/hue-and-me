@@ -20,6 +20,7 @@ import {
   type GameState,
   type MoneyEvent,
 } from '@/src/sim'
+import { mixedBaseContents } from '@/src/sim/cans'
 import { gameWithPlayers, openGame, testCan } from './simHelpers'
 
 const SCALE = CONFIG.positionScale
@@ -135,12 +136,9 @@ describe('sound cues from state changes', () => {
     const mine = later(base, { cans: [inHands('can-1', 'p1', { sheen: null })] })
     expect(soundCues(base, mine, 'p1')).toEqual([{ kind: 'pickup', source: 'self' }])
     expect(soundCues(base, mine, 'p2')).toEqual([{ kind: 'pickup', source: 'partner' }])
-    // A sheen poured in.
-    const sheen = later(mine, { cans: [inHands('can-1', 'p1')] })
-    expect(soundCues(mine, sheen, 'p1')).toEqual([{ kind: 'pour', source: 'self' }])
     // Set down on the counter, picked up again.
-    const down = later(sheen, { cans: [inSlot('can-1', 'front-counter')] })
-    expect(soundCues(sheen, down, 'p2')).toEqual([{ kind: 'place', source: 'partner' }])
+    const down = later(mine, { cans: [inSlot('can-1', 'front-counter', { sheen: null })] })
+    expect(soundCues(mine, down, 'p2')).toEqual([{ kind: 'place', source: 'partner' }])
     const up = later(down, { cans: [inHands('can-1', 'p2')] })
     expect(soundCues(down, up, 'p2')).toEqual([{ kind: 'pickup', source: 'self' }])
   })
@@ -157,6 +155,16 @@ describe('sound cues from state changes', () => {
       ],
     })
     expect(soundCues(mixing, poured, 'p1')).toEqual([{ kind: 'pour', source: 'shared' }])
+    // 8.1: a scoop of matting powder at the base station sounds like a pour too.
+    const atBase = later(base, {
+      cans: [inSlot('can-2', 'base-station', { sheen: null, state: 'base', water: 100 })],
+    })
+    const scooped = later(atBase, {
+      cans: [
+        inSlot('can-2', 'base-station', { sheen: null, state: 'base', water: 100, scoops: 1 }),
+      ],
+    })
+    expect(soundCues(atBase, scooped, 'p1')).toEqual([{ kind: 'pour', source: 'shared' }])
 
     const carried = later(base, { cans: [inHands('can-1', 'p1', { ...full, state: 'mixing' })] })
     const lidded = later(carried, {
@@ -431,7 +439,7 @@ describe('the pour sound and eased pouring (5.11)', () => {
     const can = testCan(
       'can-1',
       { kind: 'slot', stationId: 'mixer-1', slot: 0 },
-      { sheen: 'matte' }
+      mixedBaseContents('matte')
     )
     let state = tick(
       { ...start, cans: [can], nextCanId: 2 },

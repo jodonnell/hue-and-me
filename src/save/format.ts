@@ -455,7 +455,12 @@ function migrateV12(save: Fields): Fields {
   if (isObject(rawUnlocks) && Array.isArray(listed)) {
     next.unlocks = { ...rawUnlocks, expansions: [...new Set([...owned, ...(listed as unknown[])])] }
   }
-  const stock = readStock(field(campaign, 'stock'), SAVE_CONFIG.maxStockAmount)
+  // 8.1: an old stock has no resin or powder (format 17 → 18 sets them); read it without.
+  const oldStock = field(campaign, 'stock')
+  const stock = readStock(
+    isObject(oldStock) ? { ...oldStock, resin: 0, powder: 0 } : oldStock,
+    SAVE_CONFIG.maxStockAmount
+  )
   const unlocks = decodeUnlocks(next.unlocks)
   const machines = decodeMachines(field(campaign, 'machines'))
   if (!stock || !unlocks || !machines) return { ...save, version: 13, campaign: next }
@@ -523,6 +528,45 @@ function migrateV16(save: Fields): Fields {
   return { ...save, version: 17 }
 }
 
+/**
+ * Format 17 → format 18 (8.1: paint bases). Sheen units are gone: the stock keeps resin and
+ * matting powder instead (an older campaign gets the starting amounts of each), the front has no
+ * sheen supply and the sheen supply upgrade is gone (`readUpgrades` skips it). Kept cans aren't
+ * carried over (the user: save compatibility needn't be kept): their paint has no base, so an
+ * older save loads with none on the shelves or in hand. Anything malformed is passed on for the
+ * decoder to refuse.
+ */
+function migrateV17(save: Fields): Fields {
+  const campaign = field(save, 'campaign')
+  if (!isObject(campaign)) return { ...save, version: 18 }
+  const next: Fields = { ...campaign }
+  for (const key of ['storedCans', 'carriedCans']) {
+    if (Array.isArray(field(campaign, key))) next[key] = []
+  }
+  const stock = field(campaign, 'stock')
+  if (isObject(stock)) {
+    next.stock = {
+      emptyCans: field(stock, 'emptyCans'),
+      ounces: field(stock, 'ounces'),
+      resin: CONFIG.startingStock.resin * OUNCE_UNITS,
+      powder: CONFIG.startingStock.powder,
+    }
+  }
+  const front = field(campaign, 'front')
+  if (isObject(front)) {
+    next.front = { emptyCans: field(front, 'emptyCans'), canisters: field(front, 'canisters') }
+  }
+  const stats = field(campaign, 'stats')
+  if (isObject(stats)) {
+    // Formats before 6 had no `spentOnSheens`: their stats already have `spentOnBase` (0).
+    if (Object.hasOwn(stats, 'spentOnSheens')) {
+      const { spentOnSheens, ...rest } = stats
+      next.stats = { ...rest, spentOnBase: spentOnSheens }
+    }
+  }
+  return { ...save, version: 18, campaign: next }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -541,6 +585,7 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   14: migrateV14,
   15: migrateV15,
   16: migrateV16,
+  17: migrateV17,
 }
 
 export interface FormatOptions {
@@ -828,7 +873,6 @@ function decodeCampaign(value: unknown): CampaignState | null {
     CONFIG,
     {
       emptyCans: SAVE_CONFIG.maxStockAmount,
-      sheenUnits: SAVE_CONFIG.maxStockAmount,
       canisterUnits: SAVE_CONFIG.maxStockAmount,
     }
   )

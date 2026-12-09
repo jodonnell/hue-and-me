@@ -143,7 +143,7 @@ const working = (state: GameState) => state.day.phase === 'open' || state.day.ph
 const spent = (state: GameState) => {
   const s = state.stats
   return (
-    s.spentOnCans + s.spentOnSheens + s.spentOnIngredients + s.spentOnStorage + s.spentOnEquipment
+    s.spentOnCans + s.spentOnBase + s.spentOnIngredients + s.spentOnStorage + s.spentOnEquipment
   )
 }
 

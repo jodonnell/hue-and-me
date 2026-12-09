@@ -1,8 +1,9 @@
 import {
   CAN_STATES,
   CONFIG,
+  addScoop,
   allUnlocks,
-  applySheen,
+  baseShakeTicks,
   canContentsProblem,
   contentsOf,
   createGame,
@@ -14,16 +15,22 @@ import {
   markReady,
   markStored,
   materialCost,
+  maxScoops,
+  mixedBaseContents,
   normalizeCanProgress,
+  pourBaseInto,
+  pourBaseLiquid,
   pourIngredient,
   pourInto,
   pourOut,
   putLid,
   readCanContents,
   readStock,
-  setSheen,
+  scoopPowder,
+  scoopProblem,
   shakeCan,
   shakeTicks,
+  shakeTotal,
   shakingDone,
   startShaking,
   startingStock,
@@ -46,6 +53,7 @@ import {
 
 const HAMMER = hammerTicks()
 const SHAKE = shakeTicks()
+const BASE_SHAKE = baseShakeTicks()
 
 function value<T>(outcome: Outcome<T>): T {
   if (!outcome.ok) throw new Error(`refused: ${outcome.reason}`)
@@ -57,12 +65,27 @@ function reason<T>(outcome: Outcome<T>): string {
   return outcome.reason
 }
 
-/** A can that could exist in each state (Sky Blue Matte from mixing on; mixing is full). */
+/** An unmixed base (8.1): a full can's water and resin and 2 scoops (Satin, once mixed). */
+function unmixedBase(): CanContents {
+  const base = { ...emptyCanContents(), state: 'base' as const, water: 100, resin: 100, scoops: 2 }
+  return { ...base, cost: materialCost(base) }
+}
+
+/**
+ * A can that could exist in each state (a Matte base from baseMixed, Sky Blue Matte from mixing
+ * on; mixing is a full can).
+ */
 function sample(state: CanState): CanContents {
   const finished = finishedCanContents('BLU-02', 'matte')
   switch (state) {
     case 'empty':
-      return { ...emptyCanContents(), sheen: 'matte', cost: 5 }
+      return emptyCanContents()
+    case 'base':
+      return unmixedBase()
+    case 'baseShaking':
+      return { ...unmixedBase(), state, shakeTicks: 1 }
+    case 'baseMixed':
+      return mixedBaseContents('matte')
     case 'mixing':
       return { ...finished, state, hammerTicks: 0, shakeTicks: 0 }
     case 'looseLid':
@@ -79,22 +102,40 @@ function sample(state: CanState): CanContents {
 }
 
 describe('a can through production', () => {
-  it('goes empty → sheen → mixing → loose lid → hammering → sealed → shaking → finished', () => {
+  it('goes empty → base → base shaking → mixed base → mixing → loose lid → hammering → sealed → shaking → finished', () => {
     let can = emptyCanContents()
     const check = () => {
       expect(canContentsProblem(can)).toBeNull()
-      expect(can.cost).toBe(materialCost(can.ounces, can.sheen))
+      expect(can.cost).toBe(materialCost(can))
     }
     check()
-    can = value(setSheen(can, 'satin'))
+    // The base (8.1): 1 oz of water, 1 oz of resin and 2 scoops for Satin.
+    can = value(pourBaseInto(can, 'water', 100))
+    expect(can.state).toBe('base')
     check()
+    can = value(pourBaseInto(can, 'resin', 100))
+    can = value(addScoop(can))
+    can = value(addScoop(can))
+    expect(can).toMatchObject({ state: 'base', water: 100, resin: 100, scoops: 2, sheen: null })
+    check()
+    can = value(startShaking(can))
+    expect(can).toMatchObject({ state: 'baseShaking', shakeTicks: 0 })
+    can = value(shakeCan(can, BASE_SHAKE - 1))
+    expect(reason(finishShaking(can))).toBe('Still shaking.')
+    can = value(shakeCan(can, 5))
+    expect(can.shakeTicks).toBe(BASE_SHAKE)
+    check()
+    can = value(finishShaking(can))
+    expect(can).toEqual(mixedBaseContents('satin'))
+    // Pigments: Guac Talk's recipe (1:2:1) scaled to a full can's 2 oz of pigments.
     for (const ingredient of ['white', 'yellow', 'yellow', 'blue'] as const) {
-      can = value(pourInto(can, ingredient, 100))
+      can = value(pourInto(can, ingredient, 50))
       expect(can.state).toBe('mixing')
       check()
     }
-    expect(can.ounces).toEqual(toOunces({ white: 1, yellow: 2, blue: 1 }))
-    expect(can.cost).toBe(14) // Guac Talk Satin
+    expect(can.ounces).toEqual(toOunces({ white: 0.5, yellow: 1, blue: 0.5 }))
+    // Guac Talk Satin: $3 can + $2 powder + $1 resin + $3.50 pigments, rounded.
+    expect(can.cost).toBe(10)
     can = value(putLid(can))
     expect(can.state).toBe('looseLid')
     can = value(hammerLid(can, 10))
@@ -114,7 +155,7 @@ describe('a can through production', () => {
     expect(can.shakeTicks).toBe(SHAKE)
     check()
     can = value(finishShaking(can))
-    expect(can).toEqual({ ...finishedCanContents('GRN-02', 'satin') })
+    expect(can).toEqual(finishedCanContents('GRN-02', 'satin'))
     can = value(markReady(can))
     expect(can.state).toBe('ready')
     can = value(unmarkFinished(can))
@@ -124,24 +165,36 @@ describe('a can through production', () => {
   })
 
   it('never changes the can it was given', () => {
-    const can = sample('empty')
+    const can = sample('baseMixed')
     const copy = structuredClone(can)
     pourInto(can, 'white', 100)
-    pourOut(sample('mixing'))
+    pourOut(can)
+    const base = sample('base')
+    const baseCopy = structuredClone(base)
+    pourBaseInto(base, 'water', 10)
+    addScoop(base)
+    startShaking(base)
     expect(can).toEqual(copy)
+    expect(base).toEqual(baseCopy)
   })
 })
 
 describe('can transitions', () => {
   type Transition = (can: CanContents) => Outcome<unknown>
   const transitions: [string, Transition, CanState[]][] = [
-    ['pourInto', (c) => pourInto(c, 'white', 10), ['empty', 'mixing']],
-    ['pourOut', (c) => pourOut(c), ['mixing']],
+    ['pourBaseInto', (c) => pourBaseInto(c, 'water', 10), ['empty', 'base']],
+    ['addScoop', (c) => addScoop(c), ['empty', 'base']],
+    ['pourInto', (c) => pourInto(c, 'white', 10), ['baseMixed', 'mixing']],
+    ['pourOut', (c) => pourOut(c), ['base', 'baseMixed', 'mixing']],
     ['putLid', (c) => putLid(c), ['mixing']],
     ['hammerLid', (c) => hammerLid(c, 1), ['looseLid', 'hammering']],
-    ['startShaking', (c) => startShaking(c), ['sealed']],
-    ['shakeCan', (c) => shakeCan(c, 1), ['shaking']],
-    ['finishShaking', (c) => finishShaking({ ...c, shakeTicks: SHAKE }), ['shaking']],
+    ['startShaking', (c) => startShaking(c), ['base', 'sealed']],
+    ['shakeCan', (c) => shakeCan(c, 1), ['baseShaking', 'shaking']],
+    [
+      'finishShaking',
+      (c) => finishShaking({ ...c, shakeTicks: shakeTotal(c) }),
+      ['baseShaking', 'shaking'],
+    ],
     ['markReady', (c) => markReady(c), ['finished']],
     ['markStored', (c) => markStored(c), ['finished']],
     ['unmarkFinished', (c) => unmarkFinished(c), ['ready', 'stored']],
@@ -159,48 +212,99 @@ describe('can transitions', () => {
     for (const state of CAN_STATES) expect(canContentsProblem(sample(state))).toBeNull()
   })
 
-  it('choose a sheen only once, before the paint', () => {
-    const can = emptyCanContents()
-    expect(value(setSheen(can, 'matte')).sheen).toBe('matte')
-    expect(reason(setSheen(sample('empty'), 'satin'))).toBe('This can already has a sheen.')
-    expect(reason(setSheen(sample('mixing'), 'satin'))).toBe('Sheen goes in before the paint.')
-    expect(reason(setSheen(can, 'glitter' as never))).toBe('Unknown sheen.')
+  it('a base takes water, resin and scoops before it is mixed, never past the can’s capacity', () => {
+    let can = value(pourBaseInto(emptyCanContents(), 'resin', 37))
+    expect(can).toMatchObject({ state: 'base', water: 0, resin: 37, scoops: 0 })
+    expect(can.cost).toBe(materialCost(can))
+    // A scoop alone makes a base too (it takes no room).
+    expect(value(addScoop(emptyCanContents()))).toMatchObject({ state: 'base', scoops: 1 })
+    for (let i = 0; i < maxScoops(); i++) can = value(addScoop(can))
+    expect(can.scoops).toBe(4)
+    expect(reason(addScoop(can))).toBe('No more than 4 scoops in a base.')
+    expect(reason(pourBaseInto(can, 'glue' as never, 10))).toBe('Unknown liquid.')
+    expect(reason(pourBaseInto(can, 'water', 0))).toBe('Nothing to pour.')
+    expect(reason(pourBaseInto(can, 'water', 1.5))).toBe('Nothing to pour.')
+    // Water has room up to the can's capacity (5 oz), and no more.
+    const full = value(pourBaseInto(can, 'water', 1000))
+    expect(full.water + full.resin).toBe(toUnits(CONFIG.mixing.canCapacityOunces))
+    expect(reason(pourBaseInto(full, 'resin', 1))).toBe('The can is full.')
+    // Once it's in the shaker or mixed, nothing more goes in at the base station.
+    for (const [state, why] of [
+      ['baseShaking', 'The base is in the shaker.'],
+      ['baseMixed', 'The base is already mixed.'],
+      ['mixing', 'The base is already mixed.'],
+      ['looseLid', 'The lid is already on.'],
+    ] as const) {
+      expect(reason(pourBaseInto(sample(state), 'water', 10))).toBe(why)
+      expect(reason(addScoop(sample(state)))).toBe(why)
+    }
   })
 
-  it('pour only with a sheen, in hundredths of an ounce, never past the can’s capacity', () => {
-    expect(reason(pourInto(emptyCanContents(), 'white', 10))).toBe('Choose a sheen first.')
+  it('a base gets its sheen from its scoops when its shake is done', () => {
+    const sheens = [
+      [0, 'highGloss'],
+      [1, 'semiGloss'],
+      [2, 'satin'],
+      [3, 'eggshell'],
+      [4, 'matte'],
+    ] as const
+    for (const [scoops, sheen] of sheens) {
+      let can = { ...unmixedBase(), scoops }
+      can = { ...can, cost: materialCost(can) }
+      can = value(shakeCan(value(startShaking(can)), BASE_SHAKE))
+      expect(value(finishShaking(can))).toMatchObject({ state: 'baseMixed', sheen, scoops })
+    }
+    // A base needs water or resin to be shaken: scoops alone are refused.
+    expect(reason(startShaking(value(addScoop(emptyCanContents()))))).toBe('Pour the base first.')
+    expect(reason(startShaking(sample('empty')))).toBe('Prepare a base first.')
+    expect(reason(startShaking(sample('baseMixed')))).toBe('The base is already mixed.')
+    expect(reason(startShaking(sample('baseShaking')))).toBe('Already shaking.')
+  })
+
+  it('pour pigments only on a mixed base, in hundredths of an ounce, never past the can’s capacity', () => {
+    expect(reason(pourInto(emptyCanContents(), 'white', 10))).toBe('Prepare a base first.')
+    expect(reason(pourInto(sample('base'), 'white', 10))).toBe('Mix the base first.')
+    expect(reason(pourInto(sample('baseShaking'), 'white', 10))).toBe('Mix the base first.')
     expect(reason(pourInto(sample('looseLid'), 'white', 10))).toBe('The lid is already on.')
-    expect(reason(pourInto(sample('empty'), 'glue' as never, 10))).toBe('Unknown ingredient.')
-    expect(reason(pourInto(sample('empty'), 'white', 0))).toBe('Nothing to pour.')
-    expect(reason(pourInto(sample('empty'), 'white', 0.5))).toBe('Nothing to pour.')
+    expect(reason(pourInto(sample('baseMixed'), 'glue' as never, 10))).toBe('Unknown ingredient.')
+    expect(reason(pourInto(sample('baseMixed'), 'white', 0))).toBe('Nothing to pour.')
+    expect(reason(pourInto(sample('baseMixed'), 'white', 0.5))).toBe('Nothing to pour.')
     // Fractional ounces: 0.37 oz, then topped up.
-    const partial = value(pourInto(sample('empty'), 'white', 37))
+    const partial = value(pourInto(sample('baseMixed'), 'white', 37))
     expect(partial.ounces).toEqual(toOunces({ white: 0.37 }))
     expect(value(pourInto(partial, 'blue', 120)).ounces).toEqual(
       toOunces({ white: 0.37, blue: 1.2 })
     )
-    // A 4 oz recipe leaves room: a pour stops at the 5 oz capacity, and a full can takes no more.
+    // A 4 oz can (2 oz of base, 2 of pigments) leaves room: a pour stops at the 5 oz capacity,
+    // base included, and a full can takes no more.
     const full = value(pourInto(sample('mixing'), 'white', 300))
-    expect(totalOunces(full.ounces)).toBe(toUnits(CONFIG.mixing.canCapacityOunces))
+    expect(totalOunces(full.ounces)).toBe(300)
+    expect(full.water + full.resin + totalOunces(full.ounces)).toBe(
+      toUnits(CONFIG.mixing.canCapacityOunces)
+    )
     expect(canContentsProblem(full)).toBeNull()
     expect(reason(pourInto(full, 'white', 1))).toBe('The can is full.')
   })
 
-  it('pour out wastes the paint but keeps the can and sheen', () => {
-    const mixing = sample('mixing')
-    const { can, wasted } = value(pourOut(mixing))
-    expect(can).toMatchObject({ state: 'empty', sheen: 'matte', ounces: toOunces({}) })
-    expect(can.cost).toBe(materialCost(toOunces({}), 'matte'))
-    expect(wasted).toBe(mixing.cost - can.cost)
-    expect(canContentsProblem(can)).toBeNull()
-    expect(reason(pourOut(sample('empty')))).toBe('There is no paint to pour out.')
+  it('pour out wastes the base and paint, leaving an empty can', () => {
+    for (const state of ['base', 'baseMixed', 'mixing'] as const) {
+      const before = sample(state)
+      const { can, wasted } = value(pourOut(before))
+      expect(can).toEqual(emptyCanContents())
+      expect(wasted).toBe(before.cost - can.cost)
+      expect(canContentsProblem(can)).toBeNull()
+    }
+    expect(reason(pourOut(sample('empty')))).toBe('There is nothing to pour out.')
+    expect(reason(pourOut(sample('looseLid')))).toBe('The can is closed.')
   })
 
-  it('lid any can with paint in it (5.4: no fixed amount)', () => {
-    const partial = value(pourInto(sample('empty'), 'white', 30))
+  it('lid any can with paint in it (5.4: no fixed amount), never a base', () => {
+    const partial = value(pourInto(sample('baseMixed'), 'white', 30))
     expect(value(putLid(partial)).state).toBe('looseLid')
-    expect(reason(putLid(sample('empty')))).toBe('Pour some paint first.')
-    expect(reason(putLid(emptyCanContents()))).toBe('Choose a sheen first.')
+    expect(reason(putLid(emptyCanContents()))).toBe('Pour some paint first.')
+    expect(reason(putLid(sample('base')))).toBe('Mix the base first.')
+    expect(reason(putLid(sample('baseShaking')))).toBe('Mix the base first.')
+    expect(reason(putLid(sample('baseMixed')))).toBe('Add pigments at the mixer first.')
     expect(reason(putLid(sample('looseLid')))).toBe('The can already has a lid.')
   })
 
@@ -214,8 +318,12 @@ describe('can transitions', () => {
   })
 
   it('shake only sealed cans, for exactly the configured time', () => {
-    expect(reason(startShaking(sample('looseLid')))).toBe('Only sealed cans can be shaken.')
-    expect(reason(startShaking(sample('hammering')))).toBe('Only sealed cans can be shaken.')
+    expect(reason(startShaking(sample('looseLid')))).toBe(
+      'Only sealed cans and bases can be shaken.'
+    )
+    expect(reason(startShaking(sample('hammering')))).toBe(
+      'Only sealed cans and bases can be shaken.'
+    )
     expect(reason(startShaking(sample('shaking')))).toBe('Already shaking.')
     expect(reason(shakeCan(sample('sealed'), 1))).toBe('The can is not in the shaker.')
     expect(reason(shakeCan(sample('shaking'), -1))).toBe('Nothing to shake.')
@@ -224,6 +332,7 @@ describe('can transitions', () => {
     expect(can.shakeTicks).toBe(SHAKE)
     expect(SHAKE).toBe(CONFIG.shakeSeconds * CONFIG.tickRate)
     expect(HAMMER).toBe(CONFIG.hammerSeconds * CONFIG.tickRate)
+    expect(BASE_SHAKE).toBe(CONFIG.baseShakeSeconds * CONFIG.tickRate)
     expect(reason(shakeCan(can, 1))).toBe('Already done.')
     expect(value(finishShaking(can)).state).toBe('finished')
   })
@@ -241,10 +350,22 @@ describe('canContentsProblem', () => {
   it('refuses contents the sim could never make', () => {
     const bad: CanContents[] = [
       { ...sample('empty'), ounces: toOunces({ white: 1 }) },
+      { ...sample('empty'), water: 10 },
+      { ...sample('empty'), sheen: 'matte' },
       { ...sample('empty'), hammerTicks: 1 },
+      { ...sample('base'), sheen: 'satin' }, // the sheen comes from the shake
+      { ...sample('base'), ounces: toOunces({ white: 1 }) }, // pigments before the base is mixed
+      { ...sample('base'), scoops: 5 }, // more scoops than any sheen takes
+      { ...sample('base'), water: -1 },
+      { ...sample('base'), resin: 0.5 },
+      { ...sample('baseShaking'), shakeTicks: BASE_SHAKE + 1 },
+      { ...sample('baseShaking'), water: 0, resin: 0 },
+      { ...sample('baseMixed'), sheen: 'satin' }, // not what its 4 scoops make
+      { ...sample('baseMixed'), water: 0, resin: 0 },
       { ...sample('mixing'), sheen: null },
       { ...sample('mixing'), ounces: toOunces({}) },
-      { ...sample('mixing'), ounces: toOunces({ white: 5.01 }) }, // over the can's capacity
+      { ...sample('mixing'), water: 0, resin: 0 }, // paint without a base
+      { ...sample('mixing'), ounces: toOunces({ white: 3.01 }) }, // over the can's capacity
       { ...sample('mixing'), ounces: { ...toOunces({}), white: 150.5 } }, // not whole hundredths
       { ...sample('mixing'), ounces: toOunces({ white: -1, blue: 1 }) },
       { ...sample('looseLid'), ounces: toOunces({}) }, // a lid on no paint
@@ -257,7 +378,8 @@ describe('canContentsProblem', () => {
       { ...sample('finished'), shakeTicks: SHAKE - 1 },
       { ...sample('stored'), cost: -1 },
       { ...sample('stored'), cost: sample('stored').cost + 1 }, // not the contents' cost
-      { ...sample('empty'), cost: 3 }, // sheen not paid for
+      { ...sample('empty'), cost: 4 }, // not an empty can's cost
+      { ...sample('baseMixed'), cost: sample('baseMixed').cost - 1 }, // powder not paid for
       { ...sample('stored'), cost: 1.5 },
       { ...sample('stored'), state: 'sold' as never },
       { ...sample('stored'), sheen: 'glitter' as never },
@@ -299,7 +421,8 @@ describe('readCanContents', () => {
     expect(readStock(startingStock(), 2000)).toBeNull() // 48 oz (4800) of White is over the cap
     const fraction = { ...startingStock(), ounces: { ...startingStock().ounces, white: 12.5 } }
     expect(readStock(fraction, 10_000)).toBeNull() // hundredths of an ounce are whole
-    expect(readStock({ ...startingStock(), sheens: {} }, 100)).toBeNull()
+    expect(readStock({ ...startingStock(), resin: undefined }, 10_000)).toBeNull()
+    expect(readStock({ ...startingStock(), powder: -1 }, 10_000)).toBeNull()
   })
 })
 
@@ -309,25 +432,21 @@ describe('stock', () => {
   it("starts with the Inventory spec's supplies", () => {
     expect(startingStock()).toEqual({
       emptyCans: 16,
-      sheens: { matte: 12, semiGloss: 12, eggshell: 0, satin: 0, highGloss: 0 },
       ounces: { white: 4800, yellow: 2400, blue: 2400, red: 0, black: 0 }, // hundredths of an oz
+      resin: 2400, // 24 oz, in hundredths of an oz (8.1)
+      powder: 60, // scoops
     })
-    // 5.10: the front starts full from it (6 cans, 4 of each unlocked sheen, 8 oz in each of the
-    // mixer's canisters), the rest in the warehouse.
+    // 5.10: the front starts full from it (6 cans, 8 oz in each of the mixer's canisters), the
+    // rest in the warehouse. 8.1: resin and powder stay in the warehouse (the base station draws
+    // from there).
     const game = createGame(1)
     expect(game.stock).toEqual({
       emptyCans: 10,
-      sheens: { matte: 8, semiGloss: 8, eggshell: 0, satin: 0, highGloss: 0 },
       ounces: { white: 4000, yellow: 1600, blue: 1600, red: 0, black: 0 },
+      resin: 2400,
+      powder: 60,
     })
     expect(game.front.emptyCans).toBe(6)
-    expect(game.front.sheens).toEqual({
-      matte: 4,
-      semiGloss: 4,
-      eggshell: 0,
-      satin: 0,
-      highGloss: 0,
-    })
     expect(game.front.canisters).toEqual([
       { stationId: 'mixer-1', ounces: { white: 800, yellow: 800, blue: 800, red: 0, black: 0 } },
     ])
@@ -352,6 +471,7 @@ describe('stock', () => {
   })
 
   const IN_MIXER = { kind: 'slot', stationId: 'mixer-1', slot: 0 } as const
+  const AT_BASE = { kind: 'slot', stationId: 'base-station', slot: 0 } as const
 
   function withCan(
     contents: CanContents = emptyCanContents(),
@@ -365,39 +485,81 @@ describe('stock', () => {
     }
   }
 
-  it('choosing a sheen uses one unit and adds its cost', () => {
-    const state = value(applySheen(withCan(), 'can-1', 'semiGloss'))
-    expect(state.front.sheens.semiGloss).toBe(3)
-    expect(state.front.sheens.matte).toBe(4)
-    expect(state.stock.sheens.semiGloss).toBe(8)
-    expect(contentsOf(state.cans[0])).toEqual({
-      ...emptyCanContents(),
-      sheen: 'semiGloss',
-      cost: 6,
-    })
+  it('at the base station, water is free, resin comes from the warehouse and adds its cost', () => {
+    let state = withCan(emptyCanContents(), AT_BASE)
+    const start = state.stock
+    let poured = value(pourBaseLiquid(state, 'can-1', 'water', 100))
+    expect(poured.poured).toBe(100)
+    state = poured.state
+    expect(state.stock).toEqual(start)
+    expect(state.cans[0]).toMatchObject({ state: 'base', water: 100, cost: 3 })
+    poured = value(pourBaseLiquid(state, 'can-1', 'resin', 100))
+    state = poured.state
+    expect(state.stock).toEqual({ ...start, resin: start.resin - 100 })
+    expect(state.cans[0]).toMatchObject({ resin: 100, cost: 3 + 1 })
+    // Never more resin than the warehouse has: then it's out.
+    const low = { ...state, stock: { ...state.stock, resin: 30 } }
+    poured = value(pourBaseLiquid(low, 'can-1', 'resin', 50))
+    expect(poured.poured).toBe(30)
+    expect(poured.state.stock.resin).toBe(0)
+    expect(reason(pourBaseLiquid(poured.state, 'can-1', 'resin', 10))).toBe('Out of resin.')
+    // Water has no stock to run out of.
+    expect(value(pourBaseLiquid(poured.state, 'can-1', 'water', 10)).poured).toBe(10)
+    expect(reason(pourBaseLiquid(withCan(), 'can-1', 'water', 10))).toBe(
+      'Put the can in the base station first.'
+    )
+    expect(reason(pourBaseLiquid(state, 'can-9', 'water', 10))).toBe('No such can.')
   })
 
-  it('refuses a sheen that is locked, out of stock or not wanted, using nothing', () => {
-    const start = withCan()
-    expect(reason(applySheen(start, 'can-1', 'eggshell'))).toBe('That sheen is still locked.')
-    const unlocked = { ...start, unlocks: allUnlocks() }
-    expect(reason(applySheen(unlocked, 'can-1', 'eggshell'))).toBe('Out of Eggshell.')
-    const out = { ...start, front: { ...start.front, sheens: { ...start.front.sheens, matte: 0 } } }
-    expect(reason(applySheen(out, 'can-1', 'matte'))).toBe('Out of Matte.')
-    const twice = value(applySheen(start, 'can-1', 'matte'))
-    expect(reason(applySheen(twice, 'can-1', 'matte'))).toBe('This can already has a sheen.')
-    expect(reason(applySheen(start, 'can-9', 'matte'))).toBe('No such can.')
+  it('a scoop of matting powder comes from the warehouse, one at a time, up to 4', () => {
+    let state = withCan(emptyCanContents(), AT_BASE)
+    const start = state.stock
+    for (let i = 1; i <= 4; i++) {
+      state = value(scoopPowder(state, 'can-1'))
+      expect(state.stock).toEqual({ ...start, powder: start.powder - i })
+      expect(state.cans[0]).toMatchObject({ state: 'base', scoops: i, cost: 3 + i })
+    }
+    expect(reason(scoopPowder(state, 'can-1'))).toBe('No more than 4 scoops in a base.')
+    expect(state.stock.powder).toBe(start.powder - 4)
+    const out = withCan(emptyCanContents(), AT_BASE)
+    expect(reason(scoopPowder({ ...out, stock: { ...out.stock, powder: 0 } }, 'can-1'))).toBe(
+      'Out of matting powder.'
+    )
+    expect(reason(scoopPowder(withCan(), 'can-1'))).toBe('Put the can in the base station first.')
+  })
+
+  it('says why a scoop of powder cannot go in, the same for the sim and the panel (8.1)', () => {
+    expect(scoopProblem(sample('empty'), 5)).toBeNull()
+    expect(scoopProblem({ ...sample('base'), scoops: 3 }, 1)).toBeNull()
+    expect(scoopProblem({ ...sample('base'), scoops: 4 }, 5)).toBe(
+      'No more than 4 scoops in a base.'
+    )
+    expect(scoopProblem(sample('base'), 0)).toBe('Out of matting powder.')
+    expect(scoopProblem(sample('baseShaking'), 5)).toBe('The base is in the shaker.')
+    expect(scoopProblem(sample('baseMixed'), 5)).toBe('The base is already mixed.')
+    expect(scoopProblem(sample('mixing'), 5)).toBe('The base is already mixed.')
+    for (const lidded of ['looseLid', 'hammering', 'sealed', 'shaking', 'finished'] as const) {
+      expect(scoopProblem(sample(lidded), 5), lidded).toBe('The lid is already on.')
+    }
+    // The base's problem comes first, then the scoops, then the stock.
+    expect(scoopProblem({ ...sample('baseMixed'), scoops: 4 }, 0)).toBe(
+      'The base is already mixed.'
+    )
+    // scoopPowder gives the same reason for a lidded can at the base station.
+    const lidded = withCan(sample('sealed'), AT_BASE)
+    expect(reason(scoopPowder(lidded, 'can-1'))).toBe('The lid is already on.')
   })
 
   it("pouring takes what it pours from the mixer's canister and adds its cost", () => {
-    let state = withCan(sample('empty'), IN_MIXER)
+    let state = withCan(sample('baseMixed'), IN_MIXER)
     const warehouse = state.stock
     state = value(pourIngredient(state, 'can-1', 'white', 100)).state
     state = value(pourIngredient(state, 'can-1', 'blue', 100)).state
     expect(state.front.canisters[0].ounces).toEqual(toOunces({ white: 7, yellow: 8, blue: 7 }))
     // The warehouse is untouched (5.10).
     expect(state.stock).toBe(warehouse)
-    expect(state.cans[0]).toMatchObject({ state: 'mixing', cost: 5 + 1 + 2 })
+    // A Matte base ($3 can, $4 powder, $1 resin), then $1 of White and $2 of Blue.
+    expect(state.cans[0]).toMatchObject({ state: 'mixing', cost: 8 + 1 + 2 })
     // Fractional pours, and never more than the canister holds or the can's room.
     const low = {
       ...state,
@@ -418,7 +580,7 @@ describe('stock', () => {
   })
 
   it('refuses a pour that is locked, out of stock or into a full can, using nothing', () => {
-    const start = withCan(sample('empty'), IN_MIXER)
+    const start = withCan(sample('baseMixed'), IN_MIXER)
     expect(reason(pourIngredient(start, 'can-1', 'red', 10))).toBe('That ingredient is locked.')
     const unlocked = { ...start, unlocks: allUnlocks() }
     expect(reason(pourIngredient(unlocked, 'can-1', 'red', 10))).toBe('The Red canister is empty.')
@@ -426,24 +588,43 @@ describe('stock', () => {
     expect(reason(pourIngredient(full, 'can-1', 'white', 10))).toBe('The can is full.')
     expect(
       reason(pourIngredient(withCan(emptyCanContents(), IN_MIXER), 'can-1', 'white', 10))
-    ).toBe('Choose a sheen first.')
-    expect(reason(pourIngredient(withCan(sample('empty')), 'can-1', 'white', 10))).toBe(
+    ).toBe('Prepare a base first.')
+    expect(reason(pourIngredient(withCan(sample('base'), IN_MIXER), 'can-1', 'white', 10))).toBe(
+      'Mix the base first.'
+    )
+    expect(reason(pourIngredient(withCan(sample('baseMixed')), 'can-1', 'white', 10))).toBe(
       'Put the can in a mixer first.'
     )
   })
 
   it('runs a can of Sky Blue Matte off the starting stock exactly', () => {
     let state = createGame(1)
-    const taken = value(takeEmptyCan(state, IN_MIXER))
-    state = value(applySheen(taken.state, taken.can.id, 'matte'))
-    state = value(pourIngredient(state, taken.can.id, 'white', 300)).state
-    state = value(pourIngredient(state, taken.can.id, 'blue', 100)).state
-    state = value(updateCan(state, taken.can.id, putLid))
-    expect(state.stock).toEqual(createGame(1).stock)
+    const taken = value(takeEmptyCan(state, AT_BASE))
+    const id = taken.can.id
+    state = value(pourBaseLiquid(taken.state, id, 'water', 100)).state
+    state = value(pourBaseLiquid(state, id, 'resin', 100)).state
+    for (let i = 0; i < 4; i++) state = value(scoopPowder(state, id))
+    state = value(updateCan(state, id, startShaking))
+    state = value(updateCan(state, id, (c) => shakeCan(c, BASE_SHAKE)))
+    state = value(updateCan(state, id, finishShaking))
+    // Into the mixer (by hand) for Sky Blue's pigments: 1.5 oz White, 0.5 oz Blue.
+    state = {
+      ...state,
+      cans: state.cans.map((c) => (c.id === id ? { ...c, location: IN_MIXER } : c)),
+    }
+    state = value(pourIngredient(state, id, 'white', 150)).state
+    state = value(pourIngredient(state, id, 'blue', 50)).state
+    state = value(updateCan(state, id, putLid))
+    expect(state.stock).toEqual({ ...createGame(1).stock, resin: 2300, powder: 56 })
     expect(state.front.emptyCans).toBe(5)
-    expect(state.front.sheens.matte).toBe(3)
-    expect(state.front.canisters[0].ounces).toEqual(toOunces({ white: 5, yellow: 8, blue: 7 }))
-    expect(state.cans[0]).toMatchObject({ state: 'looseLid', cost: 10 })
+    expect(state.front.canisters[0].ounces).toEqual(toOunces({ white: 6.5, yellow: 8, blue: 7.5 }))
+    expect(contentsOf(state.cans[0])).toEqual({
+      ...finishedCanContents('BLU-02', 'matte'),
+      state: 'looseLid',
+      hammerTicks: 0,
+      shakeTicks: 0,
+    })
+    expect(state.cans[0].cost).toBe(11)
     expect(reason(updateCan(state, 'can-9', putLid))).toBe('No such can.')
   })
 })

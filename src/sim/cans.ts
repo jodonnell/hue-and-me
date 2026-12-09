@@ -1,4 +1,4 @@
-import { CONFIG, hammerTicks, shakeTicks, type Config } from './config'
+import { CONFIG, baseShakeTicks, hammerTicks, shakeTicks, type Config } from './config'
 import { MACHINE_KINDS } from './machineKinds'
 import { canistersOf, fullFrontForFree, withCanisters } from './restocking'
 import {
@@ -6,14 +6,19 @@ import {
   SHEEN_IDS,
   canCapacityUnits,
   materialCost,
+  maxScoops,
+  mixTotal,
   noOunces,
-  recipeOunces,
-  sheenCost,
+  paintTarget,
+  recipeUnits,
+  scoopsForSheen,
+  sheenForScoops,
   toOunces,
   toUnits,
   totalOunces,
 } from './paint'
 import type {
+  BaseLiquidId,
   Can,
   CanContents,
   CanLocation,
@@ -37,8 +42,13 @@ import { upgradedConfig } from './upgrades'
  *
  * Can transitions take a can's contents and return the changed contents, or a refusal with a
  * reason a player can read ("Pour some paint first."). They never change the input. Steps that
- * use up stock (taking a can, choosing a sheen, pouring) work on the whole `GameState`, so the
+ * use up stock (taking a can, pouring, a scoop of powder) work on the whole `GameState`, so the
  * stock and the can change together or not at all.
+ *
+ * 8.1: a can's base comes first. At the base station an empty can gets water, resin and scoops of
+ * matting powder (`base`); in the shaker, open, the base is mixed (`baseShaking`, then
+ * `baseMixed`), and its scoops give it its sheen (`sheenForScoops`); only then do pigments go in
+ * at the mixer (`mixing`), and the rest is as before (lid, hammer, shake).
  */
 
 /** A transition's outcome: the new value, or why it was refused. */
@@ -55,6 +65,9 @@ function refuse<T>(reason: string): Outcome<T> {
 /** Every can state, in production order. */
 export const CAN_STATES: readonly CanState[] = [
   'empty',
+  'base',
+  'baseShaking',
+  'baseMixed',
   'mixing',
   'looseLid',
   'hammering',
@@ -65,11 +78,14 @@ export const CAN_STATES: readonly CanState[] = [
   'stored',
 ]
 
-/** The contents of a new empty can: no sheen, no paint, costing one empty can. */
+/** The contents of a new empty can: no base, no sheen, no paint, costing one empty can. */
 export function emptyCanContents(config: Config = CONFIG): CanContents {
   return {
     sheen: null,
     ounces: noOunces(),
+    water: 0,
+    resin: 0,
+    scoops: 0,
     state: 'empty',
     hammerTicks: 0,
     shakeTicks: 0,
@@ -77,22 +93,55 @@ export function emptyCanContents(config: Config = CONFIG): CanContents {
   }
 }
 
-/** A sealed, shaken can of a catalog color: what production makes (for tests and restores). */
+/**
+ * A sealed, shaken can of a catalog color at `amount` (default a full can): what production makes
+ * (for tests and restores), its base mixed with the scoops for `sheen` (8.1).
+ */
 export function finishedCanContents(
   code: string,
   sheen: SheenId,
-  config: Config = CONFIG
+  config: Config = CONFIG,
+  amount: number = recipeUnits(config)
 ): CanContents {
   const color = config.colors.find((c) => c.code === code)
   if (!color) throw new Error(`Unknown color ${code}`)
-  const ounces = recipeOunces(color, config)
+  const { ounces, water, resin } = paintTarget(color, amount, config)
+  const scoops = scoopsForSheen(sheen, config)
   return {
     sheen,
     ounces,
+    water,
+    resin,
+    scoops,
     state: 'finished',
     hammerTicks: hammerTicks(config),
     shakeTicks: shakeTicks(config),
-    cost: materialCost(ounces, sheen, config),
+    cost: materialCost({ ounces, resin, scoops }, config),
+  }
+}
+
+/**
+ * A mixed base for `sheen` (8.1) at `amount` (default a full can): water and resin for that
+ * amount and the sheen's scoops, ready for pigments (for tests and stocking up ahead).
+ */
+export function mixedBaseContents(
+  sheen: SheenId,
+  config: Config = CONFIG,
+  amount: number = recipeUnits(config)
+): CanContents {
+  const base = paintTarget(config.colors[0], amount, config)
+  const scoops = scoopsForSheen(sheen, config)
+  const ounces = noOunces()
+  return {
+    sheen,
+    ounces,
+    water: base.water,
+    resin: base.resin,
+    scoops,
+    state: 'baseMixed',
+    hammerTicks: 0,
+    shakeTicks: 0,
+    cost: materialCost({ ounces, resin: base.resin, scoops }, config),
   }
 }
 
@@ -101,6 +150,9 @@ export function contentsOf(can: Readonly<CanContents>): CanContents {
   return {
     sheen: can.sheen,
     ounces: { ...can.ounces },
+    water: can.water,
+    resin: can.resin,
+    scoops: can.scoops,
     state: can.state,
     hammerTicks: can.hammerTicks,
     shakeTicks: can.shakeTicks,
@@ -108,9 +160,19 @@ export function contentsOf(can: Readonly<CanContents>): CanContents {
   }
 }
 
-/** True if there's paint in the can (a lid goes on any can with paint, 5.4). */
+/** True if there are pigments in the can (a lid goes on any can with paint, 5.4). */
 export function hasPaint(can: Readonly<Pick<CanContents, 'ounces'>>): boolean {
   return totalOunces(can.ounces) > 0
+}
+
+/** True if the can holds a base that isn't mixed yet (8.1): the base station still takes it. */
+export function baseOpen(can: Readonly<Pick<CanContents, 'state'>>): boolean {
+  return can.state === 'empty' || can.state === 'base'
+}
+
+/** True if the can's base is mixed and it has no lid (8.1): the mixer takes it. */
+export function readyForPigments(can: Readonly<Pick<CanContents, 'state'>>): boolean {
+  return can.state === 'baseMixed' || can.state === 'mixing'
 }
 
 /** States in which the lid has been hammered shut. */
@@ -147,7 +209,7 @@ export function canContentsProblem(
 ): string | null {
   const problem = progressProblem(can, config)
   if (problem !== null) return problem
-  return can.cost === materialCost(can.ounces, can.sheen, config) ? null : 'wrong cost'
+  return can.cost === materialCost(can, config) ? null : 'wrong cost'
 }
 
 /** `canContentsProblem` without the cost check. */
@@ -158,26 +220,49 @@ function progressProblem(can: Readonly<CanContents>, config: Config): string | n
     const oz = can.ounces[id]
     if (!Number.isSafeInteger(oz) || oz < 0) return 'bad ounces'
   }
-  const total = totalOunces(can.ounces)
-  if (total > canCapacityUnits(config)) return 'overfilled'
+  const whole = (n: number) => Number.isSafeInteger(n) && n >= 0
+  if (!whole(can.water) || !whole(can.resin)) return 'bad base'
+  if (!whole(can.scoops) || can.scoops > maxScoops(config)) return 'bad scoops'
+  if (mixTotal(can) > canCapacityUnits(config)) return 'overfilled'
+  const pigments = totalOunces(can.ounces)
+  const base = can.water + can.resin
   const hammer = can.hammerTicks
   const shake = can.shakeTicks
   const hammerTotal = hammerTicks(config)
   const shakeTotal = shakeTicks(config)
   if (!Number.isSafeInteger(hammer) || hammer < 0 || hammer > hammerTotal) return 'bad hammering'
-  if (!Number.isSafeInteger(shake) || shake < 0 || shake > shakeTotal) return 'bad shaking'
+  if (!Number.isSafeInteger(shake) || shake < 0) return 'bad shaking'
+  const untouched = hammer === 0 && shake === 0
 
-  if (can.state === 'empty') {
-    return total === 0 && hammer === 0 && shake === 0 ? null : 'empty can with paint or a lid'
+  switch (can.state) {
+    case 'empty':
+      return base === 0 && can.scoops === 0 && pigments === 0 && untouched && can.sheen === null
+        ? null
+        : 'empty can with something in it'
+    case 'base':
+      return pigments === 0 && base + can.scoops > 0 && untouched && can.sheen === null
+        ? null
+        : 'bad base'
+    case 'baseShaking':
+      return pigments === 0 &&
+        base > 0 &&
+        hammer === 0 &&
+        shake <= baseShakeTicks(config) &&
+        can.sheen === null
+        ? null
+        : 'bad base shaking'
   }
-  if (can.sheen === null) return 'paint without a sheen'
-  if (can.state === 'mixing') {
-    return total > 0 && hammer === 0 && shake === 0 ? null : 'bad mixing can'
+  if (shake > shakeTotal) return 'bad shaking'
+  if (base === 0) return 'paint without a base'
+  if (can.sheen === null || can.sheen !== sheenForScoops(can.scoops, config)) {
+    return 'sheen does not match the scoops'
   }
-  if (total === 0) return 'lid on a can with no paint'
+  if (can.state === 'baseMixed') return pigments === 0 && untouched ? null : 'bad mixed base'
+  if (can.state === 'mixing') return pigments > 0 && untouched ? null : 'bad mixing can'
+  if (pigments === 0) return 'lid on a can with no paint'
   switch (can.state) {
     case 'looseLid':
-      return hammer === 0 && shake === 0 ? null : 'bad loose lid'
+      return untouched ? null : 'bad loose lid'
     case 'hammering':
       return hammer > 0 && hammer < hammerTotal && shake === 0 ? null : 'bad hammering'
   }
@@ -202,6 +287,7 @@ export function normalizeCanProgress<T extends CanContents>(can: T, config: Conf
   else if (can.state === 'hammering') hammer = clamp(hammer, 1, hammerTotal - 1)
   if (SHAKEN_STATES.has(can.state)) shake = shakeTotal
   else if (can.state === 'shaking') shake = clamp(shake, 0, shakeTotal)
+  else if (can.state === 'baseShaking') shake = clamp(shake, 0, baseShakeTicks(config))
   return { ...can, hammerTicks: hammer, shakeTicks: shake }
 }
 
@@ -242,20 +328,15 @@ export function readStock(value: unknown, max: number): Stock | null {
   if (!isFields(value)) return null
   const emptyCans = wholeNumber(ownField(value, 'emptyCans'), max)
   const ounces = readOunces(ownField(value, 'ounces'), max)
-  const rawSheens = ownField(value, 'sheens')
-  if (emptyCans === null || !ounces || !isFields(rawSheens)) return null
-  const sheens = {} as Record<SheenId, number>
-  for (const id of SHEEN_IDS) {
-    const units = wholeNumber(ownField(rawSheens, id), max)
-    if (units === null) return null
-    sheens[id] = units
-  }
-  return { emptyCans, sheens, ounces }
+  const resin = wholeNumber(ownField(value, 'resin'), max)
+  const powder = wholeNumber(ownField(value, 'powder'), max)
+  if (emptyCans === null || !ounces || resin === null || powder === null) return null
+  return { emptyCans, ounces, resin, powder }
 }
 
 /**
- * The supplies up front (5.10) from untrusted data, or `null`: the can supply and each sheen within
- * their limits (`CONFIG.front`, or `limits`: saves read wider ones and fit them on load), and at
+ * The supplies up front (5.10) from untrusted data, or `null`: the can supply within its limit
+ * (`CONFIG.front`, or `limits`: saves read wider ones and fit them on load), and at
  * most `maxMixers` mixers' canisters with different station ids (a short, non-empty string each)
  * and each canister within a cartridge. Whether those mixers stand in the store is checked where
  * the layout is known.
@@ -265,24 +346,16 @@ export function readFront(
   maxMixers: number,
   maxIdChars: number,
   config: Config = CONFIG,
-  limits: { emptyCans: number; sheenUnits: number; canisterUnits: number } = {
+  limits: { emptyCans: number; canisterUnits: number } = {
     emptyCans: config.front.emptyCans,
-    sheenUnits: config.front.sheenUnits,
     canisterUnits: toUnits(config.front.canisterOunces),
   }
 ): FrontStock | null {
   if (!isFields(value)) return null
   const emptyCans = wholeNumber(ownField(value, 'emptyCans'), limits.emptyCans)
-  const rawSheens = ownField(value, 'sheens')
   const rawCanisters = ownField(value, 'canisters')
-  if (emptyCans === null || !isFields(rawSheens) || !Array.isArray(rawCanisters)) return null
+  if (emptyCans === null || !Array.isArray(rawCanisters)) return null
   if (rawCanisters.length > maxMixers) return null
-  const sheens = {} as Record<SheenId, number>
-  for (const id of SHEEN_IDS) {
-    const units = wholeNumber(ownField(rawSheens, id), limits.sheenUnits)
-    if (units === null) return null
-    sheens[id] = units
-  }
   const canisters: MixerCanisters[] = []
   for (const entry of rawCanisters as unknown[]) {
     if (!isFields(entry)) return null
@@ -293,7 +366,7 @@ export function readFront(
     if (canisters.some((c) => c.stationId === stationId)) return null
     canisters.push({ stationId, ounces })
   }
-  return { emptyCans, sheens, canisters }
+  return { emptyCans, canisters }
 }
 
 /**
@@ -311,17 +384,32 @@ export function readCanContents(
   const rawSheen = ownField(value, 'sheen')
   const sheen = rawSheen === null ? null : SHEEN_IDS.find((s) => s === rawSheen)
   const state = CAN_STATES.find((s) => s === ownField(value, 'state'))
-  const ounces = readOunces(ownField(value, 'ounces'), canCapacityUnits(config))
+  const capacity = canCapacityUnits(config)
+  const ounces = readOunces(ownField(value, 'ounces'), capacity)
+  const water = wholeNumber(ownField(value, 'water'), capacity)
+  const resin = wholeNumber(ownField(value, 'resin'), capacity)
+  const scoops = wholeNumber(ownField(value, 'scoops'), maxScoops(config))
   const hammer = wholeNumber(ownField(value, 'hammerTicks'), Number.MAX_SAFE_INTEGER)
   const shake = wholeNumber(ownField(value, 'shakeTicks'), Number.MAX_SAFE_INTEGER)
   const cost = wholeNumber(ownField(value, 'cost'), Number.MAX_SAFE_INTEGER)
   if (sheen === undefined || !state || !ounces) return null
+  if (water === null || resin === null || scoops === null) return null
   if (hammer === null || shake === null || cost === null) return null
-  let contents: CanContents = { sheen, ounces, state, hammerTicks: hammer, shakeTicks: shake, cost }
+  let contents: CanContents = {
+    sheen,
+    ounces,
+    water,
+    resin,
+    scoops,
+    state,
+    hammerTicks: hammer,
+    shakeTicks: shake,
+    cost,
+  }
   if (fitToConfig) {
     contents = normalizeCanProgress(contents, config)
     if (progressProblem(contents, config) !== null) return null
-    contents = { ...contents, cost: materialCost(ounces, sheen, config) }
+    contents = { ...contents, cost: materialCost(contents, config) }
   }
   return canContentsProblem(contents, config) === null ? contents : null
 }
@@ -329,22 +417,72 @@ export function readCanContents(
 // ---------------------------------------------------------------------------------------------
 // Can transitions (no stock involved)
 
-/** Choose a sheen for an empty can (Mixing spec step 1). Stock is handled by `applySheen`. */
-export function setSheen<T extends CanContents>(
+/**
+ * Pour `units` hundredths of an ounce of water or resin into a can's base (8.1, at the base
+ * station), at most what fits under the can's capacity; refused when nothing fits or the base is
+ * already mixed. The cost follows the contents. Stock is handled by `pourBaseLiquid`.
+ */
+export function pourBaseInto<T extends CanContents>(
   can: T,
-  sheen: SheenId,
+  liquid: BaseLiquidId,
+  units: number,
   config: Config = CONFIG
 ): Outcome<T> {
-  if (can.state !== 'empty') return refuse('Sheen goes in before the paint.')
-  if (can.sheen !== null) return refuse('This can already has a sheen.')
-  if (!SHEEN_IDS.includes(sheen)) return refuse('Unknown sheen.')
-  return ok({ ...can, sheen, cost: can.cost + sheenCost(sheen, config) })
+  if (liquid !== 'water' && liquid !== 'resin') return refuse('Unknown liquid.')
+  const problem = baseProblem(can)
+  if (problem) return refuse(problem)
+  if (!Number.isSafeInteger(units) || units < 1) return refuse('Nothing to pour.')
+  const room = canCapacityUnits(config) - mixTotal(can)
+  if (room <= 0) return refuse('The can is full.')
+  const next = { ...can, state: 'base' as const, [liquid]: can[liquid] + Math.min(units, room) }
+  return ok({ ...next, cost: materialCost(next, config) })
+}
+
+/**
+ * Add one scoop of matting powder to a can's base (8.1): it takes no room; the scoops make the
+ * sheen once the base is mixed, up to the most any sheen takes (`maxScoops`). Stock is handled
+ * by `scoopPowder`.
+ */
+export function addScoop<T extends CanContents>(can: T, config: Config = CONFIG): Outcome<T> {
+  const problem = baseProblem(can)
+  if (problem) return refuse(problem)
+  if (can.scoops >= maxScoops(config)) {
+    return refuse(`No more than ${maxScoops(config)} scoops in a base.`)
+  }
+  const next = { ...can, state: 'base' as const, scoops: can.scoops + 1 }
+  return ok({ ...next, cost: materialCost(next, config) })
+}
+
+/**
+ * Why a scoop of matting powder can't go into a can at the base station (8.1), or `null` if it
+ * can: its base is shaking, mixed or lidded, it has the most scoops a sheen uses, or the store is
+ * out of powder. The base station's panel shows the same reason.
+ */
+export function scoopProblem(
+  can: Readonly<Pick<CanContents, 'state' | 'scoops'>>,
+  powderInStock: number,
+  config: Config = CONFIG
+): string | null {
+  const problem = baseProblem(can)
+  if (problem) return problem
+  if (can.scoops >= maxScoops(config)) return `No more than ${maxScoops(config)} scoops in a base.`
+  if (powderInStock < 1) return 'Out of matting powder.'
+  return null
+}
+
+/** Why nothing more can go into a can's base (8.1), or `null` if it can. */
+function baseProblem(can: Readonly<Pick<CanContents, 'state'>>): string | null {
+  if (baseOpen(can)) return null
+  if (can.state === 'baseShaking') return 'The base is in the shaker.'
+  if (readyForPigments(can)) return 'The base is already mixed.'
+  return 'The lid is already on.'
 }
 
 /**
  * Pour `units` hundredths of an ounce of an ingredient into a can (Mixing spec step 2), at most
  * what fits under the can's capacity (`mixing.canCapacityOunces`); refused when nothing fits.
- * The cost follows the contents. Stock is handled by `pourIngredient`.
+ * 8.1: only on a mixed base. The cost follows the contents. Stock is handled by
+ * `pourIngredient`.
  */
 export function pourInto<T extends CanContents>(
   can: T,
@@ -353,41 +491,62 @@ export function pourInto<T extends CanContents>(
   config: Config = CONFIG
 ): Outcome<T> {
   if (!INGREDIENT_IDS.includes(ingredient)) return refuse('Unknown ingredient.')
-  if (can.state !== 'empty' && can.state !== 'mixing') return refuse('The lid is already on.')
-  if (can.sheen === null) return refuse('Choose a sheen first.')
+  const problem = pigmentProblem(can)
+  if (problem) return refuse(problem)
   if (!Number.isSafeInteger(units) || units < 1) return refuse('Nothing to pour.')
-  const room = canCapacityUnits(config) - totalOunces(can.ounces)
+  const room = canCapacityUnits(config) - mixTotal(can)
   if (room <= 0) return refuse('The can is full.')
   const ounces = { ...can.ounces, [ingredient]: can.ounces[ingredient] + Math.min(units, room) }
-  return ok({ ...can, state: 'mixing', ounces, cost: materialCost(ounces, can.sheen, config) })
+  const next = { ...can, state: 'mixing' as const, ounces }
+  return ok({ ...next, cost: materialCost(next, config) })
 }
 
 /**
- * Pour the paint out of a can being mixed (the mixer's Empty button): the paint is wasted, the
- * can and its sheen are kept, and it's empty again. Its cost drops back to the can and sheen;
- * `wasted` is the material cost poured away.
+ * Why pigments can't go into a can now (8.1: "Prepare a base first", "Mix the base first", a lid
+ * on), or `null` if they can.
+ */
+export function pigmentProblem(can: Readonly<Pick<CanContents, 'state'>>): string | null {
+  if (readyForPigments(can)) return null
+  if (can.state === 'empty') return 'Prepare a base first.'
+  if (can.state === 'base' || can.state === 'baseShaking') return 'Mix the base first.'
+  return 'The lid is already on.'
+}
+
+/**
+ * Pour everything out of an open can (the mixer's and the base station's Empty button): base,
+ * powder and paint are wasted (8.1: powder can't be taken back out on its own), and the can is
+ * empty again. Its cost drops back to the empty can; `wasted` is the material cost poured away.
  */
 export function pourOut<T extends CanContents>(
   can: T,
   config: Config = CONFIG
 ): Outcome<{ can: T; wasted: number }> {
-  if (can.state !== 'mixing') return refuse('There is no paint to pour out.')
-  const cost = materialCost(noOunces(), can.sheen, config)
-  return ok({
-    can: { ...can, state: 'empty', ounces: noOunces(), cost },
-    wasted: Math.max(0, can.cost - cost),
-  })
+  if (can.state !== 'base' && !readyForPigments(can)) {
+    return refuse(can.state === 'empty' ? 'There is nothing to pour out.' : 'The can is closed.')
+  }
+  const emptied = { ...can, ...emptyCanContents(config) }
+  return ok({ can: emptied, wasted: Math.max(0, can.cost - emptied.cost) })
 }
 
 /**
  * Put a loose lid on a can with paint (Mixing spec step 3). Since 5.4 the can is whatever was
- * poured: how close it is to a color is checked when it's sold.
+ * poured: how close it is to a color is checked when it's sold. 8.1: only paint (pigments on a
+ * mixed base) is lidded; a base goes in the shaker open.
  */
 export function putLid<T extends CanContents>(can: T): Outcome<T> {
-  if (can.state !== 'empty' && can.state !== 'mixing') return refuse('The can already has a lid.')
-  if (can.sheen === null) return refuse('Choose a sheen first.')
-  if (!hasPaint(can)) return refuse('Pour some paint first.')
-  return ok({ ...can, state: 'looseLid' })
+  switch (can.state) {
+    case 'empty':
+      return refuse('Pour some paint first.')
+    case 'base':
+    case 'baseShaking':
+      return refuse('Mix the base first.')
+    case 'baseMixed':
+      return refuse('Add pigments at the mixer first.')
+    case 'mixing':
+      return hasPaint(can) ? ok({ ...can, state: 'looseLid' }) : refuse('Pour some paint first.')
+    default:
+      return refuse('The can already has a lid.')
+  }
 }
 
 /**
@@ -408,36 +567,64 @@ export function hammerLid<T extends CanContents>(
   return ok({ ...can, hammerTicks: progress, state: progress >= total ? 'sealed' : 'hammering' })
 }
 
-/** Load a sealed can into the shaker (Mixing spec step 5). Unsealed cans are refused. */
+/**
+ * Load a can into the shaker (Mixing spec step 5): a sealed can starts its shake, and an open,
+ * unmixed base its short base shake (8.1, `baseShaking`). Anything else is refused.
+ */
 export function startShaking<T extends CanContents>(can: T): Outcome<T> {
+  if (can.state === 'base') {
+    if (can.water + can.resin === 0) return refuse('Pour the base first.')
+    return ok({ ...can, state: 'baseShaking', shakeTicks: 0 })
+  }
   if (can.state !== 'sealed') {
-    return refuse(can.state === 'shaking' ? 'Already shaking.' : 'Only sealed cans can be shaken.')
+    if (can.state === 'shaking' || can.state === 'baseShaking') return refuse('Already shaking.')
+    if (can.state === 'empty') return refuse('Prepare a base first.')
+    if (can.state === 'baseMixed') return refuse('The base is already mixed.')
+    return refuse('Only sealed cans and bases can be shaken.')
   }
   return ok({ ...can, state: 'shaking', shakeTicks: 0 })
 }
 
-/** Shake for `ticks` ticks; progress stops at `shakeTicks(config)`. */
+/** Ticks a can in the shaker takes in all: a base's short shake, or paint's (8.1). */
+export function shakeTotal(can: Readonly<Pick<CanContents, 'state'>>, config: Config = CONFIG) {
+  return can.state === 'baseShaking' ? baseShakeTicks(config) : shakeTicks(config)
+}
+
+/** True for a can in a shaker (paint or a base, 8.1). */
+export function inShaker(can: Readonly<Pick<CanContents, 'state'>>): boolean {
+  return can.state === 'shaking' || can.state === 'baseShaking'
+}
+
+/** Shake for `ticks` ticks; progress stops at the can's total (`shakeTotal`). */
 export function shakeCan<T extends CanContents>(
   can: T,
   ticks: number,
   config: Config = CONFIG
 ): Outcome<T> {
   if (!Number.isSafeInteger(ticks) || ticks < 1) return refuse('Nothing to shake.')
-  if (can.state !== 'shaking') return refuse('The can is not in the shaker.')
-  const total = shakeTicks(config)
+  if (!inShaker(can)) return refuse('The can is not in the shaker.')
+  const total = shakeTotal(can, config)
   if (can.shakeTicks >= total) return refuse('Already done.')
   return ok({ ...can, shakeTicks: Math.min(total, can.shakeTicks + ticks) })
 }
 
-/** True when a shaking can has been shaken for the full time. */
+/** True when a can in the shaker (paint or a base) has been shaken for its full time. */
 export function shakingDone(can: Readonly<CanContents>, config: Config = CONFIG): boolean {
-  return can.state === 'shaking' && can.shakeTicks >= shakeTicks(config)
+  return inShaker(can) && can.shakeTicks >= shakeTotal(can, config)
 }
 
-/** Take a fully shaken can out of the shaker: it's finished (Mixing spec step 6). */
+/**
+ * Take a fully shaken can out of the shaker (Mixing spec step 6): paint is finished; a base is
+ * mixed (8.1), and its scoops give it its sheen.
+ */
 export function finishShaking<T extends CanContents>(can: T, config: Config = CONFIG): Outcome<T> {
-  if (can.state !== 'shaking') return refuse('The can is not in the shaker.')
+  if (!inShaker(can)) return refuse('The can is not in the shaker.')
   if (!shakingDone(can, config)) return refuse('Still shaking.')
+  if (can.state === 'baseShaking') {
+    const sheen = sheenForScoops(can.scoops, config)
+    if (sheen === null) return refuse('No sheen takes that many scoops.')
+    return ok({ ...can, state: 'baseMixed', sheen, shakeTicks: 0 })
+  }
   return ok({ ...can, state: 'finished' })
 }
 
@@ -464,19 +651,16 @@ export function unmarkFinished<T extends CanContents>(can: T): Outcome<T> {
 
 /** No supplies at all. */
 export function emptyStock(): Stock {
-  const sheens = {} as Record<SheenId, number>
-  for (const id of SHEEN_IDS) sheens[id] = 0
-  return { emptyCans: 0, sheens, ounces: noOunces() }
+  return { emptyCans: 0, ounces: noOunces(), resin: 0, powder: 0 }
 }
 
 /** The campaign's starting supplies (the Inventory spec). */
 export function startingStock(config: Config = CONFIG): Stock {
-  const sheens = {} as Record<SheenId, number>
-  for (const id of SHEEN_IDS) sheens[id] = config.startingStock.sheens[id] ?? 0
   return {
     emptyCans: config.startingStock.emptyCans,
-    sheens,
     ounces: toOunces(config.startingStock.ounces),
+    resin: toUnits(config.startingStock.resin),
+    powder: config.startingStock.powder,
   }
 }
 
@@ -608,27 +792,56 @@ export function takeEmptyCan(
   })
 }
 
-/** Chooses an unlocked sheen for an empty can, using one sheen unit from stock. */
-export function applySheen(
+/** The base station a can sits in (8.1), if it's in one. */
+function baseStationOf(state: GameState, can: Readonly<Can>) {
+  const where = can.location
+  return where.kind === 'slot'
+    ? state.layout.stations.find((s) => s.id === where.stationId && s.type === 'baseStation')
+    : undefined
+}
+
+/**
+ * Pours up to `units` hundredths of an ounce of water or resin into a can at the base station
+ * (8.1): water without limit, resin from the warehouse's stock (8.4 brings it up front), as much
+ * as that and the can's room allow (`poured`). Refused when nothing can go in.
+ */
+export function pourBaseLiquid(
   state: GameState,
   canId: string,
-  sheen: SheenId,
+  liquid: BaseLiquidId,
+  units: number,
+  config: Config = CONFIG
+): Outcome<{ state: GameState; poured: number }> {
+  const can = findCan(state, canId)
+  if (!can) return refuse('No such can.')
+  if (!baseStationOf(state, can)) return refuse('Put the can in the base station first.')
+  const left = liquid === 'resin' ? state.stock.resin : Number.MAX_SAFE_INTEGER
+  if (left < 1) return refuse('Out of resin.')
+  const result = pourBaseInto(can, liquid, Math.min(units, left), config)
+  if (!result.ok) return result
+  const poured = result.value[liquid] - can[liquid]
+  const next = replaceCan(state, result.value)
+  return ok({
+    poured,
+    state: liquid === 'resin' ? { ...next, stock: { ...next.stock, resin: left - poured } } : next,
+  })
+}
+
+/** Adds a scoop of matting powder to a can at the base station (8.1), from the warehouse's stock. */
+export function scoopPowder(
+  state: GameState,
+  canId: string,
   config: Config = CONFIG
 ): Outcome<GameState> {
   const can = findCan(state, canId)
   if (!can) return refuse('No such can.')
-  if (!state.unlocks.sheens.includes(sheen)) return refuse('That sheen is still locked.')
-  const result = setSheen(can, sheen, config)
+  if (!baseStationOf(state, can)) return refuse('Put the can in the base station first.')
+  const problem = scoopProblem(can, state.stock.powder, config)
+  if (problem) return refuse(problem)
+  const result = addScoop(can, config)
   if (!result.ok) return result
-  if (state.front.sheens[sheen] < 1) return refuse(`Out of ${sheenName(sheen, config)}.`)
   const next = replaceCan(state, result.value)
-  return ok({
-    ...next,
-    front: {
-      ...state.front,
-      sheens: { ...state.front.sheens, [sheen]: state.front.sheens[sheen] - 1 },
-    },
-  })
+  return ok({ ...next, stock: { ...next.stock, powder: next.stock.powder - 1 } })
 }
 
 /**
@@ -672,10 +885,6 @@ export function pourIngredient(
   })
 }
 
-function sheenName(sheen: SheenId, config: Config): string {
-  return config.sheens.find((s) => s.id === sheen)?.name ?? sheen
-}
-
 function ingredientName(ingredient: IngredientId, config: Config): string {
   return config.ingredients.find((i) => i.id === ingredient)?.name ?? ingredient
 }
@@ -690,13 +899,16 @@ export function restock(state: GameState, base: Config = CONFIG): GameState {
   // 6.9: the front up to the limits the store's upgrades give (8 or 10 cans, 12 oz canisters).
   const config = upgradedConfig(base, state.upgrades)
   const start = startingStock(config)
-  const sheens = { ...state.stock.sheens }
-  for (const id of SHEEN_IDS) sheens[id] = Math.max(sheens[id], start.sheens[id])
   const ounces = { ...state.stock.ounces }
   for (const id of INGREDIENT_IDS) ounces[id] = Math.max(ounces[id], start.ounces[id])
   return {
     ...state,
-    stock: { emptyCans: Math.max(state.stock.emptyCans, start.emptyCans), sheens, ounces },
+    stock: {
+      emptyCans: Math.max(state.stock.emptyCans, start.emptyCans),
+      ounces,
+      resin: Math.max(state.stock.resin, start.resin),
+      powder: Math.max(state.stock.powder, start.powder),
+    },
     front: fullFrontForFree(state.front, state.layout, state.unlocks, config),
   }
 }

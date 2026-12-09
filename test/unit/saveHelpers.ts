@@ -3,6 +3,7 @@ import {
   emptyFront,
   finishedCanContents,
   noUpgrades,
+  SHEEN_IDS,
   startingStock,
   startingUnlocks,
 } from '../../src/sim'
@@ -51,7 +52,7 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
         waste: 0,
         walkOutTips: 0,
         spentOnCans: 0,
-        spentOnSheens: 0,
+        spentOnBase: 0,
         spentOnIngredients: 0,
         spentOnStorage: 0,
         spentOnEquipment: 0,
@@ -79,15 +80,22 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
 }
 
 /**
- * `save` (plain JSON or a current save) as a format before 12 wrote it, if its version says so:
- * whole ounces in cans and stock, and no 5.4 totals. Returns a plain JSON copy.
+ * `save` (plain JSON or a current save) as an older format wrote it, if its version says so.
+ * Before 18 (8.1, paint bases): no water, resin or scoops in cans, sheen units in the stock and
+ * up front instead of resin and powder, and `spentOnSheens` (from format 6) for `spentOnBase`.
+ * Before 13: no supplies up front. Before 12: whole ounces in cans and stock, and no 5.4 totals.
+ * Returns a plain JSON copy.
  */
 export function legacy<T>(save: T): Record<string, unknown> {
   const copy = JSON.parse(JSON.stringify(save)) as Record<string, unknown>
   const campaign = copy.campaign as Record<string, unknown> | undefined
-  if (typeof copy.version !== 'number' || copy.version >= 12 || !campaign) return copy
+  if (typeof copy.version !== 'number' || copy.version >= 18 || !campaign) return copy
+  const version = copy.version
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+  const noSheens = Object.fromEntries(SHEEN_IDS.map((id) => [id, 0]))
   const whole = (ounces: unknown) =>
-    ounces && typeof ounces === 'object'
+    isRecord(ounces) && version < 12
       ? Object.fromEntries(
           Object.entries(ounces).map(([id, n]) => [id, typeof n === 'number' ? n / 100 : n])
         )
@@ -95,18 +103,33 @@ export function legacy<T>(save: T): Record<string, unknown> {
   for (const key of ['storedCans', 'carriedCans']) {
     const cans = campaign[key]
     if (!Array.isArray(cans)) continue
-    campaign[key] = cans.map((can: unknown) =>
-      can && typeof can === 'object' && 'ounces' in can
-        ? { ...can, ounces: whole(can.ounces) }
-        : can
-    )
+    campaign[key] = cans.map((can: unknown) => {
+      if (!isRecord(can)) return can
+      const { water: _water, resin: _resin, scoops: _scoops, ...old } = can
+      void [_water, _resin, _scoops]
+      return 'ounces' in old ? { ...old, ounces: whole(old.ounces) } : old
+    })
   }
-  const stock = campaign.stock as Record<string, unknown> | undefined
-  if (stock && typeof stock === 'object') stock.ounces = whole(stock.ounces)
-  const stats = campaign.stats as Record<string, unknown> | undefined
-  if (stats && typeof stats === 'object') {
-    delete stats.perfectMixes
-    delete stats.mixBonuses
+  const stock = campaign.stock
+  if (isRecord(stock)) {
+    const { resin: _resin, powder: _powder, ...old } = stock
+    void [_resin, _powder]
+    campaign.stock = { sheens: noSheens, ...old, ounces: whole(old.ounces) }
+  }
+  // The supplies up front came with format 13.
+  const front = campaign.front
+  if (version < 13) delete campaign.front
+  else if (isRecord(front)) campaign.front = { sheens: noSheens, ...front }
+  const stats = campaign.stats
+  if (isRecord(stats)) {
+    const { spentOnBase, ...old } = stats
+    // Spending by category came with format 6.
+    campaign.stats =
+      version >= 6 && spentOnBase !== undefined ? { ...old, spentOnSheens: spentOnBase } : old
+    if (version < 12) {
+      delete (campaign.stats as Record<string, unknown>).perfectMixes
+      delete (campaign.stats as Record<string, unknown>).mixBonuses
+    }
   }
   return copy
 }

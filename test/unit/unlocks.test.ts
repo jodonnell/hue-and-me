@@ -163,10 +163,7 @@ describe('each unlock trigger', () => {
       totals({ sales: 500, spentOnIngredients: 300, spentOnStorage: 100, spentOnEquipment: 1500 })
     )
     expect(nextDay(s).unlocks.sheens).not.toContain('satin')
-    const supplies = atResults(
-      6,
-      totals({ sales: 500, spentOnSheens: 50, spentOnIngredients: 300 })
-    )
+    const supplies = atResults(6, totals({ sales: 500, spentOnBase: 50, spentOnIngredients: 300 }))
     expect(nextDay(supplies).unlocks.sheens).toContain('satin')
   })
 

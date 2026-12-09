@@ -30,12 +30,11 @@ describe('store upgrades in a campaign', () => {
     const base = createGame(4)
     const game: GameState = {
       ...base,
-      upgrades: { ...noUpgrades(), canSupply: 2, sheenSupply: 1, canisters: 1, shoes: 1 },
+      upgrades: { ...noUpgrades(), canSupply: 2, canisters: 1, shoes: 1 },
       // Topped up to the bigger limits.
       front: {
         ...base.front,
         emptyCans: 10,
-        sheens: { ...base.front.sheens, matte: 6 },
         canisters: base.front.canisters.map((c) => ({
           ...c,
           ounces: { ...c.ounces, white: 1200 },
@@ -49,14 +48,12 @@ describe('store upgrades in a campaign', () => {
     const restored = createGameFromCampaign(9, campaign)
     expect(restored.upgrades).toEqual(game.upgrades)
     expect(restored.front.emptyCans).toBe(10)
-    expect(restored.front.sheens.matte).toBe(6)
     expect(restored.front.canisters[0].ounces.white).toBe(1200)
     // Without the upgrades, the same front is fitted back to today's limits (the rest goes back
     // to the warehouse; a canister's extra is lost).
     const plain = createGameFromCampaign(9, { ...campaign, upgrades: noUpgrades() })
     expect(plain.front.emptyCans).toBe(6)
     expect(plain.stock.emptyCans).toBe(10)
-    expect(plain.front.sheens.matte).toBe(4)
   })
 })
 
@@ -66,14 +63,27 @@ describe('format 15: store upgrades (6.9)', () => {
   })
 
   it('loads a format 14 save with no upgrades', () => {
-    const { upgrades: _upgrades, ...old } = raw().campaign as Record<string, unknown>
+    const { upgrades: _upgrades, ...current } = raw().campaign as Record<string, unknown>
     void _upgrades
+    // A format 14 campaign as it was then: sheen units in stock and up front (8.1 took them out)
+    // and the spending on them.
+    const { spentOnBase, ...stats } = current.stats as Record<string, unknown>
+    const stock = current.stock as Record<string, unknown>
+    const front = current.front as Record<string, unknown>
+    const sheens = { matte: 8, semiGloss: 8, eggshell: 0, satin: 0, highGloss: 0 }
+    const old = {
+      ...current,
+      stats: { ...stats, spentOnSheens: spentOnBase },
+      stock: { emptyCans: stock.emptyCans, sheens, ounces: stock.ounces },
+      front: { emptyCans: front.emptyCans, sheens, canisters: front.canisters },
+    }
     const parsed = parseSave(raw({ version: 14, campaign: old }))
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
     expect(parsed.save.version).toBe(SAVE_FORMAT_VERSION)
     expect(parsed.save.campaign.upgrades).toEqual(noUpgrades())
-    expect(parsed.save.campaign).toEqual(sampleSave().campaign)
+    // 8.1 (format 18): the kept cans are dropped, and the stock gets the starting resin and powder.
+    expect(parsed.save.campaign).toEqual({ ...sampleSave().campaign, storedCans: [] })
   })
 
   it('keeps a format 15 save’s upgrades, and refuses malformed ones', () => {

@@ -11,9 +11,8 @@ import {
 import {
   CONFIG,
   easedPourUnits,
-  emptyCanContents,
   holdTicksFor,
-  materialCost,
+  mixedBaseContents,
   pourUnitsPerTick,
   tickDurationMs,
   toOunces,
@@ -22,7 +21,7 @@ import type { Can, GameState, PlayerInput } from '@/src/sim/types'
 import { gameWithPlayers, testCan } from './simHelpers'
 
 const PARKED = { x: 11500, y: 4500 }
-const AT_SHEENS = { x: 2500, y: 2400 }
+const AT_BASE = { x: 2500, y: 2400 }
 const AT_MIXER = { x: 4500, y: 2400 }
 const IDLE: PlayerInput = { moveX: 0, moveY: 0, action: 'none' }
 
@@ -32,72 +31,22 @@ function game(p1: { x: number; y: number }, cans: Can[] = []): GameState {
 
 const carried = () => testCan('can-1', { kind: 'player', playerId: 'p1' })
 
+/** A mixed Matte base in the mixer. */
 function mixerCan(): Can {
   return testCan(
     'can-1',
     { kind: 'slot', stationId: 'mixer-1', slot: 0 },
-    {
-      ...emptyCanContents(),
-      sheen: 'matte',
-      cost: materialCost(toOunces({}), 'matte'),
-    }
+    mixedBaseContents('matte')
   )
 }
 
-describe('production panels: sheen picker', () => {
-  it('opens on Interact at the sheen supply instead of sending it to the sim', () => {
+describe('production panels', () => {
+  it('sends Interact at the base station straight to the sim (8.1: no sheen picker)', () => {
     const onChange = vi.fn()
     const panels = createProductionPanels({ selfId: 'p1', onChange })
-    const state = game(AT_SHEENS, [carried()])
-    const out = panels.next({ moveX: 0, moveY: 0, action: 'interact' }, state)
-    expect(out.action).toBe('none')
-    expect(panels.sheenPickerOpen).toBe(true)
-    expect(onChange).toHaveBeenCalledTimes(1)
-  })
-
-  it('sends the chosen sheen as one interact command and closes', () => {
-    const panels = createProductionPanels({ selfId: 'p1', onChange: () => {} })
-    const state = game(AT_SHEENS, [carried()])
-    panels.next({ moveX: 0, moveY: 0, action: 'interact' }, state)
-    panels.send({ kind: 'chooseSheen', sheen: 'matte' })
-    expect(panels.next(IDLE, state)).toEqual({
-      moveX: 0,
-      moveY: 0,
-      action: 'interact',
-      sheen: 'matte',
-    })
-    expect(panels.sheenPickerOpen).toBe(false)
-    expect(panels.next(IDLE, state)).toEqual(IDLE)
-  })
-
-  it('Cancel closes it with nothing sent', () => {
-    const panels = createProductionPanels({ selfId: 'p1', onChange: () => {} })
-    const state = game(AT_SHEENS, [carried()])
-    panels.next({ moveX: 0, moveY: 0, action: 'interact' }, state)
-    panels.closeSheenPicker()
-    expect(panels.sheenPickerOpen).toBe(false)
-    expect(panels.next(IDLE, state)).toEqual(IDLE)
-  })
-
-  it('closes by itself when there is nothing left to choose for', () => {
-    const panels = createProductionPanels({ selfId: 'p1', onChange: () => {} })
-    const state = game(AT_SHEENS, [carried()])
-    panels.next({ moveX: 0, moveY: 0, action: 'interact' }, state)
-    const out = {
-      ...state,
-      front: { ...state.front, sheens: { ...state.front.sheens, matte: 0, semiGloss: 0 } },
-    }
-    panels.next(IDLE, out)
-    expect(panels.sheenPickerOpen).toBe(false)
-  })
-
-  it('drops a chosen sheen once the sheen supply is out of focus, never acting elsewhere', () => {
-    const panels = createProductionPanels({ selfId: 'p1', onChange: () => {} })
-    panels.next({ moveX: 0, moveY: 0, action: 'interact' }, game(AT_SHEENS, [carried()]))
-    panels.send({ kind: 'chooseSheen', sheen: 'matte' })
-    // By the time it goes, the player stands at the mixer: no interact there.
-    expect(panels.next(IDLE, game(AT_MIXER, [mixerCan()]))).toEqual(IDLE)
-    expect(panels.sheenPickerOpen).toBe(false)
+    const input: PlayerInput = { moveX: 0, moveY: 0, action: 'interact' }
+    expect(panels.next(input, game(AT_BASE, [carried()]))).toBe(input)
+    expect(onChange).not.toHaveBeenCalled()
   })
 
   it('passes other key commands through', () => {
@@ -128,6 +77,7 @@ describe('production panels: sheen picker', () => {
   it('turns panel buttons into sim commands, and forgets them on discard', () => {
     expect(panelCommandInput({ kind: 'mixerCancel' })).toEqual({ action: 'mixerCancel' })
     expect(panelCommandInput({ kind: 'mixerTake' })).toEqual({ action: 'mixerTake' })
+    expect(panelCommandInput({ kind: 'baseScoop' })).toEqual({ action: 'baseScoop' })
     const panels = createProductionPanels({ selfId: 'p1', onChange: () => {} })
     panels.send({ kind: 'mixerEmpty' })
     panels.discard()
@@ -137,10 +87,18 @@ describe('production panels: sheen picker', () => {
 
 describe('mixer panel canisters', () => {
   const panel: MixerPanelHud = {
+    kind: 'mixer',
     stationId: 'mixer-1',
     canId: 'can-1',
     sheen: 'matte',
+    state: 'mixing',
     ounces: toOunces({ white: 1 }),
+    water: 100,
+    resin: 100,
+    scoops: 4,
+    scoopSheen: 'matte',
+    resinInStock: 2400,
+    powderInStock: 60,
     ingredients: [
       { id: 'white', available: 500, capacity: 3200, low: true, inWarehouse: 0 },
       { id: 'yellow', available: 1, capacity: 3200, low: true, inWarehouse: 0 },
@@ -156,8 +114,13 @@ describe('mixer panel canisters', () => {
     expect(canisterProblem(panel, 'yellow')).toBeNull()
     expect(canisterProblem(panel, 'blue')).toBe('The Blue canister is empty.')
     expect(canisterProblem(panel, 'red')).toBe('Red is locked.')
-    const full = { ...panel, ounces: toOunces({ white: CONFIG.mixing.canCapacityOunces }) }
+    // 5 oz in all: the 2 oz base and 3 oz of pigments.
+    const full = { ...panel, ounces: toOunces({ white: CONFIG.mixing.canCapacityOunces - 2 }) }
     expect(canisterProblem(full, 'white')).toBe('The can is full.')
+    // 8.1: pigments go only on a mixed base.
+    expect(canisterProblem({ ...panel, state: 'base', ounces: toOunces({}) }, 'white')).toBe(
+      'Mix the base first.'
+    )
   })
 })
 
@@ -291,36 +254,57 @@ describe('local game with the production panels', () => {
     }
   }
 
-  it('chooses a sheen through the picker', () => {
-    const h = harness(game(AT_SHEENS, [carried()]), [{ moveX: 0, moveY: 0, action: 'interact' }])
+  it('prepares a base at the base station: water and resin held, a scoop, Take', () => {
+    const empty = testCan('can-1', { kind: 'player', playerId: 'p1' })
+    const h = harness(game(AT_BASE, [empty]), [{ moveX: 0, moveY: 0, action: 'interact' }])
     h.ticks(1)
-    expect(h.game.getHud().sheenPicker).toEqual({
-      options: [
-        // What's up front at the sheen supply (5.10), not the warehouse.
-        { id: 'matte', stock: CONFIG.front.sheenUnits },
-        { id: 'semiGloss', stock: CONFIG.front.sheenUnits },
-      ],
+    expect(h.game.getHud().mixer).toMatchObject({
+      kind: 'base',
+      stationId: 'base-station',
+      state: 'empty',
+      scoops: 0,
+      scoopSheen: 'highGloss',
     })
-    expect(h.game.getFrame().current.cans[0].sheen).toBeNull()
-    h.game.sendPanel({ kind: 'chooseSheen', sheen: 'semiGloss' })
+    const ticks = holdTicksFor(100, pourUnitsPerTick())
+    for (const liquid of ['water', 'resin'] as const) {
+      h.game.setPour(liquid)
+      h.ticks(ticks)
+      expect(h.game.getHud().mixer?.pouring).toBe(liquid)
+      h.game.setPour(null)
+      h.ticks(10)
+    }
+    h.game.sendPanel({ kind: 'baseScoop' })
     h.ticks(1)
-    expect(h.game.getHud().sheenPicker).toBeNull()
-    expect(h.game.getHud().carrying?.sheen).toBe('semiGloss')
+    const poured = easedPourUnits(ticks, pourUnitsPerTick())
+    expect(h.game.getHud().mixer).toMatchObject({
+      state: 'base',
+      water: poured,
+      resin: poured,
+      scoops: 1,
+      scoopSheen: 'semiGloss',
+      pouring: null,
+    })
+    h.game.sendPanel({ kind: 'mixerTake' })
+    h.ticks(1)
+    expect(h.game.getHud().mixer).toBeNull()
+    expect(h.game.getHud().carrying).toMatchObject({ water: poured, resin: poured })
   })
 
   it('opens the mixer panel, pours while a canister is held, and takes the can', () => {
     const h = harness(game(AT_MIXER, [mixerCan()]), [{ moveX: 0, moveY: 0, action: 'interact' }])
     h.ticks(1)
     expect(h.game.getHud().mixer).toMatchObject({
+      kind: 'mixer',
       stationId: 'mixer-1',
       canId: 'can-1',
       sheen: 'matte',
       pouring: null,
       flow: 0,
     })
-    // 2 oz a second, easing in and out (5.11): White held for 3 oz, then Yellow for 1 oz.
+    // 2 oz a second, easing in and out (5.11): White held for 1.5 oz, then Yellow for 0.5 oz
+    // (Butter Up's pigments on the base).
     h.game.setPour('white')
-    h.ticks(holdTicksFor(300, pourUnitsPerTick()))
+    h.ticks(holdTicksFor(150, pourUnitsPerTick()))
     expect(h.game.getHud().mixer).toMatchObject({ pouring: 'white', flow: 1 })
     h.game.setPour(null)
     h.ticks(2)
@@ -331,18 +315,18 @@ describe('local game with the production panels', () => {
     expect(tail?.flow).toBeLessThan(1)
     h.ticks(10)
     h.game.setPour('yellow')
-    h.ticks(holdTicksFor(100, pourUnitsPerTick()))
+    h.ticks(holdTicksFor(50, pourUnitsPerTick()))
     h.game.setPour(null)
     h.ticks(10)
     expect(h.game.getHud().mixer).toMatchObject({ pouring: null, flow: 0 })
     const ounces = h.game.getFrame().current.cans[0].ounces
     expect(ounces).toEqual({
       ...toOunces({}),
-      white: easedPourUnits(holdTicksFor(300, pourUnitsPerTick()), pourUnitsPerTick()),
-      yellow: easedPourUnits(holdTicksFor(100, pourUnitsPerTick()), pourUnitsPerTick()),
+      white: easedPourUnits(holdTicksFor(150, pourUnitsPerTick()), pourUnitsPerTick()),
+      yellow: easedPourUnits(holdTicksFor(50, pourUnitsPerTick()), pourUnitsPerTick()),
     })
-    expect(Math.abs(ounces.white - 300)).toBeLessThanOrEqual(5)
-    expect(Math.abs(ounces.yellow - 100)).toBeLessThanOrEqual(5)
+    expect(Math.abs(ounces.white - 150)).toBeLessThanOrEqual(5)
+    expect(Math.abs(ounces.yellow - 50)).toBeLessThanOrEqual(5)
     h.game.sendPanel({ kind: 'mixerTake' })
     h.ticks(1)
     expect(h.game.getHud().mixer).toBeNull()

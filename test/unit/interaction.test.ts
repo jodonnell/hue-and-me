@@ -10,7 +10,8 @@ import {
   unavailableReason,
 } from '@/src/sim/interaction'
 import { setLogSink } from '@/src/sim/log'
-import { toOunces } from '@/src/sim/paint'
+import { finishedCanContents, mixedBaseContents } from '@/src/sim/cans'
+import { noOunces } from '@/src/sim/paint'
 import type { Can, GameState, PlayerAction, PlayerId, Station, TickInputs } from '@/src/sim/types'
 import { gameWithPlayers, isPlainJson, player, testCan } from './simHelpers'
 
@@ -147,8 +148,9 @@ describe('picking up and placing', () => {
     expect(act(state, { p1: 'interact' }).cans).toEqual(state.cans)
   })
 
-  it('works on the lid station with a full can with a sheen', () => {
-    const full = { sheen: 'matte', ounces: toOunces({ white: 4 }), state: 'mixing' } as const
+  it('works on the lid station with a full can of paint', () => {
+    const paint = finishedCanContents('WHT-01', 'matte')
+    const full = { ...paint, state: 'mixing', hammerTicks: 0, shakeTicks: 0 } as const
     const held = testCan('can-1', { kind: 'player', playerId: 'p1' }, full)
     const placed = act(game({ x: 5500, y: 2400 }, PARKED, [held]), { p1: 'interact' })
     // Put down, it gets its loose lid in the same press; the next press hammers it (see the
@@ -223,6 +225,41 @@ describe('handoff via a surface', () => {
     expect(state.cans).toEqual([inSlot('front-counter', 0)])
     state = act(state, { p2: 'interact' })
     expect(state.cans).toEqual([heldBy('p2')])
+  })
+})
+
+describe('a mixed base kept for later (8.1)', () => {
+  it('sits on a shelf, is picked up later and takes pigments at the mixer', () => {
+    const AT_SHELF_0 = { x: 8500, y: 2400 }
+    const AT_MIXER = { x: 4200, y: 2400 }
+    const base = testCan('can-1', { kind: 'player', playerId: 'p1' }, mixedBaseContents('satin'))
+    let state = act(game(AT_SHELF_0, PARKED, [base]), { p1: 'interact' })
+    expect(canInSlot(state, 'shelf-1', 0)).toMatchObject({ id: 'can-1', state: 'baseMixed' })
+    // A while later, it's as it was put down.
+    for (let i = 0; i < 100; i++) state = tick(state, {})
+    expect(canInSlot(state, 'shelf-1', 0)).toEqual({
+      ...base,
+      location: { kind: 'slot', stationId: 'shelf-1', slot: 0 },
+    })
+    state = act(state, { p1: 'interact' })
+    expect(carriedCan(state, 'p1')).toMatchObject({ id: 'can-1', state: 'baseMixed' })
+    state = {
+      ...state,
+      players: state.players.map((p) => (p.id === 'p1' ? { ...p, ...AT_MIXER } : p)),
+    }
+    expect(findFocus(state, 'p1')).toMatchObject({ stationId: 'mixer-1', action: 'place' })
+    // Put in the mixer, its panel opens; holding White pours.
+    state = act(state, { p1: 'interact' })
+    expect(player(state, 'p1').mixerLock).toMatchObject({ stationId: 'mixer-1', canId: 'can-1' })
+    for (let i = 0; i < 20; i++) {
+      state = tick(state, { p1: { moveX: 0, moveY: 0, action: 'none', pour: 'white' } })
+    }
+    const mixing = canInSlot(state, 'mixer-1', 0)!
+    expect(mixing).toMatchObject({ id: 'can-1', state: 'mixing', sheen: 'satin' })
+    expect(mixing.ounces.white).toBeGreaterThan(0)
+    expect({ ...mixing.ounces, white: 0 }).toEqual(noOunces())
+    // The base is untouched.
+    expect(mixing).toMatchObject({ water: base.water, resin: base.resin, scoops: base.scoops })
   })
 })
 
@@ -353,9 +390,9 @@ describe('two players, one can, one tick', () => {
     // Two cans aimed at the mixer's only slot in the same tick.
     const p1 = { x: 4200, y: 2400 }
     const p2 = { x: 4800, y: 2400 }
-    const withSheen = (playerId: PlayerId, id: string) =>
-      testCan(id, { kind: 'player', playerId }, { sheen: 'matte' })
-    const state = game(p1, p2, [withSheen('p1', 'can-1'), withSheen('p2', 'can-2')])
+    const mixedBase = (playerId: PlayerId, id: string) =>
+      testCan(id, { kind: 'player', playerId }, mixedBaseContents('matte'))
+    const state = game(p1, p2, [mixedBase('p1', 'can-1'), mixedBase('p2', 'can-2')])
     const next = act(state, { p1: 'interact', p2: 'interact' })
     expect(canInSlot(next, 'mixer-1', 0)?.id).toBe('can-1')
     expect(carriedCan(next, 'p2')?.id).toBe('can-2')

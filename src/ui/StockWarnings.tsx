@@ -6,7 +6,6 @@ import {
   isIngredientProduct,
   productName,
   toUnits,
-  isSheenProduct,
   type FrontWarning,
   type ProductId,
   type StockWarning,
@@ -15,7 +14,7 @@ import {
 /*
  * Bottom-right stock warnings (the UI spec): supplies running low or out, in words as well as
  * color ("Out", "Low"), so no warning relies on color alone. 5.10: first the front supplies (the
- * can supply, the sheen supply, mixer canisters), pointing at the warehouse to fetch a case or a
+ * can supply, mixer canisters), pointing at the warehouse to fetch a case or a
  * cartridge (or saying it has none), then the warehouse's own (buy more between days).
  *
  * 6.2: they fit their corner without scrolling: short lines, a warehouse warning left out when the
@@ -30,16 +29,15 @@ function frontWarningText(warning: FrontWarning, mixers = 1): string {
   const what =
     warning.product === 'emptyCans'
       ? `Cans ${level} up front`
-      : isSheenProduct(warning.product)
-        ? `${name} ${level} up front`
-        : `${name} canister ${warning.level === 'out' ? 'empty' : 'low'}${mixers > 1 ? ` (${mixers} mixers)` : ''}`
+      : `${name} canister ${warning.level === 'out' ? 'empty' : 'low'}${mixers > 1 ? ` (${mixers} mixers)` : ''}`
   if (warning.inWarehouse <= 0) return `${what}: buy more`
   const fetch = isIngredientProduct(warning.product) ? 'a cartridge' : 'a case'
   return `${what}: fetch ${fetch}`
 }
 
 function amountText(warning: StockWarning): string {
-  return isIngredientProduct(warning.product)
+  // 8.1: resin is by the ounce too; powder by the scoop.
+  return isIngredientProduct(warning.product) || warning.product === 'resin'
     ? `${formatOunces(toUnits(warning.amount))} oz`
     : `${warning.amount} left`
 }

@@ -1,6 +1,6 @@
 import { CONFIG, type Config } from './config'
-import { INGREDIENT_IDS, SHEEN_IDS, ounceCost, ouncesOf, roundDollars, sheenCost } from './paint'
-import type { CartProduct, IngredientId, ProductId, SheenId, Stock, Unlocks } from './types'
+import { INGREDIENT_IDS, ounceCost, ouncesOf, roundDollars } from './paint'
+import type { BaseSupplyId, CartProduct, IngredientId, ProductId, Stock, Unlocks } from './types'
 
 /*
  * The supplies the shop sells (the Inventory spec): products, their kinds, their one package
@@ -8,19 +8,30 @@ import type { CartProduct, IngredientId, ProductId, SheenId, Stock, Unlocks } fr
  * (`purchasing.ts`) and the supplier credit (`credit.ts`).
  */
 
-/** Every product, in shop order: empty cans, then sheens and ingredients in display order. */
-export const PRODUCT_IDS: readonly ProductId[] = ['emptyCans', ...SHEEN_IDS, ...INGREDIENT_IDS]
+/** The base supplies (8.1), in shop order. */
+export const BASE_SUPPLY_IDS: readonly BaseSupplyId[] = ['resin', 'powder']
+
+/**
+ * Every product, in shop order: empty cans, the base supplies (8.1: resin and matting powder),
+ * then the ingredients in display order.
+ */
+export const PRODUCT_IDS: readonly ProductId[] = [
+  'emptyCans',
+  ...BASE_SUPPLY_IDS,
+  ...INGREDIENT_IDS,
+]
 
 /** What kind of product it is (which tab of the shop, which purchase category). */
-export type ProductKind = 'emptyCans' | 'sheen' | 'ingredient'
+export type ProductKind = 'emptyCans' | BaseSupplyId | 'ingredient'
 
 /** True if `value` names a product. */
 export function isProductId(value: unknown): value is ProductId {
   return typeof value === 'string' && PRODUCT_IDS.includes(value as ProductId)
 }
 
-export function isSheenProduct(product: ProductId): product is SheenId {
-  return SHEEN_IDS.includes(product as SheenId)
+/** True for the base supplies (8.1): resin and matting powder. */
+export function isBaseSupply(product: ProductId): product is BaseSupplyId {
+  return BASE_SUPPLY_IDS.includes(product as BaseSupplyId)
 }
 
 export function isIngredientProduct(product: ProductId): product is IngredientId {
@@ -29,22 +40,24 @@ export function isIngredientProduct(product: ProductId): product is IngredientId
 
 export function productKind(product: ProductId): ProductKind {
   if (product === 'emptyCans') return 'emptyCans'
-  return isSheenProduct(product) ? 'sheen' : 'ingredient'
+  return isBaseSupply(product) ? product : 'ingredient'
 }
 
 /**
- * Units in a package of `product`: each product comes in one package (`pack` 0), 1 empty can, 1
- * sheen unit or 8 oz of an ingredient (4.4: the shop used to sell three sizes); 0 for any other
- * `pack`.
+ * Units in a package of `product`: each product comes in one package (`pack` 0), 1 empty can, 8
+ * oz of resin, 8 scoops of powder or 8 oz of an ingredient (4.4: the shop used to sell three
+ * sizes); 0 for any other `pack`.
  */
 export function packUnits(product: ProductId, pack = 0, config: Config = CONFIG): number {
   return pack === 0 ? Math.max(0, config.purchasing.packUnits[productKind(product)]) : 0
 }
 
-/** Material cost of one unit (an empty can, a sheen unit, an ounce), in whole dollars. */
+/** Material cost of one unit (an empty can, an ounce, a scoop of powder), in whole dollars. */
 export function unitCost(product: ProductId, config: Config = CONFIG): number {
   if (product === 'emptyCans') return config.pricing.canCost
-  return isSheenProduct(product) ? sheenCost(product, config) : ounceCost(product, config)
+  if (product === 'resin') return config.pricing.resinCostPerOunce
+  if (product === 'powder') return config.pricing.powderCostPerScoop
+  return ounceCost(product, config)
 }
 
 /** A bulk discount: `percent` off a line once it holds at least `minUnits` units. */
@@ -98,8 +111,9 @@ export function supplyLinePrice(
 }
 
 /**
- * True if the players may buy `product`: empty cans, shelf upgrades, store upgrades (each tier
- * from its day) and the supplier credit (when offered) always, sheens and ingredients once unlocked, machines and expansions once any is
+ * True if the players may buy `product`: empty cans, resin and powder (8.1), shelf upgrades, store
+ * upgrades (each tier from its day) and the supplier credit (when offered) always, ingredients
+ * once unlocked, machines and expansions once any is
  * (which one is checked by the cart, see `machineUnlocked` and `expansionUnlocked`).
  */
 export function productUnlocked(unlocks: Readonly<Unlocks>, product: CartProduct): boolean {
@@ -108,18 +122,28 @@ export function productUnlocked(unlocks: Readonly<Unlocks>, product: CartProduct
   if (product === 'emptyCans' || product === 'shelf' || product === 'credit') return true
   // 6.9: store upgrades are sold by tier, each from its day (see `upgrades.ts`).
   if (product === 'upgrade') return true
-  return isSheenProduct(product)
-    ? unlocks.sheens.includes(product)
-    : unlocks.ingredients.includes(product as IngredientId)
+  if (product === 'resin' || product === 'powder') return true
+  return unlocks.ingredients.includes(product)
 }
 
 /**
- * One supply's amount in `stock`, in its product's units: empty cans, sheen units, or ounces of
- * an ingredient (which may be fractional: stock keeps hundredths of an ounce, 5.4).
+ * One supply's amount in `stock`, in its product's units: empty cans, scoops of powder, or ounces
+ * of resin or an ingredient (which may be fractional: stock keeps hundredths of an ounce, 5.4).
  */
 export function stockAmount(stock: Readonly<Stock>, product: ProductId): number {
   if (product === 'emptyCans') return stock.emptyCans
-  return isSheenProduct(product)
-    ? stock.sheens[product]
-    : ouncesOf(stock.ounces[product as IngredientId])
+  if (product === 'resin') return ouncesOf(stock.resin)
+  if (product === 'powder') return stock.powder
+  return ouncesOf(stock.ounces[product as IngredientId])
+}
+
+/**
+ * `stock` with `units` more of `product` (its stock units: hundredths of an ounce for resin and
+ * ingredients, whole cans and scoops otherwise; negative takes them away).
+ */
+export function addToStock(stock: Readonly<Stock>, product: ProductId, units: number): Stock {
+  if (product === 'emptyCans') return { ...stock, emptyCans: stock.emptyCans + units }
+  if (product === 'resin') return { ...stock, resin: stock.resin + units }
+  if (product === 'powder') return { ...stock, powder: stock.powder + units }
+  return { ...stock, ounces: { ...stock.ounces, [product]: stock.ounces[product] + units } }
 }

@@ -42,11 +42,19 @@ import {
   type BuiltShelf,
   type ShelfPurchase,
 } from './storage'
-import { INGREDIENT_IDS, SHEEN_IDS, ouncesOf, recipeOunces, toUnits } from './paint'
+import {
+  INGREDIENT_IDS,
+  amountParts,
+  ouncesOf,
+  paintTarget,
+  recipeUnits,
+  scoopsForSheen,
+  toUnits,
+} from './paint'
 import {
   PRODUCT_IDS,
+  isIngredientProduct,
   isProductId,
-  isSheenProduct,
   packUnits,
   productKind,
   productUnlocked,
@@ -65,7 +73,6 @@ import type {
   MachineKind,
   PlayerId,
   ProductId,
-  SheenId,
   Stock,
   StoreLayout,
   Unlocks,
@@ -85,9 +92,9 @@ import {
  *
  * The cart. Before opening (until the countdown starts) and at the results, both players share
  * one shopping cart (`DayState.cart`): either adds packages of a product or takes them out
- * (`changeCart`, a player command checked here). Products are empty cans (lids included), units
- * of each sheen and ounces of each ingredient; only unlocked sheens and ingredients can be added.
- * Each comes in one package (`CONFIG.purchasing.packUnits`: 1 can, 1 sheen unit, 8 oz), added
+ * (`changeCart`, a player command checked here). Products are empty cans (lids included), resin
+ * and matting powder for bases (8.1) and ounces of each ingredient; only unlocked ingredients can
+ * be added. Each comes in one package (`CONFIG.purchasing.packUnits`: 1 can, 8 oz, 8 scoops), added
  * or taken out one at a time; a line's price is its units at material cost (the Pricing spec)
  * less the bulk discount its quantity reaches (`CONFIG.purchasing.bulkDiscounts`), rounded once
  * to whole dollars, half up, so every price shown is whole and a cart's total is the sum of its
@@ -101,8 +108,9 @@ import {
  * the day, never of the campaign: a save holds what was bought, not a cart still open.
  *
  * The forecast (`dayForecast`) gives the next day's demand as a range of cans (the Days spec's
- * table) and, from what's unlocked, roughly how many cans of each sheen and ounces of each
- * ingredient it takes on average: customers pick unlocked sheens evenly and colors by the day's
+ * table) and, from what's unlocked, roughly how much resin, matting powder (by the sheens'
+ * scoops) and ounces of each ingredient it takes on average: customers pick unlocked sheens evenly
+ * and colors by the day's
  * weights (5.6, `colorWeight`). It's worked
  * out from the day number and the unlocks alone, never the day's seeded schedule, so it can't
  * give away the actual orders.
@@ -143,7 +151,8 @@ function refuse<T>(reason: string): Outcome<T> {
 
 const PURCHASE_CATEGORY: Readonly<Record<ProductKind, PurchaseCategory>> = {
   emptyCans: 'cans',
-  sheen: 'sheens',
+  resin: 'base',
+  powder: 'base',
   ingredient: 'ingredients',
 }
 
@@ -165,7 +174,7 @@ export function isCartProduct(value: unknown): value is CartProduct {
   return typeof value === 'string' && CART_PRODUCT_IDS.includes(value as CartProduct)
 }
 
-/** A product's name: "Empty cans", a sheen's or an ingredient's, or "Shelf". */
+/** A product's name: "Empty cans", "Resin", "Matting powder", an ingredient's, or "Shelf". */
 export function productName(product: CartProduct, config: Config = CONFIG): string {
   if (product === 'machine') return 'Machine'
   if (product === 'expansion') return 'Expansion'
@@ -173,7 +182,8 @@ export function productName(product: CartProduct, config: Config = CONFIG): stri
   if (product === 'shelf') return 'Shelf'
   if (product === 'credit') return 'Supplier credit'
   if (product === 'emptyCans') return 'Empty cans'
-  if (isSheenProduct(product)) return config.sheens.find((s) => s.id === product)?.name ?? product
+  if (product === 'resin') return 'Resin'
+  if (product === 'powder') return 'Matting powder'
   return config.ingredients.find((i) => i.id === product)?.name ?? product
 }
 
@@ -496,20 +506,45 @@ export function projectedStock(
   config: Config = CONFIG
 ): Stock {
   const cart = cartHasCredit(basket) ? [...basket, ...creditKit(stock, config)] : basket
-  const sheens = { ...stock.sheens }
-  for (const id of SHEEN_IDS) sheens[id] += cartUnits(cart, id, config)
   // Stock keeps hundredths of an ounce; the cart counts ounces.
   const ounces = { ...stock.ounces }
   for (const id of INGREDIENT_IDS) ounces[id] += toUnits(cartUnits(cart, id, config))
-  return { emptyCans: stock.emptyCans + cartUnits(cart, 'emptyCans', config), sheens, ounces }
+  return {
+    emptyCans: stock.emptyCans + cartUnits(cart, 'emptyCans', config),
+    ounces,
+    resin: stock.resin + toUnits(cartUnits(cart, 'resin', config)),
+    powder: stock.powder + cartUnits(cart, 'powder', config),
+  }
 }
 
 /** How much the store can keep (the Inventory spec's starting capacities). */
 export interface StockCapacity {
   emptyCans: number
-  /** All sheens together. */
-  sheenUnits: number
+  /** 8.1: ounces of resin, scoops of matting powder. */
+  resinOunces: number
+  powderScoops: number
   ouncesPerIngredient: number
+}
+
+/** A product's amount in `stock` in its stock units (hundredths of an ounce for resin and ingredients). */
+export function stockUnits(stock: Readonly<Stock>, product: ProductId): number {
+  if (product === 'emptyCans') return stock.emptyCans
+  if (product === 'resin') return stock.resin
+  if (product === 'powder') return stock.powder
+  return stock.ounces[product]
+}
+
+/** The most of a product the store keeps, in its stock units. */
+export function capacityUnits(capacity: Readonly<StockCapacity>, product: ProductId): number {
+  if (product === 'emptyCans') return capacity.emptyCans
+  if (product === 'resin') return toUnits(capacity.resinOunces)
+  if (product === 'powder') return capacity.powderScoops
+  return toUnits(capacity.ouncesPerIngredient)
+}
+
+/** True for the products counted in hundredths of an ounce in stock (resin and ingredients). */
+function byTheOunce(product: ProductId): boolean {
+  return product === 'resin' || isIngredientProduct(product)
 }
 
 /**
@@ -525,7 +560,8 @@ export function stockCapacity(
   const bonus = storageBonus(state.layout, config)
   return {
     emptyCans: base.emptyCans + bonus.emptyCans,
-    sheenUnits: base.sheenUnits + bonus.sheenUnits,
+    resinOunces: base.resinOunces + bonus.resinOunces,
+    powderScoops: base.powderScoops + bonus.powderScoops,
     ouncesPerIngredient: base.ouncesPerIngredient + bonus.ouncesPerIngredient,
   }
 }
@@ -548,14 +584,9 @@ export function cartStockCapacity(
   return stockCapacity({ layout: projectedLayout(state, cart, config).layout }, config)
 }
 
-/** Total sheen units in `stock`. */
-export function sheenUnits(stock: Readonly<Stock>): number {
-  return SHEEN_IDS.reduce((sum, id) => sum + stock.sheens[id], 0)
-}
-
 /**
  * The most units of `product` there's room for besides what's in stock and already in the cart
- * (0 when full). Sheens share their room.
+ * (0 when full).
  */
 export function roomFor(
   state: Pick<GameState, 'layout' | 'stock'>,
@@ -565,16 +596,8 @@ export function roomFor(
 ): number {
   const capacity = cartStockCapacity(state, cart, config)
   const projected = projectedStock(state.stock, cart, config)
-  const left =
-    product === 'emptyCans'
-      ? capacity.emptyCans - projected.emptyCans
-      : isSheenProduct(product)
-        ? capacity.sheenUnits - sheenUnits(projected)
-        : Math.floor(
-            ouncesOf(
-              toUnits(capacity.ouncesPerIngredient) - projected.ounces[product as IngredientId]
-            )
-          )
+  const units = capacityUnits(capacity, product) - stockUnits(projected, product)
+  const left = byTheOunce(product) ? Math.floor(ouncesOf(units)) : units
   return Math.max(0, left)
 }
 
@@ -611,9 +634,11 @@ export function cartProblem(
   if (cartUnits(brought, 'emptyCans', config) > 0 && projected.emptyCans > capacity.emptyCans) {
     return `No room: the store keeps ${capacity.emptyCans} empty cans.`
   }
-  const buysSheens = SHEEN_IDS.some((id) => cartUnits(brought, id, config) > 0)
-  if (buysSheens && sheenUnits(projected) > capacity.sheenUnits) {
-    return `No room: the store keeps ${capacity.sheenUnits} sheen units in all.`
+  if (cartUnits(brought, 'resin', config) > 0 && projected.resin > toUnits(capacity.resinOunces)) {
+    return `No room: the store keeps ${capacity.resinOunces} oz of resin.`
+  }
+  if (cartUnits(brought, 'powder', config) > 0 && projected.powder > capacity.powderScoops) {
+    return `No room: the store keeps ${capacity.powderScoops} scoops of matting powder.`
   }
   for (const id of INGREDIENT_IDS) {
     const room = toUnits(capacity.ouncesPerIngredient)
@@ -739,14 +764,9 @@ function trimmedCart(
     })
     .map((l) => ({ ...l }))
   const capacity = cartStockCapacity(state, lines, config)
-  const overflows = (product: ProductId) => {
-    const projected = projectedStock(state.stock, lines, config)
-    return product === 'emptyCans'
-      ? projected.emptyCans > capacity.emptyCans
-      : isSheenProduct(product)
-        ? sheenUnits(projected) > capacity.sheenUnits
-        : projected.ounces[product as IngredientId] > toUnits(capacity.ouncesPerIngredient)
-  }
+  const overflows = (product: ProductId) =>
+    stockUnits(projectedStock(state.stock, lines, config), product) >
+    capacityUnits(capacity, product)
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]
     if (!isProductId(line.product)) continue
@@ -869,8 +889,10 @@ export interface DayForecast {
   cans: { min: number; max: number }
   /** The largest order, in cans (from the unlocks). */
   maxOrderSize: number
-  /** About how many cans of each unlocked sheen. */
-  sheens: { id: SheenId; min: number; max: number }[]
+  /** 8.1: about how many ounces of resin (each can's base). */
+  resin: { min: number; max: number }
+  /** 8.1: about how many scoops of matting powder (unlocked sheens picked evenly). */
+  powder: { min: number; max: number }
   /** About how many ounces of each unlocked ingredient the unlocked colors use. */
   ingredients: { id: IngredientId; min: number; max: number }[]
 }
@@ -881,8 +903,9 @@ export function forecastDayNumber(day: Readonly<Pick<DayState, 'number' | 'phase
 }
 
 /**
- * The forecast for day `day` with these unlocks: the demand table's range of cans, and an even
- * share of it for each unlocked sheen, and the unlocked colors' average ounces per can of each
+ * The forecast for day `day` with these unlocks: the demand table's range of cans, the resin
+ * their bases take and the powder (8.1: the unlocked sheens' scoops, picked evenly), and the
+ * unlocked colors' average ounces per can of each
  * unlocked ingredient (weighted as customers pick them, see `colorWeight`; the low end also by
  * the amounts they ask for, `averageAmountShare`, the high end for full cans) times it (rounded
  * outwards). Never uses the seeded schedule.
@@ -894,11 +917,13 @@ export function dayForecast(
 ): DayForecast {
   const demand = dayDemand(day, config)
   const { min, max } = demand.cans
-  const sheens = unlocks.sheens.map((id) => ({
-    id,
-    min: Math.floor(min / unlocks.sheens.length),
-    max: Math.ceil(max / unlocks.sheens.length),
-  }))
+  const full = recipeUnits(config)
+  const share = averageAmountShare(day, config)
+  const resinPerCan = ouncesOf(amountParts(full, config).resin)
+  const resin = { min: Math.floor(min * resinPerCan * share), max: Math.ceil(max * resinPerCan) }
+  const scoops = unlocks.sheens.map((id) => scoopsForSheen(id, config))
+  const scoopsPerCan = scoops.length > 0 ? scoops.reduce((a, b) => a + b, 0) / scoops.length : 0
+  const powder = { min: Math.floor(min * scoopsPerCan), max: Math.ceil(max * scoopsPerCan) }
   const colors = config.colors.filter((c) => unlocks.colors.includes(c.code))
   // Customers pick colors by weight (`colorWeight`), as the day's orders will (evenly if every
   // weight is 0).
@@ -907,7 +932,7 @@ export function dayForecast(
   const totalWeight = colors.reduce((sum, c) => sum + weight(c), 0)
   const ingredients = unlocks.ingredients.flatMap((id) => {
     const used = colors.reduce(
-      (sum, c) => sum + weight(c) * ouncesOf(recipeOunces(c, config)[id]),
+      (sum, c) => sum + weight(c) * ouncesOf(paintTarget(c, full, config).ounces[id]),
       0
     )
     if (totalWeight <= 0 || used === 0) return []
@@ -915,14 +940,15 @@ export function dayForecast(
     // counts on them; the high end is for full cans, as a day may bring few small ones (buying
     // to an average left a fast pair a cartridge of White short on its day 4).
     const perCan = used / totalWeight
-    const low = perCan * averageAmountShare(day, config)
+    const low = perCan * share
     return [{ id, min: Math.floor(min * low), max: Math.ceil(max * perCan) }]
   })
   return {
     day,
     cans: { min, max },
     maxOrderSize: orderSizes(unlocks, config).max,
-    sheens,
+    resin,
+    powder,
     ingredients,
   }
 }
@@ -951,14 +977,14 @@ export function shopForecast(
 /** How much of a supply "Restock" aims to have on hand. */
 export interface RestockTarget {
   product: ProductId
-  /** Cans, sheen units or ounces. */
+  /** Cans, scoops or ounces. */
   units: number
 }
 
 /**
  * What "Restock" (5.8) aims to have on hand for the day the shop buys for: the forecast's high
- * estimate (`shopForecast`) of empty cans, of each sheen and of each ingredient, for every supply
- * the shop sells now (a sheen or ingredient that unlocks tomorrow is bought before opening).
+ * estimate (`shopForecast`) of empty cans, resin, powder and each ingredient, for every supply
+ * the shop sells now (an ingredient that unlocks tomorrow is bought before opening).
  */
 export function restockTargets(
   state: Pick<GameState, 'day' | 'unlocks' | 'stats'>,
@@ -967,10 +993,9 @@ export function restockTargets(
   const forecast = shopForecast(state, config)
   const units = (product: ProductId): number => {
     if (product === 'emptyCans') return forecast.cans.max
-    const line =
-      forecast.sheens.find((s) => s.id === product) ??
-      forecast.ingredients.find((i) => i.id === product)
-    return line?.max ?? 0
+    if (product === 'resin') return forecast.resin.max
+    if (product === 'powder') return forecast.powder.max
+    return forecast.ingredients.find((i) => i.id === product)?.max ?? 0
   }
   return PRODUCT_IDS.filter((id) => productUnlocked(state.unlocks, id))
     .map((product) => ({ product, units: units(product) }))
@@ -982,7 +1007,7 @@ export function restockTargets(
  * reaches its target (`restockTargets`) counting the stock (the warehouse's and the front's, 5.10)
  * and what the cart already brings. It
  * never takes anything out. When the cash or the storage room runs short, packages are added one
- * round at a time across the supplies (empty cans, then sheens, then ingredients), so each gets
+ * round at a time across the supplies (empty cans, resin, powder, then ingredients), so each gets
  * its share; a supply with no room or cash for another package stops there.
  */
 export function restockedCart(state: GameState, config: Config = CONFIG): CartLine[] {
@@ -996,13 +1021,9 @@ export function restockedCart(state: GameState, config: Config = CONFIG): CartLi
     const pack = packUnits(product, 0, config)
     if (missing > 0 && pack > 0) short.set(product, Math.ceil(missing / pack))
   }
-  const fits = (next: readonly CartLine[], product: ProductId) => {
-    const projected = projectedStock(state.stock, next, config)
-    if (product === 'emptyCans') return projected.emptyCans <= capacity.emptyCans
-    if (isSheenProduct(product)) return sheenUnits(projected) <= capacity.sheenUnits
-    const id = product as IngredientId
-    return projected.ounces[id] <= toUnits(capacity.ouncesPerIngredient)
-  }
+  const fits = (next: readonly CartLine[], product: ProductId) =>
+    stockUnits(projectedStock(state.stock, next, config), product) <=
+    capacityUnits(capacity, product)
   let added = true
   while (added) {
     added = false
@@ -1059,8 +1080,8 @@ export interface StockWarning {
 }
 
 /**
- * The supplies running low or out (`CONFIG.lowStock`): empty cans, and each unlocked sheen and
- * ingredient, in shop order.
+ * The supplies running low or out (`CONFIG.lowStock`): empty cans, resin and powder (8.1), and
+ * each unlocked ingredient, in shop order.
  */
 export function stockWarnings(
   state: Pick<GameState, 'stock' | 'unlocks'>,
@@ -1073,7 +1094,8 @@ export function stockWarnings(
     else if (amount <= threshold) warnings.push({ product, amount, level: 'low' })
   }
   check('emptyCans', config.lowStock.emptyCans)
-  for (const id of state.unlocks.sheens) check(id, config.lowStock.sheenUnits)
+  check('resin', config.lowStock.resinOunces)
+  check('powder', config.lowStock.powderScoops)
   for (const id of state.unlocks.ingredients) check(id, config.lowStock.ounces)
   return warnings
 }

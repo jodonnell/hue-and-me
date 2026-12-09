@@ -10,6 +10,7 @@ import {
   emptyCanContents,
   emptyFront,
   materialCost,
+  mixedBaseContents,
   emptyStats,
   finishedCanContents,
   startingStock,
@@ -50,7 +51,7 @@ describe('captureCampaign', () => {
       waste: 0,
       walkOutTips: 0,
       spentOnCans: 0,
-      spentOnSheens: 0,
+      spentOnBase: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
       spentOnEquipment: 0,
@@ -235,14 +236,14 @@ describe('saving unfinished business', () => {
 
   it('saves a can left in the mixer just as it is (5.4: nothing is ever poured later)', () => {
     const game = createGame(2)
+    const base = mixedBaseContents('matte')
     const ounces = { ...emptyCanContents().ounces, white: 130, blue: 45 }
     const can: Can = {
       id: 'can-1',
-      ...emptyCanContents(),
-      sheen: 'matte',
+      ...base,
       ounces,
       state: 'mixing',
-      cost: materialCost(ounces, 'matte'),
+      cost: materialCost({ ...base, ounces }),
       location: { kind: 'slot', stationId: 'mixer-1', slot: 0 },
       assignment: null,
     }
@@ -253,6 +254,9 @@ describe('saving unfinished business', () => {
         slot: 0,
         sheen: 'matte',
         ounces,
+        water: base.water,
+        resin: base.resin,
+        scoops: base.scoops,
         state: 'mixing',
         cost: can.cost,
         hammerTicks: 0,
@@ -326,7 +330,7 @@ describe('saving unfinished business', () => {
       waste: 0,
       walkOutTips: 0,
       spentOnCans: 0,
-      spentOnSheens: 0,
+      spentOnBase: 0,
       spentOnIngredients: 0,
       spentOnStorage: 0,
       spentOnEquipment: 0,

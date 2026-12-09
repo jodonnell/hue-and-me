@@ -2,8 +2,8 @@ import {
   CONFIG,
   formatOunces,
   matchCan,
-  ouncesText,
-  totalOunces,
+  mixText,
+  mixTotal,
   type CanState,
   type FocusAction,
   type IngredientId,
@@ -37,7 +37,7 @@ const STATION_WORDS: Record<FocusTargetType, { name: string; preposition: 'on' |
   frontCounter: { name: 'front counter', preposition: 'on' },
   counter: { name: 'counter', preposition: 'on' },
   canSupply: { name: 'can supply', preposition: 'in' },
-  sheenSupply: { name: 'sheen supply', preposition: 'in' },
+  baseStation: { name: 'base station', preposition: 'in' },
   mixer: { name: 'mixer', preposition: 'in' },
   lidStation: { name: 'lid station', preposition: 'on' },
   shaker: { name: 'shaker', preposition: 'in' },
@@ -49,12 +49,14 @@ const STATION_WORDS: Record<FocusTargetType, { name: string; preposition: 'on' |
   supplyRack: { name: 'supply rack', preposition: 'on' },
   bulkStorage: { name: 'bulk storage', preposition: 'in' },
   canCases: { name: 'can case shelf', preposition: 'on' },
-  sheenCases: { name: 'sheen case shelf', preposition: 'on' },
   cartridgeRack: { name: 'cartridge rack', preposition: 'on' },
 }
 
 const STATE_NAMES: Record<CanState, string> = {
   empty: 'empty',
+  base: 'base, not mixed',
+  baseShaking: 'base in the shaker',
+  baseMixed: 'mixed base',
   mixing: 'mixing',
   looseLid: 'loose lid',
   hammering: 'part hammered',
@@ -76,24 +78,30 @@ export function sheenName(sheen: SheenId): string {
 }
 
 /**
- * "Empty can", "Empty can (Matte)", "W1.2 B0.9 (2.1 oz), Matte (mixing)", "Custom mix, Matte
+ * "Empty can", "Water 1 · Resin 1 (2 oz) (base, not mixed)", "Base 2 oz, Matte (mixed base)",
+ * "Water 1 · Resin 1 · W1.2 B0.9 (4.1 oz), Matte (mixing)", "Custom mix, Matte
  * (loose lid)", "4 oz BLU-02 Sky Blue, Satin (finished)" (7.2: its amount). Colors are named by code and name, never by
  * look alone.
  */
 export function describeCan(can: {
   sheen: SheenId | null
   ounces: Ounces
+  water: number
+  resin: number
   state: CanState
 }): string {
   const sheen = can.sheen === null ? null : sheenName(can.sheen)
   if (can.state === 'empty') return sheen ? `Empty can (${sheen})` : 'Empty can'
+  if (can.state === 'baseMixed') {
+    return `Base ${formatOunces(mixTotal(can))} oz${sheen ? `, ${sheen}` : ''} (mixed base)`
+  }
   const match = matchCan(can)
   const paint =
     match.kind === 'color'
       ? `${formatOunces(match.amount)} oz ${match.color.code} ${match.color.name}`
       : match.kind === 'custom'
         ? 'Custom mix'
-        : `${ouncesText(can.ounces)} (${formatOunces(totalOunces(can.ounces))} oz)`
+        : `${mixText(can)} (${formatOunces(mixTotal(can))} oz)`
   return `${paint}${sheen ? `, ${sheen}` : ''} (${STATE_NAMES[can.state]})`
 }
 
@@ -156,7 +164,7 @@ export function promptText(
       if (stationType === 'frontCounter' && order !== null) {
         return `Set ${paintWords(detail)} out for customer #${order}`
       }
-      if (stationType === 'mixer') return `Put in the ${name}`
+      if (stationType === 'mixer' || stationType === 'baseStation') return `Put in the ${name}`
       if (autoLid) return `Put on the ${name} (it seals it by itself)`
       if (stationType === 'lidStation') return 'Lid it (hold to hammer it shut)'
       if (stationType === 'shaker') return `Put in the ${name}`
@@ -169,10 +177,8 @@ export function promptText(
       return order !== null
         ? `Hand customer #${order} their paint`
         : 'Hand the customer their paint'
-    case 'chooseSheen':
-      return 'Choose a sheen'
     case 'openMixer':
-      return 'Open the mixer panel'
+      return stationType === 'baseStation' ? 'Open the base station' : 'Open the mixer panel'
     case 'putLid':
       return 'Put the lid on (hold to hammer it shut)'
     case 'hammer':
@@ -187,12 +193,9 @@ export function promptText(
       return 'Press again to confirm: throw the can away'
     case 'takeSupply':
       if (stationType === 'canCases') return 'Take a case of empty cans'
-      if (stationType === 'sheenCases') return 'Take a case of sheen…'
       return 'Take a cartridge…'
     case 'unloadCase':
-      return stationType === 'canSupply'
-        ? 'Unload the case (fills the can supply)'
-        : 'Unload the case (fills the sheen supply)'
+      return 'Unload the case (fills the can supply)'
     case 'installCartridge':
       return 'Install the cartridge (whatever is left in the canister is lost)'
     case 'returnSupply':

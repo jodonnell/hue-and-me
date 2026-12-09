@@ -58,7 +58,11 @@ export type StationType =
   | 'counter'
   /** Where empty cans (lids included) are taken from. */
   | 'canSupply'
-  | 'sheenSupply'
+  /**
+   * The base preparation station (8.1): water, resin and matting powder go into an empty can here
+   * (one slot, worked through a panel like the mixer's); the base is then mixed in a shaker.
+   */
+  | 'baseStation'
   | 'mixer'
   | 'lidStation'
   | 'shaker'
@@ -70,7 +74,7 @@ export type StationType =
   /** Holds two cans for a while (the Warehouse spec's worktable, bought). */
   | 'worktable'
   /**
-   * Racks of ingredients and sheens: a supply rack (bought; raises the storage limits) or the
+   * Racks of ingredients and base supplies: a supply rack (bought; raises the storage limits) or the
    * warehouse's own ingredient racks (decorative, part of its bulk storage).
    */
   | 'supplyRack'
@@ -78,12 +82,10 @@ export type StationType =
   | 'bulkStorage'
   /**
    * Warehouse shelves (5.10) where the bought stock is kept: a player takes a case of empty cans
-   * (`canCases`), a case of one sheen (`sheenCases`, chosen in a picker) or a cartridge of one
-   * ingredient (`cartridgeRack`, chosen in a picker) from them, to restock the front (see
-   * `restocking.ts`).
+   * (`canCases`) or a cartridge of one ingredient (`cartridgeRack`, chosen in a picker) from
+   * them, to restock the front (see `restocking.ts`).
    */
   | 'canCases'
-  | 'sheenCases'
   | 'cartridgeRack'
 
 /** A piece of equipment or furniture. Its footprint is solid. */
@@ -188,12 +190,13 @@ export interface DisposalConfirm {
  * ingredient's key is held and slows to a stop after it's let go (see `pourAtPanel`).
  */
 export interface PourFlow {
-  ingredient: IngredientId
+  ingredient: PourId
   level: number
 }
 
 /**
- * A player at the mixer panel: held in place at `stationId` (slot `slot`, holding `canId`) until
+ * A player at the mixer panel (or the base station's, 8.1: the same lock, at a `baseStation`, where
+ * `water` and `resin` pour): held in place at `stationId` (slot `slot`, holding `canId`) until
  * they take the can or close the panel. While they hold a canister's key (`PlayerInput.pour`) the
  * mixer pours that ingredient each tick, easing up to its full rate, and for a moment after
  * they let go, easing to a stop (`flow`, `null` when stopped); `pouring` is what it poured on the
@@ -203,7 +206,7 @@ export interface MixerLock {
   stationId: string
   slot: number
   canId: string
-  pouring: IngredientId | null
+  pouring: PourId | null
   flow: PourFlow | null
 }
 
@@ -223,7 +226,7 @@ export interface Player {
   mixerLock: MixerLock | null
   /**
    * What this player carries from the warehouse (5.10, see `restocking.ts`), or `null`: a case of
-   * empty cans (`emptyCans`) or of one sheen, or a cartridge of one ingredient. Hands hold one
+   * empty cans (`emptyCans`), or a cartridge of one ingredient. Hands hold one
    * thing at a time, so a player carrying one holds no can. The stock it stands for stays in the
    * warehouse until it's unloaded at the front or installed in a mixer, so nothing is counted
    * twice.
@@ -236,9 +239,9 @@ export interface Player {
  * picked by the sim itself from the player's position (see `findFocus`), so it never names what
  * it acts on.
  * - `interact` (E): the one key command; what it does depends on the focus (`findFocus`): take an
- *   empty can from the can supply, choose a sheen at the sheen supply (with
- *   `PlayerInput.sheen`), put the carried can down in a slot or pick one up (into the mixer, a
- *   can that still needs paint opens the mixer panel at once; onto the lid station, it gets its
+ *   empty can from the can supply, put the carried can down in a slot or pick one up (into the
+ *   base station or the mixer, a can that can still take something there opens its panel at once;
+ *   into the shaker, an open base starts its short base shake (8.1); onto the lid station, it gets its
  *   loose lid; into the shaker, a sealed can starts shaking; out of it, a shaken can is
  *   finished), open the mixer panel again, take an order, deliver to a customer, throw a can
  *   away at the disposal bin. Holding it hammers a lid (`PlayerInput.hold`); holding never does
@@ -248,7 +251,9 @@ export interface Player {
  * - `mixerCancel`: close the panel, leaving the can in the mixer as it is.
  * - `mixerEmpty`: pour the paint already in the can away (wasted); the panel stays open.
  * - `mixerTake`: close the panel and take the can out of the mixer into the player's hands.
- * Pouring itself isn't a command but held input (`PlayerInput.pour`), like movement.
+ * - `baseScoop` (8.1, the base station's panel only): add one scoop of matting powder.
+ * The same commands work the base station's panel. Pouring itself isn't a command but held input
+ * (`PlayerInput.pour`), like movement.
  *
  * `claimOrder` (a ticket's "mine" button) sets or clears this player's claim on an order
  * (`PlayerInput.claim`); it needs no focus and works from anywhere.
@@ -281,6 +286,7 @@ export type PlayerAction =
   | 'mixerCancel'
   | 'mixerEmpty'
   | 'mixerTake'
+  | 'baseScoop'
   | 'claimOrder'
   | 'dayReady'
   | 'reviewCan'
@@ -311,10 +317,13 @@ export interface CanReview {
 }
 
 /**
- * Something the store buys between days (the Inventory spec): empty cans (lids included), units
- * of a sheen, or ounces of an ingredient.
+ * Something the store buys between days (the Inventory spec): empty cans (lids included), ounces
+ * of resin or scoops of matting powder for bases (8.1), or ounces of an ingredient.
  */
-export type ProductId = 'emptyCans' | SheenId | IngredientId
+export type ProductId = 'emptyCans' | BaseSupplyId | IngredientId
+
+/** What a base is made with that the store buys (8.1): resin by the ounce, powder by the scoop. */
+export type BaseSupplyId = 'resin' | 'powder'
 
 /**
  * Anything the shared cart holds: a supply (`ProductId`), `shelf`, a purchase for the
@@ -335,7 +344,6 @@ export type CartProduct = ProductId | 'shelf' | 'credit' | 'machine' | 'expansio
  */
 export type UpgradeId =
   | 'canSupply'
-  | 'sheenSupply'
   | 'canisters'
   | 'shoes'
   | 'nozzles'
@@ -428,20 +436,21 @@ export type FocusAction =
    * then hammers it); into the shaker, it starts shaking.
    */
   | 'place'
-  /** Choose the sheen of the carried empty can at the sheen supply (interact, with a sheen). */
-  | 'chooseSheen'
   /**
-   * Take a case or cartridge from a warehouse shelf (interact; at the sheen cases and the
-   * cartridge rack with `PlayerInput.supply`, chosen in a picker). 5.10, see `restocking.ts`.
+   * Take a case or cartridge from a warehouse shelf (interact; at the cartridge rack with
+   * `PlayerInput.supply`, chosen in a picker). 5.10, see `restocking.ts`.
    */
   | 'takeSupply'
-  /** Unload the carried case at the can or sheen supply, filling it up from the warehouse. */
+  /** Unload the carried case at the can supply, filling it up from the warehouse. */
   | 'unloadCase'
   /** Install the carried cartridge in a mixer, filling that ingredient's canister. */
   | 'installCartridge'
   /** Put the carried case or cartridge back on its warehouse shelf. */
   | 'returnSupply'
-  /** Open the mixer panel for the can in the mixer that isn't full yet (interact). */
+  /**
+   * Open the mixer panel for the can in the mixer that isn't full yet (interact); at the base
+   * station (8.1), its panel for a base not yet mixed.
+   */
   | 'openMixer'
   /** Put a loose lid on the full can at the lid station (interact). */
   | 'putLid'
@@ -494,11 +503,9 @@ export interface PlayerInput {
   moveY: Axis
   /** At most one command per tick. Missing means `none`. */
   action?: PlayerAction
-  /** With `interact` at the sheen supply: the sheen chosen in the picker. */
-  sheen?: SheenId
   /**
    * With `interact` at a warehouse shelf (`takeSupply`): the case or cartridge chosen in its
-   * picker (empty cans, a sheen or an ingredient).
+   * picker (empty cans or an ingredient).
    */
   supply?: ProductId
   /**
@@ -509,10 +516,11 @@ export interface PlayerInput {
   hold?: boolean
   /**
    * The canister key held down this tick at the mixer panel (5.4: hold to pour): the mixer pours
-   * this ingredient for the tick. Sent every tick the key stays down, like `hold`; a tap counts
-   * as one tick. Missing means not pouring. Ignored unless the player is at the mixer panel.
+   * this ingredient for the tick (8.1: at the base station's panel, `water` or `resin`). Sent every
+   * tick the key stays down, like `hold`; a tap counts as one tick. Missing means not pouring.
+   * Ignored unless the player is at a panel that pours it.
    */
-  pour?: IngredientId
+  pour?: PourId
   /**
    * True when no input came from this player for the tick (the host fills in for a guest whose
    * inputs are late): a pour at their mixer panel neither pours nor eases this tick, it waits for
@@ -557,7 +565,16 @@ export interface RngState {
 /** A paint ingredient. Colors are mixed from these by volume (the Mixing spec). */
 export type IngredientId = 'white' | 'yellow' | 'blue' | 'red' | 'black'
 
-/** A sheen (finish), chosen for each can independently of its color. */
+/** The liquids a base is poured from at the base station (8.1): water (free) and resin. */
+export type BaseLiquidId = 'water' | 'resin'
+
+/** Anything poured by holding a key: a pigment at the mixer, or a base liquid at the base station. */
+export type PourId = IngredientId | BaseLiquidId
+
+/**
+ * A sheen (finish), independent of a can's color. 8.1: it comes from the scoops of matting powder
+ * in the can's base (`CONFIG.sheens[].scoops`), read once the base is mixed.
+ */
 export type SheenId = 'matte' | 'semiGloss' | 'eggshell' | 'satin' | 'highGloss'
 
 /**
@@ -573,8 +590,11 @@ export type UnlockGroup = 'start' | 'early' | 'red' | 'black' | 'late'
 export type Ounces = Record<IngredientId, number>
 
 /**
- * Production state of a can (the Mixing spec). In order: `empty` (no paint yet; may already have a
- * sheen), `mixing` (partly or fully poured), `looseLid` (full, lid on but not hammered),
+ * Production state of a can (the Mixing spec). In order: `empty` (nothing in it), `base` (8.1:
+ * water, resin or matting powder in it, not yet mixed), `baseShaking` (the open base in a
+ * shaker for its short base shake, see `shakeTicks`; stays so when done until taken out),
+ * `baseMixed` (a mixed base, its sheen read from its scoops, ready for pigments), `mixing`
+ * (pigments partly or fully poured on the base), `looseLid` (full, lid on but not hammered),
  * `hammering` (partly hammered, see `hammerTicks`), `sealed`, `shaking` (in the shaker, see
  * `shakeTicks`; stays `shaking` when done until taken out), `finished`, `ready` (waiting in the
  * pickup area as part of an order's bundle) and `stored` (on the completed-paint shelf). Sold and
@@ -582,6 +602,9 @@ export type Ounces = Record<IngredientId, number>
  */
 export type CanState =
   | 'empty'
+  | 'base'
+  | 'baseShaking'
+  | 'baseMixed'
   | 'mixing'
   | 'looseLid'
   | 'hammering'
@@ -593,16 +616,32 @@ export type CanState =
 
 /** What's in a can and how far along it is: everything about a can but its id and location. */
 export interface CanContents {
-  /** The sheen chosen at the sheen supply, or `null` before one is chosen. */
+  /**
+   * The sheen its base makes (8.1: read from `scoops` when the base is mixed, `sheenForScoops`),
+   * or `null` before the base is mixed.
+   */
   sheen: SheenId | null
-  /** Paint poured of each ingredient; never more than `mixing.canCapacityOunces` in total. */
+  /**
+   * Pigments poured of each ingredient. With `water` and `resin`, never more than
+   * `mixing.canCapacityOunces` in total.
+   */
   ounces: Ounces
+  /** Hundredths of an ounce of water in the base (8.1). */
+  water: number
+  /** Hundredths of an ounce of resin in the base (8.1). */
+  resin: number
+  /** Scoops of matting powder in the base (8.1; it takes no room). */
+  scoops: number
   state: CanState
   /** Ticks of hammering done (`hammerTicks(config)` seals it). */
   hammerTicks: number
-  /** Ticks shaken (`shakeTicks(config)` is done). */
+  /**
+   * Ticks shaken (`shakeTicks(config)` is done; while `baseShaking`, `baseShakeTicks(config)`).
+   */
   shakeTicks: number
-  /** Material cost of what's in the can now, in whole dollars (can, sheen and ingredients). */
+  /**
+   * Material cost of what's in the can now, in whole dollars (can, resin, powder and pigments).
+   */
   cost: number
 }
 
@@ -640,10 +679,15 @@ export interface Can extends CanContents {
  */
 export interface Stock {
   emptyCans: number
-  /** Units of each sheen; one per can. */
-  sheens: Record<SheenId, number>
   /** Hundredths of an ounce of each ingredient. */
   ounces: Ounces
+  /**
+   * Hundredths of an ounce of resin (8.1). The base station pours it straight from here (8.4
+   * brings it up front).
+   */
+  resin: number
+  /** Scoops of matting powder (8.1), used straight from here at the base station. */
+  powder: number
 }
 
 /** One mixer's canisters (5.10): hundredths of an ounce left in each ingredient's canister. */
@@ -655,13 +699,11 @@ export interface MixerCanisters {
 
 /**
  * The supplies up front (5.10, see `restocking.ts`), what production uses: empty cans at the can
- * supply and sheen units at the sheen supply (each up to a small limit, `CONFIG.front`), and each
- * mixer's canisters (up to `CONFIG.front.canisterOunces` of each ingredient). Players refill them
+ * supply (up to a small limit, `CONFIG.front`), and each mixer's canisters (up to `CONFIG.front.canisterOunces` of each ingredient). Players refill them
  * from the warehouse's stock (`Stock`) by carrying cases and cartridges.
  */
 export interface FrontStock {
   emptyCans: number
-  sheens: Record<SheenId, number>
   /**
    * Canisters of the mixers that have any paint in them, in layout order; a mixer missing here
    * has empty canisters.
@@ -848,11 +890,12 @@ export interface StoreStats {
   waste: number
   /**
    * Cash spent on supplies and upgrades (3.4's purchasing; see `ledger.ts`), in whole dollars, by
-   * what was bought: empty cans, sheens, ingredients and shelf storage. Charged once, when bought;
+   * what was bought: empty cans, base supplies (8.1: resin and matting powder), ingredients and
+   * shelf storage. Charged once, when bought;
    * using the supplies never charges again. Not part of operating profit (the Pricing spec).
    */
   spentOnCans: number
-  spentOnSheens: number
+  spentOnBase: number
   spentOnIngredients: number
   spentOnStorage: number
   /** Cash spent on equipment (machines, see `equipment.ts`). */
@@ -942,7 +985,7 @@ export interface GameState {
 
 /**
  * The tutorial's steps, in order (the Tutorial spec): walk; take an order; the color book; a can
- * and its sheen; pouring at the mixer; lid and hammer; the shaker; delivering; storage (the
+ * and its base (8.1: water, resin and the scoops for its sheen, mixed in the shaker); pouring at the mixer; lid and hammer; the shaker; delivering; storage (the
  * shelf); the shop; fetching a case and a cartridge from the warehouse (5.10); then one order
  * that mixes two ingredients. `done` once it's over.
  */
@@ -969,7 +1012,7 @@ export type TutorialStepId =
 export type TutorialMilestone =
   /** The first scripted customer's order was taken. */
   | 'ordered'
-  /** A can has a sheen. */
+  /** A can has a sheen: its base was mixed (8.1). */
   | 'sheen'
   /** A can holds paint that sells as the first order's color, out of the mixer (or lidded). */
   | 'poured'

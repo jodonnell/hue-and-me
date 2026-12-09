@@ -223,7 +223,7 @@ const CAN_SPOTS: Partial<Record<StationType, { z: number; u?: number; v?: number
 /** Top of each station's art, for things drawn above stations without slots. */
 const STATION_TOPS: Partial<Record<StationType, number>> = {
   canSupply: ART_HEIGHTS.supply,
-  sheenSupply: ART_HEIGHTS.supply,
+  baseStation: ART_HEIGHTS.supply,
   disposalBin: ART_HEIGHTS.disposalBin,
 }
 

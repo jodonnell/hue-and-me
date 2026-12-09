@@ -32,7 +32,6 @@ const GAME: NetGame = {
   })(),
   subscribe: () => () => {},
   sendPanel: () => {},
-  closeSheenPicker: () => {},
   closeSupplyPicker: () => {},
   setPour: () => {},
   signals: createSignalChannel({ selfId: 'p1', now: () => 0 }).board,
@@ -79,11 +78,11 @@ describe('the online game screen', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Restock for today' }))
     expect(sendPanel).toHaveBeenLastCalledWith({ kind: 'restock', step: { day: 1, step: 'open' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add Matte' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Resin, 8 oz' }))
     expect(sendPanel).toHaveBeenLastCalledWith({
       kind: 'cartChange',
       step: { day: 1, step: 'open' },
-      product: 'matte',
+      product: 'resin',
       pack: 0,
       delta: 1,
     })

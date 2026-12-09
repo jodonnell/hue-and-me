@@ -13,6 +13,7 @@ import {
   daySchedule,
   finishedCanContents,
   materialCost,
+  mixedBaseContents,
   toOunces,
   findFocus,
   openStore,
@@ -516,12 +517,12 @@ describe('machines across days', () => {
     const mixing = testCan(
       'can-2',
       { kind: 'slot', stationId: 'mixer-1', slot: 0 },
-      { sheen: 'matte', state: 'mixing', ounces: toOunces({ white: 1.3 }) }
+      { ...mixedBaseContents('matte'), state: 'mixing', ounces: toOunces({ white: 1.3 }) }
     )
     s = {
       ...s,
       day: { ...s.day, ticksLeft: 1 },
-      cans: [shaking, { ...mixing, cost: materialCost(mixing.ounces, 'matte') }],
+      cans: [shaking, { ...mixing, cost: materialCost(mixing) }],
       nextCanId: 3,
     }
     s = tick(s, {}, SHORT)

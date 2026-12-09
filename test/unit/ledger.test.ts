@@ -4,7 +4,8 @@ import { SAVE_FORMAT_VERSION, parseSave } from '@/src/save'
 import {
   CONFIG,
   addLobbyPlayer,
-  applySheen,
+  amountParts,
+  baseShakeTicks,
   captureCampaign,
   cansValue,
   confirmDay,
@@ -14,11 +15,18 @@ import {
   dayResults,
   dayStep,
   emptyMixerCan,
+  emptyStock,
   finishShaking,
   finishedCanContents,
   hammerLid,
   hammerTicks,
   materialCost,
+  mixedBaseContents,
+  noOunces,
+  pourBaseLiquid,
+  recipeUnits,
+  scoopPowder,
+  scoopsForSheen,
   toOunces,
   toUnits,
   handOver,
@@ -74,6 +82,8 @@ const center = (t: number) => t * SCALE + SCALE / 2
 const START = CONFIG.pricing.startingCash
 const SKY_BLUE = finishedCanContents('BLU-02', 'matte').cost
 const WHITE = finishedCanContents('WHT-01', 'matte').cost
+/** A Matte base with 2 oz of White in it, still being mixed: the can, 4 scoops, 1 oz of resin and the White. */
+const MIXING = 3 + 4 + 1 + 2
 
 const slot = (stationId: string, n = 0): CanLocation => ({ kind: 'slot', stationId, slot: n })
 const hands = (playerId: PlayerId): CanLocation => ({ kind: 'player', playerId })
@@ -193,14 +203,28 @@ function saveAndContinue(state: GameState, seed: number, config: Config = SHORT)
   return createGameFromCampaign(seed, parsed.save.campaign, config)
 }
 
+/** Moves a can to `location` (test setup: where a player would have carried it). */
+const moveCan = (state: GameState, canId: string, location: CanLocation): GameState => ({
+  ...state,
+  cans: state.cans.map((c) => (c.id === canId ? { ...c, location } : c)),
+})
+
 /** Makes a White Matte can from stock, the way production does, and finishes it. */
 function makeWhite(state: GameState, location: CanLocation): GameState {
-  // Poured at the mixer, from its White canister (5.10), then put where it's wanted.
-  const mixer: CanLocation = { kind: 'slot', stationId: 'mixer-1', slot: 0 }
-  const taken = ok(takeEmptyCan(state, mixer, SHORT))
-  let s = ok(applySheen(taken.state, taken.can.id, 'matte', SHORT))
-  s = ok(pourIngredient(s, taken.can.id, 'white', 400, SHORT)).state
-  s = { ...s, cans: s.cans.map((c) => (c.id === taken.can.id ? { ...c, location } : c)) }
+  // 8.1: the base at the base station (water, resin and powder from the warehouse), shaken, then
+  // the pigments at the mixer from its White canister (5.10), then put where it's wanted.
+  const parts = amountParts(recipeUnits(SHORT), SHORT)
+  const taken = ok(takeEmptyCan(state, slot('base-station'), SHORT))
+  const id = taken.can.id
+  let s = ok(pourBaseLiquid(taken.state, id, 'water', parts.water, SHORT)).state
+  s = ok(pourBaseLiquid(s, id, 'resin', parts.resin, SHORT)).state
+  for (let i = 0; i < scoopsForSheen('matte', SHORT); i++) s = ok(scoopPowder(s, id, SHORT))
+  s = ok(updateCan(s, id, (c) => startShaking(c)))
+  s = ok(updateCan(s, id, (c) => shakeCan(c, baseShakeTicks(SHORT), SHORT)))
+  s = ok(updateCan(s, id, (c) => finishShaking(c, SHORT)))
+  s = moveCan(s, id, slot('mixer-1'))
+  s = ok(pourIngredient(s, id, 'white', parts.pigments, SHORT)).state
+  s = moveCan(s, id, location)
   s = ok(updateCan(s, taken.can.id, (c) => putLid(c)))
   s = ok(updateCan(s, taken.can.id, (c) => hammerLid(c, hammerTicks(SHORT), SHORT)))
   s = ok(updateCan(s, taken.can.id, (c) => startShaking(c)))
@@ -216,7 +240,7 @@ const money = (stats: StoreStats) => ({
   materialCost: stats.materialCost,
   waste: stats.waste,
   spentOnCans: stats.spentOnCans,
-  spentOnSheens: stats.spentOnSheens,
+  spentOnBase: stats.spentOnBase,
   spentOnIngredients: stats.spentOnIngredients,
   spentOnStorage: stats.spentOnStorage,
   spentOnEquipment: stats.spentOnEquipment,
@@ -279,7 +303,7 @@ describe('recordPurchase', () => {
   it('leaves operating profit alone (purchases are assets, not costs of the day)', () => {
     let s = runUntil(open(createGame(2, SHORT)), 'results')
     const before = dayResults(s, SHORT)
-    s = ok(recordPurchase(s, { category: 'sheens', amount: 30 }))
+    s = ok(recordPurchase(s, { category: 'base', amount: 30 }))
     const after = dayResults(s, SHORT)
     expect(after.operatingProfit).toBe(before.operatingProfit)
     expect(purchasesTotal(s.day.stats)).toBe(30)
@@ -324,7 +348,7 @@ describe('sales, tips and waste', () => {
       cans: [finished('can-1', 'BLU-02', hands('p1')), finished('can-2', 'WHT-01', hands('p2'))],
       nextCanId: 3,
     }
-    s = ok(recordCredit(s, { cans: 14, sheens: 10, ingredients: 31 }, 66))
+    s = ok(recordCredit(s, { cans: 14, base: 10, ingredients: 31 }, 66))
     expect(s.cash).toBe(START)
     expect(s.cash).toBe(expectedCash(s))
     // A sale with a tip: half the sale goes to the credit (3.7), the rest and the tip to the cash.
@@ -357,7 +381,7 @@ describe('sales, tips and waste', () => {
 })
 
 describe('consumption', () => {
-  it('taking cans, sheens and ingredients from stock never touches the cash or the totals', () => {
+  it('taking cans, base supplies and ingredients from stock never touches the cash or the totals', () => {
     const start = openGame(4)
     const made = makeWhite(start, slot('front-counter'))
     expect(made.cash).toBe(start.cash)
@@ -365,8 +389,13 @@ describe('consumption', () => {
     expect(made.day.stats).toEqual(start.day.stats)
     // The stock's value moved into the can, dollar for dollar.
     expect(made.cans[0].cost).toBe(WHITE)
-    // 5.10: from the front (the can supply, sheen supply and the mixer's canister).
-    expect(made.stock).toEqual(start.stock)
+    // 5.10: the can and the White from the front (the can supply and the mixer's canister); 8.1:
+    // the resin and powder straight from the warehouse.
+    expect(made.stock).toEqual({
+      ...start.stock,
+      resin: start.stock.resin - amountParts(recipeUnits()).resin,
+      powder: start.stock.powder - scoopsForSheen('matte'),
+    })
     expect(stockValue(suppliesOnHand(start)) - stockValue(suppliesOnHand(made))).toBe(WHITE)
   })
 
@@ -397,9 +426,33 @@ describe('consumption', () => {
   })
 
   it('values the stock at material cost', () => {
-    // 16 cans at $3, 12 Matte at $2, 12 Semi-Gloss at $3, 48 oz White at $1, 24 oz each of
-    // Yellow and Blue at $2: in the warehouse and up front together (5.10).
-    expect(stockValue(suppliesOnHand(createGame(1)))).toBe(48 + 24 + 36 + 48 + 48 + 48)
+    // 16 cans at $3, 24 oz of resin at $1, 60 scoops of powder at $1, 48 oz White at $1, 24 oz
+    // each of Yellow and Blue at $2: in the warehouse and up front together (5.10).
+    expect(stockValue(suppliesOnHand(createGame(1)))).toBe(48 + 24 + 60 + 48 + 48 + 48)
+    // 8.1: resin by the ounce (kept in hundredths), powder by the scoop.
+    expect(stockValue({ ...emptyStock(), resin: 800 })).toBe(8)
+    expect(stockValue({ ...emptyStock(), resin: 150 })).toBe(2)
+    expect(stockValue({ ...emptyStock(), powder: 8 })).toBe(8)
+  })
+
+  it("costs a can's resin by the ounce and its powder by the scoop (8.1)", () => {
+    const none = { ounces: noOunces(), resin: 0, scoops: 0 }
+    expect(materialCost(none)).toBe(CONFIG.pricing.canCost)
+    // Resin is kept in hundredths of an ounce at $1 an ounce; the total rounds once, half up.
+    expect(materialCost({ ...none, resin: 100 })).toBe(3 + 1)
+    expect(materialCost({ ...none, resin: 150 })).toBe(3 + 2)
+    expect(materialCost({ ...none, resin: 140 })).toBe(3 + 1)
+    // A scoop of matting powder is $1, whatever the can's amount.
+    expect(materialCost({ ...none, scoops: 4 })).toBe(3 + 4)
+    // A full can of White Matte: the can, 4 scoops, 1 oz of resin and 2 oz of White ($1 each).
+    expect(materialCost({ ounces: toOunces({ white: 2 }), resin: 100, scoops: 4 })).toBe(
+      3 + 4 + 1 + 2
+    )
+    expect(WHITE).toBe(10)
+    // Sky Blue Matte: 1.5 oz White ($1.50), 0.5 oz Blue ($1) and 1 oz resin: $10.50, so $11.
+    expect(SKY_BLUE).toBe(11)
+    // Water is free.
+    expect(mixedBaseContents('highGloss').cost).toBe(3 + 1)
   })
 })
 
@@ -422,17 +475,17 @@ describe('the books over several days and saves', () => {
         finished('can-2', 'WHT-01', hands('p2')),
         finished('can-3', 'BLU-02', slot('shelf-1', 0)),
         testCan('can-4', slot('mixer-1'), {
-          sheen: 'matte',
+          ...mixedBaseContents('matte', SHORT),
           state: 'mixing',
-          ounces: { white: 200, yellow: 0, blue: 0, red: 0, black: 0 },
-          cost: 3 + 2 + 2,
+          ounces: toOunces({ white: 2 }),
+          cost: MIXING,
         }),
         finished('can-5', 'WHT-01', slot('front-counter', 0)),
       ],
       nextCanId: 6,
     }
     const madeDay1 = cansValue(s.cans)
-    expect(madeDay1).toBe(SKY_BLUE + WHITE + SKY_BLUE + 7 + WHITE)
+    expect(madeDay1).toBe(SKY_BLUE + WHITE + SKY_BLUE + MIXING + WHITE)
     s = deliver(s, 'can-1', 'customer-1', false)
     s = deliver(s, 'can-2', 'customer-2', true)
     s = {
@@ -465,19 +518,19 @@ describe('the books over several days and saves', () => {
       tips: 5 + 3 + 2,
       walkOutTips: 1,
       materialCost: SKY_BLUE + WHITE,
-      // 2 oz of White poured out, and a White can binned.
-      waste: 2 + WHITE,
+      // A Matte base with 2 oz of White poured out (8.1: all but the can), and a White can binned.
+      waste: MIXING - 3 + WHITE,
     }
     expect(money(s.day.stats)).toEqual(day1)
     expect(dayResults(s, SHORT)).toMatchObject({
       storedValue: SKY_BLUE,
-      // The poured-out can: an empty Matte can.
-      workInProgress: 3 + 2,
-      operatingProfit: 46 + 10 - 19 - 11,
+      // The poured-out can: an empty can.
+      workInProgress: 3,
+      operatingProfit: 46 + 10 - (SKY_BLUE + WHITE) - (MIXING - 3 + WHITE),
       cash: START + 56,
     })
     s = ok(confirmDay(readyBoth(s), SHORT))
-    expect(s.closing).toEqual({ day: 1, storedValue: SKY_BLUE, workInProgress: 5 })
+    expect(s.closing).toEqual({ day: 1, storedValue: SKY_BLUE, workInProgress: 3 })
     expect(s.cash).toBe(START + 56)
 
     // Saved and continued before day 2: every total, the cash and the closing figures kept.
@@ -537,10 +590,10 @@ describe('the books over several days and saves', () => {
     expect(money(s.day.stats)).toEqual(day2)
     expect(dayResults(s, SHORT)).toMatchObject({
       // The empty can the review throws away.
-      waste: 5,
+      waste: 3,
       storedValue: WHITE,
       workInProgress: 0,
-      operatingProfit: 26 + 7 - SKY_BLUE - 5,
+      operatingProfit: 26 + 7 - SKY_BLUE - 3,
       cash: START + 56 - 31 + 33,
     })
 
@@ -551,9 +604,9 @@ describe('the books over several days and saves', () => {
       tips: 17,
       walkOutTips: 2,
       materialCost: SKY_BLUE + WHITE + SKY_BLUE,
-      waste: 2 + WHITE + 5,
+      waste: MIXING - 3 + WHITE + 3,
       spentOnCans: 15,
-      spentOnSheens: 0,
+      spentOnBase: 0,
       spentOnIngredients: 16,
       spentOnStorage: 0,
       spentOnEquipment: 0,
@@ -632,7 +685,8 @@ describe('the books over several days and saves', () => {
         expect(s.closing.storedValue).toBe(results.storedValue)
         expect(s.closing.workInProgress).toBe(results.workInProgress)
         expect(s.closing.storedValue + s.closing.workInProgress).toBe(cansValue(s.cans))
-        // Between days: buy empty cans and White, at a price that may include a discount.
+        // Between days: buy empty cans, White, and resin and powder for the bases (8.1), at a
+        // price that may include a discount.
         const cans = 1 + (next() % 5)
         const price = cans * CONFIG.pricing.canCost - (next() % 2)
         s = ok(recordPurchase(s, { category: 'cans', amount: price }))
@@ -643,6 +697,17 @@ describe('the books over several days and saves', () => {
         const white = s.stock.ounces.white + toUnits(ounces)
         s = { ...s, stock: { ...s.stock, ounces: { ...s.stock.ounces, white } } }
         added += ounces
+        const base = 16
+        s = ok(recordPurchase(s, { category: 'base', amount: 2 * base }))
+        s = {
+          ...s,
+          stock: {
+            ...s.stock,
+            resin: s.stock.resin + toUnits(base),
+            powder: s.stock.powder + base,
+          },
+        }
+        added += base * CONFIG.pricing.resinCostPerOunce + base * CONFIG.pricing.powderCostPerScoop
         expect(recordPurchase(s, { category: 'storage', amount: s.cash + 1 }).ok).toBe(false)
         balanced(s)
         const restored = saveAndContinue(s, seed + day, CONFIG)
@@ -661,24 +726,25 @@ describe('the books over several days and saves', () => {
 describe('the closing figures in saves', () => {
   it('count a can left in the mixer as work in progress, as it is', () => {
     let s = runUntil(open(createGame(6, SHORT)), 'results')
+    const base = mixedBaseContents('matte', SHORT)
     const ounces = toOunces({ white: 3 })
     s = {
       ...s,
       cans: [
         testCan('can-1', slot('mixer-1'), {
-          sheen: 'matte',
+          ...base,
           state: 'mixing',
           ounces,
-          cost: materialCost(ounces, 'matte', SHORT),
+          cost: materialCost({ ...base, ounces }, SHORT),
         }),
       ],
       nextCanId: 2,
     }
     const lobby = addLobbyPlayer(createLobbyAs('Rosa', 'teal'), 'p2', 'Theo')
     const campaign = captureCampaign(s, lobby, SHORT)!
-    // The Matte can and 3 oz of White ($1 each).
-    expect(campaign.storedCans.map((c) => c.cost)).toEqual([3 + 2 + 3])
-    expect(campaign.closing).toEqual({ day: 1, storedValue: 0, workInProgress: 3 + 2 + 3 })
+    // The can ($3), a Matte base (4 scoops and 1 oz of resin, $1 each) and 3 oz of White ($1 each).
+    expect(campaign.storedCans.map((c) => c.cost)).toEqual([3 + 4 + 1 + 3])
+    expect(campaign.closing).toEqual({ day: 1, storedValue: 0, workInProgress: 3 + 4 + 1 + 3 })
     expect(campaign.stock.ounces.white).toBe(s.stock.ounces.white)
     expect(ok(confirmDay(readyBoth(s), SHORT)).closing).toEqual(campaign.closing)
   })

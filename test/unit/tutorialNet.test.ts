@@ -198,7 +198,7 @@ describe('the tutorial played online', () => {
     const d = playTutorialUntil('mixing', ['p1', 'p2'])
     d.until((s) => s.day.phase === 'open' && s.customers.length === 1, 'the last customer')
     d.takeOrder('p1')
-    d.makePaint('p2', 'semiGloss', { white: 3, yellow: 1 })
+    d.makePaint('p2', 'semiGloss', { white: 1.5, yellow: 0.5 })
     d.standAt('p2', 'frontCounter', 1)
     d.standAt('p1', 'shelf')
     const pair = await netGamePair({ initialState: d.state })

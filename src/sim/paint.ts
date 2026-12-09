@@ -1,5 +1,5 @@
 import { CONFIG, OUNCE_UNITS, type CatalogColor, type Config } from './config'
-import type { IngredientId, Ounces, SheenId } from './types'
+import type { BaseLiquidId, IngredientId, Ounces, SheenId } from './types'
 
 /*
  * Paint by volume (the Mixing spec) and its prices (the Pricing spec): ounces per ingredient, matching them to the
@@ -24,10 +24,35 @@ import type { IngredientId, Ounces, SheenId } from './types'
  * never make a 4 oz one. A mix may sell at two neighbouring amounts (3.5 oz of Butter Up is
  * within the tolerances of both 3 and 4 oz) and then fills either. What a can is shown as
  * (`matchMix`, tags and labels) is the amount nearest its total ounces that it sells at.
+ *
+ * The base (8.1): a can is a base of water and resin with the pigments on top (`Mix`). Every rule
+ * reads all three together: a can's amount is everything poured (matting powder takes no room),
+ * and a color at an amount is water and resin each a quarter of it and the recipe scaled to the
+ * other half (`mixing.baseParts`, `paintTarget`). Each of them, water and resin included, must be
+ * within the tolerances. The sheen isn't part of the mix: it comes from the base's scoops of
+ * matting powder (`sheenForScoops`).
  */
 
 /** Every ingredient, in display order. */
 export const INGREDIENT_IDS: readonly IngredientId[] = ['white', 'yellow', 'blue', 'red', 'black']
+
+/** The base's liquids (8.1), in display order. */
+export const BASE_LIQUID_IDS: readonly BaseLiquidId[] = ['water', 'resin']
+
+/**
+ * What's poured into a can (8.1): the pigments by ingredient (`ounces`) and the base's `water`
+ * and `resin`, all in hundredths of an ounce. A can is one (`CanContents`).
+ */
+export interface Mix {
+  ounces: Ounces
+  water: number
+  resin: number
+}
+
+/** A mix of pigments alone, with no base (for amounts and swatches). */
+export function pigmentsOnly(ounces: Readonly<Ounces>): Mix {
+  return { ounces: { ...ounces }, water: 0, resin: 0 }
+}
 
 /** Every sheen, in display order. */
 export const SHEEN_IDS: readonly SheenId[] = [
@@ -74,9 +99,64 @@ export function formatOunces(units: number): string {
   return Number.isInteger(shown / 10) ? String(shown / 10) : (shown / 10).toFixed(1)
 }
 
-/** Total ounces in a mix. */
+/** Total ounces of pigments. */
 export function totalOunces(ounces: Readonly<Ounces>): number {
   return INGREDIENT_IDS.reduce((sum, id) => sum + ounces[id], 0)
+}
+
+/** Everything poured into a can (8.1): water, resin and pigments (powder takes no room). */
+export function mixTotal(mix: Readonly<Mix>): number {
+  return mix.water + mix.resin + totalOunces(mix.ounces)
+}
+
+/**
+ * An amount split into the base's water and resin and the pigments (8.1, `mixing.baseParts`), in
+ * hundredths of an ounce, adding up to exactly `amount` (the pigments take what rounding leaves):
+ * 4 oz is 1 oz of water, 1 oz of resin and 2 oz of pigments.
+ */
+export function amountParts(
+  amount: number,
+  config: Config = CONFIG
+): { water: number; resin: number; pigments: number } {
+  const units = Math.max(0, Math.round(amount))
+  const parts = config.mixing.baseParts
+  const total = parts.water + parts.resin + parts.pigments
+  if (!(total > 0)) return { water: 0, resin: 0, pigments: units }
+  const water = Math.round((units * parts.water) / total)
+  const resin = Math.round((units * parts.resin) / total)
+  return { water, resin, pigments: Math.max(0, units - water - resin) }
+}
+
+/**
+ * What a can of `color` at `amount` holds (8.1): the base's water and resin (`amountParts`) and
+ * the recipe scaled to the pigments' share. Every rule compares paint with this.
+ */
+export function paintTarget(
+  color: Readonly<CatalogColor>,
+  amount: number,
+  config: Config = CONFIG
+): Mix {
+  const parts = amountParts(amount, config)
+  return {
+    ounces: recipeForAmount(color, parts.pigments),
+    water: parts.water,
+    resin: parts.resin,
+  }
+}
+
+/** A sheen's scoops of matting powder (8.1). */
+export function scoopsForSheen(sheen: SheenId, config: Config = CONFIG): number {
+  return sheenDefinition(sheen, config).scoops
+}
+
+/** The sheen a base with `scoops` scoops of powder makes (8.1), or `null` if none does. */
+export function sheenForScoops(scoops: number, config: Config = CONFIG): SheenId | null {
+  return config.sheens.find((s) => s.scoops === scoops)?.id ?? null
+}
+
+/** The most scoops a base takes: the most any sheen needs (8.1). */
+export function maxScoops(config: Config = CONFIG): number {
+  return Math.max(0, ...config.sheens.map((s) => s.scoops))
 }
 
 /** True if both mixes have exactly the same amount of every ingredient. */
@@ -144,8 +224,8 @@ export function recipeForAmount(color: Readonly<CatalogColor>, amount: number): 
 }
 
 /**
- * A catalog color's recipe as the ounces of a full can (`canSizeOunces`): every rule that
- * compares paint with a recipe (matching, perfect mix, prices) reads it this way.
+ * A catalog color's recipe in parts scaled to a full can (`canSizeOunces`): what prices read (8.1:
+ * a can's pigments are only half of it, see `paintTarget`; the ratio is the same).
  */
 export function recipeOunces(color: Readonly<CatalogColor>, config: Config = CONFIG): Ounces {
   return recipeForAmount(color, recipeUnits(config))
@@ -165,8 +245,8 @@ export function orderAmounts(config: Config = CONFIG): number[] {
  * The order amount nearest a can's total ounces, the larger of two equally near (hundredths of an
  * ounce): only what it's shown as (see `matchMix`), never whether it sells.
  */
-export function canAmount(ounces: Readonly<Ounces>, config: Config = CONFIG): number {
-  return amountsByNearness(totalOunces(ounces), config)[0]
+export function canAmount(mix: Readonly<Mix>, config: Config = CONFIG): number {
+  return amountsByNearness(mixTotal(mix), config)[0]
 }
 
 /** The order amounts, nearest `total` first (of two equally near, the larger first). */
@@ -182,12 +262,12 @@ export interface MixError {
   total: number
 }
 
-/** How far `ounces` is from `recipe` (both in hundredths of an ounce). */
-export function mixError(ounces: Readonly<Ounces>, recipe: Readonly<Ounces>): MixError {
-  let max = 0
-  let total = 0
+/** How far `mix` is from `target` (both in hundredths of an ounce), water and resin included. */
+export function mixError(mix: Readonly<Mix>, target: Readonly<Mix>): MixError {
+  let max = Math.max(Math.abs(mix.water - target.water), Math.abs(mix.resin - target.resin))
+  let total = Math.abs(mix.water - target.water) + Math.abs(mix.resin - target.resin)
   for (const id of INGREDIENT_IDS) {
-    const off = Math.abs(ounces[id] - recipe[id])
+    const off = Math.abs(mix.ounces[id] - target.ounces[id])
     max = Math.max(max, off)
     total += off
   }
@@ -225,12 +305,12 @@ export function tolerancesAt(
  * error of any one ingredient against the recipe scaled to it.
  */
 export function mixAccuracy(
-  ounces: Readonly<Ounces>,
+  mix: Readonly<Mix>,
   color: Readonly<CatalogColor>,
   config: Config = CONFIG,
   amount: number = recipeUnits(config)
 ): MixAccuracy {
-  const { max } = mixError(ounces, recipeForAmount(color, amount))
+  const { max } = mixError(mix, paintTarget(color, amount, config))
   const limits = tolerancesAt(amount, config)
   return max <= limits.perfect ? 'perfect' : max <= limits.sale ? 'good' : 'off'
 }
@@ -241,7 +321,7 @@ export function mixAccuracy(
  * ingredient.
  */
 function nearestColors(
-  ounces: Readonly<Ounces>,
+  mix: Readonly<Mix>,
   config: Config,
   sellable: boolean,
   amount: number
@@ -250,7 +330,7 @@ function nearestColors(
   let best = Infinity
   let colors: CatalogColor[] = []
   for (const color of config.colors) {
-    const { max, total } = mixError(ounces, recipeForAmount(color, amount))
+    const { max, total } = mixError(mix, paintTarget(color, amount, config))
     if (sellable && max > sale) continue
     if (total < best) {
       best = total
@@ -269,14 +349,14 @@ function nearestColors(
  * color nearer overall but out of tolerance doesn't count. Never checks the can's state.
  */
 export function sellsAs(
-  ounces: Readonly<Ounces>,
+  mix: Readonly<Mix>,
   color: Readonly<CatalogColor>,
   config: Config = CONFIG,
   amount: number = recipeUnits(config)
 ): boolean {
-  if (mixAccuracy(ounces, color, config, amount) === 'off') return false
-  const { total } = mixError(ounces, recipeForAmount(color, amount))
-  return total <= nearestColors(ounces, config, true, amount).total
+  if (mixAccuracy(mix, color, config, amount) === 'off') return false
+  const { total } = mixError(mix, paintTarget(color, amount, config))
+  return total <= nearestColors(mix, config, true, amount).total
 }
 
 /**
@@ -284,10 +364,10 @@ export function sellsAs(
  * (catalog order breaks a tie).
  */
 export function closestColor(
-  ounces: Readonly<Ounces>,
+  mix: Readonly<Mix>,
   config: Config = CONFIG
 ): CatalogColor | undefined {
-  return nearestColors(ounces, config, false, canAmount(ounces, config)).colors[0]
+  return nearestColors(mix, config, false, canAmount(mix, config)).colors[0]
 }
 
 /** What a mix is, as far as the catalog is concerned. */
@@ -331,22 +411,24 @@ export function recipeUnits(config: Config = CONFIG): number {
  * total ounces is the one it's shown as (7.2).
  */
 export function matchMix(
-  ounces: Readonly<Ounces>,
+  mix: Readonly<Mix>,
   config: Config = CONFIG,
   amounts: readonly number[] = orderAmounts(config)
 ): MixMatch {
-  const valid = INGREDIENT_IDS.every((id) => Number.isSafeInteger(ounces[id]) && ounces[id] >= 0)
-  const total = valid ? totalOunces(ounces) : -1
+  const whole = (units: number) => Number.isSafeInteger(units) && units >= 0
+  const valid =
+    INGREDIENT_IDS.every((id) => whole(mix.ounces[id])) && whole(mix.water) && whole(mix.resin)
+  const total = valid ? mixTotal(mix) : -1
   if (!valid || total > canCapacityUnits(config)) return { kind: 'invalid' }
   if (total === 0) return { kind: 'empty' }
   for (const amount of amountsByNearness(total, config)) {
     if (!amounts.includes(amount)) continue
-    const color = nearestColors(ounces, config, true, amount).colors[0]
+    const color = nearestColors(mix, config, true, amount).colors[0]
     if (!color) continue
-    const accuracy = mixAccuracy(ounces, color, config, amount) as Exclude<MixAccuracy, 'off'>
+    const accuracy = mixAccuracy(mix, color, config, amount) as Exclude<MixAccuracy, 'off'>
     return { kind: 'color', color, accuracy, amount }
   }
-  const candidates = canStillBecome(ounces, config)
+  const candidates = canStillBecome(mix, config)
   return candidates.length > 0 ? { kind: 'partial', candidates } : { kind: 'custom' }
 }
 
@@ -356,19 +438,24 @@ export function matchMix(
  * than its sale tolerance, and room left in the can for what's missing. In catalog order.
  */
 export function canStillBecome(
-  ounces: Readonly<Ounces>,
+  mix: Readonly<Mix>,
   config: Config = CONFIG,
   amount?: number
 ): CatalogColor[] {
-  const room = canCapacityUnits(config) - totalOunces(ounces)
+  const room = canCapacityUnits(config) - mixTotal(mix)
   const amounts = amount === undefined ? orderAmounts(config) : [amount]
   const reachable = (color: Readonly<CatalogColor>, at: number) => {
     const { sale } = tolerancesAt(at, config)
-    const recipe = recipeForAmount(color, at)
+    const target = paintTarget(color, at, config)
     let missing = 0
-    for (const id of INGREDIENT_IDS) {
-      if (ounces[id] > recipe[id] + sale) return false
-      missing += Math.max(0, recipe[id] - sale - ounces[id])
+    const pairs: [number, number][] = [
+      [mix.water, target.water],
+      [mix.resin, target.resin],
+      ...INGREDIENT_IDS.map((id): [number, number] => [mix.ounces[id], target.ounces[id]]),
+    ]
+    for (const [have, want] of pairs) {
+      if (have > want + sale) return false
+      missing += Math.max(0, want - sale - have)
     }
     return missing <= room
   }
@@ -376,11 +463,8 @@ export function canStillBecome(
 }
 
 /** The catalog color a mix sells as, or `undefined` (custom, partial, empty, invalid). */
-export function matchColor(
-  ounces: Readonly<Ounces>,
-  config: Config = CONFIG
-): CatalogColor | undefined {
-  const match = matchMix(ounces, config)
+export function matchColor(mix: Readonly<Mix>, config: Config = CONFIG): CatalogColor | undefined {
+  const match = matchMix(mix, config)
   return match.kind === 'color' ? match.color : undefined
 }
 
@@ -436,40 +520,37 @@ export function colorPrice(
  * a catalog color (`matchColor`), else `null`: custom mixes can't be sold.
  */
 export function sellingPrice(
-  ounces: Readonly<Ounces>,
+  mix: Readonly<Mix>,
   sheen: SheenId,
   config: Config = CONFIG
 ): number | null {
-  const color = matchColor(ounces, config)
+  const color = matchColor(mix, config)
   return color ? colorPrice(color, sheen, config) : null
 }
 
 /**
- * Material cost of a can's contents, in whole dollars (the Pricing spec): the empty can (lid included),
- * the sheen if chosen, and the ingredients by the ounce (fractions of an ounce at the same rate),
- * rounded once. Defined for any contents, finished or not, catalog or custom.
+ * Material cost of a can's contents, in whole dollars (the Pricing spec): the empty can (lid
+ * included), the base's resin by the ounce and matting powder by the scoop (8.1; water is free),
+ * and the pigments by the ounce (fractions of an ounce at the same rate), rounded once. Defined
+ * for any contents, finished or not, catalog or custom.
  */
 export function materialCost(
-  ounces: Readonly<Ounces>,
-  sheen: SheenId | null,
+  contents: Readonly<{ ounces: Ounces; resin: number; scoops: number }>,
   config: Config = CONFIG
 ): number {
+  const { pricing } = config
   const ingredients = INGREDIENT_IDS.reduce(
-    (sum, id) => sum + ounces[id] * ingredientDefinition(id, config).costPerOunce,
+    (sum, id) => sum + contents.ounces[id] * ingredientDefinition(id, config).costPerOunce,
     0
   )
-  const sheenCost = sheen === null ? 0 : sheenDefinition(sheen, config).materialCost
-  return roundDollars(config.pricing.canCost + sheenCost + ingredients / OUNCE_UNITS)
+  const resin = contents.resin * pricing.resinCostPerOunce
+  const powder = contents.scoops * pricing.powderCostPerScoop
+  return roundDollars(pricing.canCost + powder + (ingredients + resin) / OUNCE_UNITS)
 }
 
 /** A sheen's price premium, in whole dollars (the Pricing spec). */
 export function sheenPremium(sheen: SheenId, config: Config = CONFIG): number {
   return sheenDefinition(sheen, config).pricePremium
-}
-
-/** Material cost of one sheen unit, in whole dollars. */
-export function sheenCost(sheen: SheenId, config: Config = CONFIG): number {
-  return sheenDefinition(sheen, config).materialCost
 }
 
 /** Material cost of one ounce of an ingredient, in dollars (a whole number in the config). */
@@ -518,12 +599,33 @@ export function swatchColor(ounces: Readonly<Ounces>, config: Config = CONFIG): 
  * poured until the lid goes on.
  */
 export function matchCan(
-  can: Readonly<{ ounces: Ounces; state: string }>,
+  can: Readonly<Mix & { state: string }>,
   config: Config = CONFIG
 ): MixMatch {
-  const open = can.state === 'empty' || can.state === 'mixing'
-  const match = matchMix(can.ounces, config, open ? [recipeUnits(config)] : undefined)
+  const open = OPEN_STATES.has(can.state)
+  const match = matchMix(can, config, open ? [recipeUnits(config)] : undefined)
   return match.kind === 'partial' && !open ? { kind: 'custom' } : match
+}
+
+/** Can states with no lid on (8.1: the base's states too). */
+const OPEN_STATES: ReadonlySet<string> = new Set([
+  'empty',
+  'base',
+  'baseShaking',
+  'baseMixed',
+  'mixing',
+])
+
+/**
+ * A mix for people to read (8.1): the base's water and resin, then the pigments by short id:
+ * "Water 1 · Resin 1 · W1.5 Y0.5" (parts with none left out; empty for nothing).
+ */
+export function mixText(mix: Readonly<Mix>, config: Config = CONFIG): string {
+  const base = [
+    mix.water > 0 ? `Water ${formatOunces(mix.water)}` : '',
+    mix.resin > 0 ? `Resin ${formatOunces(mix.resin)}` : '',
+  ]
+  return [...base, ouncesText(mix.ounces, config)].filter((part) => part !== '').join(' · ')
 }
 
 /**

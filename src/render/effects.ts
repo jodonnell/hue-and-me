@@ -241,8 +241,9 @@ export function pourStreams(state: GameState, config: Config = CONFIG): PourStre
   const streams: PourStream[] = []
   for (const pour of pours) {
     const station = state.layout.stations.find((s) => s.id === pour.stationId)
-    const ingredient = pour.ingredient
-    if (!station) continue
+    // 8.1: only a mixer's canisters stream (the base station's pour is drawn by its panel).
+    const ingredient = config.ingredients.find((i) => i.id === pour.ingredient)?.id
+    if (!station || station.type !== 'mixer' || !ingredient) continue
     const index = config.ingredients.findIndex((i) => i.id === ingredient)
     if (index < 0) continue
     // The canisters on the mixer are the unlocked ingredients', in order (`supplyStock.ts`).

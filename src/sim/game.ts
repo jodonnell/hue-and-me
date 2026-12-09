@@ -264,10 +264,7 @@ export function tick(state: GameState, inputs: TickInputs, base: Config = CONFIG
       log.debug('Command rejected', { playerId: id, action, reason: 'focus changed' })
       action = 'none'
     }
-    next = applyAction(next, id, action, focuses[index], config, {
-      sheen: input.sheen,
-      supply: input.supply,
-    })
+    next = applyAction(next, id, action, focuses[index], config, { supply: input.supply })
   })
 
   if (working) next = advanceHammering(next, hammering, config)

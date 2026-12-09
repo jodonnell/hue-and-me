@@ -42,11 +42,11 @@ import { isPlainJson, testCan } from './simHelpers'
  * owing adds a new kit to it.
  */
 
-/** The kit's price at shop prices (3.7): 5 cans, 3 Matte, 2 Semi-Gloss, 16 oz White, 8 oz each
- * of Yellow and Blue. */
-const KIT = 73
+/** The kit's price at shop prices (8.1): 5 cans ($14), 8 oz of resin ($8), 8 scoops of powder
+ * ($8), 8 oz each of White ($8), Yellow ($16) and Blue ($16). */
+const KIT = 70
 /** What the kit costs to repay: 20% more. */
-const OWED = 88
+const OWED = 84
 /** What one Sky Blue sale ($26) repays: half of it. */
 const REPAID_PER_SALE = 13
 
@@ -93,11 +93,12 @@ describe('the offer', () => {
     const s = broke()
     expect(s.cash).toBe(0)
     expect(canMakePaint(s)).toBe(false)
-    // An empty can ($3), a Matte unit ($2) and 8 oz of White for White ($8).
-    expect(basicsCost(s)).toBe(13)
+    // An empty can ($3), a pack of resin ($8) and of powder ($8) for a base, and 8 oz of White
+    // for White ($8).
+    expect(basicsCost(s)).toBe(27)
     expect(creditOfferProblem(s)).toBeNull()
-    expect(creditOfferProblem({ ...s, cash: 12 })).toBeNull()
-    expect(creditOfferProblem({ ...s, cash: 13 })).toMatch(/afford/)
+    expect(creditOfferProblem({ ...s, cash: 26 })).toBeNull()
+    expect(creditOfferProblem({ ...s, cash: 27 })).toMatch(/afford/)
   })
 
   it("isn't made while paint can still be made from stock", () => {
@@ -106,22 +107,31 @@ describe('the offer', () => {
     expect(creditOfferProblem({ ...s, cash: 0 })).toMatch(/make paint/)
     // 5.10: the warehouse and the front count together; with nothing up front, the warehouse's.
     const bare = { ...s, front: emptyFront() }
-    expect(canMakePaint({ ...s, stock: emptyStock() })).toBe(true)
-    // One can, one Matte, 3 oz White and 1 oz Blue make Sky Blue.
+    // 8.1: resin and powder are only in the warehouse (the base station draws from there), so the
+    // front's cans and canisters alone make no paint, but with the warehouse's base supplies they do.
+    const empty = emptyStock()
+    expect(canMakePaint({ ...s, stock: empty })).toBe(false)
+    expect(canMakePaint({ ...s, stock: { ...empty, resin: 100, powder: 1 } })).toBe(true)
+    // 8.1: one can, 1 oz of resin, a scoop of powder (Semi-Gloss), 1.5 oz White and 0.5 oz Blue
+    // make a full can of Sky Blue (hundredths of an ounce).
     const one = {
       ...emptyStock(),
       emptyCans: 1,
-      sheens: { ...emptyStock().sheens, matte: 1 },
-      ounces: { ...emptyStock().ounces, white: 300, blue: 100 }, // hundredths of an ounce
+      resin: 100,
+      powder: 1,
+      ounces: { ...emptyStock().ounces, white: 150, blue: 50 },
     }
     expect(canMakePaint({ ...bare, stock: one })).toBe(true)
     expect(canMakePaint({ ...bare, stock: { ...one, emptyCans: 0 } })).toBe(false)
+    expect(canMakePaint({ ...bare, stock: { ...one, resin: 99 } })).toBe(false)
+    expect(canMakePaint({ ...bare, stock: { ...one, powder: 0 } })).toBe(false)
     expect(
-      canMakePaint({ ...bare, stock: { ...one, ounces: { ...one.ounces, white: 299 } } })
+      canMakePaint({ ...bare, stock: { ...one, ounces: { ...one.ounces, white: 149 } } })
     ).toBe(false)
-    // Only unlocked sheens count.
-    const eggshellOnly = { ...one, sheens: { ...emptyStock().sheens, eggshell: 5 } }
-    expect(canMakePaint({ ...bare, stock: eggshellOnly })).toBe(false)
+    // Only unlocked sheens count: with just Matte unlocked a base takes 4 scoops.
+    const matteOnly = { ...bare, unlocks: { ...s.unlocks, sheens: ['matte' as const] } }
+    expect(canMakePaint({ ...matteOnly, stock: one })).toBe(false)
+    expect(canMakePaint({ ...matteOnly, stock: { ...one, powder: 4 } })).toBe(true)
   })
 
   it('shows in the shop with the kit, its price and the repayment', () => {
@@ -131,9 +141,9 @@ describe('the offer', () => {
       inCart: false,
       kit: [
         { product: 'emptyCans', units: 5 },
-        { product: 'matte', units: 3 },
-        { product: 'semiGloss', units: 2 },
-        { product: 'white', units: 16 },
+        { product: 'resin', units: 8 },
+        { product: 'powder', units: 8 },
+        { product: 'white', units: 8 },
         { product: 'yellow', units: 8 },
         { product: 'blue', units: 8 },
       ],
@@ -149,16 +159,16 @@ describe('the offer', () => {
   it('leaves out kit lines past the most credit allowed', () => {
     const capped: Config = { ...CONFIG, credit: { ...CONFIG.credit, maxAmount: 45 } }
     const kit = creditKit(emptyStock(), capped)
-    expect(kit.map((l) => l.product)).toEqual(['emptyCans', 'matte', 'semiGloss', 'white'])
-    expect(creditKitTotal(kit, capped)).toBe(41)
+    expect(kit.map((l) => l.product)).toEqual(['emptyCans', 'resin', 'powder', 'white'])
+    expect(creditKitTotal(kit, capped)).toBe(38)
   })
 
   it('leaves out kit lines the store has no room for', () => {
     const full = { ...emptyStock(), ounces: { ...emptyStock().ounces, white: 6000 } }
     expect(creditKit(full).map((l) => l.product)).toEqual([
       'emptyCans',
-      'matte',
-      'semiGloss',
+      'resin',
+      'powder',
       'yellow',
       'blue',
     ])
@@ -180,7 +190,9 @@ describe('taking the credit', () => {
     const shop = selectShop(s)!
     expect(shop.total).toBe(0)
     expect(shop.packages).toBe(0)
-    expect(shop.products.find((p) => p.id === 'white')?.projected).toBe(16)
+    expect(shop.products.find((p) => p.id === 'white')?.projected).toBe(8)
+    expect(shop.products.find((p) => p.id === 'resin')?.projected).toBe(8)
+    expect(shop.products.find((p) => p.id === 'powder')?.projected).toBe(8)
     expect(ok(changeCart(s, 'p1', take(s, -1))).day.cart).toEqual([])
   })
 
@@ -201,13 +213,14 @@ describe('taking the credit', () => {
     expect(s.creditOwed).toBe(OWED)
     expect(creditRepayment(KIT)).toBe(OWED)
     expect(s.stock.emptyCans).toBe(5)
-    expect(s.stock.sheens).toMatchObject({ matte: 3, semiGloss: 2 })
-    expect(s.stock.ounces).toMatchObject({ white: 1600, yellow: 800, blue: 800, red: 0 })
+    expect(s.stock.resin).toBe(800)
+    expect(s.stock.powder).toBe(8)
+    expect(s.stock.ounces).toMatchObject({ white: 800, yellow: 800, blue: 800, red: 0 })
     // Counted as purchases by category and as credit taken, today and in all.
     expect(s.stats).toMatchObject({
       spentOnCans: 14,
-      spentOnSheens: 12,
-      spentOnIngredients: 47,
+      spentOnBase: 16,
+      spentOnIngredients: 40,
       creditTaken: KIT,
       creditRepaid: 0,
     })
@@ -219,10 +232,10 @@ describe('taking the credit', () => {
   it('is bought with the rest of the cart, which the cash pays for', () => {
     let s = { ...broke(), cash: 10 }
     s = ok(changeCart(s, 'p1', take(s)))
-    s = ok(changeCart(s, 'p2', { ...take(s), product: 'semiGloss', pack: 0, delta: 2 }))
+    s = ok(changeCart(s, 'p2', { ...take(s), product: 'powder', pack: 0, delta: 1 }))
     s = ok(confirmDay(readyBoth(s)))
-    expect(s.cash).toBe(4)
-    expect(s.stock.sheens).toMatchObject({ matte: 3, semiGloss: 4 })
+    expect(s.cash).toBe(2)
+    expect(s.stock.powder).toBe(16)
     expect(s.creditOwed).toBe(OWED)
     expect(s.cash).toBe(expectedCash(s, 10))
   })
@@ -273,7 +286,7 @@ describe('taking the credit', () => {
     again = ok(confirmDay(readyBoth(again)))
     expect(again.creditOwed).toBe(OWED - REPAID_PER_SALE + OWED)
     expect(again.stats.creditTaken).toBe(2 * KIT)
-    expect(again.stock.sheens.matte).toBe(3)
+    expect(again.stock.powder).toBe(8)
     expect(again.cash).toBe(expectedCash(again))
     // Half of each of the next sales repays the whole balance.
     for (let i = 0; again.creditOwed > 0 && i < 20; i++) again = sellSkyBlue(again, `can-7${i}`)

@@ -17,7 +17,7 @@ import {
   type PlayerId,
   type Station,
 } from '@/src/sim'
-import { emptyCanContents } from '@/src/sim/cans'
+import { emptyCanContents, mixedBaseContents } from '@/src/sim/cans'
 import { openGame, testCan } from './simHelpers'
 import { createDriver, type Driver } from './tutorialDriver'
 
@@ -52,15 +52,15 @@ const carrying = (state: GameState, id: PlayerId = 'p1') =>
 describe('the warehouse from day 1', () => {
   it('is part of a new store, with its shelves, and holds the stock not up front', () => {
     const game = openGame(1)
-    for (const type of ['canCases', 'sheenCases', 'cartridgeRack'] as const) {
+    for (const type of ['canCases', 'cartridgeRack'] as const) {
       expect(stationOf(game, type)).toBeDefined()
     }
     expect(game.unlocks.expansions).toContain('warehouse')
     // The front starts full from the starting stock; the rest is in the warehouse.
     expect(game.front.emptyCans + game.stock.emptyCans).toBe(CONFIG.startingStock.emptyCans)
-    expect(game.front.sheens.matte + game.stock.sheens.matte).toBe(
-      CONFIG.startingStock.sheens.matte
-    )
+    // 8.1: resin and powder are all in the warehouse (the base station draws from there).
+    expect(game.stock.resin).toBe(toUnits(CONFIG.startingStock.resin))
+    expect(game.stock.powder).toBe(CONFIG.startingStock.powder)
   })
 })
 
@@ -69,15 +69,16 @@ describe('front limits', () => {
     const game = openGame(1)
     const plenty = {
       emptyCans: 100,
-      sheens: { matte: 50, semiGloss: 50, eggshell: 50, satin: 0, highGloss: 0 },
       ounces: toOunces({ white: 100, yellow: 100, blue: 100 }),
+      resin: toUnits(50),
+      powder: 50,
     }
     const filled = fillFront(plenty, emptyFront(), game.layout, game.unlocks)
     expect(filled.front.emptyCans).toBe(CONFIG.front.emptyCans)
-    expect(filled.front.sheens.matte).toBe(CONFIG.front.sheenUnits)
-    // Locked sheens stay in the warehouse.
-    expect(filled.front.sheens.eggshell).toBe(0)
     expect(filled.stock.emptyCans).toBe(100 - CONFIG.front.emptyCans)
+    // 8.1: resin and powder stay in the warehouse.
+    expect(filled.stock.resin).toBe(toUnits(50))
+    expect(filled.stock.powder).toBe(50)
     const mixers = game.layout.stations.filter((s) => s.type === 'mixer')
     for (const mixer of mixers) {
       expect(canistersOf(filled.front, mixer.id).white).toBe(FULL_CANISTER)
@@ -89,12 +90,12 @@ describe('front limits', () => {
     const game = openGame(1)
     const short = {
       emptyCans: 2,
-      sheens: { matte: 1, semiGloss: 0, eggshell: 0, satin: 0, highGloss: 0 },
       ounces: toOunces({ white: 3 }),
+      resin: 0,
+      powder: 0,
     }
     const filled = fillFront(short, emptyFront(), game.layout, game.unlocks)
     expect(filled.front.emptyCans).toBe(2)
-    expect(filled.front.sheens.matte).toBe(1)
     expect(filled.stock.emptyCans).toBe(0)
     expect(filled.stock.ounces.white).toBe(0)
   })
@@ -130,23 +131,6 @@ describe('carrying a case', () => {
     expect(d.state.stock.emptyCans).toBe(0)
   })
 
-  it('takes a case of one sheen and fills only that sheen', () => {
-    const d = driver((s) => ({
-      ...s,
-      front: { ...s.front, sheens: { ...s.front.sheens, matte: 1, semiGloss: 2 } },
-    }))
-    const warehouse = d.state.stock.sheens
-    d.standAt('p1', 'sheenCases')
-    d.interact('p1', 'takeSupply', { supply: 'matte' })
-    expect(carrying(d.state)).toBe('matte')
-    d.standAt('p1', 'sheenSupply')
-    d.interact('p1', 'unloadCase')
-    expect(d.state.front.sheens.matte).toBe(CONFIG.front.sheenUnits)
-    expect(d.state.front.sheens.semiGloss).toBe(2)
-    expect(d.state.stock.sheens.matte).toBe(warehouse.matte - (CONFIG.front.sheenUnits - 1))
-    expect(d.state.stock.sheens.semiGloss).toBe(warehouse.semiGloss)
-  })
-
   it('refuses a full front supply, and the wrong place for the case', () => {
     const d = driver()
     d.standAt('p1', 'canCases')
@@ -155,8 +139,8 @@ describe('carrying a case', () => {
     const focus = findFocus(d.state, 'p1')
     expect(focus?.action).toBe('unavailable')
     expect(unavailableReason(d.state, 'p1', focus)).toBe('The can supply is full.')
-    const can = stationOf(d.state, 'sheenSupply')
-    expect(reason(deliverSupply(d.state, 'p1', can))).toBe('This case goes on the can supply.')
+    const base = stationOf(d.state, 'baseStation')
+    expect(reason(deliverSupply(d.state, 'p1', base))).toBe('This case goes on the can supply.')
   })
 
   it('puts a case back on its shelf, changing nothing', () => {
@@ -327,7 +311,7 @@ describe('pouring from the canister', () => {
           testCan(
             'can-1',
             { kind: 'slot', stationId: mixer.id, slot: 0 },
-            { ...emptyCanContents(), sheen: 'matte' }
+            mixedBaseContents('matte')
           ),
         ],
         nextCanId: 2,

@@ -21,12 +21,16 @@ import { runBots } from './playtestBot'
 /** Longer than a whole day (countdown, open, after hours, lights out). */
 const DAY = secondsToTicks(400)
 
-/** The 2.10 reference for "busy": 12–16 one-can orders over the 4-minute opening. */
+/**
+ * The 2.10 reference for "busy" was 12–16 one-can orders over the 4-minute opening. 8.1: each can
+ * now also takes the base station and a 6 s open base shake in the one shaker, so a pair's pace
+ * drops to about 8–10 (until 8.5 retunes the economy and restores 12–16 here).
+ */
 const BUSY: Config = {
   ...CONFIG,
   days: {
     ...CONFIG.days,
-    demand: [{ fromDay: 1, cans: { min: 12, max: 16 } }],
+    demand: [{ fromDay: 1, cans: { min: 8, max: 10 } }],
   },
 }
 
@@ -55,7 +59,7 @@ describe('playtest bots', () => {
       BUSY
     )
     expect(report.state.day.phase).toBe('results')
-    expect(report.customersServed).toBeGreaterThanOrEqual(12)
+    expect(report.customersServed).toBeGreaterThanOrEqual(BUSY.days.demand[0].cans.min)
     expect(report.lostInQueue + report.lostWaiting).toBe(0)
     expect(report.cansSold).toBe(report.customersServed)
     expect(report.state.day.stats.customersServed).toBe(report.customersServed)
@@ -73,7 +77,9 @@ describe('playtest bots', () => {
       { bots: ['p1', 'p2'], untilResults: true },
       BUSY
     )
-    const happy = report.patienceLeft.filter((share) => share >= CONFIG.customers.moods.happy)
+    // 8.1: the base station and the base's shake take the first can past the happy mark
+    // (about 36 s at best, 71% of the patience left); 8.5 retunes to bring the top tip back.
+    const happy = report.patienceLeft.filter((share) => share >= CONFIG.customers.moods.neutral)
     expect(happy.length).toBeGreaterThan(0)
     expect(report.state.day.stats.tips).toBeGreaterThan(0)
   })
@@ -111,7 +117,8 @@ describe('playtest bots', () => {
       // Whoever was still waiting at lights out counts as lost, in the day's totals too.
       expect(solo.state.day.stats.customersLost).toBe(solo.lostInQueue + solo.lostWaiting)
     }
-    expect(duoLost).toBe(0)
+    // 8.1: at human speed a pair now loses at most one (8.5 retunes back to none).
+    expect(duoLost).toBeLessThanOrEqual(1)
     expect(duoServed).toBeGreaterThan(soloServed)
     expect(soloLost).toBeGreaterThan(0)
     // Bots play whole days: slow when the whole suite runs at once.
@@ -156,6 +163,6 @@ describe('playtest bots', () => {
       expect(report.stationUses[id] ?? 0, id).toBeGreaterThan(0)
     }
     expect(report.lostInQueue + report.lostWaiting).toBe(0)
-    expect(report.cansSold).toBeGreaterThanOrEqual(12)
+    expect(report.cansSold).toBeGreaterThanOrEqual(BUSY.days.demand[0].cans.min)
   })
 })

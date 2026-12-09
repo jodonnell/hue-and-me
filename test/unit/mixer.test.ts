@@ -1,8 +1,17 @@
-import { emptyCanContents } from '@/src/sim/cans'
-import { CONFIG, POUR_FLOW_FULL, flowUnits, pourEase, pourUnitsPerTick } from '@/src/sim/config'
+import { emptyCanContents, mixedBaseContents } from '@/src/sim/cans'
+import {
+  CONFIG,
+  POUR_FLOW_FULL,
+  baseShakeTicks,
+  flowUnits,
+  pourEase,
+  pourUnitsPerTick,
+} from '@/src/sim/config'
 import { tick } from '@/src/sim/game'
 import { carriedCan, findFocus, unavailableReason } from '@/src/sim/interaction'
+import { contentsOf } from '@/src/sim/cans'
 import {
+  basePourProblem,
   easedPourUnits,
   holdTicksFor,
   mixerLockOf,
@@ -11,21 +20,22 @@ import {
   releaseAllMixerLocks,
   releaseMixerLock,
 } from '@/src/sim/mixer'
-import { materialCost, toOunces, toUnits, totalOunces } from '@/src/sim/paint'
+import { materialCost, mixTotal, toOunces, toUnits } from '@/src/sim/paint'
 import { restock } from '@/src/sim/cans'
 import { sanitizeInput } from '@/src/sim/movement'
 import { mixerIcons } from '@/src/render/machineIcons'
-import type { Can, GameState, IngredientId, PlayerId, PlayerInput } from '@/src/sim/types'
+import type { Can, GameState, PlayerId, PlayerInput, PourId } from '@/src/sim/types'
 import { gameWithPlayers, isPlainJson, player, testCan } from './simHelpers'
 
 /*
- * The real starting store: can supply worked from (1500, 2000), sheen supply (2500, 2000), mixer
- * (4500, 2000), all from the south.
+ * The real starting store: can supply worked from (1500, 2000), base station (2500, 2000), mixer
+ * (4500, 2000), shaker (7500, 2000), all from the south.
  */
 const PARKED = { x: 11500, y: 4500 }
 const AT_CANS = { x: 1500, y: 2400 }
-const AT_SHEENS = { x: 2500, y: 2400 }
+const AT_BASE = { x: 2500, y: 2400 }
 const AT_MIXER = { x: 4500, y: 2400 }
+const AT_SHAKER = { x: 7500, y: 2400 }
 const NEAR_MIXER = { x: 3500, y: 2600 }
 
 function game(p1: { x: number; y: number }, p2 = PARKED, cans: Can[] = []): GameState {
@@ -33,16 +43,23 @@ function game(p1: { x: number; y: number }, p2 = PARKED, cans: Can[] = []): Game
   return { ...state, cans, nextCanId: cans.length + 1 }
 }
 
-/** An empty can with a sheen in the mixer (or the given contents). */
+/** A mixed Matte base (2 oz: 1 oz water, 1 oz resin) in the mixer (or the given contents). */
 function mixerCan(contents: Partial<Can> = {}): Can {
-  const base = { ...emptyCanContents(), sheen: 'matte' as const, ...contents }
+  const base = { ...mixedBaseContents('matte'), ...contents }
   return testCan(
     'can-1',
     { kind: 'slot', stationId: 'mixer-1', slot: 0 },
-    {
-      ...base,
-      cost: materialCost(base.ounces, base.sheen),
-    }
+    { ...base, cost: materialCost(base) }
+  )
+}
+
+/** A can in the base station (an empty can, or the given contents). */
+function baseCan(contents: Partial<Can> = {}): Can {
+  const base = { ...emptyCanContents(), ...contents }
+  return testCan(
+    'can-1',
+    { kind: 'slot', stationId: 'base-station', slot: 0 },
+    { ...base, cost: materialCost(base) }
   )
 }
 
@@ -83,15 +100,19 @@ function heldUnits(ticks: number): number {
 /** Ticks with no key held, enough for any pour's tail to run out. */
 const TAIL_TICKS = Math.ceil(CONFIG.mixing.pourEaseOutSeconds * CONFIG.tickRate) + 2
 
-/** Holds a canister for `ticks` ticks. */
-function pourFor(state: GameState, ingredient: IngredientId, ticks: number, id: PlayerId = 'p1') {
+/** Holds a canister's (or, at the base station, a liquid's) key for `ticks` ticks. */
+function pourFor(state: GameState, ingredient: PourId, ticks: number, id: PlayerId = 'p1') {
   let next = state
   for (let i = 0; i < ticks; i++) next = step(next, { [id]: { pour: ingredient } })
   return next
 }
 
 /** The mixer's canister of `ingredient` set to `units` hundredths of an ounce (5.10). */
-function withCanister(state: GameState, ingredient: IngredientId, units: number): GameState {
+function withCanister(
+  state: GameState,
+  ingredient: Exclude<PourId, 'water' | 'resin'>,
+  units: number
+): GameState {
   return {
     ...state,
     front: {
@@ -104,7 +125,7 @@ function withCanister(state: GameState, ingredient: IngredientId, units: number)
 }
 
 /** Hundredths of an ounce left in mixer-1's canister of `ingredient`. */
-function canister(state: GameState, ingredient: IngredientId): number {
+function canister(state: GameState, ingredient: Exclude<PourId, 'water' | 'resin'>): number {
   return state.front.canisters.find((c) => c.stationId === 'mixer-1')?.ounces[ingredient] ?? 0
 }
 
@@ -132,59 +153,168 @@ describe('can supply', () => {
   })
 })
 
-describe('sheen supply', () => {
-  const holding = (contents: Partial<Can> = {}) =>
-    game(AT_SHEENS, PARKED, [testCan('can-1', { kind: 'player', playerId: 'p1' }, contents)])
+describe('base station (8.1)', () => {
+  const holding = (contents: Partial<Can> = {}) => {
+    const can = { ...emptyCanContents(), ...contents }
+    return game(AT_BASE, PARKED, [
+      testCan('can-1', { kind: 'player', playerId: 'p1' }, { ...can, cost: materialCost(can) }),
+    ])
+  }
+  const unmixed = { state: 'base' as const, water: 100, resin: 100, scoops: 2 }
+  const reason = (state: GameState) => unavailableReason(state, 'p1', findFocus(state, 'p1'))
+  const opened = (contents: Partial<Can> = {}) =>
+    openAtMixer(game(AT_BASE, PARKED, [baseCan(contents)]))
 
-  it('offers to choose a sheen for a carried empty can', () => {
-    expect(findFocus(holding(), 'p1')).toEqual({
-      stationId: 'sheen-supply',
-      slot: null,
-      action: 'chooseSheen',
-    })
-  })
-
-  it('chooses an unlocked sheen with interact, using one unit and adding its cost', () => {
-    const start = holding()
-    const next = step(start, { p1: { action: 'interact', sheen: 'semiGloss' } })
-    expect(canOf(next).sheen).toBe('semiGloss')
-    expect(canOf(next).cost).toBe(materialCost(toOunces({}), 'semiGloss'))
-    expect(next.front.sheens.semiGloss).toBe(start.front.sheens.semiGloss - 1)
-    expect(next.stock.sheens.semiGloss).toBe(start.stock.sheens.semiGloss)
-  })
-
-  it('does nothing for interact without a sheen (the picker is opened locally)', () => {
-    const start = holding()
-    expect(step(start, { p1: { action: 'interact' } }).cans).toEqual(start.cans)
-  })
-
-  it('refuses a locked sheen and one that is out of stock, using nothing', () => {
-    const start = holding()
-    const locked = step(start, { p1: { action: 'interact', sheen: 'satin' } })
-    expect(canOf(locked).sheen).toBeNull()
-    expect(locked.front).toEqual(start.front)
-    const noMatte = {
-      ...start,
-      front: { ...start.front, sheens: { ...start.front.sheens, matte: 0 } },
+  it('takes an empty can or an unmixed base and opens its panel in the same press', () => {
+    for (const contents of [{}, unmixed]) {
+      const start = holding(contents)
+      expect(findFocus(start, 'p1')).toEqual({
+        stationId: 'base-station',
+        slot: 0,
+        action: 'place',
+      })
+      const next = step(start, { p1: { action: 'interact' } })
+      expect(canOf(next).location).toEqual({ kind: 'slot', stationId: 'base-station', slot: 0 })
+      expect(mixerLockOf(next, 'p1')).toEqual({
+        stationId: 'base-station',
+        slot: 0,
+        canId: 'can-1',
+        pouring: null,
+        flow: null,
+      })
     }
-    const out = step(noMatte, { p1: { action: 'interact', sheen: 'matte' } })
-    expect(canOf(out).sheen).toBeNull()
-    expect(out.front).toEqual(noMatte.front)
   })
 
-  it('says why when nothing can be done', () => {
+  it('refuses a mixed base and a lidded can, saying why', () => {
+    const mixed = holding(mixedBaseContents('matte'))
+    expect(findFocus(mixed, 'p1')?.action).toBe('unavailable')
+    expect(reason(mixed)).toBe('The base is already mixed.')
+    expect(step(mixed, { p1: { action: 'interact' } }).cans).toEqual(mixed.cans)
+    const lidded = holding({ ...mixedBaseContents('matte'), ounces: toOunces({ white: 2 }) })
+    const lid = { ...canOf(lidded), state: 'looseLid' as const }
+    const withLid = { ...lidded, cans: [lid] }
+    expect(reason(withLid)).toBe('The lid is already on.')
+    expect(step(withLid, { p1: { action: 'interact' } }).cans).toEqual(withLid.cans)
+  })
+
+  it('pours water for free and resin from the warehouse while their keys are held', () => {
+    const open = opened()
+    let state = pourFor(open, 'water', 30)
+    state = steps(state, TAIL_TICKS)
+    const water = easedPourUnits(30, pourUnitsPerTick())
+    expect(canOf(state)).toMatchObject({ state: 'base', water, resin: 0, sheen: null })
+    expect(state.stock).toEqual(open.stock)
+    expect(state.front).toEqual(open.front)
+    state = pourFor(state, 'resin', 10)
+    expect(mixerLockOf(state, 'p1')?.pouring).toBe('resin')
+    expect(pourAt(state, 'base-station', 0)).toMatchObject({ ingredient: 'resin' })
+    state = steps(state, TAIL_TICKS)
+    const resin = easedPourUnits(10, pourUnitsPerTick())
+    expect(canOf(state)).toMatchObject({ water, resin, cost: materialCost(canOf(state)) })
+    expect(state.stock).toEqual({ ...open.stock, resin: open.stock.resin - resin })
+    // Pigments don't pour here.
+    const white = pourFor(state, 'white', 5)
+    expect(canOf(white)).toEqual(canOf(state))
+    expect(white.front).toEqual(state.front)
+  })
+
+  it('stops pouring resin when the warehouse runs out, while water still pours', () => {
+    const open = opened()
+    const low = { ...open, stock: { ...open.stock, resin: 15 } }
+    let state = pourFor(low, 'resin', 10)
+    expect(canOf(state).resin).toBe(15)
+    expect(state.stock.resin).toBe(0)
+    expect(mixerLockOf(state, 'p1')).toMatchObject({ pouring: null, flow: null })
+    state = steps(pourFor(state, 'water', 3), TAIL_TICKS)
+    expect(canOf(state).water).toBe(easedPourUnits(3, pourUnitsPerTick()))
+  })
+
+  it('adds a scoop of powder from the warehouse per press, up to 4, and none when out', () => {
+    let state = opened()
+    const powder = state.stock.powder
+    for (let i = 1; i <= 4; i++) {
+      state = step(state, { p1: { action: 'baseScoop' } })
+      expect(canOf(state)).toMatchObject({ state: 'base', scoops: i })
+      expect(state.stock.powder).toBe(powder - i)
+    }
+    const fifth = step(state, { p1: { action: 'baseScoop' } })
+    expect(canOf(fifth).scoops).toBe(4)
+    expect(fifth.stock).toEqual(state.stock)
+    const out = opened()
+    const noPowder = { ...out, stock: { ...out.stock, powder: 0 } }
+    const refused = step(noPowder, { p1: { action: 'baseScoop' } })
+    expect(canOf(refused)).toEqual(canOf(noPowder))
+    expect(refused.stock.powder).toBe(0)
+    // A scoop only goes in at the base station's panel, not the mixer's.
+    const atMixer = openAtMixer(game(AT_MIXER, PARKED, [mixerCan()]))
+    expect(step(atMixer, { p1: { action: 'baseScoop' } })).toEqual(step(atMixer))
+  })
+
+  it('Empty pours the base away, keeping the can and the panel open; Take hands it over', () => {
+    const start = opened(unmixed)
+    const emptied = step(start, { p1: { action: 'mixerEmpty' } })
+    expect(contentsOf(canOf(emptied))).toEqual(emptyCanContents())
+    expect(mixerLockOf(emptied, 'p1')).not.toBeNull()
+    expect(emptied.stock).toEqual(start.stock)
+    expect(emptied.stats.waste).toBe(start.stats.waste + canOf(start).cost - canOf(emptied).cost)
+    const taken = step(start, { p1: { action: 'mixerTake' } })
+    expect(mixerLockOf(taken, 'p1')).toBeNull()
+    expect(canOf(taken)).toMatchObject({ ...unmixed, location: { kind: 'player', playerId: 'p1' } })
+  })
+
+  it('says how to open it, even for a full base: powder takes no room', () => {
+    const state = game(AT_BASE, PARKED, [baseCan(unmixed)])
+    expect(findFocus(state, 'p1')?.action).toBe('openMixer')
+    // A full can (5 oz of base) has no room for liquid, but still takes scoops.
+    const full = game(AT_BASE, PARKED, [baseCan({ ...unmixed, water: 400 })])
+    expect(findFocus(full, 'p1')?.action).toBe('openMixer')
+    const open = step(full, { p1: { action: 'interact' } })
+    expect(mixerLockOf(open, 'p1')).not.toBeNull()
+    const scooped = step(open, { p1: { action: 'baseScoop' } })
+    expect(canOf(scooped)).toMatchObject({ state: 'base', scoops: unmixed.scoops + 1 })
+    expect(basePourProblem(canOf(scooped), 'water', 100)).toBe('The can is full.')
+  })
+})
+
+describe('base shake (8.1)', () => {
+  const carrying = (contents: Partial<Can>) => {
+    const can = { ...emptyCanContents(), ...contents }
+    return game(AT_SHAKER, PARKED, [
+      testCan('can-1', { kind: 'player', playerId: 'p1' }, { ...can, cost: materialCost(can) }),
+    ])
+  }
+
+  it('shakes an open base for the base shake time, then it comes out mixed, with its sheen', () => {
+    for (const [scoops, sheen] of [
+      [4, 'matte'],
+      [1, 'semiGloss'],
+      [0, 'highGloss'],
+    ] as const) {
+      let state = carrying({ state: 'base', water: 100, resin: 100, scoops })
+      expect(findFocus(state, 'p1')?.action).toBe('place')
+      state = step(state, { p1: { action: 'interact' } })
+      expect(canOf(state)).toMatchObject({
+        state: 'baseShaking',
+        location: { kind: 'slot', stationId: 'shaker-1', slot: 0 },
+      })
+      state = steps(state, baseShakeTicks() - 2)
+      expect(findFocus(state, 'p1')?.action).toBe('unavailable')
+      state = steps(state, 2)
+      expect(canOf(state).shakeTicks).toBe(baseShakeTicks())
+      state = step(state, { p1: { action: 'interact' } })
+      expect(contentsOf(canOf(state))).toEqual(mixedBaseContents(sheen))
+      expect(canOf(state).location).toEqual({ kind: 'player', playerId: 'p1' })
+    }
+    expect(baseShakeTicks()).toBe(CONFIG.baseShakeSeconds * CONFIG.tickRate)
+  })
+
+  it('refuses a base with nothing poured, an empty can and a mixed base, saying why', () => {
     const reason = (state: GameState) => unavailableReason(state, 'p1', findFocus(state, 'p1'))
-    expect(reason(game(AT_SHEENS))).toBe('Bring an empty can to choose its sheen.')
-    expect(reason(holding({ sheen: 'matte', cost: materialCost(toOunces({}), 'matte') }))).toBe(
-      'This can already has a sheen.'
-    )
-    const start = holding()
-    const allOut = {
-      ...start,
-      front: { ...start.front, sheens: { ...start.front.sheens, matte: 0, semiGloss: 0 } },
-    }
-    expect(findFocus(allOut, 'p1')?.action).toBe('unavailable')
-    expect(reason(allOut)).toBe('Out of sheens.')
+    const scoopsOnly = carrying({ state: 'base', scoops: 2 })
+    expect(reason(scoopsOnly)).toBe('Pour the base first.')
+    expect(step(scoopsOnly, { p1: { action: 'interact' } }).cans).toEqual(scoopsOnly.cans)
+    expect(reason(carrying({}))).toBe('Prepare a base first.')
+    expect(reason(carrying(mixedBaseContents('matte')))).toBe('The base is already mixed.')
   })
 })
 
@@ -195,17 +325,17 @@ describe('mixer panel lock', () => {
     // Part poured, or passing through a color on the way to another (White 2 + Blue 2 is Baby
     // Blue on the way to Guac Talk, say): still the panel, never picked up by mistake.
     for (const ounces of [
-      { white: 2.3 },
-      { white: 2, blue: 2 },
-      { white: 3, blue: 1 },
-      { yellow: 2, red: 2 },
+      { white: 1.3 },
+      { white: 1, blue: 1 },
+      { white: 1.5, blue: 0.5 },
+      { yellow: 1, red: 1 },
     ]) {
       const part = game(AT_MIXER, PARKED, [mixerCan({ ounces: toOunces(ounces), state: 'mixing' })])
       expect(findFocus(part, 'p1')?.action).toBe('openMixer')
     }
-    // Filled to the brim (5 oz): picked up.
+    // Filled to the brim (5 oz, 2 of them base): picked up.
     const full = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ white: 4, blue: 1 }), state: 'mixing' }),
+      mixerCan({ ounces: toOunces({ white: 2, blue: 1 }), state: 'mixing' }),
     ])
     expect(findFocus(full, 'p1')?.action).toBe('pickUp')
     const taken = step(full, { p1: { action: 'interact' } })
@@ -213,8 +343,9 @@ describe('mixer panel lock', () => {
     expect(mixerLockOf(taken, 'p1')).toBeNull()
   })
 
-  it('picks up a can without a sheen (one left there by an older save)', () => {
-    const state = game(AT_MIXER, PARKED, [mixerCan({ sheen: null })])
+  it('picks up a can whose base is not mixed (the mixer has nothing to do for it)', () => {
+    const unmixed = { ...emptyCanContents(), state: 'base' as const, water: 100, resin: 100 }
+    const state = game(AT_MIXER, PARKED, [mixerCan(unmixed)])
     expect(findFocus(state, 'p1')?.action).toBe('pickUp')
   })
 
@@ -287,7 +418,7 @@ describe('one interact key at the mixer', () => {
     return game(AT_MIXER, PARKED, [{ ...can, location: { kind: 'player', playerId: 'p1' } }])
   }
 
-  it('puts a can with a sheen in and opens the panel in the same press', () => {
+  it('puts a mixed base in and opens the panel in the same press', () => {
     const start = held()
     expect(findFocus(start, 'p1')).toEqual({ stationId: 'mixer-1', slot: 0, action: 'place' })
     const next = step(start, { p1: { action: 'interact' } })
@@ -296,20 +427,23 @@ describe('one interact key at the mixer', () => {
   })
 
   it('puts a full can in without opening the panel; the next press takes it back', () => {
-    const start = held({ ounces: toOunces({ white: 5 }), state: 'mixing' })
+    const start = held({ ounces: toOunces({ white: 3 }), state: 'mixing' })
     const next = step(start, { p1: { action: 'interact' } })
     expect(canOf(next).location.kind).toBe('slot')
     expect(mixerLockOf(next, 'p1')).toBeNull()
     expect(findFocus(next, 'p1')?.action).toBe('pickUp')
   })
 
-  it('refuses a can without a sheen or with a lid, saying why', () => {
-    const plain = held({ sheen: null })
+  it('refuses an empty can, an unmixed base or a can with a lid, saying why', () => {
+    const plain = held(emptyCanContents())
     const focus = findFocus(plain, 'p1')
     expect(focus?.action).toBe('unavailable')
-    expect(unavailableReason(plain, 'p1', focus)).toBe('Choose a sheen first.')
+    expect(unavailableReason(plain, 'p1', focus)).toBe('Prepare a base first.')
     expect(step(plain, { p1: { action: 'interact' } }).cans).toEqual(plain.cans)
-    const lidded = held({ ounces: toOunces({ white: 4 }), state: 'looseLid' })
+    const unmixed = held({ ...emptyCanContents(), state: 'base', water: 100, resin: 100 })
+    expect(unavailableReason(unmixed, 'p1', findFocus(unmixed, 'p1'))).toBe('Mix the base first.')
+    expect(step(unmixed, { p1: { action: 'interact' } }).cans).toEqual(unmixed.cans)
+    const lidded = held({ ounces: toOunces({ white: 2 }), state: 'looseLid' })
     expect(unavailableReason(lidded, 'p1', findFocus(lidded, 'p1'))).toBe('The lid is already on.')
   })
 
@@ -352,15 +486,15 @@ describe('hold to pour (5.4)', () => {
     expect(isPlainJson(state)).toBe(true)
   })
 
-  it('makes a perfect Sky Blue (3 oz White, 1 oz Blue) by letting go early by the tail', () => {
-    let state = pourFor(opened(), 'white', holdTicksFor(300, pourUnitsPerTick()))
+  it('makes a perfect Sky Blue (1.5 oz White, 0.5 oz Blue on a base) by letting go early by the tail', () => {
+    let state = pourFor(opened(), 'white', holdTicksFor(150, pourUnitsPerTick()))
     state = steps(state, TAIL_TICKS)
-    state = pourFor(state, 'blue', holdTicksFor(100, pourUnitsPerTick()))
+    state = pourFor(state, 'blue', holdTicksFor(50, pourUnitsPerTick()))
     state = steps(state, TAIL_TICKS)
     const { white, blue } = canOf(state).ounces
-    expect(Math.abs(white - 300)).toBeLessThanOrEqual(5)
-    expect(Math.abs(blue - 100)).toBeLessThanOrEqual(5)
-    expect(canOf(state).cost).toBe(materialCost(canOf(state).ounces, 'matte'))
+    expect(Math.abs(white - 150)).toBeLessThanOrEqual(5)
+    expect(Math.abs(blue - 50)).toBeLessThanOrEqual(5)
+    expect(canOf(state).cost).toBe(materialCost(canOf(state)))
     expect(mixerIcons(state)[0].text).toBe('4 oz BLU-02 Sky Blue ★')
   })
 
@@ -411,7 +545,7 @@ describe('hold to pour (5.4)', () => {
   it('stops when the can is full (its capacity, not the recipe size), tail or not', () => {
     // At the panel already (put back in to top up: interact would pick this can up).
     const can = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ white: 4.9 }), state: 'mixing' }),
+      mixerCan({ ounces: toOunces({ white: 2.9 }), state: 'mixing' }),
     ])
     const lock = { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: null, flow: null }
     const start = {
@@ -420,9 +554,9 @@ describe('hold to pour (5.4)', () => {
     }
     // A tap: 0.03 oz, then 0.03 oz of tail; two ticks more fill it to the brim (3 + 1 of 4).
     let state = steps(step(start, { p1: { pour: 'white' } }), TAIL_TICKS)
-    expect(canOf(state).ounces.white).toBe(496)
+    expect(canOf(state).ounces.white).toBe(296)
     state = pourFor(state, 'white', 2)
-    expect(totalOunces(canOf(state).ounces)).toBe(toUnits(CONFIG.mixing.canCapacityOunces))
+    expect(mixTotal(canOf(state))).toBe(toUnits(CONFIG.mixing.canCapacityOunces))
     expect(canister(state, 'white')).toBe(canister(start, 'white') - 10)
     expect(mixerLockOf(state, 'p1')?.flow).not.toBeNull()
     // The tail has nowhere to go: it stops at once.
@@ -439,11 +573,11 @@ describe('hold to pour (5.4)', () => {
     expect(canOf(after).ounces).toEqual(toOunces({}))
   })
 
-  it('Empty pours the paint away, keeping the can, its sheen and the panel open', () => {
-    const start = opened({ ounces: toOunces({ white: 2, yellow: 1 }), state: 'mixing' })
+  it('Empty pours the paint and its base away, keeping the can and the panel open', () => {
+    const start = opened({ ounces: toOunces({ white: 1, yellow: 0.5 }), state: 'mixing' })
     const emptied = step(start, { p1: { action: 'mixerEmpty' } })
-    expect(canOf(emptied)).toMatchObject({ state: 'empty', sheen: 'matte', ounces: toOunces({}) })
-    expect(canOf(emptied).cost).toBe(materialCost(toOunces({}), 'matte'))
+    // 8.1: the base goes too (powder can't be taken back out), so the can is empty again.
+    expect(contentsOf(canOf(emptied))).toEqual(emptyCanContents())
     expect(mixerLockOf(emptied, 'p1')).not.toBeNull()
     // The paint is wasted: stock doesn't come back.
     expect(emptied.stock).toEqual(start.stock)
@@ -530,8 +664,9 @@ describe('eased pouring (5.11)', () => {
         if (ticks > 1) {
           expect(off).toBeLessThanOrEqual(Math.abs(easedPourUnits(ticks - 1, r) - target))
         }
-        // Well inside the perfect band (±0.25 oz).
-        expect(off).toBeLessThan(toUnits(CONFIG.mixing.perfectToleranceOunces) / 2)
+        // Inside the perfect band even at its narrowest (±0.08 oz; 8.1 halved the full can's to
+        // ±0.125 oz, so half of that is finer than a tick's pour).
+        expect(off).toBeLessThan(toUnits(CONFIG.mixing.minPerfectToleranceOunces))
       }
     }
   })
@@ -593,17 +728,15 @@ describe('eased pouring (5.11)', () => {
 })
 
 describe('mixer inputs from untrusted sources', () => {
-  it('keeps a valid sheen and canister, and drops bad ones', () => {
-    expect(sanitizeInput({ moveX: 0, moveY: 0, action: 'interact', sheen: 'satin' })).toEqual({
-      moveX: 0,
-      moveY: 0,
-      action: 'interact',
-      sheen: 'satin',
-    })
-    expect(sanitizeInput({ moveX: 0, moveY: 0, action: 'interact', sheen: 'shiny' }).action).toBe(
-      'none'
-    )
+  it('keeps a valid canister or base liquid, and drops bad ones', () => {
+    // 8.1: there is no sheen to choose any more; one sent anyway is dropped.
+    expect(
+      sanitizeInput({ moveX: 0, moveY: 0, action: 'interact', sheen: 'satin' } as never)
+    ).toEqual({ moveX: 0, moveY: 0, action: 'interact' })
     expect(sanitizeInput({ moveX: 0, moveY: 0, pour: 'blue' })).toMatchObject({ pour: 'blue' })
+    expect(sanitizeInput({ moveX: 0, moveY: 0, pour: 'water' })).toMatchObject({ pour: 'water' })
+    expect(sanitizeInput({ moveX: 0, moveY: 0, pour: 'resin' })).toMatchObject({ pour: 'resin' })
+    expect(sanitizeInput({ moveX: 0, moveY: 0, action: 'baseScoop' }).action).toBe('baseScoop')
     for (const pour of ['paint', 3, ['white'], null]) {
       expect(sanitizeInput({ moveX: 0, moveY: 0, pour } as never).pour).toBeUndefined()
     }
@@ -619,21 +752,18 @@ describe('debug restock', () => {
     const start = game(AT_CANS)
     const low = {
       ...start,
-      stock: {
-        emptyCans: 0,
-        sheens: { ...start.stock.sheens, matte: 0 },
-        ounces: toOunces({ white: 50 }),
-      },
+      stock: { emptyCans: 0, ounces: toOunces({ white: 50 }), resin: 0, powder: 70 },
     }
     const full = restock(low)
     expect(full.stock.emptyCans).toBe(CONFIG.startingStock.emptyCans)
-    expect(full.stock.sheens.matte).toBe(CONFIG.startingStock.sheens.matte)
+    expect(full.stock.resin).toBe(toUnits(CONFIG.startingStock.resin))
+    expect(full.stock.powder).toBe(70)
     expect(full.stock.ounces).toEqual(toOunces({ white: 50, yellow: 24, blue: 24 }))
   })
 })
 
 describe('mixer icon', () => {
-  it('shows nothing for an empty can', () => {
+  it('shows nothing for a base with no pigments in it', () => {
     expect(mixerIcons(game(AT_MIXER, PARKED, [mixerCan()]))).toEqual([])
     expect(mixerIcons(openAtMixer(game(AT_MIXER, PARKED, [mixerCan()])))).toEqual([])
   })
@@ -663,22 +793,26 @@ describe('mixer icon', () => {
 
   it('says "Custom mix" for paint that sells as no color, and the ounces otherwise', () => {
     const custom = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ yellow: 3, blue: 2 }), state: 'mixing' }),
+      mixerCan({ ounces: toOunces({ yellow: 1, blue: 1, red: 1 }), state: 'mixing' }),
     ])
     expect(mixerIcons(custom)[0].text).toBe('Custom mix')
     const close = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ white: 3.5, blue: 1 }), state: 'mixing' }),
+      mixerCan({ ounces: toOunces({ white: 1.8, blue: 0.5 }), state: 'mixing' }),
     ])
     expect(mixerIcons(close)[0].text).toBe('4 oz BLU-02 Sky Blue')
     const partial = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ white: 1.6 }), state: 'mixing' }),
+      mixerCan({ ounces: toOunces({ white: 0.8 }), state: 'mixing' }),
     ])
-    expect(mixerIcons(partial)[0].text).toBe('1.6 oz')
-    // 7.2: while it's being mixed, a small amount shows what's been poured, even one that would
-    // sell as 2 oz of Sky Blue.
+    expect(mixerIcons(partial)[0].text).toBe('0.8 oz')
+    // 7.2: while it's being mixed, a small amount shows what's been poured (pigments only), even
+    // one that would sell as 2 oz of Sky Blue.
     const small = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ white: 1.5, blue: 0.5 }), state: 'mixing' }),
+      mixerCan({
+        ...mixedBaseContents('matte', CONFIG, 200),
+        ounces: toOunces({ white: 0.75, blue: 0.25 }),
+        state: 'mixing',
+      }),
     ])
-    expect(mixerIcons(small)[0].text).toBe('2 oz')
+    expect(mixerIcons(small)[0].text).toBe('1 oz')
   })
 })

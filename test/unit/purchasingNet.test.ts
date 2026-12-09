@@ -75,7 +75,7 @@ describe('cart changes from the guest', () => {
         input: { seq: 1, moveX: 0, moveY: 0, action: 'cartChange', seenFocus: null, ...input },
       })
     )
-  const cart = { step: { day: 2, step: 'next' }, product: 'matte', pack: 0, delta: -1 }
+  const cart = { step: { day: 2, step: 'next' }, product: 'powder', pack: 0, delta: -1 }
 
   it('carry the step, the product, the package size and how many', () => {
     expect(decode({ cart })).toEqual({
@@ -125,21 +125,21 @@ describe('the shop in networked play', () => {
       'No room: the store keeps 128 oz of White.'
     )
 
-    // The guest adds Matte and the host Blue: both ready marks clear.
-    guest.sendPanel({ kind: 'cartChange', step, product: 'matte', pack: 0, delta: 5 })
+    // The guest adds matting powder and the host Blue: both ready marks clear.
+    guest.sendPanel({ kind: 'cartChange', step, product: 'powder', pack: 0, delta: 2 })
     pair.host.sendPanel({ kind: 'cartChange', step, product: 'blue', pack: 0, delta: 2 })
     await pair.run(200)
     expect(pair.host.state.day).toMatchObject({
       ready: [],
       cart: [
         { product: 'emptyCans', pack: 0, count: 4 },
-        { product: 'matte', pack: 0, count: 5 },
+        { product: 'powder', pack: 0, count: 2 },
         { product: 'white', pack: 0, count: 2 },
         { product: 'blue', pack: 0, count: 2 },
       ],
     })
-    // 5 Matte and 16 oz each of White and Blue get 5% off.
-    const total = 12 + 10 + 15 + 30
+    // 16 scoops of powder and 16 oz each of White and Blue get 5% off.
+    const total = 12 + 15 + 15 + 30
     expect(guest.getHud().day.shop).toMatchObject({
       total,
       cashAfter: CONFIG.pricing.startingCash - total,
@@ -160,7 +160,7 @@ describe('the shop in networked play', () => {
     expect(state.cash).toBe(CONFIG.pricing.startingCash - total)
     expect(state.stats).toMatchObject({
       spentOnCans: 12,
-      spentOnSheens: 10,
+      spentOnBase: 15,
       spentOnIngredients: 45,
     })
     // Into the warehouse; the front is as it was.
@@ -168,7 +168,8 @@ describe('the shop in networked play', () => {
     expect(state.front).toEqual(atResults().front)
     expect(state.stock).toEqual({
       emptyCans: start.emptyCans + 4,
-      sheens: { ...start.sheens, matte: start.sheens.matte + 5 },
+      resin: start.resin,
+      powder: start.powder + 16,
       ounces: { ...start.ounces, white: start.ounces.white + 1600, blue: start.ounces.blue + 1600 },
     })
     // The guest sees the delivery and the cash.

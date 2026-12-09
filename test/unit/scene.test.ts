@@ -78,7 +78,7 @@ describe('planObjects', () => {
     expect(types).toEqual(
       new Set([
         'canSupply',
-        'sheenSupply',
+        'baseStation',
         'mixer',
         'lidStation',
         'shaker',

@@ -50,7 +50,8 @@ const startingStore: StoreDefinition = {
   stations: [
     // Back wall: supplies and production equipment, worked from the south.
     station({ id: 'can-supply', type: 'canSupply', x: 1, y: 1, facing: 'south' }),
-    station({ id: 'sheen-supply', type: 'sheenSupply', x: 2, y: 1, facing: 'south' }),
+    // 8.1: the base preparation station, where the sheen supply stood (one can at a time).
+    station({ id: 'base-station', type: 'baseStation', x: 2, y: 1, facing: 'south', slots: 1 }),
     station({
       id: 'mixer-1',
       type: 'mixer',
@@ -150,8 +151,8 @@ const startingStore: StoreDefinition = {
 
 /**
  * The expansions (see `CONFIG.expansions`): the warehouse east of the store, through the door in
- * the east wall behind the desk, with the shelves the stock is kept on (cases of cans, cases of
- * sheens, the ingredient cartridge rack) along its back wall and open floor for machines (5.10:
+ * the east wall behind the desk, with the shelves the stock is kept on (cases of cans, the
+ * ingredient cartridge rack; 8.1 took the sheen case shelf away) along its back wall and open floor for machines (5.10:
  * part of the store from day 1, `startingExpansions`); the extension opens its south wall into more
  * open floor; the bulk supply room (more bulk storage) is through a door in its east wall, and the
  * production annex (the most open floor) south of that, through a door from the extension. Every
@@ -179,7 +180,6 @@ const expansions: ExpansionDefinition[] = [
     // 5.10: the shelves the bought stock is kept on, where players fetch cases and cartridges.
     stations: [
       station({ id: 'can-cases', type: 'canCases', x: 14, y: 1, width: 2, facing: 'south' }),
-      station({ id: 'sheen-cases', type: 'sheenCases', x: 16, y: 1, width: 2, facing: 'south' }),
       station({
         id: 'cartridge-rack',
         type: 'cartridgeRack',
@@ -189,7 +189,7 @@ const expansions: ExpansionDefinition[] = [
         facing: 'south',
       }),
     ],
-    capacity: { emptyCans: 20, sheenUnits: 30, ouncesPerIngredient: 64 },
+    capacity: { emptyCans: 20, resinOunces: 32, powderScoops: 60, ouncesPerIngredient: 64 },
   },
   {
     id: 'warehouseExtension',
@@ -214,7 +214,7 @@ const expansions: ExpansionDefinition[] = [
       ],
     },
     stations: [],
-    capacity: { emptyCans: 0, sheenUnits: 0, ouncesPerIngredient: 0 },
+    capacity: { emptyCans: 0, resinOunces: 0, powderScoops: 0, ouncesPerIngredient: 0 },
   },
   {
     id: 'bulkSupplyRoom',
@@ -236,7 +236,7 @@ const expansions: ExpansionDefinition[] = [
         facing: 'west',
       }),
     ],
-    capacity: { emptyCans: 40, sheenUnits: 60, ouncesPerIngredient: 128 },
+    capacity: { emptyCans: 40, resinOunces: 64, powderScoops: 120, ouncesPerIngredient: 128 },
   },
   {
     id: 'productionAnnex',
@@ -261,7 +261,7 @@ const expansions: ExpansionDefinition[] = [
       ],
     },
     stations: [],
-    capacity: { emptyCans: 0, sheenUnits: 0, ouncesPerIngredient: 0 },
+    capacity: { emptyCans: 0, resinOunces: 0, powderScoops: 0, ouncesPerIngredient: 0 },
   },
 ]
 
@@ -330,8 +330,10 @@ export interface MachineSpec {
 /** Room for supplies added to the store's storage limits (`stockCapacity`). */
 export interface StockCapacityBonus {
   emptyCans: number
-  /** All sheens together. */
-  sheenUnits: number
+  /** Ounces of resin (8.1). */
+  resinOunces: number
+  /** Scoops of matting powder (8.1). */
+  powderScoops: number
   ouncesPerIngredient: number
 }
 
@@ -390,8 +392,11 @@ export interface SheenDefinition {
   shortName: string
   /** Added to the selling price, in dollars (the Pricing spec). */
   pricePremium: number
-  /** Material cost of one sheen unit, in dollars (the Pricing spec). */
-  materialCost: number
+  /**
+   * Scoops of matting powder in a base that make this sheen (8.1, from the user: the same for any
+   * can size). Each sheen's is different.
+   */
+  scoops: number
 }
 
 /**
@@ -527,13 +532,17 @@ const ingredients: IngredientDefinition[] = [
   },
 ]
 
-/** The Pricing spec's sheens, in display order. */
+/**
+ * The Pricing spec's sheens, in display order. 8.1: a sheen is no longer a supply of its own; it's
+ * the scoops of matting powder in the base (from the user: High-Gloss 0, Semi-Gloss 1, Satin 2,
+ * Eggshell 3, Matte 4), so sheen units and their material costs went away (the premiums stay).
+ */
 const sheens: SheenDefinition[] = [
-  { id: 'matte', name: 'Matte', shortName: 'M', pricePremium: 0, materialCost: 2 },
-  { id: 'semiGloss', name: 'Semi-Gloss', shortName: 'SG', pricePremium: 5, materialCost: 3 },
-  { id: 'eggshell', name: 'Eggshell', shortName: 'E', pricePremium: 4, materialCost: 3 },
-  { id: 'satin', name: 'Satin', shortName: 'S', pricePremium: 7, materialCost: 4 },
-  { id: 'highGloss', name: 'High-Gloss', shortName: 'HG', pricePremium: 12, materialCost: 6 },
+  { id: 'matte', name: 'Matte', shortName: 'M', pricePremium: 0, scoops: 4 },
+  { id: 'semiGloss', name: 'Semi-Gloss', shortName: 'SG', pricePremium: 5, scoops: 1 },
+  { id: 'eggshell', name: 'Eggshell', shortName: 'E', pricePremium: 4, scoops: 3 },
+  { id: 'satin', name: 'Satin', shortName: 'S', pricePremium: 7, scoops: 2 },
+  { id: 'highGloss', name: 'High-Gloss', shortName: 'HG', pricePremium: 12, scoops: 0 },
 ]
 
 /** The Mixing spec's color catalog (fictional colors), in book order. */
@@ -650,9 +659,10 @@ const values = {
   // Paint (the Mixing spec) and its prices (the Pricing spec). Money is whole dollars.
 
   /**
-   * Ounces in a full can of paint (the fill line): a recipe's parts are scaled to this amount
-   * (`recipeOunces`). Every catalog recipe's parts add up to 4, so a part is 1 oz here. The can
-   * itself holds a little more (`mixing.canCapacityOunces`), so pouring by hand can go over.
+   * Ounces in a full can of paint (the fill line). 8.1: half of it is the base (water and resin,
+   * `mixing.baseParts`) and half pigments, the recipe's parts scaled to that half
+   * (`pigmentUnits`, `paintTarget`). The can itself holds a little more
+   * (`mixing.canCapacityOunces`), so pouring by hand can go over.
    */
   canSizeOunces: 4,
   /**
@@ -671,6 +681,13 @@ const values = {
   mixing: {
     /** Most ounces a can holds: pouring stops here. The mixer panel's measuring lines go up to it. */
     canCapacityOunces: 5,
+    /**
+     * 8.1 (from the user: "Paint base constitutes 50% of the finished paint. For a 4 oz order, use
+     * 1 oz of water, 1 oz of resin, and 2 oz of pigments"): a can of any amount is these parts of
+     * it, water and resin first (the base), then the color's recipe scaled to the pigments' share.
+     * Matting powder takes no room.
+     */
+    baseParts: { water: 1, resin: 1, pigments: 2 },
     /**
      * Ounces a mixer pours per second while a canister's key is held (a machine may differ,
      * `MachineSpec.pourOuncesPerSecond`). 2 oz/s is 0.1 oz a tick at 20 ticks a second, once
@@ -695,29 +712,36 @@ const values = {
      */
     pourEaseOutSeconds: 0.35,
     /**
-     * Every ingredient within this many ounces of the recipe is a perfect mix: the customer pays
-     * the bonus (`pricing.perfectMixBonusPercent`).
+     * Every ingredient (water, resin and each pigment, 8.1) within this many ounces of the recipe
+     * is a perfect mix: the customer pays the bonus (`pricing.perfectMixBonusPercent`). 8.1: halved
+     * from 0.25 with the pigments (half the can now), so a color is as demanding to pour as
+     * before; 8.5 tunes it by feel.
      */
-    perfectToleranceOunces: 0.25,
+    perfectToleranceOunces: 0.125,
     /**
      * Every ingredient within this many ounces of the recipe sells as that color. Further off on
-     * any ingredient and no customer will pay for it.
+     * any ingredient and no customer will pay for it. 8.1: halved from 0.75, as above.
      */
-    saleToleranceOunces: 0.75,
+    saleToleranceOunces: 0.375,
     /**
      * 7.2: both tolerances are for a full can and scale with the amount (`amount / canSizeOunces`
-     * of each: ±0.375 and ±0.125 oz at 2 oz), but never below these, which only a 1 oz can
-     * reaches (±0.19 / ±0.06 oz scaled). The perfect band stays a little wider than one tap of a
-     * canister (about 0.06 oz). The sale band must stay under one part at 1 oz (0.25 oz), or
-     * paint missing an ingredient altogether would sell (0.7 oz of White as 1 oz of Sky Blue).
+     * of each), but never below these: at 2 oz, ±0.19 oz to sell and ±0.08 oz perfect (the floor).
+     * The perfect band stays a little wider than one tap of a canister (about 0.06 oz). The sale
+     * band must stay under one part of the pigments at 1 oz (8.1: 0.125 oz), or paint missing an
+     * ingredient altogether would sell.
      */
-    minSaleToleranceOunces: 0.2,
+    minSaleToleranceOunces: 0.1,
     minPerfectToleranceOunces: 0.08,
   },
   /** Seconds of holding Interact at the lid station to hammer a loose lid sealed. */
   hammerSeconds: 2.5,
   /** Seconds a sealed can spends in the shaker. */
   shakeSeconds: 15,
+  /**
+   * 8.1 (from the user): seconds an open base spends in the shaker to mix it (a short shake; a
+   * faster shaker shortens it in proportion).
+   */
+  baseShakeSeconds: 6,
   ingredients,
   sheens,
   colors,
@@ -738,6 +762,10 @@ const values = {
     canBasePrice: 8,
     /** Material cost of one empty can, lid included, in dollars. */
     canCost: 3,
+    /** 8.1: material cost of an ounce of resin, in dollars (water is free). */
+    resinCostPerOunce: 1,
+    /** 8.1: material cost of a scoop of matting powder, in dollars. */
+    powderCostPerScoop: 1,
     /** Shared cash at the start of a campaign, in dollars. */
     startingCash: 150,
     /**
@@ -777,39 +805,49 @@ const values = {
    * to 12 cans) can be made from the starting stock alone, whatever the customers pick (all in one
    * sheen, all White). 5.10: Yellow and Blue raised from 16 oz, since a new game fills the mixer's
    * canisters (8 oz each) from it: the warehouse keeps 16 oz of each, above its low warning.
+   * 8.1: the 12 Matte and 12 Semi-Gloss units became resin and powder for 24 bases (1 oz of resin
+   * each, and 4 or 1 scoops).
    */
   startingStock: {
     emptyCans: 16,
-    sheens: { matte: 12, semiGloss: 12 } as Partial<Record<SheenId, number>>,
     ounces: { white: 48, yellow: 24, blue: 24 } as Partial<Ounces>,
+    /** Ounces of resin (8.1). */
+    resin: 24,
+    /** Scoops of matting powder (8.1). */
+    powder: 60,
   },
   /** Starting storage limits (the Inventory spec), checked by purchases (see `purchasing.ts`). */
   stockCapacity: {
     emptyCans: 20,
-    /** All sheens together. */
-    sheenUnits: 30,
+    /** 8.1: ounces of resin, and scoops of matting powder. */
+    resinOunces: 32,
+    powderScoops: 60,
     ouncesPerIngredient: 64,
   },
   /**
    * Buying supplies between days (the Inventory spec). Unit prices are the material costs (the
-   * Pricing spec: `pricing.canCost`, each sheen's `materialCost`, each ingredient's
-   * `costPerOunce`). Each product comes in one package (`packUnits`: empty cans and sheen units
-   * one at a time, ingredients 8 oz at a time), and a cart line gets a bulk discount, in whole
+   * Pricing spec: `pricing.canCost`, `pricing.resinCostPerOunce`, `pricing.powderCostPerScoop`,
+   * each ingredient's `costPerOunce`). Each product comes in one package (`packUnits`: empty cans
+   * one at a time, resin, powder (scoops) and ingredients 8 at a time), and a cart line gets a bulk discount, in whole
    * percent, once it holds at least a tier's `minUnits` (the largest tier reached); a line's price
    * is rounded once to whole dollars, half up. 4.4: players found the three package sizes'
    * buttons cramped, so there's one size and the discounts apply by themselves; the tiers sit at
    * the old medium and large packages, so those amounts cost what they did.
    */
   purchasing: {
-    packUnits: { emptyCans: 1, sheen: 1, ingredient: 8 },
+    packUnits: { emptyCans: 1, resin: 8, powder: 8, ingredient: 8 },
     bulkDiscounts: {
       emptyCans: [
         { minUnits: 5, percent: 5 },
         { minUnits: 10, percent: 10 },
       ],
-      sheen: [
-        { minUnits: 5, percent: 5 },
-        { minUnits: 10, percent: 10 },
+      resin: [
+        { minUnits: 16, percent: 5 },
+        { minUnits: 32, percent: 10 },
+      ],
+      powder: [
+        { minUnits: 16, percent: 5 },
+        { minUnits: 32, percent: 10 },
       ],
       ingredient: [
         { minUnits: 16, percent: 5 },
@@ -822,18 +860,18 @@ const values = {
   /**
    * The supplies up front (5.10, from the user: "you can only have 6 empty cans up front … the
    * paint machine can't hold much of the base colors"; see `restocking.ts`). Bought stock is kept
-   * in the warehouse; the can supply holds at most `emptyCans` empty cans and the sheen supply at
-   * most `sheenUnits` of each sheen, and a case carried from the warehouse fills one of them up
-   * (taking just what's missing from the warehouse). Each mixer has a canister per ingredient
+   * in the warehouse; the can supply holds at most `emptyCans` empty cans, and a case carried from
+   * the warehouse fills it up (taking just what's missing from the warehouse). 8.1: resin and
+   * matting powder are used at the base station straight from the warehouse (8.4 brings them up
+   * front). Each mixer has a canister per ingredient
    * holding `canisterOunces`: a cartridge from the warehouse fills it to that, and whatever was
    * left in it is lost (waste). The front counts as low at or below `low`'s amounts (a canister
    * at or below `low.canisterOunces` reads "Low" in the mixer panel), and out at 0.
    */
   front: {
     emptyCans: 6,
-    sheenUnits: 4,
     canisterOunces: 8,
-    low: { emptyCans: 2, sheenUnits: 1, canisterOunces: 2 },
+    low: { emptyCans: 2, canisterOunces: 2 },
   },
   /**
    * How many of the expansions (`expansions`, in order) a new store has (5.10: the warehouse is
@@ -842,12 +880,15 @@ const values = {
   startingExpansions: 1,
   /**
    * Low-stock warnings in the HUD (the UI spec): a supply in the warehouse at or below its
-   * threshold is low (buy more), at 0 it's out. Only unlocked sheens and ingredients are checked.
+   * threshold is low (buy more), at 0 it's out. Only unlocked ingredients are checked (resin and
+   * powder always are, 8.1).
    */
   lowStock: {
     emptyCans: 4,
-    /** Units of one sheen. */
-    sheenUnits: 2,
+    /** 8.1: ounces of resin (a full can's base takes 1). */
+    resinOunces: 4,
+    /** 8.1: scoops of matting powder (a Matte can takes 4). */
+    powderScoops: 8,
     /** Ounces of one ingredient (a can holds 4). */
     ounces: 8,
   },
@@ -918,7 +959,7 @@ const values = {
       length: 1,
       slots: 0,
       requires: 'warehouse',
-      capacity: { emptyCans: 10, sheenUnits: 15, ouncesPerIngredient: 32 },
+      capacity: { emptyCans: 10, resinOunces: 16, powderScoops: 30, ouncesPerIngredient: 32 },
     },
   } as Record<MachineKind, MachineSpec>,
   /**
@@ -1099,7 +1140,6 @@ const values = {
    * something affordable to buy most days). Each tier's `value`:
    *
    * - `canSupply`: empty cans the can supply holds (`front.emptyCans`, 6);
-   * - `sheenSupply`: units of each sheen the sheen supply holds (`front.sheenUnits`, 4);
    * - `canisters`: ounces each mixer canister holds (`front.canisterOunces`, 8);
    * - `shoes`: the players' walking speed (`movementSpeed`, 4 tiles a second);
    * - `nozzles`: ounces a second added to every mixer's pour (standard 2, advanced 3);
@@ -1124,15 +1164,6 @@ const values = {
       tiers: [
         { cost: 150, fromDay: 2, value: 8 },
         { cost: 350, fromDay: 9, value: 10 },
-      ],
-    },
-    {
-      id: 'sheenSupply',
-      group: 'capacity',
-      name: 'Deeper sheen bins',
-      tiers: [
-        { cost: 150, fromDay: 4, value: 6 },
-        { cost: 350, fromDay: 11, value: 8 },
       ],
     },
     {
@@ -1236,9 +1267,10 @@ const values = {
     repayPercent: 50,
     kit: [
       { product: 'emptyCans', pack: 0, count: 5 },
-      { product: 'matte', pack: 0, count: 3 },
-      { product: 'semiGloss', pack: 0, count: 2 },
-      { product: 'white', pack: 0, count: 2 },
+      // 8.1: resin and powder for the bases (was 3 Matte and 2 Semi-Gloss units).
+      { product: 'resin', pack: 0, count: 1 },
+      { product: 'powder', pack: 0, count: 1 },
+      { product: 'white', pack: 0, count: 1 },
       { product: 'yellow', pack: 0, count: 1 },
       { product: 'blue', pack: 0, count: 1 },
     ] as CreditKitLine[],
@@ -1583,6 +1615,11 @@ export function hammerTicks(config: Config = CONFIG): number {
 /** Ticks a can spends in the shaker (at least 1). */
 export function shakeTicks(config: Config = CONFIG): number {
   return Math.max(1, Math.round(config.shakeSeconds * config.tickRate))
+}
+
+/** Ticks an open base spends in a standard shaker to mix it (8.1, at least 1). */
+export function baseShakeTicks(config: Config = CONFIG): number {
+  return Math.max(1, Math.round(config.baseShakeSeconds * config.tickRate))
 }
 
 /** Ticks for a duration in seconds (at least 1). */

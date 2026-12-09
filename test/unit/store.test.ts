@@ -57,7 +57,7 @@ describe('starting store', () => {
     ['register', 1],
     ['frontCounter', 1],
     ['canSupply', 1],
-    ['sheenSupply', 1],
+    ['baseStation', 1],
     ['mixer', 1],
     ['lidStation', 1],
     ['shaker', 1],

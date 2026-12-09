@@ -1,8 +1,16 @@
 import type { Outcome } from './cans'
-import { CONFIG, OUNCE_UNITS, type CatalogColor, type Config } from './config'
+import { CONFIG, type CatalogColor, type Config } from './config'
 import { log } from './log'
-import { canStillBecome, colorByCode, colorPrice, recipeUnits, sellsAs, totalOunces } from './paint'
-import type { Can, GameState, Order, OrderItem, OrderItemStatus, Ounces, PlayerId } from './types'
+import {
+  amountParts,
+  canStillBecome,
+  colorByCode,
+  colorPrice,
+  sellsAs,
+  totalOunces,
+  type Mix,
+} from './paint'
+import type { Can, GameState, Order, OrderItem, OrderItemStatus, PlayerId } from './types'
 
 /*
  * Orders as their shared tickets show them (the Customers spec): what each item costs, where it
@@ -11,8 +19,8 @@ import type { Can, GameState, Order, OrderItem, OrderItemStatus, Ounces, PlayerI
  * An item's status is `toDo` until a can in the store is on its way to it, then `inProgress`.
  * The sim works that out from the cans every tick (`refreshOrderStatuses`), so both players see
  * the same thing without anyone having to say which can is for which order: a can counts for an
- * item when it has the item's sheen and at least a quarter of the item's amount of paint (1 oz of
- * a full can), and that paint can still become the item's color at the item's amount (7.2: no
+ * item when it has the item's sheen and at least a quarter of the item's pigments (8.1: 0.5 oz of a
+ * full can's 2 oz; a base alone never counts), and that paint can still become the item's color at the item's amount (7.2: no
  * ingredient over the recipe scaled to the amount by more than the sale tolerance; see
  * `canStillBecome`) while the can is open, or sells as it at that amount (`sellsAs`) once the lid
  * is on. That includes a partly poured can on its way and a can of the color at any later step
@@ -103,7 +111,7 @@ export function claimOrder(
 /** The paint a can holds for matching, or `null` if it can't count for any item. */
 interface CanPaint {
   sheen: Can['sheen']
-  ounces: Ounces
+  mix: Mix
   /** True while paint can still go in (no lid yet). */
   open: boolean
 }
@@ -111,7 +119,7 @@ interface CanPaint {
 function canPaint(can: Readonly<Can>): CanPaint | null {
   if (can.state === 'ready' || can.sheen === null) return null
   if (totalOunces(can.ounces) === 0) return null
-  return { sheen: can.sheen, ounces: can.ounces, open: can.state === 'mixing' }
+  return { sheen: can.sheen, mix: can, open: can.state === 'mixing' }
 }
 
 function paintFits(
@@ -122,12 +130,10 @@ function paintFits(
   config: Config
 ): boolean {
   if (paint.sheen !== sheen) return false
-  // Too little paint yet to say: under a quarter of the amount (1 oz of a full can).
-  if (totalOunces(paint.ounces) * recipeUnits(config) < amount * OUNCE_UNITS) return false
-  if (sellsAs(paint.ounces, color, config, amount)) return true
-  return (
-    paint.open && canStillBecome(paint.ounces, config, amount).some((c) => c.code === color.code)
-  )
+  // Too little paint yet to say: under a quarter of the pigments (8.1: 0.5 oz of a full can).
+  if (totalOunces(paint.mix.ounces) * 4 < amountParts(amount, config).pigments) return false
+  if (sellsAs(paint.mix, color, config, amount)) return true
+  return paint.open && canStillBecome(paint.mix, config, amount).some((c) => c.code === color.code)
 }
 
 /**
@@ -185,7 +191,7 @@ function readyToSell(
   amount: number,
   config: Config
 ) {
-  return can.state === 'finished' && sellsAs(paint.ounces, color, config, amount)
+  return can.state === 'finished' && sellsAs(paint.mix, color, config, amount)
 }
 
 /**

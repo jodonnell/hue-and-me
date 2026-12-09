@@ -1,6 +1,6 @@
 import { shakingDone, type Outcome } from './cans'
 import { CONFIG, OUNCE_UNITS, type Config } from './config'
-import { INGREDIENT_IDS, SHEEN_IDS, ounceCost, roundDollars, sheenCost } from './paint'
+import { INGREDIENT_IDS, ounceCost, roundDollars } from './paint'
 import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './types'
 
 /*
@@ -15,7 +15,7 @@ import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './
  * - Waste (`recordWaste`, `throwAwayCans`) records material value thrown away: cans in the bin or
  *   thrown away in the round-end review, paint poured out at the mixer. No cash moves (no refund).
  * - A purchase (`recordPurchase`) charges the cash once, refused when there isn't enough, and is
- *   totalled by what was bought. Supplies are paid for when bought; taking cans, sheens and
+ *   totalled by what was bought. Supplies are paid for when bought; taking cans, base supplies and
  *   ingredients from stock (`cans.ts`) never touches the cash. The dev-only restock (`restock`)
  *   is not a purchase: it charges nothing and records nothing.
  * - The emergency supplier credit (`recordCredit`, see `credit.ts`) delivers supplies the
@@ -46,11 +46,12 @@ import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './
  */
 
 /** What a purchase is for (expansions come with the warehouse, Task 4.3). */
-export type PurchaseCategory = 'cans' | 'sheens' | 'ingredients' | 'storage' | 'equipment'
+/** 8.1: `base` is resin and matting powder (sheen units before). */
+export type PurchaseCategory = 'cans' | 'base' | 'ingredients' | 'storage' | 'equipment'
 
 export const PURCHASE_CATEGORIES: readonly PurchaseCategory[] = [
   'cans',
-  'sheens',
+  'base',
   'ingredients',
   'storage',
   'equipment',
@@ -59,7 +60,7 @@ export const PURCHASE_CATEGORIES: readonly PurchaseCategory[] = [
 /** The total each purchase category adds to. */
 const PURCHASE_TOTALS: Readonly<Record<PurchaseCategory, keyof StoreStats>> = {
   cans: 'spentOnCans',
-  sheens: 'spentOnSheens',
+  base: 'spentOnBase',
   ingredients: 'spentOnIngredients',
   storage: 'spentOnStorage',
   equipment: 'spentOnEquipment',
@@ -79,7 +80,7 @@ export function zeroStats(): StoreStats {
     materialCost: 0,
     waste: 0,
     spentOnCans: 0,
-    spentOnSheens: 0,
+    spentOnBase: 0,
     spentOnIngredients: 0,
     spentOnStorage: 0,
     spentOnEquipment: 0,
@@ -105,13 +106,17 @@ export function noClosingValue(): ClosingValue {
   return { day: 0, storedValue: 0, workInProgress: 0 }
 }
 
-/** True if a can is completed paint: finished (or put away), or shaken and still in the shaker. */
+/**
+ * True if a can is completed paint: finished (or put away), or paint shaken and still in the
+ * shaker (not a base after its base shake, 8.1).
+ */
 export function isCompletedPaint(can: Readonly<CanContents>, config: Config = CONFIG): boolean {
   return (
     can.state === 'finished' ||
     can.state === 'ready' ||
     can.state === 'stored' ||
-    shakingDone(can, config)
+    // 8.1: paint only; a base whose short shake is done is still a base.
+    (can.state === 'shaking' && shakingDone(can, config))
   )
 }
 
@@ -138,23 +143,23 @@ export function keptValue(
 }
 
 /**
- * Raw materials on hand at material cost, in whole dollars: empty cans (lids included), sheen
- * units and ingredient ounces. For the economy simulation (3.7); not shown yet.
+ * Raw materials on hand at material cost, in whole dollars: empty cans (lids included), resin and
+ * matting powder (8.1) and ingredient ounces. For the economy simulation (3.7); not shown yet.
  */
 export function stockValue(stock: Readonly<Stock>, config: Config = CONFIG): number {
-  let value = stock.emptyCans * config.pricing.canCost
-  for (const id of SHEEN_IDS) value += stock.sheens[id] * sheenCost(id, config)
-  let ingredients = 0
+  const { pricing } = config
+  const value = stock.emptyCans * pricing.canCost + stock.powder * pricing.powderCostPerScoop
+  let ingredients = stock.resin * pricing.resinCostPerOunce
   for (const id of INGREDIENT_IDS) ingredients += stock.ounces[id] * ounceCost(id, config)
   return roundDollars(value + ingredients / OUNCE_UNITS)
 }
 
 /**
- * Everything spent on supplies in `stats` (empty cans, sheens and ingredients; not storage or
+ * Everything spent on supplies in `stats` (empty cans, base supplies and ingredients; not storage or
  * equipment), in whole dollars.
  */
 export function suppliesTotal(stats: Readonly<StoreStats>): number {
-  return stats.spentOnCans + stats.spentOnSheens + stats.spentOnIngredients
+  return stats.spentOnCans + stats.spentOnBase + stats.spentOnIngredients
 }
 
 /** Everything spent on purchases in `stats`, in whole dollars. */

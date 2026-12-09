@@ -36,14 +36,13 @@ export function drawStationStock(g: Graphics, stock: Readonly<StationStock>): vo
     case 'canSupply':
       for (const spot of stock.spots) drawSupplyItem(g, spot, stock.size, 24, PALETTE.canLid)
       break
-    case 'sheenSupply':
-      for (const spot of stock.spots) drawSupplyItem(g, spot, stock.size, 15, PALETTE.cream)
+    case 'baseStation':
+      for (const spot of stock.spots) drawSupplyItem(g, spot, stock.size, 18, PALETTE.cream)
       break
     case 'mixer':
       for (const tube of stock.tubes) drawTube(g, tube)
       break
     case 'canCases':
-    case 'sheenCases':
       drawShelf(
         g,
         stock,

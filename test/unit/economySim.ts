@@ -102,7 +102,6 @@ export const WISHLIST: readonly Purchase[] = [
   { machine: 'shaker' },
   { upgrade: 'canSupply' },
   { upgrade: 'bench' },
-  { upgrade: 'sheenSupply' },
   { upgrade: 'shoes' },
   { upgrade: 'canisters' },
   { upgrade: 'lidHammer' },
@@ -111,7 +110,6 @@ export const WISHLIST: readonly Purchase[] = [
   { upgrade: 'shakerTuneUp' },
   { upgrade: 'signage' },
   { upgrade: 'bench' },
-  { upgrade: 'sheenSupply' },
   { upgrade: 'shoes' },
   { upgrade: 'radio' },
   { upgrade: 'lidHammer' },
@@ -437,7 +435,7 @@ export function runEconomy(options: EconomyOptions, config: Config = CONFIG): Ec
       cansSold: stats.cansSold,
       sales: stats.sales,
       tips: stats.tips,
-      purchases: stats.spentOnCans + stats.spentOnSheens + stats.spentOnIngredients,
+      purchases: stats.spentOnCans + stats.spentOnBase + stats.spentOnIngredients,
       waste: stats.waste,
       perfectMixes: report.perfectMixes,
       refusedCans: report.refusedCans,
@@ -507,9 +505,8 @@ export function saturatedCapacity(
     // The debug restock tops supplies up to the starting stock: every unlockable supply.
     startingStock: {
       emptyCans: room.emptyCans,
-      sheens: Object.fromEntries(
-        config.sheens.map((s) => [s.id, Math.floor(room.sheenUnits / config.sheens.length)])
-      ),
+      resin: room.resinOunces,
+      powder: room.powderScoops,
       ounces: Object.fromEntries(config.ingredients.map((i) => [i.id, room.ouncesPerIngredient])),
     },
   }

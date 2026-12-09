@@ -9,10 +9,9 @@ import {
 import { selectPlayerHud } from '../../src/session'
 import {
   CONFIG,
+  finishedCanContents,
   hammerTicks,
-  materialCost,
   shakeTicks,
-  toOunces,
   type Can,
   type CanContents,
   type GameState,
@@ -28,15 +27,12 @@ const HAMMER = hammerTicks(CONFIG)
 const SHAKE = shakeTicks(CONFIG)
 
 function can(location: Can['location'], extra: Partial<CanContents>): Can {
-  const ounces = toOunces({ white: 4 })
   return {
     id: 'can-1',
-    sheen: 'matte',
-    ounces,
+    ...finishedCanContents('WHT-01', 'matte'),
     state: 'mixing',
     hammerTicks: 0,
     shakeTicks: 0,
-    cost: materialCost(ounces, 'matte'),
     location,
     assignment: null,
     ...extra,

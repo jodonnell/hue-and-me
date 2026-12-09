@@ -16,7 +16,14 @@ import {
   type OnlineLobby,
   type RejoinTokens,
 } from '../../src/session'
-import { CONFIG, contentsOf, finishedCanContents, type Config } from '../../src/sim'
+import {
+  CONFIG,
+  contentsOf,
+  finishedCanContents,
+  materialCost,
+  mixedBaseContents,
+  type Config,
+} from '../../src/sim'
 import { manualTimers, memoryStorage, scriptedBytes } from './netHelpers'
 import { sampleSave } from './saveHelpers'
 
@@ -335,6 +342,11 @@ describe('autosave at the end of every day', () => {
     const rosa = browser()
     const theo = browser()
     // Sky Blue on the shelf, White on the counter, and a part-mixed can in the mixer.
+    const partMixed = {
+      ...mixedBaseContents('matte'),
+      state: 'mixing' as const,
+      ounces: { white: 100, yellow: 0, blue: 0, red: 0, black: 0 },
+    }
     const resume = sampleSave({
       roomCode: CODE,
       campaign: {
@@ -342,16 +354,7 @@ describe('autosave at the end of every day', () => {
         storedCans: [
           ...sampleSave().campaign.storedCans,
           { stationId: 'front-counter', slot: 0, ...finishedCanContents('WHT-01', 'matte') },
-          {
-            stationId: 'mixer-1',
-            slot: 0,
-            ...finishedCanContents('WHT-01', 'matte'),
-            state: 'mixing',
-            hammerTicks: 0,
-            shakeTicks: 0,
-            ounces: { white: 200, yellow: 0, blue: 0, red: 0, black: 0 },
-            cost: 7,
-          },
+          { stationId: 'mixer-1', slot: 0, ...partMixed, cost: materialCost(partMixed) },
         ],
         stats: { ...sampleSave().campaign.stats, sales: 300 },
       },
@@ -407,7 +410,8 @@ describe('autosave at the end of every day', () => {
     expect(hostGame.confirmDay()).toBe('Both players must be ready.')
     await ctx.settle()
     expect(rosa.saves.list()[0].savedAt).toBe(saved.savedAt)
-    expect(saved.campaign.stats).toMatchObject({ sales: 300, waste: 7 })
+    // The mixer's can thrown away is waste.
+    expect(saved.campaign.stats).toMatchObject({ sales: 300, waste: materialCost(partMixed) })
     expect(host.getView().saved).toMatchObject({ outcome: 'stored', delivered: true })
     expect(theo.saves.list()).toEqual([{ ...saved, selfId: 'p2', fromPartner: true }])
 
@@ -421,7 +425,7 @@ describe('autosave at the end of every day', () => {
     await start(ctx2, again, back)
     const restored = (again.getView().game as HostGame).state
     expect(restored.day).toMatchObject({ number: 2, phase: 'beforeOpening' })
-    expect(restored.stats).toMatchObject({ sales: 300, waste: 7 })
+    expect(restored.stats).toMatchObject({ sales: 300, waste: materialCost(partMixed) })
     expect(restored.cans.map((c) => c.location)).toEqual([
       { kind: 'slot', stationId: 'shelf-1', slot: 1 },
       { kind: 'slot', stationId: 'shelf-1', slot: 0 },

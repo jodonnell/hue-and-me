@@ -48,7 +48,7 @@ describe('supplier credit in networked play', () => {
     await pair.run(200)
     const guest = pair.guest
     const step = { day: 1, step: 'open' as const }
-    expect(guest.getHud().day.shop?.credit).toMatchObject({ addProblem: null, amount: 73 })
+    expect(guest.getHud().day.shop?.credit).toMatchObject({ addProblem: null, amount: 70 })
 
     guest.sendPanel({ kind: 'cartChange', step, product: 'credit', pack: 0, delta: 1 })
     // A second press (from either) is refused: one kit.
@@ -65,12 +65,12 @@ describe('supplier credit in networked play', () => {
     expect(pair.host.confirmDay()).not.toBeNull()
     await pair.run(200)
     const state = pair.host.state
-    expect(state.creditOwed).toBe(88)
-    expect(state.stats.creditTaken).toBe(73)
+    expect(state.creditOwed).toBe(84)
+    expect(state.stats.creditTaken).toBe(70)
     expect(state.cash).toBe(0)
     expect(state.stock.emptyCans).toBe(5)
     // The guest sees the kit delivered and the credit taken (the shop is closed: counting down).
     expect(guest.latestState().stock.emptyCans).toBe(5)
-    expect(guest.getHud().day.totals).toMatchObject({ creditTaken: 73, spentOnCans: 14 })
+    expect(guest.getHud().day.totals).toMatchObject({ creditTaken: 70, spentOnCans: 14 })
   })
 })

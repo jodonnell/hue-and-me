@@ -577,25 +577,29 @@ describe('storage in the warehouse', () => {
     const extra = CONFIG.expansions[0].capacity
     expect(stockCapacity(warehouse)).toEqual({
       emptyCans: base.emptyCans + extra.emptyCans,
-      sheenUnits: base.sheenUnits + extra.sheenUnits,
+      resinOunces: base.resinOunces + extra.resinOunces,
+      powderScoops: base.powderScoops + extra.powderScoops,
       ouncesPerIngredient: base.ouncesPerIngredient + extra.ouncesPerIngredient,
     })
     expect(stockCapacity(warehouse)).toEqual({
       emptyCans: 40,
-      sheenUnits: 60,
+      resinOunces: 64,
+      powderScoops: 120,
       ouncesPerIngredient: 128,
     })
     const rack = { ...warehouse, day: { ...warehouse.day, phase: 'results' as const } }
     const racked = confirm(ok(add(rack, 'machine', machinePack('supplyRack'))))
     expect(stockCapacity(racked)).toEqual({
       emptyCans: 50,
-      sheenUnits: 75,
+      resinOunces: 80,
+      powderScoops: 150,
       ouncesPerIngredient: 160,
     })
     const all = bought(CONFIG.expansions.length)
     expect(stockCapacity(all)).toEqual({
       emptyCans: 80,
-      sheenUnits: 120,
+      resinOunces: 128,
+      powderScoops: 240,
       ouncesPerIngredient: 256,
     })
   })
@@ -671,6 +675,13 @@ describe('saving a store with expansions', () => {
     delete v10.campaign.unlocks.expansions
     v10.campaign.day = 6
     v10.campaign.stats.cansSold = 20
+    // Sheen units as they were then (8.1 took them out): in stock, and spent on.
+    v10.campaign.stats.spentOnSheens = v10.campaign.stats.spentOnBase
+    delete v10.campaign.stats.spentOnBase
+    const { emptyCans, ounces } = v10.campaign.stock
+    const sheens = { matte: 12, semiGloss: 12, eggshell: 0, satin: 0, highGloss: 0 }
+    v10.campaign.stock = { emptyCans, sheens, ounces }
+    v10.campaign.front = { ...v10.campaign.front, sheens }
     const parsed = parseSave(v10)
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return

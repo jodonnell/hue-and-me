@@ -15,8 +15,7 @@ import {
   dayStep,
   footprintTiles,
   hammerTicks,
-  materialCost,
-  toOunces,
+  finishedCanContents,
   interactionTiles,
   machinePlacement,
   isConfigStationId,
@@ -487,10 +486,9 @@ describe('saving the layout', () => {
       'can-1',
       { kind: 'slot', stationId: 'shaker-2', slot: 0 },
       {
-        sheen: 'matte',
-        ounces: { white: 4, yellow: 0, blue: 0, red: 0, black: 0 },
+        ...finishedCanContents('WHT-01', 'matte'),
         state: 'shaking',
-        hammerTicks: 50,
+        hammerTicks: hammerTicks(CONFIG),
         shakeTicks: 90,
       }
     )
@@ -566,14 +564,11 @@ describe('saving the layout', () => {
 
   /** A campaign with these machines and a shaking can in each listed shaker. */
   function campaignWith(machines: PlacedMachine[], shakers: string[]) {
-    const ounces = toOunces({ white: CONFIG.canSizeOunces })
     const contents = {
-      sheen: 'matte' as const,
-      ounces,
+      ...finishedCanContents('WHT-01', 'matte'),
       state: 'shaking' as const,
       hammerTicks: hammerTicks(CONFIG),
       shakeTicks: 40,
-      cost: materialCost(ounces, 'matte'),
     }
     const base = captureCampaign(between([]), lobby())!
     return {

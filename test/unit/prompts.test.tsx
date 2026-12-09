@@ -24,6 +24,8 @@ function hud(
           id: 'can-1',
           sheen: null,
           ounces: { ...NO_PAINT },
+          water: 0,
+          resin: 0,
           state: 'empty',
           count: 1,
           orderNumber: null,
@@ -32,7 +34,6 @@ function hud(
     focus: focus && { stationId: 'x', slot: null, reason: null, ...focus },
     carryingSupply: null,
     mixer: null,
-    sheenPicker: null,
     supplyPicker: null,
     notice: null,
     unlocks: { colors: [], sheens: [] },
@@ -57,7 +58,7 @@ function hud(
         waste: 0,
         walkOutTips: 0,
         spentOnCans: 0,
-        spentOnSheens: 0,
+        spentOnBase: 0,
         spentOnIngredients: 0,
         spentOnStorage: 0,
         spentOnEquipment: 0,
@@ -78,7 +79,7 @@ function hud(
         waste: 0,
         walkOutTips: 0,
         spentOnCans: 0,
-        spentOnSheens: 0,
+        spentOnBase: 0,
         spentOnIngredients: 0,
         spentOnStorage: 0,
         spentOnEquipment: 0,
@@ -149,23 +150,33 @@ describe('prompt text', () => {
   })
 
   it('describes cans', () => {
-    const can = (state: CanState, ounces: Partial<Ounces> = {}, sheen: SheenId | null = 'matte') =>
-      describeCan({ state, sheen, ounces: { ...NO_PAINT, ...ounces } })
-    expect(can('empty', {}, null)).toBe('Empty can')
-    expect(can('empty')).toBe('Empty can (Matte)')
-    expect(can('mixing', { white: 160, blue: 4 })).toBe('W1.6 B0.1 (1.6 oz), Matte (mixing)')
-    expect(can('mixing', { white: 100, red: 300 }, 'semiGloss')).toBe(
+    // A full can's base: 1 oz of water and 1 oz of resin (8.1).
+    const can = (
+      state: CanState,
+      ounces: Partial<Ounces> = {},
+      sheen: SheenId | null = 'matte',
+      base = { water: 100, resin: 100 }
+    ) => describeCan({ state, sheen, ounces: { ...NO_PAINT, ...ounces }, ...base })
+    const noBase = { water: 0, resin: 0 }
+    expect(can('empty', {}, null, noBase)).toBe('Empty can')
+    // A base alone is no color, however near a color's base it is.
+    expect(can('base', {}, null)).toBe('Water 1 · Resin 1 (2 oz) (base, not mixed)')
+    expect(can('baseMixed')).toBe('Base 2 oz, Matte (mixed base)')
+    expect(can('mixing', { white: 40, blue: 4 })).toBe(
+      'Water 1 · Resin 1 · W0.4 B0.1 (2.4 oz), Matte (mixing)'
+    )
+    expect(can('mixing', { white: 50, red: 150 }, 'semiGloss')).toBe(
       'Custom mix, Semi-Gloss (mixing)'
     )
-    expect(can('hammering', { white: 300, blue: 100 })).toBe(
+    expect(can('hammering', { white: 150, blue: 50 })).toBe(
       '4 oz BLU-02 Sky Blue, Matte (part hammered)'
     )
     // Within the sale tolerance: it sells as the color.
-    expect(can('finished', { white: 380, blue: 30 }, 'highGloss')).toBe(
+    expect(can('finished', { white: 190, blue: 15 }, 'highGloss')).toBe(
       '4 oz WHT-01 White, High-Gloss (finished)'
     )
     // Lidded short of any color: a custom mix.
-    expect(can('looseLid', { white: 160 })).toBe('Custom mix, Matte (loose lid)')
+    expect(can('looseLid', { white: 80 })).toBe('Custom mix, Matte (loose lid)')
   })
 
   it('shows the bound key for the focus command', () => {
@@ -203,8 +214,8 @@ describe('PlayerHudPanel', () => {
 })
 
 describe('production prompts', () => {
-  it('names the sheen and mixer actions', () => {
-    expect(promptText('chooseSheen', 'sheenSupply')).toBe('Choose a sheen')
+  it('names the base station and mixer actions', () => {
+    expect(promptText('openMixer', 'baseStation')).toBe('Open the base station')
     expect(promptText('openMixer', 'mixer')).toBe('Open the mixer panel')
   })
 

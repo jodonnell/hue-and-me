@@ -12,11 +12,12 @@ import {
   matchMix,
   mixAccuracy,
   closestColor,
-  recipeForAmount,
+  paintTarget,
   recipeUnits,
   roundDollars,
   sellsAs,
   tolerancesAt,
+  type Mix,
 } from './paint'
 import { tileAt } from './store'
 import type {
@@ -132,16 +133,12 @@ export function canGroupProblem(
  * checked; see `sellsAs`).
  */
 export function canMatchesItem(
-  can: Readonly<Pick<Can, 'ounces' | 'sheen'>>,
+  can: Readonly<Pick<Can, 'ounces' | 'water' | 'resin' | 'sheen'>>,
   item: Readonly<Pick<OrderItem, 'color' | 'sheen' | 'amount'>>,
   config: Config = CONFIG
 ): boolean {
   const color = colorByCode(item.color, config)
-  return (
-    color !== undefined &&
-    can.sheen === item.sheen &&
-    sellsAs(can.ounces, color, config, item.amount)
-  )
+  return color !== undefined && can.sheen === item.sheen && sellsAs(can, color, config, item.amount)
 }
 
 /**
@@ -149,12 +146,12 @@ export function canMatchesItem(
  * rounded half up, at least `minPerfectMixBonus`, for a perfect mix of the item's color; else 0.
  */
 export function mixBonusFor(
-  can: Readonly<Pick<Can, 'ounces'>>,
+  can: Readonly<Pick<Can, 'ounces' | 'water' | 'resin'>>,
   item: Readonly<Pick<OrderItem, 'color' | 'sheen' | 'amount'>>,
   config: Config = CONFIG
 ): number {
   const color = colorByCode(item.color, config)
-  if (!color || mixAccuracy(can.ounces, color, config, item.amount) !== 'perfect') return 0
+  if (!color || mixAccuracy(can, color, config, item.amount) !== 'perfect') return 0
   const percent = Number.isFinite(config.pricing.perfectMixBonusPercent)
     ? Math.max(0, config.pricing.perfectMixBonusPercent)
     : 0
@@ -166,25 +163,32 @@ export function mixBonusFor(
 }
 
 /**
- * How a mix is off a recipe at `amount` (default a full can), for a refusal: the ingredients
- * further off than the sale tolerance at that amount, e.g. "White 3.9 oz (needs 3), Yellow 0.2 oz
- * (needs 1)".
+ * How a mix is off a recipe at `amount` (default a full can), for a refusal: the parts further off
+ * than the sale tolerance at that amount, the base's water and resin first (8.1), e.g. "Resin 1.6
+ * oz (needs 1), White 1.9 oz (needs 1.5)".
  */
 export function offByText(
-  ounces: Readonly<Can['ounces']>,
+  mix: Readonly<Mix>,
   code: string,
   config: Config = CONFIG,
   amount: number = recipeUnits(config)
 ): string {
   const color = colorByCode(code, config)
   if (!color) return ''
-  const recipe = recipeForAmount(color, amount)
+  const target = paintTarget(color, amount, config)
   const { sale } = tolerancesAt(amount, config)
-  return INGREDIENT_IDS.filter((id) => Math.abs(ounces[id] - recipe[id]) > sale)
-    .map((id) => {
-      const name = config.ingredients.find((i) => i.id === id)?.name ?? id
-      return `${name} ${formatOunces(ounces[id])} oz (needs ${formatOunces(recipe[id])})`
-    })
+  const parts: { name: string; have: number; want: number }[] = [
+    { name: 'Water', have: mix.water, want: target.water },
+    { name: 'Resin', have: mix.resin, want: target.resin },
+    ...INGREDIENT_IDS.map((id) => ({
+      name: config.ingredients.find((i) => i.id === id)?.name ?? id,
+      have: mix.ounces[id],
+      want: target.ounces[id],
+    })),
+  ]
+  return parts
+    .filter((part) => Math.abs(part.have - part.want) > sale)
+    .map((part) => `${part.name} ${formatOunces(part.have)} oz (needs ${formatOunces(part.want)})`)
     .join(', ')
 }
 
@@ -195,12 +199,12 @@ export function offByText(
  * shown as).
  */
 function wrongAmountReason(
-  can: Readonly<Pick<Can, 'ounces' | 'sheen'>>,
+  can: Readonly<Pick<Can, 'ounces' | 'water' | 'resin' | 'sheen'>>,
   items: readonly OrderItem[],
   sameSheen: boolean,
   config: Config
 ): string | null {
-  const match = matchMix(can.ounces, config)
+  const match = matchMix(can, config)
   if (match.kind !== 'color') return null
   const item = items.find(
     (i) =>
@@ -233,7 +237,7 @@ function freeItems(order: Readonly<Order>, assigned: ReadonlySet<string>): numbe
  * Each pair is `[index into cans, item index]`, in item order.
  */
 export function pairCansWithItems(
-  cans: readonly Readonly<Pick<Can, 'ounces' | 'sheen'>>[],
+  cans: readonly Readonly<Pick<Can, 'ounces' | 'water' | 'resin' | 'sheen'>>[],
   order: Readonly<Order>,
   items: readonly number[],
   config: Config = CONFIG,
@@ -245,7 +249,7 @@ export function pairCansWithItems(
   if (!useful.some(Boolean)) return []
   const shown = cans.map((can, c) => {
     if (!useful[c]) return null
-    const match = matchMix(can.ounces, config)
+    const match = matchMix(can, config)
     return match.kind === 'color' ? match.amount : null
   })
   const otherFits = items.map((i) =>
@@ -401,7 +405,7 @@ export function pickupPlacement(
     .flatMap((o) => freeItems(o, assigned).map((i) => o.items[i]))
   const wrongAmount = wrongAmountReason(can, wanted, true, config)
   if (wrongAmount) return { kind: 'refused', reason: wrongAmount }
-  if (matchMix(can.ounces, config).kind !== 'color') {
+  if (matchMix(can, config).kind !== 'color') {
     return { kind: 'refused', reason: 'Too far off any color to sell.' }
   }
   return { kind: 'refused', reason: 'No open order needs this paint.' }
@@ -503,6 +507,10 @@ function refusalFor(
   switch (can.state) {
     case 'empty':
       return 'That can is empty.'
+    case 'base':
+    case 'baseShaking':
+    case 'baseMixed':
+      return "That's only a base: it still needs pigments, a lid, hammering and shaking."
     case 'mixing':
       return 'Not finished: it still needs a lid, hammering and shaking.'
     case 'looseLid':
@@ -518,20 +526,20 @@ function refusalFor(
   const items = free.map((i) => order.items[i])
   const sameColor = items.find((item) => {
     const color = colorByCode(item.color, config)
-    return color !== undefined && sellsAs(can.ounces, color, config, item.amount)
+    return color !== undefined && sellsAs(can, color, config, item.amount)
   })
   if (sameColor) return `Wrong sheen: ${sheenLabel(sameColor.sheen, config)} needed.`
   const wrongAmount = wrongAmountReason(can, items, false, config)
   if (wrongAmount) return wrongAmount
-  if (matchMix(can.ounces, config).kind !== 'color') {
+  if (matchMix(can, config).kind !== 'color') {
     // Too far off any color (5.4). Nearest a color they want: say how it's off (at the amount it
     // nearly is, if they want that); else it's just a custom mix.
-    const closest = closestColor(can.ounces, config)
-    const amount = canAmount(can.ounces, config)
+    const closest = closestColor(can, config)
+    const amount = canAmount(can, config)
     const near = items.filter((item) => item.color === closest?.code)
     const wanted = near.find((item) => item.amount === amount) ?? near[0]
     if (!wanted) return "Custom mixes can't be sold."
-    const off = offByText(can.ounces, wanted.color, config, wanted.amount)
+    const off = offByText(can, wanted.color, config, wanted.amount)
     const name = colorLabel(wanted.color, config)
     return `Too far off ${name} to sell${off ? `: ${off}` : ''}. They won't pay for it.`
   }

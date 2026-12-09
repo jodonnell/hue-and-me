@@ -1,7 +1,7 @@
 import { CONFIG, type Config } from './config'
 import { machineCounts, machineName, stationTypeName } from './equipment'
 import { findFocus } from './interaction'
-import { PRODUCT_IDS, isIngredientProduct, isSheenProduct, productUnlocked } from './products'
+import { PRODUCT_IDS, isBaseSupply, isIngredientProduct, productUnlocked } from './products'
 import { productName, stockWarnings } from './purchasing'
 import { tileAt } from './store'
 import type { GameState, PlayerId, ProductId, Station, StationType } from './types'
@@ -214,10 +214,10 @@ export function signalValid(state: GameState, signal: Readonly<Signal>): boolean
   return signal.target === null || pingTargetProblem(state, signal.target) === null
 }
 
-/** The station a supply's shortage is shown at: the can supply, sheen supply or first mixer. */
+/** The station a supply's shortage is shown at: the can supply, base station or first mixer. */
 function shortageStation(state: GameState, product: ProductId): Station | undefined {
-  const type: StationType = isSheenProduct(product)
-    ? 'sheenSupply'
+  const type: StationType = isBaseSupply(product)
+    ? 'baseStation'
     : isIngredientProduct(product)
       ? 'mixer'
       : 'canSupply'

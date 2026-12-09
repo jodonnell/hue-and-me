@@ -8,26 +8,25 @@ import {
   type DayStep,
   type GameState,
   type IngredientId,
+  type PourId,
   type PlayerId,
   type PlayerInput,
   type CartProduct,
   type MachineMove,
   type ProductId,
-  type SheenId,
   type TutorialCommand,
 } from '@/src/sim'
 import type { MixerPanelHud, MoveRefusal } from './hud'
 
 /*
- * The production panels on this player's machine: the sheen picker and the mixer panel.
+ * The production panels on this player's machine: the mixer panel and the base station's (8.1).
  *
- * The sheen picker is local only (and so is the warehouse shelves' picker, 5.10: Interact at the
- * sheen cases or the cartridge rack asks which case or cartridge, then sends `interact` with it):
- * Interact at the sheen supply (holding an empty can) opens it instead of reaching the sim, and
- * choosing a sheen sends one `interact` command with that sheen.
- * The mixer panel is open while the sim holds the player at the mixer (`Player.mixerLock`).
- * Holding a canister's key (or the mouse on it) pours (5.4): the panel tells this module which
- * canister is held (`setPour`), and every tick it stays held the game loop's input carries it
+ * The warehouse shelves' picker is local only (5.10: Interact at the cartridge rack asks which
+ * cartridge, then sends `interact` with it).
+ * The mixer panel is open while the sim holds the player at the mixer (`Player.mixerLock`), and
+ * so is the base station's. Holding a canister's key (or the mouse on it) pours (5.4; water or
+ * resin at the base station): the panel tells this module which is held (`setPour`), and every
+ * tick it stays held the game loop's input carries it
  * (`PlayerInput.pour`), like a held movement key; a press shorter than a tick still pours one
  * tick. Letting go, or the panel closing, stops it.
  *
@@ -43,13 +42,14 @@ import type { MixerPanelHud, MoveRefusal } from './hud'
 
 /** A button pressed in a production panel (or on an order ticket). */
 export type PanelCommand =
-  | { kind: 'chooseSheen'; sheen: SheenId }
-  /** The warehouse shelf's picker (5.10): take a case of this sheen, or this cartridge. */
+  /** The warehouse shelf's picker (5.10): take this cartridge. */
   | { kind: 'takeSupply'; supply: ProductId }
   | { kind: 'mixerCancel' }
   | { kind: 'mixerEmpty' }
   /** "Take the can": close the panel and take its can out of the mixer. */
   | { kind: 'mixerTake' }
+  /** 8.1: a scoop of matting powder into the base station's can. */
+  | { kind: 'baseScoop' }
   /** A ticket's "mine" button: claim the order, or drop the claim. */
   | { kind: 'claimOrder'; orderNumber: number; mine: boolean }
   /**
@@ -79,7 +79,7 @@ export const PANEL_NOTICE_SECONDS = 3
 export interface ProductionPanels {
   /**
    * This tick's input for the sim from the keyboard's: a waiting panel command replaces the key
-   * command, and Interact on the sheen supply's `chooseSheen` opens the picker instead. `state`
+   * command, and Interact at the cartridge rack opens its picker instead. `state`
    * is what the player sees (their focus is worked out from it).
    */
   next(read: PlayerInput, state: GameState): PlayerInput
@@ -89,12 +89,9 @@ export interface ProductionPanels {
    * The canister held down at the mixer panel (`null`: none): it pours every tick until set back
    * to `null`, and at least one tick however short the press.
    */
-  setPour(ingredient: IngredientId | null): void
+  setPour(ingredient: PourId | null): void
   /** The canister held down now, or `null`. */
-  readonly pouring: IngredientId | null
-  /** Closes the sheen picker with nothing chosen. */
-  closeSheenPicker(): void
-  readonly sheenPickerOpen: boolean
+  readonly pouring: PourId | null
   /** Closes the warehouse shelf's picker (5.10) with nothing chosen. */
   closeSupplyPicker(): void
   /** The warehouse shelf whose picker is open (5.10), or `null`. */
@@ -120,8 +117,6 @@ export interface ProductionPanels {
 /** The sim input for a panel command (movement comes from the keys). */
 export function panelCommandInput(command: PanelCommand): Omit<PlayerInput, 'moveX' | 'moveY'> {
   switch (command.kind) {
-    case 'chooseSheen':
-      return { action: 'interact', sheen: command.sheen }
     case 'takeSupply':
       return { action: 'interact', supply: command.supply }
     case 'dayReady':
@@ -172,11 +167,10 @@ export function createProductionPanels({
   config?: Config
   onChange: () => void
 }): ProductionPanels {
-  let pickerOpen = false
   let supplyPicker: string | null = null
-  let pouring: IngredientId | null = null
+  let pouring: PourId | null = null
   /** A canister pressed since the last tick (a tap shorter than a tick still pours once). */
-  let tapped: IngredientId | null = null
+  let tapped: PourId | null = null
   let queue: PanelCommand[] = []
   let notice: string | null = null
   let noticeTicks = 0
@@ -187,11 +181,6 @@ export function createProductionPanels({
   const notify = (message: string) => {
     notice = message
     noticeTicks = Math.max(1, Math.round(PANEL_NOTICE_SECONDS * config.tickRate))
-    onChange()
-  }
-  const setPicker = (open: boolean) => {
-    if (open === pickerOpen) return
-    pickerOpen = open
     onChange()
   }
   const setSupplyPicker = (stationId: string | null) => {
@@ -226,12 +215,6 @@ export function createProductionPanels({
     },
     get pouring() {
       return pouring
-    },
-    closeSheenPicker() {
-      setPicker(false)
-    },
-    get sheenPickerOpen() {
-      return pickerOpen
     },
     closeSupplyPicker() {
       setSupplyPicker(null)
@@ -287,9 +270,6 @@ export function createProductionPanels({
       onChange()
     }
     const interactFocus = findFocus(state, selfId, config)
-    const canChoose = interactFocus?.action === 'chooseSheen'
-    // Nothing left to choose for (stock ran out, the can changed): the picker closes.
-    if (pickerOpen && !canChoose) setPicker(false)
     // A warehouse shelf's picker (5.10) closes once its shelf is out of focus (or out of stock).
     const canTake = interactFocus?.action === 'takeSupply' ? interactFocus.stationId : null
     if (supplyPicker !== null && canTake !== supplyPicker) setSupplyPicker(null)
@@ -311,11 +291,6 @@ export function createProductionPanels({
       const hold = read.hold ? { hold: true } : {}
       return { moveX: read.moveX, moveY: read.moveY, ...panelCommandInput(command), ...hold }
     }
-    if (command?.kind === 'chooseSheen') {
-      setPicker(false)
-      // Only for the sheen supply's can: never an interact at whatever is in focus now.
-      if (!canChoose) command = undefined
-    }
     if (command?.kind === 'takeSupply') {
       setSupplyPicker(null)
       // Only at the warehouse shelf the picker was for.
@@ -324,11 +299,7 @@ export function createProductionPanels({
     if (command) {
       return { moveX: read.moveX, moveY: read.moveY, ...panelCommandInput(command) }
     }
-    if (read.action === 'interact' && canChoose && read.sheen === undefined) {
-      setPicker(true)
-      return { moveX: read.moveX, moveY: read.moveY, action: 'none' }
-    }
-    // The sheen cases and the cartridge rack ask which (5.10); the can cases hold one thing.
+    // The cartridge rack asks which (5.10); the can cases hold one thing.
     const pickAt = canTake && state.layout.stations.find((s) => s.id === canTake)
     if (
       read.action === 'interact' &&

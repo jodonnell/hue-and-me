@@ -4,8 +4,10 @@ import {
   carriedCan,
   finishShaking,
   hammerLid,
+  inShaker,
   putLid,
   shakeCan,
+  shakeTotal,
   shakingDone,
   startShaking,
 } from './cans'
@@ -13,8 +15,7 @@ import type { Outcome } from './cans'
 import { CONFIG, hammerTicks, shakeTicks, type Config } from './config'
 import { handHammerTicks, isAutoLid, progressStep, sealTicks, shakerTicks } from './equipment'
 import { log } from './log'
-import { canBeMixed, slotBusyReason } from './mixer'
-import { totalOunces } from './paint'
+import { panelProblem, slotBusyReason } from './mixer'
 import type { Can, CanContents, Focus, GameState, PlayerId, Station } from './types'
 
 /*
@@ -34,6 +35,9 @@ import type { Can, CanContents, Focus, GameState, PlayerId, Station } from './ty
  * stays occupied (the can stays `shaking`, at full progress) until someone takes the can out,
  * which makes it finished. The can can't be taken out early.
  *
+ * 8.1: the shaker also takes an open base (`base`) for its short base shake (`baseShakeSeconds`,
+ * shortened in a faster shaker in proportion); taken out, the base is mixed and has its sheen.
+ *
  * Bought machines (see `equipment.ts`) work the same way at their own pace: an express shaker
  * shakes a can in less time, a dual shaker holds two cans that each run on their own, and an
  * auto-lid hammer takes a can like a lid station, puts its loose lid on and hammers it shut by
@@ -43,6 +47,7 @@ import type { Can, CanContents, Focus, GameState, PlayerId, Station } from './ty
 /** States the shaker refuses as already shaken (`shaking` is only ever in a shaker). */
 const SHAKEN_OR_SHAKING: ReadonlySet<Can['state']> = new Set([
   'shaking',
+  'baseShaking',
   'finished',
   'ready',
   'stored',
@@ -50,7 +55,8 @@ const SHAKEN_OR_SHAKING: ReadonlySet<Can['state']> = new Set([
 
 /**
  * Why `can` may not go into a slot of `station`, in words a player can read, or `null` if it may.
- * Only the mixer (a can with a sheen and no lid), the lid station and the shaker are choosy.
+ * Only the base station (8.1: a can whose base isn't mixed yet), the mixer (a mixed base, no
+ * lid), the lid station and the shaker (sealed paint, or an open base) are choosy.
  */
 export function placeProblem(
   station: Readonly<Station>,
@@ -58,20 +64,30 @@ export function placeProblem(
 ): string | null {
   switch (station.type) {
     case 'mixer':
-      if (can.sheen === null) return 'Choose a sheen first.'
-      return canBeMixed(can) ? null : 'The lid is already on.'
+    case 'baseStation':
+      return panelProblem(station, can)
     case 'lidStation':
       if (canBeHammered(can)) return null
-      if (can.state !== 'empty' && can.state !== 'mixing') return 'Already sealed.'
-      if (can.sheen === null) return 'Needs a sheen.'
-      if (totalOunces(can.ounces) === 0) return 'Pour some paint first.'
-      return null
-    case 'shaker':
-      if (can.state === 'sealed') return null
-      return SHAKEN_OR_SHAKING.has(can.state) ? 'Already shaken.' : 'Seal the can first.'
+      if (SHAKEN_OR_SHAKING.has(can.state) || can.state === 'sealed') return 'Already sealed.'
+      return putLidProblem(can)
+    case 'shaker': {
+      if (can.state === 'sealed' || can.state === 'base') {
+        const started = startShaking(can)
+        return started.ok ? null : started.reason
+      }
+      if (SHAKEN_OR_SHAKING.has(can.state)) return 'Already shaken.'
+      if (can.state === 'empty') return 'Prepare a base first.'
+      if (can.state === 'baseMixed') return 'The base is already mixed.'
+      return 'Seal the can first.'
+    }
     default:
       return null
   }
+}
+
+function putLidProblem(can: Readonly<CanContents>): string | null {
+  const lidded = putLid(can)
+  return lidded.ok ? null : lidded.reason
 }
 
 /**
@@ -93,7 +109,7 @@ export function slotLockedReason(
   }
   if (station.type === 'shaker') {
     const can = canInSlot(state, station.id, slot)
-    if (can && can.state === 'shaking' && !shakingDone(can, config)) return 'Still shaking.'
+    if (can && inShaker(can) && !shakingDone(can, config)) return 'Still shaking.'
   }
   return null
 }
@@ -168,7 +184,7 @@ export function placeCanIn(
     const started = startShaking(placed)
     if (!started.ok) return started
     placed = started.value
-    log.info('Shaker started', { canId: can.id, stationId: station.id })
+    log.info('Shaker started', { canId: can.id, stationId: station.id, state: placed.state })
   }
   return { ok: true, value: replaceCan(state, placed) }
 }
@@ -190,11 +206,14 @@ export function takeCanFrom(
   const locked = slotLockedReason(state, station, slot, playerId, config)
   if (locked) return { ok: false, reason: locked }
   let taken: Can = { ...can, location: { kind: 'player', playerId } }
-  if (can.state === 'shaking') {
+  if (inShaker(can)) {
     const finished = finishShaking(taken, config)
     if (!finished.ok) return finished
     taken = finished.value
-    log.info('Can finished', { canId: can.id, playerId })
+    log.info(can.state === 'baseShaking' ? 'Base mixed' : 'Can finished', {
+      canId: can.id,
+      playerId,
+    })
   }
   return { ok: true, value: replaceCan(state, taken) }
 }
@@ -255,16 +274,22 @@ export function advanceShakers(
 ): GameState {
   const running = new Set(
     before.cans
-      .filter((c) => c.state === 'shaking' && c.location.kind === 'slot' && !shakingDone(c, config))
+      .filter((c) => inShaker(c) && c.location.kind === 'slot' && !shakingDone(c, config))
       .map((c) => c.id)
   )
   if (running.size === 0) return state
   let changed = false
   const standard = shakeTicks(config)
   const cans = state.cans.map((c) => {
-    if (!running.has(c.id) || c.state !== 'shaking' || c.location.kind !== 'slot') return c
+    if (!running.has(c.id) || !inShaker(c) || c.location.kind !== 'slot') return c
     const station = stationOfCan(state, c)
-    const step = station ? progressStep(before.tick, standard, shakerTicks(station, config)) : 1
+    // Only a shaker shakes (a shaking can anywhere else is left as it is).
+    if (station?.type !== 'shaker') return c
+    // 8.1: a base's short shake is sped up (or slowed) in proportion with the machine's paint
+    // shake: a tuned-up or express shaker shortens both.
+    const total = shakeTotal(c, config)
+    const machine = Math.max(1, Math.round((total * shakerTicks(station, config)) / standard))
+    const step = progressStep(before.tick, total, machine)
     if (step < 1) return c
     const result = shakeCan(c, step, config)
     if (!result.ok) return c

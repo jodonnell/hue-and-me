@@ -263,7 +263,11 @@ export function MixerPanel({
           ounces={panel.ounces}
           recipe={recipe}
           parts={target ? recipeParts(target.color) : null}
-          pouring={panel.pouring}
+          pouring={
+            panel.pouring && INGREDIENT_IDS.some((id) => id === panel.pouring)
+              ? (panel.pouring as IngredientId)
+              : null
+          }
           flow={panel.flow}
         />
         <div className="dispenser-side">

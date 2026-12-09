@@ -2,16 +2,8 @@ import type { Outcome } from './cans'
 import { CONFIG, OUNCE_UNITS, type Config } from './config'
 import { recordWaste } from './ledger'
 import { log } from './log'
-import {
-  INGREDIENT_IDS,
-  SHEEN_IDS,
-  noOunces,
-  ounceCost,
-  ouncesOf,
-  roundDollars,
-  toUnits,
-} from './paint'
-import { isIngredientProduct, isSheenProduct, productUnlocked, stockAmount } from './products'
+import { INGREDIENT_IDS, noOunces, ounceCost, ouncesOf, roundDollars, toUnits } from './paint'
+import { isIngredientProduct, productUnlocked, stockAmount } from './products'
 import type {
   FrontStock,
   GameState,
@@ -20,7 +12,6 @@ import type {
   Ounces,
   PlayerId,
   ProductId,
-  SheenId,
   Station,
   StationType,
   Stock,
@@ -35,11 +26,11 @@ import type {
  * full one it uses the whole cartridge").
  *
  * What. Bought stock is kept in the warehouse (`GameState.stock`); production uses the supplies up
- * front (`GameState.front`): empty cans at the can supply (at most `CONFIG.front.emptyCans`),
- * sheen units at the sheen supply (at most `CONFIG.front.sheenUnits` of each), and each mixer's
- * canisters (at most `CONFIG.front.canisterOunces` of each ingredient). A player takes a case (of
- * empty cans, or of one sheen) or a cartridge (of one ingredient) from a warehouse shelf and
- * carries it (`Player.carrying`; one thing in hand at a time, so no can meanwhile):
+ * front (`GameState.front`): empty cans at the can supply (at most `CONFIG.front.emptyCans`)
+ * and each mixer's canisters (at most `CONFIG.front.canisterOunces` of each ingredient). 8.1:
+ * resin and matting powder are used at the base station straight from the warehouse (8.4 brings
+ * them up front). A player takes a case of empty cans or a cartridge (of one ingredient) from a
+ * warehouse shelf and carries it (`Player.carrying`; one thing in hand at a time, so no can meanwhile):
  *
  * - unloading a case at its front supply fills that supply up to its limit, taking exactly what's
  *   missing from the warehouse (all there is, if that's less);
@@ -62,15 +53,18 @@ function refuse<T>(reason: string): Outcome<T> {
   return { ok: false, reason }
 }
 
-/** The warehouse shelf each kind of carried supply comes from. */
-export function shelfTypeFor(product: ProductId): StationType {
+/**
+ * The warehouse shelf each kind of carried supply comes from, or `null` for one nobody carries
+ * (8.1: resin and powder, used straight from the warehouse).
+ */
+export function shelfTypeFor(product: ProductId): StationType | null {
   if (product === 'emptyCans') return 'canCases'
-  return isSheenProduct(product) ? 'sheenCases' : 'cartridgeRack'
+  return isIngredientProduct(product) ? 'cartridgeRack' : null
 }
 
 /** True for the warehouse shelves cases and cartridges are taken from. */
 export function isWarehouseShelf(type: StationType): boolean {
-  return type === 'canCases' || type === 'sheenCases' || type === 'cartridgeRack'
+  return type === 'canCases' || type === 'cartridgeRack'
 }
 
 /** True if the carried supply is a cartridge (an ingredient), false for a case. */
@@ -81,23 +75,19 @@ export function isCartridge(product: ProductId): product is IngredientId {
 /** What a warehouse shelf offers, in shop order: unlocked products of its kind. */
 export function shelfProducts(type: StationType, unlocks: Readonly<Unlocks>): ProductId[] {
   if (type === 'canCases') return ['emptyCans']
-  if (type === 'sheenCases') return SHEEN_IDS.filter((s) => unlocks.sheens.includes(s))
   if (type === 'cartridgeRack') return INGREDIENT_IDS.filter((i) => unlocks.ingredients.includes(i))
   return []
 }
 
 /** No supplies up front, every canister empty. */
 export function emptyFront(): FrontStock {
-  const sheens = {} as Record<SheenId, number>
-  for (const id of SHEEN_IDS) sheens[id] = 0
-  return { emptyCans: 0, sheens, canisters: [] }
+  return { emptyCans: 0, canisters: [] }
 }
 
-/** The most a front supply holds: empty cans or units of one sheen (an ingredient: a canister). */
+/** The most a front supply holds: empty cans (an ingredient: a canister). */
 export function frontLimit(product: ProductId, config: Config = CONFIG): number {
   if (product === 'emptyCans') return config.front.emptyCans
-  if (isSheenProduct(product)) return config.front.sheenUnits
-  return canisterUnits(config)
+  return isIngredientProduct(product) ? canisterUnits(config) : 0
 }
 
 /** Hundredths of an ounce a full canister (and a whole cartridge) holds. */
@@ -124,10 +114,10 @@ export function withCanisters(
   return { ...front, canisters: list.sort((a, b) => order(a.stationId) - order(b.stationId)) }
 }
 
-/** How much of a product is up front: empty cans, units of a sheen, or ounces in every mixer. */
+/** How much of a product is up front: empty cans, or ounces in every mixer (none of the rest). */
 export function frontAmount(front: Readonly<FrontStock>, product: ProductId): number {
   if (product === 'emptyCans') return front.emptyCans
-  if (isSheenProduct(product)) return front.sheens[product]
+  if (!isIngredientProduct(product)) return 0
   return ouncesOf(front.canisters.reduce((sum, c) => sum + c.ounces[product], 0))
 }
 
@@ -137,8 +127,7 @@ export function mixerStations(layout: Readonly<StoreLayout>): Station[] {
 }
 
 /**
- * Fills the front from the warehouse's stock: the can supply and each sheen up to their limits,
- * and every mixer's canister of each unlocked ingredient up to a whole cartridge, taking what
+ * Fills the front from the warehouse's stock: the can supply up to its limit, and every mixer's canister of each unlocked ingredient up to a whole cartridge, taking what
  * goes up front from `stock` (as much as it has). A new game starts this way, and so does a save
  * from before 5.10 (its stock was all in one place).
  */
@@ -149,18 +138,11 @@ export function fillFront(
   unlocks: Readonly<Unlocks>,
   config: Config = CONFIG
 ): { stock: Stock; front: FrontStock } {
-  const left: Stock = { ...stock, sheens: { ...stock.sheens }, ounces: { ...stock.ounces } }
+  const left: Stock = { ...stock, ounces: { ...stock.ounces } }
   const take = (have: number, want: number) => Math.max(0, Math.min(have, want))
   const cans = take(left.emptyCans, config.front.emptyCans - front.emptyCans)
   left.emptyCans -= cans
-  const sheens = { ...front.sheens }
-  for (const id of SHEEN_IDS) {
-    if (!unlocks.sheens.includes(id)) continue
-    const n = take(left.sheens[id], config.front.sheenUnits - sheens[id])
-    sheens[id] += n
-    left.sheens[id] -= n
-  }
-  let next: FrontStock = { ...front, emptyCans: front.emptyCans + cans, sheens }
+  let next: FrontStock = { ...front, emptyCans: front.emptyCans + cans }
   for (const mixer of mixerStations(layout)) {
     const ounces = { ...canistersOf(next, mixer.id) }
     for (const id of INGREDIENT_IDS) {
@@ -201,13 +183,12 @@ export function ouncesCost(ounces: Readonly<Ounces>, config: Config = CONFIG): n
 
 function productName(product: ProductId, config: Config): string {
   if (product === 'emptyCans') return 'empty cans'
-  if (isSheenProduct(product)) return config.sheens.find((s) => s.id === product)?.name ?? product
+  if (product === 'resin') return 'resin'
+  if (product === 'powder') return 'matting powder'
   return config.ingredients.find((i) => i.id === product)?.name ?? product
 }
 
-/**
- * What a carried supply is called: "a case of empty cans", "a case of Matte", "a White cartridge".
- */
+/** What a carried supply is called: "a case of empty cans", "a White cartridge". */
 export function carriedName(product: ProductId, config: Config = CONFIG): string {
   if (isCartridge(product)) return `${productName(product, config)} cartridge`
   return `case of ${productName(product, config)}`
@@ -272,10 +253,10 @@ export function returnSupply(state: GameState, playerId: PlayerId): Outcome<Game
   return ok(setCarrying(state, playerId, null))
 }
 
-/** The front station a carried supply goes to: the can supply, sheen supply or a mixer. */
+/** The front station a carried supply goes to: the can supply, a mixer (8.1: resin and powder, the base station). */
 export function supplyDestination(product: ProductId): StationType {
   if (product === 'emptyCans') return 'canSupply'
-  return isSheenProduct(product) ? 'sheenSupply' : 'mixer'
+  return isIngredientProduct(product) ? 'mixer' : 'baseStation'
 }
 
 /**
@@ -291,16 +272,15 @@ export function deliverSupplyProblem(
   const name = productName(product, config)
   if (station.type !== supplyDestination(product)) {
     if (isCartridge(product)) return 'Cartridges go in a mixer.'
-    return product === 'emptyCans'
-      ? 'This case goes on the can supply.'
-      : 'This case goes on the sheen supply.'
+    return 'This case goes on the can supply.'
   }
+  if (product !== 'emptyCans' && !isCartridge(product)) return 'That is used from the warehouse.'
   if (isCartridge(product)) {
     if (canistersOf(state.front, station.id)[product] >= canisterUnits(config)) {
       return `The ${name} canister is already full.`
     }
   } else if (frontAmount(state.front, product) >= frontLimit(product, config)) {
-    return product === 'emptyCans' ? 'The can supply is full.' : `The ${name} shelf is full.`
+    return 'The can supply is full.'
   }
   if (stockAmount(state.stock, product) <= 0) {
     return `The warehouse is out of ${name}. Buy more between days.`
@@ -360,27 +340,15 @@ export function deliverSupply(
   const missing = frontLimit(product, config) - frontAmount(state.front, product)
   const amount = Math.min(missing, have)
   log.info('Case unloaded', { playerId, product, amount })
-  if (product === 'emptyCans') {
-    return ok({
-      ...emptied,
-      front: { ...state.front, emptyCans: state.front.emptyCans + amount },
-      stock: { ...state.stock, emptyCans: have - amount },
-    })
-  }
-  const sheen = product as SheenId
   return ok({
     ...emptied,
-    front: {
-      ...state.front,
-      sheens: { ...state.front.sheens, [sheen]: state.front.sheens[sheen] + amount },
-    },
-    stock: { ...state.stock, sheens: { ...state.stock.sheens, [sheen]: have - amount } },
+    front: { ...state.front, emptyCans: state.front.emptyCans + amount },
+    stock: { ...state.stock, emptyCans: have - amount },
   })
 }
 
 /**
- * The debug restock's front (dev builds only): the can supply, sheen supply and every mixer's
- * canisters of unlocked ingredients full, for free (like the debug restock itself, never a
+ * The debug restock's front (dev builds only): the can supply and every mixer's canisters of unlocked ingredients full, for free (like the debug restock itself, never a
  * purchase).
  */
 export function fullFrontForFree(
@@ -389,12 +357,9 @@ export function fullFrontForFree(
   unlocks: Readonly<Unlocks>,
   config: Config = CONFIG
 ): FrontStock {
-  const sheens = { ...front.sheens }
-  for (const id of unlocks.sheens) sheens[id] = Math.max(sheens[id], config.front.sheenUnits)
   let next: FrontStock = {
     ...front,
     emptyCans: Math.max(front.emptyCans, config.front.emptyCans),
-    sheens,
   }
   for (const mixer of mixerStations(layout)) {
     const ounces = { ...canistersOf(next, mixer.id) }
@@ -406,36 +371,34 @@ export function fullFrontForFree(
 
 /**
  * Everything the store has to make paint with (5.10): the warehouse's stock plus the front's (the
- * can and sheen supplies, and every mixer's canisters added up). What "Restock" counts, and what
+ * can supply, and every mixer's canisters added up). What "Restock" counts, and what
  * the supplier credit checks the players can still make paint from.
  */
 export function suppliesOnHand(state: Pick<GameState, 'stock' | 'front'>): Stock {
   const { stock, front } = state
-  const sheens = { ...stock.sheens }
-  for (const id of SHEEN_IDS) sheens[id] += front.sheens[id]
   const ounces = { ...stock.ounces }
   for (const c of front.canisters) for (const id of INGREDIENT_IDS) ounces[id] += c.ounces[id]
-  return { emptyCans: stock.emptyCans + front.emptyCans, sheens, ounces }
+  return { ...stock, emptyCans: stock.emptyCans + front.emptyCans, ounces }
 }
 
 /**
- * A front supply running low or out (5.10, `CONFIG.front.low`): the can supply, an unlocked
- * sheen at the sheen supply, or an unlocked ingredient's canister in a mixer (`stationId`).
+ * A front supply running low or out (5.10, `CONFIG.front.low`): the can supply, or an unlocked
+ * ingredient's canister in a mixer (`stationId`).
  * `inWarehouse` is how much of it the warehouse has to refill it with.
  */
 export interface FrontWarning {
   product: ProductId
-  /** The mixer, for a canister; `null` for the can and sheen supplies. */
+  /** The mixer, for a canister; `null` for the can supply. */
   stationId: string | null
-  /** Empty cans or sheen units up front, or hundredths of an ounce in the canister. */
+  /** Empty cans up front, or hundredths of an ounce in the canister. */
   amount: number
   level: 'low' | 'out'
   inWarehouse: number
 }
 
 /**
- * The front supplies running low or out, in shop order: the can supply, each unlocked sheen, then
- * each mixer's unlocked ingredients (mixers in layout order).
+ * The front supplies running low or out, in shop order: the can supply, then each mixer's unlocked
+ * ingredients (mixers in layout order).
  */
 export function frontWarnings(
   state: Pick<GameState, 'stock' | 'front' | 'unlocks' | 'layout'>,
@@ -448,9 +411,6 @@ export function frontWarnings(
     else if (amount <= low) warnings.push({ product, stationId, amount, level: 'low', inWarehouse })
   }
   check('emptyCans', null, state.front.emptyCans, config.front.low.emptyCans)
-  for (const id of state.unlocks.sheens) {
-    check(id, null, state.front.sheens[id], config.front.low.sheenUnits)
-  }
   for (const mixer of mixerStations(state.layout)) {
     const canisters = canistersOf(state.front, mixer.id)
     for (const id of state.unlocks.ingredients) {
@@ -472,15 +432,9 @@ export function fitFront(
   config: Config = CONFIG
 ): { stock: Stock; front: FrontStock; lost: number } {
   const kept = keepStandingCanisters(front, layout, config)
-  const next: Stock = { ...stock, sheens: { ...stock.sheens }, ounces: { ...stock.ounces } }
+  const next: Stock = { ...stock, ounces: { ...stock.ounces } }
   const cans = Math.min(kept.front.emptyCans, config.front.emptyCans)
   next.emptyCans += kept.front.emptyCans - cans
-  const sheens = { ...kept.front.sheens }
-  for (const id of SHEEN_IDS) {
-    const fitted = Math.min(sheens[id], config.front.sheenUnits)
-    next.sheens[id] += sheens[id] - fitted
-    sheens[id] = fitted
-  }
   const canisters = kept.front.canisters.map((c) => {
     const ounces = { ...c.ounces }
     for (const id of INGREDIENT_IDS) {
@@ -490,5 +444,5 @@ export function fitFront(
     }
     return { stationId: c.stationId, ounces }
   })
-  return { stock: next, front: { emptyCans: cans, sheens, canisters }, lost: kept.lost }
+  return { stock: next, front: { emptyCans: cans, canisters }, lost: kept.lost }
 }

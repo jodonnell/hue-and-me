@@ -663,8 +663,9 @@ const STATION_ART: Record<StationLook, StationArt> = {
     crate(g, ART_HEIGHTS.supplyCrate, BRANDS.cans)
   },
 
-  sheenSupply(g) {
-    // 6.5: the tubs on top follow the supply's stock (`supplyArt.ts`).
+  baseStation(g) {
+    // 8.1 placeholder (8.2 draws it properly): a crate with the resin jugs and powder tubs on top
+    // following the warehouse's stock (`supplyArt.ts`).
     crate(g, ART_HEIGHTS.supplyCrate, BRANDS.sheens)
   },
 
@@ -924,10 +925,6 @@ const STATION_ART: Record<StationLook, StationArt> = {
   // 6.5: the cases and cartridges on the warehouse shelves follow the stock (`supplyArt.ts`);
   // the shelves themselves are drawn empty here.
   canCases(g, w, h) {
-    warehouseShelf(g, w, h)
-  },
-
-  sheenCases(g, w, h) {
     warehouseShelf(g, w, h)
   },
 

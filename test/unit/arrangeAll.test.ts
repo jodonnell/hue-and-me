@@ -16,6 +16,7 @@ import {
   interactionTiles,
   machineMoveOptions,
   materialCost,
+  mixedBaseContents,
   moveMachine,
   moveMachineProblem,
   reachProblem,
@@ -136,11 +137,11 @@ function focusedFrom(state: GameState, id: string): string | null {
 describe('moving everything inside between days', () => {
   it('moves and turns the starting machines, supplies and bin, which work where they now stand', () => {
     let state = between()
-    const poured = toOunces({ white: 2 })
+    const poured = { ...mixedBaseContents('matte'), ounces: toOunces({ white: 1 }) }
     const mixing = testCan(
       'can-1',
       { kind: 'slot', stationId: 'mixer-1', slot: 0 },
-      { sheen: 'matte', ounces: poured, state: 'mixing', cost: materialCost(poured, 'matte') }
+      { ...poured, state: 'mixing', cost: materialCost(poured) }
     )
     state = { ...state, cans: [mixing], nextCanId: 2 }
     const canisters = canistersOf(state.front, 'mixer-1')
@@ -148,14 +149,14 @@ describe('moving everything inside between days', () => {
     state = moved(state, 'lid-station-1', 6, 3, 'west')
     state = moved(state, 'shaker-1', 15, 4, 'north')
     state = moved(state, 'can-supply', 9, 3, 'west')
-    state = moved(state, 'sheen-supply', 10, 3, 'north')
+    state = moved(state, 'base-station', 10, 3, 'north')
     state = moved(state, 'disposal-bin', 17, 6, 'north')
     // The mixer is two tiles long (playtest).
     expect(place(state.layout, 'mixer-1')).toEqual([3, 3, 2, 1, 'south'])
     expect(place(state.layout, 'lid-station-1')).toEqual([6, 3, 1, 1, 'west'])
     expect(place(state.layout, 'shaker-1')).toEqual([15, 4, 1, 1, 'north'])
     expect(place(state.layout, 'can-supply')).toEqual([9, 3, 1, 1, 'west'])
-    expect(place(state.layout, 'sheen-supply')).toEqual([10, 3, 1, 1, 'north'])
+    expect(place(state.layout, 'base-station')).toEqual([10, 3, 1, 1, 'north'])
     expect(place(state.layout, 'disposal-bin')).toEqual([17, 6, 1, 1, 'north'])
     // The can in the mixer and its canisters went with it; the ids and the list's order stayed.
     expect(state.cans).toEqual([mixing])
@@ -174,7 +175,7 @@ describe('moving everything inside between days', () => {
       testCan(
         `can-${slot + 1}`,
         { kind: 'slot', stationId: 'shelf-1', slot },
-        { sheen: 'matte', cost: materialCost(toOunces({}), 'matte') }
+        mixedBaseContents('matte')
       )
     )
     state = { ...state, cans, nextCanId: 3 }
@@ -331,7 +332,7 @@ describe('saving the arrangement', () => {
     const shelfCan = testCan(
       'can-1',
       { kind: 'slot', stationId: 'shelf-1', slot: 1 },
-      { sheen: 'matte', cost: materialCost(toOunces({}), 'matte') }
+      mixedBaseContents('matte')
     )
     state = { ...state, cans: [shelfCan], nextCanId: 2 }
     state = { ...state, layout: withMachines(state.layout, ['shaker']).layout }
@@ -362,19 +363,19 @@ describe('saving the arrangement', () => {
 
   it('restores two stations that traded places, and leaves one whose spot is gone where it was', () => {
     const start = between().layout
-    // The can supply and the sheen supply trade places, the bin stands where the can supply was.
+    // The can supply and the base station trade places, the bin stands where the can supply was.
     let state = between()
     state = moved(state, 'can-supply', 3, 3, 'south')
-    state = moved(state, 'sheen-supply', 1, 1, 'south')
+    state = moved(state, 'base-station', 1, 1, 'south')
     state = moved(state, 'can-supply', 2, 1, 'south')
     const arranged = arrangedStations(state.layout)
     expect(arranged).toEqual([
       { id: 'can-supply', x: 2, y: 1, facing: 'south' },
-      { id: 'sheen-supply', x: 1, y: 1, facing: 'south' },
+      { id: 'base-station', x: 1, y: 1, facing: 'south' },
     ])
     const restored = withArrangedStations(start, arranged)
     expect(place(restored, 'can-supply')).toEqual([2, 1, 1, 1, 'south'])
-    expect(place(restored, 'sheen-supply')).toEqual([1, 1, 1, 1, 'south'])
+    expect(place(restored, 'base-station')).toEqual([1, 1, 1, 1, 'south'])
     // A saved spot that no longer fits (on the customer floor) keeps the station where it is, and
     // a fixed station or an unknown id is never moved.
     const kept = withArrangedStations(start, [
@@ -393,7 +394,7 @@ describe('the bots in a rearranged store', () => {
     let state = start
     const moves: [string, number, number, Direction][] = [
       ['can-supply', 3, 3, 'south'],
-      ['sheen-supply', 4, 3, 'south'],
+      ['base-station', 4, 3, 'south'],
       ['mixer-1', 6, 3, 'south'],
       ['lid-station-1', 8, 3, 'south'],
       ['shaker-1', 9, 3, 'south'],

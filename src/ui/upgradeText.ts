@@ -35,7 +35,6 @@ const EFFECTS: Readonly<
   Record<UpgradeId, { lead: string; read: (config: Config) => number; unit: string }>
 > = {
   canSupply: { lead: 'Can supply holds', read: (c) => c.front.emptyCans, unit: ' cans' },
-  sheenSupply: { lead: 'Each sheen up front holds', read: (c) => c.front.sheenUnits, unit: '' },
   canisters: { lead: 'Canisters hold', read: (c) => c.front.canisterOunces, unit: ' oz' },
   shoes: { lead: 'Walk', read: (c) => c.movementSpeed, unit: ' tiles/s' },
   // Every mixer pours faster by the same amount; the standard one's rate shows it.

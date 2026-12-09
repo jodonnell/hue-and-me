@@ -69,9 +69,14 @@ describe('canChange (shared by sounds and effects)', () => {
     expect(canChange(undefined, held)).toMatchObject({ pickedUpBy: 'p1', lidded: false })
     const sealed = { ...lidded, state: 'sealed' as const }
     expect(canChange(lidded, sealed)).toMatchObject({ sealed: true, putDownBy: null })
-    const empty = inSlot('can-2', 'mixer-1', { sheen: null })
-    const poured = { ...empty, sheen: 'matte' as const, ounces: { ...FULL_WHITE, white: 1 } }
-    expect(canChange(empty, poured)).toMatchObject({ poured: true, sheenAdded: true })
+    // 8.1: at the base station, water pours; a scoop of powder is a sheen going in.
+    const empty = inSlot('can-2', 'base-station', { sheen: null })
+    const watered = { ...empty, state: 'base' as const, water: 1 }
+    expect(canChange(empty, watered)).toMatchObject({ poured: true, sheenAdded: false })
+    const scooped = { ...watered, scoops: 1 }
+    expect(canChange(watered, scooped)).toMatchObject({ poured: false, sheenAdded: true })
+    const pigment = { ...scooped, state: 'mixing' as const, ounces: { ...FULL_WHITE, white: 1 } }
+    expect(canChange(scooped, pigment)).toMatchObject({ poured: true, sheenAdded: false })
     const shaking = inSlot('can-3', 'shaker-1', { state: 'shaking', shakeTicks: 0 })
     const done = { ...shaking, shakeTicks: shakeTicks(CONFIG) }
     expect(canChange(shaking, done).shaken).toBe(true)

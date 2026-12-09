@@ -1,31 +1,43 @@
 import {
   CONFIG,
   INGREDIENT_IDS,
+  amountParts,
+  canAmount,
   canStillBecome,
   closestColor,
   colorByCode,
   colorPrice,
   complexity,
+  finishedCanContents,
   formatOunces,
+  mixTotal,
+  mixedBaseContents,
   mixAccuracy,
   materialCost,
   matchColor,
   matchMix,
   noOunces,
+  offByText,
   orderAmounts,
+  paintTarget,
   recipeForAmount,
   recipeOunces,
   recipeParts,
   recipeUnits,
   roundDollars,
   sameOunces,
+  scoopsForSheen,
   sellingPrice,
   sellsAs,
+  sheenForScoops,
   swatchColor,
   toOunces,
+  tolerancesAt,
   totalOunces,
   totalParts,
   type CatalogColor,
+  type IngredientId,
+  type Mix,
   type Ounces,
   type SheenId,
 } from '@/src/sim'
@@ -57,17 +69,49 @@ const PHASE_4_TABLE: [string, string, Partial<Ounces>, number, string][] = [
   ['PUR-05', 'Drama Queen', { white: 1, red: 1, blue: 1, black: 1 }, 4, 'late'],
 ]
 
-/** The Pricing spec's example table: color code, sheen, sale, material cost, gross profit. */
+/**
+ * The Pricing spec's example table: color code, sheen, sale, material cost, gross profit. 8.1: the
+ * costs are a full can's: $3 can + a scoop of powder per $1 + 1 oz of resin + 2 oz of pigments.
+ */
 const PHASE_7_TABLE: [string, SheenId, number, number, number][] = [
-  ['WHT-01', 'matte', 20, 9, 11],
-  ['BLU-02', 'matte', 26, 10, 16],
-  ['PNK-01', 'semiGloss', 31, 11, 20],
-  ['GRN-02', 'satin', 43, 14, 29],
-  ['PUR-04', 'satin', 45, 16, 29],
-  ['PUR-05', 'highGloss', 56, 17, 39],
+  // $3 + $4 + $1 + 2 oz White $2.
+  ['WHT-01', 'matte', 20, 10, 10],
+  // $3 + $4 + $1 + 1.5 oz White $1.50 + 0.5 oz Blue $1 = $10.50 → $11.
+  ['BLU-02', 'matte', 26, 11, 15],
+  // $3 + $1 + $1 + 1.5 oz White $1.50 + 0.5 oz Red $1 = $7.50 → $8.
+  ['PNK-01', 'semiGloss', 31, 8, 23],
+  // $3 + $2 + $1 + 0.5 oz White $0.50 + 1 oz Yellow $2 + 0.5 oz Blue $1 = $9.50 → $10.
+  ['GRN-02', 'satin', 43, 10, 33],
+  // $3 + $2 + $1 + 1 oz Red $2 + 0.5 oz Blue $1 + 0.5 oz Black $1.50 = $10.50 → $11.
+  ['PUR-04', 'satin', 45, 11, 34],
+  // $3 + $0 + $1 + 0.5 oz White $0.50, Red $1, Blue $1, Black $1.50 = $8.
+  ['PUR-05', 'highGloss', 56, 8, 48],
 ]
 
 const oz = (partial: Partial<Ounces>) => toOunces(partial)
+
+/** 8.1: pigments (ounces as people write them) on the right base for `amount` (default 4 oz). */
+const onBase = (pigments: Partial<Ounces>, amount = 400): Mix => {
+  const { water, resin } = amountParts(amount)
+  return { ounces: oz(pigments), water, resin }
+}
+
+/** No paint and no base. */
+const nothing = (): Mix => ({ ounces: noOunces(), water: 0, resin: 0 })
+
+/** `mix` with some parts moved by whole hundredths of an ounce. */
+const shifted = (
+  mix: Readonly<Mix>,
+  change: Partial<Record<IngredientId | 'water' | 'resin', number>>
+): Mix => {
+  const ounces = { ...mix.ounces }
+  for (const id of INGREDIENT_IDS) ounces[id] += change[id] ?? 0
+  return {
+    ounces,
+    water: mix.water + (change.water ?? 0),
+    resin: mix.resin + (change.resin ?? 0),
+  }
+}
 
 describe('the color catalog', () => {
   it('matches the Mixing spec: codes, names, recipes, complexity and unlock groups in order', () => {
@@ -126,117 +170,138 @@ describe('ingredients and sheens', () => {
     expect(ingredients.map((i) => i.name)).toEqual(['White', 'Yellow', 'Blue', 'Red', 'Black'])
   })
 
-  it("have the Pricing spec's premiums and costs", () => {
-    expect(CONFIG.sheens.map((s) => [s.name, s.pricePremium, s.materialCost])).toEqual([
-      ['Matte', 0, 2],
-      ['Semi-Gloss', 5, 3],
+  it("have the Pricing spec's premiums, and (8.1) their scoops of matting powder", () => {
+    expect(CONFIG.sheens.map((s) => [s.name, s.pricePremium, s.scoops])).toEqual([
+      ['Matte', 0, 4],
+      ['Semi-Gloss', 5, 1],
       ['Eggshell', 4, 3],
-      ['Satin', 7, 4],
-      ['High-Gloss', 12, 6],
+      ['Satin', 7, 2],
+      ['High-Gloss', 12, 0],
     ])
   })
 })
 
-describe('matching ounces to the catalog', () => {
-  it('matches every catalog recipe exactly', () => {
+describe('matching paint to the catalog', () => {
+  it('matches every catalog recipe exactly, on its base', () => {
     for (const color of CONFIG.colors) {
-      expect(matchMix(recipeOunces(color))).toEqual({
+      expect(matchMix(paintTarget(color, 400))).toEqual({
         kind: 'color',
         color,
         accuracy: 'perfect',
         amount: 400,
       })
-      expect(matchColor(recipeOunces(color))).toBe(color)
+      expect(matchColor(paintTarget(color, 400))).toBe(color)
     }
   })
 
   it('calls paint far from every recipe a custom mix', () => {
-    expect(matchMix(oz({ white: 2, red: 2 }))).toEqual({ kind: 'custom' })
-    expect(matchMix(oz({ yellow: 1, blue: 1, red: 1, black: 1 }))).toEqual({ kind: 'custom' })
-    expect(matchColor(oz({ white: 1, blue: 3 }))).toBeUndefined()
+    expect(matchMix(onBase({ white: 1, red: 1 }))).toEqual({ kind: 'custom' })
+    expect(matchMix(onBase({ yellow: 0.5, blue: 0.5, red: 0.5, black: 0.5 }))).toEqual({
+      kind: 'custom',
+    })
+    expect(matchColor(onBase({ white: 0.5, blue: 1.5 }))).toBeUndefined()
   })
 
   it('lists the colors a partly filled can can still become', () => {
-    // 7.2: 2.5 oz of White sells as 3 oz of White, and shows as that (the nearest amount).
-    expect(matchMix(oz({ white: 2.5 }))).toMatchObject({ kind: 'color', amount: 300 })
-    // As a full can it's on its way to these.
-    expect(canStillBecome(oz({ white: 2.5 }), CONFIG, 400).map((c) => c.code)).toEqual(
-      CONFIG.colors
-        .filter((c) => (c.recipe.white ?? 0) >= 2 && (c.recipe.white ?? 0) <= 3)
-        .concat(CONFIG.colors.filter((c) => c.recipe.white === 4))
-        .sort((a, b) => CONFIG.colors.indexOf(a) - CONFIG.colors.indexOf(b))
-        .map((c) => c.code)
+    // 7.2: a full base and 1.25 oz of White (3.25 oz) sells as 3 oz of White (each part within
+    // the tolerance at 3 oz), and shows as that (the nearest amount).
+    expect(matchMix(onBase({ white: 1.25 }))).toMatchObject({
+      kind: 'color',
+      color: { code: 'WHT-01' },
+      amount: 300,
+    })
+    // As a full can it's on its way to every color with at least half White.
+    expect(canStillBecome(onBase({ white: 1.25 }), CONFIG, 400).map((c) => c.code)).toEqual(
+      CONFIG.colors.filter((c) => (c.recipe.white ?? 0) >= 2).map((c) => c.code)
     )
-    expect(matchMix(oz({ white: 1, red: 1, black: 1 }))).toMatchObject({
+    expect(matchMix(onBase({ white: 0.5, red: 0.5, black: 0.5 }))).toMatchObject({
       kind: 'partial',
       candidates: [{ code: 'PUR-05' }],
     })
     // Already off every recipe: it can only end up a custom mix.
-    expect(matchMix(oz({ yellow: 1, black: 2 }))).toEqual({ kind: 'custom' })
-    expect(canStillBecome(oz({ yellow: 1, black: 2 }))).toEqual([])
-    expect(matchColor(oz({ white: 1.6 }))).toBeUndefined()
+    expect(matchMix(onBase({ yellow: 0.5, black: 1 }))).toEqual({ kind: 'custom' })
+    expect(canStillBecome(onBase({ yellow: 0.5, black: 1 }))).toEqual([])
+    expect(matchColor(onBase({ white: 0.8 }))).toBeUndefined()
   })
 
   it('knows an empty can', () => {
-    expect(matchMix(noOunces())).toEqual({ kind: 'empty' })
+    expect(matchMix(nothing())).toEqual({ kind: 'empty' })
   })
 
   it('never matches an overfilled or malformed mix', () => {
-    expect(matchMix(oz({ white: 5.01 }))).toEqual({ kind: 'invalid' })
-    expect(matchMix(oz({ white: 4, blue: 1.5 }))).toEqual({ kind: 'invalid' })
-    expect(matchMix({ ...noOunces(), white: 150.5 })).toEqual({ kind: 'invalid' })
-    expect(matchMix(oz({ white: 5, blue: -1 }))).toEqual({ kind: 'invalid' })
-    expect(matchMix(oz({ white: Number.NaN }))).toEqual({ kind: 'invalid' })
-    expect(sellingPrice(oz({ white: 5.01 }), 'matte')).toBeNull()
+    // The base takes 2 oz of the can's 5.
+    expect(matchMix(onBase({ white: 3.01 }))).toEqual({ kind: 'invalid' })
+    expect(matchMix(onBase({ white: 2, blue: 1.5 }))).toEqual({ kind: 'invalid' })
+    expect(matchMix({ ...nothing(), ounces: { ...noOunces(), white: 150.5 } })).toEqual({
+      kind: 'invalid',
+    })
+    expect(matchMix({ ...onBase({ white: 2 }), water: 100.5 })).toEqual({ kind: 'invalid' })
+    expect(matchMix({ ...onBase({ white: 2 }), resin: -1 })).toEqual({ kind: 'invalid' })
+    expect(matchMix(onBase({ white: 3, blue: -1 }))).toEqual({ kind: 'invalid' })
+    expect(matchMix(onBase({ white: Number.NaN }))).toEqual({ kind: 'invalid' })
+    expect(sellingPrice(onBase({ white: 3.01 }), 'matte')).toBeNull()
     // A full can (5 oz) is a mix like any other: here too much White to sell as White.
-    expect(matchMix(oz({ white: 5 }))).toEqual({ kind: 'custom' })
+    expect(matchMix(onBase({ white: 3 }))).toEqual({ kind: 'custom' })
   })
 })
 
 describe('mix accuracy (5.4)', () => {
   const skyBlue = colorByCode('BLU-02')!
+  const sky = paintTarget(skyBlue, 400)
+  const { perfect, sale } = tolerancesAt(400)
 
-  it('is perfect within ±0.25 oz of every ingredient, good within ±0.75, else off', () => {
+  it('is perfect within the perfect tolerance of every part, good within the sale one, else off', () => {
+    // 8.1: ±0.125 oz and ±0.375 oz at a full can (in whole hundredths).
+    expect({ perfect, sale }).toEqual({
+      perfect: toOunces({ white: CONFIG.mixing.perfectToleranceOunces }).white,
+      sale: toOunces({ white: CONFIG.mixing.saleToleranceOunces }).white,
+    })
     // At a full can (7.2: the amount given, whatever the total).
-    const band = (white: number, blue: number) =>
-      mixAccuracy(oz({ white, blue }), skyBlue, CONFIG, 400)
-    expect(band(3, 1)).toBe('perfect')
-    expect(band(3.25, 1)).toBe('perfect')
-    expect(band(2.75, 1.25)).toBe('perfect')
-    expect(band(3.26, 1)).toBe('good')
-    expect(band(3, 0.25)).toBe('good')
-    expect(band(3.75, 1.75)).toBe('good')
-    expect(band(3.76, 1)).toBe('off')
-    expect(band(3, 0.24)).toBe('off')
+    const band = (change: Parameters<typeof shifted>[1]) =>
+      mixAccuracy(shifted(sky, change), skyBlue, CONFIG, 400)
+    expect(band({})).toBe('perfect')
+    expect(band({ white: perfect })).toBe('perfect')
+    expect(band({ white: -perfect, blue: perfect })).toBe('perfect')
+    expect(band({ white: perfect + 1 })).toBe('good')
+    expect(band({ blue: -sale })).toBe('good')
+    expect(band({ white: sale, blue: sale })).toBe('good')
+    expect(band({ white: sale + 1 })).toBe('off')
+    expect(band({ blue: -sale - 1 })).toBe('off')
+    // The base's water and resin count like any pigment (8.1).
+    expect(band({ water: perfect, resin: -perfect })).toBe('perfect')
+    expect(band({ resin: perfect + 1 })).toBe('good')
+    expect(band({ water: -sale })).toBe('good')
+    expect(band({ water: sale + 1 })).toBe('off')
+    expect(band({ resin: -sale - 1 })).toBe('off')
     // Any ingredient not in the recipe counts too.
-    expect(mixAccuracy(oz({ white: 3, blue: 1, yellow: 0.3 }), skyBlue)).toBe('good')
-    expect(mixAccuracy(oz({ white: 3, blue: 1, yellow: 0.8 }), skyBlue)).toBe('off')
+    expect(band({ yellow: sale })).toBe('good')
+    expect(band({ yellow: sale + 1 })).toBe('off')
   })
 
   it('sells as a color within the sale tolerance, and says how well', () => {
-    expect(matchMix(oz({ white: 3.1, blue: 0.9 }))).toEqual({
+    expect(matchMix(onBase({ white: 1.55, blue: 0.45 }))).toEqual({
       kind: 'color',
       color: skyBlue,
       accuracy: 'perfect',
       amount: 400,
     })
-    expect(matchMix(oz({ white: 3.6, blue: 1 }))).toEqual({
+    expect(matchMix(onBase({ white: 1.8, blue: 0.5 }))).toEqual({
       kind: 'color',
       color: skyBlue,
       accuracy: 'good',
       amount: 400,
     })
     // Too far off: no color, and nothing more poured can fix it.
-    expect(matchMix(oz({ white: 3.8, blue: 1 }))).toEqual({ kind: 'custom' })
-    expect(sellsAs(oz({ white: 3.8, blue: 1 }), skyBlue)).toBe(false)
+    expect(matchMix(onBase({ white: 1.9, blue: 0.5 }))).toEqual({ kind: 'custom' })
+    expect(sellsAs(onBase({ white: 1.9, blue: 0.5 }), skyBlue)).toBe(false)
     // Prices go by the color it sells as.
-    expect(sellingPrice(oz({ white: 3.6, blue: 1 }), 'matte')).toBe(26)
+    expect(sellingPrice(onBase({ white: 1.8, blue: 0.5 }), 'matte')).toBe(26)
   })
 
   it('matches the closest catalog color within tolerance', () => {
     const white = colorByCode('WHT-01')!
-    // 3.4 White + 0.6 Blue is within 0.75 oz of both White and Sky Blue, but nearer Sky Blue.
-    const mix = oz({ white: 3.4, blue: 0.6 })
+    // 1.7 White + 0.3 Blue is within 0.375 oz of both White and Sky Blue, but nearer Sky Blue.
+    const mix = onBase({ white: 1.7, blue: 0.3 })
     expect(mixAccuracy(mix, white)).toBe('good')
     expect(closestColor(mix)).toBe(skyBlue)
     expect(matchColor(mix)).toBe(skyBlue)
@@ -244,7 +309,7 @@ describe('mix accuracy (5.4)', () => {
     expect(sellsAs(mix, white)).toBe(false)
     // Halfway between: it counts for either order (a tie favors the item), and shows as the
     // first in the book.
-    const halfway = oz({ white: 3.5, blue: 0.5 })
+    const halfway = onBase({ white: 1.75, blue: 0.25 })
     expect(sellsAs(halfway, skyBlue)).toBe(true)
     expect(sellsAs(halfway, white)).toBe(true)
     expect(matchColor(halfway)).toBe(white)
@@ -253,11 +318,11 @@ describe('mix accuracy (5.4)', () => {
   it('ignores a color nearer overall that the mix is out of tolerance of', () => {
     const moss = colorByCode('GRN-04')!
     const sunny = colorByCode('YLW-01')!
-    // Yellow 2.62, Blue 0.31, Black 0.27: nearer Sunny Side in total (1.96 oz off, but Yellow
-    // 1.38 oz short) than Moss Boss (2.04 oz off, every ingredient within 0.75 oz).
-    // With only full cans on order (7.2: else the closest color is read at 3 oz, nearest 3.2 oz).
+    // On a full base, Yellow 1.31, Blue 0.16, Black 0.13: nearer Sunny Side in total (0.98 oz
+    // off, but Yellow 0.69 oz short) than Moss Boss (1.02 oz off, every part within 0.375 oz).
+    // With only full cans on order (7.2: else the closest color is read at 3 oz, nearest 3.6 oz).
     const full = { ...CONFIG, orderAmountsOunces: [4] }
-    const mix = oz({ yellow: 2.62, blue: 0.31, black: 0.27 })
+    const mix = onBase({ yellow: 1.31, blue: 0.16, black: 0.13 })
     expect(closestColor(mix, full)).toBe(sunny)
     expect(mixAccuracy(mix, sunny, full)).toBe('off')
     expect(mixAccuracy(mix, moss, full)).toBe('good')
@@ -294,18 +359,20 @@ describe('mix accuracy (5.4)', () => {
 
 describe('prices and costs', () => {
   it.each(PHASE_7_TABLE)('%s %s sells for $%i and costs $%i', (code, sheen, sale, cost, profit) => {
-    const ounces = recipeOunces(colorByCode(code)!)
-    expect(sellingPrice(ounces, sheen)).toBe(sale)
-    expect(materialCost(ounces, sheen)).toBe(cost)
+    const can = finishedCanContents(code, sheen)
+    expect(sellingPrice(can, sheen)).toBe(sale)
+    expect(materialCost(can)).toBe(cost)
+    expect(can.cost).toBe(cost)
     expect(sale - cost).toBe(profit)
   })
 
   it('prices every catalog color and sheen in whole dollars', () => {
     for (const color of CONFIG.colors) {
       for (const sheen of CONFIG.sheens) {
-        const price = sellingPrice(recipeOunces(color), sheen.id)
+        const can = finishedCanContents(color.code, sheen.id)
+        const price = sellingPrice(can, sheen.id)
         expect(Number.isInteger(price)).toBe(true)
-        expect(price).toBeGreaterThan(materialCost(recipeOunces(color), sheen.id))
+        expect(price).toBeGreaterThan(materialCost(can))
       }
     }
   })
@@ -340,7 +407,7 @@ describe('prices and costs', () => {
         const prices = orderAmounts().map((a) => colorPrice(color, sheen.id, CONFIG, a))
         for (const price of prices) expect(Number.isInteger(price)).toBe(true)
         expect([...prices].sort((a, b) => a - b)).toEqual(prices)
-        expect(prices.at(-1)).toBe(sellingPrice(recipeOunces(color), sheen.id))
+        expect(prices.at(-1)).toBe(sellingPrice(paintTarget(color, 400), sheen.id))
       }
     }
     // Rounded once, from the unrounded full price: $8 + $12.50 × 3/4 = $17.375 → $17, not the
@@ -355,35 +422,42 @@ describe('prices and costs', () => {
   })
 
   it('sells every color and sheen at every order amount for more than it costs to make (7.3)', () => {
-    // The can and sheen unit cost the same for any amount; the ingredients go by the ounce.
+    // The can and the sheen's scoops cost the same for any amount; resin and pigments go by the
+    // ounce.
     let checked = 0
     for (const color of CONFIG.colors) {
       for (const sheen of CONFIG.sheens) {
         for (const amount of orderAmounts()) {
           const price = colorPrice(color, sheen.id, CONFIG, amount)
-          const cost = materialCost(recipeForAmount(color, amount), sheen.id)
+          const cost = materialCost(finishedCanContents(color.code, sheen.id, CONFIG, amount))
           expect(price, `${color.code} ${sheen.id} ${amount / 100} oz`).toBeGreaterThan(cost)
           checked++
         }
       }
     }
     expect(checked).toBe(CONFIG.colors.length * CONFIG.sheens.length * 4)
-    // 1 oz of White Matte: $11 against $3 + $2 + $1 = $6 (purely by the ounce it'd be $5).
+    // 1 oz of White Matte: $11 against $3 can + 4 scoops $4 + 0.25 oz resin $0.25 + 0.5 oz White
+    // $0.50 = $7.75 → $8 (purely by the ounce it'd sell for $5).
     expect(colorPrice(colorByCode('WHT-01')!, 'matte', CONFIG, 100)).toBe(11)
-    expect(materialCost(recipeForAmount(colorByCode('WHT-01')!, 100), 'matte')).toBe(6)
+    expect(materialCost(finishedCanContents('WHT-01', 'matte', CONFIG, 100))).toBe(8)
   })
 
   it("doesn't price custom mixes or unfinished paint", () => {
-    expect(sellingPrice(oz({ white: 2, red: 2 }), 'matte')).toBeNull()
-    expect(sellingPrice(oz({ white: 1.6 }), 'matte')).toBeNull()
-    expect(sellingPrice(noOunces(), 'matte')).toBeNull()
+    expect(sellingPrice(onBase({ white: 1, red: 1 }), 'matte')).toBeNull()
+    expect(sellingPrice(onBase({ white: 0.8 }), 'matte')).toBeNull()
+    expect(sellingPrice(nothing(), 'matte')).toBeNull()
   })
 
-  it('costs any contents: the can, the sheen if chosen, the ingredients by the ounce', () => {
-    expect(materialCost(noOunces(), null)).toBe(3)
-    expect(materialCost(noOunces(), 'highGloss')).toBe(9)
-    expect(materialCost(oz({ white: 2, red: 2 }), 'matte')).toBe(3 + 2 + 2 + 4)
-    expect(materialCost(oz({ black: 1 }), null)).toBe(6)
+  it('costs any contents: the can, resin by the ounce, powder by the scoop, pigments by the ounce', () => {
+    expect(materialCost({ ounces: noOunces(), resin: 0, scoops: 0 })).toBe(3)
+    expect(materialCost({ ounces: noOunces(), resin: 0, scoops: 4 })).toBe(3 + 4)
+    expect(materialCost({ ounces: noOunces(), resin: 100, scoops: 0 })).toBe(3 + 1)
+    expect(materialCost({ ounces: oz({ white: 1, red: 1 }), resin: 100, scoops: 4 })).toBe(
+      3 + 4 + 1 + 1 + 2
+    )
+    expect(materialCost({ ounces: oz({ black: 1 }), resin: 0, scoops: 0 })).toBe(6)
+    // Water is free: a mixed base costs the can, its resin and its scoops.
+    expect(mixedBaseContents('matte').cost).toBe(3 + 1 + 4)
   })
 
   it('rounds dollars half up', () => {
@@ -398,8 +472,9 @@ describe('prices and costs', () => {
       pricing: { ...CONFIG.pricing, basePrice: 20.25, canCost: 2.25 },
       sheens: CONFIG.sheens.map((s) => (s.id === 'matte' ? { ...s, pricePremium: 0.25 } : s)),
     }
-    expect(sellingPrice(oz({ white: 4 }), 'matte', config)).toBe(21) // 20.5 → 21
-    expect(materialCost(oz({ white: 4 }), 'matte', config)).toBe(8) // 8.25 → 8
+    expect(sellingPrice(onBase({ white: 2 }), 'matte', config)).toBe(21) // 20.5 → 21
+    // $2.25 + 4 scoops $4 + 1 oz resin $1 + 2 oz White $2 = $9.25 → $9.
+    expect(materialCost({ ounces: oz({ white: 2 }), resin: 100, scoops: 4 }, config)).toBe(9)
   })
 })
 
@@ -496,7 +571,130 @@ describe('recipes in parts (7.1)', () => {
     }
     const sky = colorByCode('BLU-02')!
     expect(recipeOunces(sky, big)).toEqual(toOunces({ white: 6, blue: 2 }))
-    expect(matchColor(toOunces({ white: 6, blue: 2 }), big)).toBe(sky)
-    expect(matchColor(toOunces({ white: 3, blue: 1 }), big)).toBeUndefined()
+    // 8.1: an 8 oz can is 2 oz each of water and resin and 4 oz of pigments.
+    expect(paintTarget(sky, 800, big)).toEqual({
+      ounces: toOunces({ white: 3, blue: 1 }),
+      water: 200,
+      resin: 200,
+    })
+    expect(matchColor(paintTarget(sky, 800, big), big)).toBe(sky)
+    expect(matchColor(paintTarget(sky, 400), big)).toBeUndefined()
+  })
+})
+
+describe('8.1 bases', () => {
+  const sheenScoops: [SheenId, number][] = [
+    ['highGloss', 0],
+    ['semiGloss', 1],
+    ['satin', 2],
+    ['eggshell', 3],
+    ['matte', 4],
+  ]
+
+  it.each(sheenScoops)('makes %s from %i scoops of powder, in a can of any size', (sheen, n) => {
+    expect(scoopsForSheen(sheen)).toBe(n)
+    expect(sheenForScoops(n)).toBe(sheen)
+    for (const amount of orderAmounts()) {
+      const base = mixedBaseContents(sheen, CONFIG, amount)
+      expect(base.scoops).toBe(n)
+      expect(sheenForScoops(base.scoops)).toBe(sheen)
+      expect(finishedCanContents('BLU-02', sheen, CONFIG, amount).scoops).toBe(n)
+    }
+  })
+
+  it('makes no sheen from a count of scoops no sheen takes', () => {
+    for (const n of [5, 6, -1, 1.5, Number.NaN]) expect(sheenForScoops(n)).toBeNull()
+  })
+
+  const butterUp = colorByCode('YLW-02')!
+
+  describe.each(orderAmounts())('at %i hundredths of an ounce', (amount) => {
+    const target = paintTarget(butterUp, amount)
+    const parts = amountParts(amount)
+    const { perfect, sale } = tolerancesAt(amount)
+    const isButterUp = (mix: Mix) => sellsAs(mix, butterUp, CONFIG, amount)
+    // Not shown as Butter Up at this amount (7.2: it may still be within the tolerances of a
+    // neighbouring amount, whose base is only a quarter of 1 oz away).
+    const shownAsButterUp = (mix: Mix) => {
+      const match = matchMix(mix)
+      return match.kind === 'color' && match.color === butterUp && match.amount === amount
+    }
+
+    it('is a quarter water, a quarter resin and the recipe scaled to the other half', () => {
+      expect(parts.water + parts.resin + parts.pigments).toBe(amount)
+      expect(target).toEqual({
+        ounces: recipeForAmount(butterUp, parts.pigments),
+        water: parts.water,
+        resin: parts.resin,
+      })
+      expect(mixTotal(target)).toBe(amount)
+    })
+
+    it('calls exactly the right base and pigments the color, perfect', () => {
+      expect(matchMix(target)).toEqual({
+        kind: 'color',
+        color: butterUp,
+        accuracy: 'perfect',
+        amount,
+      })
+      expect(isButterUp(target)).toBe(true)
+      expect(offByText(target, butterUp.code, CONFIG, amount)).toBe('')
+    })
+
+    it('refuses a base off by more than the sale tolerance, naming the part', () => {
+      for (const off of [sale + 1, -sale - 1]) {
+        const resin = shifted(target, { resin: off })
+        expect(isButterUp(resin)).toBe(false)
+        expect(mixAccuracy(resin, butterUp, CONFIG, amount)).toBe('off')
+        expect(shownAsButterUp(resin)).toBe(false)
+        expect(offByText(resin, butterUp.code, CONFIG, amount)).toBe(
+          `Resin ${formatOunces(target.resin + off)} oz (needs ${formatOunces(target.resin)})`
+        )
+        const water = shifted(target, { water: off })
+        expect(isButterUp(water)).toBe(false)
+        expect(shownAsButterUp(water)).toBe(false)
+        expect(offByText(water, butterUp.code, CONFIG, amount)).toBe(
+          `Water ${formatOunces(target.water + off)} oz (needs ${formatOunces(target.water)})`
+        )
+      }
+      // Both off: water first, then resin.
+      const both = shifted(target, { water: sale + 1, resin: sale + 1 })
+      expect(offByText(both, butterUp.code, CONFIG, amount)).toMatch(/^Water .*, Resin .*\)$/)
+    })
+
+    it('refuses pigments off by more than the sale tolerance on the right base', () => {
+      for (const change of [{ white: sale + 1 }, { white: -sale - 1 }, { blue: sale + 1 }]) {
+        const mix = shifted(target, change)
+        expect(isButterUp(mix)).toBe(false)
+        expect(shownAsButterUp(mix)).toBe(false)
+      }
+    })
+
+    it('sells a base and pigments both within the tolerances, perfect only within the perfect one', () => {
+      const close = shifted(target, { water: perfect, resin: -perfect, white: perfect })
+      expect(mixAccuracy(close, butterUp, CONFIG, amount)).toBe('perfect')
+      expect(isButterUp(close)).toBe(true)
+      expect(shownAsButterUp(close)).toBe(true)
+      const fair = shifted(target, { water: sale, resin: -sale, white: -sale, yellow: sale })
+      expect(mixAccuracy(fair, butterUp, CONFIG, amount)).toBe('good')
+      expect(isButterUp(fair)).toBe(true)
+      expect(shownAsButterUp(fair)).toBe(true)
+      expect(offByText(fair, butterUp.code, CONFIG, amount)).toBe('')
+    })
+
+    it("doesn't count the powder's scoops in the amount", () => {
+      for (const sheen of CONFIG.sheens) {
+        const can = finishedCanContents(butterUp.code, sheen.id, CONFIG, amount)
+        expect(can.scoops).toBe(sheen.scoops)
+        expect(mixTotal(can)).toBe(amount)
+        expect(canAmount(can)).toBe(amount)
+        expect(matchMix(can)).toEqual({
+          kind: 'color',
+          color: butterUp,
+          accuracy: 'perfect',
+          amount,
+        })
+      }
+    })
   })
 })

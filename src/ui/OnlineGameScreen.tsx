@@ -200,7 +200,7 @@ export default function OnlineGameScreen({
   // The Menu button works (else the info panel offers Leave game itself).
   const menuReachable = hasMenu && running && view.link === 'connected'
   // A production panel is open: Esc closes it instead of opening the menu.
-  const panelOpen = hud.mixer !== null || hud.sheenPicker !== null || hud.supplyPicker !== null
+  const panelOpen = hud.mixer !== null || hud.supplyPicker !== null
   const keysActive = running && !paused && !panelOpen
   const openMenu = useCallback(() => onOpenMenu?.('menu'), [onOpenMenu])
   // The quick message list goes with the game: closed once the room ends.

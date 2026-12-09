@@ -18,7 +18,7 @@ import {
   type Can,
   type Config,
   type GameState,
-  type IngredientId,
+  type PourId,
   type MachineMove,
   type Player,
   type PlayerId,
@@ -139,7 +139,7 @@ interface SentInput {
   /** It closed the mixer panel (Cancel or Take), so the host lets the player go then. */
   unlocks: boolean
   /** The canister key it held at the mixer panel, if any (5.4). */
-  pour: IngredientId | null
+  pour: PourId | null
   /** It pressed Interact to take the order at the register (6.4: predicted until acked). */
   takesOrder: boolean
 }
@@ -179,7 +179,6 @@ export function createGuestGame({
   const listeners = new Set<() => void>()
   const selectHud = () =>
     selectPlayerHud(view, selfId, config, {
-      sheenPickerOpen: panels.sheenPickerOpen,
       supplyPickerFor: panels.supplyPickerFor,
       notice: panels.notice,
       moveWaiting: panels.moveWaiting,
@@ -283,12 +282,9 @@ export function createGuestGame({
         // A key command goes with the focus shown right now; with nothing it applies to, it's
         // dropped (so is one that can only be refused).
         const focus = findFocus(view, selfId, config)
-        const usable =
-          focusActs(focus) && (focus.action !== 'chooseSheen' || read.sheen !== undefined)
-        if (usable) {
+        if (focusActs(focus)) {
           sent.action = action
           sent.seenFocus = focus
-          if (focus.action === 'chooseSheen') sent.sheen = read.sheen
           if (focus.action === 'takeSupply' && read.supply !== undefined) sent.supply = read.supply
         }
       } else if (action === 'dayReady' && read.ready !== undefined && read.readyFor) {
@@ -425,7 +421,6 @@ export function createGuestGame({
     },
     sendPanel: (command) => panels.send(command),
     setPour: (ingredient) => panels.setPour(ingredient),
-    closeSheenPicker: () => panels.closeSheenPicker(),
     closeSupplyPicker: () => panels.closeSupplyPicker(),
     signals: signals.board,
     sendSignal(request) {
