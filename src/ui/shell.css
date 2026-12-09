@@ -1683,9 +1683,11 @@
 /* The base station's panel (8.2): the mixer's dispenser with a water tank, a resin canister and
    a powder hopper, and the base in the cup. The tanks and the cup have faint hatching on their
    back wall, which shows through clear water, hardly through resin, and less through a mixed
-   base the more powder it has. */
+   base the more powder it has. 8.3: the mixer's cup too, its base showing it until the
+   pigments make the paint opaque. */
 .base-tank,
-.base-cup .cup-body {
+.base-cup .cup-body,
+.mixer-cup .cup-body {
   background: repeating-linear-gradient(135deg, #fff 0 5px, #dfe5ea 5px 6.5px);
 }
 

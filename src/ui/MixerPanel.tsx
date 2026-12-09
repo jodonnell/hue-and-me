@@ -6,20 +6,20 @@ import {
   canCapacityUnits,
   colorByCode,
   formatOunces,
-  recipeForAmount,
+  mixTotal,
+  paintTarget,
   recipeParts,
   recipeUnits,
-  swatchColor,
   toUnits,
-  totalOunces,
   type CatalogColor,
   type IngredientId,
-  type Ounces,
 } from '@/src/sim'
+import { canPaintLook } from '@/src/render/baseLook'
 import { PartsList } from './ColorBook'
 import { IngredientSymbol } from './IngredientSymbol'
 import { choiceKeyLabel, digitOf, ignoredKey, useFocusPanel, type PanelGame } from './panelKeys'
-import { cssColor, ingredientName, keyLabel, mainKeyLabel, partsText } from './prompts'
+import { nearestBaseTarget, pigmentMarks } from './mixerCup'
+import { cssAlpha, cssColor, ingredientName, keyLabel, mainKeyLabel, partsText } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
 
 /*
@@ -32,6 +32,12 @@ import { useKeyLayout, useSettings } from './settingsContext'
  * one's parts (7.1: "3 parts White, 1 part Yellow"), whose marks on the cup show where each
  * ingredient should reach in ounces for the amount the order asks for (7.2; a pinned color is a
  * full can).
+ *
+ * 8.3: the can arrives with its prepared base in it (water and resin, mixed), so the cup starts
+ * half full against the chosen amount; the pigments' marks stand on top of the base (2 oz of
+ * pigments on a 4 oz can's 2 oz base), the pigments raise the fill, and the whole can is one
+ * colour drawn from the base's off-white towards the pigments' own mix, exactly the catalog
+ * swatch once the pigments are half the can (`canPaintLook`).
  *
  * Holding a canister's key (or the mouse button or a finger on it) pours that ingredient until
  * it's let go; the session sends the held canister with each tick's input (`setPour`). Nothing
@@ -108,11 +114,13 @@ export function MixerPanel({
   /** The canister held down (by key or pointer), if any. */
   const held = useRef<IngredientId | null>(null)
   const targets = targetOptions(panel, pinnedColors)
-  const target = targets.find((t) => t.key === choice) ?? targets[0] ?? null
-  // 7.2: the marks are the recipe scaled to the chosen order's amount (2 oz of Butter Up: White
-  // up to 1.5, then Yellow to 2).
-  const recipe = target ? recipeForAmount(target.color, target.amount) : null
-  const inCan = totalOunces(panel.ounces)
+  const base = panel.water + panel.resin
+  // 8.3: until one is picked, the target whose amount takes the base in the can.
+  const target = targets.find((t) => t.key === choice) ?? nearestBaseTarget(targets, base)
+  // 7.2, 8.3: the marks are the pigments for the chosen order's amount, on top of the base (a
+  // 4 oz can of Butter Up on its 2 oz base: White up to 3.5, then Yellow to 4).
+  const marks = target ? pigmentMarks(base, paintTarget(target.color, target.amount).ounces) : []
+  const inCan = mixTotal(panel)
 
   const pour = (id: IngredientId | null) => {
     held.current = disabled ? null : id
@@ -260,8 +268,8 @@ export function MixerPanel({
       </div>
       <div className="dispenser-body">
         <MeasuringCup
-          ounces={panel.ounces}
-          recipe={recipe}
+          panel={panel}
+          marks={marks}
           parts={target ? recipeParts(target.color) : null}
           pouring={
             panel.pouring && INGREDIENT_IDS.some((id) => id === panel.pouring)
@@ -319,38 +327,30 @@ export function MixerPanel({
   )
 }
 
-/** Each ingredient with paint, stacked in ingredient order: where it starts and ends. */
-function stacked(ounces: Ounces): { id: IngredientId; from: number; to: number }[] {
-  const ids = INGREDIENT_IDS.filter((id) => ounces[id] > 0)
-  return ids.map((id, i) => {
-    const from = ids.slice(0, i).reduce((sum, before) => sum + ounces[before], 0)
-    return { id, from, to: from + ounces[id] }
-  })
-}
-
 /** The stream's width in pixels at a flow (0..1 of the full rate): 2 px trickling to 8 px full. */
 function streamWidth(flow: number): number {
   return Math.round(2 + 6 * Math.min(1, Math.max(0, flow)))
 }
 
 /**
- * The can as a measuring cup: a line every ounce up to the can's capacity, the paint as one
- * mixed color (the sim's `swatchColor`, as the cans in the store are drawn: white with a little
- * blue is a bluer white), the recipe's marks (its parts scaled to the target's amount: where each
- * ingredient should reach when poured in that order) as dashed lines, and a stream while
- * pouring, thicker the faster it flows (5.11: it eases up while a canister is held and thins out
- * after it's let go).
+ * The can as a measuring cup: a line every ounce up to the can's capacity, the faint graduations
+ * on its back wall showing through, everything in the can (8.3: its base and the pigments on it)
+ * as one mixed colour (`canPaintLook`: a translucent off-white base, the pigments' own mix once
+ * they're half the can, as the cans' tags in the store show it), the pigments' marks (the recipe
+ * scaled to the target's amount, on top of the base: where each ingredient should reach when
+ * poured in that order) as dashed lines, and a stream while pouring, thicker the faster it flows
+ * (5.11: it eases up while a canister is held and thins out after it's let go).
  */
 function MeasuringCup({
-  ounces,
-  recipe,
+  panel,
+  marks,
   parts,
   pouring,
   flow,
 }: {
-  ounces: Ounces
-  /** The recipe scaled to the can's amount, in hundredths of an ounce. */
-  recipe: Ounces | null
+  panel: Readonly<MixerPanelHud>
+  /** Where each pigment should reach, in hundredths of an ounce from the bottom. */
+  marks: readonly { id: IngredientId; at: number }[]
   /** The same recipe in parts, for the marks' labels. */
   parts: Readonly<Record<IngredientId, number>> | null
   pouring: IngredientId | null
@@ -359,12 +359,11 @@ function MeasuringCup({
   const capacity = canCapacityUnits()
   const lines = Array.from({ length: CONFIG.mixing.canCapacityOunces }, (_, i) => i + 1)
   const share = (units: number) => `${(Math.min(units, capacity) / capacity) * 100}%`
-  const mixed = swatchColor(ounces)
-  const marks = recipe ? stacked(recipe).map(({ id, to }) => ({ id, at: to })) : []
-  const total = totalOunces(ounces)
+  const look = canPaintLook(panel)
+  const total = mixTotal(panel)
   return (
     <div
-      className="measuring-cup"
+      className="measuring-cup mixer-cup"
       role="img"
       aria-label={`The can: ${formatOunces(total)} oz of ${formatOunces(capacity)}`}
     >
@@ -380,11 +379,18 @@ function MeasuringCup({
         />
       )}
       <div className="cup-body">
-        {mixed !== null && (
+        {look !== null && (
           <span
             className="cup-paint"
-            style={{ bottom: 0, height: share(total), background: cssColor(mixed) }}
-          />
+            data-opacity={look.opacity.toFixed(2)}
+            style={{
+              bottom: 0,
+              height: share(total),
+              background: cssAlpha(look.color, look.opacity),
+            }}
+          >
+            <span className="base-gloss" style={{ opacity: look.gloss }} />
+          </span>
         )}
         {lines.map((oz) => (
           <span

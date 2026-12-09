@@ -4,6 +4,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 
 ## Open
 
+- **Open can's top while pigments go in (8.3).** In the store an open can's top is still plain white paint; the whole-can colour shows in the mixer panel's cup, the can's tag and the carried-can swatch. Default: as described. Alternative: tint the open can's top in the world with the whole-can colour.
+- **The mixer's icon over a base alone (8.3).** Default: once a mixed base is in the mixer, the icon above it shows the whole can ("2 oz", with the base's off-white swatch). Alternative: hide it until the first pigment goes in, as 8.1 did.
 - **Wall lamp over the base station (8.2).** The lamp on the back wall above the base station hid its tanks, so no wall lamp now hangs over the base station or a mixer (it drops the lamp at x = 2; the corner over the can supply is a little darker). Default: as described. Alternative: keep every lamp and make the containers shorter.
 - **Base station levels before 8.4 (8.2).** Default: the resin canister and powder hopper (in the world and on the panel) show the warehouse's resin and powder as a share of the store's storage room; the water tank is always full. 8.4 switches them to the station's own levels.
 - **Base panel targets (8.2).** Default: the open order items no can is on yet ("#3 (mine) 4 oz Satin", mine first, up to 4), or "Full can 4 oz" when there are none; the cup marks water up to a quarter of the amount, then resin up to half, and the pips over the scoop count outline the chosen sheen's scoops. Alternative: list each amount and sheen once, without order numbers.

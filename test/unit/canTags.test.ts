@@ -11,6 +11,7 @@ import {
   type GameState,
   type Mix,
 } from '@/src/sim'
+import { canPaintColor, mixedBaseLook } from '@/src/render/baseLook'
 import { testCan } from './simHelpers'
 
 function withCans(cans: Can[]): GameState {
@@ -105,9 +106,27 @@ describe('can tags (code text on cans)', () => {
       {
         canId: 'can-5',
         text: 'Water 1 · Resin 1 · W0.8 · 2.8 oz',
-        swatch: swatchColor(partial.ounces),
+        // 8.3: the whole can, its base lightening White that is short of half the can.
+        swatch: canPaintColor(partial),
         ...plain,
       },
     ])
+  })
+
+  it('give each tag the whole can’s colour: the base, then the swatch once pigmented (8.3)', () => {
+    const tagged = (contents: Partial<Can>) =>
+      canTags(withCans([testCan('can-1', { kind: 'player', playerId: 'p1' }, contents)]))[0]
+    // A mixed base: its off-white.
+    expect(tagged(mixedBaseContents('matte')).swatch).toBe(mixedBaseLook(4).color)
+    // An unmixed base has no one colour yet, even water alone.
+    expect(tagged({ ...mixedBaseContents('matte'), state: 'base' }).swatch).toBeNull()
+    expect(
+      tagged({ ...mixedBaseContents('matte'), resin: 0, state: 'baseShaking' }).swatch
+    ).toBeNull()
+    // A correct can, open or finished, is exactly its catalog swatch.
+    expect(tagged({ ...SKY_BLUE, state: 'mixing' }).swatch).toBe(swatchColor(SKY_BLUE.ounces))
+    expect(tagged({ ...paintTarget(SKY, 200), state: 'finished' }).swatch).toBe(
+      swatchColor(SKY_BLUE.ounces)
+    )
   })
 })

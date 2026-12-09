@@ -6,18 +6,19 @@ import {
   isAutoLid,
   matchCan,
   sealTicks,
-  shakerTicks,
+  inShaker,
+  shakerRunTicks,
+  shakeTotal,
   formatOunces,
   pourAt,
   productionOpen,
-  shakeTicks,
   shakingDone,
-  swatchColor,
-  totalOunces,
+  mixTotal,
   type Config,
   type GameState,
   upgradedConfig,
 } from '@/src/sim'
+import { canPaintColor } from './baseLook'
 
 /*
  * What the machines show above them, worked out from sim state alone so it can be tested without
@@ -48,8 +49,8 @@ export function mixerIcons(state: GameState, config: Config = CONFIG): MixerIcon
   for (const station of state.layout.stations) {
     if (station.type !== 'mixer') continue
     const can = canInSlot(state, station.id, 0)
-    const target = can?.ounces
-    if (!can || !target || totalOunces(target) === 0) continue
+    // 8.3: the whole can, its base included: a base waiting for pigments shows too.
+    if (!can || mixTotal(can) === 0) continue
     // 7.2: while it's being mixed, only a full can is named as a color (see `matchCan`).
     const match = matchCan(can, config)
     const text =
@@ -57,12 +58,12 @@ export function mixerIcons(state: GameState, config: Config = CONFIG): MixerIcon
         ? `${formatOunces(match.amount)} oz ${match.color.code} ${match.color.name}${match.accuracy === 'perfect' ? ' ★' : ''}`
         : match.kind === 'custom'
           ? 'Custom mix'
-          : `${formatOunces(totalOunces(target))} oz`
+          : `${formatOunces(mixTotal(can))} oz`
     const pouring = pourAt(state, station.id, 0) !== undefined
     icons.push({
       stationId: station.id,
       text,
-      swatch: swatchColor(target, config),
+      swatch: canPaintColor(can, config),
       pouring: pouring && working,
       paused: pouring && !working,
     })
@@ -93,7 +94,15 @@ export interface ShakerGauge {
   done: boolean
   /** True while an unfinished shake is held because production has stopped (outside hours). */
   paused: boolean
+  /**
+   * Which of the shaker's two runs (8.3): an open base's short mix (`base`) or the lidded paint's
+   * full shake (`paint`).
+   */
+  run: ShakerRun
 }
+
+/** The shaker's two runs: a short base mix, or the full paint shake (8.1). */
+export type ShakerRun = 'base' | 'paint'
 
 /** Seconds of hammering per blow of the mallet (looks only, so it lives here, not in sim config). */
 export const HAMMER_BLOW_SECONDS = 0.25
@@ -146,7 +155,8 @@ export function lidGauges(state: GameState, base: Config = CONFIG): LidGauge[] {
 
 /**
  * A clock for each shaker slot with a can in it (running, or done and waiting to be taken out),
- * counting this machine's time (an express shaker's clock runs out sooner).
+ * counting this machine's time (an express shaker's clock runs out sooner); 8.3: an open base's
+ * short mix as well as the paint's full shake, each with its own clock (`run`).
  */
 export function shakerGauges(state: GameState, base: Config = CONFIG): ShakerGauge[] {
   // 6.9: machine times as the store's upgrades make them.
@@ -155,19 +165,21 @@ export function shakerGauges(state: GameState, base: Config = CONFIG): ShakerGau
   const working = productionOpen(state)
   for (const station of state.layout.stations) {
     if (station.type !== 'shaker') continue
-    const total = shakerTicks(station, config)
     for (let slot = 0; slot < station.slots; slot++) {
       const can = canInSlot(state, station.id, slot)
-      if (!can || can.state !== 'shaking') continue
+      // 8.3: a base's short mix runs the shaker too.
+      if (!can || !inShaker(can)) continue
+      const total = shakerRunTicks(can, station, config)
       const done = shakingDone(can, config)
       gauges.push({
         stationId: station.id,
         slot,
         canId: can.id,
-        ticks: done ? total : ownTicks(can.shakeTicks, shakeTicks(config), total),
+        ticks: done ? total : ownTicks(can.shakeTicks, shakeTotal(can, config), total),
         total,
         done,
         paused: !working && !done,
+        run: can.state === 'baseShaking' ? 'base' : 'paint',
       })
     }
   }

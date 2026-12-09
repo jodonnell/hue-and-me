@@ -358,6 +358,14 @@ export function cssColor(rgb: number | null): string {
   return rgb === null ? 'transparent' : `#${rgb.toString(16).padStart(6, '0')}`
 }
 
+/** A CSS colour with an alpha, from 0xRRGGBB. */
+export function cssAlpha(rgb: number, alpha: number): string {
+  const r = (rgb >> 16) & 0xff
+  const g = (rgb >> 8) & 0xff
+  const b = rgb & 0xff
+  return `rgba(${r}, ${g}, ${b}, ${Math.round(alpha * 100) / 100})`
+}
+
 /**
  * Short names for the hints, so they fit two to a row in the bottom-right corner; each hint's
  * accessible name and tooltip keep the full one ("Tab Recipe book").

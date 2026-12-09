@@ -1,5 +1,6 @@
 import type { KeyBindings, PlayerHud } from '@/src/session'
-import { carriedName, swatchColor, type Apron } from '@/src/sim'
+import { canPaintColor } from '@/src/render/baseLook'
+import { carriedName, type Apron } from '@/src/sim'
 import { describeCarrying, hudPrompt } from './prompts'
 import { useKeyLayout } from './settingsContext'
 
@@ -27,7 +28,8 @@ function hex(color: number): string {
 export function PlayerHudPanel({ name, apron = 'teal', hud, bindings }: PlayerHudPanelProps) {
   const prompt = hudPrompt(hud, bindings, useKeyLayout())
   const { carrying } = hud
-  const swatch = carrying ? swatchColor(carrying.ounces) : null
+  // 8.3: the whole can's colour, its base included, as its tag in the store shows it.
+  const swatch = carrying ? canPaintColor(carrying) : null
   return (
     <section className={`player-hud apron-${apron}`} aria-label="Player status">
       <p className="player-hud-top">

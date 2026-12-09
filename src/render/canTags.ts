@@ -9,14 +9,13 @@ import {
   mixTotal,
   sheenForScoops,
   storedPaintMatches,
-  swatchColor,
-  totalOunces,
   type Can,
   type Config,
   type Focus,
   type GameState,
   type Station,
 } from '@/src/sim'
+import { canPaintColor } from './baseLook'
 
 /*
  * The small tag on each can of mixed paint (the Mixing spec's accessibility rules): the color's
@@ -133,7 +132,8 @@ export function canTags(state: GameState, config: Config = CONFIG): CanTag[] {
       canId: can.id,
       // The sheen after the code, a perfect mix's star last ("BLU-02 M ★").
       text: sheen ? text.replace(/( ★)?$/, ` ${sheen.shortName}$1`) : text,
-      swatch: swatchColor(can.ounces, config),
+      // 8.3: the whole can's colour, its base included.
+      swatch: canPaintColor(can, config),
       forOrder: stored.get(can.id) ?? null,
       raised: shelf !== null && location.kind === 'slot' && raisedTag(shelf, location.slot, config),
     })
@@ -190,6 +190,6 @@ export function shelfCard(
     title,
     detail: `${sheen}${unfinished}`,
     forOrder,
-    swatch: totalOunces(can.ounces) > 0 ? swatchColor(can.ounces, config) : null,
+    swatch: canPaintColor(can, config),
   }
 }

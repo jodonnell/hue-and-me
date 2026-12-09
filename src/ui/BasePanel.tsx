@@ -30,7 +30,7 @@ import {
 import { BaseSymbol } from './BaseSymbol'
 import { baseMarks, baseTargets, scoopText } from './baseText'
 import { choiceKeyLabel, digitOf, ignoredKey, useFocusPanel, type PanelGame } from './panelKeys'
-import { cssColor, keyLabel, mainKeyLabel, sheenName } from './prompts'
+import { cssAlpha, cssColor, keyLabel, mainKeyLabel, sheenName } from './prompts'
 import { useKeyLayout } from './settingsContext'
 
 /*
@@ -357,14 +357,6 @@ function ScoopCount({
 /** The stream's width in pixels at a flow (0..1 of the full rate), as on the mixer's cup. */
 function streamWidth(flow: number): number {
   return Math.round(2 + 6 * Math.min(1, Math.max(0, flow)))
-}
-
-/** A CSS colour with an alpha, from 0xRRGGBB. */
-function cssAlpha(rgb: number, alpha: number): string {
-  const r = (rgb >> 16) & 0xff
-  const g = (rgb >> 8) & 0xff
-  const b = rgb & 0xff
-  return `rgba(${r}, ${g}, ${b}, ${Math.round(alpha * 100) / 100})`
 }
 
 /**

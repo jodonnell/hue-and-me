@@ -20,10 +20,11 @@ import {
   releaseAllMixerLocks,
   releaseMixerLock,
 } from '@/src/sim/mixer'
-import { materialCost, mixTotal, toOunces, toUnits } from '@/src/sim/paint'
+import { materialCost, mixTotal, swatchColor, toOunces, toUnits } from '@/src/sim/paint'
 import { restock } from '@/src/sim/cans'
 import { sanitizeInput } from '@/src/sim/movement'
 import { mixerIcons } from '@/src/render/machineIcons'
+import { mixedBaseLook } from '@/src/render/baseLook'
 import type { Can, GameState, PlayerId, PlayerInput, PourId } from '@/src/sim/types'
 import { gameWithPlayers, isPlainJson, player, testCan } from './simHelpers'
 
@@ -763,9 +764,17 @@ describe('debug restock', () => {
 })
 
 describe('mixer icon', () => {
-  it('shows nothing for a base with no pigments in it', () => {
-    expect(mixerIcons(game(AT_MIXER, PARKED, [mixerCan()]))).toEqual([])
-    expect(mixerIcons(openAtMixer(game(AT_MIXER, PARKED, [mixerCan()])))).toEqual([])
+  it('shows a base waiting for pigments: the whole can, in the base’s look (8.3)', () => {
+    const icon = {
+      stationId: 'mixer-1',
+      text: '2 oz',
+      swatch: mixedBaseLook(4).color,
+      pouring: false,
+      paused: false,
+    }
+    expect(mixerIcons(game(AT_MIXER, PARKED, [mixerCan()]))).toEqual([icon])
+    expect(mixerIcons(openAtMixer(game(AT_MIXER, PARKED, [mixerCan()])))).toEqual([icon])
+    expect(mixerIcons(game(AT_MIXER, PARKED, []))).toEqual([])
   })
 
   it('shows what is in the can, and pouring while a canister is held', () => {
@@ -774,7 +783,8 @@ describe('mixer icon', () => {
     expect(mixerIcons(state)).toEqual([
       {
         stationId: 'mixer-1',
-        text: '0.7 oz',
+        // 8.3: the whole can, its 2 oz base and the White on it.
+        text: '2.7 oz',
         swatch: expect.any(Number),
         pouring: true,
         paused: false,
@@ -786,7 +796,7 @@ describe('mixer icon', () => {
     expect(mixerIcons(state)[0].pouring).toBe(true)
     state = steps(state, TAIL_TICKS)
     expect(mixerIcons(state)[0]).toMatchObject({
-      text: expect.stringMatching(/^0\.\d oz$|^1 oz$/),
+      text: expect.stringMatching(/^2\.\d oz$|^3 oz$/),
       pouring: false,
     })
   })
@@ -803,9 +813,9 @@ describe('mixer icon', () => {
     const partial = game(AT_MIXER, PARKED, [
       mixerCan({ ounces: toOunces({ white: 0.8 }), state: 'mixing' }),
     ])
-    expect(mixerIcons(partial)[0].text).toBe('0.8 oz')
-    // 7.2: while it's being mixed, a small amount shows what's been poured (pigments only), even
-    // one that would sell as 2 oz of Sky Blue.
+    expect(mixerIcons(partial)[0].text).toBe('2.8 oz')
+    // 7.2: while it's being mixed, a small amount shows what's been poured (8.3: the whole can),
+    // even one that would sell as 2 oz of Sky Blue.
     const small = game(AT_MIXER, PARKED, [
       mixerCan({
         ...mixedBaseContents('matte', CONFIG, 200),
@@ -813,6 +823,8 @@ describe('mixer icon', () => {
         state: 'mixing',
       }),
     ])
-    expect(mixerIcons(small)[0].text).toBe('1 oz')
+    expect(mixerIcons(small)[0].text).toBe('2 oz')
+    // Its swatch is the whole can's: Sky Blue's own swatch, the pigments being half of it.
+    expect(mixerIcons(small)[0].swatch).toBe(swatchColor(toOunces({ white: 0.75, blue: 0.25 })))
   })
 })

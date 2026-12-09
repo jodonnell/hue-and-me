@@ -9,7 +9,7 @@ import {
   type PlayerHud,
   createSignalChannel,
 } from '../../src/session'
-import { createGame, swatchColor, toOunces, type Ounces } from '../../src/sim'
+import { createGame, toOunces, type Ounces } from '../../src/sim'
 import OnlineGameScreen from '../../src/ui/OnlineGameScreen'
 import { ProductionPanels } from '../../src/ui/ProductionPanels'
 import { baseMarks, scoopText } from '../../src/ui/baseText'
@@ -106,13 +106,14 @@ describe('the mixer panel (dispenser)', () => {
   it('shows the recipe to aim at and a measuring cup with 1 oz lines', () => {
     setup({ ...BASE, mixer: MIXER })
     expect(screen.getByRole('radio', { name: /#3 4 oz Butter Up/ })).toBeChecked()
-    const cup = screen.getByRole('img', { name: 'The can: 0 oz of 5' })
+    // 8.3: the can comes with its 2 oz base in it.
+    const cup = screen.getByRole('img', { name: 'The can: 2 oz of 5' })
     expect(cup).toHaveTextContent(/1 oz.*2 oz.*3 oz.*4 oz.*5 oz/)
     // Butter Up's marks: White, then Yellow.
     expect(cup.querySelectorAll('.cup-mark')).toHaveLength(2)
   })
 
-  it('gives the chosen recipe in parts (7.1), its marks where a full can reaches in ounces', () => {
+  it('gives the chosen recipe in parts (7.1), its marks where a full can’s pigments reach on its base', () => {
     setup({
       ...BASE,
       mixer: {
@@ -136,12 +137,13 @@ describe('the mixer panel (dispenser)', () => {
     expect(recipe()).toHaveTextContent('3 parts White, 1 part Yellow')
     expect(recipe()).not.toHaveTextContent(/oz/)
     const marks = () => [...panel.querySelectorAll('.cup-mark')].map((m) => m.getAttribute('title'))
-    expect(marks()).toEqual(['White: 3 parts, up to 3 oz', 'Yellow: 1 part, up to 4 oz'])
+    // 8.3: 2 oz of pigments on the 2 oz base: White 1.5 oz to 3.5, Yellow 0.5 oz to 4.
+    expect(marks()).toEqual(['White: 3 parts, up to 3.5 oz', 'Yellow: 1 part, up to 4 oz'])
     fireEvent.click(screen.getByRole('radio', { name: /#4 \(mine\) 4 oz Guac Talk/ }))
     expect(recipe()).toHaveTextContent('1 part White, 2 parts Yellow, 1 part Blue')
     expect(marks()).toEqual([
-      'White: 1 part, up to 1 oz',
-      'Yellow: 2 parts, up to 3 oz',
+      'White: 1 part, up to 2.5 oz',
+      'Yellow: 2 parts, up to 3.5 oz',
       'Blue: 1 part, up to 4 oz',
     ])
   })
@@ -151,6 +153,9 @@ describe('the mixer panel (dispenser)', () => {
       ...BASE,
       mixer: {
         ...MIXER,
+        // A 2 oz can's 1 oz base.
+        water: 50,
+        resin: 50,
         targets: [
           {
             orderNumber: 5,
@@ -166,14 +171,14 @@ describe('the mixer panel (dispenser)', () => {
     })
     const panel = screen.getByRole('dialog', { name: 'Mixer' })
     expect(screen.getByRole('radio', { name: /#5 2 oz Butter Up/ })).toBeChecked()
-    // White up to 1.5, then Yellow to 2.
+    // 1 oz of pigments on the 1 oz base: White up to 1.75, then Yellow to 2.
     const marks = [...panel.querySelectorAll('.cup-mark')]
     expect(marks.map((m) => m.getAttribute('title'))).toEqual([
-      'White: 3 parts, up to 1.5 oz',
+      'White: 3 parts, up to 1.8 oz',
       'Yellow: 1 part, up to 2 oz',
     ])
-    // Drawn at 1.5 and 2 of the cup's 5 oz.
-    expect(marks.map((m) => (m as HTMLElement).style.bottom)).toEqual(['30%', '40%'])
+    // Drawn at 1.75 and 2 of the cup's 5 oz.
+    expect(marks.map((m) => (m as HTMLElement).style.bottom)).toEqual(['35%', '40%'])
     // The recipe itself stays in parts.
     expect(panel.querySelector('.dispenser-recipe')).toHaveTextContent(
       '3 parts White, 1 part Yellow'
@@ -193,10 +198,11 @@ describe('the mixer panel (dispenser)', () => {
     }
     expect(at(0.25, 0.1).width).toBe('4px')
     expect(at(1, 2).width).toBe('8px')
-    // Trailing off after the key is let go: thinner, and the amount still counts up.
+    // Trailing off after the key is let go: thinner, and the amount (the whole can, 8.3) still
+    // counts up.
     const tail = at(0.43, 2.3)
     expect(tail.width).toBe('5px')
-    expect(tail.text).toContain('2.3 oz')
+    expect(tail.text).toContain('4.3 oz')
     const { container } = setup({ ...BASE, mixer: MIXER })
     expect(container.querySelector('.cup-stream')).toBeNull()
   })
@@ -211,20 +217,13 @@ describe('the mixer panel (dispenser)', () => {
       unmount()
       return paint
     }
-    const rgb = (css: string) => css.match(/\d+/g)!.map(Number)
-    expect(cup(toOunces({}))).toEqual([])
-    const white = cup(toOunces({ white: 3 }))
-    const tinted = cup(toOunces({ white: 3, blue: 0.5 }))
-    const bluer = cup(toOunces({ white: 3, blue: 1.5 }))
-    // One fill, not a layer per ingredient, as high as all the paint.
+    const rgb = (css: string) => css.match(/\d+/g)!.slice(0, 3).map(Number)
+    const white = cup(toOunces({ white: 1.75 }))
+    const tinted = cup(toOunces({ white: 1.75, blue: 0.1 }))
+    const bluer = cup(toOunces({ white: 1.75, blue: 0.5 }))
+    // One fill, not a layer per ingredient, as high as everything in the can (8.3: base too).
     expect(tinted).toHaveLength(1)
-    expect(tinted[0].height).toBe(`${(3.5 / 5) * 100}%`)
-    // The sim's own mix color, the one the cans in the store are drawn in.
-    const channels = (c: number) => [c >> 16, (c >> 8) & 0xff, c & 0xff]
-    expect(rgb(white[0].background)).toEqual(channels(swatchColor(toOunces({ white: 3 }))!))
-    expect(rgb(tinted[0].background)).toEqual(
-      channels(swatchColor(toOunces({ white: 3, blue: 0.5 }))!)
-    )
+    expect(tinted[0].height).toBe(`${(3.85 / 5) * 100}%`)
     // More blue: less red, so a bluer white each time.
     const [w, t, b] = [white, tinted, bluer].map((c) => rgb(c[0].background))
     expect(t[0]).toBeLessThan(w[0])

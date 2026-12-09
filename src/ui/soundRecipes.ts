@@ -241,6 +241,30 @@ export const SOUND_RECIPES: Record<SoundCueKind, SoundRecipe> = {
       decay: 0.28,
       rattleHz: 17,
     }),
+  // 8.3: an open base sloshing round in the shaker: a low wash of liquid, rising and falling,
+  // with a soft bubble under it (the paint shake rattles instead).
+  baseSlosh: (v) =>
+    max(
+      noise(v, {
+        filter: 'lowpass',
+        freq: 400,
+        freqEnd: 950,
+        q: 2,
+        attack: 0.08,
+        peak: 0.45,
+        decay: 0.32,
+      }),
+      noise(v, {
+        filter: 'bandpass',
+        freq: 420,
+        q: 4,
+        start: 0.1,
+        attack: 0.05,
+        peak: 0.3,
+        decay: 0.2,
+      }),
+      tone(v, { freq: 180, freqEnd: 260, start: 0.04, attack: 0.04, peak: 0.12, decay: 0.18 })
+    ),
   // The shaker done: ding-ding.
   shakerDone: (v) => max(bell(v, N.G6, 0, 0.3, 0.35), bell(v, N.G6, 0.14, 0.3, 0.5)),
   // A sale: a cash register's ching.

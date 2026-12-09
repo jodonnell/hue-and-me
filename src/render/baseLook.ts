@@ -1,4 +1,12 @@
-import { CONFIG, maxScoops, type Config } from '@/src/sim'
+import {
+  CONFIG,
+  maxScoops,
+  mixTotal,
+  swatchColor,
+  totalOunces,
+  type Config,
+  type Mix,
+} from '@/src/sim'
 import { mix } from './palette'
 
 /*
@@ -142,4 +150,62 @@ export function parseBaseLookKey(
     resin: found[2] === '1',
     scoops: Number(found[3]),
   }
+}
+
+/**
+ * How much of a can's look its pigments give (8.3): 0 with none (a bare base) up to 1 once the
+ * pigments stand to the base's liquids as a correct can's do (`mixing.baseParts`: 2 oz of
+ * pigments on a 2 oz base), so a correct can is all pigment colour; 1 too for paint with no base
+ * at all.
+ */
+export function pigmentShare(can: Readonly<Mix>, config: Config = CONFIG): number {
+  const base = can.water + can.resin
+  const pigments = totalOunces(can.ounces)
+  if (!(base > 0)) return pigments > 0 ? 1 : 0
+  const parts = config.mixing.baseParts
+  const baseParts = parts.water + parts.resin
+  // A config with no pigments in a can, or no base, reads the pigments as all of its look.
+  if (!(parts.pigments > 0) || !(baseParts > 0)) return 1
+  return Math.min(1, (pigments * baseParts) / (base * parts.pigments))
+}
+
+/** The whole can's look (8.3): its colour, how much it hides and how much it shines. */
+export type CanPaintLook = MixedBaseLook
+
+/**
+ * A can's paint as one colour, read from everything in it (8.3, the user: "adding pigments
+ * should increase the fill level, with the existing mixing mechanic blending the ingredients into
+ * the final color"): the mixed base's off-white (`mixedBaseLook`) drawn towards the pigments' own
+ * mix (`swatchColor`, the catalog swatch's colour) as they're poured, reaching it once they make
+ * their share of a correct can (`pigmentShare`), so a correct can looks exactly like its swatch
+ * and the base only lightens a can short of pigment. It grows opaque the same way; its shine is
+ * the base's (the sheen its powder made). `null` for an empty can, and for a base not mixed yet
+ * (`base`, `baseShaking`): its parts still look distinct (`baseLayers`), not one colour.
+ * Looks only.
+ */
+export function canPaintLook(
+  can: Readonly<Mix> & { scoops?: number; state?: string },
+  config: Config = CONFIG
+): CanPaintLook | null {
+  if (can.state === 'base' || can.state === 'baseShaking') return null
+  const base = mixedBaseLook(can.scoops ?? 0, config)
+  const pigments = swatchColor(can.ounces, config)
+  if (pigments === null) return mixTotal(can) > 0 ? base : null
+  const t = pigmentShare(can, config)
+  return {
+    color: mix(base.color, pigments, t),
+    opacity: base.opacity + (1 - base.opacity) * t,
+    gloss: base.gloss,
+  }
+}
+
+/**
+ * The whole can's display colour (`canPaintLook`), or `null` for an empty can or an unmixed base.
+ * Looks only.
+ */
+export function canPaintColor(
+  can: Readonly<Mix> & { scoops?: number; state?: string },
+  config: Config = CONFIG
+): number | null {
+  return canPaintLook(can, config)?.color ?? null
 }

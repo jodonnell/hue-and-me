@@ -9,7 +9,10 @@ import {
 import { selectPlayerHud } from '../../src/session'
 import {
   CONFIG,
+  baseShakeTicks,
   finishedCanContents,
+  mixedBaseContents,
+  shakerRunTicks,
   hammerTicks,
   shakeTicks,
   type Can,
@@ -95,6 +98,7 @@ describe('lid and shaker gauges', () => {
         total: SHAKE,
         done: false,
         paused: false,
+        run: 'paint',
       },
     ])
     const done = { ...running, shakeTicks: SHAKE }
@@ -107,6 +111,56 @@ describe('lid and shaker gauges', () => {
     })
     expect(shakerGauges(closed(withCans([running])))[0]).toMatchObject({ paused: true })
     expect(shakerGauges(closed(withCans([done])))[0]).toMatchObject({ done: true, paused: false })
+  })
+})
+
+describe('the shaker’s two runs (8.3)', () => {
+  const BASE_SHAKE = baseShakeTicks(CONFIG)
+  const base = (extra: Partial<CanContents>) =>
+    can(SHAKER_SLOT, { ...mixedBaseContents('matte'), state: 'baseShaking', ...extra })
+
+  it('show a clock for a base’s short mix too, apart from the paint’s full shake', () => {
+    expect(BASE_SHAKE).toBeLessThan(SHAKE)
+    expect(shakerGauges(withCans([base({ shakeTicks: 30 })]))).toEqual([
+      {
+        stationId: 'shaker-1',
+        slot: 0,
+        canId: 'can-1',
+        ticks: 30,
+        total: BASE_SHAKE,
+        done: false,
+        paused: false,
+        run: 'base',
+      },
+    ])
+    expect(shakerGauges(withCans([base({ shakeTicks: BASE_SHAKE })]))[0]).toMatchObject({
+      run: 'base',
+      done: true,
+      ticks: BASE_SHAKE,
+    })
+    // A mixed base out of the shaker's run (taken out, or not in yet) has no clock.
+    expect(shakerGauges(withCans([base({ state: 'baseMixed' })]))).toEqual([])
+  })
+
+  it('count a faster shaker’s own time for the base run, as the sim shakes it', () => {
+    const state = withCans([base({ shakeTicks: 60 })])
+    const express: GameState = {
+      ...state,
+      layout: {
+        ...state.layout,
+        stations: state.layout.stations.map((s) =>
+          s.id === 'shaker-1' ? { ...s, machine: 'expressShaker' as const } : s
+        ),
+      },
+    }
+    const shaker = express.layout.stations.find((s) => s.id === 'shaker-1')!
+    // 6 s at the standard 15 s is 4 s at the express shaker's 10 s.
+    const total = shakerRunTicks(express.cans[0], shaker)
+    expect(total).toBe(Math.round((BASE_SHAKE * 10) / 15))
+    expect(shakerGauges(express)[0]).toMatchObject({ run: 'base', total, ticks: 40 })
+    // The paint's full run in the same machine: 10 s.
+    const paint = { ...express, cans: [can(SHAKER_SLOT, { state: 'shaking' })] }
+    expect(shakerGauges(paint)[0]).toMatchObject({ run: 'paint', total: 10 * CONFIG.tickRate })
   })
 })
 

@@ -13,6 +13,7 @@ import {
 import {
   CONFIG,
   secondsToTicks,
+  baseShakeTicks,
   shakeTicks,
   tick,
   type Can,
@@ -205,6 +206,29 @@ describe('sound cues from state changes', () => {
     expect(kinds(soundCues(shaking(rattle - 1), shaking(rattle), 'p1'))).toEqual(['shakerRattle'])
     const done = shakeTicks(CONFIG)
     expect(soundCues(shaking(done - 1), shaking(done), 'p1')).toEqual([
+      { kind: 'shakerDone', source: 'shared', key: 'shaken:can-1' },
+    ])
+  })
+
+  it('sloshes an open base round in its short run, then dings (8.3)', () => {
+    const unmixed = { ...mixedBaseContents('matte'), state: 'base' as const }
+    const toShaker = later(base, { cans: [inHands('can-1', 'p1', unmixed)] })
+    const mixing = (ticks: number) =>
+      later(toShaker, {
+        cans: [
+          inSlot('can-1', 'shaker-1', { ...unmixed, state: 'baseShaking', shakeTicks: ticks }),
+        ],
+      })
+    expect(soundCues(toShaker, mixing(0), 'p1')).toEqual([
+      { kind: 'shakerStart', source: 'self', key: 'shake:can-1' },
+    ])
+    const slosh = secondsToTicks(SOUND_CONFIG.baseSloshSeconds, CONFIG)
+    expect(slosh).toBeLessThan(baseShakeTicks(CONFIG))
+    expect(soundCues(mixing(1), mixing(2), 'p1')).toEqual([])
+    // A slosh, not the paint shake's rattle.
+    expect(kinds(soundCues(mixing(slosh - 1), mixing(slosh), 'p1'))).toEqual(['baseSlosh'])
+    const done = baseShakeTicks(CONFIG)
+    expect(soundCues(mixing(done - 1), mixing(done), 'p1')).toEqual([
       { kind: 'shakerDone', source: 'shared', key: 'shaken:can-1' },
     ])
   })

@@ -262,6 +262,22 @@ function stationOfCan(state: GameState, can: Readonly<Can>): Station | undefined
 }
 
 /**
+ * Ticks a can takes in `station`, a shaker (8.1): its own run (`shakeTotal`: a base's short shake
+ * or paint's full one) sped up (or slowed) in proportion with the machine's paint shake, so a
+ * tuned-up or express shaker shortens both runs.
+ */
+export function shakerRunTicks(
+  can: Readonly<Pick<CanContents, 'state'>>,
+  station: Readonly<Station>,
+  config: Config = CONFIG
+): number {
+  const total = shakeTotal(can, config)
+  const standard = shakeTicks(config)
+  if (!(standard > 0)) return total
+  return Math.max(1, Math.round((total * shakerTicks(station, config)) / standard))
+}
+
+/**
  * Advances every shaker by one tick: each can that was already shaking when the tick began
  * (`before`) and isn't done yet is shaken on, by one tick in a standard shaker, or at its own
  * pace in a faster one (`progressStep`). A can put in during this tick starts counting on the
@@ -279,17 +295,16 @@ export function advanceShakers(
   )
   if (running.size === 0) return state
   let changed = false
-  const standard = shakeTicks(config)
   const cans = state.cans.map((c) => {
     if (!running.has(c.id) || !inShaker(c) || c.location.kind !== 'slot') return c
     const station = stationOfCan(state, c)
     // Only a shaker shakes (a shaking can anywhere else is left as it is).
     if (station?.type !== 'shaker') return c
-    // 8.1: a base's short shake is sped up (or slowed) in proportion with the machine's paint
-    // shake: a tuned-up or express shaker shortens both.
-    const total = shakeTotal(c, config)
-    const machine = Math.max(1, Math.round((total * shakerTicks(station, config)) / standard))
-    const step = progressStep(before.tick, total, machine)
+    const step = progressStep(
+      before.tick,
+      shakeTotal(c, config),
+      shakerRunTicks(c, station, config)
+    )
     if (step < 1) return c
     const result = shakeCan(c, step, config)
     if (!result.ok) return c

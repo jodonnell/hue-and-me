@@ -42,6 +42,7 @@ export type SoundCueKind =
   | 'sealed'
   | 'shakerStart'
   | 'shakerRattle'
+  | 'baseSlosh'
   | 'shakerDone'
   | 'sale'
   | 'tip'
@@ -93,6 +94,7 @@ export const SOUND_CONFIG = {
     sealed: { volume: 0.4, minGapMs: 150 },
     shakerStart: { volume: 0.35, minGapMs: 300 },
     shakerRattle: { volume: 0.18, minGapMs: 2500 },
+    baseSlosh: { volume: 0.2, minGapMs: 1200 },
     shakerDone: { volume: 0.45, minGapMs: 300 },
     sale: { volume: 0.5, minGapMs: 150 },
     tip: { volume: 0.35, minGapMs: 150 },
@@ -116,6 +118,8 @@ export const SOUND_CONFIG = {
   hammerTapSeconds: 0.25,
   /** Seconds of shaking between two soft rattles while a shaker runs. */
   shakerRattleSeconds: 3,
+  /** 8.3: seconds between two sloshes while a shaker mixes an open base (its short run). */
+  baseSloshSeconds: 1.5,
   /** How many once-only events are remembered (far more than happen in a few seconds). */
   rememberedKeys: 512,
 } as const
@@ -244,6 +248,7 @@ export function soundCues(
   if (!sameDay || !(working(next) || working(prev)) || prev.cans === next.cans) return cues
   const tapTicks = Math.max(1, secondsToTicks(SOUND_CONFIG.hammerTapSeconds, config))
   const rattleTicks = Math.max(1, secondsToTicks(SOUND_CONFIG.shakerRattleSeconds, config))
+  const sloshTicks = Math.max(1, secondsToTicks(SOUND_CONFIG.baseSloshSeconds, config))
   const oldCans = new Map(prev.cans.map((c) => [c.id, c]))
   const kept = new Set<string>()
   for (const can of next.cans) {
@@ -276,6 +281,13 @@ export function soundCues(
       Math.floor(can.shakeTicks / rattleTicks) > Math.floor(old.shakeTicks / rattleTicks)
     ) {
       add('shakerRattle', 'shared')
+    } else if (
+      // 8.3: an open base sloshes round in its short run instead of rattling.
+      can.state === 'baseShaking' &&
+      old.state === 'baseShaking' &&
+      Math.floor(can.shakeTicks / sloshTicks) > Math.floor(old.shakeTicks / sloshTicks)
+    ) {
+      add('baseSlosh', 'shared')
     }
   }
   // Paint wasted: a can in the bin, or paint poured out at the mixer (by whoever held the can).

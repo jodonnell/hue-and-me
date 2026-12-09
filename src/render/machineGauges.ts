@@ -14,7 +14,9 @@ import {
   hammerBlows,
   lidGauges,
   shakerGauges,
+  type ShakerRun,
 } from './machineIcons'
+import { baseIngredient } from './baseLook'
 import { PALETTE } from './palette'
 import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
 
@@ -24,7 +26,9 @@ import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
  * - lid station: a floating progress bar (no words) while a lid is loose or part hammered, and,
  *   for every blow, a mallet striking with a burst of impact lines;
  * - shaker: a clock filling clockwise from twelve with the seconds left, the machine and its can
- *   shaking while it runs, and a green "Done" badge once it has finished.
+ *   shaking while it runs, and a green "Done" badge once it has finished. Its two runs (8.3) look
+ *   different: an open base's short mix has a smaller clock filling in the water's pale blue, the
+ *   lidded paint's full shake the big one in the shaker's red.
  * An auto-lid hammer shows the same bar (with "Paused" while production is stopped) instead of
  * the mallet. (The small state tags that were
  * under every machine, "Free", "In use", "Done" and so on, are gone.)
@@ -37,6 +41,13 @@ const GAUGE_LIFT = FOCUS_MARKER_LIFT + 44
 const BAR_WIDTH = 92
 const BAR_HEIGHT = 14
 const CLOCK_RADIUS = 20
+/** 8.3: the clock of a base's short mix is smaller, for a shorter run. */
+const BASE_CLOCK_RADIUS = 15
+/** 8.3: what each run's clock fills with: the paint shake in the shaker's red, a base in water blue. */
+const RUN_FILL: Record<ShakerRun, number> = {
+  paint: PALETTE.shakerBody,
+  base: baseIngredient('water').color,
+}
 /** Space between the clock and the edge of its pill. */
 const CLOCK_PAD = 5
 /** How long a blow's burst lasts, in milliseconds. */
@@ -221,10 +232,12 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
           !gauge.done && !gauge.paused
         )
         const fraction = gauge.done ? 1 : gauge.total > 0 ? shown / gauge.total : 0
-        const drawnKey = gauge.done ? 'done' : `run/${Math.round(fraction * 720)}`
+        const r = gauge.run === 'base' ? BASE_CLOCK_RADIUS : CLOCK_RADIUS
+        const drawnKey = `${gauge.run}/${gauge.done ? 'done' : Math.round(fraction * 720)}`
+        const resized = !entry.drawnKey.startsWith(`${gauge.run}/`)
         if (drawnKey !== entry.drawnKey) {
           entry.drawnKey = drawnKey
-          drawClock(entry.clock, fraction, gauge.done)
+          drawClock(entry.clock, fraction, gauge.done, r, RUN_FILL[gauge.run])
         }
         const secondsLeft = Math.ceil(((gauge.total - shown) * tickDurationMs(config)) / 1000)
         const text = gauge.done
@@ -233,10 +246,9 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
             ? `Paused · ${secondsLeft} s`
             : `${secondsLeft} s`
         // Clock on the left, words on the right, on a cream pill centred over the shaker.
-        const r = CLOCK_RADIUS
         const left = -r - CLOCK_PAD
         let right = r + 8 + entry.label.width + CLOCK_PAD
-        if (entry.labelText !== text) {
+        if (entry.labelText !== text || resized) {
           setLabel(entry, text)
           right = r + 8 + entry.label.width + CLOCK_PAD
           entry.pill
@@ -330,9 +342,11 @@ function drawBlow(
   }
 }
 
-/** A round clock filling clockwise from twelve, or a green badge with a tick once done. */
-function drawClock(g: Graphics, fraction: number, done: boolean): void {
-  const r = CLOCK_RADIUS
+/**
+ * A round clock of radius `r` filling clockwise from twelve in `fill`, or a green badge with a
+ * tick once done.
+ */
+function drawClock(g: Graphics, fraction: number, done: boolean, r: number, fill: number): void {
   const cy = -r - CLOCK_PAD
   g.clear()
   if (done) {
@@ -349,7 +363,7 @@ function drawClock(g: Graphics, fraction: number, done: boolean): void {
     g.moveTo(0, cy)
       .arc(0, cy, r - 3, start, start + Math.PI * 2 * Math.min(1, fraction))
       .closePath()
-      .fill(PALETTE.shakerBody)
+      .fill(fill)
   }
   g.circle(0, cy, r).stroke({ width: 3, color: PALETTE.ink })
   g.moveTo(0, cy - r + 2)
