@@ -38,7 +38,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 - [x] 9. **Contact shadows / ambient occlusion.** Concept: everything sits in a soft dark pool,
       and the wall-floor seam is shaded. Strengthen the wall foot shadow; check every station
       and character has a soft contact shadow.
-- [ ] 10. **Characters: softer shading.** Concept: a soft shadow side on the head and body, rosy
+- [x] 10. **Characters: softer shading.** Concept: a soft shadow side on the head and body, rosy
       cheeks, a contact shadow. Add a light/shade split and cheeks without changing their
       silhouettes.
 - [ ] 11. **Wall top cap and skirting.** Concept: a thick pale cap along the top of the tall

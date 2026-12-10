@@ -12,6 +12,25 @@ const LOOKS: Record<CharacterLook, { apron: number; skin: number; hair: number; 
   orange: { apron: PALETTE.orange, skin: 0xc68a63, hair: 0x6b2f1c, bun: true },
 }
 
+/**
+ * Soft shading on a round head of radius `r` at (x, y), lit from above (the lamps): a crescent of
+ * shadow round its lower edge and a sheen near its top. Symmetric, since a character walking left
+ * is the same drawing mirrored. Drawn inside the outline, over the hair and face.
+ */
+function shadeHead(g: Graphics, x: number, y: number, r: number): void {
+  g.circle(x, y, r - 1.2).fill({ color: PALETTE.shadow, alpha: 0.14 })
+  g.circle(x, y - r * 0.16, r * 0.98).cut()
+  g.ellipse(x - r * 0.12, y - r * 0.62, r * 0.3, r * 0.12).fill({ color: 0xffffff, alpha: 0.28 })
+}
+
+/** Shade along the bottom of a body of `width` (the hem, under the lamps), centred on x = 0. */
+function shadeBody(g: Graphics, width: number, bottom: number): void {
+  g.roundRect(-width / 2 + 3, bottom - 9, width - 6, 7, 3).fill({
+    color: PALETTE.shadow,
+    alpha: 0.1,
+  })
+}
+
 /** A short, big-headed shop worker in an apron, feet at (0, 0), facing down-right or away. */
 export function drawCharacter(g: Graphics, look: CharacterLook, view: CharacterView): void {
   const { apron, skin, hair, bun } = LOOKS[look]
@@ -57,6 +76,7 @@ export function drawCharacter(g: Graphics, look: CharacterLook, view: CharacterV
       .stroke({ ...line, width: 1.5 })
     apronStains(g, look, view)
   }
+  shadeBody(g, 40, -20)
   // Oversized head.
   const headY = -90
   if (bun)
@@ -85,6 +105,7 @@ export function drawCharacter(g: Graphics, look: CharacterLook, view: CharacterV
       .fill(hair)
       .stroke(line)
   }
+  shadeHead(g, 0, headY, 28)
 }
 
 /**
@@ -131,6 +152,7 @@ export function drawCustomer(g: Graphics, lookIndex: number, view: CharacterView
       .stroke({ width: 2, color: shade(look.shirt, 0.35), cap: 'round', join: 'round' })
     g.roundRect(4, -46, 9, 8, 2).stroke({ width: 1.5, color: shade(look.shirt, 0.3) })
   }
+  shadeBody(g, 38, -20)
   const headY = -84
   if (look.style === 'bun') {
     g.circle(view === 'front' ? 3 : 0, headY - 27, 10)
@@ -158,6 +180,8 @@ export function drawCustomer(g: Graphics, lookIndex: number, view: CharacterView
     }
     g.ellipse(-3, headY + 5, 3, 4.3).fill(INK)
     g.ellipse(11, headY + 5, 3, 4.3).fill(INK)
+    g.ellipse(-8, headY + 13, 4.5, 2.6).fill({ color: 0xf08a8a, alpha: 0.4 })
+    g.ellipse(17, headY + 13, 4.5, 2.6).fill({ color: 0xf08a8a, alpha: 0.4 })
     g.moveTo(1, headY + 15)
       .lineTo(9, headY + 15)
       .stroke({ width: 2, color: INK, cap: 'round' })
@@ -170,6 +194,7 @@ export function drawCustomer(g: Graphics, lookIndex: number, view: CharacterView
       .fill(look.hair)
       .stroke(line)
   }
+  shadeHead(g, 0, headY, 26)
 }
 
 /** Old paint on each apron (front, then a fleck on the back), in character pixels. */
