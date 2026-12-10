@@ -311,33 +311,83 @@ function drawLamp(g: Graphics, face: DecorFace): void {
   g.ellipse(rim.x, rim.y + 0.6 * k, 4.5 * k, 2.6 * k).fill(tint(PALETTE.lampLight, 0.8))
 }
 
-/** Leaves of a hanging plant: around the pot's top, then trailing down, in pot pixels. */
-const PLANT_LEAVES: { x: number; y: number; r: number; angle: number; dark: boolean }[] = [
-  { x: -11, y: -8, r: 7, angle: -0.6, dark: true },
-  { x: 11, y: -8, r: 7, angle: 0.6, dark: true },
-  { x: -4, y: -14, r: 7, angle: -0.2, dark: false },
-  { x: 6, y: -15, r: 6.5, angle: 0.3, dark: false },
-  { x: 0, y: -9, r: 6, angle: 0, dark: false },
-  { x: -15, y: -1, r: 6, angle: -1, dark: false },
-  { x: 15, y: -1, r: 6, angle: 1, dark: false },
+/** One broad glossy leaf from `base` to `tip`, `width` pixels across, lit on one half. */
+function leaf(
+  g: Graphics,
+  base: { x: number; y: number },
+  tip: { x: number; y: number },
+  width: number,
+  color: number
+): void {
+  const dx = tip.x - base.x
+  const dy = tip.y - base.y
+  const length = Math.hypot(dx, dy) || 1
+  // Across the leaf, and its widest point a little past the middle.
+  const nx = (-dy / length) * width
+  const ny = (dx / length) * width
+  const mx = base.x + dx * 0.55
+  const my = base.y + dy * 0.55
+  g.moveTo(base.x, base.y)
+    .quadraticCurveTo(mx + nx, my + ny, tip.x, tip.y)
+    .quadraticCurveTo(mx - nx, my - ny, base.x, base.y)
+    .fill(color)
+    .stroke({ width: 1, color: edgeOf(color), join: 'round' })
+  // The lit half, and the midrib.
+  g.moveTo(base.x, base.y)
+    .quadraticCurveTo(mx + nx * 0.7, my + ny * 0.7, tip.x, tip.y)
+    .quadraticCurveTo(mx + nx * 0.1, my + ny * 0.1, base.x, base.y)
+    .fill({ color: 0xffffff, alpha: 0.16 })
+  g.moveTo(base.x, base.y)
+    .quadraticCurveTo(mx + nx * 0.05, my + ny * 0.05, tip.x, tip.y)
+    .stroke({ width: 1, color: tint(color, 0.35), alpha: 0.7 })
+}
+
+/** Heart-shaped pothos leaves of a hanging plant, round the pot's top: offsets in pot pixels. */
+const PLANT_LEAVES: { x: number; y: number; r: number; dark: boolean }[] = [
+  { x: -14, y: -4, r: 6.5, dark: true },
+  { x: 14, y: -4, r: 6.5, dark: true },
+  { x: -9, y: -11, r: 7, dark: true },
+  { x: 9, y: -12, r: 7, dark: false },
+  { x: -2, y: -16, r: 7.5, dark: false },
+  { x: 5, y: -7, r: 6.5, dark: false },
+  { x: -6, y: -6, r: 6.5, dark: false },
+  { x: -17, y: 2, r: 5.5, dark: false },
+  { x: 17, y: 2, r: 5.5, dark: false },
 ]
+/** How much bigger than listed the hanging plant's crown of leaves is drawn. */
+const HANGING_SCALE = 1.3
 /** Vines trailing from the pot: x offset, length in pixels, and sway. */
 const PLANT_VINES = [
-  { x: -12, length: 34, sway: -5 },
-  { x: -4, length: 50, sway: 3 },
-  { x: 7, length: 42, sway: -3 },
-  { x: 13, length: 26, sway: 4 },
+  { x: -15, length: 30, sway: -5 },
+  { x: -10, length: 52, sway: 4 },
+  { x: -4, length: 64, sway: -3 },
+  { x: 3, length: 44, sway: 4 },
+  { x: 9, length: 58, sway: -4 },
+  { x: 15, length: 34, sway: 5 },
 ]
 
-/** A potted plant hung on the wall from a bracket, its vines trailing down the tiles. */
+/** A pothos leaf: a heart shape pointing down, `r` pixels tall, tipped by `lean`. */
+function heartLeaf(g: Graphics, x: number, y: number, r: number, color: number, lean = 0): void {
+  const tipX = x + lean * r
+  g.moveTo(x, y - r * 0.35)
+    .bezierCurveTo(x - r * 0.9, y - r * 0.95, x - r * 0.95, y + r * 0.2, tipX, y + r * 0.65)
+    .bezierCurveTo(x + r * 0.95, y + r * 0.2, x + r * 0.9, y - r * 0.95, x, y - r * 0.35)
+    .fill(color)
+  g.moveTo(x, y - r * 0.3)
+    .lineTo(tipX, y + r * 0.5)
+    .stroke({ width: 0.8, color: tint(color, 0.35), alpha: 0.6 })
+  g.ellipse(x - r * 0.3, y - r * 0.15, r * 0.22, r * 0.14).fill({ color: 0xffffff, alpha: 0.22 })
+}
+
+/** A potted pothos hung on the wall from a bracket, a mass of leaves trailing down the tiles. */
 function drawHangingPlant(g: Graphics, face: DecorFace): void {
-  const hook = offWall(face, 0.5, 0, 140)
-  const pot = offWall(face, 0.5, 0.22, 112)
+  const hook = offWall(face, 0.5, 0, 142)
+  const pot = offWall(face, 0.5, 0.22, 114)
   g.moveTo(hook.x, hook.y)
     .lineTo(pot.x, hook.y + 4)
-    .lineTo(pot.x, pot.y - 16)
+    .lineTo(pot.x, pot.y - 18)
     .stroke({ width: 2, color: PALETTE.lampShade, cap: 'round', join: 'round' })
-  for (const vine of PLANT_VINES) {
+  for (const [index, vine] of PLANT_VINES.entries()) {
     const x0 = pot.x + vine.x
     const y0 = pot.y - 2
     g.moveTo(x0, y0)
@@ -347,13 +397,22 @@ function drawHangingPlant(g: Graphics, face: DecorFace): void {
         x0 - vine.sway * 0.4,
         y0 + vine.length
       )
-      .stroke({ width: 1.5, color: PALETTE.leafDark, cap: 'round' })
-    for (let i = 1; i <= 4; i++) {
-      const t = i / 4.4
+      .stroke({ width: 1.4, color: PALETTE.leafDark, cap: 'round' })
+    const leaves = Math.round(vine.length / 9)
+    for (let i = 1; i <= leaves; i++) {
+      const t = i / (leaves + 0.4)
       const x = x0 + vine.sway * Math.sin(t * Math.PI) * 0.9
       const y = y0 + vine.length * t
-      const side = i % 2 === 0 ? 1 : -1
-      g.ellipse(x + side * 3, y, 3.4, 2.2).fill(i % 2 ? PALETTE.leaf : PALETTE.leafDark)
+      const side = (i + index) % 2 === 0 ? 1 : -1
+      const r = 6.2 - t * 2
+      heartLeaf(
+        g,
+        x + side * 3,
+        y,
+        r,
+        (i + index) % 3 ? PALETTE.leaf : PALETTE.leafDark,
+        side * 0.3
+      )
     }
   }
   // Terracotta pot: a tapered body under a rim.
@@ -366,52 +425,64 @@ function drawHangingPlant(g: Graphics, face: DecorFace): void {
     .stroke({ width: 1.5, color: shade(PALETTE.pot, 0.4), join: 'round' })
   g.roundRect(pot.x - 13, pot.y - 15, 26, 5, 2).fill(tint(PALETTE.pot, 0.15))
   g.rect(pot.x - 7, pot.y - 9, 3, 9).fill({ color: 0xffffff, alpha: 0.2 })
-  for (const leaf of PLANT_LEAVES) {
-    const x = pot.x + leaf.x
-    const y = pot.y - 12 + leaf.y
-    g.ellipse(x, y, leaf.r * 0.62, leaf.r).fill(leaf.dark ? PALETTE.leafDark : PALETTE.leaf)
-    g.moveTo(x, y + leaf.r * 0.7)
-      .lineTo(x + Math.sin(leaf.angle) * leaf.r * 0.6, y - leaf.r * 0.6)
-      .stroke({ width: 1, color: shade(PALETTE.leafDark, 0.2), alpha: 0.6 })
+  for (const l of PLANT_LEAVES) {
+    const k = HANGING_SCALE
+    heartLeaf(
+      g,
+      pot.x + l.x * k,
+      pot.y - 7 + l.y * k,
+      l.r * k,
+      l.dark ? PALETTE.leafDark : PALETTE.leaf
+    )
   }
 }
 
-/** Leaves of a potted plant: angle from straight up (radians), length and width in pixels. */
-const POTTED_LEAVES: { angle: number; length: number; width: number; dark: boolean }[] = [
-  { angle: -1.25, length: 30, width: 9, dark: true },
-  { angle: 1.25, length: 30, width: 9, dark: true },
-  { angle: -0.85, length: 36, width: 10, dark: false },
-  { angle: 0.85, length: 36, width: 10, dark: false },
-  { angle: -0.4, length: 40, width: 10, dark: true },
-  { angle: 0.45, length: 38, width: 10, dark: false },
-  { angle: 0.05, length: 44, width: 11, dark: false },
+/**
+ * Leaves of a potted plant, back to front: angle from straight up (radians), length and width in
+ * pixels, and shade (0 dark at the back, 2 lit at the front).
+ */
+const POTTED_LEAVES: { angle: number; length: number; width: number; tone: 0 | 1 | 2 }[] = [
+  { angle: -1.35, length: 30, width: 9, tone: 0 },
+  { angle: 1.4, length: 30, width: 9, tone: 0 },
+  { angle: -0.55, length: 40, width: 11, tone: 0 },
+  { angle: 0.6, length: 40, width: 11, tone: 0 },
+  { angle: 0.05, length: 46, width: 12, tone: 1 },
+  { angle: -0.95, length: 36, width: 11, tone: 1 },
+  { angle: 1.0, length: 36, width: 11, tone: 1 },
+  { angle: -0.3, length: 36, width: 11, tone: 2 },
+  { angle: 0.35, length: 34, width: 11, tone: 2 },
+  { angle: -1.55, length: 24, width: 8, tone: 2 },
+  { angle: 1.6, length: 24, width: 8, tone: 2 },
 ]
+/** How much bigger than listed the potted plant's leaves are drawn. */
+const POTTED_SCALE = 1.3
+const LEAF_TONES = [PALETTE.leafDark, PALETTE.leaf, tint(PALETTE.leaf, 0.12)] as const
 
 /** A big leafy plant in a cream pot, standing in the middle of its tile at height `z`. */
 export function drawPottedPlant(g: Graphics, z: number): void {
   const base = worldToScreen(0.5, 0.5, z)
   const { rx, ry } = isoCircleRadii(0.2)
-  g.ellipse(base.x + 4, base.y + 2, rx * 1.1, ry * 1.1).fill({ color: PALETTE.shadow, alpha: 0.18 })
-  const stem = { x: base.x, y: base.y - 26 }
-  for (const leaf of POTTED_LEAVES) {
-    const tipX = stem.x + Math.sin(leaf.angle) * leaf.length
-    const tipY = stem.y - Math.cos(leaf.angle) * leaf.length * 0.9
-    const nx = Math.cos(leaf.angle) * leaf.width
-    const ny = Math.sin(leaf.angle) * leaf.width
-    const mx = (stem.x + tipX) / 2
-    const my = (stem.y + tipY) / 2
-    const color = leaf.dark ? PALETTE.leafDark : PALETTE.leaf
-    g.moveTo(stem.x, stem.y)
-      .quadraticCurveTo(mx + nx, my + ny, tipX, tipY)
-      .quadraticCurveTo(mx - nx, my - ny, stem.x, stem.y)
-      .fill(color)
-      .stroke({ width: 1.2, color: edgeOf(color), join: 'round' })
-    g.moveTo(stem.x, stem.y)
-      .lineTo(mx, my)
-      .stroke({ width: 1, color: tint(color, 0.3), alpha: 0.6 })
-  }
-  // The pot: a tapered cream tub with a rim.
+  g.ellipse(base.x + 4, base.y + 2, rx * 1.2, ry * 1.2).fill({ color: PALETTE.shadow, alpha: 0.2 })
   const top = base.y - 26
+  const stem = { x: base.x, y: top + 1 }
+  const drawLeaves = (front: boolean) => {
+    for (const l of POTTED_LEAVES) {
+      if (l.tone > 0 !== front) continue
+      // Leaves arch out of the soil and droop more the further out they lean.
+      const length = l.length * POTTED_SCALE
+      const out = { x: stem.x + Math.sin(l.angle) * 6, y: stem.y - 5 }
+      const tip = {
+        x: out.x + Math.sin(l.angle) * length,
+        y: out.y - Math.cos(l.angle) * length * 0.85 + Math.abs(Math.sin(l.angle)) * 10,
+      }
+      g.moveTo(stem.x, stem.y)
+        .lineTo(out.x, out.y)
+        .stroke({ width: 1.5, color: PALETTE.leafDark, cap: 'round' })
+      leaf(g, out, tip, l.width * POTTED_SCALE, LEAF_TONES[l.tone])
+    }
+  }
+  // The dark leaves at the back, the pot, then the rest of the plant out of its soil.
+  drawLeaves(false)
   g.moveTo(base.x - rx, top)
     .lineTo(base.x - rx * 0.78, base.y)
     .quadraticCurveTo(base.x, base.y + ry * 0.9, base.x + rx * 0.78, base.y)
@@ -420,8 +491,10 @@ export function drawPottedPlant(g: Graphics, z: number): void {
     .fill(PALETTE.cream)
     .stroke({ width: 1.5, color: edgeOf(PALETTE.cream), join: 'round' })
   g.rect(base.x + rx * 0.3, top + 2, rx * 0.5, 22).fill({ color: PALETTE.shadow, alpha: 0.08 })
+  g.rect(base.x - rx * 0.65, top + 3, rx * 0.22, 20).fill({ color: 0xffffff, alpha: 0.35 })
   g.ellipse(base.x, top, rx, ry)
     .fill(shade(PALETTE.cream, 0.08))
     .stroke({ width: 1.5, color: edgeOf(PALETTE.cream) })
   g.ellipse(base.x, top + 1, rx * 0.8, ry * 0.7).fill(0x5a3e2b)
+  drawLeaves(true)
 }
