@@ -685,6 +685,11 @@ const values = {
     /** Most ounces a can holds: pouring stops here. The mixer panel's measuring lines go up to it. */
     canCapacityOunces: 5,
     /**
+     * A can counts towards an order item (and is matched against its color) once it holds at
+     * least this share of the item's pigments (8.1: 0.5 oz of a full can).
+     */
+    countsFromPigmentShare: 0.25,
+    /**
      * 8.1 (from the user: "Paint base constitutes 50% of the finished paint. For a 4 oz order, use
      * 1 oz of water, 1 oz of resin, and 2 oz of pigments"): a can of any amount is these parts of
      * it, water and resin first (the base), then the color's recipe scaled to the pigments' share.
@@ -1414,7 +1419,7 @@ const values = {
     lightsOutSeconds: 6,
     /**
      * Arrivals are spread over this share of the open period, starting `firstArrivalSeconds`
-     * in (or a quarter of the spread, if shorter): the first customer comes exactly then, the
+     * in (or `firstArrivalMaxShare` of the spread, if shorter): the first customer comes exactly then, the
      * spread is cut into one equal slot per customer and each of the others comes at a random
      * whole tick in the middle `arrivalJitter` share of their slot (seeded per day). 4.4: the
      * first customer used to come anywhere in the first slot (40 s in on a quiet day 1, which
@@ -1422,6 +1427,8 @@ const values = {
      */
     arrivalShare: 0.875,
     firstArrivalSeconds: 3,
+    /** The first arrival comes at most this share of the spread in. */
+    firstArrivalMaxShare: 0.25,
     arrivalJitter: 0.6,
     /** Most cans a day's schedule holds, whatever the demand table says. */
     maxDayCans: 200,

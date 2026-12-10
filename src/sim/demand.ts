@@ -1,3 +1,4 @@
+import { wholeAtLeast } from './read'
 import { CONFIG, secondsToTicks, type CatalogColor, type Config } from './config'
 import { complexity, orderAmounts, ouncesOf, recipeParts, recipeUnits } from './paint'
 import { createRng, nextInt, nextUint32 } from './rng'
@@ -26,18 +27,14 @@ export interface DayDemand {
   cans: { min: number; max: number }
 }
 
-function whole(value: number, min: number): number {
-  return Math.max(min, Math.round(Number.isFinite(value) ? value : min))
-}
-
 /** The demand table's row for `day` (the last row whose `fromDay` it has reached). */
 export function dayDemand(day: number, config: Config = CONFIG): DayDemand {
   let row = config.days.demand[0]
   for (const entry of config.days.demand) if (day >= entry.fromDay) row = entry
   if (!row) return { cans: { min: 1, max: 1 } }
-  const cap = whole(config.days.maxDayCans, 1)
-  const min = Math.min(cap, whole(row.cans.min, 1))
-  const max = Math.min(cap, Math.max(min, whole(row.cans.max, min)))
+  const cap = wholeAtLeast(config.days.maxDayCans, 1)
+  const min = Math.min(cap, wholeAtLeast(row.cans.min, 1))
+  const max = Math.min(cap, Math.max(min, wholeAtLeast(row.cans.max, min)))
   return { cans: { min, max } }
 }
 
@@ -166,7 +163,7 @@ export function daySchedule(
   const end = Math.max(1, Math.floor(open * share))
   const first = Math.min(
     secondsToTicks(Math.max(0, config.days.firstArrivalSeconds), config),
-    Math.floor(end / 4)
+    Math.floor(end * config.days.firstArrivalMaxShare)
   )
   const span = Math.max(1, end - first)
   const jitter = Math.min(

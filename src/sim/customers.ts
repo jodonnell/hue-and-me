@@ -1,3 +1,4 @@
+import { wholeAtLeast } from './read'
 import { CLOCKWISE_STEPS, sameTile, tileCenter, tileKey } from './grid'
 import { ok, refuse, type Outcome } from './outcome'
 import { upgradedConfig } from './upgrades'
@@ -70,15 +71,10 @@ function finite(value: number, fallback: number): number {
   return Number.isFinite(value) ? value : fallback
 }
 
-/** A whole number at least `min` (non-finite values become `min`). */
-function whole(value: number, min: number): number {
-  return Math.max(min, Math.round(finite(value, min)))
-}
-
 /** A whole-number range with `min <= low <= high`. */
 function range(value: { min: number; max: number }, min: number) {
-  const low = whole(value.min, min)
-  return { min: low, max: Math.max(low, whole(value.max, low)) }
+  const low = wholeAtLeast(value.min, min)
+  return { min: low, max: Math.max(low, wholeAtLeast(value.max, low)) }
 }
 
 /**
@@ -93,20 +89,20 @@ export function customerSettings(config: Config = CONFIG): CustomerSettings {
   const table = raw.productionPatienceSeconds.map((s) => Math.max(1, finite(s, 1)))
   const settings: CustomerSettings = {
     arrivals: raw.arrivals === true,
-    maxInStore: whole(raw.maxInStore, 0),
-    maxOrders: whole(raw.maxOrders, 0),
+    maxInStore: wholeAtLeast(raw.maxInStore, 0),
+    maxOrders: wholeAtLeast(raw.maxOrders, 0),
     orderSeconds: Math.max(0, finite(raw.orderSeconds, 0)),
     orderSize: range(raw.orderSize, 1),
     queuePatienceSeconds: Math.max(0, finite(raw.queuePatienceSeconds, 0)),
     productionPatienceSeconds: table.length > 0 ? table : [60],
     extraCanPatienceSeconds: Math.max(0, finite(raw.extraCanPatienceSeconds, 0)),
-    patienceVariationSeconds: whole(raw.patienceVariationSeconds, 0),
+    patienceVariationSeconds: wholeAtLeast(raw.patienceVariationSeconds, 0),
     moods: {
-      happy: finite(raw.moods.happy, 0.75),
-      neutral: finite(raw.moods.neutral, 0.5),
-      impatient: finite(raw.moods.impatient, 0.25),
+      happy: finite(raw.moods.happy, CONFIG.customers.moods.happy),
+      neutral: finite(raw.moods.neutral, CONFIG.customers.moods.neutral),
+      impatient: finite(raw.moods.impatient, CONFIG.customers.moods.impatient),
     },
-    looks: whole(raw.looks, 1),
+    looks: wholeAtLeast(raw.looks, 1),
   }
   settingsCache.set(config, settings)
   return settings
@@ -808,8 +804,8 @@ function admitCustomer(state: GameState, config: Config, orderSize?: number): Ga
  */
 export function stressArrival(state: GameState, config: Config = CONFIG): GameState {
   const target = Math.min(
-    whole(config.debug.maxStressCustomers, 0),
-    whole(config.debug.stressCustomers, 0)
+    wholeAtLeast(config.debug.maxStressCustomers, 0),
+    wholeAtLeast(config.debug.stressCustomers, 0)
   )
   if (target === 0 || state.day.phase !== 'open' || state.customers.length >= target) return state
   if (freeEntrances(state, config).length === 0) return state

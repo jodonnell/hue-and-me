@@ -1,3 +1,4 @@
+import { wholeAtLeast } from './read'
 import { MACHINE_KINDS } from './machineKinds'
 import { CONFIG, type Config, type UnlockRule } from './config'
 import { suppliesTotal, zeroStats } from './ledger'
@@ -246,10 +247,8 @@ export function orderSizes(
   unlocks: Readonly<Pick<Unlocks, 'orderSize'>>,
   config: Config = CONFIG
 ): { min: number; max: number } {
-  const whole = (value: number, min: number) =>
-    Math.max(min, Math.round(Number.isFinite(value) ? value : min))
   const base = config.customers.orderSize
-  const min = whole(base.min, 1)
-  const max = Math.max(min, whole(base.max, min), whole(unlocks.orderSize, 1))
+  const min = wholeAtLeast(base.min, 1)
+  const max = Math.max(min, wholeAtLeast(base.max, min), wholeAtLeast(unlocks.orderSize, 1))
   return { min, max }
 }

@@ -122,8 +122,9 @@ function paintFits(
   config: Config
 ): boolean {
   if (paint.sheen !== sheen) return false
-  // Too little paint yet to say: under a quarter of the pigments (8.1: 0.5 oz of a full can).
-  if (totalOunces(paint.mix.ounces) * 4 < amountParts(amount, config).pigments) return false
+  // Too little paint yet to say: under `countsFromPigmentShare` of the pigments.
+  const pigments = amountParts(amount, config).pigments
+  if (totalOunces(paint.mix.ounces) < pigments * config.mixing.countsFromPigmentShare) return false
   if (sellsAs(paint.mix, color, config, amount)) return true
   return paint.open && canStillBecome(paint.mix, config, amount).some((c) => c.code === color.code)
 }

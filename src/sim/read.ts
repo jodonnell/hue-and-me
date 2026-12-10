@@ -23,6 +23,14 @@ export function wholeNumber(value: unknown, max: number): number | null {
     : null
 }
 
+/**
+ * `value` rounded to a whole number, at least `min` (a non-finite value becomes `min`): for
+ * config numbers that must be whole.
+ */
+export function wholeAtLeast(value: number, min: number): number {
+  return Math.max(min, Math.round(Number.isFinite(value) ? value : min))
+}
+
 /** True if `value` is a safe whole number of at least `min`. */
 export function isIntAtLeast(value: unknown, min: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min
