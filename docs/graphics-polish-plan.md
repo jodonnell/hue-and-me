@@ -67,7 +67,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
       front. Give the ledge depth (a bevel, a shadow line under the cap).
 - [x] 20. **Night and after-hours mood.** Check each day phase's grade still looks good with the
       new colours; tune lamp strength for lights out (a few emergency glows?).
-- [ ] 21. **Subtle bloom on lights.** Fake bloom: a blurred additive copy of the lamp bulbs and
+- [x] 21. **Subtle bloom on lights.** Fake bloom: a blurred additive copy of the lamp bulbs and
       bright window panes.
 - [ ] 22. **Customers' variety.** Concept customers are simple but varied; check the customer
       looks are distinct and match the softened player shading.

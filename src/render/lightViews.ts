@@ -13,7 +13,7 @@ import {
   type LightOpening,
 } from './lighting'
 import { hash2 } from './art/materials'
-import type { Doorway } from './storeDecor'
+import { WINDOW, planWindows, type Doorway } from './storeDecor'
 import { PALETTE } from './palette'
 
 /*
@@ -33,6 +33,8 @@ const FACE_SKEW = Math.atan2(TILE_HEIGHT, TILE_WIDTH)
 const WALL_GLOW = { width: 160, height: 120, alpha: 0.5 }
 const WALL_CONE = { width: 180, height: 110, alpha: 0.85 }
 const BULB_GLOW = { width: 52, height: 22, alpha: 1 }
+/** Daylight blooming round a window's glass on the wall: its size against the window's, and strength. */
+const WINDOW_BLOOM = { grow: 1.9, alpha: 0.3 }
 /** A lamp's reflection in the polished floor: a soft upright streak. */
 const REFLECTION = { width: 44, height: 140, alpha: 0.5 }
 const FLOOR_POOL = { width: 380, height: 190, alpha: 0.3 }
@@ -96,7 +98,9 @@ export function createLighting(renderer: Renderer): Lighting {
   shafts.blendMode = 'add'
   shafts.alpha = SHAFT_ALPHA
   const motes = new Container()
-  sky.addChild(shafts, motes)
+  const windowGlows = new Container()
+  windowGlows.blendMode = 'add'
+  sky.addChild(windowGlows, shafts, motes)
   lights.addChild(lampGlows, sky)
   let sun: Graphics | null = null
   let sunKey = ''
@@ -179,6 +183,7 @@ export function createLighting(renderer: Renderer): Lighting {
     for (const child of lampGlows.removeChildren()) child.destroy()
     for (const child of reflections.removeChildren()) child.destroy()
     for (const child of bulbs.removeChildren()) child.destroy()
+    for (const child of windowGlows.removeChildren()) child.destroy()
 
     const shadeLayer = new Graphics()
     const { wallShadeDepth: depth, wallShadeSteps: steps } = LIGHT_CONFIG
@@ -206,6 +211,20 @@ export function createLighting(renderer: Renderer): Lighting {
     sun.blendMode = 'add'
     sunKey = ''
     windows = windowOpenings(layout)
+    for (const { face, along } of planWindows(layout)) {
+      const a = along + (WINDOW.a0 + WINDOW.a1) / 2
+      const z = (WINDOW.z0 + WINDOW.z1) / 2
+      const middle = face === 'south' ? worldToScreen(a, 1, z) : worldToScreen(1, a, z)
+      const bloom = new Sprite({ texture: glow, anchor: 0.5 })
+      bloom.position.set(middle.x, middle.y)
+      bloom.width = (WINDOW.a1 - WINDOW.a0) * (TILE_WIDTH / 2) * WINDOW_BLOOM.grow
+      bloom.height = (WINDOW.z1 - WINDOW.z0) * WINDOW_BLOOM.grow
+      bloom.skew.y = face === 'south' ? FACE_SKEW : -FACE_SKEW
+      bloom.tint = SUN_COLOR
+      bloom.alpha = WINDOW_BLOOM.alpha
+      bloom.blendMode = 'add'
+      windowGlows.addChild(bloom)
+    }
     floor.addChild(shadeLayer, sun, reflections)
 
     for (const lamp of planLampLights(layout)) {
