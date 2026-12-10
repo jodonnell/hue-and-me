@@ -10,7 +10,25 @@ import {
 import { NET_CONFIG } from '@/src/net/config'
 import { openGame } from './simHelpers'
 
-const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env
+const nodeProcess = (
+  globalThis as {
+    process?: {
+      env: Record<string, string | undefined>
+      cpuUsage(): { user: number; system: number }
+    }
+  }
+).process
+const env = nodeProcess?.env
+
+/**
+ * Milliseconds of CPU this process has used. The benchmark times the sim by this rather than the
+ * wall clock: while the whole suite runs on every core (or the machine is busy with other work),
+ * the wall clock also counts the time the test sat waiting for a core.
+ */
+function cpuMs(): number {
+  const usage = nodeProcess!.cpuUsage()
+  return (usage.user + usage.system) / 1000
+}
 
 /** The dev stress fill (5.7, `&stress=N`): N customers in the store at once. */
 const STRESS: Config = { ...CONFIG, debug: { ...CONFIG.debug, stressCustomers: 30 } }
@@ -70,9 +88,9 @@ describe('stress fill (dev only)', () => {
     const full = run(openGame(7), 600, STRESS)
     expect(full.customers.length).toBe(30)
     const ticks = 1000
-    const start = performance.now()
+    const start = cpuMs()
     run(full, ticks, STRESS)
-    const seconds = (performance.now() - start) / 1000
+    const seconds = (cpuMs() - start) / 1000
     const perSecond = ticks / seconds
     if (env?.STRESS_REPORT) console.log(`sim: ${perSecond.toFixed(0)} ticks/s, 30 customers`)
     // The game needs 20 ticks a second; a generous floor so a slow CI machine never flakes.
