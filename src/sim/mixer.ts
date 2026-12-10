@@ -1,4 +1,4 @@
-import { ok, refuse, type Outcome } from './outcome'
+import { ok, refuse, rejectCommand, settle, type Outcome } from './outcome'
 import {
   baseOpen,
   canInSlot,
@@ -447,33 +447,23 @@ export function applyMixerCommand(
   config: Config = CONFIG
 ): GameState {
   if (!mixerLockOf(state, playerId)) {
-    log.debug('Command rejected', {
-      playerId,
-      action: input.action ?? 'none',
-      reason: 'panel not open',
-    })
+    rejectCommand(playerId, input.action ?? 'none', 'panel not open')
     return state
   }
   switch (input.action) {
     case 'mixerCancel':
       return releaseMixerLock(state, playerId)
     case 'mixerEmpty': {
-      const result = emptyMixerCan(state, playerId, config)
-      if (result.ok) return result.value
-      log.debug('Command rejected', { playerId, action: input.action, reason: result.reason })
-      return state
+      return settle(state, emptyMixerCan(state, playerId, config), playerId, input.action)
     }
     case 'mixerTake': {
       const result = takeFromMixer(state, playerId)
       if (result.ok) return result.value
-      log.debug('Command rejected', { playerId, action: input.action, reason: result.reason })
+      rejectCommand(playerId, input.action, result.reason)
       return releaseMixerLock(state, playerId)
     }
     case 'baseScoop': {
-      const result = scoopAtPanel(state, playerId, config)
-      if (result.ok) return result.value
-      log.debug('Command rejected', { playerId, action: input.action, reason: result.reason })
-      return state
+      return settle(state, scoopAtPanel(state, playerId, config), playerId, input.action)
     }
     default:
       return state

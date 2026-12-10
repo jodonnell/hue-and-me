@@ -12,7 +12,7 @@ import {
   seenFocusMatches,
 } from './interaction'
 import { noClosingValue } from './ledger'
-import { log } from './log'
+import { rejectCommand, settle } from './outcome'
 import { applyMixerCommand, expireMixerLocks, holdPour, movementInput, pourAtPanel } from './mixer'
 import { IDLE_INPUT, isPlayerPlacementFree, movePlayer, sanitizeInput } from './movement'
 import { claimOrder, refreshOrderStatuses } from './orders'
@@ -211,30 +211,22 @@ export function tick(state: GameState, inputs: TickInputs, base: Config = CONFIG
     }
     if (action === 'reviewCan') {
       if (!input.review) return
-      const reviewed = reviewCan(next, id, input.review, config)
-      if (reviewed.ok) next = reviewed.value
-      else log.debug('Command rejected', { playerId: id, action, reason: reviewed.reason })
+      next = settle(next, reviewCan(next, id, input.review, config), id, action)
       return
     }
     if (action === 'cartChange') {
       if (!input.cart) return
-      const changed = changeCart(next, id, input.cart, config)
-      if (changed.ok) next = changed.value
-      else log.debug('Command rejected', { playerId: id, action, reason: changed.reason })
+      next = settle(next, changeCart(next, id, input.cart, config), id, action)
       return
     }
     if (action === 'restock') {
       if (!input.restock) return
-      const restocked = restockCart(next, id, input.restock, config)
-      if (restocked.ok) next = restocked.value
-      else log.debug('Command rejected', { playerId: id, action, reason: restocked.reason })
+      next = settle(next, restockCart(next, id, input.restock, config), id, action)
       return
     }
     if (action === 'moveMachine') {
       if (!input.machine) return
-      const moved = moveMachine(next, id, input.machine, config)
-      if (moved.ok) next = moved.value
-      else log.debug('Command rejected', { playerId: id, action, reason: moved.reason })
+      next = settle(next, moveMachine(next, id, input.machine, config), id, action)
       return
     }
     if (action === 'endDay') {
@@ -246,14 +238,17 @@ export function tick(state: GameState, inputs: TickInputs, base: Config = CONFIG
       return
     }
     if (!working) {
-      log.debug('Command rejected', { playerId: id, action, reason: 'store closed' })
+      rejectCommand(id, action, 'store closed')
       return
     }
     if (action === 'claimOrder') {
       if (!input.claim) return
-      const claimed = claimOrder(next, id, input.claim.orderNumber, input.claim.mine)
-      if (claimed.ok) next = claimed.value
-      else log.debug('Command rejected', { playerId: id, action, reason: claimed.reason })
+      next = settle(
+        next,
+        claimOrder(next, id, input.claim.orderNumber, input.claim.mine),
+        id,
+        action
+      )
       return
     }
     if (!isKeyCommand(action)) {
@@ -261,7 +256,7 @@ export function tick(state: GameState, inputs: TickInputs, base: Config = CONFIG
       return
     }
     if (input.seenFocus !== undefined && !seenFocusMatches(input.seenFocus, focuses[index])) {
-      log.debug('Command rejected', { playerId: id, action, reason: 'focus changed' })
+      rejectCommand(id, action, 'focus changed')
       action = 'none'
     }
     next = applyAction(next, id, action, focuses[index], config, { supply: input.supply })

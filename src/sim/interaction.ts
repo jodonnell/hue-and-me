@@ -4,6 +4,7 @@ import { upgradedConfig } from './upgrades'
 import { productionOpen } from './days'
 import { throwAwayCans } from './ledger'
 import { log } from './log'
+import { rejectCommand, settle } from './outcome'
 import {
   lidAction,
   lidCanAt,
@@ -552,10 +553,6 @@ export function unavailableReason(
   }
 }
 
-function reject(playerId: PlayerId, action: PlayerAction, reason: string): void {
-  log.debug('Command rejected', { playerId, action, reason })
-}
-
 function setDisposalConfirm(
   state: GameState,
   playerId: PlayerId,
@@ -584,33 +581,28 @@ export function applyAction(
 ): GameState {
   if (action === 'none') return state
   if (!isKeyCommand(action)) {
-    reject(playerId, action, 'not a key command')
+    rejectCommand(playerId, action, 'not a key command')
     return state
   }
   if (state.players.some((p) => p.id === playerId && p.mixerLock !== null)) {
-    reject(playerId, action, 'at the mixer panel')
+    rejectCommand(playerId, action, 'at the mixer panel')
     return state
   }
   if (!focus) {
-    reject(playerId, action, 'nothing in reach')
+    rejectCommand(playerId, action, 'nothing in reach')
     return state
   }
   if (!focusActs(focus)) {
-    reject(playerId, action, 'nothing to do here')
+    rejectCommand(playerId, action, 'nothing to do here')
     return state
   }
   const player = state.players.find((p) => p.id === playerId)
   if (player && focus.action === 'deliver') {
-    const result = deliver(state, playerId, focus.stationId, config)
-    if (!result.ok) {
-      reject(playerId, action, result.reason)
-      return state
-    }
-    return result.value
+    return settle(state, deliver(state, playerId, focus.stationId, config), playerId, action)
   }
   const station = state.layout.stations.find((s) => s.id === focus.stationId)
   if (!player || !station) {
-    reject(playerId, action, 'unknown player or station')
+    rejectCommand(playerId, action, 'unknown player or station')
     return state
   }
   const carried = carriedCan(state, playerId)
@@ -619,41 +611,24 @@ export function applyAction(
     case 'takeSupply': {
       const product = supply ?? (station.type === 'canCases' ? 'emptyCans' : undefined)
       if (product === undefined) {
-        reject(playerId, action, 'nothing chosen')
+        rejectCommand(playerId, action, 'nothing chosen')
         return state
       }
-      const result = takeSupply(state, playerId, station, product, config)
-      if (!result.ok) {
-        reject(playerId, action, result.reason)
-        return state
-      }
-      return result.value
+      return settle(state, takeSupply(state, playerId, station, product, config), playerId, action)
     }
     case 'unloadCase':
-    case 'installCartridge': {
-      const result = deliverSupply(state, playerId, station, config)
-      if (!result.ok) {
-        reject(playerId, action, result.reason)
-        return state
-      }
-      return result.value
-    }
-    case 'returnSupply': {
-      const result = returnSupply(state, playerId)
-      if (!result.ok) {
-        reject(playerId, action, result.reason)
-        return state
-      }
-      return result.value
-    }
+    case 'installCartridge':
+      return settle(state, deliverSupply(state, playerId, station, config), playerId, action)
+    case 'returnSupply':
+      return settle(state, returnSupply(state, playerId), playerId, action)
     case 'takeCan': {
       if (carried || player.carrying) {
-        reject(playerId, action, 'hands full')
+        rejectCommand(playerId, action, 'hands full')
         return state
       }
       const taken = takeEmptyCan(state, { kind: 'player', playerId }, config)
       if (!taken.ok) {
-        reject(playerId, action, taken.reason)
+        rejectCommand(playerId, action, taken.reason)
         return state
       }
       log.info('Can created', { playerId, canId: taken.value.can.id })
@@ -661,39 +636,24 @@ export function applyAction(
     }
     case 'openMixer': {
       if (focus.slot === null) {
-        reject(playerId, action, 'no such slot')
+        rejectCommand(playerId, action, 'no such slot')
         return state
       }
-      const result = openMixer(state, playerId, station.id, focus.slot)
-      if (!result.ok) {
-        reject(playerId, action, result.reason)
-        return state
-      }
-      return result.value
+      return settle(state, openMixer(state, playerId, station.id, focus.slot), playerId, action)
     }
     case 'putLid': {
       if (carried || focus.slot === null) {
-        reject(playerId, action, carried ? 'hands full' : 'no such slot')
+        rejectCommand(playerId, action, carried ? 'hands full' : 'no such slot')
         return state
       }
-      const result = lidCanAt(state, station, focus.slot)
-      if (!result.ok) {
-        reject(playerId, action, result.reason)
-        return state
-      }
-      return result.value
+      return settle(state, lidCanAt(state, station, focus.slot), playerId, action)
     }
     case 'takeOrder': {
       if (station.type !== 'register') {
-        reject(playerId, action, 'not a register')
+        rejectCommand(playerId, action, 'not a register')
         return state
       }
-      const result = startTakingOrder(state, playerId, config)
-      if (!result.ok) {
-        reject(playerId, action, result.reason)
-        return state
-      }
-      return result.value
+      return settle(state, startTakingOrder(state, playerId, config), playerId, action)
     }
     case 'hammer':
       // Hammering is done by holding interact (see `advanceHammering`, run by `tick`).
@@ -704,79 +664,73 @@ export function applyAction(
     case 'handOver': {
       const slot = focus.slot
       if (slot === null) {
-        reject(playerId, action, 'no such slot')
+        rejectCommand(playerId, action, 'no such slot')
         return state
       }
-      const result = handOverFromSlot(state, playerId, station, slot, config)
-      if (!result.ok) {
-        reject(playerId, action, result.reason)
-        return state
-      }
-      return result.value
+      return settle(
+        state,
+        handOverFromSlot(state, playerId, station, slot, config),
+        playerId,
+        action
+      )
     }
     case 'pickUp':
     case 'place': {
       const slot = focus.slot
       if (slot === null || !Number.isInteger(slot) || slot < 0 || slot >= station.slots) {
-        reject(playerId, action, 'no such slot')
+        rejectCommand(playerId, action, 'no such slot')
         return state
       }
       if (station.type === 'pickupArea') {
         // 5.10: hands holding a case or cartridge can't take a bundle either.
         if (focus.action === 'pickUp' && player.carrying) {
-          reject(playerId, action, 'hands full')
+          rejectCommand(playerId, action, 'hands full')
           return state
         }
         const result =
           focus.action === 'pickUp'
             ? takeFromPickup(state, playerId, station, slot)
             : placeInPickup(state, playerId, station, slot, config)
-        if (!result.ok) {
-          reject(playerId, action, result.reason)
-          return state
-        }
-        return result.value
+        return settle(state, result, playerId, action)
       }
       const inSlot = canInSlot(state, station.id, slot)
       if (focus.action === 'pickUp') {
         if (carried || player.carrying || !inSlot) {
-          reject(playerId, action, carried ? 'hands full' : 'slot is empty')
+          rejectCommand(playerId, action, carried ? 'hands full' : 'slot is empty')
           return state
         }
-        const taken = takeCanFrom(state, playerId, station, slot, config)
-        if (!taken.ok) {
-          reject(playerId, action, taken.reason)
-          return state
-        }
-        return taken.value
+        return settle(state, takeCanFrom(state, playerId, station, slot, config), playerId, action)
       }
       if (!carried || inSlot) {
-        reject(playerId, action, carried ? 'slot is taken' : 'nothing to place')
+        rejectCommand(playerId, action, carried ? 'slot is taken' : 'nothing to place')
         return state
       }
       if (isBundle(carriedCans(state, playerId))) {
-        reject(playerId, action, BUNDLE_PLACE_REASON)
+        rejectCommand(playerId, action, BUNDLE_PLACE_REASON)
         return state
       }
       const placed = placeCanIn(state, carried, station, slot)
       if (!placed.ok) {
-        reject(playerId, action, placed.reason)
+        rejectCommand(playerId, action, placed.reason)
         return state
       }
       // Into the mixer (or the base station, 8.1), a can that can still take something opens the
       // panel at once.
       const can = canInSlot(placed.value, station.id, slot)
       if (hasPanel(station) && can && canTakeMorePaint(can, config, station)) {
-        const opened = openMixer(placed.value, playerId, station.id, slot)
-        if (opened.ok) return opened.value
-        reject(playerId, action, opened.reason)
+        return settle(
+          placed.value,
+          openMixer(placed.value, playerId, station.id, slot),
+          playerId,
+          action
+        )
       }
       return placed.value
     }
     case 'dispose':
     case 'confirmDispose': {
       if (!carried) {
-        reject(playerId, action, 'nothing to throw away')
+        rejectCommand(playerId, action, 'nothing to throw away')
         return state
       }
       if (disposalArmed(state, player, carried, station)) {
