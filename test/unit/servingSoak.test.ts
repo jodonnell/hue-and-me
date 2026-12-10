@@ -164,6 +164,8 @@ function soak(seed: number, seconds: number) {
   const ordersPerMinute: number[] = []
   let lastOrders = 0
   const ticks = seconds * BUSY.tickRate
+  // Checked every tick with plain conditions, and `expect` only to report a failure: an `expect`
+  // for each customer every tick cost about as much as the simulation itself.
   for (let t = 0; t < ticks; t++) {
     // Hand some paint over every few seconds.
     if (t % 60 === 0) {
@@ -194,7 +196,8 @@ function soak(seed: number, seconds: number) {
     // Every can that left the game was sold, once.
     const ids = new Set(state.cans.map((c) => c.id))
     const gone = before.cans.filter((c) => !ids.has(c.id))
-    expect(gone.length).toBe(state.stats.cansSold - before.stats.cansSold)
+    const sold = state.stats.cansSold - before.stats.cansSold
+    if (gone.length !== sold) expect(gone.length, `cans gone at ${t}`).toBe(sold)
     counterSales += gone.filter(
       (c) => c.location.kind === 'slot' && c.location.stationId === 'front-counter'
     ).length
@@ -219,25 +222,28 @@ function soak(seed: number, seconds: number) {
         const key = `${c.id}/${o.id}`
         // At least one of them is still stepping onto the tile.
         const passing = !customerSettled(c, BUSY) || !customerSettled(o, BUSY)
-        expect(passing, `${key} share ${c.tile.x},${c.tile.y} at ${t}`).toBe(true)
+        if (!passing) expect.fail(`${key} share ${c.tile.x},${c.tile.y} at ${t}`)
         sharing.set(key, (sharing.get(key) ?? 0) + 1)
         worstSharing = Math.max(worstSharing, sharing.get(key)!)
       }
     }
     // No two collectors share a spot, and nobody is sent to a spot another customer stands on.
     const spots = state.customers.flatMap((c) => (c.collectSpot ? [c] : []))
-    expect(new Set(spots.map((c) => `${c.collectSpot!.x},${c.collectSpot!.y}`)).size).toBe(
-      spots.length
-    )
+    const spotKeys = new Set(spots.map((c) => `${c.collectSpot!.x},${c.collectSpot!.y}`))
+    if (spotKeys.size !== spots.length) expect.fail(`two collectors share a spot at ${t}`)
     for (const c of spots) {
       const sent = before.customers.find((b) => b.id === c.id)?.collectSpot
       if (sent && sameTile(sent, c.collectSpot!)) continue
       // Newly sent this tick: the spot was free.
       const standing = before.customers.filter((o) => o.id !== c.id && o.phase !== 'leaving')
-      expect(standing.some((o) => sameTile(o.tile, c.collectSpot!))).toBe(false)
+      if (standing.some((o) => sameTile(o.tile, c.collectSpot!))) {
+        expect.fail(`${c.id} sent to an occupied spot at ${t}`)
+      }
     }
     for (const c of state.customers) {
-      expect(isCustomerTile(state.layout, c.tile.x, c.tile.y)).toBe(true)
+      if (!isCustomerTile(state.layout, c.tile.x, c.tile.y)) {
+        expect.fail(`${c.id} off the customer floor at ${c.tile.x},${c.tile.y} at ${t}`)
+      }
     }
     // Nobody stands still away from their goal for long.
     let queueIndex = 0
