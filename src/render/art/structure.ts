@@ -48,57 +48,77 @@ export function drawFloor(g: Graphics, kind: string, variant: number): void {
 
 /** Boards to a floor tile, running east-west. */
 const PLANK_ROWS = 4
+/** Share of floor tiles where a board has an end joint (the rest carry the board on). */
+const PLANK_JOINTS = 0.4
 
 /**
- * Where board `row` has its end joint in a floor tile of `variant` (0..1 along the tile), and the
- * tone of the board that runs east from that joint into the next tile. Fixed per variant, so a
- * tile can draw its west neighbour's board (variant - 1) carrying on up to its own joint.
+ * Where board `row` has its end joint in a floor tile of `variant` (0..1 along the tile), or
+ * `null` where the board runs straight through. Fixed per variant, and every row has a joint in
+ * at least one variant, so boards run one to `FLOOR_VARIANTS` tiles long.
  */
-function plankJoint(variant: number, row: number): number {
+function plankJoint(variant: number, row: number): number | null {
+  const forced = variant === (row * 3 + 1) % FLOOR_VARIANTS
+  if (!forced && hash2(variant * 13 + 5, row * 7 + 3) >= PLANK_JOINTS) return null
   return 0.12 + 0.76 * hash2(variant * 7 + 1, row * 3 + 2)
 }
+
+/** The tone of the board that runs east from the joint in a tile of `variant`. */
 function plankTone(variant: number, row: number): number {
   const tones = PALETTE.floorPlanks
   return tones[Math.floor(hash2(variant * 5 + 3, row * 11 + 1) * tones.length) % tones.length]
 }
 
+/** The tone of the board coming into a tile of `variant` from the west: from the last joint. */
+function incomingTone(variant: number, row: number): number {
+  for (let k = 1; k <= FLOOR_VARIANTS; k++) {
+    const west = (variant - k + FLOOR_VARIANTS * 2) % FLOOR_VARIANTS
+    if (plankJoint(west, row) !== null) return plankTone(west, row)
+  }
+  return plankTone(variant, row)
+}
+
 /**
- * Warm floorboards running east-west, four to a tile, each a slightly different tone with an end
- * joint and a little grain. Boards carry on across tiles (see `plankJoint`), and there's no line
- * round the tile, so the floor reads as one.
+ * Warm honey-to-chestnut floorboards running east-west, four to a tile, each a slightly different
+ * tone with a little grain, running on across tiles with an end joint only now and then (see
+ * `plankJoint`). There's no line round the tile, so the floor reads as one.
  */
 function woodFloor(g: Graphics, variant: number): void {
-  const west = (variant + FLOOR_VARIANTS - 1) % FLOOR_VARIANTS
+  const line = PALETTE.employeeFloorLine
   for (let i = 0; i < PLANK_ROWS; i++) {
     const v0 = i / PLANK_ROWS
     const v1 = (i + 1) / PLANK_ROWS
     const joint = plankJoint(variant, i)
-    g.poly(floorQuad(0, v0, joint, v1)).fill(plankTone(west, i))
-    g.poly(floorQuad(joint, v0, 1, v1)).fill(plankTone(variant, i))
-    // Grain: faint streaks along each board, lighter and darker.
+    const incoming = incomingTone(variant, i)
+    if (joint === null) {
+      g.poly(floorQuad(0, v0, 1, v1)).fill(incoming)
+    } else {
+      g.poly(floorQuad(0, v0, joint, v1)).fill(incoming)
+      g.poly(floorQuad(joint, v0, 1, v1)).fill(plankTone(variant, i))
+    }
+    // A lit edge along the board's north side, and grain: faint streaks along it.
+    g.poly(floorQuad(0, v0, 1, v0 + 0.035)).fill({ color: 0xffffff, alpha: 0.07 })
     for (const [t, color, alpha] of [
-      [0.35, 0xffffff, 0.08],
-      [0.7, PALETTE.employeeFloorLine, 0.12],
+      [0.35, 0xffffff, 0.07],
+      [0.62, line, 0.14],
+      [0.8, line, 0.08],
     ] as const) {
-      const s0 = hash2(variant + t, i) * 0.4
+      const s0 = hash2(variant + t, i) * 0.5
       const a = worldToScreen(s0, v0 + (v1 - v0) * t)
-      const b = worldToScreen(s0 + 0.5, v0 + (v1 - v0) * t)
+      const b = worldToScreen(s0 + 0.45, v0 + (v1 - v0) * t)
       g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1, color, alpha })
     }
-    const c = worldToScreen(joint, v0)
-    const d = worldToScreen(joint, v1)
-    g.moveTo(c.x, c.y).lineTo(d.x, d.y).stroke({
-      width: 1.2,
-      color: PALETTE.employeeFloorLine,
-      alpha: 0.6,
-    })
+    if (joint !== null) {
+      const c = worldToScreen(joint, v0)
+      const d = worldToScreen(joint, v1)
+      g.moveTo(c.x, c.y).lineTo(d.x, d.y).stroke({ width: 1.2, color: line, alpha: 0.7 })
+    }
   }
   for (let i = 0; i <= PLANK_ROWS; i++) {
     const a = worldToScreen(0, i / PLANK_ROWS)
     const b = worldToScreen(1, i / PLANK_ROWS)
     g.moveTo(a.x, a.y).lineTo(b.x, b.y)
   }
-  g.stroke({ width: 1.3, color: PALETTE.employeeFloorLine, alpha: 0.55 })
+  g.stroke({ width: 1.3, color: line, alpha: 0.6 })
 }
 
 /** Pale stone tiles, four to a floor tile, each a touch different, with grout and a polish. */

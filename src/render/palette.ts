@@ -9,10 +9,10 @@ export const PALETTE = {
   cream: 0xfffaf2,
   paper: 0xfbf4e8,
 
-  employeeFloor: 0xc98a52,
-  employeeFloorLine: 0x8f562c,
+  employeeFloor: 0xb8703f,
+  employeeFloorLine: 0x6f3a1c,
   /** Plank tones, cycled across the boards so the floor doesn't read as one flat colour. */
-  floorPlanks: [0xc98a52, 0xbf7f48, 0xd29560, 0xc4844d],
+  floorPlanks: [0xb8703f, 0xab6536, 0xc47e4a, 0xa55e32, 0xbd7744],
   customerFloor: 0xdfd1bd,
   customerFloorLine: 0xc9baa5,
   queueMark: 0x1f9e94,

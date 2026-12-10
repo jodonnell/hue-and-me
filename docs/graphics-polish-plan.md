@@ -21,7 +21,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
       under the rim, and a fan of warm light washing _down_ the wall below the lamp. Game: round
       glow centred above the lamp. Move the wall glow under the shade and shape it as a downward
       cone; brighter rim/bulb.
-- [ ] 4. **Wood floor: longer, richer planks.** Concept: long boards, honey-to-chestnut tones,
+- [x] 4. **Wood floor: longer, richer planks.** Concept: long boards, honey-to-chestnut tones,
       fewer joints, a soft sheen. Game: short, saturated orange planks with many joints.
       Deepen the tones, lengthen the boards (joints every ~2 tiles), add subtle sheen streaks.
 - [ ] 5. **Stone floor: calmer large tiles.** Concept: big pale cream tiles with thin grout and
