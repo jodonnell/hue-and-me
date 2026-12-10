@@ -1,4 +1,4 @@
-import type { Outcome } from './cans'
+import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, OUNCE_UNITS, type Config } from './config'
 import { recordWaste } from './ledger'
 import { log } from './log'
@@ -48,14 +48,6 @@ import type {
  * game is saved (a save drops it from the player's hands). Everything is checked by the host's
  * sim when it happens, so two players fetching the same last units can't both get them.
  */
-
-function ok<T>(value: T): Outcome<T> {
-  return { ok: true, value }
-}
-
-function refuse<T>(reason: string): Outcome<T> {
-  return { ok: false, reason }
-}
 
 /** The warehouse shelf each kind of carried supply comes from. */
 export function shelfTypeFor(product: ProductId): StationType {

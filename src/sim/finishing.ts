@@ -11,7 +11,7 @@ import {
   shakingDone,
   startShaking,
 } from './cans'
-import type { Outcome } from './cans'
+import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, hammerTicks, shakeTicks, type Config } from './config'
 import { handHammerTicks, isAutoLid, progressStep, sealTicks, shakerTicks } from './equipment'
 import { log } from './log'
@@ -154,11 +154,11 @@ export function lidCanAt(
   station: Readonly<Station>,
   slot: number
 ): Outcome<GameState> {
-  if (station.type !== 'lidStation') return { ok: false, reason: 'No lid station here.' }
+  if (station.type !== 'lidStation') return refuse('No lid station here.')
   const can = canInSlot(state, station.id, slot)
-  if (!can) return { ok: false, reason: 'The lid station is empty.' }
+  if (!can) return refuse('The lid station is empty.')
   const result = putLid(can)
-  return result.ok ? { ok: true, value: replaceCan(state, result.value) } : result
+  return result.ok ? ok(replaceCan(state, result.value)) : result
 }
 
 /**
@@ -173,7 +173,7 @@ export function placeCanIn(
   slot: number
 ): Outcome<GameState> {
   const problem = placeProblem(station, can)
-  if (problem) return { ok: false, reason: problem }
+  if (problem) return refuse(problem)
   let placed: Can = { ...can, location: { kind: 'slot', stationId: station.id, slot } }
   if (station.type === 'lidStation' && !canBeHammered(placed)) {
     const lidded = putLid(placed)
@@ -186,7 +186,7 @@ export function placeCanIn(
     placed = started.value
     log.info('Shaker started', { canId: can.id, stationId: station.id, state: placed.state })
   }
-  return { ok: true, value: replaceCan(state, placed) }
+  return ok(replaceCan(state, placed))
 }
 
 /**
@@ -202,9 +202,9 @@ export function takeCanFrom(
   config: Config = CONFIG
 ): Outcome<GameState> {
   const can = canInSlot(state, station.id, slot)
-  if (!can) return { ok: false, reason: 'The slot is empty.' }
+  if (!can) return refuse('The slot is empty.')
   const locked = slotLockedReason(state, station, slot, playerId, config)
-  if (locked) return { ok: false, reason: locked }
+  if (locked) return refuse(locked)
   let taken: Can = { ...can, location: { kind: 'player', playerId } }
   if (inShaker(can)) {
     const finished = finishShaking(taken, config)
@@ -215,7 +215,7 @@ export function takeCanFrom(
       playerId,
     })
   }
-  return { ok: true, value: replaceCan(state, taken) }
+  return ok(replaceCan(state, taken))
 }
 
 /**

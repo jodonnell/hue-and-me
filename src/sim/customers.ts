@@ -1,4 +1,4 @@
-import type { Outcome } from './cans'
+import { ok, refuse, type Outcome } from './outcome'
 import { upgradedConfig } from './upgrades'
 import { CONFIG, customerStepPerTick, secondsToTicks, type Config } from './config'
 import { log } from './log'
@@ -109,14 +109,6 @@ export function customerSettings(config: Config = CONFIG): CustomerSettings {
   }
   settingsCache.set(config, settings)
   return settings
-}
-
-function ok<T>(value: T): Outcome<T> {
-  return { ok: true, value }
-}
-
-function refuse<T>(reason: string): Outcome<T> {
-  return { ok: false, reason }
 }
 
 const NEIGHBOURS: readonly { dx: Axis; dy: Axis }[] = [

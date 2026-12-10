@@ -183,7 +183,7 @@ function owning(state: GameState, purchases: ShelfPurchase[]): GameState {
   for (const purchase of purchases) {
     const next = withShelfPurchase(shelves, purchase)
     if (!next.ok) throw new Error(next.reason)
-    shelves = next.shelves
+    shelves = next.value
   }
   return { ...state, layout: withShelves(state.layout, shelves) }
 }

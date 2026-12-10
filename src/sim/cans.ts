@@ -1,3 +1,4 @@
+import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, baseShakeTicks, hammerTicks, shakeTicks, type Config } from './config'
 import { MACHINE_KINDS } from './machineKinds'
 import { canistersOf, fullFrontForFree, withCanisters } from './restocking'
@@ -50,17 +51,6 @@ import { upgradedConfig } from './upgrades'
  * `baseMixed`), and its scoops give it its sheen (`sheenForScoops`); only then do pigments go in
  * at the mixer (`mixing`), and the rest is as before (lid, hammer, shake).
  */
-
-/** A transition's outcome: the new value, or why it was refused. */
-export type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string }
-
-function ok<T>(value: T): Outcome<T> {
-  return { ok: true, value }
-}
-
-function refuse<T>(reason: string): Outcome<T> {
-  return { ok: false, reason }
-}
 
 /** Every can state, in production order. */
 export const CAN_STATES: readonly CanState[] = [

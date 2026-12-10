@@ -1,4 +1,5 @@
-import { finishShaking, type Outcome } from './cans'
+import { ok, refuse, type Outcome } from './outcome'
+import { finishShaking } from './cans'
 import { CONFIG, type Config } from './config'
 import { cansValue, isCompletedPaint, keptValue, operatingProfit } from './ledger'
 import { log } from './log'
@@ -30,14 +31,6 @@ import type { Can, CanReview, GameState, PlayerId, StoreLayout, StoreStats } fro
  * material value (it's neither a cost nor a profit until it's sold or thrown away), as do kept
  * unfinished cans (work in progress), and purchases are left out (see `ledger.ts`).
  */
-
-function ok<T>(value: T): Outcome<T> {
-  return { ok: true, value }
-}
-
-function refuse<T>(reason: string): Outcome<T> {
-  return { ok: false, reason }
-}
 
 /** Every slot of every completed-paint shelf, in station then slot order. */
 export function shelfSlots(layout: Pick<StoreLayout, 'stations'>): {

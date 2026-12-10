@@ -1,4 +1,5 @@
-import { shakingDone, type Outcome } from './cans'
+import { shakingDone } from './cans'
+import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, OUNCE_UNITS, type Config } from './config'
 import { INGREDIENT_IDS, ounceCost, roundDollars } from './paint'
 import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './types'
@@ -267,12 +268,12 @@ export interface Purchase {
  */
 export function recordPurchase(state: GameState, purchase: Readonly<Purchase>): Outcome<GameState> {
   const { category, amount } = purchase
-  if (!PURCHASE_CATEGORIES.includes(category)) return { ok: false, reason: 'Unknown purchase.' }
-  if (!Number.isSafeInteger(amount) || amount < 0) return { ok: false, reason: 'Invalid price.' }
-  if (amount > state.cash) return { ok: false, reason: 'Not enough cash.' }
-  if (amount === 0) return { ok: true, value: state }
+  if (!PURCHASE_CATEGORIES.includes(category)) return refuse('Unknown purchase.')
+  if (!Number.isSafeInteger(amount) || amount < 0) return refuse('Invalid price.')
+  if (amount > state.cash) return refuse('Not enough cash.')
+  if (amount === 0) return ok(state)
   const charged = { ...state, cash: state.cash - amount }
-  return { ok: true, value: addStats(charged, { [PURCHASE_TOTALS[category]]: amount }) }
+  return ok(addStats(charged, { [PURCHASE_TOTALS[category]]: amount }))
 }
 
 /**
@@ -291,19 +292,15 @@ export function recordCredit(
   let total = 0
   for (const category of PURCHASE_CATEGORIES) {
     const amount = amounts[category] ?? 0
-    if (!Number.isSafeInteger(amount) || amount < 0) return { ok: false, reason: 'Invalid price.' }
+    if (!Number.isSafeInteger(amount) || amount < 0) return refuse('Invalid price.')
     if (amount > 0) delta[PURCHASE_TOTALS[category]] = amount
     total += amount
   }
-  if (!Number.isSafeInteger(owed) || owed < 0) return { ok: false, reason: 'Invalid price.' }
-  if (total === 0) return { ok: true, value: state }
-  return {
-    ok: true,
-    value: addStats(
-      { ...state, creditOwed: state.creditOwed + owed },
-      { ...delta, creditTaken: total }
-    ),
-  }
+  if (!Number.isSafeInteger(owed) || owed < 0) return refuse('Invalid price.')
+  if (total === 0) return ok(state)
+  return ok(
+    addStats({ ...state, creditOwed: state.creditOwed + owed }, { ...delta, creditTaken: total })
+  )
 }
 
 /**

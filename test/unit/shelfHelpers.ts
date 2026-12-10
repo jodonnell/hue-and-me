@@ -22,7 +22,7 @@ export function shelfStages(config: Config = CONFIG): BuiltShelf[][] {
     for (;;) {
       const next = withShelfPurchase(stages[stages.length - 1], purchase, config)
       if (!next.ok) break
-      stages.push(next.shelves)
+      stages.push(next.value)
     }
   }
   return stages

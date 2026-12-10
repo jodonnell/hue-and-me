@@ -1,4 +1,5 @@
-import { carriedCan, type Outcome } from './cans'
+import { ok, refuse, type Outcome } from './outcome'
+import { carriedCan } from './cans'
 import { CONFIG, secondsToTicks, type Config } from './config'
 import { collectionSpotOf } from './customers'
 import { addStats, recordMixBonus, recordSale, recordTip, zeroStats, type Sale } from './ledger'
@@ -71,14 +72,6 @@ import type {
  * Closed orders are counted in `stats` and dropped from `orders` straight away, so the order cap
  * and snapshot limits only ever count open ones.
  */
-
-function ok<T>(value: T): Outcome<T> {
-  return { ok: true, value }
-}
-
-function refuse<T>(reason: string): Outcome<T> {
-  return { ok: false, reason }
-}
 
 /** Running totals of a new campaign. */
 export function emptyStats(): StoreStats {

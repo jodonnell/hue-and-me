@@ -1,4 +1,4 @@
-import type { Outcome } from './cans'
+import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, secondsToTicks, type Config } from './config'
 import { daySchedule, openTicks } from './demand'
 import { addStats, recordClosing, recordWaste, zeroStats } from './ledger'
@@ -169,7 +169,7 @@ export function settleReview(state: GameState, config: Config = CONFIG): GameSta
  */
 export function confirmDay(state: GameState, config: Config = CONFIG): Outcome<GameState> {
   const problem = confirmDayProblem(state, config)
-  if (problem) return { ok: false, reason: problem }
+  if (problem) return refuse(problem)
   if (state.day.phase === 'results') {
     log.info('Next day', { day: state.day.number + 1 })
     // The supplies are for the next day, so the purchase counts in its totals: the new day
@@ -178,16 +178,13 @@ export function confirmDay(state: GameState, config: Config = CONFIG): Outcome<G
     const reviewed = settleReview(state, config)
     const next = newDay(state.day.number + 1, state.day.seed)
     const bought = buyCart({ ...reviewed, day: { ...next, cart: state.day.cart } }, config)
-    return bought.ok ? { ok: true, value: earnDayUnlocks(bought.value, config) } : bought
+    return bought.ok ? ok(earnDayUnlocks(bought.value, config)) : bought
   }
   const bought = buyCart(state, config)
   if (!bought.ok) return bought
-  if (config.days.countdownSeconds <= 0) return { ok: true, value: openStore(bought.value, config) }
+  if (config.days.countdownSeconds <= 0) return ok(openStore(bought.value, config))
   const ticksLeft = secondsToTicks(config.days.countdownSeconds, config)
-  return {
-    ok: true,
-    value: { ...bought.value, day: { ...bought.value.day, ticksLeft, ready: [] } },
-  }
+  return ok({ ...bought.value, day: { ...bought.value.day, ticksLeft, ready: [] } })
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { Outcome } from './cans'
+import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, type CatalogColor, type Config } from './config'
 import { log } from './log'
 import {
@@ -33,14 +33,6 @@ import type { Can, GameState, Order, OrderItem, OrderItemStatus, PlayerId } from
  * `delivery.ts`); such cans belong to their bundle and are left out of the matching. `delivered`
  * is set once by delivery and never worked out here.
  */
-
-function ok<T>(value: T): Outcome<T> {
-  return { ok: true, value }
-}
-
-function refuse<T>(reason: string): Outcome<T> {
-  return { ok: false, reason }
-}
 
 /**
  * Selling price of an order item, in whole dollars (0 for an unknown color): 7.3, the price of

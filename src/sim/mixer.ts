@@ -1,3 +1,4 @@
+import { ok, refuse, type Outcome } from './outcome'
 import {
   baseOpen,
   canInSlot,
@@ -7,7 +8,6 @@ import {
   pourOut,
   readyForPigments,
   scoopPowder,
-  type Outcome,
 } from './cans'
 import { CONFIG, flowUnits, POUR_FLOW_FULL, pourEase, type Config } from './config'
 import { pourRate } from './equipment'
@@ -56,14 +56,6 @@ import type {
  * `MixerLock.pouring` records what went in on the last tick. "Take the can" (`mixerTake`) hands the can over as it is, Cancel leaves it in
  * the mixer, Empty pours it away (waste).
  */
-
-function ok<T>(value: T): Outcome<T> {
-  return { ok: true, value }
-}
-
-function refuse<T>(reason: string): Outcome<T> {
-  return { ok: false, reason }
-}
 
 function findPlayer(state: GameState, playerId: PlayerId): Player | undefined {
   return state.players.find((p) => p.id === playerId)

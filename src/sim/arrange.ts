@@ -1,4 +1,4 @@
-import type { Outcome } from './cans'
+import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, type Config } from './config'
 import { dayStep, sameDayStep } from './days'
 import {
@@ -41,14 +41,6 @@ import type { Direction, GameState, MachineMove, PlayerId, Station, StoreLayout 
  * steps aside. A move clears both ready marks, like a cart change, so both players agree to the
  * layout the day opens with.
  */
-
-function ok<T>(value: T): Outcome<T> {
-  return { ok: true, value }
-}
-
-function refuse<T>(reason: string): Outcome<T> {
-  return { ok: false, reason }
-}
 
 /** The layout with the move made, the same layout if it changes nothing, or why it can't be. */
 function movedLayout(

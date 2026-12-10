@@ -1,4 +1,4 @@
-import type { Outcome } from './cans'
+import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, type Config } from './config'
 import {
   cartHasCredit,
@@ -140,14 +140,6 @@ import {
  * (its index in `upgradeTiers`): each tier once, in order, from its day, charged as equipment and
  * owned once the cart is bought.
  */
-
-function ok<T>(value: T): Outcome<T> {
-  return { ok: true, value }
-}
-
-function refuse<T>(reason: string): Outcome<T> {
-  return { ok: false, reason }
-}
 
 const PURCHASE_CATEGORY: Readonly<Record<ProductKind, PurchaseCategory>> = {
   emptyCans: 'cans',
@@ -299,7 +291,7 @@ export function projectedShelves(
   for (const purchase of purchases) {
     const next = withShelfPurchase(shelves, purchase, config)
     made.push(next.ok)
-    if (next.ok) shelves = next.shelves
+    if (next.ok) shelves = next.value
   }
   return { shelves, made }
 }

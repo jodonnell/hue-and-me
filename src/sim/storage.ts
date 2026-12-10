@@ -1,6 +1,7 @@
 import { CONFIG, type Config, type ShelfUnit } from './config'
 import { tileCenter } from './game'
 import { log } from './log'
+import { ok, refuse, type Outcome } from './outcome'
 import { isPlayerPlacementFree } from './movement'
 import { matchItemsToCans } from './orders'
 import { canMatchesItem } from './delivery'
@@ -127,25 +128,22 @@ export function withShelfPurchase(
   shelves: readonly BuiltShelf[],
   purchase: ShelfPurchase,
   config: Config = CONFIG
-): { ok: true; shelves: BuiltShelf[] } | { ok: false; reason: string } {
+): Outcome<BuiltShelf[]> {
   const { startingSlots, upgradedSlots } = config.storage
   if (purchase === 'upgrade') {
     const target = config.storage.shelves.find((u) =>
       shelves.some((s) => s.id === u.id && s.slots < upgradedSlots)
     )
-    if (!target) return { ok: false, reason: `Every shelf has ${upgradedSlots} slots.` }
-    return {
-      ok: true,
-      shelves: shelves.map((s) => (s.id === target.id ? { ...s, slots: upgradedSlots } : s)),
-    }
+    if (!target) return refuse(`Every shelf has ${upgradedSlots} slots.`)
+    return ok(shelves.map((s) => (s.id === target.id ? { ...s, slots: upgradedSlots } : s)))
   }
   const unit = config.storage.shelves.find(
     (u) => u.place === purchase && !shelves.some((s) => s.id === u.id)
   )
-  if (!unit) return { ok: false, reason: `Every ${purchase} shelf is bought.` }
+  if (!unit) return refuse(`Every ${purchase} shelf is bought.`)
   const built = [...shelves, { id: unit.id, slots: startingSlots }]
   const rank = (id: string) => config.storage.shelves.findIndex((u) => u.id === id)
-  return { ok: true, shelves: built.sort((a, b) => rank(a.id) - rank(b.id)) }
+  return ok(built.sort((a, b) => rank(a.id) - rank(b.id)))
 }
 
 /**
