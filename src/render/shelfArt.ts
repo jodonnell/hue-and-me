@@ -29,7 +29,7 @@ export interface ShelfPart {
  * A shelf of 2 slots has a top board over its cans; one upgraded to 4 (playtest) is taller: its
  * second tier's board (`upper`, top at `ART_HEIGHTS.shelfUpper`) holds the upper cans, under a cap.
  */
-export const SHELF_BOARDS = {
+const SHELF_BOARDS = {
   bottom: 0,
   middle: ART_HEIGHTS.shelfMiddle - 6,
   top: 88,

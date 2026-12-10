@@ -11,7 +11,7 @@ import type { ObjectPlan } from './scene'
  */
 
 /** Width in tiles of each decoration, along its wall. */
-export const DECOR_WIDTHS: Readonly<Record<DecorKind, number>> = {
+const DECOR_WIDTHS: Readonly<Record<DecorKind, number>> = {
   storeSign: 2,
   swatchPoster: 1,
   brandPoster: 1,
@@ -92,7 +92,7 @@ export const DOOR_LEAF = {
 const DECOR_DEPTH = 0.001
 
 /** The sprite key of a wall decoration. */
-export function decorKey(kind: DecorKind, face: DecorFace): ArtKey {
+function decorKey(kind: DecorKind, face: DecorFace): ArtKey {
   return `decor/${kind}/${face}`
 }
 

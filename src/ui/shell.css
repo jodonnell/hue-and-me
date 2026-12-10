@@ -1240,12 +1240,6 @@
   flex: none;
 }
 
-.panel-problem {
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: var(--orange-dark);
-}
-
 .panel-actions {
   display: flex;
   flex-wrap: wrap;

@@ -90,7 +90,7 @@ export interface TopLayout {
 }
 
 /** Height of the bottom-right box: the alerts over the shortcuts. */
-export function bottomRightHeight(): number {
+function bottomRightHeight(): number {
   const { alertsHeight, shortcutsHeight } = HUD_LAYOUT.bottomRight
   return alertsHeight + HUD_LAYOUT.gap + shortcutsHeight
 }

@@ -18,7 +18,7 @@ const RADIUS = 19
 const FACE_RADIUS = 12
 
 /** The meter and face, centred at (0, -RADIUS) so the badge sits on (0, 0). */
-export function drawMoodBadge(g: Graphics, mood: CustomerMood, share: number): void {
+function drawMoodBadge(g: Graphics, mood: CustomerMood, share: number): void {
   const cy = -RADIUS
   const ink = PALETTE.ink
   g.clear()
@@ -97,7 +97,7 @@ export function drawMoodFace(
 }
 
 /** A small "#12" tag, its left edge middle at (0, 0). */
-export function createOrderTag(orderNumber: number): Container {
+function createOrderTag(orderNumber: number): Container {
   const label = new Container()
   const text = new Text({
     text: `#${orderNumber}`,

@@ -270,7 +270,7 @@ function ScoopCount({
  * pixels per scoop; mixed, it's one uniform off-white, cloudier and less shiny with more powder.
  * Dashed marks show where the water, then the resin, should reach.
  */
-export function BaseCup({
+function BaseCup({
   water,
   resin,
   scoops,

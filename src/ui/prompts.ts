@@ -107,7 +107,7 @@ export function describeCan(can: {
 }
 
 /** What a carried bundle is, for the HUD: "Bundle for customer #3: 2 cans" (else `null`). */
-export function describeBundle(carrying: CarriedCanHud): string | null {
+function describeBundle(carrying: CarriedCanHud): string | null {
   if (carrying.orderNumber !== null) {
     const cans = carrying.count === 1 ? '1 can' : `${carrying.count} cans`
     return `Bundle for customer #${carrying.orderNumber}: ${cans}`

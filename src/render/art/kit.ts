@@ -141,7 +141,7 @@ export function block(g: Graphics, spec: BlockSpec): void {
 }
 
 /** Indices (of x values) in a flat point list of the leftmost, rightmost and lowest points. */
-export function extremes(points: number[]): { left: number; right: number; front: number } {
+function extremes(points: number[]): { left: number; right: number; front: number } {
   let left = 0
   let right = 0
   let front = 0
