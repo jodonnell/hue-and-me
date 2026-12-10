@@ -9,6 +9,10 @@ import {
   type SettingsStore,
 } from '../../src/session'
 import { manualTimers } from './netHelpers'
+// Loaded up front: the game screen is lazy (`React.lazy`), and loading it on first use takes real
+// time (seconds on a busy machine), which no fake clock covers. Cached, it renders as soon as the
+// session reaches the game.
+import '../../src/ui/OnlineGameScreen'
 
 // The real game screen runs; only the Pixi view (WebGL) is left out.
 vi.mock('@/src/render', () => ({
@@ -94,8 +98,8 @@ describe('remapped keys in a networked game', () => {
     await s.run(0)
     const two = s.open('?seat=2', guestSettings)
     await s.run(NET_CONFIG.seatRetryMs)
-    const guestHud = await two.findByRole('region', { name: 'Player status' })
-    await one.findByRole('region', { name: 'Player status' })
+    const guestHud = two.getByRole('region', { name: 'Player status' })
+    one.getByRole('region', { name: 'Player status' })
     // Day 1 before opening: both mark ready, the host opens the store, and it counts down.
     expect(one.getByRole('timer')).toHaveTextContent('Before opening')
     act(() => two.getByRole('button', { name: 'Ready' }).click())

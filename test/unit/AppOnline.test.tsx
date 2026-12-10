@@ -2,6 +2,9 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import App from '../../src/App'
 import { createFakeNetwork } from '../../src/net'
 import type { LobbyView, NetGame } from '../../src/session'
+// Loaded up front (the stub below): the screen is lazy (`React.lazy`), and loading it on first use
+// takes real time, which no fake clock covers. Cached, it renders as soon as the game starts.
+import '../../src/ui/OnlineGameScreen'
 
 // The real game screen loads PixiJS, which needs WebGL; jsdom has none.
 vi.mock('../../src/ui/OnlineGameScreen', () => ({
@@ -93,10 +96,10 @@ describe('online lobby screens', () => {
     fireEvent.click(hostView.getByRole('button', { name: 'Start game' }))
     await settle(network)
     // Both go into the game: lobby players are the sim's players, with their names and aprons.
-    expect(await hostView.findByText(/host plays p1 with/)).toHaveTextContent(
+    expect(hostView.getByText(/host plays p1 with/)).toHaveTextContent(
       'p1:Player 1:teal p2:Theo:orange'
     )
-    expect(await guestView.findByText(/guest plays p2 with/)).toHaveTextContent(
+    expect(guestView.getByText(/guest plays p2 with/)).toHaveTextContent(
       'p1:Player 1:teal p2:Theo:orange'
     )
 

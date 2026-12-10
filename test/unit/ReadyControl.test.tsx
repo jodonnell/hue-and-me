@@ -5,6 +5,10 @@ import { createSettingsStore, type ClaimSeat, type SeatStorage } from '../../src
 import { ReadyControl } from '../../src/ui/ReadyControl'
 import { readyButtonLabel, readyNote, type ReadyMark } from '../../src/ui/readyMarks'
 import { manualTimers } from './netHelpers'
+// Loaded up front: the game screen is lazy (`React.lazy`), and loading it on first use takes real
+// time (seconds on a busy machine), which no fake clock covers. Cached, it renders as soon as the
+// session reaches the game.
+import '../../src/ui/OnlineGameScreen'
 
 // The real game screen runs; only the Pixi view (WebGL) is left out.
 vi.mock('@/src/render', () => ({
@@ -151,8 +155,8 @@ describe('a networked Ready vote', () => {
     await s.run(0)
     const two = s.open('?seat=2')
     await s.run(NET_CONFIG.seatRetryMs)
-    await two.findByRole('region', { name: 'Player status' })
-    await one.findByRole('region', { name: 'Player status' })
+    two.getByRole('region', { name: 'Player status' })
+    one.getByRole('region', { name: 'Player status' })
     const hostVote = () => one.getByRole('region', { name: 'Ready to open the store?' })
     const guestVote = () => two.getByRole('region', { name: 'Ready to open the store?' })
     expect(marks(hostVote())).toEqual(['Seat 1 (you): not ready', 'Seat 2: not ready'])

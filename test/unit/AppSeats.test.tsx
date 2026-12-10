@@ -3,6 +3,9 @@ import App from '../../src/App'
 import { NET_CONFIG, createFakeNetwork, peerIdForRoom } from '../../src/net'
 import type { ClaimSeat, LobbyView, NetGame, SeatStorage } from '../../src/session'
 import { manualTimers } from './netHelpers'
+// Loaded up front (the stub below): the screen is lazy (`React.lazy`), and loading it on first use
+// takes real time, which no fake clock covers. Cached, it renders as soon as the game starts.
+import '../../src/ui/OnlineGameScreen'
 
 // The real game screen loads PixiJS, which needs WebGL; jsdom has none.
 vi.mock('../../src/ui/OnlineGameScreen', () => ({
@@ -72,10 +75,8 @@ describe('seat shortcuts', () => {
     const one = s.open('?seat=1')
     await s.settle()
     await s.settle(NET_CONFIG.seatRetryMs)
-    expect(await one.findByText(/host plays p1 with/)).toHaveTextContent(
-      'p1:Seat 1:teal p2:Seat 2:orange'
-    )
-    expect(await two.findByText(/guest plays p2 with/)).toBeInTheDocument()
+    expect(one.getByText(/host plays p1 with/)).toHaveTextContent('p1:Seat 1:teal p2:Seat 2:orange')
+    expect(two.getByText(/guest plays p2 with/)).toBeInTheDocument()
     expect(s.network.listeningIds()).toEqual([peerIdForRoom(NET_CONFIG.seatRoomCode)])
     expect(s.tabs).toHaveBeenCalledTimes(2)
     expect(s.peer).not.toHaveBeenCalled()
@@ -87,8 +88,8 @@ describe('seat shortcuts', () => {
     await s.settle()
     const two = s.open('?seat=2&net=peer')
     await s.settle()
-    expect(await one.findByText(/host plays p1/)).toBeInTheDocument()
-    expect(await two.findByText(/guest plays p2/)).toBeInTheDocument()
+    expect(one.getByText(/host plays p1/)).toBeInTheDocument()
+    expect(two.getByText(/guest plays p2/)).toBeInTheDocument()
     expect(s.peer).toHaveBeenCalledTimes(2)
     expect(s.tabs).not.toHaveBeenCalled()
   })

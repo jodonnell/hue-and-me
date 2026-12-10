@@ -1,5 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import App from '../../src/App'
+// Loaded up front (the stub below): the screen is lazy (`React.lazy`), and loading it on first use
+// takes real time, while `findBy…` gives up after a second. Cached, only React's own update is
+// waited for.
+import '../../src/ui/LocalTestScreen'
 
 // The real screen loads PixiJS, which needs WebGL; jsdom has none.
 vi.mock('../../src/ui/LocalTestScreen', () => ({
