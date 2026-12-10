@@ -2,6 +2,12 @@
 
 Browser game template: React 19 + TypeScript + Vite 8, tested with Vitest + Testing Library (jsdom).
 
+## Motto: continuous improvement
+
+Leave things better than you found them. When you run into a problem on the way to something else (a flaky test, a slow test, a misleading comment, a rough edge), fix it at the root then and there, or write it down in `docs/` if it's too big for now. Never work around it.
+
+- **Flaky tests get fixed, not rerun.** A test that passes alone but fails in the full suite is a bug: find why (profile it if it's slow) and fix the cause. Only raise a timeout when the work is truly that big, as the economy tests do.
+
 ## Commands
 
 - Package manager is **pnpm** (pinned via `packageManager`). Never use npm/yarn or create `package-lock.json`.

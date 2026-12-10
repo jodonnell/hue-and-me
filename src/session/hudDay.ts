@@ -148,13 +148,14 @@ export function selectDayHud(
   }
 }
 
-/** The last arrange grid worked out, kept while the layout and step stay the same. */
-let arrangeCache: {
-  layout: GameState['layout']
-  step: DayStep
-  config: Config
-  hud: ArrangeHud
-} | null = null
+/**
+ * The last arrange grid worked out for each layout, kept while the step stays the same (keyed by
+ * layout, like `shopCache`, so two games in one page don't evict each other).
+ */
+const arrangeCache = new WeakMap<
+  GameState['layout'],
+  { step: DayStep; config: Config; hud: ArrangeHud }
+>()
 
 function arrangeTile(state: GameState, x: number, y: number): ArrangeTile {
   const tile = tileAt(state.layout, x, y)
@@ -193,13 +194,8 @@ function arrangeName(state: GameState, station: Readonly<Station>, config: Confi
 function selectArrange(state: GameState, config: Config = CONFIG): ArrangeHud | null {
   const step = dayStep(state.day)
   if (!step) return null
-  const cached = arrangeCache
-  if (
-    cached &&
-    cached.config === config &&
-    cached.layout === state.layout &&
-    sameDayStep(cached.step, step)
-  ) {
+  const cached = arrangeCache.get(state.layout)
+  if (cached && cached.config === config && sameDayStep(cached.step, step)) {
     return cached.hud
   }
   const { layout } = state
@@ -245,7 +241,7 @@ function selectArrange(state: GameState, config: Config = CONFIG): ArrangeHud | 
     movable: isMovableStation(s, config),
   }))
   const hud: ArrangeHud = { step, ...window, tiles, stations, waiting: false, refused: null }
-  arrangeCache = { layout, step, config, hud }
+  arrangeCache.set(layout, { step, config, hud })
   return hud
 }
 
@@ -302,43 +298,48 @@ export function selectArrangeOptions(
 }
 
 /**
- * The last shop worked out, kept while everything it reads stays the same (it checks every
- * machine and expansion against the layout, which takes a while in a big store).
+ * The last shop worked out for each store layout, kept while everything it reads stays the same
+ * (it checks every machine and expansion against the layout, which takes a while in a big store).
+ * Keyed by the layout object so two games in one page (a host and a guest side by side, as in the
+ * network tests) each keep their own entry instead of evicting each other every frame. The parts
+ * of the state are compared by value: a guest decodes fresh objects from every snapshot.
  */
-let shopCache: {
-  state: Pick<
-    GameState,
-    'layout' | 'stock' | 'front' | 'unlocks' | 'cash' | 'creditOwed' | 'stats' | 'upgrades'
-  >
-  cart: GameState['day']['cart']
-  step: DayStep
-  config: Config
-  hud: ShopHud
-} | null = null
+const shopCache = new WeakMap<
+  GameState['layout'],
+  {
+    state: Pick<
+      GameState,
+      'layout' | 'stock' | 'front' | 'unlocks' | 'cash' | 'creditOwed' | 'stats' | 'upgrades'
+    >
+    cart: GameState['day']['cart']
+    step: DayStep
+    config: Config
+    hud: ShopHud
+  }
+>()
 
 /** The shared shop as the HUD shows it, or `null` when it's closed (see `ShopHud`). */
 export function selectShop(state: GameState, config: Config = CONFIG): ShopHud | null {
   const step = dayStep(state.day)
   if (!step) return null
-  const cached = shopCache
+  const cached = shopCache.get(state.layout)
   if (
     cached &&
     cached.config === config &&
-    cached.state.layout === state.layout &&
-    cached.state.stock === state.stock &&
-    cached.state.front === state.front &&
-    cached.state.unlocks === state.unlocks &&
+    sameData(cached.state.stock, state.stock) &&
+    sameData(cached.state.front, state.front) &&
+    sameData(cached.state.unlocks, state.unlocks) &&
     cached.state.cash === state.cash &&
     cached.state.creditOwed === state.creditOwed &&
-    cached.state.stats === state.stats &&
-    cached.state.upgrades === state.upgrades &&
+    sameData(cached.state.stats, state.stats) &&
+    sameData(cached.state.upgrades, state.upgrades) &&
     sameData(cached.cart, state.day.cart) &&
     sameDayStep(cached.step, step)
   ) {
     return cached.hud
   }
   const hud = buildShop(state, step, config)
-  shopCache = {
+  shopCache.set(state.layout, {
     state: {
       layout: state.layout,
       stock: state.stock,
@@ -353,7 +354,7 @@ export function selectShop(state: GameState, config: Config = CONFIG): ShopHud |
     step,
     config,
     hud,
-  }
+  })
   return hud
 }
 
