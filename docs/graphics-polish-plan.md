@@ -14,7 +14,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 - [x] 1. **Wainscot → deep green beadboard.** Concept: forest-green vertical tongue-and-groove
       boards about a quarter of the wall's height, with a cream cap rail and a dark skirting.
       Game: a short teal tile band. Raise it, make it vertical boards in deep green.
-- [ ] 2. **Counter bodies match the beadboard.** Concept counters are the same deep green with
+- [x] 2. **Counter bodies match the beadboard.** Concept counters are the same deep green with
       vertical board lines under the marble tops. Game: glossy teal. Retint `counterBody`, give
       the gloss sides board grooves.
 - [ ] 3. **Wall sconces that glow.** Concept: dark shade on a gooseneck arm, a lit bulb visible
@@ -57,22 +57,22 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 ## Stretch items (after the main list)
 
 - [ ] 16. **Machines get more detail.** Concept: the tinting machine has a lit control screen and
-        panel seams; the shaker has a vent grille. Add panel lines, screen glow, small knobs.
+      panel seams; the shaker has a vent grille. Add panel lines, screen glow, small knobs.
 - [ ] 17. **Stocked-looking shelves.** Concept: the wooden shelf and steel racks look full. Check
-        the empty-shelf look; add a few decorative pails behind the stock where it's sparse.
+      the empty-shelf look; add a few decorative pails behind the stock where it's sparse.
 - [ ] 18. **Front door and mat.** Concept: green-framed glass doors with a hanging sign on a
-        chain; a red doormat with a darker border. Match the door frame to the beadboard green.
+      chain; a red doormat with a darker border. Match the door frame to the beadboard green.
 - [ ] 19. **Front ledge.** Concept: a thick pale stone ledge with a lit top edge and a shaded
-        front. Give the ledge depth (a bevel, a shadow line under the cap).
+      front. Give the ledge depth (a bevel, a shadow line under the cap).
 - [ ] 20. **Night and after-hours mood.** Check each day phase's grade still looks good with the
-        new colours; tune lamp strength for lights out (a few emergency glows?).
+      new colours; tune lamp strength for lights out (a few emergency glows?).
 - [ ] 21. **Subtle bloom on lights.** Fake bloom: a blurred additive copy of the lamp bulbs and
-        bright window panes.
+      bright window panes.
 - [ ] 22. **Customers' variety.** Concept customers are simple but varied; check the customer
-        looks are distinct and match the softened player shading.
+      looks are distinct and match the softened player shading.
 - [ ] 23. **Order bubbles and pills.** Match the HUD's new look (cream, soft shadow) in-world.
 - [ ] 24. **Final pass.** Full screenshots of every phase side by side with the concept; fix
-        whatever stands out most; update this file with what's left.
+      whatever stands out most; update this file with what's left.
 
 ## Notes
 

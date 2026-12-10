@@ -45,7 +45,9 @@ export const PALETTE = {
   /** Pale marble on the counters, with grey veins. */
   counterTop: 0xf6f3ee,
   counterVein: 0xcfc8c0,
-  counterBody: 0x2f7f79,
+  /** The counters' bodies: deep green beadboard, like the wall's wainscot. */
+  counterBody: 0x2f6650,
+  advancedMixerBody: 0x2f7f79,
   metal: 0xb7c0c7,
   metalDark: 0x7d8890,
   mixerBody: 0x6a7fc1,

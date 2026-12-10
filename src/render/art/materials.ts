@@ -26,11 +26,11 @@ export interface Material {
 export const MATERIALS = {
   wood: { top: PALETTE.woodLight, side: PALETTE.wood, finish: 'wood' },
   darkWood: { top: shade(PALETTE.wood, 0.12), side: shade(PALETTE.wood, 0.28), finish: 'wood' },
-  /** The counters: glossy teal with a marble top. */
+  /** The counters: painted green (beadboard, drawn by the counter) with a marble top. */
   marble: {
     top: PALETTE.counterTop,
     side: PALETTE.counterBody,
-    finish: 'gloss',
+    finish: 'matte',
     topFinish: 'marble',
   },
   /** Retail shelving: wooden sides with a marble top. */

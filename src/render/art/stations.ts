@@ -6,7 +6,17 @@ import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from '../isoShape
 import { PALETTE, shade, tint } from '../palette'
 import { ART_HEIGHTS, BASE_RACK, CARTRIDGE_RACK, MIXER_RACK, WAREHOUSE_SHELF } from '../artHeights'
 import { shelfParts, type ShelfPart } from '../shelfArt'
-import { EDGE, block, cylinder, faceText, panel, shadow, type CylinderSpec } from './kit'
+import {
+  EDGE,
+  block,
+  cylinder,
+  faceQuad,
+  facePoint,
+  faceText,
+  panel,
+  shadow,
+  type CylinderSpec,
+} from './kit'
 import { MATERIALS, painted, withColors, type Material } from './materials'
 import {
   registerLayout,
@@ -36,13 +46,50 @@ function counterBody(g: Graphics, w: number, h: number, top?: number): void {
     material:
       top === undefined ? MATERIALS.marble : withColors(MATERIALS.wood, top, PALETTE.counterBody),
   })
-  // Panel seams on the customer-facing front.
+  beadboardFronts(g, w, h)
+}
+
+/** Board grooves across a counter, in tiles, and the height of its dark toe kick. */
+const COUNTER_BOARD = 0.11
+const TOE_KICK = 5
+
+/**
+ * The counter's two visible sides as the wall's beadboard: a groove between each pair of narrow
+ * boards with a lit bead beside it, a dark toe kick along the floor and the marble lip's shadow
+ * under the top. Panel seams mark each tile on the customer-facing front.
+ */
+function beadboardFronts(g: Graphics, w: number, h: number): void {
+  const top = ART_HEIGHTS.counter
+  const body = PALETTE.counterBody
+  const faces = [
+    { face: 'south' as const, at: h - 0.08, a0: 0.11, a1: w - 0.11 },
+    { face: 'east' as const, at: w - 0.03, a0: 0.16, a1: h - 0.16 },
+  ]
+  for (const { face, at, a0, a1 } of faces) {
+    g.poly(faceQuad(face, at, a0, a1, 0, TOE_KICK)).fill({ color: 0x000000, alpha: 0.28 })
+    g.poly(faceQuad(face, at, a0, a1, top - 5, top - 1)).fill({ color: 0x000000, alpha: 0.2 })
+    const count = Math.floor((a1 - a0) / COUNTER_BOARD)
+    const step = (a1 - a0) / Math.max(1, count)
+    for (let i = 1; i < count; i++) {
+      const p0 = facePoint(face, at, a0 + i * step, TOE_KICK + 1)
+      const p1 = facePoint(face, at, a0 + i * step, top - 5)
+      g.moveTo(p0.x, p0.y).lineTo(p1.x, p1.y)
+    }
+    g.stroke({ width: 1.2, color: shade(body, 0.45), alpha: 0.8 })
+    for (let i = 1; i < count; i++) {
+      const p0 = facePoint(face, at, a0 + i * step + 0.02, TOE_KICK + 2)
+      const p1 = facePoint(face, at, a0 + i * step + 0.02, top - 6)
+      g.moveTo(p0.x, p0.y).lineTo(p1.x, p1.y)
+    }
+    g.stroke({ width: 1, color: tint(body, 0.35), alpha: 0.35 })
+  }
+  // Panel seams between tiles on the customer-facing front.
   for (let i = 1; i < w; i++) {
-    const a = worldToScreen(i, h - 0.08, 6)
-    const b = worldToScreen(i, h - 0.08, ART_HEIGHTS.counter - 6)
+    const a = worldToScreen(i, h - 0.08, TOE_KICK)
+    const b = worldToScreen(i, h - 0.08, top - 5)
     g.moveTo(a.x, a.y).lineTo(b.x, b.y)
   }
-  g.stroke({ width: 1.5, color: shade(PALETTE.counterBody, 0.3) })
+  g.stroke({ width: 2, color: shade(body, 0.5) })
 }
 
 /**
@@ -150,7 +197,7 @@ export const STATION_ART: Record<StationLook, StationArt> = {
   },
 
   advancedMixer(g, w, h) {
-    drawMixer(g, PALETTE.counterBody, w, h, true)
+    drawMixer(g, PALETTE.advancedMixerBody, w, h, true)
   },
 
   autoLidHammer(g) {
