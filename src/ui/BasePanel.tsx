@@ -1,13 +1,6 @@
+import { useState, type CSSProperties } from 'react'
+import { type KeyBindings, type MixerPanelHud } from '@/src/session'
 import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-} from 'react'
-import { isCancelKey, type KeyBindings, type MixerPanelHud } from '@/src/session'
-import {
-  CONFIG,
   basePourProblem,
   canCapacityUnits,
   formatOunces,
@@ -15,7 +8,6 @@ import {
   mixTotal,
   scoopProblem,
   scoopsForSheen,
-  toUnits,
   type BaseLiquidId,
   type SheenId,
 } from '@/src/sim'
@@ -29,8 +21,10 @@ import {
 } from '@/src/render/baseLook'
 import { BaseSymbol } from './BaseSymbol'
 import { baseMarks, baseTargets, scoopText } from './baseText'
-import { choiceKeyLabel, digitOf, ignoredKey, useFocusPanel, type PanelGame } from './panelKeys'
-import { cssAlpha, cssColor, keyLabel, mainKeyLabel, sheenName } from './prompts'
+import { CanisterButton, MeasuringCupFrame, PanelActions } from './DispenserParts'
+import { cupShare, useHoldToPour } from './holdToPour'
+import { choiceKeyLabel, useFocusPanel, type PanelGame } from './panelKeys'
+import { cssAlpha, cssColor, sheenName } from './prompts'
 import { useKeyLayout } from './settingsContext'
 
 /*
@@ -48,9 +42,6 @@ import { useKeyLayout } from './settingsContext'
  * and name.
  */
 
-/** The Empty button's key. */
-const EMPTY_KEY = 'Backspace'
-
 const LIQUIDS: readonly BaseLiquidId[] = ['water', 'resin']
 
 export function BasePanel({
@@ -67,11 +58,6 @@ export function BasePanel({
   const ref = useFocusPanel()
   const layout = useKeyLayout()
   const [choice, setChoice] = useState<string | null>(null)
-  /** The keyboard key holding a liquid down, so only its release stops the pour. */
-  const heldKey = useRef<string | null>(null)
-  /** The pointer holding a liquid down, so its release anywhere stops the pour. */
-  const heldPointer = useRef<number | null>(null)
-  const held = useRef<BaseLiquidId | null>(null)
   const targets = baseTargets(panel)
   const target = targets.find((t) => t.key === choice) ?? targets[0]
   const inCan = mixTotal(panel)
@@ -79,14 +65,6 @@ export function BasePanel({
   const scoopRefusal = scoopProblem(panel, panel.powderLeft)
   const scoopKey = choiceKeyLabel(LIQUIDS.length, layout)
 
-  const pour = (id: BaseLiquidId | null) => {
-    held.current = disabled ? null : id
-    if (id === null) {
-      heldKey.current = null
-      heldPointer.current = null
-    }
-    game.setPour(held.current)
-  }
   const scoop = () => {
     if (scoopRefusal === null) game.sendPanel({ kind: 'baseScoop' })
   }
@@ -95,75 +73,18 @@ export function BasePanel({
   }
   const cancel = () => game.sendPanel({ kind: 'mixerCancel' })
   const take = () => game.sendPanel({ kind: 'mixerTake' })
-
-  // Never leave a liquid pouring: not when the panel closes, pauses or the window loses focus.
-  useEffect(() => () => game.setPour(null), [game])
-  useEffect(() => {
-    if (disabled) game.setPour(null)
-  }, [disabled, game])
-
-  useEffect(() => {
-    if (disabled) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (ignoredKey(event)) return
-      const digit = digitOf(event.code)
-      const liquid = digit === null ? undefined : LIQUIDS[digit - 1]
-      if (liquid) {
-        event.preventDefault()
-        if (!event.repeat) {
-          pour(liquid)
-          heldPointer.current = null
-          heldKey.current = event.code
-        }
-      } else if (digit === LIQUIDS.length + 1) {
-        event.preventDefault()
-        if (!event.repeat) scoop()
-      } else if (event.code === EMPTY_KEY) {
-        event.preventDefault()
-        if (!event.repeat) empty()
-      } else if (event.code === 'Enter' || event.code === 'NumpadEnter') {
-        event.preventDefault()
-        if (!event.repeat) take()
-      } else if (isCancelKey(event.code, bindings)) {
-        event.preventDefault()
-        cancel()
-      }
-    }
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.code === heldKey.current) pour(null)
-    }
-    const onPointerUp = (event: PointerEvent) => {
-      if (event.pointerId === heldPointer.current) pour(null)
-    }
-    const onBlur = () => pour(null)
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
-    window.addEventListener('pointerup', onPointerUp)
-    window.addEventListener('pointercancel', onPointerUp)
-    window.addEventListener('blur', onBlur)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('keyup', onKeyUp)
-      window.removeEventListener('pointerup', onPointerUp)
-      window.removeEventListener('pointercancel', onPointerUp)
-      window.removeEventListener('blur', onBlur)
-    }
+  const { hold } = useHoldToPour<BaseLiquidId>({
+    game,
+    bindings,
+    disabled,
+    canisterForDigit: (digit) => LIQUIDS[digit - 1],
+    digitAction: (digit) => (digit === LIQUIDS.length + 1 ? scoop : undefined),
+    problem: problemFor,
+    empty,
+    take,
+    cancel,
   })
 
-  // The held liquid can't pour any more (out of resin, the can full): let go of it.
-  useEffect(() => {
-    if (held.current !== null && problemFor(held.current) !== null) pour(null)
-  })
-
-  const press = (id: BaseLiquidId) => (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0) return
-    event.preventDefault()
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-    pour(id)
-    heldKey.current = null
-    heldPointer.current = event.pointerId
-  }
-  const release = () => pour(null)
   const share = (have: number, of: number) => (of > 0 ? Math.max(0, Math.min(1, have / of)) : 0)
   const resinOut = panel.resinLeft < 1
   const powderOut = panel.powderLeft < 1
@@ -187,65 +108,51 @@ export function BasePanel({
           const out = !water && resinOut
           const low = !water && panel.resinLow
           return (
-            <button
+            <CanisterButton
               key={id}
-              type="button"
-              className={`canister base-canister${pouring === id ? ' pouring' : ''}${low ? ' low' : ''}${out ? ' out' : ''}`}
+              variant="base-canister"
+              pouring={pouring === id}
+              low={low}
+              out={out}
               disabled={disabled || problem !== null}
               title={problem ?? `Hold ${key} to pour ${name}`}
-              aria-pressed={pouring === id}
-              aria-label={`${name}: ${
+              label={`${name}: ${
                 water
                   ? 'free, always full'
                   : `${formatOunces(panel.resinLeft)} oz of ${formatOunces(panel.resinCapacity)} in the canister${low ? ', low' : ''}${out ? ', empty' : ''}`
               }. Hold ${key} to pour.`}
-              onPointerDown={press(id)}
-              onPointerUp={release}
-              onPointerCancel={release}
-              onLostPointerCapture={release}
-              onContextMenu={(event) => event.preventDefault()}
-            >
-              <kbd>{key}</kbd>
-              <ContainerLevel ingredient={id} level={level} />
-              <BaseSymbol ingredient={id} />
-              <span className="canister-name">{name}</span>
-              <span className="canister-stock">
-                {water
+              keyText={key}
+              tank={<ContainerLevel ingredient={id} level={level} />}
+              symbol={<BaseSymbol ingredient={id} />}
+              name={name}
+              stock={
+                water
                   ? '∞'
-                  : `${formatOunces(panel.resinLeft)}/${formatOunces(panel.resinCapacity)} oz`}
-              </span>
-              {out ? (
-                <span className="canister-warning">Empty</span>
-              ) : low ? (
-                <span className="canister-warning">Low</span>
-              ) : null}
-            </button>
+                  : `${formatOunces(panel.resinLeft)}/${formatOunces(panel.resinCapacity)} oz`
+              }
+              hold={hold(id)}
+            />
           )
         })}
-        <button
-          type="button"
-          className={`canister base-canister${panel.powderLow ? ' low' : ''}${powderOut ? ' out' : ''}`}
+        <CanisterButton
+          variant="base-canister"
+          low={panel.powderLow}
+          out={powderOut}
           disabled={disabled || scoopRefusal !== null}
           title={scoopRefusal ?? `Press ${scoopKey} to add a scoop of matting powder`}
-          aria-label={`Matting powder: ${panel.powderLeft} scoops of ${panel.powderCapacity} in the hopper${panel.powderLow ? ', low' : ''}${powderOut ? ', empty' : ''}. Press ${scoopKey} to add a scoop.`}
+          label={`Matting powder: ${panel.powderLeft} scoops of ${panel.powderCapacity} in the hopper${panel.powderLow ? ', low' : ''}${powderOut ? ', empty' : ''}. Press ${scoopKey} to add a scoop.`}
+          keyText={scoopKey}
+          tank={
+            <ContainerLevel
+              ingredient="powder"
+              level={share(panel.powderLeft, panel.powderCapacity)}
+            />
+          }
+          symbol={<BaseSymbol ingredient="powder" />}
+          name="Powder"
+          stock={`${panel.powderLeft}/${panel.powderCapacity}`}
           onClick={scoop}
-        >
-          <kbd>{scoopKey}</kbd>
-          <ContainerLevel
-            ingredient="powder"
-            level={share(panel.powderLeft, panel.powderCapacity)}
-          />
-          <BaseSymbol ingredient="powder" />
-          <span className="canister-name">Powder</span>
-          <span className="canister-stock">
-            {panel.powderLeft}/{panel.powderCapacity}
-          </span>
-          {powderOut ? (
-            <span className="canister-warning">Empty</span>
-          ) : panel.powderLow ? (
-            <span className="canister-warning">Low</span>
-          ) : null}
-        </button>
+        />
       </div>
       <div className="dispenser-body">
         <BaseCup
@@ -287,23 +194,16 @@ export function BasePanel({
           />
         </div>
       </div>
-      <div className="panel-actions">
-        <button type="button" className="action-button" disabled={disabled} onClick={take}>
-          Take the can (Enter)
-        </button>
-        <button
-          type="button"
-          className="small-button"
-          disabled={disabled || (inCan === 0 && panel.scoops === 0)}
-          title={inCan > 0 || panel.scoops > 0 ? 'Pours the base in the can away' : undefined}
-          onClick={empty}
-        >
-          Empty ({keyLabel(EMPTY_KEY, layout)})
-        </button>
-        <button type="button" className="small-button" disabled={disabled} onClick={cancel}>
-          Leave it ({mainKeyLabel(bindings, 'cancel', layout)})
-        </button>
-      </div>
+      <PanelActions
+        disabled={disabled}
+        canEmpty={inCan > 0 || panel.scoops > 0}
+        emptyTitle="Pours the base in the can away"
+        bindings={bindings}
+        layout={layout}
+        take={take}
+        empty={empty}
+        cancel={cancel}
+      />
     </section>
   )
 }
@@ -363,11 +263,6 @@ function ScoopCount({
   )
 }
 
-/** The stream's width in pixels at a flow (0..1 of the full rate), as on the mixer's cup. */
-function streamWidth(flow: number): number {
-  return Math.round(2 + 6 * Math.min(1, Math.max(0, flow)))
-}
-
 /**
  * The can as a measuring cup for the base (8.2): a line every ounce up to the can's capacity,
  * the faint graduations on its back wall showing through anything clear. Unmixed, the water is
@@ -392,92 +287,69 @@ export function BaseCup({
   pouring: BaseLiquidId | null
   flow: number
 }) {
-  const capacity = canCapacityUnits()
-  const lines = Array.from({ length: CONFIG.mixing.canCapacityOunces }, (_, i) => i + 1)
-  const share = (units: number) => `${(Math.min(units, capacity) / capacity) * 100}%`
   const total = water + resin
   const look = mixedBaseLook(scoops)
   return (
-    <div
-      className="measuring-cup base-cup"
-      role="img"
-      aria-label={`The can: ${formatOunces(total)} oz of ${formatOunces(capacity)}, ${scoopText(scoops, null)} of powder${mixed ? ', mixed' : ''}`}
-      data-mixed={mixed}
+    <MeasuringCupFrame
+      variant="base-cup"
+      label={`The can: ${formatOunces(total)} oz of ${formatOunces(canCapacityUnits())}, ${scoopText(scoops, null)} of powder${mixed ? ', mixed' : ''}`}
+      mixed={mixed}
+      stream={
+        pouring && {
+          className: `base-stream-${pouring}`,
+          color: cssColor(baseIngredient(pouring).color),
+        }
+      }
+      flow={flow}
+      total={total}
+      marks={marks.map((m) => ({
+        key: m.id,
+        at: m.at,
+        title: `${baseIngredient(m.id).name} up to ${formatOunces(m.at)} oz`,
+        symbol: <BaseSymbol ingredient={m.id} />,
+      }))}
     >
-      {pouring && (
-        <span
-          className={`cup-stream base-stream-${pouring}`}
-          data-flow={Math.round(flow * 100)}
-          style={{
-            background: cssColor(baseIngredient(pouring).color),
-            width: `${streamWidth(flow)}px`,
-            marginLeft: `${-streamWidth(flow) / 2}px`,
-          }}
-        />
-      )}
-      <div className="cup-body">
-        {mixed ? (
-          total > 0 && (
+      {mixed ? (
+        total > 0 && (
+          <span
+            className="cup-paint base-mixed"
+            data-opacity={look.opacity.toFixed(2)}
+            data-gloss={look.gloss.toFixed(2)}
+            style={{
+              bottom: 0,
+              height: cupShare(total),
+              background: cssAlpha(look.color, look.opacity),
+            }}
+          >
+            <span className="base-gloss" style={{ opacity: look.gloss }} />
+          </span>
+        )
+      ) : (
+        <>
+          {baseLayers({ water, resin }).map((layer) => (
             <span
-              className="cup-paint base-mixed"
-              data-opacity={look.opacity.toFixed(2)}
-              data-gloss={look.gloss.toFixed(2)}
+              key={layer.id}
+              className={`cup-paint base-layer base-layer-${layer.id}`}
               style={{
-                bottom: 0,
-                height: share(total),
-                background: cssAlpha(look.color, look.opacity),
+                bottom: cupShare(layer.from),
+                height: cupShare(layer.to - layer.from),
+                ...fillStyle(layer.id),
               }}
-            >
-              <span className="base-gloss" style={{ opacity: look.gloss }} />
-            </span>
-          )
-        ) : (
-          <>
-            {baseLayers({ water, resin }).map((layer) => (
-              <span
-                key={layer.id}
-                className={`cup-paint base-layer base-layer-${layer.id}`}
-                style={{
-                  bottom: share(layer.from),
-                  height: share(layer.to - layer.from),
-                  ...fillStyle(layer.id),
-                }}
-              />
-            ))}
-            {scoops > 0 && (
-              <span
-                className="base-powder"
-                data-scoops={scoops}
-                style={{
-                  bottom: share(total),
-                  height: `${scoops * POWDER_LAYER_PX}px`,
-                  ...fillStyle('powder'),
-                }}
-              />
-            )}
-          </>
-        )}
-        {lines.map((oz) => (
-          <span
-            key={oz}
-            className={oz === lines.length ? 'cup-line cup-line-brim' : 'cup-line'}
-            style={{ bottom: share(toUnits(oz)) }}
-          >
-            <span className="cup-line-label">{oz} oz</span>
-          </span>
-        ))}
-        {marks.map((m) => (
-          <span
-            key={m.id}
-            className="cup-mark"
-            style={{ bottom: share(m.at) }}
-            title={`${baseIngredient(m.id).name} up to ${formatOunces(m.at)} oz`}
-          >
-            <BaseSymbol ingredient={m.id} />
-          </span>
-        ))}
-      </div>
-      <span className="cup-total">{formatOunces(total)} oz</span>
-    </div>
+            />
+          ))}
+          {scoops > 0 && (
+            <span
+              className="base-powder"
+              data-scoops={scoops}
+              style={{
+                bottom: cupShare(total),
+                height: `${scoops * POWDER_LAYER_PX}px`,
+                ...fillStyle('powder'),
+              }}
+            />
+          )}
+        </>
+      )}
+    </MeasuringCupFrame>
   )
 }
