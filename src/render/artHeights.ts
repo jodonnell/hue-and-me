@@ -1,6 +1,6 @@
 /*
- * Heights of the placeholder art, in world pixels above the floor. Rendering only. Kept apart from
- * `placeholderArt.ts` (which loads PixiJS) so pure scene planning can place things on top of
+ * Heights of the art, in world pixels above the floor. Rendering only. Kept apart from the
+ * drawings in `art/` (which load PixiJS) so pure scene planning can place things on top of
  * stations, such as cans in slots, without importing Pixi.
  */
 export const ART_HEIGHTS = {
@@ -39,7 +39,7 @@ export const ART_HEIGHTS = {
  * levels, and the can stands in front of them. Every canister is the same size, and the row is
  * spread evenly over the mixer's length, laid out to take up to `slots` of them (only the
  * unlocked ingredients show). Heights are in world pixels; distances in tiles. Shared by the art
- * (`placeholderArt.ts`, `supplyArt.ts`), the stock (`supplyStock.ts`), the can's spot
+ * (`art/stations.ts`, `supplyArt.ts`), the stock (`supplyStock.ts`), the can's spot
  * (`scene.ts`) and the poured paint (`effects.ts`).
  */
 export const MIXER_RACK = {

@@ -3,7 +3,7 @@
  * from simulation state each frame, never through React.
  * May import `sim` only (see Layer rules in docs/hue-and-me-build-plan.md).
  *
- * `gameView` (and through it `atlas` and `placeholderArt`) loads PixiJS; the other modules are
+ * `gameView` (and through it `atlas` and the art in `art/`) loads PixiJS; the other modules are
  * pure math that can be imported without it.
  */
 export * from './artHeights'

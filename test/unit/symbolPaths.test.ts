@@ -7,7 +7,7 @@ import {
   wavePath,
   type SymbolPart,
 } from '@/src/render/art/symbolPaths'
-import { baseSymbol, ingredientSymbol } from '@/src/render/placeholderArt'
+import { baseSymbol, ingredientSymbol } from '@/src/render/art/symbols'
 
 /*
  * The ingredients' symbols have one source (`symbolPaths.ts`): the HTML panels draw its SVG, the

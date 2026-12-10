@@ -1,0 +1,367 @@
+import { Container, Graphics } from 'pixi.js'
+import type { ArtKey, DecorFace, DecorKind } from '../artKeys'
+import { worldToScreen } from '../iso'
+import { isoCircleRadii } from '../isoShapes'
+import { PALETTE, mix, shade, tint } from '../palette'
+import { EDGE, edgeOf, faceText, panel, splat } from './kit'
+import { WINDOW } from '../storeDecor'
+
+/*
+ * The store's decoration (see `drawArt.ts`): posters, the sign, windows, lamps and plants on the
+ * walls, and the made-up brand names on posters, cartons and crates.
+ */
+
+/**
+ * Posters and the sign are drawn at their original size, then enlarged and lifted on the (taller)
+ * wall: scaling evenly about a point on the wall's face keeps them flat on it.
+ */
+const DECOR_ENLARGE: Partial<Record<DecorKind, { scale: number; lift: number }>> = {
+  storeSign: { scale: 1.25, lift: 18 },
+  swatchPoster: { scale: 1.28, lift: 14 },
+  brandPoster: { scale: 1.28, lift: 14 },
+  primerPoster: { scale: 1.28, lift: 14 },
+}
+/** The height on the wall (in the original drawing) that posters are enlarged about. */
+const DECOR_MIDDLE = 67
+
+export function enlargeDecor(holder: Container, key: ArtKey): void {
+  if (!key.startsWith('decor/')) return
+  const [, kind, face] = key.split('/') as [string, DecorKind, DecorFace]
+  const enlarge = DECOR_ENLARGE[kind]
+  if (!enlarge) return
+  const width = kind === 'storeSign' ? 2 : 1
+  const middle = decorPoint(face, width, width / 2, DECOR_MIDDLE)
+  const lifted = decorPoint(face, width, width / 2, DECOR_MIDDLE + enlarge.lift)
+  holder.pivot.set(middle.x, middle.y)
+  holder.position.set(lifted.x, lifted.y)
+  holder.scale.set(enlarge.scale)
+}
+
+/** Made-up brand names on posters, cartons and crates (no real paint brand). */
+export const BRANDS = {
+  poster: 'SWIRLOO!',
+  primer: 'PRIMLY',
+  cans: 'TWIRLWELL',
+  cartons: ['SWIRLOO', 'DABBLETON'],
+} as const
+
+/**
+ * A point on a wall decoration's face, `a` tiles from its left edge (as seen) and `z` pixels up.
+ * The face lies against the wall, on the decoration's anchor line.
+ */
+function decorPoint(face: DecorFace, width: number, a: number, z: number) {
+  return face === 'south' ? worldToScreen(a, 0, z) : worldToScreen(0, width - a, z)
+}
+
+/** A quad on a decoration's face, from `a0` to `a1` across and `z0` to `z1` up. */
+function decorQuad(
+  face: DecorFace,
+  width: number,
+  a0: number,
+  a1: number,
+  z0: number,
+  z1: number
+): number[] {
+  const p = (a: number, z: number) => decorPoint(face, width, a, z)
+  const corners = [p(a0, z0), p(a1, z0), p(a1, z1), p(a0, z1)]
+  return corners.flatMap((c) => [c.x, c.y])
+}
+
+/**
+ * Posters and the store's sign, flat on a back wall: swatch cards, a made-up paint brand, a
+ * primer advert, and a wooden "Hue & Me" sign with paint dripping off it.
+ */
+export function drawDecor(g: Graphics, kind: DecorKind, face: DecorFace): void {
+  const width = kind === 'storeSign' ? 2 : 1
+  const quad = (a0: number, a1: number, z0: number, z1: number) =>
+    decorQuad(face, width, a0, a1, z0, z1)
+  const at = (a: number, z: number) => decorPoint(face, width, a, z)
+  // A thin shadow behind each poster, as if it stood a little off the wall.
+  const shadowed = (a0: number, a1: number, z0: number, z1: number) =>
+    g.poly(quad(a0 + 0.03, a1 + 0.03, z0 - 3, z1 - 3)).fill({ color: PALETTE.shadow, alpha: 0.18 })
+  switch (kind) {
+    case 'lamp':
+      drawLamp(g, face)
+      return
+    case 'hangingPlant':
+      drawHangingPlant(g, face)
+      return
+    case 'window':
+      drawWindow(g, quad, at)
+      return
+    case 'storeSign': {
+      // Lettering painted straight on the tiles, over a swoosh of brush strokes in paint colours.
+      const strokes = [PALETTE.teal, PALETTE.pigments[2], PALETTE.orange, PALETTE.pigments[0]]
+      strokes.forEach((color, i) => {
+        const z = 50 - i * 5
+        const a0 = 0.35 + i * 0.05
+        const a1 = 1.55 - i * 0.12
+        g.poly(quad(a0, a1, z, z + 6)).fill({ color, alpha: 0.92 })
+        // A drip off the end of each stroke.
+        const drip = at(a0 + 0.06 + i * 0.03, z)
+        g.roundRect(drip.x - 1.5, drip.y - 1, 3, 6 + i * 2, 1.5).fill(color)
+      })
+      faceText('HUE & ME', at(1, 88), face, 26, PALETTE.ink)
+      faceText('PAINT CO.', at(1, 66), face, 13, shade(PALETTE.teal, 0.2))
+      return
+    }
+    case 'swatchPoster': {
+      shadowed(0.14, 0.86, 34, 100)
+      panel(g, quad(0.14, 0.86, 34, 100), PALETTE.cream)
+      g.poly(quad(0.14, 0.86, 86, 100)).fill(PALETTE.teal)
+      faceText('SWATCHES', at(0.5, 93), face, 7, PALETTE.cream)
+      const chips = PALETTE.pigments
+      for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 3; col++) {
+          const a = 0.21 + col * 0.2
+          const z = 42 + (2 - row) * 14
+          g.poly(quad(a, a + 0.16, z, z + 10))
+            .fill(tint(chips[(row * 3 + col) % chips.length], row === 0 ? 0.45 : 0))
+            .stroke({ width: 1, color: EDGE })
+        }
+      }
+      return
+    }
+    case 'brandPoster': {
+      shadowed(0.14, 0.86, 34, 100)
+      panel(g, quad(0.14, 0.86, 34, 100), PALETTE.orange)
+      // A big splash with a can in front of it.
+      const middle = at(0.5, 62)
+      splat(g, middle.x, middle.y - 2, 9, PALETTE.cream, 0.9)
+      g.poly(quad(0.38, 0.62, 50, 70))
+        .fill(PALETTE.can)
+        .stroke({ width: 1.5, color: EDGE })
+      g.poly(quad(0.38, 0.62, 56, 63)).fill(PALETTE.pigments[1])
+      faceText(BRANDS.poster, at(0.5, 86), face, 10, PALETTE.cream)
+      faceText('one-coat wonder', at(0.5, 41), face, 5, PALETTE.ink, '600')
+      return
+    }
+    case 'primerPoster': {
+      shadowed(0.14, 0.86, 34, 100)
+      panel(g, quad(0.14, 0.86, 34, 100), PALETTE.teal)
+      // A brush with a fresh stroke of paint.
+      g.poly(quad(0.24, 0.76, 50, 58)).fill(PALETTE.cream)
+      const handle = at(0.66, 62)
+      g.roundRect(handle.x - 3, handle.y - 14, 6, 14, 2)
+        .fill(PALETTE.woodLight)
+        .stroke({ width: 1.2, color: EDGE })
+      g.poly(quad(0.56, 0.76, 58, 64))
+        .fill(PALETTE.metal)
+        .stroke({ width: 1.2, color: EDGE })
+      faceText(BRANDS.primer, at(0.5, 88), face, 10, PALETTE.cream)
+      faceText('PRIMER', at(0.5, 77), face, 6, PALETTE.doorLock)
+      faceText('sticks like gossip', at(0.5, 41), face, 5, PALETTE.cream, '600')
+      return
+    }
+  }
+}
+
+/**
+ * A point `out` tiles in front of a one-tile decoration's face, `a` tiles from its left edge (as
+ * seen) and `z` pixels up: for things that stand off the wall, like lamps and plants.
+ */
+function offWall(face: DecorFace, a: number, out: number, z: number) {
+  return face === 'south' ? worldToScreen(a, out, z) : worldToScreen(out, 1 - a, z)
+}
+
+/**
+ * A window in the wall (`WINDOW`): a cream frame and sill round four panes of bright daylight
+ * sky, with a glint, the cross bars between them.
+ */
+function drawWindow(
+  g: Graphics,
+  quad: (a0: number, a1: number, z0: number, z1: number) => number[],
+  at: (a: number, z: number) => { x: number; y: number }
+): void {
+  const { a0, a1, z0, z1, bar } = WINDOW
+  const frame = 0.05
+  const wood = PALETTE.teal
+  g.poly(quad(a0 - frame + 0.02, a1 + frame + 0.02, z0 - 9, z1 + 3)).fill({
+    color: PALETTE.shadow,
+    alpha: 0.18,
+  })
+  g.poly(quad(a0 - frame, a1 + frame, z0 - 6, z1 + 6))
+    .fill(wood)
+    .stroke({ width: 1.5, color: edgeOf(wood), join: 'round' })
+  // Daylight: blue sky, paler towards the horizon, with a cloud.
+  const bands = 6
+  for (let i = 0; i < bands; i++) {
+    const b0 = z0 + ((z1 - z0) * i) / bands
+    const b1 = z0 + ((z1 - z0) * (i + 1)) / bands
+    g.poly(quad(a0, a1, b0, b1)).fill(mix(0xcfeaf5, 0x6fb6e0, i / (bands - 1)))
+  }
+  const cloud = at(0.34, z1 - 16)
+  g.ellipse(cloud.x, cloud.y, 10, 4).fill({ color: 0xffffff, alpha: 0.9 })
+  g.ellipse(cloud.x + 7, cloud.y - 2, 7, 4).fill({ color: 0xffffff, alpha: 0.9 })
+  // Cross bars.
+  const am = (a0 + a1) / 2
+  const zm = (z0 + z1) / 2
+  g.poly(quad(am - bar.a, am + bar.a, z0, z1)).fill(wood)
+  g.poly(quad(a0, a1, zm - bar.z, zm + bar.z)).fill(wood)
+  // A glint across the glass, and a cream sill.
+  const p = at(a0 + 0.1, z1 - 6)
+  const q = at(a0 + 0.26, zm + 6)
+  g.moveTo(p.x, p.y)
+    .lineTo(q.x, q.y)
+    .stroke({ width: 3, color: 0xffffff, alpha: 0.6, cap: 'round' })
+  g.poly(quad(a0 - frame - 0.04, a1 + frame + 0.04, z0 - 10, z0 - 5)).fill(PALETTE.cream)
+}
+
+/** Heights of a wall lamp: its wall plate, and the rim of its shade; and its size. */
+const LAMP_PLATE = 150
+const LAMP_RIM = 128
+const LAMP_SCALE = 1.6
+
+/** A black dome wall lamp on a short arm, high on the wall, with its bulb glowing under it. */
+function drawLamp(g: Graphics, face: DecorFace): void {
+  const k = LAMP_SCALE
+  const plate = offWall(face, 0.5, 0, LAMP_PLATE)
+  const elbow = offWall(face, 0.5, 0.22, LAMP_PLATE + 2)
+  const rim = offWall(face, 0.5, 0.26, LAMP_RIM)
+  // Glow on the wall around the lamp.
+  g.ellipse(plate.x, plate.y + 10, 22 * k, 16 * k).fill({ color: PALETTE.lampLight, alpha: 0.18 })
+  g.roundRect(plate.x - 4 * k, plate.y - 6 * k, 8 * k, 12 * k, 2 * k).fill(PALETTE.lampShade)
+  g.moveTo(plate.x, plate.y)
+    .quadraticCurveTo(elbow.x, elbow.y - 8 * k, rim.x, rim.y - 13 * k)
+    .stroke({ width: 2.5 * k, color: PALETTE.lampShade, cap: 'round' })
+  // The dome: a rounded cap over a flared rim.
+  g.moveTo(rim.x - 11 * k, rim.y)
+    .bezierCurveTo(
+      rim.x - 10 * k,
+      rim.y - 9 * k,
+      rim.x - 6 * k,
+      rim.y - 14 * k,
+      rim.x,
+      rim.y - 14 * k
+    )
+    .bezierCurveTo(
+      rim.x + 6 * k,
+      rim.y - 14 * k,
+      rim.x + 10 * k,
+      rim.y - 9 * k,
+      rim.x + 11 * k,
+      rim.y
+    )
+    .closePath()
+    .fill(PALETTE.lampShade)
+  g.moveTo(rim.x - 5 * k, rim.y - 11 * k)
+    .quadraticCurveTo(rim.x - 8 * k, rim.y - 6 * k, rim.x - 8 * k, rim.y - 2 * k)
+    .stroke({ width: 1.5 * k, color: 0xffffff, alpha: 0.25, cap: 'round' })
+  g.ellipse(rim.x, rim.y, 11 * k, 3.5 * k).fill(shade(PALETTE.lampShade, 0.3))
+  g.ellipse(rim.x, rim.y + 0.5 * k, 7 * k, 2.4 * k).fill(tint(PALETTE.lampLight, 0.65))
+}
+
+/** Leaves of a hanging plant: around the pot's top, then trailing down, in pot pixels. */
+const PLANT_LEAVES: { x: number; y: number; r: number; angle: number; dark: boolean }[] = [
+  { x: -11, y: -8, r: 7, angle: -0.6, dark: true },
+  { x: 11, y: -8, r: 7, angle: 0.6, dark: true },
+  { x: -4, y: -14, r: 7, angle: -0.2, dark: false },
+  { x: 6, y: -15, r: 6.5, angle: 0.3, dark: false },
+  { x: 0, y: -9, r: 6, angle: 0, dark: false },
+  { x: -15, y: -1, r: 6, angle: -1, dark: false },
+  { x: 15, y: -1, r: 6, angle: 1, dark: false },
+]
+/** Vines trailing from the pot: x offset, length in pixels, and sway. */
+const PLANT_VINES = [
+  { x: -12, length: 34, sway: -5 },
+  { x: -4, length: 50, sway: 3 },
+  { x: 7, length: 42, sway: -3 },
+  { x: 13, length: 26, sway: 4 },
+]
+
+/** A potted plant hung on the wall from a bracket, its vines trailing down the tiles. */
+function drawHangingPlant(g: Graphics, face: DecorFace): void {
+  const hook = offWall(face, 0.5, 0, 140)
+  const pot = offWall(face, 0.5, 0.22, 112)
+  g.moveTo(hook.x, hook.y)
+    .lineTo(pot.x, hook.y + 4)
+    .lineTo(pot.x, pot.y - 16)
+    .stroke({ width: 2, color: PALETTE.lampShade, cap: 'round', join: 'round' })
+  for (const vine of PLANT_VINES) {
+    const x0 = pot.x + vine.x
+    const y0 = pot.y - 2
+    g.moveTo(x0, y0)
+      .quadraticCurveTo(
+        x0 + vine.sway,
+        y0 + vine.length * 0.6,
+        x0 - vine.sway * 0.4,
+        y0 + vine.length
+      )
+      .stroke({ width: 1.5, color: PALETTE.leafDark, cap: 'round' })
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 4.4
+      const x = x0 + vine.sway * Math.sin(t * Math.PI) * 0.9
+      const y = y0 + vine.length * t
+      const side = i % 2 === 0 ? 1 : -1
+      g.ellipse(x + side * 3, y, 3.4, 2.2).fill(i % 2 ? PALETTE.leaf : PALETTE.leafDark)
+    }
+  }
+  // Terracotta pot: a tapered body under a rim.
+  g.moveTo(pot.x - 11, pot.y - 12)
+    .lineTo(pot.x + 11, pot.y - 12)
+    .lineTo(pot.x + 8, pot.y + 2)
+    .quadraticCurveTo(pot.x, pot.y + 5, pot.x - 8, pot.y + 2)
+    .closePath()
+    .fill(PALETTE.pot)
+    .stroke({ width: 1.5, color: shade(PALETTE.pot, 0.4), join: 'round' })
+  g.roundRect(pot.x - 13, pot.y - 15, 26, 5, 2).fill(tint(PALETTE.pot, 0.15))
+  g.rect(pot.x - 7, pot.y - 9, 3, 9).fill({ color: 0xffffff, alpha: 0.2 })
+  for (const leaf of PLANT_LEAVES) {
+    const x = pot.x + leaf.x
+    const y = pot.y - 12 + leaf.y
+    g.ellipse(x, y, leaf.r * 0.62, leaf.r).fill(leaf.dark ? PALETTE.leafDark : PALETTE.leaf)
+    g.moveTo(x, y + leaf.r * 0.7)
+      .lineTo(x + Math.sin(leaf.angle) * leaf.r * 0.6, y - leaf.r * 0.6)
+      .stroke({ width: 1, color: shade(PALETTE.leafDark, 0.2), alpha: 0.6 })
+  }
+}
+
+/** Leaves of a potted plant: angle from straight up (radians), length and width in pixels. */
+const POTTED_LEAVES: { angle: number; length: number; width: number; dark: boolean }[] = [
+  { angle: -1.25, length: 30, width: 9, dark: true },
+  { angle: 1.25, length: 30, width: 9, dark: true },
+  { angle: -0.85, length: 36, width: 10, dark: false },
+  { angle: 0.85, length: 36, width: 10, dark: false },
+  { angle: -0.4, length: 40, width: 10, dark: true },
+  { angle: 0.45, length: 38, width: 10, dark: false },
+  { angle: 0.05, length: 44, width: 11, dark: false },
+]
+
+/** A big leafy plant in a cream pot, standing in the middle of its tile at height `z`. */
+export function drawPottedPlant(g: Graphics, z: number): void {
+  const base = worldToScreen(0.5, 0.5, z)
+  const { rx, ry } = isoCircleRadii(0.2)
+  g.ellipse(base.x + 4, base.y + 2, rx * 1.1, ry * 1.1).fill({ color: PALETTE.shadow, alpha: 0.18 })
+  const stem = { x: base.x, y: base.y - 26 }
+  for (const leaf of POTTED_LEAVES) {
+    const tipX = stem.x + Math.sin(leaf.angle) * leaf.length
+    const tipY = stem.y - Math.cos(leaf.angle) * leaf.length * 0.9
+    const nx = Math.cos(leaf.angle) * leaf.width
+    const ny = Math.sin(leaf.angle) * leaf.width
+    const mx = (stem.x + tipX) / 2
+    const my = (stem.y + tipY) / 2
+    const color = leaf.dark ? PALETTE.leafDark : PALETTE.leaf
+    g.moveTo(stem.x, stem.y)
+      .quadraticCurveTo(mx + nx, my + ny, tipX, tipY)
+      .quadraticCurveTo(mx - nx, my - ny, stem.x, stem.y)
+      .fill(color)
+      .stroke({ width: 1.2, color: edgeOf(color), join: 'round' })
+    g.moveTo(stem.x, stem.y)
+      .lineTo(mx, my)
+      .stroke({ width: 1, color: tint(color, 0.3), alpha: 0.6 })
+  }
+  // The pot: a tapered cream tub with a rim.
+  const top = base.y - 26
+  g.moveTo(base.x - rx, top)
+    .lineTo(base.x - rx * 0.78, base.y)
+    .quadraticCurveTo(base.x, base.y + ry * 0.9, base.x + rx * 0.78, base.y)
+    .lineTo(base.x + rx, top)
+    .closePath()
+    .fill(PALETTE.cream)
+    .stroke({ width: 1.5, color: edgeOf(PALETTE.cream), join: 'round' })
+  g.rect(base.x + rx * 0.3, top + 2, rx * 0.5, 22).fill({ color: PALETTE.shadow, alpha: 0.08 })
+  g.ellipse(base.x, top, rx, ry)
+    .fill(shade(PALETTE.cream, 0.08))
+    .stroke({ width: 1.5, color: edgeOf(PALETTE.cream) })
+  g.ellipse(base.x, top + 1, rx * 0.8, ry * 0.7).fill(0x5a3e2b)
+}

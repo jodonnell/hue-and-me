@@ -4,7 +4,7 @@ import type { IngredientDefinition } from '@/src/sim'
  * The ingredients' symbols (the Mixing spec's accessibility rules: no choice depends on colour)
  * as shapes in a 20×20 box: the one source for the HTML panels' SVG (`IngredientSymbol`,
  * `BaseSymbol` in `ui`) and the store's labels (`ingredientSymbol`, `baseSymbol` in
- * `placeholderArt.ts`). Pure data, no PixiJS, so `ui` can import it. The store draws the circles
+ * `symbols.ts`). Pure data, no PixiJS, so `ui` can import it. The store draws the circles
  * and rectangles from these numbers and the curves by hand along the same anchors
  * (`test/unit/symbolPaths.test.ts` pins them together).
  */

@@ -18,7 +18,7 @@ import {
   type StoreLayout,
   type DayPhase,
 } from '@/src/sim'
-import { createPlaceholderAtlas, type ArtAtlas } from './atlas'
+import { createArtAtlas, type ArtAtlas } from './atlas'
 import { type ArtKey, type CharacterLook, type DoorSign } from './artKeys'
 import { canTags, shelfCard } from './canTags'
 import {
@@ -262,7 +262,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   const config = options.config ?? CONFIG
   const names = { ...DEFAULT_NAMES, ...options.playerNames }
   const looks = { ...DEFAULT_LOOKS, ...options.looks }
-  const atlas = createPlaceholderAtlas(app.renderer)
+  const atlas = createArtAtlas(app.renderer)
   const reducedMotion = options.reducedMotion ?? (() => false)
   let still = false
 

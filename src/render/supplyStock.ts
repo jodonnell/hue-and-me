@@ -49,7 +49,7 @@ import { PALETTE } from './palette'
  *   of its own.
  *
  * Positions are in tiles from the station's north corner (`u` east, `v` south) with `z` the
- * height they stand at in world pixels, like the placeholder art's.
+ * height they stand at in world pixels, like the station art's.
  */
 
 /** One spot a can, tub, case or cartridge stands on, filled or bare. */

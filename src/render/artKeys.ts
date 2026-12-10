@@ -10,7 +10,8 @@ export type StationLook = StationType | MachineKind | 'tallShelf'
 
 /*
  * Names of every image the renderer draws. The atlas (`atlas.ts`) turns a key into a texture, so
- * placeholder art and a future sprite sheet only have to agree on these names.
+ * the art drawn in code (`art/drawArt.ts`) and a future sprite sheet only have to agree on these
+ * names.
  */
 
 export type FloorKind =
@@ -58,7 +59,7 @@ export type ArtKey =
   /** A tall shelf's second-tier board, drawn over its lower cans and under its upper ones. */
   | `stationMid/${StationLook}/${number}x${number}/${Direction}`
   | `player/${CharacterLook}/${CharacterView}`
-  /** A customer: one of `CONFIG.customers.looks` placeholder looks, no apron. */
+  /** A customer: one of `CONFIG.customers.looks` looks, no apron. */
   | `customer/${number}/${CharacterView}`
   | `can/${CanState}`
   /** 8.2: a can with a base in it, and how its base looks (`baseLookKey`). */

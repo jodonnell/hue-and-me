@@ -6,13 +6,12 @@ import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from './isoShapes
 import { PALETTE, shade, tint } from './palette'
 import { block, cylinder } from './art/kit'
 import {
-  baseSymbol,
   cartridgeRackBoard,
   cartridgeRackPosts,
-  ingredientSymbol,
   warehouseShelfBoard,
   warehouseShelfPosts,
-} from './placeholderArt'
+} from './art/stations'
+import { baseSymbol, ingredientSymbol } from './art/symbols'
 import type { BaseTank, CanisterTube, StationStock, StockSpot } from './supplyStock'
 
 /*

@@ -1,7 +1,7 @@
 import { worldToScreen } from './iso'
 
 /*
- * Pure outline geometry for the placeholder art, as flat [x0, y0, x1, y1, ...] arrays in world
+ * Pure outline geometry for the art drawn in code, as flat [x0, y0, x1, y1, ...] arrays in world
  * pixels. Shapes are described on the floor plane in tiles (u east, v south) and lifted by `z`
  * pixels, then projected, so a rounded rectangle becomes a rounded diamond.
  */

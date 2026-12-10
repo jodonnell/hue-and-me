@@ -1,4 +1,4 @@
-/** Placeholder art colours. Rendering only; matches the menu's ink, cream, teal and orange. */
+/** The art's colours. Rendering only; matches the menu's ink, cream, teal and orange. */
 export const PALETTE = {
   /** Night outside the store (the lit shop reads as a warm diorama against it). */
   background: 0x262b39,

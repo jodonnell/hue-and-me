@@ -1,10 +1,10 @@
 import { Rectangle, type Renderer, type Texture } from 'pixi.js'
 import type { ArtKey } from './artKeys'
-import { drawPlaceholder } from './placeholderArt'
+import { drawArt } from './art/drawArt'
 
 /*
  * The one place the renderer gets its images from. Everything else asks the atlas for a frame by
- * `ArtKey` and places a sprite at the frame's anchor, so replacing the placeholder art with sprite
+ * `ArtKey` and places a sprite at the frame's anchor, so replacing the art drawn in code with sprite
  * sheets (loaded through Pixi's `Assets`, with matching frame names and anchors) means writing a
  * new `ArtAtlas`, not touching the renderer.
  */
@@ -21,18 +21,18 @@ export interface ArtAtlas {
   destroy(): void
 }
 
-/** Pixel density placeholder textures are drawn at, so they stay sharp when the camera zooms in. */
-const PLACEHOLDER_RESOLUTION = 2
+/** Pixel density the textures are drawn at, so they stay sharp when the camera zooms in. */
+const ART_RESOLUTION = 2
 const PADDING = 2
 
-/** An atlas that draws placeholder art in code the first time each key is asked for. */
-export function createPlaceholderAtlas(renderer: Renderer): ArtAtlas {
+/** An atlas that draws the art in code (`art/drawArt.ts`) the first time each key is asked for. */
+export function createArtAtlas(renderer: Renderer): ArtAtlas {
   const frames = new Map<ArtKey, ArtFrame>()
   return {
     frame(key) {
       const cached = frames.get(key)
       if (cached) return cached
-      const image = drawPlaceholder(key)
+      const image = drawArt(key)
       const bounds = image.getLocalBounds()
       const x = Math.floor(bounds.minX) - PADDING
       const y = Math.floor(bounds.minY) - PADDING
@@ -41,7 +41,7 @@ export function createPlaceholderAtlas(renderer: Renderer): ArtAtlas {
       const texture = renderer.generateTexture({
         target: image,
         frame: new Rectangle(x, y, width, height),
-        resolution: PLACEHOLDER_RESOLUTION,
+        resolution: ART_RESOLUTION,
         antialias: true,
       })
       image.destroy({ children: true })
