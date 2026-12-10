@@ -188,7 +188,7 @@ export function createLighting(renderer: Renderer): Lighting {
         ]
         shadeLayer.poly(corners.flatMap((c) => [c.x, c.y])).fill({
           color: PALETTE.shadow,
-          alpha: 0.07,
+          alpha: 0.075,
         })
       }
     }

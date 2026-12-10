@@ -35,7 +35,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 - [x] 8. **Lusher plants.** Concept: hanging pothos is big and spills down; floor plants have
       broad glossy tropical leaves. Game: small sparse vines, spiky leaves. More, rounder
       leaves with highlights; fuller hanging plant.
-- [ ] 9. **Contact shadows / ambient occlusion.** Concept: everything sits in a soft dark pool,
+- [x] 9. **Contact shadows / ambient occlusion.** Concept: everything sits in a soft dark pool,
       and the wall-floor seam is shaded. Strengthen the wall foot shadow; check every station
       and character has a soft contact shadow.
 - [ ] 10. **Characters: softer shading.** Concept: a soft shadow side on the head and body, rosy

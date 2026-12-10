@@ -16,7 +16,8 @@ const LOOKS: Record<CharacterLook, { apron: number; skin: number; hair: number; 
 export function drawCharacter(g: Graphics, look: CharacterLook, view: CharacterView): void {
   const { apron, skin, hair, bun } = LOOKS[look]
   const line = { width: 2.5, color: INK, join: 'round' as const }
-  g.ellipse(0, 0, 25, 11).fill({ color: PALETTE.shadow, alpha: 0.22 })
+  g.ellipse(0, 0, 25, 11).fill({ color: PALETTE.shadow, alpha: 0.18 })
+  g.ellipse(0, 0, 15, 6.5).fill({ color: PALETTE.shadow, alpha: 0.22 })
   // Legs and shoes.
   g.roundRect(-14, -26, 11, 24, 5).fill(PALETTE.trousers).stroke(line)
   g.roundRect(3, -26, 11, 24, 5).fill(PALETTE.trousers).stroke(line)
@@ -109,7 +110,8 @@ const CUSTOMER_LOOKS: {
 export function drawCustomer(g: Graphics, lookIndex: number, view: CharacterView): void {
   const look = CUSTOMER_LOOKS[Math.abs(Math.trunc(lookIndex)) % CUSTOMER_LOOKS.length]
   const line = { width: 2.5, color: INK, join: 'round' as const }
-  g.ellipse(0, 0, 23, 10).fill({ color: PALETTE.shadow, alpha: 0.22 })
+  g.ellipse(0, 0, 23, 10).fill({ color: PALETTE.shadow, alpha: 0.18 })
+  g.ellipse(0, 0, 14, 6).fill({ color: PALETTE.shadow, alpha: 0.22 })
   // Legs and shoes.
   g.roundRect(-13, -24, 10, 22, 5).fill(look.trousers).stroke(line)
   g.roundRect(3, -24, 10, 22, 5).fill(look.trousers).stroke(line)

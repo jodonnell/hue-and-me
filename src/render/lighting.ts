@@ -29,7 +29,7 @@ export const LIGHT_CONFIG = {
    */
   sun: { x: 1.3 / 64, y: -1.7 / 64 },
   /** Depth of the shadow along the foot of the tall walls, in tiles, and its layers. */
-  wallShadeDepth: 0.45,
+  wallShadeDepth: 0.6,
   wallShadeSteps: 5,
 } as const
 

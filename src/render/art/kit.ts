@@ -153,20 +153,22 @@ function extremes(points: number[]): { left: number; right: number; front: numbe
   return { left, right, front }
 }
 
-/** A soft shadow on the floor around a footprint. */
+/**
+ * A soft shadow on the floor around a footprint: widening layers that fade out, over a tight dark
+ * contact shadow right at the object's foot (where it meets the floor).
+ */
 export function shadow(
   g: Graphics,
   u0: number,
   v0: number,
   u1: number,
   v1: number,
-  alpha = 0.2
+  alpha = 0.28
 ): void {
-  // A few widening layers, so the shadow is dark under the object and fades out softly.
   for (const [grow, share] of [
-    [0.16, 0.3],
-    [0.09, 0.35],
-    [0.03, 0.45],
+    [0.2, 0.22],
+    [0.12, 0.3],
+    [0.05, 0.4],
   ]) {
     g.poly(
       isoRoundedRect(
@@ -179,6 +181,10 @@ export function shadow(
       )
     ).fill({ color: PALETTE.shadow, alpha: alpha * share })
   }
+  g.poly(isoRoundedRect(u0 + 0.01, v0 + 0.04, u1 + 0.04, v1 + 0.05, 0, 0.12)).fill({
+    color: PALETTE.shadow,
+    alpha: alpha * 0.8,
+  })
 }
 
 export interface CylinderSpec {
