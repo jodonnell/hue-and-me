@@ -87,10 +87,18 @@ const NAME_CONTENT = /[\p{L}\p{N}]/u
  * number is left.
  */
 export function cleanName(raw: string, config: Config = CONFIG): string {
+  const name = cleanText(raw, config.nameMaxLength)
+  return NAME_CONTENT.test(name) ? name : ''
+}
+
+/**
+ * Cleans typed text as names are cleaned: drops control and format characters, folds runs of
+ * whitespace into one space, trims, and cuts it to `maxChars` characters ('' if blank).
+ */
+export function cleanText(raw: string, maxChars: number): string {
   const folded = raw.replace(UNSAFE_CHARACTERS, '').replace(/\s+/gu, ' ').trim()
   // Cut by code point so a surrogate pair is never split in half.
-  const name = Array.from(folded).slice(0, config.nameMaxLength).join('').trim()
-  return NAME_CONTENT.test(name) ? name : ''
+  return Array.from(folded).slice(0, maxChars).join('').trim()
 }
 
 /** A cleaned name, or the player's default name if nothing is left. */

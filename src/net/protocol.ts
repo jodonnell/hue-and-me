@@ -7,6 +7,10 @@ import {
   QUICK_MESSAGE_IDS,
   isProductId,
   cleanName,
+  isFields,
+  ownField,
+  wholeInRange,
+  type Fields,
   toCanReview,
   toCartChange,
   toEndDayVote,
@@ -206,8 +210,6 @@ export function encodeMessage(message: GuestMessage | HostMessage): string {
   return JSON.stringify(message)
 }
 
-type Fields = Record<string, unknown>
-
 const LOBBY_ERRORS: readonly LobbyError[] = ['unknownPlayer', 'emptyName', 'apronTaken', 'noApron']
 const COMMANDS: readonly PlayerAction[] = ['interact']
 const PANEL_COMMANDS: readonly PlayerAction[] = [
@@ -227,16 +229,7 @@ function parseObject(data: unknown): Fields | null {
   } catch {
     return null
   }
-  return isObject(value) ? value : null
-}
-
-function isObject(value: unknown): value is Fields {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/** An own field (never one inherited through the prototype). */
-function field(fields: Fields, key: string): unknown {
-  return Object.hasOwn(fields, key) ? fields[key] : undefined
+  return isFields(value) ? value : null
 }
 
 function shortString(value: unknown): string | null {
@@ -287,12 +280,12 @@ function playerIds(value: unknown): PlayerId[] | null {
  */
 function decodePause(value: unknown, config: Config): PauseState | null | undefined {
   if (value === null) return null
-  if (!isObject(value)) return undefined
-  const away = playerIds(field(value, 'away'))
-  const ready = playerIds(field(value, 'ready'))
-  const menu = playerIds(field(value, 'menu'))
-  const settings = playerIds(field(value, 'settings'))
-  const rawCountdown = field(value, 'countdown')
+  if (!isFields(value)) return undefined
+  const away = playerIds(ownField(value, 'away'))
+  const ready = playerIds(ownField(value, 'ready'))
+  const menu = playerIds(ownField(value, 'menu'))
+  const settings = playerIds(ownField(value, 'settings'))
+  const rawCountdown = ownField(value, 'countdown')
   const countdown =
     rawCountdown === null
       ? null
@@ -311,18 +304,18 @@ function decodePause(value: unknown, config: Config): PauseState | null | undefi
 }
 
 function decodeLobbyRequest(value: unknown): LobbyRequest | null {
-  if (!isObject(value)) return null
-  switch (field(value, 'kind')) {
+  if (!isFields(value)) return null
+  switch (ownField(value, 'kind')) {
     case 'setName': {
-      const name = shortString(field(value, 'name'))
+      const name = shortString(ownField(value, 'name'))
       return name === null ? null : { kind: 'setName', name }
     }
     case 'pickApron': {
-      const apron = apronOrNull(field(value, 'apron'))
+      const apron = apronOrNull(ownField(value, 'apron'))
       return apron === undefined ? null : { kind: 'pickApron', apron }
     }
     case 'setReady': {
-      const ready = field(value, 'ready')
+      const ready = ownField(value, 'ready')
       return typeof ready === 'boolean' ? { kind: 'setReady', ready } : null
     }
     default:
@@ -332,16 +325,16 @@ function decodeLobbyRequest(value: unknown): LobbyRequest | null {
 
 /** A lobby as sent by the host: one or two players with distinct ids, names cleaned again. */
 function decodeLobby(value: unknown, config: Config): LobbyState | null {
-  if (!isObject(value)) return null
-  const raw = field(value, 'players')
+  if (!isFields(value)) return null
+  const raw = ownField(value, 'players')
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 2) return null
   const players: LobbyPlayer[] = []
   for (const entry of raw) {
-    if (!isObject(entry)) return null
-    const id = playerId(field(entry, 'id'))
-    const rawName = shortString(field(entry, 'name'))
-    const apron = apronOrNull(field(entry, 'apron'))
-    const ready = field(entry, 'ready')
+    if (!isFields(entry)) return null
+    const id = playerId(ownField(entry, 'id'))
+    const rawName = shortString(ownField(entry, 'name'))
+    const apron = apronOrNull(ownField(entry, 'apron'))
+    const ready = ownField(entry, 'ready')
     if (id === null || rawName === null || apron === undefined || typeof ready !== 'boolean') {
       return null
     }
@@ -351,15 +344,15 @@ function decodeLobby(value: unknown, config: Config): LobbyState | null {
     players.push({ id, name, apron, ready })
   }
   // A tutorial room says so (5.5); a campaign room has no such field.
-  const tutorial = field(value, 'tutorial')
+  const tutorial = ownField(value, 'tutorial')
   if (tutorial === undefined) return { players }
   return tutorial === true ? { players, tutorial: true } : null
 }
 
 function decodeFocus(value: unknown): Focus | null {
-  if (!isObject(value)) return null
-  const stationId = shortString(field(value, 'stationId'))
-  const rawSlot = field(value, 'slot')
+  if (!isFields(value)) return null
+  const stationId = shortString(ownField(value, 'stationId'))
+  const rawSlot = ownField(value, 'slot')
   const slot =
     rawSlot === null
       ? null
@@ -369,7 +362,7 @@ function decodeFocus(value: unknown): Focus | null {
           rawSlot < NET_CONFIG.maxStationSlots
         ? rawSlot
         : undefined
-  const action = FOCUS_ACTIONS.find((a) => a === field(value, 'action'))
+  const action = FOCUS_ACTIONS.find((a) => a === ownField(value, 'action'))
   if (!stationId || slot === undefined || !action) return null
   return { stationId, slot, action }
 }
@@ -390,12 +383,12 @@ function decodeFocus(value: unknown): Focus | null {
  * known ingredient, with any of these; anything else refuses the input.
  */
 function decodeGuestInput(value: unknown): GuestInput | null {
-  if (!isObject(value)) return null
-  const hold = field(value, 'hold')
+  if (!isFields(value)) return null
+  const hold = ownField(value, 'hold')
   if (hold !== undefined && typeof hold !== 'boolean') return null
-  const flowing = field(value, 'flowing')
+  const flowing = ownField(value, 'flowing')
   if (flowing !== undefined && typeof flowing !== 'boolean') return null
-  const rawPour = field(value, 'pour')
+  const rawPour = ownField(value, 'pour')
   const pour = [...INGREDIENT_IDS, ...BASE_LIQUID_IDS].find((i) => i === rawPour)
   if (rawPour !== undefined && !pour) return null
   const input = decodeInputCommand(value)
@@ -410,74 +403,77 @@ function decodeGuestInput(value: unknown): GuestInput | null {
 
 /** `decodeGuestInput` without `hold`, `pour` and `flowing`. */
 function decodeInputCommand(value: Fields): GuestInput | null {
-  const seq = field(value, 'seq')
-  const moveX = AXES.find((a) => a === field(value, 'moveX'))
-  const moveY = AXES.find((a) => a === field(value, 'moveY'))
+  const seq = ownField(value, 'seq')
+  const moveX = AXES.find((a) => a === ownField(value, 'moveX'))
+  const moveY = AXES.find((a) => a === ownField(value, 'moveY'))
   if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1) return null
   if (moveX === undefined || moveY === undefined) return null
-  const rawAction = field(value, 'action')
+  const rawAction = ownField(value, 'action')
   if (rawAction === 'none' || rawAction === undefined) {
     return { seq, moveX, moveY, action: 'none', seenFocus: null }
   }
   if (rawAction === 'dayReady') {
-    const ready = field(value, 'ready')
-    const readyFor = toDayStep(field(value, 'readyFor'))
-    if (field(value, 'seenFocus') !== null || typeof ready !== 'boolean' || !readyFor) return null
+    const ready = ownField(value, 'ready')
+    const readyFor = toDayStep(ownField(value, 'readyFor'))
+    if (ownField(value, 'seenFocus') !== null || typeof ready !== 'boolean' || !readyFor)
+      return null
     if (readyFor.day > NET_CONFIG.maxDay) return null
     return { seq, moveX, moveY, action: 'dayReady', seenFocus: null, ready, readyFor }
   }
   if (rawAction === 'reviewCan') {
-    const review = toCanReview(field(value, 'review'))
-    if (field(value, 'seenFocus') !== null || !review || review.day > NET_CONFIG.maxDay) return null
+    const review = toCanReview(ownField(value, 'review'))
+    if (ownField(value, 'seenFocus') !== null || !review || review.day > NET_CONFIG.maxDay)
+      return null
     return { seq, moveX, moveY, action: 'reviewCan', seenFocus: null, review }
   }
   if (rawAction === 'cartChange') {
-    const cart = toCartChange(field(value, 'cart'), CONFIG.purchasing.maxPacksPerLine)
-    if (field(value, 'seenFocus') !== null || !cart || cart.step.day > NET_CONFIG.maxDay)
+    const cart = toCartChange(ownField(value, 'cart'), CONFIG.purchasing.maxPacksPerLine)
+    if (ownField(value, 'seenFocus') !== null || !cart || cart.step.day > NET_CONFIG.maxDay)
       return null
     return { seq, moveX, moveY, action: 'cartChange', seenFocus: null, cart }
   }
   if (rawAction === 'restock') {
-    const restock = toDayStep(field(value, 'restock'))
-    if (field(value, 'seenFocus') !== null || !restock || restock.day > NET_CONFIG.maxDay) {
+    const restock = toDayStep(ownField(value, 'restock'))
+    if (ownField(value, 'seenFocus') !== null || !restock || restock.day > NET_CONFIG.maxDay) {
       return null
     }
     return { seq, moveX, moveY, action: 'restock', seenFocus: null, restock }
   }
   if (rawAction === 'moveMachine') {
-    const machine = toMachineMove(field(value, 'machine'), NET_CONFIG.maxLayoutSide - 1)
-    if (field(value, 'seenFocus') !== null || !machine || machine.step.day > NET_CONFIG.maxDay) {
+    const machine = toMachineMove(ownField(value, 'machine'), NET_CONFIG.maxLayoutSide - 1)
+    if (ownField(value, 'seenFocus') !== null || !machine || machine.step.day > NET_CONFIG.maxDay) {
       return null
     }
     return { seq, moveX, moveY, action: 'moveMachine', seenFocus: null, machine }
   }
   if (rawAction === 'endDay') {
-    const endDay = toEndDayVote(field(value, 'endDay'))
-    if (field(value, 'seenFocus') !== null || !endDay || endDay.day > NET_CONFIG.maxDay) return null
+    const endDay = toEndDayVote(ownField(value, 'endDay'))
+    if (ownField(value, 'seenFocus') !== null || !endDay || endDay.day > NET_CONFIG.maxDay)
+      return null
     return { seq, moveX, moveY, action: 'endDay', seenFocus: null, endDay }
   }
   if (rawAction === 'tutorial') {
-    const tutorial = toTutorialCommand(field(value, 'tutorial'))
-    if (field(value, 'seenFocus') !== null || !tutorial) return null
+    const tutorial = toTutorialCommand(ownField(value, 'tutorial'))
+    if (ownField(value, 'seenFocus') !== null || !tutorial) return null
     return { seq, moveX, moveY, action: 'tutorial', seenFocus: null, tutorial }
   }
   if (rawAction === 'claimOrder') {
-    if (field(value, 'seenFocus') !== null) return null
-    const claim = toClaim(field(value, 'claim'))
+    if (ownField(value, 'seenFocus') !== null) return null
+    const claim = toClaim(ownField(value, 'claim'))
     return claim ? { seq, moveX, moveY, action: 'claimOrder', seenFocus: null, claim } : null
   }
   const panelAction = PANEL_COMMANDS.find((c) => c === rawAction)
   if (panelAction) {
-    if (field(value, 'seenFocus') !== null) return null
+    if (ownField(value, 'seenFocus') !== null) return null
     return { seq, moveX, moveY, action: panelAction, seenFocus: null }
   }
   const action = COMMANDS.find((c) => c === rawAction)
-  const seenFocus = decodeFocus(field(value, 'seenFocus'))
+  const seenFocus = decodeFocus(ownField(value, 'seenFocus'))
   if (!action || !seenFocus) return null
   if (seenFocus.action === 'unavailable') return null
   if (seenFocus.action === 'takeSupply') {
     // 5.10: the case or cartridge chosen in the warehouse shelf's picker (none for can cases).
-    const supply = field(value, 'supply')
+    const supply = ownField(value, 'supply')
     if (supply === undefined) return { seq, moveX, moveY, action, seenFocus }
     return isProductId(supply) ? { seq, moveX, moveY, action, seenFocus, supply } : null
   }
@@ -492,42 +488,37 @@ function signalId(value: unknown): string | null {
     : null
 }
 
-function wholeNumber(value: unknown, min: number, max: number): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
-    ? value
-    : null
-}
-
 /**
  * A ping target's shape: a known kind with its fields (ids of bounded length, a slot below
  * `maxStationSlots` or `null`, an order number from 1, a known supply, a tile inside the largest
  * layout). Whether it exists is the receiver's check (`pingTargetProblem`).
  */
 function decodePingTarget(value: unknown): PingTarget | null {
-  if (!isObject(value)) return null
-  switch (field(value, 'kind')) {
+  if (!isFields(value)) return null
+  switch (ownField(value, 'kind')) {
     case 'customer': {
-      const customerId = signalId(field(value, 'customerId'))
+      const customerId = signalId(ownField(value, 'customerId'))
       return customerId === null ? null : { kind: 'customer', customerId }
     }
     case 'station': {
-      const stationId = signalId(field(value, 'stationId'))
-      const rawSlot = field(value, 'slot')
-      const slot = rawSlot === null ? null : wholeNumber(rawSlot, 0, NET_CONFIG.maxStationSlots - 1)
+      const stationId = signalId(ownField(value, 'stationId'))
+      const rawSlot = ownField(value, 'slot')
+      const slot =
+        rawSlot === null ? null : wholeInRange(rawSlot, 0, NET_CONFIG.maxStationSlots - 1)
       if (stationId === null || (rawSlot !== null && slot === null)) return null
       return { kind: 'station', stationId, slot }
     }
     case 'order': {
-      const orderNumber = wholeNumber(field(value, 'orderNumber'), 1, Number.MAX_SAFE_INTEGER)
+      const orderNumber = wholeInRange(ownField(value, 'orderNumber'), 1, Number.MAX_SAFE_INTEGER)
       return orderNumber === null ? null : { kind: 'order', orderNumber }
     }
     case 'shortage': {
-      const product = PRODUCT_IDS.find((p) => p === field(value, 'product'))
+      const product = PRODUCT_IDS.find((p) => p === ownField(value, 'product'))
       return product ? { kind: 'shortage', product } : null
     }
     case 'location': {
-      const x = wholeNumber(field(value, 'x'), 0, NET_CONFIG.maxLayoutSide - 1)
-      const y = wholeNumber(field(value, 'y'), 0, NET_CONFIG.maxLayoutSide - 1)
+      const x = wholeInRange(ownField(value, 'x'), 0, NET_CONFIG.maxLayoutSide - 1)
+      const y = wholeInRange(ownField(value, 'y'), 0, NET_CONFIG.maxLayoutSide - 1)
       return x === null || y === null ? null : { kind: 'location', x, y }
     }
     default:
@@ -537,15 +528,15 @@ function decodePingTarget(value: unknown): PingTarget | null {
 
 /** A ping (with a target) or a quick message (a known one, with a target or `null`). */
 export function decodeSignal(value: unknown): Signal | null {
-  if (!isObject(value)) return null
-  const rawTarget = field(value, 'target')
-  switch (field(value, 'kind')) {
+  if (!isFields(value)) return null
+  const rawTarget = ownField(value, 'target')
+  switch (ownField(value, 'kind')) {
     case 'ping': {
       const target = decodePingTarget(rawTarget)
       return target && { kind: 'ping', target }
     }
     case 'message': {
-      const message = QUICK_MESSAGE_IDS.find((m) => m === field(value, 'message'))
+      const message = QUICK_MESSAGE_IDS.find((m) => m === ownField(value, 'message'))
       const target = rawTarget === null ? null : decodePingTarget(rawTarget)
       if (!message || (rawTarget !== null && target === null)) return null
       return { kind: 'message', message, target }
@@ -559,40 +550,40 @@ export function decodeSignal(value: unknown): Signal | null {
 export function decodeGuestMessage(data: unknown): GuestMessage | null {
   const fields = parseObject(data)
   if (!fields) return null
-  switch (field(fields, 't')) {
+  switch (ownField(fields, 't')) {
     case 'hello': {
-      const protocol = protocolNumber(field(fields, 'protocol'))
-      const build = shortString(field(fields, 'build'))
+      const protocol = protocolNumber(ownField(fields, 'protocol'))
+      const build = shortString(ownField(fields, 'build'))
       // A missing name is fine (the host picks a default); a malformed one is not.
-      const rawName = field(fields, 'name')
+      const rawName = ownField(fields, 'name')
       const name = rawName === undefined ? '' : shortString(rawName)
       if (protocol === null || build === null || name === null) return null
       // A missing or malformed token is no token: the guest just can't reclaim a place.
-      const token = rejoinToken(field(fields, 'token'))
+      const token = rejoinToken(ownField(fields, 'token'))
       return token === null
         ? { t: 'hello', protocol, build, name }
         : { t: 'hello', protocol, build, name, token }
     }
     case 'lobby': {
-      const request = decodeLobbyRequest(field(fields, 'request'))
+      const request = decodeLobbyRequest(ownField(fields, 'request'))
       return request && { t: 'lobby', request }
     }
     case 'input': {
-      const input = decodeGuestInput(field(fields, 'input'))
+      const input = decodeGuestInput(ownField(fields, 'input'))
       return input && { t: 'input', input }
     }
     case 'resumeReady': {
-      const ready = field(fields, 'ready')
+      const ready = ownField(fields, 'ready')
       return typeof ready === 'boolean' ? { t: 'resumeReady', ready } : null
     }
     case 'menu': {
-      const screen = field(fields, 'screen')
+      const screen = ownField(fields, 'screen')
       return screen === null || screen === 'menu' || screen === 'settings'
         ? { t: 'menu', screen }
         : null
     }
     case 'signal': {
-      const signal = decodeSignal(field(fields, 'signal'))
+      const signal = decodeSignal(ownField(fields, 'signal'))
       return signal && { t: 'signal', signal }
     }
     case 'ping':
@@ -614,28 +605,28 @@ export function decodeHostMessage(
 ): HostMessage | null {
   const fields = parseObject(data)
   if (!fields) return null
-  switch (field(fields, 't')) {
+  switch (ownField(fields, 't')) {
     case 'welcome': {
-      const protocol = protocolNumber(field(fields, 'protocol'))
-      const build = shortString(field(fields, 'build'))
+      const protocol = protocolNumber(ownField(fields, 'protocol'))
+      const build = shortString(ownField(fields, 'build'))
       // A welcome from another protocol version may be shaped differently; all that matters is
       // that the two can't play together, which reads the same as a refusal.
       if (protocol !== null && build !== null && protocol !== PROTOCOL_VERSION) {
         return { t: 'refused', reason: 'version', protocol, build }
       }
-      const id = playerId(field(fields, 'playerId'))
-      const lobby = decodeLobby(field(fields, 'lobby'), config)
-      const token = rejoinToken(field(fields, 'token'))
-      const inGame = field(fields, 'inGame')
+      const id = playerId(ownField(fields, 'playerId'))
+      const lobby = decodeLobby(ownField(fields, 'lobby'), config)
+      const token = rejoinToken(ownField(fields, 'token'))
+      const inGame = ownField(fields, 'inGame')
       if (protocol === null || build === null || id === null || lobby === null) return null
       if (token === null || typeof inGame !== 'boolean') return null
       if (!lobby.players.some((p) => p.id === id)) return null
       return { t: 'welcome', protocol, build, playerId: id, lobby, token, inGame }
     }
     case 'refused': {
-      const reason = field(fields, 'reason')
-      const protocol = protocolNumber(field(fields, 'protocol'))
-      const build = shortString(field(fields, 'build'))
+      const reason = ownField(fields, 'reason')
+      const protocol = protocolNumber(ownField(fields, 'protocol'))
+      const build = shortString(ownField(fields, 'build'))
       if (protocol === null || build === null) return null
       // An unknown reason from a newer host still means "refused"; treat it as a version gap.
       return {
@@ -646,33 +637,33 @@ export function decodeHostMessage(
       }
     }
     case 'lobbyRejected': {
-      const error = LOBBY_ERRORS.find((e) => e === field(fields, 'error'))
+      const error = LOBBY_ERRORS.find((e) => e === ownField(fields, 'error'))
       return error ? { t: 'lobbyRejected', error } : null
     }
     case 'lobbyState':
     case 'start': {
-      const lobby = decodeLobby(field(fields, 'lobby'), config)
+      const lobby = decodeLobby(ownField(fields, 'lobby'), config)
       if (!lobby) return null
-      return field(fields, 't') === 'start' ? { t: 'start', lobby } : { t: 'lobbyState', lobby }
+      return ownField(fields, 't') === 'start' ? { t: 'start', lobby } : { t: 'lobbyState', lobby }
     }
     case 'snapshot': {
-      const ack = field(fields, 'ack')
+      const ack = ownField(fields, 'ack')
       if (typeof ack !== 'number' || !Number.isSafeInteger(ack) || ack < 0) return null
-      const rawLayout = field(fields, 'layout')
+      const rawLayout = ownField(fields, 'layout')
       const sent =
         rawLayout === null || rawLayout === undefined ? null : decodeLayout(rawLayout, config)
       if (rawLayout !== null && rawLayout !== undefined && !sent) return null
       const against = sent ?? layout
       if (!against) return null
-      const state = decodeSnapshotState(field(fields, 'state'), against, config)
+      const state = decodeSnapshotState(ownField(fields, 'state'), against, config)
       return state && { t: 'snapshot', ack, layout: sent, state }
     }
     case 'pause': {
-      const pause = decodePause(field(fields, 'pause'), config)
+      const pause = decodePause(ownField(fields, 'pause'), config)
       return pause === undefined ? null : { t: 'pause', pause }
     }
     case 'campaignSaved': {
-      const code = field(fields, 'code')
+      const code = ownField(fields, 'code')
       return typeof code === 'string' &&
         code.length > 0 &&
         code.length <= NET_CONFIG.maxSaveCodeChars
@@ -684,7 +675,7 @@ export function decodeHostMessage(
     case 'replaced':
       return { t: 'replaced' }
     case 'signal': {
-      const signal = decodeSignal(field(fields, 'signal'))
+      const signal = decodeSignal(ownField(fields, 'signal'))
       return signal && { t: 'signal', signal }
     }
     case 'ping':

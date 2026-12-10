@@ -27,7 +27,14 @@ import {
   reviewProblem,
   toTutorialMilestone,
   toTutorialStep,
-  zeroStats,
+  isFields,
+  oneOf,
+  ownField,
+  readClosing,
+  readStats,
+  readUnlocks,
+  wholeInRange,
+  type Fields,
   type Axis,
   type Can,
   type PourId,
@@ -43,9 +50,7 @@ import {
   type DayState,
   type Direction,
   type DisposalConfirm,
-  type ExpansionId,
   type GameState,
-  type IngredientId,
   type MachineKind,
   type MixerLock,
   type PourFlow,
@@ -56,7 +61,6 @@ import {
   type OrderStatus,
   type Player,
   type PlayerId,
-  type SheenId,
   type Station,
   type StationType,
   type StoreLayout,
@@ -85,29 +89,6 @@ import { NET_CONFIG } from './config'
 
 /** Everything in a snapshot except the store layout, which is only sent when it changes. */
 export type SnapshotState = Omit<GameState, 'layout'>
-
-type Fields = Record<string, unknown>
-
-function isObject(value: unknown): value is Fields {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/** An own field (never one inherited through the prototype). */
-function field(fields: Fields, key: string): unknown {
-  return Object.hasOwn(fields, key) ? fields[key] : undefined
-}
-
-/** A whole number in [min, max], or `null`. */
-function int(value: unknown, min: number, max: number): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
-    ? value
-    : null
-}
-
-/** Picks a value out of a fixed set, or `undefined`. */
-function oneOf<T>(options: readonly T[], value: unknown): T | undefined {
-  return options.find((option) => option === value)
-}
 
 /** The keys of a record that lists every member of a union (so none can be forgotten). */
 function members<T extends string>(all: Record<T, true>): readonly T[] {
@@ -181,10 +162,10 @@ function id(value: unknown): string | null {
 }
 
 function decodeTile(value: unknown): Tile | null {
-  if (!isObject(value)) return null
-  const kind = oneOf(TILE_KINDS, field(value, 'kind'))
-  const zone = oneOf(TILE_ZONES, field(value, 'zone'))
-  const area = oneOf(TILE_AREAS, field(value, 'area'))
+  if (!isFields(value)) return null
+  const kind = oneOf(TILE_KINDS, ownField(value, 'kind'))
+  const zone = oneOf(TILE_ZONES, ownField(value, 'zone'))
+  const area = oneOf(TILE_AREAS, ownField(value, 'area'))
   return kind && zone && area ? { kind, zone, area } : null
 }
 
@@ -198,20 +179,20 @@ function decodeStation(
   height: number,
   config: Config
 ): Station | null {
-  if (!isObject(value)) return null
-  const stationId = id(field(value, 'id'))
-  const type = oneOf(STATION_TYPES, field(value, 'type'))
-  const x = int(field(value, 'x'), 0, width - 1)
-  const y = int(field(value, 'y'), 0, height - 1)
-  const w = x === null ? null : int(field(value, 'width'), 1, width - x)
-  const h = y === null ? null : int(field(value, 'height'), 1, height - y)
-  const facing = oneOf(DIRECTIONS, field(value, 'facing'))
-  const rawCustomerFacing = field(value, 'customerFacing')
+  if (!isFields(value)) return null
+  const stationId = id(ownField(value, 'id'))
+  const type = oneOf(STATION_TYPES, ownField(value, 'type'))
+  const x = wholeInRange(ownField(value, 'x'), 0, width - 1)
+  const y = wholeInRange(ownField(value, 'y'), 0, height - 1)
+  const w = x === null ? null : wholeInRange(ownField(value, 'width'), 1, width - x)
+  const h = y === null ? null : wholeInRange(ownField(value, 'height'), 1, height - y)
+  const facing = oneOf(DIRECTIONS, ownField(value, 'facing'))
+  const rawCustomerFacing = ownField(value, 'customerFacing')
   const customerFacing =
     rawCustomerFacing === 'none' ? 'none' : oneOf(DIRECTIONS, rawCustomerFacing)
-  const interactive = field(value, 'interactive')
-  const slots = int(field(value, 'slots'), 0, NET_CONFIG.maxStationSlots)
-  const rawMachine = field(value, 'machine')
+  const interactive = ownField(value, 'interactive')
+  const slots = wholeInRange(ownField(value, 'slots'), 0, NET_CONFIG.maxStationSlots)
+  const rawMachine = ownField(value, 'machine')
   const machine = rawMachine === null ? null : oneOf<MachineKind>(MACHINE_KINDS, rawMachine)
   if (machine === undefined) return null
   if (machine && (!type || !machineFitsType(machine, type, config))) return null
@@ -247,11 +228,11 @@ function decodeStation(
 
 /** A store layout: a grid of at most `maxLayoutSide` tiles a side and stations inside it. */
 export function decodeLayout(value: unknown, config: Config = CONFIG): StoreLayout | null {
-  if (!isObject(value)) return null
-  const width = int(field(value, 'width'), 1, NET_CONFIG.maxLayoutSide)
-  const height = int(field(value, 'height'), 1, NET_CONFIG.maxLayoutSide)
-  const rawTiles = field(value, 'tiles')
-  const rawStations = field(value, 'stations')
+  if (!isFields(value)) return null
+  const width = wholeInRange(ownField(value, 'width'), 1, NET_CONFIG.maxLayoutSide)
+  const height = wholeInRange(ownField(value, 'height'), 1, NET_CONFIG.maxLayoutSide)
+  const rawTiles = ownField(value, 'tiles')
+  const rawStations = ownField(value, 'stations')
   if (width === null || height === null || !Array.isArray(rawTiles)) return null
   if (rawTiles.length !== width * height) return null
   if (!Array.isArray(rawStations) || rawStations.length > NET_CONFIG.maxStations) return null
@@ -273,10 +254,10 @@ export function decodeLayout(value: unknown, config: Config = CONFIG): StoreLayo
 }
 
 function decodeDisposalConfirm(value: unknown, layout: StoreLayout): DisposalConfirm | null {
-  if (!isObject(value)) return null
-  const canId = id(field(value, 'canId'))
-  const stationId = id(field(value, 'stationId'))
-  const untilTick = int(field(value, 'untilTick'), 0, Number.MAX_SAFE_INTEGER)
+  if (!isFields(value)) return null
+  const canId = id(ownField(value, 'canId'))
+  const stationId = id(ownField(value, 'stationId'))
+  const untilTick = wholeInRange(ownField(value, 'untilTick'), 0, Number.MAX_SAFE_INTEGER)
   if (canId === null || stationId === null || untilTick === null) return null
   if (!layout.stations.some((s) => s.id === stationId)) return null
   return { canId, stationId, untilTick }
@@ -288,25 +269,25 @@ function decodeSlotRef(
   layout: StoreLayout,
   type?: StationType
 ): { stationId: string; slot: number } | null {
-  const stationId = id(field(value, 'stationId'))
+  const stationId = id(ownField(value, 'stationId'))
   const station = layout.stations.find((s) => s.id === stationId)
   if (!station || (type && station.type !== type)) return null
-  const slot = int(field(value, 'slot'), 0, station.slots - 1)
+  const slot = wholeInRange(ownField(value, 'slot'), 0, station.slots - 1)
   return slot === null ? null : { stationId: station.id, slot }
 }
 
 function decodeMixerLock(value: unknown, layout: StoreLayout): MixerLock | null {
-  if (!isObject(value)) return null
+  if (!isFields(value)) return null
   // 8.1: the base station's panel is a mixer lock too, pouring water and resin.
   const where = decodeSlotRef(value, layout)
   const type = where && layout.stations.find((s) => s.id === where.stationId)?.type
   if (type !== 'mixer' && type !== 'baseStation') return null
   const pours = type === 'mixer' ? INGREDIENT_IDS : BASE_LIQUID_IDS
-  const canId = id(field(value, 'canId'))
-  const rawPouring = field(value, 'pouring')
+  const canId = id(ownField(value, 'canId'))
+  const rawPouring = ownField(value, 'pouring')
   const pouring = rawPouring === null ? null : oneOf<PourId>(pours, rawPouring)
   if (!where || canId === null || pouring === undefined) return null
-  const rawFlow = field(value, 'flow')
+  const rawFlow = ownField(value, 'flow')
   const flow = rawFlow === null ? null : decodePourFlow(rawFlow, pours)
   if (flow === undefined) return null
   // What poured on the last tick is what flows (5.11): a pour waiting for input pours nothing.
@@ -316,9 +297,9 @@ function decodeMixerLock(value: unknown, layout: StoreLayout): MixerLock | null 
 
 /** A mixer's flow (5.11): an ingredient and a level from 1 to the full rate, or `undefined`. */
 function decodePourFlow(value: unknown, pours: readonly PourId[]): PourFlow | undefined {
-  if (!isObject(value)) return undefined
-  const ingredient = oneOf(pours, field(value, 'ingredient'))
-  const level = int(field(value, 'level'), 1, POUR_FLOW_FULL)
+  if (!isFields(value)) return undefined
+  const ingredient = oneOf(pours, ownField(value, 'ingredient'))
+  const level = wholeInRange(ownField(value, 'level'), 1, POUR_FLOW_FULL)
   return ingredient === undefined || level === null ? undefined : { ingredient, level }
 }
 
@@ -328,17 +309,17 @@ function decodePlayer(
   layout: StoreLayout,
   config: Config
 ): Player | null {
-  if (!isObject(value) || field(value, 'id') !== expectedId) return null
-  const x = int(field(value, 'x'), 0, layout.width * config.positionScale)
-  const y = int(field(value, 'y'), 0, layout.height * config.positionScale)
-  const facingX = oneOf(AXES, field(value, 'facingX'))
-  const facingY = oneOf(AXES, field(value, 'facingY'))
-  const moving = field(value, 'moving')
-  const rawConfirm = field(value, 'disposalConfirm')
+  if (!isFields(value) || ownField(value, 'id') !== expectedId) return null
+  const x = wholeInRange(ownField(value, 'x'), 0, layout.width * config.positionScale)
+  const y = wholeInRange(ownField(value, 'y'), 0, layout.height * config.positionScale)
+  const facingX = oneOf(AXES, ownField(value, 'facingX'))
+  const facingY = oneOf(AXES, ownField(value, 'facingY'))
+  const moving = ownField(value, 'moving')
+  const rawConfirm = ownField(value, 'disposalConfirm')
   const disposalConfirm = rawConfirm === null ? null : decodeDisposalConfirm(rawConfirm, layout)
-  const rawLock = field(value, 'mixerLock')
+  const rawLock = ownField(value, 'mixerLock')
   const mixerLock = rawLock === null ? null : decodeMixerLock(rawLock, layout)
-  const rawCarrying = field(value, 'carrying')
+  const rawCarrying = ownField(value, 'carrying')
   const carrying = rawCarrying === null ? null : isProductId(rawCarrying) ? rawCarrying : undefined
   if (x === null || y === null || facingX === undefined || facingY === undefined) return null
   if (typeof moving !== 'boolean' || (rawConfirm !== null && disposalConfirm === null)) return null
@@ -348,17 +329,17 @@ function decodePlayer(
 }
 
 function decodeLocation(value: unknown, layout: StoreLayout): CanLocation | null {
-  if (!isObject(value)) return null
-  switch (field(value, 'kind')) {
+  if (!isFields(value)) return null
+  switch (ownField(value, 'kind')) {
     case 'player': {
-      const playerId = oneOf(PLAYER_IDS, field(value, 'playerId'))
+      const playerId = oneOf(PLAYER_IDS, ownField(value, 'playerId'))
       return playerId ? { kind: 'player', playerId } : null
     }
     case 'slot': {
-      const stationId = id(field(value, 'stationId'))
+      const stationId = id(ownField(value, 'stationId'))
       const station = layout.stations.find((s) => s.id === stationId)
       if (!station) return null
-      const slot = int(field(value, 'slot'), 0, station.slots - 1)
+      const slot = wholeInRange(ownField(value, 'slot'), 0, station.slots - 1)
       return slot === null ? null : { kind: 'slot', stationId: station.id, slot }
     }
     default:
@@ -369,9 +350,9 @@ function decodeLocation(value: unknown, layout: StoreLayout): CanLocation | null
 /** `null`, or an order item a can is set aside for: an order number and an item index. */
 function decodeAssignment(value: unknown): CanAssignment | null | undefined {
   if (value === null) return null
-  if (!isObject(value)) return undefined
-  const order = int(field(value, 'order'), 1, Number.MAX_SAFE_INTEGER)
-  const item = int(field(value, 'item'), 0, NET_CONFIG.maxOrderItems - 1)
+  if (!isFields(value)) return undefined
+  const order = wholeInRange(ownField(value, 'order'), 1, Number.MAX_SAFE_INTEGER)
+  const item = wholeInRange(ownField(value, 'item'), 0, NET_CONFIG.maxOrderItems - 1)
   return order === null || item === null ? undefined : { order, item }
 }
 
@@ -380,12 +361,12 @@ function decodeCan(
   layout: StoreLayout,
   config: Config
 ): { can: Can; number: number } | null {
-  if (!isObject(value)) return null
-  const canId = id(field(value, 'id'))
+  if (!isFields(value)) return null
+  const canId = id(ownField(value, 'id'))
   const match = canId === null ? null : CAN_ID.exec(canId)
   const contents = readCanContents(value, config)
-  const location = decodeLocation(field(value, 'location'), layout)
-  const assignment = decodeAssignment(field(value, 'assignment'))
+  const location = decodeLocation(ownField(value, 'location'), layout)
+  const assignment = decodeAssignment(ownField(value, 'assignment'))
   if (canId === null || !match || !contents || !location || assignment === undefined) return null
   return { can: { id: canId, ...contents, location, assignment }, number: Number(match[1]) }
 }
@@ -403,29 +384,14 @@ function orderedSubset<T>(value: unknown, options: readonly T[]): T[] | null {
 
 /** Unlock lists in config order, and the largest order (1 to `maxOrderItems` cans). */
 function decodeUnlocks(value: unknown, config: Config): Unlocks | null {
-  if (!isObject(value)) return null
-  const ingredients = orderedSubset<IngredientId>(field(value, 'ingredients'), INGREDIENT_IDS)
-  const sheens = orderedSubset<SheenId>(field(value, 'sheens'), SHEEN_IDS)
-  const colors = orderedSubset(
-    field(value, 'colors'),
-    config.colors.map((c) => c.code)
-  )
-  const orderSize = int(field(value, 'orderSize'), 1, NET_CONFIG.maxOrderItems)
-  const machines = orderedSubset<MachineKind>(field(value, 'machines'), MACHINE_KINDS)
-  const expansions = orderedSubset<ExpansionId>(
-    field(value, 'expansions'),
-    config.expansions.map((e) => e.id)
-  )
-  return ingredients && sheens && colors && orderSize !== null && machines && expansions
-    ? { ingredients, sheens, colors, orderSize, machines, expansions }
-    : null
+  return readUnlocks(value, config, { maxOrderSize: NET_CONFIG.maxOrderItems, list: orderedSubset })
 }
 
 /** A tile inside the layout, or `null`. */
 function decodeTilePoint(value: unknown, layout: StoreLayout): TilePoint | null {
-  if (!isObject(value)) return null
-  const x = int(field(value, 'x'), 0, layout.width - 1)
-  const y = int(field(value, 'y'), 0, layout.height - 1)
+  if (!isFields(value)) return null
+  const x = wholeInRange(ownField(value, 'x'), 0, layout.width - 1)
+  const y = wholeInRange(ownField(value, 'y'), 0, layout.height - 1)
   return x === null || y === null ? null : { x, y }
 }
 
@@ -442,31 +408,36 @@ function decodeCustomer(
   layout: StoreLayout,
   config: Config
 ): { customer: Customer; number: number } | null {
-  if (!isObject(value)) return null
-  const customerId = id(field(value, 'id'))
+  if (!isFields(value)) return null
+  const customerId = id(ownField(value, 'id'))
   const match = customerId === null ? null : CUSTOMER_ID.exec(customerId)
-  const look = int(field(value, 'look'), 0, Math.max(0, config.customers.looks - 1))
+  const look = wholeInRange(ownField(value, 'look'), 0, Math.max(0, config.customers.looks - 1))
   const scale = config.positionScale
-  const x = int(field(value, 'x'), -scale, (layout.width + 1) * scale)
-  const y = int(field(value, 'y'), -scale, (layout.height + 1) * scale)
-  const tile = decodeTilePoint(field(value, 'tile'), layout)
-  const facingX = oneOf(AXES, field(value, 'facingX'))
-  const facingY = oneOf(AXES, field(value, 'facingY'))
-  const moving = field(value, 'moving')
-  const phase = oneOf(CUSTOMER_PHASES, field(value, 'phase'))
-  const patienceTotal = int(field(value, 'patienceTotal'), 1, NET_CONFIG.maxPatienceTicks)
-  const patience = patienceTotal === null ? null : int(field(value, 'patience'), 0, patienceTotal)
-  const rawOrdering = field(value, 'ordering')
-  const rawOrderNumber = field(value, 'orderNumber')
+  const x = wholeInRange(ownField(value, 'x'), -scale, (layout.width + 1) * scale)
+  const y = wholeInRange(ownField(value, 'y'), -scale, (layout.height + 1) * scale)
+  const tile = decodeTilePoint(ownField(value, 'tile'), layout)
+  const facingX = oneOf(AXES, ownField(value, 'facingX'))
+  const facingY = oneOf(AXES, ownField(value, 'facingY'))
+  const moving = ownField(value, 'moving')
+  const phase = oneOf(CUSTOMER_PHASES, ownField(value, 'phase'))
+  const patienceTotal = wholeInRange(
+    ownField(value, 'patienceTotal'),
+    1,
+    NET_CONFIG.maxPatienceTicks
+  )
+  const patience =
+    patienceTotal === null ? null : wholeInRange(ownField(value, 'patience'), 0, patienceTotal)
+  const rawOrdering = ownField(value, 'ordering')
+  const rawOrderNumber = ownField(value, 'orderNumber')
   const orderNumber =
-    rawOrderNumber === null ? null : int(rawOrderNumber, 1, Number.MAX_SAFE_INTEGER)
-  const rawWaitSpot = field(value, 'waitSpot')
+    rawOrderNumber === null ? null : wholeInRange(rawOrderNumber, 1, Number.MAX_SAFE_INTEGER)
+  const rawWaitSpot = ownField(value, 'waitSpot')
   const waitSpot = rawWaitSpot === null ? null : decodeTilePoint(rawWaitSpot, layout)
-  const rawCollectSpot = field(value, 'collectSpot')
+  const rawCollectSpot = ownField(value, 'collectSpot')
   const collectSpot = rawCollectSpot === null ? null : decodeTilePoint(rawCollectSpot, layout)
-  const rawExit = field(value, 'exit')
+  const rawExit = ownField(value, 'exit')
   const exit = rawExit === null ? null : oneOf(['happy', 'angry'] as const, rawExit)
-  const orderSize = int(field(value, 'orderSize'), 1, NET_CONFIG.maxOrderItems)
+  const orderSize = wholeInRange(ownField(value, 'orderSize'), 1, NET_CONFIG.maxOrderItems)
   if (exit === undefined || orderSize === null) return null
   if (customerId === null || !match || look === null || x === null || y === null || !tile) {
     return null
@@ -487,9 +458,9 @@ function decodeCustomer(
   if (Math.abs(x - cx) > scale || Math.abs(y - cy) > scale) return null
   let ordering: Customer['ordering'] = null
   if (rawOrdering !== null) {
-    if (!isObject(rawOrdering)) return null
-    const playerId = oneOf(PLAYER_IDS, field(rawOrdering, 'playerId'))
-    const doneTick = int(field(rawOrdering, 'doneTick'), 0, Number.MAX_SAFE_INTEGER)
+    if (!isFields(rawOrdering)) return null
+    const playerId = oneOf(PLAYER_IDS, ownField(rawOrdering, 'playerId'))
+    const doneTick = wholeInRange(ownField(rawOrdering, 'doneTick'), 0, Number.MAX_SAFE_INTEGER)
     if (!playerId || doneTick === null) return null
     ordering = { playerId, doneTick }
   }
@@ -531,13 +502,13 @@ function decodeCustomer(
 }
 
 function decodeOrderItem(value: unknown, config: Config): OrderItem | null {
-  if (!isObject(value)) return null
-  const rawColor = field(value, 'color')
+  if (!isFields(value)) return null
+  const rawColor = ownField(value, 'color')
   const color = config.colors.find((c) => c.code === rawColor)?.code
-  const sheen = oneOf(SHEEN_IDS, field(value, 'sheen'))
-  const status = oneOf(ORDER_ITEM_STATUSES, field(value, 'status'))
+  const sheen = oneOf(SHEEN_IDS, ownField(value, 'sheen'))
+  const status = oneOf(ORDER_ITEM_STATUSES, ownField(value, 'status'))
   // 7.2: one of the order amounts, in hundredths of an ounce.
-  const rawAmount = field(value, 'amount')
+  const rawAmount = ownField(value, 'amount')
   const amount = orderAmounts(config).find((a) => a === rawAmount)
   return color && sheen && status && amount !== undefined ? { color, sheen, amount, status } : null
 }
@@ -548,13 +519,13 @@ function decodeOrderItem(value: unknown, config: Config): OrderItem | null {
  * (distinct, in player order).
  */
 function decodeOrder(value: unknown, tick: number, config: Config): Order | null {
-  if (!isObject(value)) return null
-  const number = int(field(value, 'number'), 1, Number.MAX_SAFE_INTEGER)
-  const customerId = id(field(value, 'customerId'))
-  const placedTick = int(field(value, 'placedTick'), 0, tick)
-  const rawItems = field(value, 'items')
-  const status = oneOf(ORDER_STATUSES, field(value, 'status'))
-  const claims = orderedSubset<PlayerId>(field(value, 'claims'), PLAYER_IDS)
+  if (!isFields(value)) return null
+  const number = wholeInRange(ownField(value, 'number'), 1, Number.MAX_SAFE_INTEGER)
+  const customerId = id(ownField(value, 'customerId'))
+  const placedTick = wholeInRange(ownField(value, 'placedTick'), 0, tick)
+  const rawItems = ownField(value, 'items')
+  const status = oneOf(ORDER_STATUSES, ownField(value, 'status'))
+  const claims = orderedSubset<PlayerId>(ownField(value, 'claims'), PLAYER_IDS)
   if (number === null || customerId === null || placedTick === null) return null
   if (!status || !claims) return null
   if (!Array.isArray(rawItems) || rawItems.length < 1) return null
@@ -635,17 +606,17 @@ function decodeCustomersAndOrders(
  * orders only exist while the store is open, after hours or at lights out (checked by the caller).
  */
 function decodeDay(value: unknown, config: Config): DayState | null {
-  if (!isObject(value)) return null
-  const number = int(field(value, 'number'), 1, NET_CONFIG.maxDay)
-  const phase = oneOf(DAY_PHASES, field(value, 'phase'))
-  const rawTicks = field(value, 'ticksLeft')
-  const ticksLeft = rawTicks === null ? null : int(rawTicks, 0, NET_CONFIG.maxDayTicks)
-  const ready = orderedSubset<PlayerId>(field(value, 'ready'), PLAYER_IDS)
-  const endVotes = orderedSubset<PlayerId>(field(value, 'endVotes'), PLAYER_IDS)
-  const rawArrivals = field(value, 'arrivals')
-  const stats = decodeStats(field(value, 'stats'))
-  const seed = int(field(value, 'seed'), 0, 0xffffffff)
-  const rawDiscard = field(value, 'discard')
+  if (!isFields(value)) return null
+  const number = wholeInRange(ownField(value, 'number'), 1, NET_CONFIG.maxDay)
+  const phase = oneOf(DAY_PHASES, ownField(value, 'phase'))
+  const rawTicks = ownField(value, 'ticksLeft')
+  const ticksLeft = rawTicks === null ? null : wholeInRange(rawTicks, 0, NET_CONFIG.maxDayTicks)
+  const ready = orderedSubset<PlayerId>(ownField(value, 'ready'), PLAYER_IDS)
+  const endVotes = orderedSubset<PlayerId>(ownField(value, 'endVotes'), PLAYER_IDS)
+  const rawArrivals = ownField(value, 'arrivals')
+  const stats = decodeStats(ownField(value, 'stats'))
+  const seed = wholeInRange(ownField(value, 'seed'), 0, 0xffffffff)
+  const rawDiscard = ownField(value, 'discard')
   if (number === null || !phase || !ready || !endVotes || !stats || seed === null) {
     return null
   }
@@ -660,10 +631,10 @@ function decodeDay(value: unknown, config: Config): DayState | null {
     discard.push(id)
   }
   if (phase !== 'results' && discard.length > 0) return null
-  const cart = decodeCart(field(value, 'cart'), config)
+  const cart = decodeCart(ownField(value, 'cart'), config)
   // The rules that unlocked something this morning: known ids, in config order.
   const newUnlocks = orderedSubset(
-    field(value, 'newUnlocks'),
+    ownField(value, 'newUnlocks'),
     config.unlocks.map((rule) => rule.id)
   )
   if (!newUnlocks) return null
@@ -679,9 +650,9 @@ function decodeDay(value: unknown, config: Config): DayState | null {
   if (phase !== 'open' && rawArrivals.length > 0) return null
   const arrivals: DayArrival[] = []
   for (const raw of rawArrivals as unknown[]) {
-    if (!isObject(raw)) return null
-    const tick = int(field(raw, 'tick'), 0, Number.MAX_SAFE_INTEGER)
-    const cans = int(field(raw, 'cans'), 1, NET_CONFIG.maxOrderItems)
+    if (!isFields(raw)) return null
+    const tick = wholeInRange(ownField(raw, 'tick'), 0, Number.MAX_SAFE_INTEGER)
+    const cans = wholeInRange(ownField(raw, 'cans'), 1, NET_CONFIG.maxOrderItems)
     if (tick === null || cans === null) return null
     const last = arrivals[arrivals.length - 1]
     if (last && tick < last.tick) return null
@@ -712,11 +683,11 @@ function decodeCart(value: unknown, config: Config): CartLine[] | null {
   if (!Array.isArray(value) || value.length > most) return null
   const cart: CartLine[] = []
   for (const raw of value as unknown[]) {
-    if (!isObject(raw)) return null
-    const product = field(raw, 'product')
-    const pack = field(raw, 'pack')
+    if (!isFields(raw)) return null
+    const product = ownField(raw, 'product')
+    const pack = ownField(raw, 'pack')
     const count = isCartProduct(product)
-      ? int(field(raw, 'count'), 1, maxLineCount(product, config))
+      ? wholeInRange(ownField(raw, 'count'), 1, maxLineCount(product, config))
       : null
     if (!isCartProduct(product) || !isPack(product, pack, config) || count === null) return null
     cart.push({ product, pack: pack as number, count })
@@ -726,24 +697,12 @@ function decodeCart(value: unknown, config: Config): CartLine[] | null {
 
 /** Running totals: every total a whole number from 0. */
 function decodeStats(value: unknown): StoreStats | null {
-  if (!isObject(value)) return null
-  const stats = zeroStats()
-  for (const key of Object.keys(stats) as (keyof StoreStats)[]) {
-    const amount = int(field(value, key), 0, Number.MAX_SAFE_INTEGER)
-    if (amount === null) return null
-    stats[key] = amount
-  }
-  return stats
+  return readStats(value, Number.MAX_SAFE_INTEGER)
 }
 
 /** What the last round-end review kept: a day from 0 and two amounts, all whole numbers. */
 function decodeClosing(value: unknown): ClosingValue | null {
-  if (!isObject(value)) return null
-  const day = int(field(value, 'day'), 0, NET_CONFIG.maxDay)
-  const storedValue = int(field(value, 'storedValue'), 0, Number.MAX_SAFE_INTEGER)
-  const workInProgress = int(field(value, 'workInProgress'), 0, Number.MAX_SAFE_INTEGER)
-  if (day === null || storedValue === null || workInProgress === null) return null
-  return { day, storedValue, workInProgress }
+  return readClosing(value, NET_CONFIG.maxDay, Number.MAX_SAFE_INTEGER)
 }
 
 /**
@@ -761,13 +720,13 @@ function decodeMoneyEvents(
   const scale = config.positionScale
   const events: MoneyEvent[] = []
   for (const raw of value as unknown[]) {
-    if (!isObject(raw)) return null
-    const eventId = int(field(raw, 'id'), 1, nextId - 1)
-    const at = int(field(raw, 'tick'), 0, tick)
-    const amount = int(field(raw, 'amount'), 1, Number.MAX_SAFE_INTEGER)
-    const kind = oneOf(['sale', 'tip', 'walkOut', 'perfect'] as const, field(raw, 'kind'))
-    const x = int(field(raw, 'x'), -scale, (layout.width + 1) * scale)
-    const y = int(field(raw, 'y'), -scale, (layout.height + 1) * scale)
+    if (!isFields(raw)) return null
+    const eventId = wholeInRange(ownField(raw, 'id'), 1, nextId - 1)
+    const at = wholeInRange(ownField(raw, 'tick'), 0, tick)
+    const amount = wholeInRange(ownField(raw, 'amount'), 1, Number.MAX_SAFE_INTEGER)
+    const kind = oneOf(['sale', 'tip', 'walkOut', 'perfect'] as const, ownField(raw, 'kind'))
+    const x = wholeInRange(ownField(raw, 'x'), -scale, (layout.width + 1) * scale)
+    const y = wholeInRange(ownField(raw, 'y'), -scale, (layout.height + 1) * scale)
     if (eventId === null || at === null || amount === null || !kind || x === null || y === null) {
       return null
     }
@@ -822,34 +781,38 @@ function decodeTutorial(
   config: Config
 ): TutorialState | null | undefined {
   if (value === null) return null
-  if (!isObject(value)) return undefined
-  const step = toTutorialStep(field(value, 'step'))
-  const stepTick = int(field(value, 'stepTick'), 0, tick)
-  const players = playerList(field(value, 'players'))
-  const booked = playerList(field(value, 'booked'))
-  const rawTicks = field(value, 'moveTicks')
-  const reached = distinctList<TutorialMilestone>(field(value, 'reached'), toTutorialMilestone, 16)
-  const skipped = distinctList<TutorialStepId>(field(value, 'skipped'), toTutorialStep, 16)
-  const skippedAll = field(value, 'skippedAll')
-  const leftoverPlaced = field(value, 'leftoverPlaced')
-  const rawCustomers = field(value, 'customers')
+  if (!isFields(value)) return undefined
+  const step = toTutorialStep(ownField(value, 'step'))
+  const stepTick = wholeInRange(ownField(value, 'stepTick'), 0, tick)
+  const players = playerList(ownField(value, 'players'))
+  const booked = playerList(ownField(value, 'booked'))
+  const rawTicks = ownField(value, 'moveTicks')
+  const reached = distinctList<TutorialMilestone>(
+    ownField(value, 'reached'),
+    toTutorialMilestone,
+    16
+  )
+  const skipped = distinctList<TutorialStepId>(ownField(value, 'skipped'), toTutorialStep, 16)
+  const skippedAll = ownField(value, 'skippedAll')
+  const leftoverPlaced = ownField(value, 'leftoverPlaced')
+  const rawCustomers = ownField(value, 'customers')
   if (!step || stepTick === null || !players || !booked || !reached || !skipped) return undefined
   if (typeof skippedAll !== 'boolean' || typeof leftoverPlaced !== 'boolean') return undefined
   if (players.length === 0 || booked.some((id) => !players.includes(id))) return undefined
   if (!Array.isArray(rawTicks) || rawTicks.length !== players.length) return undefined
   const moveTicks: number[] = []
   for (const raw of rawTicks as unknown[]) {
-    const ticks = int(raw, 0, NET_CONFIG.maxTutorialMoveTicks)
+    const ticks = wholeInRange(raw, 0, NET_CONFIG.maxTutorialMoveTicks)
     if (ticks === null) return undefined
     moveTicks.push(ticks)
   }
   if (!Array.isArray(rawCustomers) || rawCustomers.length > 2) return undefined
   const customers: TutorialCustomer[] = []
   for (const raw of rawCustomers as unknown[]) {
-    if (!isObject(raw)) return undefined
-    const customerId = field(raw, 'customerId')
-    const color = field(raw, 'color')
-    const sheen = oneOf(SHEEN_IDS, field(raw, 'sheen'))
+    if (!isFields(raw)) return undefined
+    const customerId = ownField(raw, 'customerId')
+    const color = ownField(raw, 'color')
+    const sheen = oneOf(SHEEN_IDS, ownField(raw, 'sheen'))
     if (typeof customerId !== 'string' || !/^customer-[1-9][0-9]{0,15}$/.test(customerId)) {
       return undefined
     }
@@ -908,21 +871,21 @@ export function decodeSnapshotState(
   layout: StoreLayout,
   base: Config = CONFIG
 ): SnapshotState | null {
-  if (!isObject(value)) return null
+  if (!isFields(value)) return null
   // 6.9: the store upgrades first, since they set limits (the front's) the rest is checked by.
-  const upgrades = readUpgrades(field(value, 'upgrades'), base)
+  const upgrades = readUpgrades(ownField(value, 'upgrades'), base)
   if (!upgrades) return null
   const config = upgradedConfig(base, upgrades)
-  const tick = int(field(value, 'tick'), 0, Number.MAX_SAFE_INTEGER)
-  const rawRng = field(value, 'rng')
-  const seed = isObject(rawRng) ? int(field(rawRng, 'seed'), 0, 0xffffffff) : null
-  const nextCanId = int(field(value, 'nextCanId'), 1, Number.MAX_SAFE_INTEGER)
-  const rawPlayers = field(value, 'players')
-  const rawCans = field(value, 'cans')
-  const stock = readStock(field(value, 'stock'), NET_CONFIG.maxStockAmount)
+  const tick = wholeInRange(ownField(value, 'tick'), 0, Number.MAX_SAFE_INTEGER)
+  const rawRng = ownField(value, 'rng')
+  const seed = isFields(rawRng) ? wholeInRange(ownField(rawRng, 'seed'), 0, 0xffffffff) : null
+  const nextCanId = wholeInRange(ownField(value, 'nextCanId'), 1, Number.MAX_SAFE_INTEGER)
+  const rawPlayers = ownField(value, 'players')
+  const rawCans = ownField(value, 'cans')
+  const stock = readStock(ownField(value, 'stock'), NET_CONFIG.maxStockAmount)
   // 5.10: the front within its limits, canisters only for mixers in the store.
   const front = readFront(
-    field(value, 'front'),
+    ownField(value, 'front'),
     NET_CONFIG.maxStations,
     NET_CONFIG.maxFieldChars,
     config
@@ -935,20 +898,28 @@ export function decodeSnapshotState(
   ) {
     return null
   }
-  const unlocks = decodeUnlocks(field(value, 'unlocks'), config)
-  const nextCustomerId = int(field(value, 'nextCustomerId'), 1, Number.MAX_SAFE_INTEGER)
-  const nextOrderNumber = int(field(value, 'nextOrderNumber'), 1, Number.MAX_SAFE_INTEGER)
-  const day = decodeDay(field(value, 'day'), config)
-  const cash = int(field(value, 'cash'), 0, Number.MAX_SAFE_INTEGER)
-  const creditOwed = int(field(value, 'creditOwed'), 0, Number.MAX_SAFE_INTEGER)
-  const stats = decodeStats(field(value, 'stats'))
-  const closing = decodeClosing(field(value, 'closing'))
-  const nextMoneyEventId = int(field(value, 'nextMoneyEventId'), 1, Number.MAX_SAFE_INTEGER)
+  const unlocks = decodeUnlocks(ownField(value, 'unlocks'), config)
+  const nextCustomerId = wholeInRange(ownField(value, 'nextCustomerId'), 1, Number.MAX_SAFE_INTEGER)
+  const nextOrderNumber = wholeInRange(
+    ownField(value, 'nextOrderNumber'),
+    1,
+    Number.MAX_SAFE_INTEGER
+  )
+  const day = decodeDay(ownField(value, 'day'), config)
+  const cash = wholeInRange(ownField(value, 'cash'), 0, Number.MAX_SAFE_INTEGER)
+  const creditOwed = wholeInRange(ownField(value, 'creditOwed'), 0, Number.MAX_SAFE_INTEGER)
+  const stats = decodeStats(ownField(value, 'stats'))
+  const closing = decodeClosing(ownField(value, 'closing'))
+  const nextMoneyEventId = wholeInRange(
+    ownField(value, 'nextMoneyEventId'),
+    1,
+    Number.MAX_SAFE_INTEGER
+  )
   if (cash === null || creditOwed === null || !stats || !closing || nextMoneyEventId === null) {
     return null
   }
   const tutorial =
-    tick === null ? undefined : decodeTutorial(field(value, 'tutorial'), tick, config)
+    tick === null ? undefined : decodeTutorial(ownField(value, 'tutorial'), tick, config)
   if (tutorial === undefined) return null
   if (tick === null || seed === null || nextCanId === null || !stock || !unlocks) return null
   if (nextCustomerId === null || nextOrderNumber === null || !day) return null
@@ -1020,8 +991,8 @@ export function decodeSnapshotState(
     if ((lock.pouring !== null || lock.flow !== null) && can.state !== pourable) return null
   }
   const visitors = decodeCustomersAndOrders(
-    field(value, 'customers'),
-    field(value, 'orders'),
+    ownField(value, 'customers'),
+    ownField(value, 'orders'),
     nextCustomerId,
     nextOrderNumber,
     tick,
@@ -1041,7 +1012,7 @@ export function decodeSnapshotState(
   const working = day.phase === 'open' || day.phase === 'afterHours'
   if (!working && players.some((p) => p.mixerLock !== null)) return null
   const moneyEvents = decodeMoneyEvents(
-    field(value, 'moneyEvents'),
+    ownField(value, 'moneyEvents'),
     nextMoneyEventId,
     tick,
     layout,

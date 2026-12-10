@@ -6,12 +6,19 @@ import {
   MACHINE_KINDS,
   OUNCE_UNITS,
   PLAYER_IDS,
-  SHEEN_IDS,
   campaignUnlocks,
   cleanName,
+  cleanText,
   createStoreLayout,
   emptyCanContents,
+  isFields,
+  ownField,
+  readClosing,
+  readStats,
+  readUnlocks,
+  wholeInRange,
   zeroStats,
+  type Fields,
   isConfigStationId,
   isDirection,
   isMachineId,
@@ -111,8 +118,6 @@ export const SAVE_ERROR_MESSAGES: Readonly<Record<SaveError, string>> = {
   invalid: "That save code doesn't hold a campaign this game can load.",
 }
 
-type Fields = Record<string, unknown>
-
 /** Turns a save of one version into the next version's shape (`MIGRATIONS[n]`: n → n + 1). */
 export type Migration = (save: Fields) => Fields
 
@@ -123,15 +128,17 @@ export type Migration = (save: Fields) => Fields
  * passed on unchanged for the decoder to refuse.
  */
 function migrateV1(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 2 }
-  const rawCans = field(campaign, 'storedCans')
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 2 }
+  const rawCans = ownField(campaign, 'storedCans')
   const storedCans = Array.isArray(rawCans)
     ? (rawCans as unknown[]).map((entry) =>
-        isObject(entry) && field(entry, 'base') === 'white' && field(entry, 'state') === 'open'
+        isFields(entry) &&
+        ownField(entry, 'base') === 'white' &&
+        ownField(entry, 'state') === 'open'
           ? {
-              stationId: field(entry, 'stationId'),
-              slot: field(entry, 'slot'),
+              stationId: ownField(entry, 'stationId'),
+              slot: ownField(entry, 'slot'),
               ...emptyCanContents(CONFIG),
             }
           : entry
@@ -156,8 +163,8 @@ function migrateV1(save: Fields): Fields {
  * cash) and running totals (all zero).
  */
 function migrateV2(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 3 }
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 3 }
   return {
     ...save,
     version: 3,
@@ -175,8 +182,8 @@ function migrateV2(save: Fields): Fields {
  * saved before days existed start at day 1.
  */
 function migrateV3(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 4 }
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 4 }
   return { ...save, version: 4, campaign: { ...campaign, day: 1 } }
 }
 
@@ -187,10 +194,10 @@ function migrateV3(save: Fields): Fields {
  * load as they are (the shelf rule applies from the next day's review).
  */
 function migrateV4(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 5 }
-  const stats = field(campaign, 'stats')
-  if (!isObject(stats)) return { ...save, version: 5 }
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 5 }
+  const stats = ownField(campaign, 'stats')
+  if (!isFields(stats)) return { ...save, version: 5 }
   return {
     ...save,
     version: 5,
@@ -208,13 +215,13 @@ function migrateV4(save: Fields): Fields {
  * leave out (unreadable) count for nothing.
  */
 function migrateV5(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 6 }
-  const stats = field(campaign, 'stats')
-  const day = field(campaign, 'day')
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 6 }
+  const stats = ownField(campaign, 'stats')
+  const day = ownField(campaign, 'day')
   const cans: CanContents[] = []
   for (const key of ['storedCans', 'carriedCans']) {
-    const list = field(campaign, key)
+    const list = ownField(campaign, key)
     if (!Array.isArray(list)) continue
     for (const entry of list as unknown[]) {
       // Format 5 kept whole ounces; the reader takes hundredths.
@@ -231,7 +238,7 @@ function migrateV5(save: Fields): Fields {
     version: 6,
     campaign: {
       ...campaign,
-      stats: isObject(stats) ? { ...zeroStats(), ...stats } : stats,
+      stats: isFields(stats) ? { ...zeroStats(), ...stats } : stats,
       closing,
     },
   }
@@ -242,8 +249,8 @@ function migrateV5(save: Fields): Fields {
  * shelf's capacity; shelves couldn't be upgraded before, so older saves have the starting one.
  */
 function migrateV6(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 7 }
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 7 }
   return {
     ...save,
     version: 7,
@@ -260,18 +267,18 @@ function migrateV6(save: Fields): Fields {
  * start, and multi-can orders came with the demand table) lines up with one played since.
  */
 function migrateV7(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 8 }
-  const rawStats = field(campaign, 'stats')
-  const stats = isObject(rawStats) ? { ...zeroStats(), ...rawStats } : rawStats
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 8 }
+  const rawStats = ownField(campaign, 'stats')
+  const stats = isFields(rawStats) ? { ...zeroStats(), ...rawStats } : rawStats
   // Totals that won't pass the decoder count as nothing here: the decoder refuses the save.
   const totals = zeroStats()
-  if (isObject(stats)) {
+  if (isFields(stats)) {
     for (const key of Object.keys(totals) as (keyof StoreStats)[]) {
-      totals[key] = int(field(stats, key), 0, SAVE_CONFIG.maxMoney) ?? 0
+      totals[key] = wholeInRange(ownField(stats, key), 0, SAVE_CONFIG.maxMoney) ?? 0
     }
   }
-  const day = int(field(campaign, 'day'), 1, SAVE_CONFIG.maxDay) ?? 1
+  const day = wholeInRange(ownField(campaign, 'day'), 1, SAVE_CONFIG.maxDay) ?? 1
   return {
     ...save,
     version: 8,
@@ -291,18 +298,18 @@ function migrateV7(save: Fields): Fields {
  * from the progression rules for its day and lifetime totals (`campaignUnlocks`).
  */
 function migrateV8(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 9 }
-  const rawStats = field(campaign, 'stats')
-  const stats = isObject(rawStats) ? { ...zeroStats(), ...rawStats } : rawStats
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 9 }
+  const rawStats = ownField(campaign, 'stats')
+  const stats = isFields(rawStats) ? { ...zeroStats(), ...rawStats } : rawStats
   const totals = zeroStats()
-  if (isObject(stats)) {
+  if (isFields(stats)) {
     for (const key of Object.keys(totals) as (keyof StoreStats)[]) {
-      totals[key] = int(field(stats, key), 0, SAVE_CONFIG.maxMoney) ?? 0
+      totals[key] = wholeInRange(ownField(stats, key), 0, SAVE_CONFIG.maxMoney) ?? 0
     }
   }
-  const day = int(field(campaign, 'day'), 1, SAVE_CONFIG.maxDay) ?? 1
-  const unlocks = field(campaign, 'unlocks')
+  const day = wholeInRange(ownField(campaign, 'day'), 1, SAVE_CONFIG.maxDay) ?? 1
+  const unlocks = ownField(campaign, 'unlocks')
   return {
     ...save,
     version: 9,
@@ -310,7 +317,7 @@ function migrateV8(save: Fields): Fields {
       ...campaign,
       stats,
       machines: [],
-      unlocks: isObject(unlocks)
+      unlocks: isFields(unlocks)
         ? { ...unlocks, machines: campaignUnlocks(day, totals, CONFIG).machines }
         : unlocks,
     },
@@ -327,9 +334,9 @@ function migrateV8(save: Fields): Fields {
  * (too long, not all strings) is passed on for the decoder to refuse.
  */
 function migrateV9(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 10 }
-  const raw = field(campaign, 'machines')
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 10 }
+  const raw = ownField(campaign, 'machines')
   const list = Array.isArray(raw) ? (raw as unknown[]) : null
   if (!list || list.length > SAVE_CONFIG.maxMachines || list.some((m) => typeof m !== 'string')) {
     return { ...save, version: 10 }
@@ -354,26 +361,26 @@ function migrateV9(save: Fields): Fields {
  * and supply rack, so those are worked out again too).
  */
 function migrateV10(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 11 }
-  const stats = field(campaign, 'stats')
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 11 }
+  const stats = ownField(campaign, 'stats')
   const totals = zeroStats()
-  if (isObject(stats)) {
+  if (isFields(stats)) {
     for (const key of Object.keys(totals) as (keyof StoreStats)[]) {
-      totals[key] = int(field(stats, key), 0, SAVE_CONFIG.maxMoney) ?? 0
+      totals[key] = wholeInRange(ownField(stats, key), 0, SAVE_CONFIG.maxMoney) ?? 0
     }
   }
-  const day = int(field(campaign, 'day'), 1, SAVE_CONFIG.maxDay) ?? 1
+  const day = wholeInRange(ownField(campaign, 'day'), 1, SAVE_CONFIG.maxDay) ?? 1
   const earned = campaignUnlocks(day, totals, CONFIG)
-  const unlocks = field(campaign, 'unlocks')
-  const machines = isObject(unlocks) ? field(unlocks, 'machines') : undefined
+  const unlocks = ownField(campaign, 'unlocks')
+  const machines = isFields(unlocks) ? ownField(unlocks, 'machines') : undefined
   return {
     ...save,
     version: 11,
     campaign: {
       ...campaign,
       expansions: 0,
-      unlocks: isObject(unlocks)
+      unlocks: isFields(unlocks)
         ? {
             ...unlocks,
             machines: Array.isArray(machines)
@@ -395,10 +402,10 @@ function wholeOunceStock(stock: Stock): Stock {
 
 /** Whole ounces (formats 2 to 11) as hundredths of an ounce, leaving anything else unchanged. */
 function scaleOunces(value: unknown): unknown {
-  if (!isObject(value)) return value
+  if (!isFields(value)) return value
   const scaled: Fields = { ...value }
   for (const id of INGREDIENT_IDS) {
-    const amount = field(value, id)
+    const amount = ownField(value, id)
     if (typeof amount === 'number') scaled[id] = amount * OUNCE_UNITS
   }
   return scaled
@@ -406,8 +413,8 @@ function scaleOunces(value: unknown): unknown {
 
 /** A can entry's ounces (formats 2 to 11) as hundredths of an ounce. */
 function scaleCanOunces(entry: unknown): unknown {
-  if (!isObject(entry) || !Object.hasOwn(entry, 'ounces')) return entry
-  return { ...entry, ounces: scaleOunces(field(entry, 'ounces')) }
+  if (!isFields(entry) || !Object.hasOwn(entry, 'ounces')) return entry
+  return { ...entry, ounces: scaleOunces(ownField(entry, 'ounces')) }
 }
 
 /**
@@ -417,19 +424,19 @@ function scaleCanOunces(entry: unknown): unknown {
  * perfect mixes and their bonuses, zero for older campaigns.
  */
 function migrateV11(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 12 }
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 12 }
   const next: Fields = { ...campaign }
   for (const key of ['storedCans', 'carriedCans']) {
-    const list = field(campaign, key)
+    const list = ownField(campaign, key)
     if (Array.isArray(list)) next[key] = (list as unknown[]).map(scaleCanOunces)
   }
-  const stock = field(campaign, 'stock')
-  if (isObject(stock) && Object.hasOwn(stock, 'ounces')) {
-    next.stock = { ...stock, ounces: scaleOunces(field(stock, 'ounces')) }
+  const stock = ownField(campaign, 'stock')
+  if (isFields(stock) && Object.hasOwn(stock, 'ounces')) {
+    next.stock = { ...stock, ounces: scaleOunces(ownField(stock, 'ounces')) }
   }
-  const stats = field(campaign, 'stats')
-  if (isObject(stats)) next.stats = { ...zeroStats(), ...stats }
+  const stats = ownField(campaign, 'stats')
+  if (isFields(stats)) next.stats = { ...zeroStats(), ...stats }
   return { ...save, version: 12, campaign: next }
 }
 
@@ -442,27 +449,27 @@ function migrateV11(save: Fields): Fields {
  * the decoder to refuse.
  */
 function migrateV12(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 13 }
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 13 }
   const next: Fields = { ...campaign }
-  const expansions = field(campaign, 'expansions')
+  const expansions = ownField(campaign, 'expansions')
   if (typeof expansions === 'number' && Number.isSafeInteger(expansions)) {
     next.expansions = Math.max(CONFIG.startingExpansions, expansions)
   }
-  const rawUnlocks = field(campaign, 'unlocks')
+  const rawUnlocks = ownField(campaign, 'unlocks')
   const owned = CONFIG.expansions.slice(0, CONFIG.startingExpansions).map((e) => e.id)
-  const listed = isObject(rawUnlocks) ? field(rawUnlocks, 'expansions') : undefined
-  if (isObject(rawUnlocks) && Array.isArray(listed)) {
+  const listed = isFields(rawUnlocks) ? ownField(rawUnlocks, 'expansions') : undefined
+  if (isFields(rawUnlocks) && Array.isArray(listed)) {
     next.unlocks = { ...rawUnlocks, expansions: [...new Set([...owned, ...(listed as unknown[])])] }
   }
   // 8.1: an old stock has no resin or powder (format 17 → 18 sets them); read it without.
-  const oldStock = field(campaign, 'stock')
+  const oldStock = ownField(campaign, 'stock')
   const stock = readStock(
-    isObject(oldStock) ? { ...oldStock, resin: 0, powder: 0 } : oldStock,
+    isFields(oldStock) ? { ...oldStock, resin: 0, powder: 0 } : oldStock,
     SAVE_CONFIG.maxStockAmount
   )
   const unlocks = decodeUnlocks(next.unlocks)
-  const machines = decodeMachines(field(campaign, 'machines'))
+  const machines = decodeMachines(ownField(campaign, 'machines'))
   if (!stock || !unlocks || !machines) return { ...save, version: 13, campaign: next }
   // The mixers the store will have: the starting ones and those bought.
   const layout = createStoreLayout(CONFIG.store)
@@ -489,8 +496,8 @@ function migrateV12(save: Fields): Fields {
  * stores stand as config builds them, with the bought machines where they were.
  */
 function migrateV13(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 14 }
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 14 }
   return { ...save, version: 14, campaign: { ...campaign, arranged: [] } }
 }
 
@@ -499,8 +506,8 @@ function migrateV13(save: Fields): Fields {
  * bought (`upgrades`); older campaigns had none to buy.
  */
 function migrateV14(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 15 }
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 15 }
   return { ...save, version: 15, campaign: { ...campaign, upgrades: noUpgrades() } }
 }
 
@@ -511,8 +518,8 @@ function migrateV14(save: Fields): Fields {
  * starting shelf, and cans that no longer fit are thrown away as on any load.
  */
 function migrateV15(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 16 }
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 16 }
   const shelves = startingShelves(CONFIG)
   const rest = Object.fromEntries(Object.entries(campaign).filter(([k]) => k !== 'shelfCapacity'))
   return { ...save, version: 16, campaign: { ...rest, shelves } }
@@ -537,27 +544,30 @@ function migrateV16(save: Fields): Fields {
  * decoder to refuse.
  */
 function migrateV17(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 18 }
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 18 }
   const next: Fields = { ...campaign }
   for (const key of ['storedCans', 'carriedCans']) {
-    if (Array.isArray(field(campaign, key))) next[key] = []
+    if (Array.isArray(ownField(campaign, key))) next[key] = []
   }
-  const stock = field(campaign, 'stock')
-  if (isObject(stock)) {
+  const stock = ownField(campaign, 'stock')
+  if (isFields(stock)) {
     next.stock = {
-      emptyCans: field(stock, 'emptyCans'),
-      ounces: field(stock, 'ounces'),
+      emptyCans: ownField(stock, 'emptyCans'),
+      ounces: ownField(stock, 'ounces'),
       resin: CONFIG.startingStock.resin * OUNCE_UNITS,
       powder: CONFIG.startingStock.powder,
     }
   }
-  const front = field(campaign, 'front')
-  if (isObject(front)) {
-    next.front = { emptyCans: field(front, 'emptyCans'), canisters: field(front, 'canisters') }
+  const front = ownField(campaign, 'front')
+  if (isFields(front)) {
+    next.front = {
+      emptyCans: ownField(front, 'emptyCans'),
+      canisters: ownField(front, 'canisters'),
+    }
   }
-  const stats = field(campaign, 'stats')
-  if (isObject(stats)) {
+  const stats = ownField(campaign, 'stats')
+  if (isFields(stats)) {
     // Formats before 6 had no `spentOnSheens`: their stats already have `spentOnBase` (0).
     if (Object.hasOwn(stats, 'spentOnSheens')) {
       const { spentOnSheens, ...rest } = stats
@@ -574,13 +584,13 @@ function migrateV17(save: Fields): Fields {
  * malformed is passed on for the decoder to refuse.
  */
 function migrateV18(save: Fields): Fields {
-  const campaign = field(save, 'campaign')
-  if (!isObject(campaign)) return { ...save, version: 19 }
-  const stock = field(campaign, 'stock')
-  const front = field(campaign, 'front')
-  if (!isObject(stock) || !isObject(front)) return { ...save, version: 19 }
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 19 }
+  const stock = ownField(campaign, 'stock')
+  const front = ownField(campaign, 'front')
+  if (!isFields(stock) || !isFields(front)) return { ...save, version: 19 }
   const have = (key: string) => {
-    const value = field(stock, key)
+    const value = ownField(stock, key)
     return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0
   }
   const resin = Math.min(have('resin'), CONFIG.front.resinOunces * OUNCE_UNITS)
@@ -624,21 +634,6 @@ export interface FormatOptions {
   migrations?: Readonly<Record<number, Migration>>
 }
 
-function isObject(value: unknown): value is Fields {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/** An own field (never one inherited through the prototype). */
-function field(fields: Fields, key: string): unknown {
-  return Object.hasOwn(fields, key) ? fields[key] : undefined
-}
-
-function int(value: unknown, min: number, max: number): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
-    ? value
-    : null
-}
-
 /** Latest time accepted (the largest a JavaScript `Date` can hold), in ms. */
 const MAX_TIME = 8.64e15
 
@@ -646,13 +641,9 @@ const CAMPAIGN_ID = new RegExp(`^[0-9a-f]{${SAVE_CONFIG.campaignIdBytes * 2}}$`)
 /** Room codes are checked fully where rooms are opened (`src/net`); this only bounds them. */
 const ROOM_CODE = /^[A-Z0-9]{1,16}$/
 
-/** Control, format and line-separator characters (as in player names). */
-const UNSAFE_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
-
 /** A label as shown in the Continue list: cleaned and cut to `maxLabelChars`; '' if blank. */
 export function cleanLabel(raw: string): string {
-  const folded = raw.replace(UNSAFE_CHARACTERS, '').replace(/\s+/gu, ' ').trim()
-  return Array.from(folded).slice(0, SAVE_CONFIG.maxLabelChars).join('').trim()
+  return cleanText(raw, SAVE_CONFIG.maxLabelChars)
 }
 
 /** The default label: the players' names, the host's first. */
@@ -680,10 +671,10 @@ function decodePlayers(value: unknown): CampaignPlayer[] | null {
   if (!Array.isArray(value) || value.length !== PLAYER_IDS.length) return null
   const players: CampaignPlayer[] = []
   for (const entry of value as unknown[]) {
-    if (!isObject(entry)) return null
-    const id = PLAYER_IDS.find((p) => p === field(entry, 'id'))
-    const rawName = field(entry, 'name')
-    const apron = APRONS.find((a) => a === field(entry, 'apron'))
+    if (!isFields(entry)) return null
+    const id = PLAYER_IDS.find((p) => p === ownField(entry, 'id'))
+    const rawName = ownField(entry, 'name')
+    const apron = APRONS.find((a) => a === ownField(entry, 'apron'))
     if (!id || !apron || typeof rawName !== 'string') return null
     if (players.some((p) => p.id === id || p.apron === apron)) return null
     // Names are cleaned as the lobby cleans them; one with nothing left gets the default.
@@ -703,8 +694,10 @@ function decodeStoredCans(value: unknown): StoredCan[] | null {
   if (!Array.isArray(value) || value.length > SAVE_CONFIG.maxStoredCans) return null
   const cans: StoredCan[] = []
   for (const [index, entry] of (value as unknown[]).entries()) {
-    const stationId = isObject(entry) ? field(entry, 'stationId') : undefined
-    const slot = isObject(entry) ? int(field(entry, 'slot'), 0, SAVE_CONFIG.maxSlots - 1) : null
+    const stationId = isFields(entry) ? ownField(entry, 'stationId') : undefined
+    const slot = isFields(entry)
+      ? wholeInRange(ownField(entry, 'slot'), 0, SAVE_CONFIG.maxSlots - 1)
+      : null
     const contents = readCanContents(entry, CONFIG, { fitToConfig: true })
     if (
       typeof stationId !== 'string' ||
@@ -729,7 +722,9 @@ function decodeCarriedCans(value: unknown): CarriedCan[] | null {
   if (!Array.isArray(value) || value.length > SAVE_CONFIG.maxCarriedCans) return null
   const cans: CarriedCan[] = []
   for (const [index, entry] of (value as unknown[]).entries()) {
-    const playerId = isObject(entry) ? PLAYER_IDS.find((p) => p === field(entry, 'playerId')) : null
+    const playerId = isFields(entry)
+      ? PLAYER_IDS.find((p) => p === ownField(entry, 'playerId'))
+      : null
     const contents = readCanContents(entry, CONFIG, { fitToConfig: true })
     if (!playerId || !contents) {
       log.warn('Carried can left out of a save', { index })
@@ -741,24 +736,12 @@ function decodeCarriedCans(value: unknown): CarriedCan[] | null {
 }
 
 function decodeStats(value: unknown): StoreStats | null {
-  if (!isObject(value)) return null
-  const stats = zeroStats()
-  for (const key of Object.keys(stats) as (keyof StoreStats)[]) {
-    const amount = int(field(value, key), 0, SAVE_CONFIG.maxMoney)
-    if (amount === null) return null
-    stats[key] = amount
-  }
-  return stats
+  return readStats(value, SAVE_CONFIG.maxMoney)
 }
 
 /** What the last round-end review kept: a day before `day` and two amounts within bounds. */
 function decodeClosing(value: unknown, day: number): ClosingValue | null {
-  if (!isObject(value)) return null
-  const reviewed = int(field(value, 'day'), 0, day - 1)
-  const storedValue = int(field(value, 'storedValue'), 0, SAVE_CONFIG.maxMoney)
-  const workInProgress = int(field(value, 'workInProgress'), 0, SAVE_CONFIG.maxMoney)
-  if (reviewed === null || storedValue === null || workInProgress === null) return null
-  return { day: reviewed, storedValue, workInProgress }
+  return readClosing(value, day - 1, SAVE_CONFIG.maxMoney)
 }
 
 /**
@@ -767,29 +750,14 @@ function decodeClosing(value: unknown, day: number): ClosingValue | null {
  * Loading a campaign adds whatever progression has unlocked by its day (`earnDayUnlocks`).
  */
 function decodeUnlocks(value: unknown): Unlocks | null {
-  if (!isObject(value)) return null
-  const list = (key: string, max: number): string[] | null => {
-    const raw = field(value, key)
-    if (!Array.isArray(raw) || raw.length > max) return null
-    return (raw as unknown[]).every((v) => typeof v === 'string') ? (raw as string[]) : null
-  }
-  const ingredients = list('ingredients', SAVE_CONFIG.maxUnlockEntries)
-  const sheens = list('sheens', SAVE_CONFIG.maxUnlockEntries)
-  const colors = list('colors', SAVE_CONFIG.maxUnlockEntries)
-  const orderSize = int(field(value, 'orderSize'), 1, SAVE_CONFIG.maxOrderSize)
-  const machines = list('machines', SAVE_CONFIG.maxUnlockEntries)
-  const expansions = list('expansions', SAVE_CONFIG.maxUnlockEntries)
-  if (!ingredients || !sheens || !colors || orderSize === null || !machines || !expansions) {
-    return null
-  }
-  return {
-    ingredients: INGREDIENT_IDS.filter((id) => ingredients.includes(id)),
-    sheens: SHEEN_IDS.filter((id) => sheens.includes(id)),
-    colors: CONFIG.colors.map((c) => c.code).filter((code) => colors.includes(code)),
-    orderSize,
-    machines: MACHINE_KINDS.filter((kind) => machines.includes(kind)),
-    expansions: CONFIG.expansions.map((e) => e.id).filter((id) => expansions.includes(id)),
-  }
+  return readUnlocks(value, CONFIG, {
+    maxOrderSize: SAVE_CONFIG.maxOrderSize,
+    list: (raw, options) => {
+      if (!Array.isArray(raw) || raw.length > SAVE_CONFIG.maxUnlockEntries) return null
+      if (!(raw as unknown[]).every((v) => typeof v === 'string')) return null
+      return options.filter((option) => (raw as unknown[]).includes(option))
+    },
+  })
 }
 
 /**
@@ -805,12 +773,12 @@ function decodeMachines(value: unknown): PlacedMachine[] | null {
   const machines: PlacedMachine[] = []
   const ids = new Set<string>()
   for (const entry of value as unknown[]) {
-    if (!isObject(entry)) return null
-    const name = field(entry, 'kind')
-    const id = field(entry, 'id')
-    const x = int(field(entry, 'x'), 0, SAVE_CONFIG.maxTile)
-    const y = int(field(entry, 'y'), 0, SAVE_CONFIG.maxTile)
-    const facing = field(entry, 'facing')
+    if (!isFields(entry)) return null
+    const name = ownField(entry, 'kind')
+    const id = ownField(entry, 'id')
+    const x = wholeInRange(ownField(entry, 'x'), 0, SAVE_CONFIG.maxTile)
+    const y = wholeInRange(ownField(entry, 'y'), 0, SAVE_CONFIG.maxTile)
+    const facing = ownField(entry, 'facing')
     if (typeof name !== 'string' || x === null || y === null || !isDirection(facing)) return null
     if (typeof id !== 'string' || id.length > SAVE_CONFIG.maxStationIdChars || ids.has(id)) {
       return null
@@ -839,11 +807,11 @@ function decodeArranged(value: unknown): ArrangedStation[] | null {
   const arranged: ArrangedStation[] = []
   const ids = new Set<string>()
   for (const entry of value as unknown[]) {
-    if (!isObject(entry)) return null
-    const id = field(entry, 'id')
-    const x = int(field(entry, 'x'), 0, SAVE_CONFIG.maxTile)
-    const y = int(field(entry, 'y'), 0, SAVE_CONFIG.maxTile)
-    const facing = field(entry, 'facing')
+    if (!isFields(entry)) return null
+    const id = ownField(entry, 'id')
+    const x = wholeInRange(ownField(entry, 'x'), 0, SAVE_CONFIG.maxTile)
+    const y = wholeInRange(ownField(entry, 'y'), 0, SAVE_CONFIG.maxTile)
+    const facing = ownField(entry, 'facing')
     if (x === null || y === null || !isDirection(facing)) return null
     if (typeof id !== 'string' || id.length > SAVE_CONFIG.maxStationIdChars || ids.has(id)) {
       return null
@@ -867,9 +835,9 @@ function decodeShelves(value: unknown): BuiltShelf[] | null {
   const { startingSlots, upgradedSlots } = CONFIG.storage
   const found = new Map<string, number>()
   for (const entry of value as unknown[]) {
-    if (!isObject(entry)) return null
-    const id = field(entry, 'id')
-    const slots = int(field(entry, 'slots'), 0, SAVE_CONFIG.maxSlots)
+    if (!isFields(entry)) return null
+    const id = ownField(entry, 'id')
+    const slots = wholeInRange(ownField(entry, 'slots'), 0, SAVE_CONFIG.maxSlots)
     if (typeof id !== 'string' || id.length > SAVE_CONFIG.maxStationIdChars || slots === null) {
       return null
     }
@@ -889,14 +857,14 @@ function decodeShelves(value: unknown): BuiltShelf[] | null {
 }
 
 function decodeCampaign(value: unknown): CampaignState | null {
-  if (!isObject(value)) return null
-  const players = decodePlayers(field(value, 'players'))
-  const storedCans = decodeStoredCans(field(value, 'storedCans'))
-  const carriedCans = decodeCarriedCans(field(value, 'carriedCans'))
-  const stock = readStock(field(value, 'stock'), SAVE_CONFIG.maxStockAmount)
+  if (!isFields(value)) return null
+  const players = decodePlayers(ownField(value, 'players'))
+  const storedCans = decodeStoredCans(ownField(value, 'storedCans'))
+  const carriedCans = decodeCarriedCans(ownField(value, 'carriedCans'))
+  const stock = readStock(ownField(value, 'stock'), SAVE_CONFIG.maxStockAmount)
   // Read within wide limits: the game fits the front to today's when it loads (`fitFront`).
   const front = readFront(
-    field(value, 'front'),
+    ownField(value, 'front'),
     SAVE_CONFIG.maxMachines + 1,
     SAVE_CONFIG.maxStationIdChars,
     CONFIG,
@@ -907,21 +875,25 @@ function decodeCampaign(value: unknown): CampaignState | null {
       powderScoops: SAVE_CONFIG.maxStockAmount,
     }
   )
-  const unlocks = decodeUnlocks(field(value, 'unlocks'))
+  const unlocks = decodeUnlocks(ownField(value, 'unlocks'))
   // 6.9: tiers past what an upgrade has now (retuned since) count as all it has.
-  const upgrades = readUpgrades(field(value, 'upgrades'), CONFIG)
-  const cash = int(field(value, 'cash'), 0, SAVE_CONFIG.maxMoney)
-  const creditOwed = int(field(value, 'creditOwed'), 0, SAVE_CONFIG.maxMoney)
-  const stats = decodeStats(field(value, 'stats'))
-  const day = int(field(value, 'day'), 1, SAVE_CONFIG.maxDay)
+  const upgrades = readUpgrades(ownField(value, 'upgrades'), CONFIG)
+  const cash = wholeInRange(ownField(value, 'cash'), 0, SAVE_CONFIG.maxMoney)
+  const creditOwed = wholeInRange(ownField(value, 'creditOwed'), 0, SAVE_CONFIG.maxMoney)
+  const stats = decodeStats(ownField(value, 'stats'))
+  const day = wholeInRange(ownField(value, 'day'), 1, SAVE_CONFIG.maxDay)
   if (!players || !storedCans || !carriedCans || !stock || !front || !unlocks) return null
   if (cash === null || creditOwed === null || !stats || day === null) return null
-  const closing = decodeClosing(field(value, 'closing'), day)
-  const shelves = decodeShelves(field(value, 'shelves'))
-  const machines = decodeMachines(field(value, 'machines'))
+  const closing = decodeClosing(ownField(value, 'closing'), day)
+  const shelves = decodeShelves(ownField(value, 'shelves'))
+  const machines = decodeMachines(ownField(value, 'machines'))
   // More expansions than the game has (some retired in tuning): all it has.
-  const savedExpansions = int(field(value, 'expansions'), 0, SAVE_CONFIG.maxUnlockEntries)
-  const arranged = decodeArranged(field(value, 'arranged'))
+  const savedExpansions = wholeInRange(
+    ownField(value, 'expansions'),
+    0,
+    SAVE_CONFIG.maxUnlockEntries
+  )
+  const arranged = decodeArranged(ownField(value, 'arranged'))
   if (!closing || !shelves || !machines || savedExpansions === null) return null
   if (!arranged || !upgrades) return null
   const expansions = Math.min(savedExpansions, CONFIG.expansions.length)
@@ -951,7 +923,7 @@ function migrate(
   version: number,
   migrations: Readonly<Record<number, Migration>>
 ): { ok: true; save: Fields } | { ok: false; error: SaveError } {
-  const from = int(field(raw, 'version'), 1, Number.MAX_SAFE_INTEGER)
+  const from = wholeInRange(ownField(raw, 'version'), 1, Number.MAX_SAFE_INTEGER)
   if (from === null) return { ok: false, error: 'invalid' }
   if (from > version) return { ok: false, error: 'futureVersion' }
   let save = raw
@@ -964,7 +936,7 @@ function migrate(
     } catch {
       return { ok: false, error: 'invalid' }
     }
-    if (!isObject(next)) return { ok: false, error: 'invalid' }
+    if (!isFields(next)) return { ok: false, error: 'invalid' }
     save = next
   }
   return { ok: true, save }
@@ -976,18 +948,18 @@ function migrate(
  */
 export function parseSave(value: unknown, options: FormatOptions = {}): SaveResult {
   const version = options.version ?? SAVE_FORMAT_VERSION
-  if (!isObject(value)) return { ok: false, error: 'invalid' }
+  if (!isFields(value)) return { ok: false, error: 'invalid' }
   const migrated = migrate(value, version, options.migrations ?? MIGRATIONS)
   if (!migrated.ok) return migrated
   const raw = migrated.save
-  const id = field(raw, 'id')
-  const savedAt = int(field(raw, 'savedAt'), 0, MAX_TIME)
-  const createdAt = int(field(raw, 'createdAt'), 0, MAX_TIME)
-  const rawLabel = field(raw, 'label')
-  const rawRoom = field(raw, 'roomCode')
-  const selfId = PLAYER_IDS.find((p) => p === field(raw, 'selfId'))
-  const fromPartner = field(raw, 'fromPartner')
-  const campaign = decodeCampaign(field(raw, 'campaign'))
+  const id = ownField(raw, 'id')
+  const savedAt = wholeInRange(ownField(raw, 'savedAt'), 0, MAX_TIME)
+  const createdAt = wholeInRange(ownField(raw, 'createdAt'), 0, MAX_TIME)
+  const rawLabel = ownField(raw, 'label')
+  const rawRoom = ownField(raw, 'roomCode')
+  const selfId = PLAYER_IDS.find((p) => p === ownField(raw, 'selfId'))
+  const fromPartner = ownField(raw, 'fromPartner')
+  const campaign = decodeCampaign(ownField(raw, 'campaign'))
   if (!isCampaignId(id) || savedAt === null || createdAt === null || !selfId || !campaign) {
     return { ok: false, error: 'invalid' }
   }
