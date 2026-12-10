@@ -827,7 +827,7 @@ const values = {
    */
   startingStock: {
     emptyCans: 16,
-    ounces: { white: 48, yellow: 24, blue: 24 } as Partial<Ounces>,
+    ounces: { white: 48, yellow: 24, blue: 24 } satisfies Partial<Ounces> as Partial<Ounces>,
     /** Ounces of resin (8.1). */
     resin: 24,
     /** Scoops of matting powder (8.1). */
@@ -990,7 +990,7 @@ const values = {
       requires: 'warehouse',
       capacity: { emptyCans: 10, resinOunces: 16, powderScoops: 30, ouncesPerIngredient: 32 },
     },
-  } as Record<MachineKind, MachineSpec>,
+  } satisfies Record<MachineKind, MachineSpec> as Record<MachineKind, MachineSpec>,
   /**
    * Where a bought machine goes first: the open equipment area behind the front desk (the `o`
    * tiles, 3×2). A new machine goes to the first of these spots where it fits (then to any tile of
@@ -1012,7 +1012,7 @@ const values = {
       { x: 10, y: 3, facing: 'north' },
       { x: 10, y: 4, facing: 'west' },
       { x: 10, y: 3, facing: 'west' },
-    ] as MachineSpot[],
+    ] satisfies MachineSpot[],
   },
   /**
    * Arranging between days (6.8, see `arrange.ts`): everything inside can be picked up, moved and
@@ -1039,7 +1039,7 @@ const values = {
    * of the store, behind the warehouse door (customers never go in), with open equipment floor
    * for machines (`o`) and doorways (`D`) that are kept clear. See `expansions.ts`.
    */
-  expansions: expansions as ExpansionDefinition[],
+  expansions,
   /**
    * The completed-paint shelf (the Leftover paint spec; playtest: "an upgrade for 40 dollars to
    * upgrade the shelf from 2 slots to 4 ... buy another shelf for the warehouse ... cheaper then
@@ -1101,7 +1101,7 @@ const values = {
         facing: 'west',
         place: 'warehouse',
       },
-    ] as ShelfUnit[],
+    ] satisfies ShelfUnit[],
   },
   /**
    * Progression (the Days spec's unlock table): each rule unlocks its color/ingredient groups,
@@ -1161,7 +1161,7 @@ const values = {
     { id: 'harderColors', fromDay: 21, notice: 'Customers want harder colors' },
     // 5.6: the late game's logistics: bigger bundles at the same volume (see `days.demand`).
     { id: 'fourCans', fromDay: 26, orderSize: 4 },
-  ] as UnlockRule[],
+  ] satisfies UnlockRule[] as UnlockRule[],
   /**
    * Store upgrades (6.9, from the user: "generally more upgrades and cheap upgrades"; see
    * `upgrades.ts`): tiered improvements bought in the shop's Upgrades tab, each tier once and in
@@ -1274,7 +1274,7 @@ const values = {
       name: 'Auto-lid tune-up',
       tiers: [{ cost: 500, fromDay: 14, value: 2 }],
     },
-  ] as UpgradeLine[],
+  ] satisfies UpgradeLine[],
   /**
    * Emergency supplier credit (the Pricing spec's starting default), so a campaign can't get
    * stuck: offered in the shop between days when the players can't make any unlocked color from
@@ -1303,7 +1303,7 @@ const values = {
       { product: 'white', pack: 0, count: 1 },
       { product: 'yellow', pack: 0, count: 1 },
       { product: 'blue', pack: 0, count: 1 },
-    ] as CreditKitLine[],
+    ] satisfies CreditKitLine[],
   },
   /** Customers (the Customers spec). Times in seconds, speeds in tiles per second. */
   customers: {
