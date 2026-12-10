@@ -16,7 +16,6 @@ import {
   type BindingAction,
   type KeyBindings,
   type KeyLayoutMap,
-  type KeyboardLayoutSetting,
   type NamedKeyboardLayout,
   type ReducedMotionSetting,
   type Settings,
@@ -215,22 +214,16 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
             Choose a key, then press the new one. A key does one thing: picking a key another action
             uses swaps them.
           </p>
-          <p className="setting-row">
-            <label htmlFor={layoutId}>Keyboard layout</label>
-            <select
-              id={layoutId}
-              value={settings.keyboardLayout}
-              onChange={(event) =>
-                update({ keyboardLayout: event.target.value as KeyboardLayoutSetting })
-              }
-            >
-              {KEYBOARD_LAYOUT_SETTINGS.map((choice) => (
-                <option key={choice} value={choice}>
-                  {choice === 'auto' ? automaticLayoutName(detected) : LAYOUT_NAMES[choice]}
-                </option>
-              ))}
-            </select>
-          </p>
+          <SelectSetting
+            id={layoutId}
+            label="Keyboard layout"
+            value={settings.keyboardLayout}
+            options={KEYBOARD_LAYOUT_SETTINGS.map((choice) => ({
+              value: choice,
+              label: choice === 'auto' ? automaticLayoutName(detected) : LAYOUT_NAMES[choice],
+            }))}
+            onChange={(keyboardLayout) => update({ keyboardLayout })}
+          />
           <p className="form-note">
             Keys work by where they sit on the keyboard, so the movement keys keep their shape on
             any layout; the labels show what your layout prints on them. Pick your layout if they're
@@ -337,17 +330,12 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
 
         <section aria-labelledby="sound-title" className="settings-section">
           <h2 id="sound-title">Sound</h2>
-          <p className="setting-row">
-            <label htmlFor={muteId}>Mute</label>
-            <select
-              id={muteId}
-              value={settings.muted ? 'on' : 'off'}
-              onChange={(event) => update({ muted: event.target.value === 'on' })}
-            >
-              <option value="off">Off</option>
-              <option value="on">On</option>
-            </select>
-          </p>
+          <OnOffSetting
+            id={muteId}
+            label="Mute"
+            value={settings.muted}
+            onChange={(muted) => update({ muted })}
+          />
           {VOLUMES.map(({ key, label }) => (
             <VolumeSlider
               key={key}
@@ -361,60 +349,44 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
 
         <section aria-labelledby="display-title" className="settings-section">
           <h2 id="display-title">Display</h2>
-          <p className="setting-row">
-            <label htmlFor={scaleId}>UI scale</label>
-            <select
-              id={scaleId}
-              value={settings.uiScale}
-              onChange={(event) => update({ uiScale: Number(event.target.value) })}
-            >
-              {SETTINGS_CONFIG.uiScales.map((scale) => (
-                <option key={scale} value={scale}>
-                  {scale}%
-                </option>
-              ))}
-            </select>
-          </p>
+          <SelectSetting
+            id={scaleId}
+            label="UI scale"
+            value={settings.uiScale}
+            options={SETTINGS_CONFIG.uiScales.map((scale) => ({
+              value: scale,
+              label: `${scale}%`,
+            }))}
+            onChange={(uiScale) => update({ uiScale })}
+          />
         </section>
 
         <section aria-labelledby="access-title" className="settings-section">
           <h2 id="access-title">Accessibility</h2>
-          <p className="setting-row">
-            <label htmlFor={contrastId}>High contrast</label>
-            <select
-              id={contrastId}
-              value={settings.highContrast ? 'on' : 'off'}
-              onChange={(event) => update({ highContrast: event.target.value === 'on' })}
-            >
-              <option value="off">Off</option>
-              <option value="on">On</option>
-            </select>
-          </p>
-          <p className="setting-row">
-            <label htmlFor={motionId}>Reduced motion</label>
-            <select
-              id={motionId}
-              value={settings.reducedMotion}
-              onChange={(event) =>
-                update({ reducedMotion: event.target.value as ReducedMotionSetting })
-              }
-            >
-              <option value="system">Follow system (now {systemReduces ? 'on' : 'off'})</option>
-              <option value="on">On</option>
-              <option value="off">Off</option>
-            </select>
-          </p>
-          <p className="setting-row">
-            <label htmlFor={shakeId}>Screen shake</label>
-            <select
-              id={shakeId}
-              value={settings.screenShake ? 'on' : 'off'}
-              onChange={(event) => update({ screenShake: event.target.value === 'on' })}
-            >
-              <option value="on">On</option>
-              <option value="off">Off</option>
-            </select>
-          </p>
+          <OnOffSetting
+            id={contrastId}
+            label="High contrast"
+            value={settings.highContrast}
+            onChange={(highContrast) => update({ highContrast })}
+          />
+          <SelectSetting<ReducedMotionSetting>
+            id={motionId}
+            label="Reduced motion"
+            value={settings.reducedMotion}
+            options={[
+              { value: 'system', label: `Follow system (now ${systemReduces ? 'on' : 'off'})` },
+              { value: 'on', label: 'On' },
+              { value: 'off', label: 'Off' },
+            ]}
+            onChange={(reducedMotion) => update({ reducedMotion })}
+          />
+          <OnOffSetting
+            id={shakeId}
+            label="Screen shake"
+            value={settings.screenShake}
+            onFirst
+            onChange={(screenShake) => update({ screenShake })}
+          />
           <p className="form-note">
             High contrast draws the HUD black on white with strong outlines, and the store bolder.
             Reduced motion stops the walking bob, the pulsing highlight, menu animations and screen
@@ -478,5 +450,70 @@ function VolumeSlider({ label, value, onChange }: VolumeSliderProps) {
       />
       <output htmlFor={id}>{value}%</output>
     </p>
+  )
+}
+
+/**
+ * A setting picked from a list: its label and a select. The select's value is turned back into
+ * the option's own (a number stays a number); anything else is ignored.
+ */
+function SelectSetting<T extends string | number>({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  id: string
+  label: string
+  value: T
+  options: readonly { value: T; label: string }[]
+  onChange: (value: T) => void
+}) {
+  return (
+    <p className="setting-row">
+      <label htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => {
+          const picked = options.find((option) => String(option.value) === event.target.value)
+          if (picked) onChange(picked.value)
+        }}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </p>
+  )
+}
+
+/** A setting that's on or off: Off then On, or On first (`onFirst`) where on is the default. */
+function OnOffSetting({
+  id,
+  label,
+  value,
+  onFirst = false,
+  onChange,
+}: {
+  id: string
+  label: string
+  value: boolean
+  onFirst?: boolean
+  onChange: (value: boolean) => void
+}) {
+  const off = { value: 'off', label: 'Off' } as const
+  const on = { value: 'on', label: 'On' } as const
+  return (
+    <SelectSetting<'on' | 'off'>
+      id={id}
+      label={label}
+      value={value ? 'on' : 'off'}
+      options={onFirst ? [on, off] : [off, on]}
+      onChange={(picked) => onChange(picked === 'on')}
+    />
   )
 }

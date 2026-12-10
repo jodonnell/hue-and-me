@@ -14,7 +14,6 @@ import {
   type SheenId,
   type Station,
   type Stock,
-  type StoreLayout,
   type Unlocks,
   upgradedConfig,
 } from '@/src/sim'
@@ -181,9 +180,9 @@ function canSupplyStock(station: Station, front: FrontStock, config: Config): St
     'canSupply',
     radius,
     [],
-    spots.map((s) => ({
+    spots.map((s): StockSpot => ({
       ...s,
-      product: 'emptyCans' as ProductId,
+      product: 'emptyCans',
       z: ART_HEIGHTS.supplyCrate,
       level: 0,
       color: PALETTE.teal,
@@ -411,7 +410,7 @@ export function supplyStock(
     return result
   }
   const result: StationStock[] = []
-  for (const station of (layout as StoreLayout).stations) {
+  for (const station of layout.stations) {
     switch (station.type) {
       case 'canSupply':
         result.push(canSupplyStock(station, front, config))

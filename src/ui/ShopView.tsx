@@ -8,6 +8,7 @@ import type {
 } from '@/src/session'
 import {
   CONFIG,
+  INGREDIENT_IDS,
   formatOunces,
   machineSealSeconds,
   machineShakeSeconds,
@@ -19,7 +20,6 @@ import {
   type MachineKind,
   type CartProduct,
   type DayStep,
-  type IngredientId,
   type ProductKind,
 } from '@/src/sim'
 import { moneyText } from './dayText'
@@ -73,7 +73,8 @@ function discountText(product: ShopProductHud): string {
  */
 function SupplyMark({ product }: { product: ShopProductHud }) {
   if (product.kind === 'ingredient') {
-    return <IngredientSymbol ingredient={product.id as IngredientId} />
+    const ingredient = INGREDIENT_IDS.find((id) => id === product.id)
+    return ingredient ? <IngredientSymbol ingredient={ingredient} /> : null
   }
   if (product.kind === 'resin') {
     return (
