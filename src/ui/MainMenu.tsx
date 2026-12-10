@@ -26,6 +26,16 @@ export function MainMenu({
           <span className="swatch orange" />
         </div>
         <h1>Hue And Me</h1>
+        {/* Like the shop's sign: the company line over a stroke of paint in each colour. */}
+        <p className="sign-line" aria-hidden="true">
+          <span className="sign-co">Paint Co.</span>
+          <span className="sign-strokes">
+            <span />
+            <span />
+            <span />
+            <span />
+          </span>
+        </p>
         <p className="tagline">A two-player paint shop. Mix it, shake it, sell it, together.</p>
       </header>
       <nav aria-label="Main menu">

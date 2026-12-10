@@ -81,7 +81,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 - [x] 25. **Menu backdrop: the shop wall.** The menus are plain cream. Give every non-game
       screen the store's wall as a backdrop: cream subway tiles, a strip of deep green beadboard
       along the bottom, a warm lamp glow from the top. CSS only; off in high contrast.
-- [ ] 26. **Title like the shop sign.** "PAINT CO." under the title and the sign's brush strokes
+- [x] 26. **Title like the shop sign.** "PAINT CO." under the title and the sign's brush strokes
       in paint colours; the heading's text (and accessible name) stays "Hue And Me".
 - [ ] 27. **Order bubbles (item 23).** Drive a player to the register in the screenshot script
       to see an order bubble, then match it to the HUD's look.
