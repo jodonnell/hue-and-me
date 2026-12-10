@@ -58,9 +58,10 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 
 - [x] 16. **Machines get more detail.** Concept: the tinting machine has a lit control screen and
       panel seams; the shaker has a vent grille. Add panel lines, screen glow, small knobs.
-- [ ] 17. **Stocked-looking shelves.** Concept: the wooden shelf and steel racks look full. Check
-      the empty-shelf look; add a few decorative pails behind the stock where it's sparse.
-- [ ] 18. **Front door and mat.** Concept: green-framed glass doors with a hanging sign on a
+- [x] 17. ~~**Stocked-looking shelves.**~~ Skipped on purpose: the wooden shelf and racks are
+      working stations whose contents are real stock (or empty slots to fill), so decorative pails
+      would mislead players.
+- [x] 18. **Front door and mat.** Concept: green-framed glass doors with a hanging sign on a
       chain; a red doormat with a darker border. Match the door frame to the beadboard green.
 - [ ] 19. **Front ledge.** Concept: a thick pale stone ledge with a lit top edge and a shaded
       front. Give the ledge depth (a bevel, a shadow line under the cap).

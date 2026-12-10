@@ -40,9 +40,18 @@ export function drawFloor(g: Graphics, kind: string, variant: number): void {
   } else if (kind === 'opening') {
     g.poly(isoRoundedRect(0.12, 0.12, 0.88, 0.88, 0, 0.1)).fill(PALETTE.openingMat)
   } else if (kind === 'entrance') {
+    // A doormat: a dark border round a ribbed red middle.
     g.poly(isoRoundedRect(0.1, 0.15, 0.9, 0.85, 0, 0.12))
-      .fill(PALETTE.entranceMat)
-      .stroke({ width: 2, color: shade(PALETTE.entranceMat, 0.3) })
+      .fill(shade(PALETTE.entranceMat, 0.3))
+      .stroke({ width: 1.5, color: shade(PALETTE.entranceMat, 0.5) })
+    g.poly(isoRoundedRect(0.17, 0.22, 0.83, 0.78, 0, 0.08)).fill(PALETTE.entranceMat)
+    for (let i = 1; i < 6; i++) {
+      const u = 0.17 + (0.66 * i) / 6
+      const a = worldToScreen(u, 0.24)
+      const b = worldToScreen(u, 0.76)
+      g.moveTo(a.x, a.y).lineTo(b.x, b.y)
+    }
+    g.stroke({ width: 1, color: shade(PALETTE.entranceMat, 0.25), alpha: 0.8 })
   }
 }
 
@@ -345,7 +354,7 @@ export function drawLowWarehouseDoor(g: Graphics): void {
 const DOOR_LEAF_HEIGHT = DOOR_LEAF.height
 
 /**
- * One sliding glass leaf of the front door, filling its tile along the wall line: a teal frame
+ * One sliding glass leaf of the front door, filling its tile along the wall line: a deep green frame
  * round clear glass, a pull handle at the edge where the leaves meet, and on the west leaf a
  * plaque saying "OPEN" or "CLOSED". See-through, and faded while open (see `gameView`), so it
  * doesn't hide customers walking past just inside.
@@ -353,7 +362,7 @@ const DOOR_LEAF_HEIGHT = DOOR_LEAF.height
 export function drawDoorLeaf(g: Graphics, sign: DoorSign | 'plain'): void {
   const v = 0.5
   const h = DOOR_LEAF_HEIGHT
-  const frame = PALETTE.teal
+  const frame = PALETTE.wainscot
   // The leaf's top edge and the glass, framed.
   g.poly(isoRoundedRect(0.02, v - 0.05, 0.98, v + 0.05, h, 0)).fill(tint(frame, 0.2))
   const inset = DOOR_LEAF.glassInset
@@ -379,6 +388,15 @@ export function drawDoorLeaf(g: Graphics, sign: DoorSign | 'plain'): void {
   if (sign === 'plain') return
   const open = sign === 'open'
   const { plaque } = DOOR_LEAF
+  // The sign hangs on a little chain from a hook at the top of the glass.
+  const hook = worldToScreen((plaque.u0 + plaque.u1) / 2, v + 0.05, DOOR_LEAF.glassTop - 2)
+  const left = worldToScreen(plaque.u0 + 0.06, v + 0.05, plaque.z1)
+  const right = worldToScreen(plaque.u1 - 0.06, v + 0.05, plaque.z1)
+  g.moveTo(left.x, left.y)
+    .lineTo(hook.x, hook.y)
+    .lineTo(right.x, right.y)
+    .stroke({ width: 1.2, color: PALETTE.metalDark, join: 'round' })
+  g.circle(hook.x, hook.y, 1.6).fill(PALETTE.metal)
   g.poly(southFace(plaque.u0, plaque.u1, v + 0.05, plaque.z0, plaque.z1))
     .fill(PALETTE.cream)
     .stroke({ width: 1.5, color: EDGE, join: 'round' })
