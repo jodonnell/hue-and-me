@@ -136,6 +136,20 @@ export function paintTarget(
   amount: number,
   config: Config = CONFIG
 ): Mix {
+  const target = sharedTarget(color, amount, config)
+  // A copy: callers may keep (or change) what they're given.
+  return { ounces: { ...target.ounces }, water: target.water, resin: target.resin }
+}
+
+/**
+ * `paintTarget` without the copy, for the checks in this file that only read it: they compare a
+ * mix with every color's target, many times a tick.
+ */
+function sharedTarget(
+  color: Readonly<CatalogColor>,
+  amount: number,
+  config: Config
+): Readonly<Mix> {
   let byConfig = targetCache.get(color)
   if (!byConfig) {
     byConfig = new Map()
@@ -156,8 +170,7 @@ export function paintTarget(
     }
     byAmount.set(amount, target)
   }
-  // A copy: callers may keep (or change) what they're given.
-  return { ounces: { ...target.ounces }, water: target.water, resin: target.resin }
+  return target
 }
 
 /**
@@ -332,7 +345,7 @@ export function mixAccuracy(
   config: Config = CONFIG,
   amount: number = recipeUnits(config)
 ): MixAccuracy {
-  const { max } = mixError(mix, paintTarget(color, amount, config))
+  const { max } = mixError(mix, sharedTarget(color, amount, config))
   const limits = tolerancesAt(amount, config)
   return max <= limits.perfect ? 'perfect' : max <= limits.sale ? 'good' : 'off'
 }
@@ -352,7 +365,7 @@ function nearestColors(
   let best = Infinity
   let colors: CatalogColor[] = []
   for (const color of config.colors) {
-    const { max, total } = mixError(mix, paintTarget(color, amount, config))
+    const { max, total } = mixError(mix, sharedTarget(color, amount, config))
     if (sellable && max > sale) continue
     if (total < best) {
       best = total
@@ -377,7 +390,7 @@ export function sellsAs(
   amount: number = recipeUnits(config)
 ): boolean {
   if (mixAccuracy(mix, color, config, amount) === 'off') return false
-  const { total } = mixError(mix, paintTarget(color, amount, config))
+  const { total } = mixError(mix, sharedTarget(color, amount, config))
   return total <= nearestColors(mix, config, true, amount).total
 }
 
@@ -468,7 +481,7 @@ export function canStillBecome(
   const amounts = amount === undefined ? orderAmounts(config) : [amount]
   const reachable = (color: Readonly<CatalogColor>, at: number) => {
     const { sale } = tolerancesAt(at, config)
-    const target = paintTarget(color, at, config)
+    const target = sharedTarget(color, at, config)
     let missing = 0
     const pairs: [number, number][] = [
       [mix.water, target.water],
