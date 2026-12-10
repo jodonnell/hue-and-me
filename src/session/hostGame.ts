@@ -19,9 +19,8 @@ import {
 import { createFixedStepClock } from './fixedStep'
 import type { GameFrame, NetGame } from './gameFrame'
 import { createGuestInputQueue } from './guestInputQueue'
-import { selectPlayerHud, shareHud } from './hud'
+import { createHudFeed } from './hudFeed'
 import { createKeyboardInput } from './keyboard'
-import { createProductionPanels } from './panels'
 import { createSignalChannel } from './signals'
 import { realClock, type Clock, type Timers } from './timers'
 
@@ -124,7 +123,6 @@ export function createHostGame({
   // Nobody is at a mixer panel when a game starts (its pours were only on that player's machine).
   let current = releaseAllMixerLocks(initialState ?? createGame(seed, config))
   let previous = current
-  const listeners = new Set<() => void>()
   let running = false
   let stopped = false
   let cancelTimer: (() => void) | null = null
@@ -133,21 +131,9 @@ export function createHostGame({
   const stepMs = tickDurationMs(config)
   const snapshotEvery = ticksPerSnapshot(config)
 
-  const selectHud = () =>
-    selectPlayerHud(current, selfId, config, {
-      supplyPickerFor: panels.supplyPickerFor,
-      notice: panels.notice,
-      moveWaiting: panels.moveWaiting,
-      moveRefusal: panels.moveRefusal,
-    })
-  const updateHud = () => {
-    const next = shareHud(hud, selectHud())
-    if (next === hud) return
-    hud = next
-    for (const listener of [...listeners]) listener()
-  }
-  const panels = createProductionPanels({ selfId, config, onChange: updateHud })
-  let hud = selectHud()
+  const hudFeed = createHudFeed({ selfId: selfId, config, state: () => current })
+  const panels = hudFeed.panels
+  const updateHud = hudFeed.update
   const signals = createSignalChannel({ selfId, now, config })
 
   const clock = createFixedStepClock({
@@ -213,14 +199,11 @@ export function createHostGame({
       pump()
       return current
     },
-    getHud: () => hud,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    sendPanel: (command) => panels.send(command),
-    setPour: (ingredient) => panels.setPour(ingredient),
-    closeSupplyPicker: () => panels.closeSupplyPicker(),
+    getHud: hudFeed.getHud,
+    subscribe: hudFeed.subscribe,
+    sendPanel: hudFeed.sendPanel,
+    setPour: hudFeed.setPour,
+    closeSupplyPicker: hudFeed.closeSupplyPicker,
     signals: signals.board,
     sendSignal(request) {
       if (stopped) return

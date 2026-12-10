@@ -29,9 +29,8 @@ import {
 } from '@/src/sim'
 import { createFixedStepClock } from './fixedStep'
 import type { GameFrame, NetGame } from './gameFrame'
-import { selectPlayerHud, shareHud } from './hud'
+import { createHudFeed } from './hudFeed'
 import { createKeyboardInput } from './keyboard'
-import { createProductionPanels } from './panels'
 import { createSignalChannel } from './signals'
 import { createSnapshotTimeline } from './snapshotTimeline'
 import { realClock, type Clock, type Timers } from './timers'
@@ -176,22 +175,9 @@ export function createGuestGame({
   let selfPrevious = selfCurrent
   /** The newest snapshot with the predicted self in it: what the guest acts on. */
   let view = server
-  const listeners = new Set<() => void>()
-  const selectHud = () =>
-    selectPlayerHud(view, selfId, config, {
-      supplyPickerFor: panels.supplyPickerFor,
-      notice: panels.notice,
-      moveWaiting: panels.moveWaiting,
-      moveRefusal: panels.moveRefusal,
-    })
-  const notify = () => {
-    const next = shareHud(hud, selectHud())
-    if (next === hud) return
-    hud = next
-    for (const listener of [...listeners]) listener()
-  }
-  const panels = createProductionPanels({ selfId, config, onChange: notify })
-  let hud = selectHud()
+  const hudFeed = createHudFeed({ selfId: selfId, config, state: () => view })
+  const panels = hudFeed.panels
+  const notify = hudFeed.update
   const signals = createSignalChannel({ selfId, now, config })
   const timeline = createSnapshotTimeline({
     first: server,
@@ -414,14 +400,11 @@ export function createGuestGame({
       pump()
       return view
     },
-    getHud: () => hud,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    sendPanel: (command) => panels.send(command),
-    setPour: (ingredient) => panels.setPour(ingredient),
-    closeSupplyPicker: () => panels.closeSupplyPicker(),
+    getHud: hudFeed.getHud,
+    subscribe: hudFeed.subscribe,
+    sendPanel: hudFeed.sendPanel,
+    setPour: hudFeed.setPour,
+    closeSupplyPicker: hudFeed.closeSupplyPicker,
     signals: signals.board,
     sendSignal(request) {
       // Worked out from what this player sees: the newest snapshot with its predicted self.

@@ -20,8 +20,7 @@ import {
 } from '@/src/sim'
 import { createFixedStepClock } from './fixedStep'
 import type { GameFrame, PlayableGame } from './gameFrame'
-import { selectPlayerHud, shareHud } from './hud'
-import { createProductionPanels } from './panels'
+import { createHudFeed } from './hudFeed'
 import { createSignalChannel } from './signals'
 
 /*
@@ -119,22 +118,9 @@ export function createLocalGame({
   let paused = false
   /** While paused: how far between the last two states the picture froze (0..1). */
   let frozenAlpha = 1
-  const listeners = new Set<() => void>()
-  const selectHud = () =>
-    selectPlayerHud(current, playerId, config, {
-      supplyPickerFor: panels.supplyPickerFor,
-      notice: panels.notice,
-      moveWaiting: panels.moveWaiting,
-      moveRefusal: panels.moveRefusal,
-    })
-  const updateHud = () => {
-    const next = shareHud(hud, selectHud())
-    if (next === hud) return
-    hud = next
-    for (const listener of [...listeners]) listener()
-  }
-  const panels = createProductionPanels({ selfId: playerId, config, onChange: updateHud })
-  let hud = selectHud()
+  const hudFeed = createHudFeed({ selfId: playerId, config, state: () => current })
+  const panels = hudFeed.panels
+  const updateHud = hudFeed.update
   // Solo: your own pings show as on a partner's screen (the idle partner sends none).
   const signals = createSignalChannel({ selfId: playerId, now, config })
 
@@ -169,14 +155,11 @@ export function createLocalGame({
       if (ticking()) clock.advance(now())
       return current
     },
-    getHud: () => hud,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    sendPanel: (command) => panels.send(command),
-    setPour: (ingredient) => panels.setPour(ingredient),
-    closeSupplyPicker: () => panels.closeSupplyPicker(),
+    getHud: hudFeed.getHud,
+    subscribe: hudFeed.subscribe,
+    sendPanel: hudFeed.sendPanel,
+    setPour: hudFeed.setPour,
+    closeSupplyPicker: hudFeed.closeSupplyPicker,
     signals: signals.board,
     sendSignal(request) {
       signals.send(request, current)
