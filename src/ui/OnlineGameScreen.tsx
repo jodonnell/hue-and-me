@@ -1,41 +1,22 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { CharacterLook, GameViewOptions } from '@/src/render'
-import {
-  selectArrangeOptions,
-  type HostGame,
-  type LobbyView,
-  type NetGame,
-  type SignalRequest,
-} from '@/src/session'
-import {
-  CONFIG,
-  DEFAULT_PLAYER_NAMES,
-  type DayStep,
-  type MachineMove,
-  type MenuScreen,
-  type PlayerId,
-  type ProductId,
-  type QuickMessageId,
-  type TutorialCommand,
-} from '@/src/sim'
+import type { LobbyView, NetGame } from '@/src/session'
+import { DEFAULT_PLAYER_NAMES, type MenuScreen, type PlayerId } from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { PausePanel } from './PausePanel'
 import { savedTime } from './savedTime'
-import { PlayerHudPanel } from './PlayerHudPanel'
 import { ProductionPanels } from './ProductionPanels'
 import { SettingsScreen } from './SettingsScreen'
 import { ConnectionDetails } from './ConnectionDetails'
-import { DayClock, DayPanel, EndDayControl } from './DayPanels'
+import { DayPanel } from './DayPanels'
 import { ControlsHelp, GameInfoPanel, GameMenuExtras } from './GameInfoPanel'
-import { DayStats, GameHud, ServiceStats } from './HudStats'
-import { OrdersPanel, TicketStrip } from './OrderTickets'
+import { GameHudTree } from './GameHudTree'
+import { DayStats } from './HudStats'
+import { OrdersPanel } from './OrderTickets'
 import { mainKeyLabel } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
-import { ShortcutHints } from './ShortcutHints'
-import { QuickMessageMenu, SignalFeed } from './Signals'
-import type { CartChangeHandler } from './ShopView'
-import { StockWarnings } from './StockWarnings'
 import { useGameCanvas } from './useGameCanvas'
+import { SHOW_RESTOCK, SHOW_SPAWN_CUSTOMER, isHostGame, useGameHandlers } from './useGameHandlers'
 import { useGameMusic } from './useGameMusic'
 import { useGameSounds } from './useGameSounds'
 import { useGameMenuKeys, type MenuView } from './useGameMenu'
@@ -63,11 +44,6 @@ interface OnlineGameScreenProps {
   /** The connection report, offered when the room has ended. */
   connectionReport?: () => string
 }
-
-/** The host's debug restock button: in `vite dev`, or with `CONFIG.debug.restock`. */
-const SHOW_RESTOCK = import.meta.env.DEV || CONFIG.debug.restock
-/** The debug "Spawn customer" button: in `vite dev`, or with `CONFIG.debug.spawnCustomer`. */
-const SHOW_SPAWN_CUSTOMER = import.meta.env.DEV || CONFIG.debug.spawnCustomer
 
 const DEFAULT_LOOKS: Record<PlayerId, CharacterLook> = { p1: 'teal', p2: 'orange' }
 
@@ -116,64 +92,26 @@ export default function OnlineGameScreen({
     overlays.selected
   )
   useGameSounds(game)
-  const claim = useCallback(
-    (orderNumber: number, mine: boolean) =>
-      game.sendPanel({ kind: 'claimOrder', orderNumber, mine }),
-    [game]
-  )
-  const readyForDay = useCallback(
-    (ready: boolean, readyFor: DayStep) => game.sendPanel({ kind: 'dayReady', ready, readyFor }),
-    [game]
-  )
-  const reviewCan = useCallback(
-    (canId: string, keep: boolean, day: number) =>
-      game.sendPanel({ kind: 'reviewCan', canId, keep, day }),
-    [game]
-  )
-  const changeCart = useCallback<CartChangeHandler>(
-    (step, product, pack, delta) =>
-      game.sendPanel({ kind: 'cartChange', step, product, pack, delta }),
-    [game]
-  )
-  const restock = useCallback((step: DayStep) => game.sendPanel({ kind: 'restock', step }), [game])
-  const arrangeOptions = useCallback(
-    (stationId: string) => selectArrangeOptions(game.latestState(), stationId),
-    [game]
-  )
-  const moveMachine = useCallback(
-    (move: MachineMove) => game.sendPanel({ kind: 'moveMachine', move }),
-    [game]
-  )
-  const voteEndDay = useCallback(
-    (day: number, vote: boolean) => game.sendPanel({ kind: 'endDay', day, vote }),
-    [game]
-  )
+  const handlers = useGameHandlers(game)
+  const {
+    claim,
+    readyForDay,
+    reviewCan,
+    changeCart,
+    restock,
+    arrangeOptions,
+    moveMachine,
+    tutorialCommand,
+    pingOrder,
+  } = handlers
   const confirmDay = useCallback(() => {
     game.confirmDay?.()
   }, [game])
-  const tutorialCommand = useCallback(
-    (command: TutorialCommand) => game.sendPanel({ kind: 'tutorial', command }),
-    [game]
-  )
   useTutorialBook(game, hud.tutorial, bookOpen)
   useMarkTutorialSeen(hud.tutorial !== null)
-  const signal = useCallback((request: SignalRequest) => game.sendSignal(request), [game])
-  const ping = useCallback(() => signal({ kind: 'ping' }), [signal])
-  const pingOrder = useCallback(
-    (orderNumber: number) => signal({ kind: 'pingOrder', orderNumber }),
-    [signal]
-  )
-  const pingShortage = useCallback(
-    (product: ProductId) => signal({ kind: 'pingShortage', product }),
-    [signal]
-  )
-  const sendMessage = useCallback(
-    (message: QuickMessageId) => signal({ kind: 'message', message }),
-    [signal]
-  )
-  const onRestock = SHOW_RESTOCK && game.role === 'host' ? () => (game as HostGame).restock() : null
-  const onSpawnCustomer =
-    SHOW_SPAWN_CUSTOMER && game.role === 'host' ? () => (game as HostGame).spawnCustomer() : null
+  const host = isHostGame(game) ? game : null
+  const onRestock = SHOW_RESTOCK && host ? () => host.restock() : null
+  const onSpawnCustomer = SHOW_SPAWN_CUSTOMER && host ? () => host.spawnCustomer() : null
 
   const me = players?.find((p) => p.id === game.selfId)
   const partner = players?.find((p) => p.id !== game.selfId)
@@ -252,8 +190,13 @@ export default function OnlineGameScreen({
           tutorial={hud.tutorial !== null}
         />
       )}
-      <GameHud
-        topLeft={
+      <GameHudTree
+        hud={hud}
+        bindings={bindings}
+        overlays={overlays}
+        handlers={handlers}
+        running={running}
+        infoPanel={
           <GameInfoPanel
             title={view.roomCode ? `Room ${view.roomCode}` : 'Playing online'}
             titleId="online-game-title"
@@ -282,80 +225,18 @@ export default function OnlineGameScreen({
             </div>
           </GameInfoPanel>
         }
-        topCentre={
-          running && (
-            <>
-              <DayClock day={hud.day} tutorial={hud.tutorial !== null} />
-              <TicketStrip
-                tickets={hud.tickets}
-                selected={overlays.selected}
-                onSelect={overlays.select}
-                partnerName={partnerName}
-              />
-            </>
-          )
-        }
-        topRight={
-          running && (
-            <>
-              <ServiceStats day={hud.day} />
-              {hud.day.endDay && (
-                <EndDayControl
-                  endDay={hud.day.endDay}
-                  selfName={me?.name ?? DEFAULT_PLAYER_NAMES[game.selfId]}
-                  partnerName={partnerName}
-                  onVote={voteEndDay}
-                  disabled={paused}
-                />
-              )}
-            </>
-          )
-        }
-        bottomLeft={
-          <PlayerHudPanel
-            name={me?.name ?? DEFAULT_PLAYER_NAMES[game.selfId]}
-            apron={me?.apron ?? DEFAULT_LOOKS[game.selfId]}
-            hud={hud}
-            bindings={bindings}
-          />
-        }
-        bottomRight={
-          <ShortcutHints
-            bindings={bindings}
-            active={keysActive}
-            onRecipeBook={overlays.toggleBook}
-            recipeBookOpen={bookOpen}
-            onOrders={overlays.toggleOrders}
-            ordersOpen={ordersOpen}
-            onPing={ping}
-            onQuickMessage={overlays.toggleQuick}
-            quickMessageOpen={overlays.quickOpen}
-            tabMovesFocus={hud.day.phase === 'beforeOpening' || hud.day.phase === 'results'}
-            onZoom={hud.storeExpanded ? toggleZoom : undefined}
-            zoomedOut={zoomedOut}
-          >
-            {running && overlays.quickOpen && (
-              <QuickMessageMenu
-                bindings={bindings}
-                onSend={sendMessage}
-                onClose={overlays.closeQuick}
-                active={keysActive && !menuOpen}
-                escActive={running && !panelOpen && !menuOpen}
-              />
-            )}
-            {running && (
-              <div className="hud-alerts">
-                <SignalFeed board={game.signals} names={feedNames} looks={feedLooks} />
-                <StockWarnings
-                  warnings={hud.stockWarnings}
-                  front={hud.frontWarnings}
-                  onPing={pingShortage}
-                  pingEnabled={keysActive}
-                />
-              </div>
-            )}
-          </ShortcutHints>
-        }
+        selfName={me?.name ?? DEFAULT_PLAYER_NAMES[game.selfId]}
+        partnerName={partnerName}
+        apron={me?.apron ?? DEFAULT_LOOKS[game.selfId]}
+        endDayDisabled={paused}
+        keysActive={keysActive}
+        quickActive={keysActive && !menuOpen}
+        quickEscActive={running && !panelOpen && !menuOpen}
+        signals={game.signals}
+        feedNames={feedNames}
+        feedLooks={feedLooks}
+        toggleZoom={toggleZoom}
+        zoomedOut={zoomedOut}
       />
       {running && hud.tutorial && (
         <TutorialCard

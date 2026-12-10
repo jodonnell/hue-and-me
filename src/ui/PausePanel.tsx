@@ -168,25 +168,13 @@ export function PausePanel({
       <p role="status">{status}</p>
       <SavedStatus view={view} host={view.role === 'host'} />
       {myMenu && (
-        <div className="pause-actions">
-          {/* Resume first, so Enter (or Esc) carries straight on. */}
-          <button type="button" className="action-button" autoFocus onClick={onCloseMenu}>
-            Resume
-          </button>
-          {onOpenSettings && (
-            <button type="button" className="action-button" onClick={onOpenSettings}>
-              Settings
-            </button>
-          )}
-          {onSave && (
-            <button type="button" className="action-button" onClick={onSave}>
-              Save
-            </button>
-          )}
-          <button type="button" className="small-button" onClick={onLeave}>
-            Leave game
-          </button>
-        </div>
+        <MenuActions
+          onResume={onCloseMenu}
+          onSettings={onOpenSettings}
+          onSave={onSave}
+          leaveLabel="Leave game"
+          onLeave={onLeave}
+        />
       )}
       {myMenu && children}
       {showMarks && (
@@ -200,5 +188,43 @@ export function PausePanel({
         />
       )}
     </section>
+  )
+}
+
+/** A game menu's buttons: Resume, Settings, Save (each if given) and leaving the game. */
+export function MenuActions({
+  onResume,
+  onSettings,
+  onSave,
+  leaveLabel,
+  onLeave,
+}: {
+  onResume?: () => void
+  onSettings?: () => void
+  onSave?: () => void
+  /** "Leave game", or "Back to menu" in local play. */
+  leaveLabel: string
+  onLeave: () => void
+}) {
+  return (
+    <div className="pause-actions">
+      {/* Resume first, so Enter (or Esc) carries straight on. */}
+      <button type="button" className="action-button" autoFocus onClick={onResume}>
+        Resume
+      </button>
+      {onSettings && (
+        <button type="button" className="action-button" onClick={onSettings}>
+          Settings
+        </button>
+      )}
+      {onSave && (
+        <button type="button" className="action-button" onClick={onSave}>
+          Save
+        </button>
+      )}
+      <button type="button" className="small-button" onClick={onLeave}>
+        {leaveLabel}
+      </button>
+    </div>
   )
 }

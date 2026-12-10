@@ -1,30 +1,20 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { GameViewOptions } from '@/src/render'
-import { createKeyboardInput, createLocalGame, selectArrangeOptions } from '@/src/session'
-import {
-  CONFIG,
-  type Config,
-  type DayStep,
-  type MachineMove,
-  type ProductId,
-  type QuickMessageId,
-  type TutorialCommand,
-} from '@/src/sim'
+import { createKeyboardInput, createLocalGame } from '@/src/session'
+import { CONFIG, type Config, type DayStep } from '@/src/sim'
 import { ColorBook } from './ColorBook'
-import { DayClock, DayPanel, EndDayControl } from './DayPanels'
+import { DayPanel } from './DayPanels'
 import { ControlsHelp, GameInfoPanel, GameMenuExtras } from './GameInfoPanel'
-import { DayStats, GameHud, ServiceStats } from './HudStats'
+import { GameHudTree } from './GameHudTree'
+import { DayStats } from './HudStats'
 import { mainKeyLabel } from './prompts'
-import { PlayerHudPanel } from './PlayerHudPanel'
+import { MenuActions } from './PausePanel'
 import { ProductionPanels } from './ProductionPanels'
 import { SettingsScreen } from './SettingsScreen'
-import { OrdersPanel, TicketStrip } from './OrderTickets'
+import { OrdersPanel } from './OrderTickets'
 import { useKeyLayout, useSettings } from './settingsContext'
-import { ShortcutHints } from './ShortcutHints'
-import { QuickMessageMenu, SignalFeed } from './Signals'
-import type { CartChangeHandler } from './ShopView'
-import { StockWarnings } from './StockWarnings'
 import { useGameCanvas } from './useGameCanvas'
+import { SHOW_RESTOCK, SHOW_SPAWN_CUSTOMER, useGameHandlers } from './useGameHandlers'
 import { useGameMusic } from './useGameMusic'
 import { useGameSounds } from './useGameSounds'
 import { useGameOverlays } from './useGameOverlays'
@@ -44,11 +34,6 @@ interface LocalTestScreenProps {
 }
 
 const PLAYER_NAMES = { p1: 'You', p2: 'Partner' }
-
-/** The debug restock button: in `vite dev`, or with `CONFIG.debug.restock`. */
-const SHOW_RESTOCK = import.meta.env.DEV || CONFIG.debug.restock
-/** The debug "Spawn customer" button: in `vite dev`, or with `CONFIG.debug.spawnCustomer`. */
-const SHOW_SPAWN_CUSTOMER = import.meta.env.DEV || CONFIG.debug.spawnCustomer
 
 /**
  * Runs the simulation in this browser with one keyboard-controlled player, so rendering,
@@ -82,58 +67,21 @@ export default function LocalTestScreen({
   const overlays = useGameOverlays(hud.tickets)
   const { hostRef, error, zoomedOut, toggleZoom } = useGameCanvas(options, input, overlays.selected)
   useGameSounds(game)
-  const claim = useCallback(
-    (orderNumber: number, mine: boolean) =>
-      game.sendPanel({ kind: 'claimOrder', orderNumber, mine }),
-    [game]
-  )
-  const readyForDay = useCallback(
-    (ready: boolean, readyFor: DayStep) => game.sendPanel({ kind: 'dayReady', ready, readyFor }),
-    [game]
-  )
-  const reviewCan = useCallback(
-    (canId: string, keep: boolean, day: number) =>
-      game.sendPanel({ kind: 'reviewCan', canId, keep, day }),
-    [game]
-  )
-  const changeCart = useCallback<CartChangeHandler>(
-    (step, product, pack, delta) =>
-      game.sendPanel({ kind: 'cartChange', step, product, pack, delta }),
-    [game]
-  )
-  const restock = useCallback((step: DayStep) => game.sendPanel({ kind: 'restock', step }), [game])
-  const arrangeOptions = useCallback(
-    (stationId: string) => selectArrangeOptions(game.latestState(), stationId, config),
-    [game, config]
-  )
-  const moveMachine = useCallback(
-    (move: MachineMove) => game.sendPanel({ kind: 'moveMachine', move }),
-    [game]
-  )
-  const voteEndDay = useCallback(
-    (day: number, vote: boolean) => game.sendPanel({ kind: 'endDay', day, vote }),
-    [game]
-  )
+  const handlers = useGameHandlers(game, config)
+  const {
+    claim,
+    readyForDay,
+    reviewCan,
+    changeCart,
+    restock,
+    arrangeOptions,
+    moveMachine,
+    tutorialCommand,
+    pingOrder,
+  } = handlers
   const confirmDay = useCallback((readyFor: DayStep | null) => game.confirmDay(readyFor), [game])
-  const tutorialCommand = useCallback(
-    (command: TutorialCommand) => game.sendPanel({ kind: 'tutorial', command }),
-    [game]
-  )
   useTutorialBook(game, hud.tutorial, overlays.bookOpen)
   useMarkTutorialSeen(hud.tutorial !== null)
-  const ping = useCallback(() => game.sendSignal({ kind: 'ping' }), [game])
-  const pingOrder = useCallback(
-    (orderNumber: number) => game.sendSignal({ kind: 'pingOrder', orderNumber }),
-    [game]
-  )
-  const pingShortage = useCallback(
-    (product: ProductId) => game.sendSignal({ kind: 'pingShortage', product }),
-    [game]
-  )
-  const sendMessage = useCallback(
-    (message: QuickMessageId) => game.sendSignal({ kind: 'message', message }),
-    [game]
-  )
   // The game menu (Esc): local state, pausing the game while it's open.
   const [menuView, setMenuView] = useState<MenuView>('closed')
   const menuOpen = menuView !== 'closed'
@@ -188,8 +136,13 @@ export default function LocalTestScreen({
         disabled={menuOpen}
         tutorial={hud.tutorial !== null}
       />
-      <GameHud
-        topLeft={
+      <GameHudTree
+        hud={hud}
+        bindings={bindings}
+        overlays={overlays}
+        handlers={handlers}
+        running
+        infoPanel={
           <GameInfoPanel
             title={title}
             titleId="local-test-title"
@@ -203,67 +156,16 @@ export default function LocalTestScreen({
             </div>
           </GameInfoPanel>
         }
-        topCentre={
-          <>
-            <DayClock day={hud.day} tutorial={hud.tutorial !== null} />
-            <TicketStrip
-              tickets={hud.tickets}
-              selected={overlays.selected}
-              onSelect={overlays.select}
-              partnerName={PLAYER_NAMES.p2}
-            />
-          </>
-        }
-        topRight={
-          <>
-            <ServiceStats day={hud.day} />
-            {hud.day.endDay && (
-              <EndDayControl
-                endDay={hud.day.endDay}
-                selfName={PLAYER_NAMES.p1}
-                partnerName={PLAYER_NAMES.p2}
-                solo
-                onVote={voteEndDay}
-                disabled={menuOpen}
-              />
-            )}
-          </>
-        }
-        bottomLeft={<PlayerHudPanel name={PLAYER_NAMES.p1} hud={hud} bindings={bindings} />}
-        bottomRight={
-          <ShortcutHints
-            bindings={bindings}
-            active={keysActive}
-            onRecipeBook={overlays.toggleBook}
-            recipeBookOpen={overlays.bookOpen}
-            onOrders={overlays.toggleOrders}
-            ordersOpen={overlays.ordersOpen}
-            onPing={ping}
-            onQuickMessage={overlays.toggleQuick}
-            quickMessageOpen={overlays.quickOpen}
-            tabMovesFocus={hud.day.phase === 'beforeOpening' || hud.day.phase === 'results'}
-            onZoom={hud.storeExpanded ? toggleZoom : undefined}
-            zoomedOut={zoomedOut}
-          >
-            {overlays.quickOpen && (
-              <QuickMessageMenu
-                bindings={bindings}
-                onSend={sendMessage}
-                onClose={overlays.closeQuick}
-                active={keysActive}
-              />
-            )}
-            <div className="hud-alerts">
-              <SignalFeed board={game.signals} names={PLAYER_NAMES} />
-              <StockWarnings
-                warnings={hud.stockWarnings}
-                front={hud.frontWarnings}
-                onPing={pingShortage}
-                pingEnabled={keysActive}
-              />
-            </div>
-          </ShortcutHints>
-        }
+        selfName={PLAYER_NAMES.p1}
+        partnerName={PLAYER_NAMES.p2}
+        solo
+        endDayDisabled={menuOpen}
+        keysActive={keysActive}
+        quickActive={keysActive}
+        signals={game.signals}
+        feedNames={PLAYER_NAMES}
+        toggleZoom={toggleZoom}
+        zoomedOut={zoomedOut}
       />
       {hud.tutorial && (
         <TutorialCard
@@ -319,18 +221,12 @@ export default function LocalTestScreen({
         >
           <h2 id="game-menu-title">Game menu</h2>
           <p role="status">The game is paused.</p>
-          <div className="pause-actions">
-            {/* Resume first, so Enter (or Esc) carries straight on. */}
-            <button type="button" className="action-button" autoFocus onClick={closeMenu}>
-              Resume
-            </button>
-            <button type="button" className="action-button" onClick={() => setMenuView('settings')}>
-              Settings
-            </button>
-            <button type="button" className="small-button" onClick={onBack}>
-              Back to menu
-            </button>
-          </div>
+          <MenuActions
+            onResume={closeMenu}
+            onSettings={() => setMenuView('settings')}
+            leaveLabel="Back to menu"
+            onLeave={onBack}
+          />
           <GameMenuExtras
             controls={
               <ControlsHelp
