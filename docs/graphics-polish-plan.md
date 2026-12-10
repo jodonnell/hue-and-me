@@ -56,7 +56,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 
 ## Stretch items (after the main list)
 
-- [ ] 16. **Machines get more detail.** Concept: the tinting machine has a lit control screen and
+- [x] 16. **Machines get more detail.** Concept: the tinting machine has a lit control screen and
       panel seams; the shaker has a vent grille. Add panel lines, screen glow, small knobs.
 - [ ] 17. **Stocked-looking shelves.** Concept: the wooden shelf and steel racks look full. Check
       the empty-shelf look; add a few decorative pails behind the stock where it's sparse.

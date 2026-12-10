@@ -710,11 +710,21 @@ function drawMixer(g: Graphics, body: number, w: number, h: number, advanced: bo
   const p0 = mid + 0.36
   const p1 = length - inA - 0.18
   panel(g, front(p0, p1, frontC, 30, 54), shade(body, 0.45), 1.5)
-  g.poly(front(p0 + 0.05, p0 + (p1 - p0) * 0.62, frontC, 36, 50)).fill(PALETTE.screen)
-  g.poly(front(p0 + 0.07, p0 + (p1 - p0) * 0.3, frontC, 45, 47)).fill({
-    color: 0xffffff,
-    alpha: 0.6,
+  // The screen glows: a soft halo on the panel round it, then a recipe readout of tint bars.
+  const s0 = p0 + 0.05
+  const s1 = p0 + (p1 - p0) * 0.62
+  g.poly(front(s0 - 0.02, s1 + 0.02, frontC, 34.5, 51.5)).fill({
+    color: PALETTE.screen,
+    alpha: 0.35,
   })
+  g.poly(front(s0, s1, frontC, 36, 50)).fill(tint(PALETTE.screen, 0.2))
+  const bars = [PALETTE.pigments[0], PALETTE.pigments[2], PALETTE.pigments[1]]
+  bars.forEach((color, i) => {
+    const b0 = s0 + 0.03 + i * ((s1 - s0 - 0.06) / bars.length)
+    const height = [7, 10, 5][i]
+    g.poly(front(b0, b0 + 0.035, frontC, 38, 38 + height)).fill(color)
+  })
+  g.poly(front(s0 + 0.02, s1 - 0.02, frontC, 47.5, 48.5)).fill({ color: 0xffffff, alpha: 0.7 })
   for (const [share, color] of [
     [0.76, PALETTE.doorLock],
     [0.9, PALETTE.focusWarning],
