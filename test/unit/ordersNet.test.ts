@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { decodeGuestMessage, decodeHostMessage, encodeMessage, type GuestInput } from '@/src/net'
 import { decodeSnapshotState } from '../../src/net/gameCodec'
 import { createGuestInputQueue } from '@/src/session'

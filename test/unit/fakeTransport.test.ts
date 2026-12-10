@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { createFakeNetwork } from '../../src/net/fakeTransport'
 import { describeTransportContract } from './transportContract'
 

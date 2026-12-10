@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { createSnapshotTimeline } from '../../src/session/snapshotTimeline'
 import { createGame, type GameState } from '../../src/sim'
 

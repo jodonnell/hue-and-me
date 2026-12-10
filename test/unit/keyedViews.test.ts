@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { createKeyedViews } from '@/src/render/keyedViews'
 
 describe('keyed views', () => {

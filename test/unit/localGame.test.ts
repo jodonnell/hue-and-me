@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { createLocalGame, type FrameScheduler } from '@/src/session/localGame'
 import { CONFIG, createGame, setDayReady, tick, tickDurationMs } from '@/src/sim'
 import { openGame } from './simHelpers'

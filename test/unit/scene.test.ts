@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {
   FLOOR_VARIANTS,
   canKey,

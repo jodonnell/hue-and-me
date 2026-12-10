@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { MUSIC_CONFIG, musicMood, type MusicMood } from '@/src/session'
 import { CONFIG, secondsToTicks, type Config, type GameState } from '@/src/sim'
 import { netGamePair } from './netGameHelpers'

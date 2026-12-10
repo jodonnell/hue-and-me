@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { createGame, type GameState } from '@/src/sim'
 import { IN_STATION_DEPTH } from '@/src/render/depth'
 import { createSupplyStockViews } from '@/src/render/supplyStockViews'

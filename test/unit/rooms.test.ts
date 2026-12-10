@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { NET_CONFIG } from '../../src/net/config'
 import {
   generateRoomCode,

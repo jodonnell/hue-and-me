@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { decodeHostMessage, type Snapshot } from '@/src/net'
 import {
   createGuestGame,

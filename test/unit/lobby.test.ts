@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { CONFIG } from '../../src/sim/config'
 import {
   DEFAULT_PLAYER_NAMES,

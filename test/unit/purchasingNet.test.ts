@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { PROTOCOL_VERSION, decodeGuestMessage, decodeSnapshotState } from '@/src/net'
 import { CONFIG, createGame, packPrice, type GameState } from '@/src/sim'

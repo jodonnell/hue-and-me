@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { FrameSource, RenderFrame } from '@/src/render/interpolate'
 import type { GameFrame, NetGame } from '@/src/session/gameFrame'
 import type { LocalGame, LocalGameFrame } from '@/src/session/localGame'

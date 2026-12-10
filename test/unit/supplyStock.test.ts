@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { decodeSnapshotState } from '@/src/net'
 import {
   CONFIG,

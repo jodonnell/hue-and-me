@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { interpolatePlayers, type RenderFrame } from '@/src/render/interpolate'
 import { CONFIG, createGame, tick } from '@/src/sim'
 import type { GameState, Player } from '@/src/sim/types'

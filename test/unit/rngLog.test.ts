@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { createGame, tick } from '@/src/sim/game'
 import { log, setLogSink, type LogSink } from '@/src/sim/log'
 import { createRng, nextFloat, nextInt, nextUint32 } from '@/src/sim/rng'

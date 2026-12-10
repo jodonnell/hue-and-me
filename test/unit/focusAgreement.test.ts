@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { markedFocus } from '@/src/render/scene'
 import { CONFIG } from '@/src/sim/config'
 import {

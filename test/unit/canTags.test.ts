@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { canTagText, canTags } from '@/src/render/canTags'
 import {
   CONFIG,

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {
   DECOR_PLACES,
   DOOR_CONFIG,

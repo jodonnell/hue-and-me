@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { createBackgroundTimers, realTimers } from '../../src/session/timers'
 
 /** A stand-in Worker that runs the timer protocol with fake timers on the "worker" side. */

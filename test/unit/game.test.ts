@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { CONFIG } from '@/src/sim/config'
 import { createGame, tick } from '@/src/sim/game'
 import { tileCenter } from '@/src/sim/grid'

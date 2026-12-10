@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { DEFAULT_PEER_OPTIONS, createPeerTransport, formatConnectionReport } from '../../src/net'
 import {
   CANDIDATES,

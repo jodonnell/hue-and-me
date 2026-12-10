@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { createFixedStepClock } from '@/src/session/fixedStep'
 
 function setup(maxCatchUpSteps?: number) {

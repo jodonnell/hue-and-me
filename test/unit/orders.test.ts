@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { selectPlayerHud, selectTickets } from '@/src/session'
 import {
   CONFIG,

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { DEFAULT_PEER_OPTIONS, readPeerOptions } from '../../src/net/peerOptions'
 
 describe('readPeerOptions', () => {

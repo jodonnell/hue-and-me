@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {
   BINDING_ACTIONS,
   DEFAULT_KEY_BINDINGS,

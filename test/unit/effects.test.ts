@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {
   ART_HEIGHTS,
   EFFECTS_CONFIG,

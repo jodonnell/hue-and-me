@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { NET_CONFIG } from '../../src/net'
 import { createRejoinTokens } from '../../src/session'
 import { memoryStorage } from './netHelpers'

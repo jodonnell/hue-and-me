@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { CONFIG, diagonalMovePerTick, movePerTick } from '@/src/sim/config'
 import { tick } from '@/src/sim/game'
 import { log, setLogSink } from '@/src/sim/log'

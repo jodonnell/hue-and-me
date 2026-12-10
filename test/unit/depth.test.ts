@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { stationFrontKey } from '@/src/render/artKeys'
 import { ART_HEIGHTS } from '@/src/render/artHeights'
 import {

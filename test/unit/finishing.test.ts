@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { finishedCanContents, mixedBaseContents } from '@/src/sim/cans'
 import { CONFIG, baseShakeTicks, hammerTicks, shakeTicks } from '@/src/sim/config'
 import { advanceShakers, placeProblem } from '@/src/sim/finishing'

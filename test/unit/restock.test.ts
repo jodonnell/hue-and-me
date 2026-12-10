@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { PROTOCOL_VERSION, decodeGuestMessage } from '@/src/net'
 import { selectDayHud } from '@/src/session'

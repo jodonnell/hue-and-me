@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { GuestInput } from '../../src/net'
 import { createGuestInputQueue } from '../../src/session/guestInputQueue'
 

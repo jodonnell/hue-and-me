@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { TILE_HEIGHT, TILE_WIDTH, screenToWorld, worldToScreen } from '@/src/render/iso'
 
 describe('isometric projection', () => {

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { registerLayout, registerMonitorFaces } from '@/src/render/registerArt'
 import { CONFIG, type Direction } from '@/src/sim'

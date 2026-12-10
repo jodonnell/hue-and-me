@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { playerHudEqual, selectPlayerHud, shareHud, type PlayerHud } from '@/src/session/hud'
 import { startingUnlocks } from '@/src/sim/unlocks'
 import { mixedBaseContents } from '@/src/sim/cans'

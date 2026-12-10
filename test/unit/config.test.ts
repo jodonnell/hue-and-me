@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { CONFIG, tickDurationMs, ticksPerSnapshot, type Config } from '../../src/sim/config'
 
 describe('sim config', () => {

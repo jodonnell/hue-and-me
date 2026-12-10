@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { NET_CONFIG, createFakeNetwork, decodeGuestMessage, startHeartbeat } from '../../src/net'
 import { manualTimers } from './netHelpers'
 

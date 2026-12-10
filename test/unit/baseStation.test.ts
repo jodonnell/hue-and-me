@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { selectPlayerHud } from '@/src/session'
 import { CONFIG, toUnits, type Can, type GameState, type Order } from '@/src/sim'
 import { emptyCanContents } from '@/src/sim/cans'

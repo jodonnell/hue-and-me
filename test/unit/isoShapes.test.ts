@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { worldToScreen } from '@/src/render/iso'
 import { eastFace, isoCircleRadii, isoRoundedRect, southFace } from '@/src/render/isoShapes'
 

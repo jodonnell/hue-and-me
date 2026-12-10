@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { NET_CONFIG, PROTOCOL_VERSION } from '../../src/net/config'
 import {
   decodeGuestMessage,
