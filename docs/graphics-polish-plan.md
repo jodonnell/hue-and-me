@@ -45,7 +45,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
       walls, lit on top; a baseboard at the floor. Thicken/brighten the cap edge.
 - [x] 12. **Posters.** Concept posters: "PRIMLY Interior · Low VOC · Durable" with a paint swatch
       motif, "EXTERIOR" with a house. Refresh the primer poster; add an exterior-paint poster.
-- [ ] 13. **Light grade and floor reflections.** Concept: warm, contrasty, lamp pools reflected
+- [x] 13. **Light grade and floor reflections.** Concept: warm, contrasty, lamp pools reflected
       as soft streaks on the glossy wood. Tune the open-phase grade, add faint reflection
       streaks under lamps on wood.
 - [ ] 14. **HUD polish.** Concept: the clock pill is dark teal with a shop icon and white text;

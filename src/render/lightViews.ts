@@ -33,6 +33,8 @@ const FACE_SKEW = Math.atan2(TILE_HEIGHT, TILE_WIDTH)
 const WALL_GLOW = { width: 160, height: 120, alpha: 0.5 }
 const WALL_CONE = { width: 180, height: 110, alpha: 0.85 }
 const BULB_GLOW = { width: 46, height: 26, alpha: 0.95 }
+/** A lamp's reflection in the polished floor: a soft upright streak. */
+const REFLECTION = { width: 44, height: 140, alpha: 0.5 }
 const FLOOR_POOL = { width: 380, height: 190, alpha: 0.3 }
 const SUN_ALPHA = 0.46
 const SUN_COLOR = 0xffc870
@@ -67,6 +69,8 @@ export interface Lighting {
 export function createLighting(renderer: Renderer): Lighting {
   const floor = new Container()
   const lights = new Container()
+  // The lamps' reflections lie on the floor (under everything on it) and dim with the lamps.
+  const reflections = new Container()
   const ambient = new Container()
   const glow = radialTexture(false)
   const cone = coneTexture()
@@ -168,8 +172,9 @@ export function createLighting(renderer: Renderer): Lighting {
   }
 
   function build(layout: StoreLayout): void {
-    for (const child of floor.removeChildren()) child.destroy()
+    for (const child of floor.removeChildren()) if (child !== reflections) child.destroy()
     for (const child of lampGlows.removeChildren()) child.destroy()
+    for (const child of reflections.removeChildren()) child.destroy()
 
     const shadeLayer = new Graphics()
     const { wallShadeDepth: depth, wallShadeSteps: steps } = LIGHT_CONFIG
@@ -197,7 +202,7 @@ export function createLighting(renderer: Renderer): Lighting {
     sun.blendMode = 'add'
     sunKey = ''
     windows = windowOpenings(layout)
-    floor.addChild(shadeLayer, sun)
+    floor.addChild(shadeLayer, sun, reflections)
 
     for (const lamp of planLampLights(layout)) {
       const wall = new Sprite({ texture: glow, anchor: 0.5 })
@@ -228,6 +233,15 @@ export function createLighting(renderer: Renderer): Lighting {
         light.blendMode = 'add'
       }
       lampGlows.addChild(wall, wash, pool, bulb)
+      if (!lamp.reflection) continue
+      const mirror = new Sprite({ texture: glow, anchor: 0.5 })
+      mirror.position.set(lamp.reflection.x, lamp.reflection.y)
+      mirror.width = REFLECTION.width
+      mirror.height = REFLECTION.height
+      mirror.alpha = REFLECTION.alpha
+      mirror.tint = PALETTE.lampLight
+      mirror.blendMode = 'add'
+      reflections.addChild(mirror)
     }
   }
 
@@ -249,6 +263,7 @@ export function createLighting(renderer: Renderer): Lighting {
   let sunStrength = 1
   function setAmbience(ambience: Ambience): void {
     lampGlows.alpha = Math.max(0, Math.min(1, ambience.lamps))
+    reflections.alpha = lampGlows.alpha
     sunStrength = Math.max(0, ambience.sun)
     sky.alpha = Math.min(1, sunStrength)
     if (sun) sun.alpha = SUN_ALPHA * sunStrength

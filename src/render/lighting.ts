@@ -1,6 +1,6 @@
 import { tileAt, type DayPhase, type StoreLayout } from '@/src/sim'
 import type { DecorFace } from './artKeys'
-import { worldToScreen, type ScreenPoint } from './iso'
+import { screenToWorld, worldToScreen, type ScreenPoint } from './iso'
 import { DOOR_LEAF, WINDOW, planLamps, planWindows, type Doorway } from './storeDecor'
 
 /*
@@ -41,6 +41,11 @@ export interface LampLight {
   bulb: ScreenPoint
   /** Top of the cone of light washing down the wall, on the wall face under the bulb. */
   cone: ScreenPoint
+  /**
+   * The bulb's reflection in the polished floor (as far below the floor as the bulb is above), or
+   * `null` where that isn't over the store's floor.
+   */
+  reflection: ScreenPoint | null
   /** Middle of the pool of light on the floor in front. */
   floor: ScreenPoint
 }
@@ -58,9 +63,17 @@ export function planLampLights(layout: StoreLayout): LampLight[] {
       wall: worldToScreen(wx, wy, LIGHT_CONFIG.wallGlowZ),
       bulb: worldToScreen(bx, by, bulbZ),
       cone: worldToScreen(wx, wy, bulbZ - 2),
+      reflection: reflectionOn(layout, worldToScreen(bx, by, -bulbZ)),
       floor: worldToScreen(fx, fy),
     }
   })
+}
+
+/** `point` if it lies over a floor tile of `layout` (seen on the floor plane), else `null`. */
+function reflectionOn(layout: StoreLayout, point: ScreenPoint): ScreenPoint | null {
+  const { x, y } = screenToWorld(point.x, point.y)
+  const kind = tileAt(layout, Math.floor(x), Math.floor(y))?.kind
+  return kind === 'floor' ? point : null
 }
 
 /**
