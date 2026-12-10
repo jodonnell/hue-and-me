@@ -1,0 +1,352 @@
+/* The mixer panel as a dispenser (5.4): canisters, a measuring-cup can and a READY light. */
+
+.production-panel.dispenser {
+  width: min(36rem, calc(100vw - 2rem));
+}
+
+.dispenser-canisters {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.canister {
+  position: relative;
+  flex: 1 1 0;
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  padding: 0.35rem 0.25rem 0.4rem;
+  min-width: 0;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 0 3px 0 var(--ink);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.canister:hover:not(:disabled),
+.canister:focus-visible {
+  background: var(--cream);
+  outline: 3px solid var(--teal);
+  outline-offset: 1px;
+}
+
+.canister.pouring {
+  background: var(--cream);
+  box-shadow: 0 1px 0 var(--ink);
+  transform: translateY(2px);
+  outline: 3px solid var(--teal);
+}
+
+.canister:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.canister-tank {
+  position: relative;
+  width: 1.6rem;
+  height: 3rem;
+  overflow: hidden;
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 6px 6px 3px 3px;
+}
+
+.canister-level {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.canister-name {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.canister-stock {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.canister-warning {
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--orange-dark);
+}
+
+.dispenser-body {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.9rem;
+  margin-top: 0.7rem;
+}
+
+.measuring-cup {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  padding-top: 1.1rem;
+}
+
+.cup-stream {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 6px;
+  height: 1.3rem;
+  margin-left: -3px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+}
+
+.cup-body {
+  position: relative;
+  width: 5.5rem;
+  height: 10rem;
+  background: #fff;
+  border: 3px solid var(--ink);
+  border-top-width: 2px;
+  border-radius: 4px 4px 12px 12px;
+  overflow: hidden;
+}
+
+.cup-paint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid rgba(0, 0, 0, 0.25);
+  /* The mix shifts color as each pour blends in. */
+  transition: background-color 150ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cup-paint {
+    transition: none;
+  }
+}
+
+.cup-line {
+  position: absolute;
+  left: 0;
+  width: 1.4rem;
+  border-top: 2px solid var(--ink);
+}
+
+.cup-line-label {
+  position: absolute;
+  left: 1.6rem;
+  top: -0.6rem;
+  padding: 0 0.15rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 3px;
+}
+
+.cup-line-brim .cup-line-label {
+  top: 0.1rem;
+}
+
+.cup-mark {
+  position: absolute;
+  right: 0;
+  width: 2.2rem;
+  border-top: 2px dashed var(--ink);
+}
+
+.cup-mark .ingredient-symbol {
+  position: absolute;
+  right: 0.1rem;
+  top: -0.7rem;
+  width: 14px;
+  height: 14px;
+}
+
+.cup-total {
+  margin-top: 0.25rem;
+  font-weight: 800;
+}
+
+.dispenser-side {
+  display: grid;
+  align-content: start;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.dispenser-targets {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.dispenser-target {
+  padding: 0.2rem 0.45rem;
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  color: var(--ink);
+  cursor: pointer;
+  background: #fff;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+}
+
+.dispenser-target.chosen {
+  border-color: var(--ink);
+  background: var(--cream);
+}
+
+.dispenser-target:focus-visible {
+  outline: 3px solid var(--teal);
+}
+
+.dispenser-target-for,
+.dispenser-target-note {
+  color: var(--ink-soft);
+}
+
+/* The chosen recipe in parts (7.1). */
+.dispenser-recipe {
+  margin: 0;
+}
+
+/* The base station's panel (8.2): the mixer's dispenser with a water tank, a resin canister and
+   a powder hopper, and the base in the cup. The tanks and the cup have faint hatching on their
+   back wall, which shows through clear water, hardly through resin, and less through a mixed
+   base the more powder it has. 8.3: the mixer's cup too, its base showing it until the
+   pigments make the paint opaque. */
+.base-tank,
+.base-cup .cup-body,
+.mixer-cup .cup-body {
+  background: repeating-linear-gradient(135deg, #fff 0 5px, #dfe5ea 5px 6.5px);
+}
+
+/* The hopper is square, not a round-topped canister. */
+.base-tank-powder {
+  border-radius: 3px;
+}
+
+.base-layer {
+  transition: none;
+}
+
+.base-powder {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid rgba(0, 0, 0, 0.18);
+}
+
+/* A mixed base's shine on its surface: strong when glossy, nearly gone when matte. */
+.base-gloss {
+  position: absolute;
+  top: 3px;
+  left: 10%;
+  width: 55%;
+  height: 5px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 40%, rgba(255, 255, 255, 0));
+}
+
+.base-scoops {
+  display: grid;
+  gap: 0.3rem;
+  justify-items: start;
+  margin-top: 0.2rem;
+}
+
+.base-scoops-pips {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.base-scoop-pip {
+  width: 1.1rem;
+  height: 1.1rem;
+  background: #fff;
+  border: 2px solid var(--line);
+  border-radius: 4px;
+}
+
+/* The chosen order's scoops: outlined, to fill. */
+.base-scoop-pip.wanted {
+  border: 2px dashed var(--ink);
+}
+
+/* A scoop in the can: white powder with fine specks. */
+.base-scoop-pip.in {
+  background-color: #fdfdfb;
+  background-image: radial-gradient(#b9b3a5 0.8px, transparent 1.2px);
+  background-size: 4px 4px;
+  border: 2px solid var(--ink);
+}
+
+.base-scoops-text {
+  font-size: 1rem;
+}
+
+/* A short game screen (for the UI scale): the canisters lie on their side (key and symbol, tank,
+   then name and stock) and the measuring cup is shorter, so the mixer panel fits without
+   scrolling (6.2). */
+@container game (max-height: 40rem) {
+  .canister {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    align-items: center;
+    justify-items: start;
+    column-gap: 0.35rem;
+    row-gap: 0;
+    padding: 0.3rem 0.4rem;
+  }
+
+  .canister > kbd {
+    grid-area: 1 / 1;
+  }
+
+  .canister > .ingredient-symbol {
+    grid-area: 2 / 1;
+  }
+
+  .canister-tank {
+    grid-area: 1 / 2 / 4 / 3;
+  }
+
+  .canister-name {
+    grid-area: 1 / 3;
+  }
+
+  .canister-stock {
+    grid-area: 2 / 3;
+  }
+
+  .canister-warning {
+    grid-area: 3 / 3;
+  }
+
+  .cup-body {
+    height: 7.5rem;
+  }
+
+  .dispenser-body {
+    margin-top: 0.5rem;
+  }
+}
+
+/* Shorter still: the cup shrinks more. */
+@container game (max-height: 30rem) {
+  .cup-body {
+    height: 6.5rem;
+  }
+}

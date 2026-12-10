@@ -1,0 +1,55 @@
+/* Bottom-right HUD: the shortcuts (color book, orders, ping, quick messages, zoom) */
+
+.shortcut-hints {
+  display: grid;
+  justify-items: end;
+  gap: 0.4rem;
+}
+
+.shortcut-hints ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shortcut-button {
+  cursor: pointer;
+  padding: 0.2rem 0.45rem;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.shortcut-button kbd,
+.bindings-table kbd,
+.local-test-hud p kbd {
+  display: inline-block;
+  min-width: 1.4rem;
+  padding: 0 0.3rem;
+  margin-right: 0.2rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  text-align: center;
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+}
+
+.coming-soon {
+  margin: 0;
+  padding: 0.4rem 0.8rem;
+  font-weight: 700;
+  background: var(--paper);
+  border: 2px solid var(--orange-dark);
+  border-radius: 10px;
+  box-shadow: 0 3px 0 var(--ink);
+}

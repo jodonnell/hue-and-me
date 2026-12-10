@@ -1,0 +1,137 @@
+/* The business day: the clock at the top centre, and the panel before opening and after it */
+
+.day-clock {
+  flex: none;
+  max-width: var(--hud-clock-width);
+  text-align: center;
+  pointer-events: none;
+}
+
+.day-clock-time {
+  display: inline-block;
+  margin: 0;
+  padding: 0.3rem 0.9rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 0 3px 0 var(--ink);
+  white-space: nowrap;
+}
+
+.day-clock.phase-afterHours .day-clock-time {
+  border-color: var(--orange-dark);
+  /* "After hours · 0:59" within the clock's width (6.2). */
+  padding-inline: 0.6rem;
+}
+
+.day-clock.phase-lightsOut .day-clock-time {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.day-clock-hint {
+  margin: 0.3rem 0 0;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  font-weight: 700;
+  background: var(--paper);
+  border-radius: 8px;
+}
+
+.day-panel {
+  position: absolute;
+  /* Over the HUD, though before it in the page (so Tab reaches it first). */
+  z-index: 2;
+  top: 3.6rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(26rem, calc(100vw - 2rem));
+  padding: 0.9rem 1.1rem;
+  background: var(--paper);
+  border: 2px solid var(--orange-dark);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink);
+  text-align: center;
+}
+
+.day-panel-wide {
+  display: flex;
+  flex-direction: column;
+  width: min(44rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 4.35rem);
+  /* A last resort on a tiny window; normally only the tab's own list scrolls (6.2). */
+  overflow-y: auto;
+}
+
+/* The title, tabs, cart and Ready stay in view; a long list in the tab scrolls on its own. */
+.day-panel-wide > * {
+  flex: none;
+}
+
+.day-panel-wide > .day-tab-panel {
+  flex: 0 1 auto;
+  min-height: 4rem;
+  overflow-y: auto;
+}
+
+/* Tabs between days: results or today, then the shop */
+
+.day-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0 0 0.6rem;
+  border-bottom: 2px solid var(--line);
+}
+
+.day-tab {
+  cursor: pointer;
+  padding: 0.3rem 0.75rem;
+  font: inherit;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--cream);
+  border: 2px solid var(--line);
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+}
+
+.day-tab[aria-selected='true'] {
+  color: var(--paper);
+  background: var(--orange-dark);
+  border-color: var(--orange-dark);
+}
+
+.day-tab-panel {
+  text-align: left;
+}
+
+/* Upgrades (5.8): machines, shelf, warehouse and arranging, one at a time */
+
+.day-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0 0 0.5rem;
+}
+
+.day-subtab {
+  cursor: pointer;
+  padding: 0.15rem 0.65rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--cream);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+}
+
+.day-subtab[aria-selected='true'] {
+  color: var(--paper);
+  background: var(--teal-dark);
+  border-color: var(--teal-dark);
+}

@@ -1,0 +1,120 @@
+/* Production panels: sheen picker and mixer */
+
+.production-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  width: min(26rem, calc(100vw - 2rem));
+  /* A last resort on a tiny window (6.2). */
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: 0.8rem 1rem 0.9rem;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 0 5px 0 var(--ink);
+}
+
+.production-panel h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.production-panel p {
+  margin: 0.2rem 0 0;
+}
+
+.panel-hint {
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.panel-choices {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.6rem;
+}
+
+.panel-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  cursor: pointer;
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.panel-choice:hover:not(:disabled),
+.panel-choice:focus-visible {
+  background: var(--cream);
+  outline: 3px solid var(--teal);
+  outline-offset: 1px;
+}
+
+.panel-choice:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.panel-choice kbd,
+.production-panel kbd {
+  display: inline-block;
+  min-width: 1.4rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: center;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+}
+
+.panel-choice-name {
+  font-weight: 700;
+}
+
+.panel-choice-detail {
+  margin-left: auto;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.ingredient-symbol {
+  flex: none;
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+
+.production-panel:focus {
+  outline: none;
+}
+
+.player-hud .player-hud-notice {
+  margin-top: 0.35rem;
+  font-weight: 700;
+  color: var(--orange-dark);
+}
+
+.settings-section .small-button + .small-button {
+  margin-left: 0.5rem;
+}
+
+.shortcut-button[aria-pressed='true'] {
+  background: var(--teal);
+  color: #fff;
+}
+
+.shortcut-button[aria-pressed='true'] kbd {
+  color: var(--ink);
+}

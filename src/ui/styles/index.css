@@ -1,0 +1,18 @@
+/* The HTML overlay's styles, by area. Order matters: later files override earlier ones. */
+@import './base.css';
+@import './lobby.css';
+@import './saves.css';
+@import './shortcuts.css';
+@import './settings.css';
+@import './production.css';
+@import './colorbook.css';
+@import './dispenser.css';
+@import './tickets.css';
+@import './info-panel.css';
+@import './day.css';
+@import './shop.css';
+@import './signals.css';
+@import './celebration.css';
+@import './arrange.css';
+@import './hud.css';
+@import './tutorial.css';

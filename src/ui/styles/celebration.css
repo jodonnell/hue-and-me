@@ -1,0 +1,240 @@
+/* The celebration banner over a rated day's results (`ResultsCelebration`): paint splats land
+   round it one after another; with reduced motion they are simply there. */
+.day-celebration {
+  position: relative;
+  margin: 0 0 0.6rem;
+  padding: 0.7rem 4.5rem;
+  border: 2px solid var(--ink);
+  border-radius: 0.9rem;
+  text-align: center;
+  animation: celebration-in 360ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.day-celebration.rating-gold {
+  background: #fde9a6;
+}
+
+.day-celebration.rating-silver {
+  background: #e6e9ee;
+}
+
+.day-celebration.rating-bronze {
+  background: #f3d6bb;
+}
+
+.day-celebration-title {
+  position: relative;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.day-celebration-splat {
+  position: absolute;
+  transform: translate(-50%, -50%) rotate(var(--splat-turn, 0deg));
+  animation: splat-land 420ms cubic-bezier(0.2, 1.6, 0.4, 1) both;
+  pointer-events: none;
+}
+
+@keyframes celebration-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes splat-land {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--splat-turn, 0deg)) scale(0);
+  }
+}
+
+html[data-high-contrast='true'] .day-celebration {
+  background: #fff;
+  border-width: 3px;
+}
+
+.day-rating {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.day-rating.rating-gold strong {
+  color: #9a6b00;
+}
+
+.day-rating.rating-silver strong {
+  color: #5f6670;
+}
+
+.day-rating.rating-bronze strong {
+  color: #8a4b1f;
+}
+
+.day-summary {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+  margin: 0 0 0.6rem;
+}
+
+.day-summary div {
+  padding: 0.35rem 0.25rem;
+  background: var(--cream);
+  border: 2px solid var(--line);
+  border-radius: 10px;
+}
+
+.day-summary dt {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.day-summary dd {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-summary .day-summary-lost dd {
+  color: #a3261b;
+}
+
+.day-details,
+.day-review {
+  margin: 0 0 0.5rem;
+  text-align: left;
+}
+
+.day-details summary,
+.day-review summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.day-details[open] summary {
+  margin-bottom: 0.4rem;
+}
+
+.day-review-change {
+  color: var(--teal-dark);
+  text-decoration: underline;
+}
+
+.day-figures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.15rem 1.25rem;
+  margin: 0 0 0.75rem;
+  text-align: left;
+}
+
+.day-figures div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.day-figures dt {
+  font-weight: 600;
+}
+
+.day-figures dd {
+  margin: 0;
+  font-weight: 800;
+}
+
+.day-panel .day-review-shelf {
+  margin: 0.3rem 0;
+  font-size: 0.9rem;
+}
+
+.day-review-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day-review-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+  border-top: 1px solid rgb(0 0 0 / 12%);
+}
+
+.day-review-list li.thrown .day-review-name {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.day-review-place {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.day-review-choice {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.3rem;
+}
+
+.day-review-choice button[aria-pressed='true'] {
+  background: var(--orange-dark);
+  color: var(--paper);
+}
+
+.day-save-note {
+  font-weight: 700;
+}
+
+.day-panel h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.3rem;
+}
+
+.day-panel p {
+  margin: 0 0 0.5rem;
+}
+
+.day-results {
+  width: 100%;
+  margin: 0 0 0.75rem;
+  border-collapse: collapse;
+}
+
+.day-results th,
+.day-results td {
+  padding: 0.1rem 0 0.1rem 1rem;
+  text-align: right;
+}
+
+.day-results thead th {
+  font-size: 0.8rem;
+  font-weight: 700;
+  opacity: 0.75;
+}
+
+.day-results tbody th {
+  padding-left: 0;
+  font-weight: 600;
+  text-align: left;
+}
+
+.day-results tbody td {
+  font-weight: 800;
+}
+
+.day-countdown {
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.day-wait {
+  margin: 0.5rem 0 0;
+  font-weight: 600;
+}

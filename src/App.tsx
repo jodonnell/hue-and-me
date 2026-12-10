@@ -38,7 +38,7 @@ import {
   withoutStartParams,
   type StartMode,
 } from './ui/startMode'
-import './ui/shell.css'
+import './ui/styles/index.css'
 
 /**
  * The one-player store: the menu's Local Test entry (dev builds) and `?solo` (every build).

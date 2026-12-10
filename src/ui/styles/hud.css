@@ -1,0 +1,256 @@
+/* After hours, top right: "End day" (both players choose it; solo one press) */
+
+.end-day {
+  display: grid;
+  justify-items: end;
+  gap: 0.2rem;
+  padding: 0.4rem 0.75rem;
+  text-align: right;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.end-day p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.end-day-warning {
+  font-weight: 700;
+  color: var(--orange-dark);
+}
+
+/* The HUD's places (the UI spec's layout; sizes from hudLayout.ts as custom properties). The boxes
+   let clicks through to the store wherever nothing is drawn. */
+
+.game-hud {
+  --hud-focus-room: 0.35rem;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hud-box {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: var(--hud-gap);
+  pointer-events: none;
+}
+
+.hud-box > * {
+  pointer-events: auto;
+}
+
+.hud-top-left {
+  top: var(--hud-edge);
+  left: var(--hud-edge);
+  width: var(--hud-corner-width);
+}
+
+.hud-top-centre {
+  top: var(--hud-edge);
+  left: 50%;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: center;
+  width: var(--hud-centre-width);
+  max-height: var(--hud-top-band);
+  transform: translateX(-50%);
+}
+
+/* A narrow window (for the UI scale): the clock above the tickets. */
+.hud-stacked .hud-top-centre {
+  flex-direction: column;
+  align-items: center;
+}
+
+.hud-stacked .ticket-strip {
+  max-width: 100%;
+}
+
+/* Cut at its modelled size, with a margin of padding so focus outlines aren't cut with it. */
+.hud-top-right {
+  top: calc(var(--hud-edge) - var(--hud-focus-room));
+  right: calc(var(--hud-edge) - var(--hud-focus-room));
+  align-items: flex-end;
+  width: calc(var(--hud-corner-width) + 2 * var(--hud-focus-room));
+  max-height: calc(var(--hud-top-right-height) + 2 * var(--hud-focus-room));
+  padding: var(--hud-focus-room);
+  overflow: hidden;
+}
+
+.hud-top-right .end-day {
+  width: 100%;
+}
+
+.hud-bottom-left {
+  bottom: var(--hud-edge);
+  left: var(--hud-edge);
+  width: min(var(--hud-bottom-left-width), calc(100vw - 2 * var(--hud-edge)));
+}
+
+.hud-bottom-right {
+  right: var(--hud-edge);
+  bottom: var(--hud-edge);
+  justify-content: flex-end;
+  align-items: flex-end;
+  width: min(var(--hud-bottom-right-width), calc(100vw - 2 * var(--hud-edge)));
+  max-height: var(--hud-bottom-right-height);
+}
+
+/* The shortcuts always show; the alerts above them give way (cut to the newest) if the box is
+   full. */
+.hud-bottom-right .shortcut-hints {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.hud-bottom-right .shortcut-hints > ul {
+  flex: none;
+  width: 100%;
+}
+
+.hud-bottom-right .shortcut-hints {
+  width: 100%;
+}
+
+/* Top left and top right: today's figures, each a word and a number. */
+
+.hud-figures {
+  margin: 0;
+}
+
+.hud-figure {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.hud-figure dt {
+  font-size: 0.8rem;
+  white-space: nowrap;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.hud-figure dd {
+  margin: 0;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-stats {
+  /* The day on its own line; cash and today's revenue side by side, or one under the other in a
+     narrow corner (6.2). */
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.75rem;
+  margin-bottom: 0.4rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 2px solid var(--line);
+}
+
+.day-stats .hud-day {
+  flex-basis: 100%;
+}
+
+.day-stats .hud-cash,
+.day-stats .hud-revenue {
+  flex: 1 0 auto;
+}
+
+.day-stats .hud-day dd {
+  font-size: 1.15rem;
+}
+
+.day-stats .hud-cash dd {
+  padding: 0 0.4rem;
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+}
+
+.service-stats {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: space-between;
+  gap: 0 0.6rem;
+  width: 100%;
+  padding: 0.35rem 0.75rem;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.hud-lost dd {
+  color: #a3261b;
+}
+
+/* Bottom left: the player, in their apron colour, and the tag of what they carry. */
+
+.player-hud.apron-teal .apron-dot {
+  background: var(--teal);
+}
+
+.player-hud.apron-orange .apron-dot {
+  background: var(--orange);
+}
+
+.player-hud.apron-orange .player-hud-name {
+  color: var(--orange-dark);
+}
+
+.carry-swatch {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.35rem;
+  background: var(--cream);
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+}
+
+.service-stats .hud-figure {
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+}
+
+.service-stats dd {
+  font-size: 1.1rem;
+  line-height: 1.2;
+}
+
+/* Bottom right: pings and warnings (cut to the newest when there are many), the shortcuts under
+   them, and the quick message list opening above the corner. */
+
+.hud-bottom-right .shortcut-hints {
+  position: relative;
+}
+
+.hud-alerts {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 0.3rem;
+  flex: 0 1 auto;
+  width: min(var(--hud-alerts-width), 100%);
+  min-height: 0;
+  max-height: var(--hud-alerts-height);
+  overflow: hidden;
+}
+
+.hud-bottom-right .quick-messages {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--hud-gap));
+}
