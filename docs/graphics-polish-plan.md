@@ -63,7 +63,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
       would mislead players.
 - [x] 18. **Front door and mat.** Concept: green-framed glass doors with a hanging sign on a
       chain; a red doormat with a darker border. Match the door frame to the beadboard green.
-- [ ] 19. **Front ledge.** Concept: a thick pale stone ledge with a lit top edge and a shaded
+- [x] 19. **Front ledge.** Concept: a thick pale stone ledge with a lit top edge and a shaded
       front. Give the ledge depth (a bevel, a shadow line under the cap).
 - [ ] 20. **Night and after-hours mood.** Check each day phase's grade still looks good with the
       new colours; tune lamp strength for lights out (a few emergency glows?).

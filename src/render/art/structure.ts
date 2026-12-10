@@ -291,6 +291,11 @@ export function drawLedge(g: Graphics, h: number): void {
   g.poly(eastFace(1, 0, 1, 0, h)).fill(shade(PALETTE.ledgeSide, 0.12))
   g.poly(southFace(0, 1, 1, 0, 4)).fill({ color: EDGE, alpha: 0.18 })
   g.poly(eastFace(1, 0, 1, 0, 4)).fill({ color: EDGE, alpha: 0.22 })
+  // A coping stone along the top: a pale lip over a thin shadow where it overhangs the wall.
+  g.poly(southFace(0, 1, 1, h - 5, h)).fill(tint(PALETTE.ledgeSide, 0.35))
+  g.poly(eastFace(1, 0, 1, h - 5, h)).fill(tint(PALETTE.ledgeSide, 0.2))
+  g.poly(southFace(0, 1, 1, h - 7, h - 5)).fill({ color: EDGE, alpha: 0.2 })
+  g.poly(eastFace(1, 0, 1, h - 7, h - 5)).fill({ color: EDGE, alpha: 0.25 })
   g.poly(isoRoundedRect(0, 0, 1, 1, h, 0, 0)).fill(PALETTE.ledgeTop)
   g.poly(isoRoundedRect(0.04, 0.04, 0.5, 0.5, h, 0, 0)).fill({ color: 0xffffff, alpha: 0.25 })
   const a = worldToScreen(0, 0, h)
