@@ -28,6 +28,7 @@ import {
   type OrderBubble,
 } from './orderBubbles'
 import { PALETTE } from './palette'
+import { FONT } from './art/kit'
 
 /*
  * Draws the order bubbles and 6.4's thinking bubbles (`orderBubbles.ts`) in screen space, over
@@ -38,7 +39,6 @@ import { PALETTE } from './palette'
  * shows changes: the contents when the cans change, the ring when patience moves a step.
  */
 
-const FONT = 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
 /** The tail's tip: just over the customer's head, in world pixels above their feet. */
 const HEAD_LIFT = ART_HEIGHTS.customerBadge - 6
 

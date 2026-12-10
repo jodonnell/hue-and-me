@@ -1,5 +1,6 @@
 import { INGREDIENT_SYMBOL_PARTS, type SymbolPart } from '@/src/render/art/symbolPaths'
 import { CONFIG, type IngredientId } from '@/src/sim'
+import { cssColor } from './prompts'
 
 /** A symbol's shape as SVG. */
 function Part({ part }: { part: SymbolPart }) {
@@ -17,7 +18,7 @@ function Part({ part }: { part: SymbolPart }) {
 export function IngredientSymbol({ ingredient }: { ingredient: IngredientId }) {
   const definition = CONFIG.ingredients.find((i) => i.id === ingredient)
   if (!definition) return null
-  const fill = `#${definition.swatch.toString(16).padStart(6, '0')}`
+  const fill = cssColor(definition.swatch)
   return (
     <svg
       className="ingredient-symbol"

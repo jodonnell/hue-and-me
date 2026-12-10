@@ -4,6 +4,7 @@ import type { ScreenPoint } from './iso'
 import { baseIngredient } from './baseLook'
 import { PALETTE } from './palette'
 import { supplyLabels } from './supplyLabels'
+import { FONT } from './art/kit'
 
 /*
  * The cases and cartridges carried from the warehouse (5.10), drawn from sim state each frame: a
@@ -12,8 +13,6 @@ import { supplyLabels } from './supplyLabels'
  * their stock is drawn unit by unit and their canisters' levels show on them (6.5,
  * `supplyStockViews.ts`; playtest: the mixer's "Low:/Empty:" word is gone, it's all visual).
  */
-
-const FONT = 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
 
 interface Entry {
   root: Container

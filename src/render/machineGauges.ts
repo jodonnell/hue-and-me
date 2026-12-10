@@ -19,6 +19,7 @@ import {
 import { baseIngredient } from './baseLook'
 import { PALETTE } from './palette'
 import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
+import { FONT } from './art/kit'
 
 /*
  * What the lid station and the shaker show above them (Mixing spec steps 4 and 5), drawn from
@@ -55,8 +56,6 @@ const BURST_MS = 180
 /** Shaking: amplitude in world pixels and speed in radians per millisecond. */
 const SHAKE_AMPLITUDE = 2.4
 const SHAKE_SPEED = 0.11
-
-const FONT = 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
 
 /** How far to move a station's sprite, and the cans in it, this frame (world pixels). */
 export interface StationOffset {

@@ -98,6 +98,7 @@ import {
   slotTier,
   slotSpot,
 } from './scene'
+import { FONT } from './art/kit'
 
 /*
  * The Pixi side of the renderer. `mountGameView` creates one Pixi `Application` inside a host
@@ -1070,7 +1071,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
           text: view.text,
           resolution: 2,
           style: {
-            fontFamily: 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
+            fontFamily: FONT,
             fontSize: 30,
             fontWeight: '800',
             fill: view.kind === 'sale' ? PALETTE.money : PALETTE.tip,
@@ -1365,7 +1366,7 @@ function drawFocusMarker(g: Graphics, color: number): void {
 function createMixerIcon(icon: MixerIcon): Container {
   const label = new Container()
   const style = {
-    fontFamily: 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
+    fontFamily: FONT,
     fill: PALETTE.ink,
   }
   const title = new Text({
@@ -1416,7 +1417,7 @@ function createCanTag(tag: CanTag): Container {
     text: wanted ? `#${tag.forOrder} ${tag.text}` : tag.text,
     resolution: 2,
     style: {
-      fontFamily: 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
+      fontFamily: FONT,
       fontSize: 18,
       fontWeight: '700',
       fill: wanted ? PALETTE.cream : PALETTE.ink,
@@ -1450,7 +1451,7 @@ function createCanTag(tag: CanTag): Container {
 function createShelfCard(view: ShelfCard): Container {
   const label = new Container()
   const style = {
-    fontFamily: 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
+    fontFamily: FONT,
     fill: PALETTE.ink,
   }
   const title = new Text({
@@ -1494,7 +1495,7 @@ function createNameLabel(name: string, look: CharacterLook): Container {
     text: name,
     resolution: 2,
     style: {
-      fontFamily: 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
+      fontFamily: FONT,
       fontSize: 24,
       fontWeight: '700',
       fill: PALETTE.ink,

@@ -1,6 +1,7 @@
 import { Container, Graphics, Text } from 'pixi.js'
 import type { CustomerMood } from '@/src/sim'
 import { MOOD_COLORS, PALETTE } from './palette'
+import { FONT } from './art/kit'
 
 export { MOOD_COLORS }
 
@@ -102,7 +103,7 @@ export function createOrderTag(orderNumber: number): Container {
     text: `#${orderNumber}`,
     resolution: 2,
     style: {
-      fontFamily: 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
+      fontFamily: FONT,
       fontSize: 20,
       fontWeight: '700',
       fill: PALETTE.ink,

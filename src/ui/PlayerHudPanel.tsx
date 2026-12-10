@@ -1,7 +1,7 @@
 import type { KeyBindings, PlayerHud } from '@/src/session'
 import { canPaintColor } from '@/src/render/baseLook'
 import { carriedName, type Apron } from '@/src/sim'
-import { describeCarrying, hudPrompt } from './prompts'
+import { cssColor, describeCarrying, hudPrompt } from './prompts'
 import { useKeyLayout } from './settingsContext'
 
 interface PlayerHudPanelProps {
@@ -14,10 +14,6 @@ interface PlayerHudPanelProps {
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
-}
-
-function hex(color: number): string {
-  return `#${color.toString(16).padStart(6, '0')}`
 }
 
 /**
@@ -38,7 +34,11 @@ export function PlayerHudPanel({ name, apron = 'teal', hud, bindings }: PlayerHu
       </p>
       <p className="player-hud-carrying">
         {swatch !== null && (
-          <span className="carry-swatch" style={{ background: hex(swatch) }} aria-hidden="true" />
+          <span
+            className="carry-swatch"
+            style={{ background: cssColor(swatch) }}
+            aria-hidden="true"
+          />
         )}
         {carrying
           ? `Carrying: ${describeCarrying(carrying)}`

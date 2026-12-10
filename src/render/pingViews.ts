@@ -15,6 +15,7 @@ import { worldToScreen, type ScreenPoint } from './iso'
 import { isoRoundedRect } from './isoShapes'
 import { PALETTE } from './palette'
 import { edgeArrow, type PingMarker } from './pingPlacement'
+import { FONT } from './art/kit'
 
 /*
  * Ping markers in the store (the UI spec's pings): a ring on the floor and a pin above the target
@@ -24,7 +25,6 @@ import { edgeArrow, type PingMarker } from './pingPlacement'
  * with the same icon and name. Driven every frame from the session's ping list.
  */
 
-const FONT = 'system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif'
 /** Half the floor ring's size, in tiles. */
 const RING_HALF = 0.46
 /** Height of the pin's tip above a station or tile, and above a customer's badge (world px). */
