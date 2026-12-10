@@ -65,7 +65,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
       chain; a red doormat with a darker border. Match the door frame to the beadboard green.
 - [x] 19. **Front ledge.** Concept: a thick pale stone ledge with a lit top edge and a shaded
       front. Give the ledge depth (a bevel, a shadow line under the cap).
-- [ ] 20. **Night and after-hours mood.** Check each day phase's grade still looks good with the
+- [x] 20. **Night and after-hours mood.** Check each day phase's grade still looks good with the
       new colours; tune lamp strength for lights out (a few emergency glows?).
 - [ ] 21. **Subtle bloom on lights.** Fake bloom: a blurred additive copy of the lamp bulbs and
       bright window panes.

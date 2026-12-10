@@ -331,10 +331,11 @@ function drawLamp(g: Graphics, face: DecorFace): void {
   g.moveTo(rim.x - 5 * k, rim.y - 11 * k)
     .quadraticCurveTo(rim.x - 8 * k, rim.y - 6 * k, rim.x - 8 * k, rim.y - 2 * k)
     .stroke({ width: 1.5 * k, color: 0xffffff, alpha: 0.25, cap: 'round' })
-  // The lit inside of the shade's rim, and the bulb in it (`lightViews.ts` adds its glow).
-  g.ellipse(rim.x, rim.y, 11 * k, 3.5 * k).fill(PALETTE.lampLight)
-  g.ellipse(rim.x, rim.y - 0.4 * k, 9.5 * k, 2.6 * k).fill(tint(PALETTE.lampLight, 0.35))
-  g.ellipse(rim.x, rim.y + 0.6 * k, 4.5 * k, 2.6 * k).fill(tint(PALETTE.lampLight, 0.8))
+  // The inside of the shade's rim and the bulb in it, unlit: `lightViews.ts` lights them (so
+  // they go dark with the lamps at lights out).
+  g.ellipse(rim.x, rim.y, 11 * k, 3.5 * k).fill(0x6b625c)
+  g.ellipse(rim.x, rim.y - 0.4 * k, 9.5 * k, 2.6 * k).fill(0x857a72)
+  g.ellipse(rim.x, rim.y + 0.6 * k, 4.5 * k, 2.6 * k).fill(0xe6ddd0)
 }
 
 /** One broad glossy leaf from `base` to `tip`, `width` pixels across, lit on one half. */

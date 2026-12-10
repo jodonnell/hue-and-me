@@ -32,7 +32,7 @@ const FACE_SKEW = Math.atan2(TILE_HEIGHT, TILE_WIDTH)
  */
 const WALL_GLOW = { width: 160, height: 120, alpha: 0.5 }
 const WALL_CONE = { width: 180, height: 110, alpha: 0.85 }
-const BULB_GLOW = { width: 46, height: 26, alpha: 0.95 }
+const BULB_GLOW = { width: 52, height: 22, alpha: 1 }
 /** A lamp's reflection in the polished floor: a soft upright streak. */
 const REFLECTION = { width: 44, height: 140, alpha: 0.5 }
 const FLOOR_POOL = { width: 380, height: 190, alpha: 0.3 }
@@ -52,6 +52,8 @@ const FOLIAGE_SWAY = { radians: 0.025, speed: 0.0006 }
 export interface Lighting {
   floor: Container
   lights: Container
+  /** The lamps' bulbs alight, over the lamps themselves (which are drawn unlit). */
+  bulbs: Container
   ambient: Container
   /** Lays the lights out for a new layout. */
   build(layout: StoreLayout): void
@@ -69,6 +71,7 @@ export interface Lighting {
 export function createLighting(renderer: Renderer): Lighting {
   const floor = new Container()
   const lights = new Container()
+  const bulbs = new Container()
   // The lamps' reflections lie on the floor (under everything on it) and dim with the lamps.
   const reflections = new Container()
   const ambient = new Container()
@@ -175,6 +178,7 @@ export function createLighting(renderer: Renderer): Lighting {
     for (const child of floor.removeChildren()) if (child !== reflections) child.destroy()
     for (const child of lampGlows.removeChildren()) child.destroy()
     for (const child of reflections.removeChildren()) child.destroy()
+    for (const child of bulbs.removeChildren()) child.destroy()
 
     const shadeLayer = new Graphics()
     const { wallShadeDepth: depth, wallShadeSteps: steps } = LIGHT_CONFIG
@@ -228,11 +232,18 @@ export function createLighting(renderer: Renderer): Lighting {
       bulb.width = BULB_GLOW.width
       bulb.height = BULB_GLOW.height
       bulb.alpha = BULB_GLOW.alpha
-      for (const light of [wall, pool, wash, bulb]) {
+      // The bulb's glow lights the inside of the shade twice over: a wide warm wash and a hot core.
+      const core = new Sprite({ texture: glow, anchor: 0.5 })
+      core.position.set(lamp.bulb.x, lamp.bulb.y + 1)
+      core.width = BULB_GLOW.width * 0.45
+      core.height = BULB_GLOW.height * 0.55
+      for (const light of [wall, pool, wash, bulb, core]) {
         light.tint = PALETTE.lampLight
         light.blendMode = 'add'
       }
-      lampGlows.addChild(wall, wash, pool, bulb)
+      core.tint = 0xffffff
+      lampGlows.addChild(wall, wash, pool)
+      bulbs.addChild(bulb, core)
       if (!lamp.reflection) continue
       const mirror = new Sprite({ texture: glow, anchor: 0.5 })
       mirror.position.set(lamp.reflection.x, lamp.reflection.y)
@@ -264,6 +275,7 @@ export function createLighting(renderer: Renderer): Lighting {
   function setAmbience(ambience: Ambience): void {
     lampGlows.alpha = Math.max(0, Math.min(1, ambience.lamps))
     reflections.alpha = lampGlows.alpha
+    bulbs.alpha = lampGlows.alpha
     sunStrength = Math.max(0, ambience.sun)
     sky.alpha = Math.min(1, sunStrength)
     if (sun) sun.alpha = SUN_ALPHA * sunStrength
@@ -273,12 +285,14 @@ export function createLighting(renderer: Renderer): Lighting {
   function setEnabled(on: boolean): void {
     floor.visible = on
     lights.visible = on
+    bulbs.visible = on
     ambient.visible = on
   }
 
   return {
     floor,
     lights,
+    bulbs,
     ambient,
     build,
     updateSun,
@@ -288,6 +302,7 @@ export function createLighting(renderer: Renderer): Lighting {
     destroy() {
       floor.destroy({ children: true })
       lights.destroy({ children: true })
+      bulbs.destroy({ children: true })
       ambient.destroy({ children: true })
       glow.destroy(true)
       cone.destroy(true)

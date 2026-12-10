@@ -285,7 +285,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     focusFloorLayer,
     objectLayer,
     lighting.lights,
-    lampLayer
+    lampLayer,
+    lighting.bulbs
   )
   world.addChild(storeLayer, labelLayer)
   const localId = options.localPlayerId ?? 'p1'
