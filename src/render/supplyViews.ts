@@ -1,6 +1,5 @@
 import { Container, Graphics, Text } from 'pixi.js'
 import { CONFIG, type Config, type GameState, type PlayerId } from '@/src/sim'
-import type { ScreenPoint } from './iso'
 import { baseIngredient } from './baseLook'
 import { PALETTE } from './palette'
 import { supplyLabels } from './supplyLabels'
@@ -15,10 +14,22 @@ import { FONT } from './art/kit'
  */
 
 interface Entry {
+  /** The name pill, over everything so it can always be read. */
   root: Container
+  pill: Graphics
+  /** The thing itself, depth-sorted with the holder (under their arms when held in front). */
   g: Graphics
   label: Text
   drawn: string
+}
+
+/** Where a player's hands are on screen, and the depth of their body. */
+export interface CarrySpot {
+  x: number
+  y: number
+  zIndex: number
+  /** Facing away, the thing is held beyond the body, so it is drawn behind it. */
+  behind: boolean
 }
 
 export interface SupplyViews {
@@ -28,13 +39,18 @@ export interface SupplyViews {
    */
   update(
     state: GameState,
-    playerSpot: (id: PlayerId) => ScreenPoint | undefined,
+    playerSpot: (id: PlayerId) => CarrySpot | undefined,
     highContrast: boolean
   ): void
   destroy(): void
 }
 
-export function createSupplyViews(layer: Container, config: Config = CONFIG): SupplyViews {
+/** `layer` holds the name pills, `itemLayer` (depth-sorted) the things carried. */
+export function createSupplyViews(
+  layer: Container,
+  itemLayer: Container,
+  config: Config = CONFIG
+): SupplyViews {
   const entries = new Map<string, Entry>()
   const entry = (key: string): Entry => {
     let e = entries.get(key)
@@ -47,9 +63,11 @@ export function createSupplyViews(layer: Container, config: Config = CONFIG): Su
         style: { fontFamily: FONT, fontSize: 13, fontWeight: '700', fill: PALETTE.ink },
       })
       label.anchor.set(0.5, 0.5)
-      root.addChild(g, label)
+      const pill = new Graphics()
+      root.addChild(pill, label)
       layer.addChild(root)
-      e = { root, g, label, drawn: '' }
+      itemLayer.addChild(g)
+      e = { root, pill, g, label, drawn: '' }
       entries.set(key, e)
     }
     return e
@@ -68,6 +86,7 @@ export function createSupplyViews(layer: Container, config: Config = CONFIG): Su
         if (e.drawn !== drawn) {
           e.drawn = drawn
           e.g.clear()
+          e.pill.clear()
           if (carried.form === 'cartridge') {
             // A tall cartridge with a colored cap (8.4: resin's milky white under its amber cap).
             const resin = carried.product === 'resin'
@@ -103,7 +122,7 @@ export function createSupplyViews(layer: Container, config: Config = CONFIG): Su
           e.label.style.fill = highContrast ? 0x000000 : PALETTE.ink
           const w = e.label.width + 10
           const h = e.label.height + 2
-          e.g
+          e.pill
             .roundRect(-w / 2, 4, w, h, h / 2)
             .fill(highContrast ? 0xffffff : PALETTE.cream)
             .stroke({ width: 2, color: PALETTE.ink })
@@ -111,15 +130,21 @@ export function createSupplyViews(layer: Container, config: Config = CONFIG): Su
         }
         e.root.position.set(p.x, p.y)
         e.root.zIndex = Number.MAX_SAFE_INTEGER - 10
+        e.g.position.set(p.x, p.y)
+        e.g.zIndex = p.zIndex + (p.behind ? -0.25 : 0.25)
       }
       for (const [key, e] of entries) {
         if (live.has(key)) continue
         e.root.destroy({ children: true })
+        e.g.destroy()
         entries.delete(key)
       }
     },
     destroy() {
-      for (const e of entries.values()) e.root.destroy({ children: true })
+      for (const e of entries.values()) {
+        e.root.destroy({ children: true })
+        e.g.destroy()
+      }
       entries.clear()
     },
   }

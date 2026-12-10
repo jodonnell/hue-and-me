@@ -26,7 +26,7 @@ const CUSTOMER_FOCUS_HALF = 0.42
 
 /** A customer as the marks follow them: their body, and their badge for the arrow. */
 export interface MarkedCustomer {
-  body: Sprite
+  body: Container
   badge: { root: Container }
 }
 

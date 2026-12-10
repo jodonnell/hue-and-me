@@ -20,6 +20,13 @@ export type FloorKind =
 /** Apron colours; the lobby (1.5) lets each player pick one. */
 export type CharacterLook = 'teal' | 'orange'
 
+/**
+ * A character is drawn in parts so it can be animated (`characterRig.ts`): its shadow, each leg,
+ * arm and hand (left and right on screen, in the unmirrored drawing), the torso and the head.
+ */
+export type CharacterPart =
+  'shadow' | 'legL' | 'legR' | 'armL' | 'armR' | 'handL' | 'handR' | 'torso' | 'head'
+
 /** Which side of a character faces the viewer. */
 export type CharacterView = 'front' | 'back'
 
@@ -68,6 +75,9 @@ export type ArtKey =
   | `player/${CharacterLook}/${CharacterView}`
   /** A customer: one of `CONFIG.customers.looks` looks, no apron. */
   | `customer/${number}/${CharacterView}`
+  /** One part of a player or customer, placed as on the whole figure. */
+  | `player/${CharacterLook}/${CharacterView}/${CharacterPart}`
+  | `customer/${number}/${CharacterView}/${CharacterPart}`
   | `can/${CanState}`
   /** 8.2: a can with a base in it, and how its base looks (`baseLookKey`). */
   | `can/${CanState}/${string}`
@@ -124,6 +134,11 @@ export function playerKey(look: CharacterLook, view: CharacterView): ArtKey {
 
 export function customerKey(look: number, view: CharacterView): ArtKey {
   return `customer/${look}/${view}`
+}
+
+/** One part of a player's or customer's figure (`playerKey` or `customerKey`, then the part). */
+export function characterPartKey(figure: ArtKey, part: CharacterPart): ArtKey {
+  return `${figure}/${part}` as ArtKey
 }
 
 /**

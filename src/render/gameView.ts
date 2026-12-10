@@ -19,6 +19,8 @@ import {
   type DayPhase,
 } from '@/src/sim'
 import { createArtAtlas, type ArtAtlas } from './atlas'
+import { CUSTOMER_RIG, PLAYER_RIG } from './characterRig'
+import { createCharacterFigure, type CharacterFigure } from './characterViews'
 import { type ArtKey, type CharacterLook, type DoorSign } from './artKeys'
 import { canTags, shelfCard } from './canTags'
 import {
@@ -72,7 +74,6 @@ import { createShaker } from './screenShake'
 import { highlightedCustomer } from './ticketHighlight'
 import { ART_HEIGHTS } from './artHeights'
 import {
-  carriedCanOffset,
   customerPose,
   planFloor,
   planObjects,
@@ -170,9 +171,6 @@ const HIGH_CONTRAST_BACKGROUND = 0x000000
 const CAMERA_SMOOTHING_MS = 140
 /** The followed point is this far above the player's feet, in world pixels (their middle). */
 const CAMERA_FOCUS_LIFT = 50
-/** Walk cycle: bob height in world pixels and speed in radians per millisecond. */
-const BOB_HEIGHT = 5
-const BOB_SPEED = 0.018
 /** An angry customer's badge rocks this far (radians) at this speed (radians per millisecond). */
 const ANGRY_ROCK = 0.18
 const ANGRY_ROCK_SPEED = 0.02
@@ -228,19 +226,18 @@ export function mountGameView(host: HTMLElement, options: GameViewOptions): Game
 }
 
 interface PlayerSprites {
-  body: Sprite
+  /** The figure's root, at the feet (depth-sorted). */
+  body: Container
+  figure: CharacterFigure
   label: Container
-  key: ArtKey | null
-  walkTime: number
   /** Where a carried can goes, and whether behind the body (facing away) or in front. */
   carryOffset: { dx: number; dy: number; behind: boolean }
 }
 
 interface CustomerSprites {
-  body: Sprite
+  body: Container
+  figure: CharacterFigure
   badge: CustomerBadge
-  key: ArtKey | null
-  walkTime: number
 }
 
 /** A doorway's two sliding leaves and how open they are (0 shut .. 1 open). */
@@ -324,7 +321,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   const labels = createLabelViews(labelLayer)
   // Lid station progress and blows, the shaker's clock and shaking.
   const gauges = createMachineGauges(labelLayer, config)
-  const supplies = createSupplyViews(labelLayer, config)
+  const supplies = createSupplyViews(labelLayer, objectLayer, config)
   // 6.5: the cans, tubs, canisters and cases standing on the supplies, following their stock.
   const stockViews = createSupplyStockViews(objectLayer, config)
   // Sparks, checkmarks, bouncing cans and paint pouring.
@@ -551,67 +548,67 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   function playerSprites(id: PlayerId): PlayerSprites {
     let entry = players.get(id)
     if (!entry) {
-      const body = new Sprite()
-      objectLayer.addChild(body)
+      const figure = createCharacterFigure(objectLayer, atlas, PLAYER_RIG)
       const label = createNameLabel(names[id], looks[id])
       labelLayer.addChild(label)
-      entry = {
-        body,
-        label,
-        key: null,
-        walkTime: 0,
-        carryOffset: carriedCanOffset('front', false),
-      }
+      entry = { body: figure.root, figure, label, carryOffset: figure.carryOffset() }
       players.set(id, entry)
     }
     return entry
   }
 
-  function updatePlayer(view: PlayerView, deltaMs: number): void {
+  function updatePlayer(view: PlayerView, carrying: boolean, ticker: Ticker): void {
     const entry = playerSprites(view.id)
     const pose = playerPose(looks[view.id], view.facingX, view.facingY)
-    if (pose.key !== entry.key) {
-      const frame = atlas.frame(pose.key)
-      entry.body.texture = frame.texture
-      entry.body.anchor.set(frame.anchor.x, frame.anchor.y)
-      entry.key = pose.key
-    }
-    entry.walkTime = view.moving && !still ? entry.walkTime + deltaMs : 0
-    const bob = Math.abs(Math.sin(entry.walkTime * BOB_SPEED)) * BOB_HEIGHT
     const p = worldToScreen(view.x, view.y)
-    entry.body.position.set(p.x, p.y - bob)
-    entry.body.scale.x = pose.flip ? -1 : 1
-    entry.carryOffset = carriedCanOffset(pose.view, pose.flip)
+    entry.figure.update({
+      x: p.x,
+      y: p.y,
+      figure: pose.key,
+      view: pose.view,
+      flip: pose.flip,
+      carry: carrying ? (pose.view === 'front' ? 'front' : 'back') : 'none',
+      moving: view.moving,
+      deltaMs: ticker.deltaMS,
+      timeMs: ticker.lastTime,
+      still,
+    })
+    entry.carryOffset = entry.figure.carryOffset()
+    const bob = entry.figure.bob()
     entry.label.position.set(p.x, p.y - ART_HEIGHTS.nameLabel - bob)
     // Nearer players' labels overlap further ones'.
     entry.label.zIndex = p.y
   }
 
   /** Draws each customer (body, mood badge, order tag) and removes those who are gone. */
-  function updateCustomers(list: readonly CustomerView[], ticker: Ticker): Sprite[] {
+  function updateCustomers(list: readonly CustomerView[], ticker: Ticker): Container[] {
     const seen = new Set<string>()
-    const bodies: Sprite[] = []
+    const bodies: Container[] = []
     for (const view of list) {
       seen.add(view.id)
       let entry = customers.get(view.id)
       if (!entry) {
-        const body = new Sprite()
-        objectLayer.addChild(body)
+        const figure = createCharacterFigure(objectLayer, atlas, CUSTOMER_RIG)
         const badge = createCustomerBadge()
         labelLayer.addChild(badge.root)
-        entry = { body, badge, key: null, walkTime: 0 }
+        entry = { body: figure.root, figure, badge }
         customers.set(view.id, entry)
       }
       const pose = customerPose(view.look, view.facingX, view.facingY)
-      if (pose.key !== entry.key) {
-        setFrame(entry.body, pose.key)
-        entry.key = pose.key
-      }
-      entry.walkTime = view.moving && !still ? entry.walkTime + ticker.deltaMS : 0
-      const bob = Math.abs(Math.sin(entry.walkTime * BOB_SPEED)) * BOB_HEIGHT
       const p = worldToScreen(view.x, view.y)
-      entry.body.position.set(p.x, p.y - bob)
-      entry.body.scale.x = pose.flip ? -1 : 1
+      entry.figure.update({
+        x: p.x,
+        y: p.y,
+        figure: pose.key,
+        view: pose.view,
+        flip: pose.flip,
+        carry: 'none',
+        moving: view.moving,
+        deltaMs: ticker.deltaMS,
+        timeMs: ticker.lastTime,
+        still,
+      })
+      const bob = entry.figure.bob()
       entry.body.alpha = view.opacity
       entry.badge.root.alpha = view.opacity
       updateCustomerBadge(entry.badge, view.mood, view.patience, view.orderNumber)
@@ -625,7 +622,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     }
     for (const [id, entry] of customers) {
       if (seen.has(id)) continue
-      entry.body.destroy()
+      entry.figure.destroy()
       entry.badge.root.destroy({ children: true })
       customers.delete(id)
     }
@@ -708,7 +705,12 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     lighting.update(app.screen.width, app.screen.height, ticker.lastTime, still)
     updateAmbience(frame.current.day.phase, ticker.deltaMS)
     const halfSize = config.playerHalfSize / config.positionScale
-    for (const view of views) updatePlayer(view, ticker.deltaMS)
+    const carriers = new Set<PlayerId>()
+    for (const can of frame.current.cans) {
+      if (can.location.kind === 'player') carriers.add(can.location.playerId)
+    }
+    for (const p of frame.current.players) if (p.carrying !== null) carriers.add(p.id)
+    for (const view of views) updatePlayer(view, carriers.has(view.id), ticker)
     for (const [id, entry] of players) {
       const visible = views.some((v) => v.id === id)
       entry.body.visible = visible
@@ -718,7 +720,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
 
     // Depth: every solid object and player, sorted back to front by footprint.
     const movers: Footprint[] = []
-    const moverSprites: Sprite[] = []
+    const moverSprites: Container[] = []
     for (const view of views) {
       moverSprites.push(playerSprites(view.id).body)
       movers.push(playerFootprint(view.x, view.y, halfSize))
@@ -773,6 +775,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         index < statics.length ? statics[index].sprite : moverSprites[index - statics.length]
       sprite.zIndex = rank
     })
+    for (const entry of players.values()) entry.figure.syncDepth()
+    for (const entry of customers.values()) entry.figure.syncDepth()
 
     const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still)
     for (const { station, sprite, front, middle, base } of stationSprites.values()) {
@@ -812,6 +816,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         return {
           x: entry.body.x + entry.carryOffset.dx,
           y: entry.body.y + entry.carryOffset.dy,
+          zIndex: entry.body.zIndex,
+          behind: entry.carryOffset.behind,
         }
       },
       contrastOn

@@ -1,5 +1,5 @@
 import { Graphics } from 'pixi.js'
-import type { CharacterLook, CharacterView } from '../artKeys'
+import type { CharacterLook, CharacterPart, CharacterView } from '../artKeys'
 import { PALETTE, shade } from '../palette'
 import { INK, splat } from './kit'
 
@@ -31,81 +31,127 @@ function shadeBody(g: Graphics, width: number, bottom: number): void {
   })
 }
 
+/** Every part of a character, back to front as a whole figure is drawn. */
+const PARTS: readonly CharacterPart[] = [
+  'shadow',
+  'legL',
+  'legR',
+  'armL',
+  'armR',
+  'handL',
+  'handR',
+  'torso',
+  'head',
+]
+
 /** A short, big-headed shop worker in an apron, feet at (0, 0), facing down-right or away. */
 export function drawCharacter(g: Graphics, look: CharacterLook, view: CharacterView): void {
+  for (const part of PARTS) drawCharacterPart(g, look, view, part)
+}
+
+/**
+ * One part of a shop worker, where it is on the whole figure (feet at (0, 0)): the renderer
+ * turns each round its joint (`characterRig.ts`) to animate them.
+ */
+export function drawCharacterPart(
+  g: Graphics,
+  look: CharacterLook,
+  view: CharacterView,
+  part: CharacterPart
+): void {
   const { apron, skin, hair, bun } = LOOKS[look]
   const line = { width: 2.5, color: INK, join: 'round' as const }
-  g.ellipse(0, 0, 25, 11).fill({ color: PALETTE.shadow, alpha: 0.18 })
-  g.ellipse(0, 0, 15, 6.5).fill({ color: PALETTE.shadow, alpha: 0.22 })
-  // Legs and shoes.
-  g.roundRect(-14, -26, 11, 24, 5).fill(PALETTE.trousers).stroke(line)
-  g.roundRect(3, -26, 11, 24, 5).fill(PALETTE.trousers).stroke(line)
-  g.ellipse(-8, -3, 8, 4.5).fill(INK)
-  g.ellipse(9, -3, 8, 4.5).fill(INK)
-  // Arms and hands.
-  g.roundRect(-28, -58, 12, 30, 6).fill(PALETTE.shirt).stroke(line)
-  g.roundRect(16, -58, 12, 30, 6).fill(PALETTE.shirt).stroke(line)
-  g.circle(-22, -28, 6).fill(skin).stroke(line)
-  g.circle(22, -28, 6).fill(skin).stroke(line)
-  // Body.
-  g.roundRect(-20, -64, 40, 44, 15).fill(PALETTE.shirt).stroke(line)
-  if (view === 'front') {
-    g.moveTo(-10, -54)
-      .lineTo(-6, -64)
-      .moveTo(10, -54)
-      .lineTo(6, -64)
-      .stroke({ width: 3, color: apron })
-    g.roundRect(-15, -55, 30, 36, 8)
-      .fill(apron)
-      .stroke({ ...line, width: 2 })
-    g.roundRect(-8, -38, 16, 9, 3).fill(shade(apron, 0.2))
-    apronStains(g, look, view)
-  } else {
-    // Apron straps crossing the back and a bow at the waist.
-    g.moveTo(-14, -62)
-      .lineTo(14, -38)
-      .moveTo(14, -62)
-      .lineTo(-14, -38)
-      .stroke({ width: 3, color: apron })
-    g.moveTo(-20, -36).lineTo(20, -36).stroke({ width: 4, color: apron })
-    g.ellipse(-6, -36, 6, 4)
-      .fill(apron)
-      .stroke({ ...line, width: 1.5 })
-    g.ellipse(6, -36, 6, 4)
-      .fill(apron)
-      .stroke({ ...line, width: 1.5 })
-    apronStains(g, look, view)
+  switch (part) {
+    case 'shadow':
+      g.ellipse(0, 0, 25, 11).fill({ color: PALETTE.shadow, alpha: 0.18 })
+      g.ellipse(0, 0, 15, 6.5).fill({ color: PALETTE.shadow, alpha: 0.22 })
+      return
+    case 'legL':
+    case 'legR': {
+      const x = part === 'legL' ? -8.5 : 8.5
+      g.roundRect(x - 5.5, -26, 11, 24, 5)
+        .fill(PALETTE.trousers)
+        .stroke(line)
+      g.ellipse(x + 0.5, -3, 8, 4.5).fill(INK)
+      return
+    }
+    case 'armL':
+    case 'armR': {
+      const x = part === 'armL' ? -22 : 22
+      g.roundRect(x - 6, -58, 12, 30, 6)
+        .fill(PALETTE.shirt)
+        .stroke(line)
+      return
+    }
+    case 'handL':
+    case 'handR':
+      g.circle(part === 'handL' ? -22 : 22, -28, 6)
+        .fill(skin)
+        .stroke(line)
+      return
+    case 'torso':
+      g.roundRect(-20, -64, 40, 44, 15).fill(PALETTE.shirt).stroke(line)
+      if (view === 'front') {
+        g.moveTo(-10, -54)
+          .lineTo(-6, -64)
+          .moveTo(10, -54)
+          .lineTo(6, -64)
+          .stroke({ width: 3, color: apron })
+        g.roundRect(-15, -55, 30, 36, 8)
+          .fill(apron)
+          .stroke({ ...line, width: 2 })
+        g.roundRect(-8, -38, 16, 9, 3).fill(shade(apron, 0.2))
+      } else {
+        // Apron straps crossing the back and a bow at the waist.
+        g.moveTo(-14, -62)
+          .lineTo(14, -38)
+          .moveTo(14, -62)
+          .lineTo(-14, -38)
+          .stroke({ width: 3, color: apron })
+        g.moveTo(-20, -36).lineTo(20, -36).stroke({ width: 4, color: apron })
+        g.ellipse(-6, -36, 6, 4)
+          .fill(apron)
+          .stroke({ ...line, width: 1.5 })
+        g.ellipse(6, -36, 6, 4)
+          .fill(apron)
+          .stroke({ ...line, width: 1.5 })
+      }
+      apronStains(g, look, view)
+      shadeBody(g, 40, -20)
+      return
+    case 'head': {
+      // Oversized head.
+      const headY = -90
+      if (bun)
+        g.circle(view === 'front' ? -4 : 0, headY - 28, 11)
+          .fill(hair)
+          .stroke(line)
+      g.circle(0, headY, 28).fill(skin).stroke(line)
+      if (view === 'front') {
+        g.moveTo(-28, headY - 2)
+          .arc(0, headY - 2, 28, Math.PI, 0)
+          .quadraticCurveTo(14, headY - 4, 6, headY - 14)
+          .quadraticCurveTo(-8, headY - 2, -28, headY - 2)
+          .closePath()
+          .fill(hair)
+          .stroke(line)
+        // Face, turned slightly to the right.
+        g.ellipse(-3, headY + 4, 3.2, 4.6).fill(INK)
+        g.ellipse(12, headY + 4, 3.2, 4.6).fill(INK)
+        g.ellipse(-9, headY + 13, 5, 3).fill({ color: 0xf08a8a, alpha: 0.5 })
+        g.ellipse(19, headY + 13, 5, 3).fill({ color: 0xf08a8a, alpha: 0.5 })
+        g.moveTo(1, headY + 14)
+          .quadraticCurveTo(5.5, headY + 19, 10, headY + 14)
+          .stroke({ width: 2, color: INK, cap: 'round' })
+      } else {
+        g.circle(0, headY - 1, 27)
+          .fill(hair)
+          .stroke(line)
+      }
+      shadeHead(g, 0, headY, 28)
+      return
+    }
   }
-  shadeBody(g, 40, -20)
-  // Oversized head.
-  const headY = -90
-  if (bun)
-    g.circle(view === 'front' ? -4 : 0, headY - 28, 11)
-      .fill(hair)
-      .stroke(line)
-  g.circle(0, headY, 28).fill(skin).stroke(line)
-  if (view === 'front') {
-    g.moveTo(-28, headY - 2)
-      .arc(0, headY - 2, 28, Math.PI, 0)
-      .quadraticCurveTo(14, headY - 4, 6, headY - 14)
-      .quadraticCurveTo(-8, headY - 2, -28, headY - 2)
-      .closePath()
-      .fill(hair)
-      .stroke(line)
-    // Face, turned slightly to the right.
-    g.ellipse(-3, headY + 4, 3.2, 4.6).fill(INK)
-    g.ellipse(12, headY + 4, 3.2, 4.6).fill(INK)
-    g.ellipse(-9, headY + 13, 5, 3).fill({ color: 0xf08a8a, alpha: 0.5 })
-    g.ellipse(19, headY + 13, 5, 3).fill({ color: 0xf08a8a, alpha: 0.5 })
-    g.moveTo(1, headY + 14)
-      .quadraticCurveTo(5.5, headY + 19, 10, headY + 14)
-      .stroke({ width: 2, color: INK, cap: 'round' })
-  } else {
-    g.circle(0, headY - 1, 27)
-      .fill(hair)
-      .stroke(line)
-  }
-  shadeHead(g, 0, headY, 28)
 }
 
 /**
@@ -129,72 +175,104 @@ const CUSTOMER_LOOKS: {
 
 /** A big-headed customer in a plain shirt (no apron), feet at (0, 0), facing down-right or away. */
 export function drawCustomer(g: Graphics, lookIndex: number, view: CharacterView): void {
+  for (const part of PARTS) drawCustomerPart(g, lookIndex, view, part)
+}
+
+/** One part of a customer, where it is on the whole figure, as `drawCharacterPart`. */
+export function drawCustomerPart(
+  g: Graphics,
+  lookIndex: number,
+  view: CharacterView,
+  part: CharacterPart
+): void {
   const look = CUSTOMER_LOOKS[Math.abs(Math.trunc(lookIndex)) % CUSTOMER_LOOKS.length]
   const line = { width: 2.5, color: INK, join: 'round' as const }
-  g.ellipse(0, 0, 23, 10).fill({ color: PALETTE.shadow, alpha: 0.18 })
-  g.ellipse(0, 0, 14, 6).fill({ color: PALETTE.shadow, alpha: 0.22 })
-  // Legs and shoes.
-  g.roundRect(-13, -24, 10, 22, 5).fill(look.trousers).stroke(line)
-  g.roundRect(3, -24, 10, 22, 5).fill(look.trousers).stroke(line)
-  g.ellipse(-8, -3, 7.5, 4.5).fill(INK)
-  g.ellipse(8, -3, 7.5, 4.5).fill(INK)
-  // Arms, hands and body.
-  g.roundRect(-26, -54, 11, 28, 6).fill(look.shirt).stroke(line)
-  g.roundRect(15, -54, 11, 28, 6).fill(look.shirt).stroke(line)
-  g.circle(-20, -26, 5.5).fill(look.skin).stroke(line)
-  g.circle(20, -26, 5.5).fill(look.skin).stroke(line)
-  g.roundRect(-19, -60, 38, 40, 14).fill(look.shirt).stroke(line)
-  if (view === 'front') {
-    // A collar and a pocket, so the plain shirt reads as a shirt.
-    g.moveTo(-7, -59)
-      .lineTo(0, -51)
-      .lineTo(7, -59)
-      .stroke({ width: 2, color: shade(look.shirt, 0.35), cap: 'round', join: 'round' })
-    g.roundRect(4, -46, 9, 8, 2).stroke({ width: 1.5, color: shade(look.shirt, 0.3) })
-  }
-  shadeBody(g, 38, -20)
-  const headY = -84
-  if (look.style === 'bun') {
-    g.circle(view === 'front' ? 3 : 0, headY - 27, 10)
-      .fill(look.hair)
-      .stroke(line)
-  }
-  g.circle(0, headY, 26).fill(look.skin).stroke(line)
-  if (view === 'front') {
-    if (look.style === 'cap') {
-      g.moveTo(-26, headY - 4)
-        .arc(0, headY - 4, 26, Math.PI, 0)
-        .closePath()
+  switch (part) {
+    case 'shadow':
+      g.ellipse(0, 0, 23, 10).fill({ color: PALETTE.shadow, alpha: 0.18 })
+      g.ellipse(0, 0, 14, 6).fill({ color: PALETTE.shadow, alpha: 0.22 })
+      return
+    case 'legL':
+    case 'legR': {
+      const x = part === 'legL' ? -8 : 8
+      g.roundRect(x - 5, -24, 10, 22, 5)
+        .fill(look.trousers)
+        .stroke(line)
+      g.ellipse(x, -3, 7.5, 4.5).fill(INK)
+      return
+    }
+    case 'armL':
+    case 'armR': {
+      const x = part === 'armL' ? -20.5 : 20.5
+      g.roundRect(x - 5.5, -54, 11, 28, 6)
         .fill(look.shirt)
         .stroke(line)
-      g.ellipse(14, headY - 4, 16, 5)
-        .fill(shade(look.shirt, 0.2))
-        .stroke(line)
-    } else if (look.style !== 'bald') {
-      g.moveTo(-26, headY - 3)
-        .arc(0, headY - 3, 26, Math.PI, 0)
-        .quadraticCurveTo(-4, headY - 6, -26, headY - 3)
-        .closePath()
-        .fill(look.hair)
-        .stroke(line)
+      return
     }
-    g.ellipse(-3, headY + 5, 3, 4.3).fill(INK)
-    g.ellipse(11, headY + 5, 3, 4.3).fill(INK)
-    g.ellipse(-8, headY + 13, 4.5, 2.6).fill({ color: 0xf08a8a, alpha: 0.4 })
-    g.ellipse(17, headY + 13, 4.5, 2.6).fill({ color: 0xf08a8a, alpha: 0.4 })
-    g.moveTo(1, headY + 15)
-      .lineTo(9, headY + 15)
-      .stroke({ width: 2, color: INK, cap: 'round' })
-  } else if (look.style === 'cap') {
-    g.circle(0, headY - 2, 25)
-      .fill(look.shirt)
-      .stroke(line)
-  } else if (look.style !== 'bald') {
-    g.circle(0, headY - 1, 25)
-      .fill(look.hair)
-      .stroke(line)
+    case 'handL':
+    case 'handR':
+      g.circle(part === 'handL' ? -20 : 20, -26, 5.5)
+        .fill(look.skin)
+        .stroke(line)
+      return
+    case 'torso':
+      g.roundRect(-19, -60, 38, 40, 14).fill(look.shirt).stroke(line)
+      if (view === 'front') {
+        // A collar and a pocket, so the plain shirt reads as a shirt.
+        g.moveTo(-7, -59)
+          .lineTo(0, -51)
+          .lineTo(7, -59)
+          .stroke({ width: 2, color: shade(look.shirt, 0.35), cap: 'round', join: 'round' })
+        g.roundRect(4, -46, 9, 8, 2).stroke({ width: 1.5, color: shade(look.shirt, 0.3) })
+      }
+      shadeBody(g, 38, -20)
+      return
+    case 'head': {
+      const headY = -84
+      if (look.style === 'bun') {
+        g.circle(view === 'front' ? 3 : 0, headY - 27, 10)
+          .fill(look.hair)
+          .stroke(line)
+      }
+      g.circle(0, headY, 26).fill(look.skin).stroke(line)
+      if (view === 'front') {
+        if (look.style === 'cap') {
+          g.moveTo(-26, headY - 4)
+            .arc(0, headY - 4, 26, Math.PI, 0)
+            .closePath()
+            .fill(look.shirt)
+            .stroke(line)
+          g.ellipse(14, headY - 4, 16, 5)
+            .fill(shade(look.shirt, 0.2))
+            .stroke(line)
+        } else if (look.style !== 'bald') {
+          g.moveTo(-26, headY - 3)
+            .arc(0, headY - 3, 26, Math.PI, 0)
+            .quadraticCurveTo(-4, headY - 6, -26, headY - 3)
+            .closePath()
+            .fill(look.hair)
+            .stroke(line)
+        }
+        g.ellipse(-3, headY + 5, 3, 4.3).fill(INK)
+        g.ellipse(11, headY + 5, 3, 4.3).fill(INK)
+        g.ellipse(-8, headY + 13, 4.5, 2.6).fill({ color: 0xf08a8a, alpha: 0.4 })
+        g.ellipse(17, headY + 13, 4.5, 2.6).fill({ color: 0xf08a8a, alpha: 0.4 })
+        g.moveTo(1, headY + 15)
+          .lineTo(9, headY + 15)
+          .stroke({ width: 2, color: INK, cap: 'round' })
+      } else if (look.style === 'cap') {
+        g.circle(0, headY - 2, 25)
+          .fill(look.shirt)
+          .stroke(line)
+      } else if (look.style !== 'bald') {
+        g.circle(0, headY - 1, 25)
+          .fill(look.hair)
+          .stroke(line)
+      }
+      shadeHead(g, 0, headY, 26)
+      return
+    }
   }
-  shadeHead(g, 0, headY, 26)
 }
 
 /** Old paint on each apron (front, then a fleck on the back), in character pixels. */

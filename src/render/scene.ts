@@ -1,3 +1,4 @@
+import { carryPoint } from './characterRig'
 import {
   focusActs,
   slotPlace,
@@ -306,14 +307,13 @@ export const FOCUS_MARKER_LIFT = ART_HEIGHTS.can + 26
 
 /**
  * Where a carried can is drawn relative to the character's feet, in world pixels, and whether
- * it is behind the body (when the character faces away, the can peeks out at its side).
+ * it is behind the body (when the character faces away, the can shows past the shoulder), standing
+ * still: `characterViews.ts` adds the walk's bob.
  */
 export function carriedCanOffset(
   view: CharacterView,
   flip: boolean
 ): { dx: number; dy: number; behind: boolean } {
-  const side = flip ? -1 : 1
-  return view === 'front'
-    ? { dx: 8 * side, dy: -14, behind: false }
-    : { dx: 30 * side, dy: -24, behind: true }
+  const at = carryPoint(view)
+  return { ...at, dx: (flip ? -1 : 1) * at.dx }
 }

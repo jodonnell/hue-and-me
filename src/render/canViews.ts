@@ -25,7 +25,7 @@ export interface StationView {
 
 /** A player's body and where the can they carry goes, for the cans in their hands. */
 export interface CanHolder {
-  body: Sprite
+  body: Container
   /** Where a carried can goes, and whether behind the body (facing away) or in front. */
   carryOffset: { dx: number; dy: number; behind: boolean }
 }

@@ -4,6 +4,7 @@ import {
   parseStationKey,
   type ArtKey,
   type CharacterLook,
+  type CharacterPart,
   type CharacterView,
   type DecorFace,
   type DecorKind,
@@ -13,7 +14,7 @@ import {
 import { ART_HEIGHTS } from '../artHeights'
 import { withLettering } from './kit'
 import { drawCan } from './cans'
-import { drawCharacter, drawCustomer } from './characters'
+import { drawCharacter, drawCharacterPart, drawCustomer, drawCustomerPart } from './characters'
 import { drawDecor, drawPottedPlant, enlargeDecor } from './decor'
 import { STATION_ART, shelfFrame } from './stations'
 import {
@@ -72,11 +73,18 @@ function drawInto(g: Graphics, key: ArtKey): void {
     const [, state, look] = key.split('/')
     drawCan(g, state as CanState, look)
   } else if (key.startsWith('customer/')) {
-    const [, look, view] = key.split('/') as [string, string, CharacterView]
-    drawCustomer(g, Number(look), view)
+    const [, look, view, part] = key.split('/') as [string, string, CharacterView, CharacterPart?]
+    if (part) drawCustomerPart(g, Number(look), view, part)
+    else drawCustomer(g, Number(look), view)
   } else if (key.startsWith('player/')) {
-    const [, look, view] = key.split('/') as [string, CharacterLook, CharacterView]
-    drawCharacter(g, look, view)
+    const [, look, view, part] = key.split('/') as [
+      string,
+      CharacterLook,
+      CharacterView,
+      CharacterPart?,
+    ]
+    if (part) drawCharacterPart(g, look, view, part)
+    else drawCharacter(g, look, view)
   } else if (key.startsWith('stationFront/')) {
     const station = parseStationKey(key, 'stationFront')
     if (station?.type === 'shelf' || station?.type === 'tallShelf')
