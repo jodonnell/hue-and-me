@@ -8,6 +8,7 @@ import {
   isProductId,
   cleanName,
   isFields,
+  oneOf,
   ownField,
   wholeInRange,
   type Fields,
@@ -212,12 +213,6 @@ export function encodeMessage(message: GuestMessage | HostMessage): string {
 
 const LOBBY_ERRORS: readonly LobbyError[] = ['unknownPlayer', 'emptyName', 'apronTaken', 'noApron']
 const COMMANDS: readonly PlayerAction[] = ['interact']
-const PANEL_COMMANDS: readonly PlayerAction[] = [
-  'mixerCancel',
-  'mixerEmpty',
-  'mixerTake',
-  'baseScoop',
-]
 const AXES: readonly Axis[] = [-1, 0, 1]
 
 /** Parses a JSON object from untrusted data, or returns `null`. */
@@ -237,7 +232,7 @@ function shortString(value: unknown): string | null {
 }
 
 function protocolNumber(value: unknown): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+  return wholeInRange(value, 0, Number.MAX_SAFE_INTEGER)
 }
 
 function apronOrNull(value: unknown): Apron | null | undefined {
@@ -246,7 +241,7 @@ function apronOrNull(value: unknown): Apron | null | undefined {
 }
 
 function playerId(value: unknown): PlayerId | null {
-  return value === 'p1' || value === 'p2' ? value : null
+  return oneOf(PLAYER_IDS, value) ?? null
 }
 
 /** A rejoin token: `rejoinTokenBytes` random bytes as lowercase hex. */
@@ -289,12 +284,7 @@ function decodePause(value: unknown, config: Config): PauseState | null | undefi
   const countdown =
     rawCountdown === null
       ? null
-      : typeof rawCountdown === 'number' &&
-          Number.isInteger(rawCountdown) &&
-          rawCountdown >= 1 &&
-          rawCountdown <= config.resumeCountdownSeconds
-        ? rawCountdown
-        : undefined
+      : (wholeInRange(rawCountdown, 1, config.resumeCountdownSeconds) ?? undefined)
   if (!away || !ready || !menu || !settings || countdown === undefined) return undefined
   if (ready.some((id) => away.includes(id))) return undefined
   if (menu.some((id) => away.includes(id))) return undefined
@@ -323,11 +313,11 @@ function decodeLobbyRequest(value: unknown): LobbyRequest | null {
   }
 }
 
-/** A lobby as sent by the host: one or two players with distinct ids, names cleaned again. */
+/** A lobby as sent by the host: one player or more, with distinct ids, names cleaned again. */
 function decodeLobby(value: unknown, config: Config): LobbyState | null {
   if (!isFields(value)) return null
   const raw = ownField(value, 'players')
-  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 2) return null
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > PLAYER_IDS.length) return null
   const players: LobbyPlayer[] = []
   for (const entry of raw) {
     if (!isFields(entry)) return null
@@ -356,28 +346,27 @@ function decodeFocus(value: unknown): Focus | null {
   const slot =
     rawSlot === null
       ? null
-      : typeof rawSlot === 'number' &&
-          Number.isInteger(rawSlot) &&
-          rawSlot >= 0 &&
-          rawSlot < NET_CONFIG.maxStationSlots
-        ? rawSlot
-        : undefined
+      : (wholeInRange(rawSlot, 0, NET_CONFIG.maxStationSlots - 1) ?? undefined)
   const action = FOCUS_ACTIONS.find((a) => a === ownField(value, 'action'))
   if (!stationId || slot === undefined || !action) return null
   return { stationId, slot, action }
 }
 
 /**
- * One tick of guest input: a positive sequence number, axes of exactly -1, 0 or 1, and either no
- * command, a key command with the focus it was meant for (a command without one is meaningless,
- * since the host checks it, so the whole input is refused; choosing a sheen also names the sheen,
- * and taking from a warehouse shelf may name the case or cartridge, a product),
- * or a mixer panel command with no focus, an order claim with no focus (an order number from 1 and whether it's now the
- * guest's), or a day ready mark with no focus (`ready`, a boolean), or a round-end review mark with
- * no focus (`review`: a day, a can id and whether it's kept), or a shopping cart change with no
- * focus (`cart`: a day step, a product, a package size and a number of packages), or a restock with
- * no focus (`restock`: a day step), or a machine move
- * with no focus (`machine`: a day step, a station id, a tile inside the largest layout and a side).
+ * One tick of guest input: a positive sequence number, axes of exactly -1, 0 or 1, and one of:
+ * - no command;
+ * - a key command with the focus it was meant for (a command without one is meaningless, since the
+ *   host checks it, so the whole input is refused); taking from a warehouse shelf may name the
+ *   case or cartridge, a product;
+ * - a command with no focus (`FOCUSLESS_COMMANDS`): a mixer panel command; an order claim (`claim`:
+ *   an order number from 1 and whether it's now the guest's); a day ready mark (`ready`, a boolean,
+ *   and `readyFor`, a day step); a round-end review mark (`review`: a day, a can id and whether
+ *   it's kept); a shopping cart change (`cart`: a day step, a product, a package size and a number
+ *   of packages); a restock (`restock`: a day step); a machine move (`machine`: a day step, a
+ *   station id, a tile inside the largest layout and a side); an end-day vote (`endDay`: the day
+ *   and whether to end it early); or a tutorial command (`tutorial`: the color book opened, or a
+ *   skip, and its step). Any day they name is at most `maxDay`.
+ *
  * `hold` (interact held down, for hammering) and `flowing` (the pour easing to a stop) are
  * missing, `false` or `true`, and `pour` (a canister key held at the mixer panel) is missing or a
  * known ingredient, with any of these; anything else refuses the input.
@@ -401,71 +390,88 @@ function decodeGuestInput(value: unknown): GuestInput | null {
   }
 }
 
+/** A focusless command's own fields, and the day it names (if any), or `null` if malformed. */
+type FocuslessDecoder = (value: Fields) => { fields: Partial<GuestInput>; day?: number } | null
+
+/** A command whose single field `key` is read by `read`, naming the day `dayOf` gives. */
+function payload<K extends keyof GuestInput>(
+  key: K,
+  read: (raw: unknown) => NonNullable<GuestInput[K]> | null,
+  dayOf?: (payload: NonNullable<GuestInput[K]>) => number
+): FocuslessDecoder {
+  return (value) => {
+    const decoded = read(ownField(value, key))
+    if (!decoded) return null
+    return { fields: { [key]: decoded }, day: dayOf?.(decoded) }
+  }
+}
+
+/** A command with no fields of its own (the mixer panel's). */
+const noPayload: FocuslessDecoder = () => ({ fields: {} })
+
+/** The commands sent without a focus, each with how to read its fields. */
+const FOCUSLESS_COMMANDS = new Map<PlayerAction, FocuslessDecoder>([
+  ['mixerCancel', noPayload],
+  ['mixerEmpty', noPayload],
+  ['mixerTake', noPayload],
+  ['baseScoop', noPayload],
+  ['claimOrder', payload('claim', toClaim)],
+  [
+    'dayReady',
+    (value) => {
+      const ready = ownField(value, 'ready')
+      const readyFor = toDayStep(ownField(value, 'readyFor'))
+      if (typeof ready !== 'boolean' || !readyFor) return null
+      return { fields: { ready, readyFor }, day: readyFor.day }
+    },
+  ],
+  ['reviewCan', payload('review', toCanReview, (review) => review.day)],
+  [
+    'cartChange',
+    payload(
+      'cart',
+      (raw) => toCartChange(raw, CONFIG.purchasing.maxPacksPerLine),
+      (cart) => cart.step.day
+    ),
+  ],
+  ['restock', payload('restock', toDayStep, (step) => step.day)],
+  [
+    'moveMachine',
+    payload(
+      'machine',
+      (raw) => toMachineMove(raw, NET_CONFIG.maxLayoutSide - 1),
+      (machine) => machine.step.day
+    ),
+  ],
+  ['endDay', payload('endDay', toEndDayVote, (vote) => vote.day)],
+  ['tutorial', payload('tutorial', toTutorialCommand)],
+])
+
 /** `decodeGuestInput` without `hold`, `pour` and `flowing`. */
 function decodeInputCommand(value: Fields): GuestInput | null {
-  const seq = ownField(value, 'seq')
+  const seq = wholeInRange(ownField(value, 'seq'), 1, Number.MAX_SAFE_INTEGER)
   const moveX = AXES.find((a) => a === ownField(value, 'moveX'))
   const moveY = AXES.find((a) => a === ownField(value, 'moveY'))
-  if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1) return null
+  if (seq === null) return null
   if (moveX === undefined || moveY === undefined) return null
   const rawAction = ownField(value, 'action')
   if (rawAction === 'none' || rawAction === undefined) {
     return { seq, moveX, moveY, action: 'none', seenFocus: null }
   }
-  if (rawAction === 'dayReady') {
-    const ready = ownField(value, 'ready')
-    const readyFor = toDayStep(ownField(value, 'readyFor'))
-    if (ownField(value, 'seenFocus') !== null || typeof ready !== 'boolean' || !readyFor)
-      return null
-    if (readyFor.day > NET_CONFIG.maxDay) return null
-    return { seq, moveX, moveY, action: 'dayReady', seenFocus: null, ready, readyFor }
-  }
-  if (rawAction === 'reviewCan') {
-    const review = toCanReview(ownField(value, 'review'))
-    if (ownField(value, 'seenFocus') !== null || !review || review.day > NET_CONFIG.maxDay)
-      return null
-    return { seq, moveX, moveY, action: 'reviewCan', seenFocus: null, review }
-  }
-  if (rawAction === 'cartChange') {
-    const cart = toCartChange(ownField(value, 'cart'), CONFIG.purchasing.maxPacksPerLine)
-    if (ownField(value, 'seenFocus') !== null || !cart || cart.step.day > NET_CONFIG.maxDay)
-      return null
-    return { seq, moveX, moveY, action: 'cartChange', seenFocus: null, cart }
-  }
-  if (rawAction === 'restock') {
-    const restock = toDayStep(ownField(value, 'restock'))
-    if (ownField(value, 'seenFocus') !== null || !restock || restock.day > NET_CONFIG.maxDay) {
-      return null
-    }
-    return { seq, moveX, moveY, action: 'restock', seenFocus: null, restock }
-  }
-  if (rawAction === 'moveMachine') {
-    const machine = toMachineMove(ownField(value, 'machine'), NET_CONFIG.maxLayoutSide - 1)
-    if (ownField(value, 'seenFocus') !== null || !machine || machine.step.day > NET_CONFIG.maxDay) {
-      return null
-    }
-    return { seq, moveX, moveY, action: 'moveMachine', seenFocus: null, machine }
-  }
-  if (rawAction === 'endDay') {
-    const endDay = toEndDayVote(ownField(value, 'endDay'))
-    if (ownField(value, 'seenFocus') !== null || !endDay || endDay.day > NET_CONFIG.maxDay)
-      return null
-    return { seq, moveX, moveY, action: 'endDay', seenFocus: null, endDay }
-  }
-  if (rawAction === 'tutorial') {
-    const tutorial = toTutorialCommand(ownField(value, 'tutorial'))
-    if (ownField(value, 'seenFocus') !== null || !tutorial) return null
-    return { seq, moveX, moveY, action: 'tutorial', seenFocus: null, tutorial }
-  }
-  if (rawAction === 'claimOrder') {
+  const focusless = FOCUSLESS_COMMANDS.get(rawAction as PlayerAction)
+  if (focusless) {
     if (ownField(value, 'seenFocus') !== null) return null
-    const claim = toClaim(ownField(value, 'claim'))
-    return claim ? { seq, moveX, moveY, action: 'claimOrder', seenFocus: null, claim } : null
-  }
-  const panelAction = PANEL_COMMANDS.find((c) => c === rawAction)
-  if (panelAction) {
-    if (ownField(value, 'seenFocus') !== null) return null
-    return { seq, moveX, moveY, action: panelAction, seenFocus: null }
+    const command = focusless(value)
+    if (!command) return null
+    if (command.day !== undefined && command.day > NET_CONFIG.maxDay) return null
+    return {
+      seq,
+      moveX,
+      moveY,
+      action: rawAction as PlayerAction,
+      seenFocus: null,
+      ...command.fields,
+    }
   }
   const action = COMMANDS.find((c) => c === rawAction)
   const seenFocus = decodeFocus(ownField(value, 'seenFocus'))
@@ -647,8 +653,8 @@ export function decodeHostMessage(
       return ownField(fields, 't') === 'start' ? { t: 'start', lobby } : { t: 'lobbyState', lobby }
     }
     case 'snapshot': {
-      const ack = ownField(fields, 'ack')
-      if (typeof ack !== 'number' || !Number.isSafeInteger(ack) || ack < 0) return null
+      const ack = wholeInRange(ownField(fields, 'ack'), 0, Number.MAX_SAFE_INTEGER)
+      if (ack === null) return null
       const rawLayout = ownField(fields, 'layout')
       const sent =
         rawLayout === null || rawLayout === undefined ? null : decodeLayout(rawLayout, config)
