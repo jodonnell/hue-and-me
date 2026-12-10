@@ -1,3 +1,4 @@
+import { GRID_STEPS, tileKey } from './grid'
 import { MACHINE_KINDS } from './machineKinds'
 import { canInSlot, shakingDone } from './cans'
 import {
@@ -324,13 +325,6 @@ export function turnedFootprint(
   }
 }
 
-const STEPS: readonly TilePoint[] = [
-  { x: 0, y: -1 },
-  { x: -1, y: 0 },
-  { x: 1, y: 0 },
-  { x: 0, y: 1 },
-]
-
 /**
  * The doors players must always be able to get through: the floor in front of the locked
  * warehouse door, and each doorway into an expansion with the floor on both sides of it.
@@ -343,7 +337,7 @@ function doorTiles(layout: Readonly<StoreLayout>): TilePoint[] {
       const doorway = tile?.kind === 'floor' && tile.area === 'doorway'
       if (tile?.kind !== 'warehouseDoor' && !doorway) continue
       if (doorway) tiles.push({ x, y })
-      for (const step of STEPS) {
+      for (const step of GRID_STEPS) {
         const n = { x: x + step.x, y: y + step.y }
         if (tileAt(layout, n.x, n.y)?.kind === 'floor') tiles.push(n)
       }
@@ -354,7 +348,7 @@ function doorTiles(layout: Readonly<StoreLayout>): TilePoint[] {
 
 /** True if `t` is a doorway into an expansion or one of the floor tiles next to one. */
 function nextToDoorway(layout: Readonly<StoreLayout>, t: TilePoint): boolean {
-  return [{ x: 0, y: 0 }, ...STEPS].some(
+  return [{ x: 0, y: 0 }, ...GRID_STEPS].some(
     (step) => tileAt(layout, t.x + step.x, t.y + step.y)?.area === 'doorway'
   )
 }
@@ -384,7 +378,7 @@ function laterDoorSides(layout: Readonly<StoreLayout>, config: Config): TilePoin
   const tiles: TilePoint[] = []
   for (const door of allDoorways(config)) {
     if (tileAt(layout, door.x, door.y)?.area === 'doorway') continue
-    for (const step of STEPS) {
+    for (const step of GRID_STEPS) {
       const n = { x: door.x + step.x, y: door.y + step.y }
       if (tileAt(layout, n.x, n.y)?.kind === 'floor') tiles.push(n)
     }
@@ -437,7 +431,7 @@ export function stationLabel(
  */
 export function reachProblem(layout: Readonly<StoreLayout>, config: Config = CONFIG) {
   const open = reachableTiles(layout, config)
-  const has = (t: TilePoint) => open.has(`${t.x},${t.y}`)
+  const has = (t: TilePoint) => open.has(tileKey(t))
   if (!config.store.spawns.every(has)) return 'It would block a way through.'
   for (const station of layout.stations) {
     // Only stations that are worked need their working spot (not the bulk storage).

@@ -1,3 +1,4 @@
+import { sameTile, tileCenter } from './grid'
 import { findCan } from './gameState'
 import { CONFIG, type Config } from './config'
 import { collectionSpotOf, collectionSpots, type CollectionSpot } from './customers'
@@ -13,7 +14,7 @@ import {
 import { interactionPoint } from './interaction'
 import { log } from './log'
 import { assignedItemKeys } from './orders'
-import type { Can, Customer, GameState, Order, TilePoint } from './types'
+import type { Can, Customer, GameState, Order } from './types'
 
 /*
  * Serving across the desk (2.12). Paint can be handed over two ways: by walking out to the
@@ -126,10 +127,6 @@ interface Want {
   from: { x: number; y: number }
 }
 
-function sameTile(a: Readonly<TilePoint>, b: Readonly<TilePoint>): boolean {
-  return a.x === b.x && a.y === b.y
-}
-
 /** The customers whose paint is ready to hand over, oldest order first. */
 function collectionWants(state: GameState, config: Config): Want[] {
   const waiting = waitingCustomers(state)
@@ -196,8 +193,6 @@ export function advanceCollection(state: GameState, config: Config = CONFIG): Ga
     changed = true
     return { ...c, collectSpot: null }
   })
-  const scale = config.positionScale
-  const center = (t: number) => t * scale + Math.floor(scale / 2)
   for (const want of wants) {
     const customer = customers.find((c) => c.id === want.customerId)
     if (!customer || customer.collectSpot !== null) continue
@@ -217,8 +212,8 @@ export function advanceCollection(state: GameState, config: Config = CONFIG): Ga
         best = spot
         break
       }
-      const dx = center(spot.tile.x) - want.from.x
-      const dy = center(spot.tile.y) - want.from.y
+      const dx = tileCenter(spot.tile.x, config) - want.from.x
+      const dy = tileCenter(spot.tile.y, config) - want.from.y
       const distance = dx * dx + dy * dy
       if (distance < bestDistance) {
         best = spot

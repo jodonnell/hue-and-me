@@ -1,3 +1,4 @@
+import { tileCenter } from './grid'
 import { findPlayer, updatePlayer } from './gameState'
 import { canInSlot, carriedCan, takeEmptyCan } from './cans'
 import { CONFIG, disposalConfirmTicks, type Config } from './config'
@@ -359,11 +360,10 @@ export function acrossDeskPoint(
   config: Config = CONFIG
 ): { x: number; y: number } {
   const scale = config.positionScale
-  const half = Math.floor(scale / 2)
   const clamp = (value: number, start: number, length: number) =>
     Math.min((start + length) * scale, Math.max(start * scale, value))
-  const alongX = clamp(tile.x * scale + half, station.x, station.width)
-  const alongY = clamp(tile.y * scale + half, station.y, station.height)
+  const alongX = clamp(tileCenter(tile.x, config), station.x, station.width)
+  const alongY = clamp(tileCenter(tile.y, config), station.y, station.height)
   switch (station.facing) {
     case 'north':
       return { x: alongX, y: station.y * scale }

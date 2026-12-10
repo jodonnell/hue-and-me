@@ -1,5 +1,6 @@
 import { CONFIG } from '@/src/sim/config'
-import { createGame, tick, tileCenter } from '@/src/sim/game'
+import { createGame, tick } from '@/src/sim/game'
+import { tileCenter } from '@/src/sim/grid'
 import { isSolidTile } from '@/src/sim/store'
 import { createRng, nextInt } from '@/src/sim/rng'
 import type { Axis, GameState, RngState, TickInputs } from '@/src/sim/types'

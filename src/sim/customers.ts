@@ -1,3 +1,4 @@
+import { CLOCKWISE_STEPS, sameTile, tileCenter, tileKey } from './grid'
 import { ok, refuse, type Outcome } from './outcome'
 import { upgradedConfig } from './upgrades'
 import { CONFIG, customerStepPerTick, secondsToTicks, type Config } from './config'
@@ -111,25 +112,11 @@ export function customerSettings(config: Config = CONFIG): CustomerSettings {
   return settings
 }
 
-const NEIGHBOURS: readonly { dx: Axis; dy: Axis }[] = [
-  { dx: 0, dy: -1 },
-  { dx: 1, dy: 0 },
-  { dx: 0, dy: 1 },
-  { dx: -1, dy: 0 },
-]
-
-function center(tile: number, config: Config): number {
-  return tile * config.positionScale + Math.floor(config.positionScale / 2)
-}
-
-function sameTile(a: Readonly<TilePoint>, b: Readonly<TilePoint>): boolean {
-  return a.x === b.x && a.y === b.y
-}
-
 /** True if the customer stands exactly on the centre of its tile (not mid-step). */
 export function customerSettled(customer: Readonly<Customer>, config: Config = CONFIG): boolean {
   return (
-    customer.x === center(customer.tile.x, config) && customer.y === center(customer.tile.y, config)
+    customer.x === tileCenter(customer.tile.x, config) &&
+    customer.y === tileCenter(customer.tile.y, config)
   )
 }
 
@@ -175,10 +162,13 @@ export function entrances(
   for (let y = 0; y < layout.height; y++) {
     for (let x = 0; x < layout.width; x++) {
       if (tileAt(layout, x, y)?.kind !== 'entrance' || !isCustomerTile(layout, x, y)) continue
-      const outside = NEIGHBOURS.find(({ dx, dy }) => !tileAt(layout, x + dx, y + dy))
+      const outside = CLOCKWISE_STEPS.find(({ dx, dy }) => !tileAt(layout, x + dx, y + dy))
       const ox = x + (outside?.dx ?? 0)
       const oy = y + (outside?.dy ?? 0)
-      result.push({ tile: { x, y }, start: { x: center(ox, config), y: center(oy, config) } })
+      result.push({
+        tile: { x, y },
+        start: { x: tileCenter(ox, config), y: tileCenter(oy, config) },
+      })
     }
   }
   return result
@@ -200,10 +190,10 @@ export function waitSpots(layout: StoreLayout): { browse: TilePoint[]; side: Til
       if (!tile || !isCustomerTile(layout, x, y)) continue
       if (tile.area === 'queue' || tile.kind === 'entrance') continue
       if (reserved.some((r) => r.x === x && r.y === y)) continue
-      const byEntrance = NEIGHBOURS.some(
+      const byEntrance = CLOCKWISE_STEPS.some(
         ({ dx, dy }) => tileAt(layout, x + dx, y + dy)?.kind === 'entrance'
       )
-      const byAisle = NEIGHBOURS.some(({ dx, dy }) => {
+      const byAisle = CLOCKWISE_STEPS.some(({ dx, dy }) => {
         const type = stationAt(layout, x + dx, y + dy)?.type
         return type === 'brushAisle' || type === 'sampleAisle'
       })
@@ -235,7 +225,7 @@ export function collectionSpots(layout: StoreLayout): CollectionSpot[] {
     for (const tile of customerTiles(station)) {
       if (!isCustomerTile(layout, tile.x, tile.y)) continue
       if (tileAt(layout, tile.x, tile.y)?.area === 'queue') continue
-      const byQueue = NEIGHBOURS.some(
+      const byQueue = CLOCKWISE_STEPS.some(
         ({ dx, dy }) => tileAt(layout, tile.x + dx, tile.y + dy)?.area === 'queue'
       )
       if (byQueue) continue
@@ -290,7 +280,7 @@ export function registerStatus(state: GameState, config: Config = CONFIG): Regis
   const front = queueSpots(state.layout)[0]
   const there = front !== undefined && sameTile(first.tile, front) && customerSettled(first, config)
   if (!there) {
-    const blocked = front !== undefined && playerTiles(state, config).has(`${front.x},${front.y}`)
+    const blocked = front !== undefined && playerTiles(state, config).has(tileKey(front))
     return { kind: blocked ? 'blocked' : 'onTheWay', customer: first }
   }
   if (
@@ -544,7 +534,7 @@ function playerTiles(state: GameState, config: Config): Set<string> {
 /** Tiles a customer holds: the one it's on or stepping onto, and any its body still overlaps. */
 function customerHeldTiles(customer: Readonly<Customer>, config: Config): string[] {
   return [
-    `${customer.tile.x},${customer.tile.y}`,
+    tileKey(customer.tile),
     ...overlappedTiles(customer.x, customer.y, config.playerHalfSize, config),
   ]
 }
@@ -572,7 +562,7 @@ export function nextStep(
     const x = index % width
     const y = Math.floor(index / width)
     if (blocked.has(`${x},${y}`) && !(x === goal.x && y === goal.y)) continue
-    for (const { dx, dy } of NEIGHBOURS) {
+    for (const { dx, dy } of CLOCKWISE_STEPS) {
       const nx = x + dx
       const ny = y + dy
       if (!inside(nx, ny) || distance[ny * width + nx] !== -1) continue
@@ -585,7 +575,7 @@ export function nextStep(
   let best: TilePoint | null = null
   const here = distance[from.y * width + from.x]
   let bestDistance = here >= 0 ? here : Infinity
-  for (const { dx, dy } of NEIGHBOURS) {
+  for (const { dx, dy } of CLOCKWISE_STEPS) {
     const nx = from.x + dx
     const ny = from.y + dy
     if (!inside(nx, ny) || blocked.has(`${nx},${ny}`)) continue
@@ -630,8 +620,8 @@ function headingOut(
   door: { tile: TilePoint; start: { x: number; y: number } },
   config: Config
 ): boolean {
-  const cx = center(door.tile.x, config)
-  const cy = center(door.tile.y, config)
+  const cx = tileCenter(door.tile.x, config)
+  const cy = tileCenter(door.tile.y, config)
   const dot = (customer.x - cx) * (door.start.x - cx) + (customer.y - cy) * (door.start.y - cy)
   return customerSettled(customer, config) || dot > 0
 }
@@ -679,9 +669,7 @@ function walk(
     const held = customerHeldTiles(other, config)
     const theirGoal = goals.get(other.id)
     const swapping =
-      theirGoal !== undefined &&
-      sameTile(theirGoal, customer.tile) &&
-      held.includes(`${goal.x},${goal.y}`)
+      theirGoal !== undefined && sameTile(theirGoal, customer.tile) && held.includes(tileKey(goal))
     if (swapping) continue
     for (const key of held) blocked.add(key)
   }
@@ -690,12 +678,12 @@ function walk(
     const step = sameTile(tile, goal) ? null : nextStep(state.layout, tile, goal, blocked)
     if (!step) return customer.moving ? { ...customer, moving: false } : customer
     tile = step
-  } else if (players.has(`${tile.x},${tile.y}`)) {
+  } else if (players.has(tileKey(tile))) {
     // A player walked into the tile it's stepping onto: wait for them to move.
     return customer.moving ? { ...customer, moving: false } : customer
   }
-  const tx = center(tile.x, config)
-  const ty = center(tile.y, config)
+  const tx = tileCenter(tile.x, config)
+  const ty = tileCenter(tile.y, config)
   const speed = customerStepPerTick(config)
   const dx = Math.max(-speed, Math.min(speed, tx - customer.x))
   const dy = Math.max(-speed, Math.min(speed, ty - customer.y))
@@ -746,7 +734,7 @@ export function arrivalProblem(state: GameState, config: Config = CONFIG): strin
 function freeEntrances(state: GameState, config: Config) {
   const blocked = playerTiles(state, config)
   for (const c of state.customers) for (const key of customerHeldTiles(c, config)) blocked.add(key)
-  return entrances(state.layout, config).filter((e) => !blocked.has(`${e.tile.x},${e.tile.y}`))
+  return entrances(state.layout, config).filter((e) => !blocked.has(tileKey(e.tile)))
 }
 
 /**
@@ -861,7 +849,7 @@ function stressWaitSpot(state: GameState, config: Config): TilePoint | null {
     const index = queue[head]
     const x = index % width
     const y = Math.floor(index / width)
-    for (const { dx, dy } of NEIGHBOURS) {
+    for (const { dx, dy } of CLOCKWISE_STEPS) {
       const nx = x + dx
       const ny = y + dy
       if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue

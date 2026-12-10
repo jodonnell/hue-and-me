@@ -1,3 +1,4 @@
+import { tileKey } from './grid'
 import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, type Config } from './config'
 import { dayStep, sameDayStep } from './days'
@@ -96,11 +97,11 @@ function shutsSomeoneIn(
     .filter((t) => !footprintTiles(moved).some((f) => f.x === t.x && f.y === t.y))
   if (tiles.length === 0) return false
   const after = reachableTiles(layout, config)
-  const cut = tiles.filter((t) => !after.has(`${t.x},${t.y}`))
+  const cut = tiles.filter((t) => !after.has(tileKey(t)))
   if (cut.length === 0) return false
   // Someone already shut in (it can't happen, but never make it worse) doesn't stop a move.
   const before = reachableTiles(state.layout, config)
-  return cut.some((t) => before.has(`${t.x},${t.y}`))
+  return cut.some((t) => before.has(tileKey(t)))
 }
 
 /**

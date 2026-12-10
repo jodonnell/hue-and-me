@@ -1,3 +1,4 @@
+import { tileCenter } from './grid'
 import { emptyStock, startingStock } from './cans'
 import { CONFIG, type Config } from './config'
 import { advanceCustomers } from './customers'
@@ -30,11 +31,6 @@ import { earnDayUnlocks, startingUnlocks } from './unlocks'
 import { noUpgrades, upgradedConfig } from './upgrades'
 
 export const PLAYER_IDS: readonly PlayerId[] = ['p1', 'p2']
-
-/** Centre of a tile, in position units. */
-export function tileCenter(tile: number, config: Config = CONFIG): number {
-  return tile * config.positionScale + Math.floor(config.positionScale / 2)
-}
 
 /**
  * A new game in the starting store (with its warehouse, 5.10) with both players at their spawn

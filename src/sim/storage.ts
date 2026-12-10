@@ -1,6 +1,6 @@
 import { findCan } from './gameState'
 import { CONFIG, type Config, type ShelfUnit } from './config'
-import { tileCenter } from './game'
+import { GRID_STEPS, tileCenter, tileKey } from './grid'
 import { log } from './log'
 import { ok, refuse, type Outcome } from './outcome'
 import { isPlayerPlacementFree } from './movement'
@@ -274,7 +274,7 @@ function nearestFreeSpot(
   }
   const open = reachableTiles(layout, config)
   let fallback: { x: number; y: number } | null = null
-  const seen = new Set([`${start.x},${start.y}`])
+  const seen = new Set([tileKey(start)])
   let frontier = [start]
   while (frontier.length > 0) {
     const next: TilePoint[] = []
@@ -285,17 +285,12 @@ function nearestFreeSpot(
         isPlayerPlacementFree(layout, spot, others, config)
       ) {
         // Never into a pocket cut off from the rest of the store, if anywhere else will do.
-        if (open.has(`${tile.x},${tile.y}`)) return spot
+        if (open.has(tileKey(tile))) return spot
         fallback ??= spot
       }
-      for (const [dx, dy] of [
-        [0, -1],
-        [-1, 0],
-        [1, 0],
-        [0, 1],
-      ]) {
-        const n = { x: tile.x + dx, y: tile.y + dy }
-        const key = `${n.x},${n.y}`
+      for (const step of GRID_STEPS) {
+        const n = { x: tile.x + step.x, y: tile.y + step.y }
+        const key = tileKey(n)
         if (seen.has(key) || n.x < 0 || n.y < 0 || n.x >= layout.width || n.y >= layout.height) {
           continue
         }

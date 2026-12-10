@@ -1,3 +1,4 @@
+import { GRID_STEPS, tileKey } from './grid'
 import type { Config } from './config'
 import type { Direction, Station, StoreLayout, Tile, TilePoint } from './types'
 
@@ -128,25 +129,18 @@ export function customerTiles(station: Readonly<Station>): TilePoint[] {
   return station.customerFacing === 'none' ? [] : tilesAlongSide(station, station.customerFacing)
 }
 
-const STEPS: readonly TilePoint[] = [
-  { x: 0, y: -1 },
-  { x: -1, y: 0 },
-  { x: 1, y: 0 },
-  { x: 0, y: 1 },
-]
-
 /** The tiles players can walk to from the first spawn tile (`"x,y"` keys). */
 export function reachableTiles(layout: Readonly<StoreLayout>, config: Config): Set<string> {
   const start = config.store.spawns[0]
   const seen = new Set<string>()
   if (!start || isSolidTile(layout, start.x, start.y)) return seen
-  seen.add(`${start.x},${start.y}`)
+  seen.add(tileKey(start))
   const queue: TilePoint[] = [start]
   for (let i = 0; i < queue.length; i++) {
     const t = queue[i]
-    for (const step of STEPS) {
+    for (const step of GRID_STEPS) {
       const n = { x: t.x + step.x, y: t.y + step.y }
-      const key = `${n.x},${n.y}`
+      const key = tileKey(n)
       if (seen.has(key) || isSolidTile(layout, n.x, n.y)) continue
       seen.add(key)
       queue.push(n)
