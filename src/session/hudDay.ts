@@ -113,6 +113,16 @@ export function todayHud(stats: Readonly<StoreStats>): TodayHud {
 }
 
 /** The day as `playerId` sees it (see `DayHud`). */
+/** How far through the open part of the day `day` is (see `DayHud.dayProgress`). */
+function dayProgress(day: GameState['day'], config: Config): number {
+  if (day.phase === 'beforeOpening') return 0
+  if (day.phase !== 'open') return 1
+  const left = daySecondsLeft(day, config)
+  const length = config.days.openSeconds
+  if (left === null || !(length > 0)) return 0
+  return Math.min(1, Math.max(0, 1 - left / length))
+}
+
 export function selectDayHud(
   state: GameState,
   playerId: PlayerId,
@@ -123,6 +133,7 @@ export function selectDayHud(
     number: day.number,
     phase: day.phase,
     secondsLeft: daySecondsLeft(day, config),
+    dayProgress: dayProgress(day, config),
     awaitingReady: dayAwaitsReady(day),
     readyFor: dayStep(day),
     selfReady: day.ready.includes(playerId),

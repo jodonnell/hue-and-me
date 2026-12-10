@@ -44,6 +44,13 @@
   border-radius: 6px;
 }
 
+/* On the shortcut buttons the keys are dark key caps, so the key stands out from its label. */
+.shortcut-button kbd {
+  color: var(--paper);
+  background: var(--ink);
+  box-shadow: inset 0 -2px 0 rgb(255 255 255 / 0.18);
+}
+
 .coming-soon {
   margin: 0;
   padding: 0.4rem 0.8rem;

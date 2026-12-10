@@ -8,20 +8,32 @@
 }
 
 .day-clock-time {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
   margin: 0;
   padding: 0.3rem 0.9rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  background: var(--paper);
+  color: var(--paper);
+  background: var(--clock);
   border: 2px solid var(--ink);
   border-radius: 999px;
-  box-shadow: 0 3px 0 var(--ink);
+  /* A pale inner ring, like the shop's enamel sign. */
+  box-shadow:
+    inset 0 0 0 2px rgb(255 250 242 / 0.35),
+    0 3px 0 var(--ink);
   white-space: nowrap;
 }
 
+.day-clock-icon {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+}
+
 .day-clock.phase-afterHours .day-clock-time {
-  border-color: var(--orange-dark);
+  background: var(--clock-late);
   /* "After hours · 0:59" within the clock's width (6.2). */
   padding-inline: 0.6rem;
 }

@@ -166,8 +166,31 @@
   flex: 1 0 auto;
 }
 
+.day-stats .hud-day {
+  align-items: center;
+}
+
 .day-stats .hud-day dd {
   font-size: 1.15rem;
+}
+
+/* The day's progress beside "Day N": a thin track, filled from dawn teal towards sunset red. */
+.day-progress {
+  flex: 1 1 auto;
+  height: 0.3rem;
+  margin-left: 0.2rem;
+  overflow: hidden;
+  background: var(--line);
+  border-radius: 999px;
+}
+
+.day-progress span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--teal) 0%, #f4c63d 45%, var(--orange) 75%, #e0473c 100%);
+  background-size: 12rem 100%;
+  border-radius: inherit;
+  transition: width 1s linear;
 }
 
 .day-stats .hud-cash dd {

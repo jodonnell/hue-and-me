@@ -8,6 +8,9 @@
   --orange: #f08a3c;
   --orange-dark: #c96a22;
   --line: #e6d8c3;
+  /* The clock's pill: the store's deep green-teal, and a darker orange after hours. */
+  --clock: #1d5a55;
+  --clock-late: #9a4a14;
 
   font-family: system-ui, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
   line-height: 1.5;
@@ -75,6 +78,8 @@ html[data-high-contrast='true'] {
   --orange: #a34200;
   --orange-dark: #7a3100;
   --line: #000;
+  --clock: #003b36;
+  --clock-late: #5c2400;
 
   background: #fff;
 }

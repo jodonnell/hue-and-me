@@ -37,6 +37,7 @@ describe('selectPlayerHud', () => {
         number: 1,
         phase: 'open',
         secondsLeft: 50_000,
+        dayProgress: 0,
         awaitingReady: false,
         readyFor: null,
         selfReady: false,

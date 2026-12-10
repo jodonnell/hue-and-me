@@ -245,6 +245,11 @@ export interface DayHud {
   phase: DayPhase
   /** Whole seconds left on the day's timer (rounded up, so it changes once a second), or `null`. */
   secondsLeft: number | null
+  /**
+   * How far through the open part of the day the store is, 0 before opening to 1 once it closes,
+   * in whole seconds (from `secondsLeft`, so it changes once a second).
+   */
+  dayProgress: number
   /** Whether players are being asked to mark ready (before opening, or the results). */
   awaitingReady: boolean
   /** The step a ready mark is for now (sent with it), or `null` when it's no time for one. */

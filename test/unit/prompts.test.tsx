@@ -43,6 +43,7 @@ function hud(
       number: 1,
       phase: 'open',
       secondsLeft: 200,
+      dayProgress: 0.2,
       awaitingReady: false,
       readyFor: null,
       selfReady: false,

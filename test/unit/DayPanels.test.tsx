@@ -21,6 +21,7 @@ function day(patch: Partial<DayHud> = {}): DayHud {
     number: 3,
     phase: 'beforeOpening',
     secondsLeft: null,
+    dayProgress: 0,
     awaitingReady: true,
     readyFor: { day: 3, step: 'open' },
     selfReady: false,

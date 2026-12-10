@@ -17,6 +17,10 @@ export const DayStats = memo(function DayStats({ day, cash }: { day: DayHud; cas
       <div className="hud-figure hud-day">
         <dt className="visually-hidden">Day</dt>
         <dd>Day {day.number}</dd>
+        {/* How far through the open day: a line from dawn teal to sunset red, filled so far. */}
+        <span className="day-progress" aria-hidden="true">
+          <span style={{ width: `${Math.round(day.dayProgress * 100)}%` }} />
+        </span>
       </div>
       <div className="hud-figure hud-cash">
         <dt>Cash</dt>

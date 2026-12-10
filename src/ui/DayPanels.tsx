@@ -30,6 +30,18 @@ import { unlockRuleName } from './unlockText'
  * which the host's confirm buys, and the ready flow (both ready, the host confirms).
  */
 
+/** A little shop front with a striped awning, beside the clock's time. */
+function ShopIcon() {
+  return (
+    <svg className="day-clock-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+      <rect x="3" y="9" width="14" height="9" rx="1" fill="currentColor" opacity="0.9" />
+      <rect x="8" y="12" width="4" height="6" fill="var(--clock)" />
+      <path d="M2 4h16l1 5H1z" fill="#f08a3c" />
+      <path d="M5.2 4 4.5 9M10 4v5M14.8 4l.7 5" stroke="currentColor" strokeWidth="2" />
+    </svg>
+  )
+}
+
 /** The clock at the top centre. */
 export const DayClock = memo(function DayClock({
   day,
@@ -56,6 +68,7 @@ export const DayClock = memo(function DayClock({
   return (
     <section className={`day-clock phase-${day.phase}`} aria-label={`Day ${day.number}`}>
       <p className="day-clock-time" role="timer" aria-live="off">
+        <ShopIcon />
         {dayClockText(day)}
       </p>
       {hint && <p className="day-clock-hint">{hint}</p>}
