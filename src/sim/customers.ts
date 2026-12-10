@@ -236,11 +236,12 @@ function findWaitSpots(layout: StoreLayout): WaitSpots {
         const type = stationAt(layout, x + dx, y + dy)?.type
         return type === 'brushAisle' || type === 'sampleAisle'
       })
-      if (byAisle) browse.push({ x, y })
-      else if (!byEntrance) side.push({ x, y })
+      if (byAisle) browse.push(Object.freeze({ x, y }))
+      else if (!byEntrance) side.push(Object.freeze({ x, y }))
     }
   }
-  return { browse, side }
+  // Frozen: kept for the layout and shared by every caller.
+  return Object.freeze({ browse: Object.freeze(browse), side: Object.freeze(side) })
 }
 
 /** A collection spot: a customer tile in front of a desk station players hand paint across. */
@@ -266,7 +267,7 @@ export function collectionSpots(layout: StoreLayout): readonly CollectionSpot[] 
   return spots
 }
 
-function findCollectionSpots(layout: StoreLayout): CollectionSpot[] {
+function findCollectionSpots(layout: StoreLayout): readonly CollectionSpot[] {
   const spots: CollectionSpot[] = []
   for (const station of layout.stations) {
     if (station.type !== 'pickupArea' && station.type !== 'frontCounter') continue
@@ -278,10 +279,11 @@ function findCollectionSpots(layout: StoreLayout): CollectionSpot[] {
       )
       if (byQueue) continue
       if (spots.some((s) => sameTile(s.tile, tile))) continue
-      spots.push({ tile, stationId: station.id })
+      spots.push(Object.freeze({ tile: Object.freeze(tile), stationId: station.id }))
     }
   }
-  return spots
+  // Frozen: kept for the layout and shared by every caller.
+  return Object.freeze(spots)
 }
 
 /**

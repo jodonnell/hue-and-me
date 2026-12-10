@@ -163,11 +163,11 @@ export interface StoreDefinition {
 
 /** The parsed store grid, held in state so later phases can change it (warehouse, equipment). */
 export interface StoreLayout {
-  width: number
-  height: number
+  readonly width: number
+  readonly height: number
   /** Row-major: tile (x, y) is `tiles[y * width + x]`. */
-  tiles: Tile[]
-  stations: Station[]
+  readonly tiles: readonly Tile[]
+  readonly stations: readonly Station[]
 }
 
 export type PlayerId = 'p1' | 'p2'
@@ -959,7 +959,7 @@ export interface GameState {
   front: FrontStock
   unlocks: Unlocks
   /** Tiers of each store upgrade bought (6.9, see `upgrades.ts`). */
-  upgrades: Upgrades
+  upgrades: Readonly<Upgrades>
   /** Customers in the store, in arrival order (which is also queue order). */
   customers: Customer[]
   /** Orders taken, in order-number order. */

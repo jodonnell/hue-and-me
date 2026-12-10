@@ -47,7 +47,9 @@ export function createStoreLayout(definition: Config['store']): StoreLayout {
     }
   })
 
-  const layout: StoreLayout = { width, height, tiles, stations: [] }
+  // Stations are added one by one, each checked against those before it.
+  const stations: Station[] = []
+  const layout: StoreLayout = { width, height, tiles, stations }
   const ids = new Set<string>()
   for (const spec of definition.stations) {
     if (ids.has(spec.id)) throw new Error(`Duplicate station id "${spec.id}"`)
@@ -60,7 +62,7 @@ export function createStoreLayout(definition: Config['store']): StoreLayout {
       const other = stationAt(layout, x, y)
       if (other) throw new Error(`Stations "${spec.id}" and "${other.id}" overlap at (${x}, ${y})`)
     }
-    layout.stations.push({ ...spec })
+    stations.push({ ...spec })
   }
   return layout
 }

@@ -465,14 +465,30 @@ function nextTile(
   const { layout } = state
   const { width, height } = layout
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height
-  if (!inside(to.x, to.y)) return null
+  if (from.x === to.x && from.y === to.y) return to
+  // Off the grid counts as solid, so a walk never reaches a `from` out there.
+  if (!inside(from.x, from.y)) return null
   const solid = solidTiles(layout)
-  /** Each reached tile's step towards `to` (its index), -1 for `to`, -2 if not reached. */
+  /** Each reached tile's step towards `to` (its index), -1 for `to` itself, -2 if not reached. */
   const prev = new Int32Array(width * height).fill(-2)
-  const start = to.y * width + to.x
   const target = from.y * width + from.x
-  prev[start] = -1
-  const queue = [start]
+  const queue: number[] = []
+  const reach = (x: number, y: number, step: number) => {
+    if (!inside(x, y)) return
+    const n = y * width + x
+    if (prev[n] !== -2 || solid[n]) return
+    if (n !== target && blocked.has(`${x},${y}`)) return
+    prev[n] = step
+    queue.push(n)
+  }
+  if (inside(to.x, to.y)) {
+    // `to` itself is where the walk starts, solid (a station) or not.
+    prev[to.y * width + to.x] = -1
+    queue.push(to.y * width + to.x)
+  } else {
+    // A `to` off the grid: the walk starts from its neighbours on it.
+    for (const [dx, dy] of STEPS) reach(to.x + dx, to.y + dy, -1)
+  }
   for (let head = 0; head < queue.length; head++) {
     const index = queue[head]
     if (index === target) {
@@ -481,16 +497,7 @@ function nextTile(
     }
     const x = index % width
     const y = Math.floor(index / width)
-    for (const [dx, dy] of STEPS) {
-      const nx = x + dx
-      const ny = y + dy
-      if (!inside(nx, ny)) continue
-      const n = ny * width + nx
-      if (prev[n] !== -2 || solid[n]) continue
-      if (n !== target && blocked.has(`${nx},${ny}`)) continue
-      prev[n] = index
-      queue.push(n)
-    }
+    for (const [dx, dy] of STEPS) reach(x + dx, y + dy, index)
   }
   return null
 }
