@@ -7,9 +7,9 @@ import {
   isDirection,
   isMovableStation,
   placementProblem,
-  stationLabel,
   turnedFootprint,
 } from './equipment'
+import { stationLabel } from './stationNames'
 import { log } from './log'
 import { cartMachines, projectedLayout } from './purchasing'
 import { clearPlayersFromStations } from './storage'

@@ -3,7 +3,16 @@ import { ok, refuse, type Outcome } from './outcome'
 import { carriedCan } from './cans'
 import { CONFIG, secondsToTicks, type Config } from './config'
 import { collectionSpotOf } from './customers'
-import { addStats, recordMixBonus, recordSale, recordTip, type Sale } from './ledger'
+import {
+  addStats,
+  recordMixBonus,
+  recordSale,
+  recordTip,
+  satisfactionPoints,
+  tipFor,
+  walkOutTipFor,
+  type Sale,
+} from './ledger'
 import { log } from './log'
 import { assignedItemKeys, canCountsForItem, orderItemPrice, orderTotal } from './orders'
 import {
@@ -609,39 +618,6 @@ export function deliveryRefusal(
   return plan.ok ? null : plan.reason
 }
 
-/**
- * The tip for an order (the Pricing spec): a percent of its total by the share of patience the
- * customer has left, rounded once to whole dollars, half up.
- */
-export function tipFor(
-  total: number,
-  customer: Readonly<Pick<Customer, 'patience' | 'patienceTotal'>>,
-  config: Config = CONFIG
-): number {
-  const share = customer.patience / Math.max(1, customer.patienceTotal)
-  const tier = config.pricing.tips.find((t) => share >= t.minShare)
-  return tier ? roundDollars((total * tier.percent) / 100) : 0
-}
-
-/**
- * A served customer's satisfaction (the Pricing spec, revised in 4.4), in basis points
- * (hundredths of a percent, 0 to 10000), so the day's average is rounded only once, when it's
- * shown: full marks if they were still happy when their order completed (at least
- * `CONFIG.customers.moods.happy` of their patience left, the share that also earns the full tip),
- * else in proportion to what they had left.
- * Making paint takes time (at least about 30 s a can with 15 s of shaking, out of 110 s for the
- * simplest color), so the share left alone could never come near full marks.
- */
-export function satisfactionPoints(
-  customer: Readonly<Pick<Customer, 'patience' | 'patienceTotal'>>,
-  config: Config = CONFIG
-): number {
-  const share = customer.patience / Math.max(1, customer.patienceTotal)
-  const full = config.customers.moods.happy
-  const scaled = Number.isFinite(full) && full > 0 ? share / full : share > 0 ? 1 : 0
-  return Math.min(10_000, Math.max(0, Math.round(scaled * 10_000)))
-}
-
 function addMoneyEvent(
   state: GameState,
   amount: number,
@@ -663,17 +639,6 @@ function addMoneyEvent(
     moneyEvents: [...state.moneyEvents, event].slice(-Math.max(1, config.delivery.maxMoneyEvents)),
     nextMoneyEventId: state.nextMoneyEventId + 1,
   }
-}
-
-/**
- * The extra tip for walking out to the customer (the Pricing spec): `walkOutTipPercent` of the
- * order total, rounded once to whole dollars, half up.
- */
-export function walkOutTipFor(total: number, config: Config = CONFIG): number {
-  const percent = Number.isFinite(config.pricing.walkOutTipPercent)
-    ? Math.max(0, config.pricing.walkOutTipPercent)
-    : 0
-  return roundDollars((total * percent) / 100)
 }
 
 /**

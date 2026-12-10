@@ -711,6 +711,14 @@ function baseStationOf(state: GameState, can: Readonly<Can>) {
 }
 
 /**
+ * Why `liquid` can't be poured at the base station with `resinInCanister` hundredths of an ounce
+ * in its resin canister (water never runs out), or `null` if it can.
+ */
+export function baseCanisterProblem(liquid: BaseLiquidId, resinInCanister: number): string | null {
+  return liquid === 'resin' && resinInCanister < 1 ? 'The resin canister is empty.' : null
+}
+
+/**
  * Pours up to `units` hundredths of an ounce of water or resin into a can at the base station
  * (8.1): water without limit, resin from the station's own canister (8.4, `FrontStock.resin`), as
  * much as that and the can's room allow (`poured`). Refused when nothing can go in.
@@ -725,8 +733,9 @@ export function pourBaseLiquid(
   const can = findCan(state, canId)
   if (!can) return refuse('No such can.')
   if (!baseStationOf(state, can)) return refuse('Put the can in the base station first.')
+  const empty = baseCanisterProblem(liquid, state.front.resin)
+  if (empty) return refuse(empty)
   const left = liquid === 'resin' ? state.front.resin : Number.MAX_SAFE_INTEGER
-  if (left < 1) return refuse('The resin canister is empty.')
   const result = pourBaseInto(can, liquid, Math.min(units, left), config)
   if (!result.ok) return result
   const poured = result.value[liquid] - can[liquid]

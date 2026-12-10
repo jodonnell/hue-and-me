@@ -1,9 +1,11 @@
 import { findPlayer } from './gameState'
 import { CONFIG, type Config } from './config'
-import { machineCounts, machineName, stationTypeName } from './equipment'
+import { machineCounts } from './equipment'
+import { stationLabel } from './stationNames'
 import { findFocus } from './interaction'
 import { PRODUCT_IDS, isBaseSupply, isIngredientProduct, productUnlocked } from './products'
-import { productName, stockWarnings } from './purchasing'
+import { stockWarnings } from './forecast'
+import { productName } from './purchasing'
 import { tileAt } from './store'
 import type { GameState, PlayerId, ProductId, Station, StationType } from './types'
 
@@ -270,12 +272,11 @@ export function pingTargetPoint(
 
 /** A station's name in a sentence, numbered when the store has more than one: "the shaker 2". */
 function stationName(state: GameState, station: Readonly<Station>, config: Config): string {
+  const label = stationLabel(station, config)
   const kind = station.machine
-  if (!kind) return `the ${stationTypeName(station.type)}`
-  const name = machineName(kind, config).toLowerCase()
-  if (machineCounts(state.layout)[kind] < 2) return `the ${name}`
+  if (!kind || machineCounts(state.layout)[kind] < 2) return label
   const number = /-(\d+)$/.exec(station.id)?.[1]
-  return number ? `the ${name} ${number}` : `the ${name}`
+  return number ? `${label} ${number}` : label
 }
 
 /** Stations whose slots hold cans set down for a while (a ping at a slot means its can). */

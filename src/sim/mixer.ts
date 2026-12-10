@@ -1,6 +1,7 @@
 import { findPlayer, holdsCan, replaceCan, updatePlayer } from './gameState'
 import { ok, refuse, rejectCommand, settle, type Outcome } from './outcome'
 import {
+  baseCanisterProblem,
   baseOpen,
   canInSlot,
   pigmentProblem,
@@ -486,8 +487,7 @@ export function basePourProblem(
 ): string | null {
   if (!baseOpen(can)) return panelProblem({ type: 'baseStation' }, can)
   if (mixTotal(can) >= canCapacityUnits(config)) return 'The can is full.'
-  if (liquid === 'resin' && resinInCanister < 1) return 'The resin canister is empty.'
-  return null
+  return baseCanisterProblem(liquid, resinInCanister)
 }
 
 /** Lets go of players whose mixer panel's can is no longer in that mixer. */

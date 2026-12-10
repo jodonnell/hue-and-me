@@ -3,7 +3,7 @@ import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, OUNCE_UNITS, type Config } from './config'
 import { roundDollars } from './paint'
 import { PRODUCT_IDS, byTheOunce, stockUnits, unitCost } from './products'
-import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './types'
+import type { CanContents, ClosingValue, Customer, GameState, Stock, StoreStats } from './types'
 
 /*
  * The books (the Pricing spec): every change to the shared cash and every money total goes
@@ -146,7 +146,8 @@ export function keptValue(
 
 /**
  * Raw materials on hand at material cost, in whole dollars: empty cans (lids included), resin and
- * matting powder (8.1) and ingredient ounces. For the economy simulation (3.7); not shown yet.
+ * matting powder (8.1) and ingredient ounces. Not shown in the game: the ledger tests use it to
+ * check that material value is accounted for.
  */
 export function stockValue(stock: Readonly<Stock>, config: Config = CONFIG): number {
   // Whole units (cans, scoops) and hundredths of an ounce summed apart, the ounces divided once.
@@ -315,4 +316,51 @@ export function recordCredit(
  */
 export function recordClosing(state: GameState, day: number, config: Config = CONFIG): GameState {
   return { ...state, closing: { day, ...keptValue(state.cans, config) } }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tips and satisfaction
+
+/**
+ * The tip for an order (the Pricing spec): a percent of its total by the share of patience the
+ * customer has left, rounded once to whole dollars, half up.
+ */
+export function tipFor(
+  total: number,
+  customer: Readonly<Pick<Customer, 'patience' | 'patienceTotal'>>,
+  config: Config = CONFIG
+): number {
+  const share = customer.patience / Math.max(1, customer.patienceTotal)
+  const tier = config.pricing.tips.find((t) => share >= t.minShare)
+  return tier ? roundDollars((total * tier.percent) / 100) : 0
+}
+
+/**
+ * A served customer's satisfaction (the Pricing spec, revised in 4.4), in basis points
+ * (hundredths of a percent, 0 to 10000), so the day's average is rounded only once, when it's
+ * shown: full marks if they were still happy when their order completed (at least
+ * `CONFIG.customers.moods.happy` of their patience left, the share that also earns the full tip),
+ * else in proportion to what they had left.
+ * Making paint takes time (at least about 30 s a can with 15 s of shaking, out of 110 s for the
+ * simplest color), so the share left alone could never come near full marks.
+ */
+export function satisfactionPoints(
+  customer: Readonly<Pick<Customer, 'patience' | 'patienceTotal'>>,
+  config: Config = CONFIG
+): number {
+  const share = customer.patience / Math.max(1, customer.patienceTotal)
+  const full = config.customers.moods.happy
+  const scaled = Number.isFinite(full) && full > 0 ? share / full : share > 0 ? 1 : 0
+  return Math.min(10_000, Math.max(0, Math.round(scaled * 10_000)))
+}
+
+/**
+ * The extra tip for walking out to the customer (the Pricing spec): `walkOutTipPercent` of the
+ * order total, rounded once to whole dollars, half up.
+ */
+export function walkOutTipFor(total: number, config: Config = CONFIG): number {
+  const percent = Number.isFinite(config.pricing.walkOutTipPercent)
+    ? Math.max(0, config.pricing.walkOutTipPercent)
+    : 0
+  return roundDollars((total * percent) / 100)
 }
