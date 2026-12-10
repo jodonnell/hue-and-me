@@ -3,7 +3,7 @@ import { emptyStock, startingStock } from './cans'
 import { CONFIG, type Config } from './config'
 import { advanceCustomers } from './customers'
 import { advanceDay, newDay, productionOpen, setDayReady, setEndDayVote } from './days'
-import { advanceDepartures, emptyStats, expireMoneyEvents } from './delivery'
+import { advanceDepartures, expireMoneyEvents } from './delivery'
 import { advanceAutoLids, advanceHammering, advanceShakers } from './finishing'
 import {
   applyAction,
@@ -12,7 +12,7 @@ import {
   isKeyCommand,
   seenFocusMatches,
 } from './interaction'
-import { noClosingValue } from './ledger'
+import { noClosingValue, zeroStats } from './ledger'
 import { rejectCommand, settle } from './outcome'
 import { applyMixerCommand, expireMixerLocks, holdPour, movementInput, pourAtPanel } from './mixer'
 import { IDLE_INPUT, isPlayerPlacementFree, movePlayer, sanitizeInput } from './movement'
@@ -91,7 +91,7 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
     day: newDay(config.debug.startDay, seed),
     cash: config.debug.startBroke ? 0 : config.pricing.startingCash,
     creditOwed: 0,
-    stats: emptyStats(),
+    stats: zeroStats(),
     closing: noClosingValue(),
     moneyEvents: [],
     nextMoneyEventId: 1,

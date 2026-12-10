@@ -122,7 +122,7 @@ export interface CampaignState {
 }
 
 /** The day a continued campaign starts on (see `CampaignState.day`). */
-export function dayToContinue(game: Pick<GameState, 'day'>): number {
+function dayToContinue(game: Pick<GameState, 'day'>): number {
   const over = game.day.phase === 'lightsOut' || game.day.phase === 'results'
   return game.day.number + (over ? 1 : 0)
 }
@@ -134,7 +134,7 @@ export function dayToContinue(game: Pick<GameState, 'day'>): number {
  * set aside for an order are plain finished paint again. When the review was carried out, its
  * closing figures are recorded too, so they match the cans saved.
  */
-export function settleForSave(game: GameState, config: Config = CONFIG): GameState {
+function settleForSave(game: GameState, config: Config = CONFIG): GameState {
   const reviewed = settleReview(game, config)
   const settled: GameState = {
     ...reviewed,

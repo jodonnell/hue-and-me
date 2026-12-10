@@ -75,7 +75,7 @@ export function mixerLockOf(state: GameState, playerId: PlayerId): MixerLock | n
 }
 
 /** True if a player's movement is ignored this tick (they're at the mixer panel). */
-export function heldInPlace(player: Readonly<Player>): boolean {
+function heldInPlace(player: Readonly<Player>): boolean {
   return player.mixerLock !== null
 }
 
@@ -119,7 +119,7 @@ export function activePours(state: Pick<GameState, 'players'>): ActivePour[] {
 }
 
 /** The player with the panel open at a mixer slot, if any. */
-export function mixerUser(state: GameState, stationId: string, slot: number): Player | undefined {
+function mixerUser(state: GameState, stationId: string, slot: number): Player | undefined {
   return state.players.find(
     (p) => p.mixerLock !== null && p.mixerLock.stationId === stationId && p.mixerLock.slot === slot
   )
@@ -141,7 +141,7 @@ export function slotBusyReason(
 }
 
 /** True if the can can go through the mixer panel (8.1: its base is mixed, and no lid). */
-export function canBeMixed(can: Readonly<Pick<CanContents, 'state'>>): boolean {
+function canBeMixed(can: Readonly<Pick<CanContents, 'state'>>): boolean {
   return readyForPigments(can)
 }
 
@@ -154,7 +154,7 @@ export function hasPanel(station: Readonly<Pick<Station, 'type'>>): boolean {
  * True if `station`'s panel works on the can (8.1): the base station a can whose base isn't mixed
  * yet, a mixer one whose base is (and no lid).
  */
-export function panelTakes(
+function panelTakes(
   station: Readonly<Pick<Station, 'type'>>,
   can: Readonly<Pick<CanContents, 'state'>>
 ): boolean {
@@ -247,7 +247,7 @@ export function emptyMixerCan(
  * "Take the can": closes the player's mixer panel and puts its can in their hands, as it is.
  * Refused if the can is gone or their hands are full.
  */
-export function takeFromMixer(state: GameState, playerId: PlayerId): Outcome<GameState> {
+function takeFromMixer(state: GameState, playerId: PlayerId): Outcome<GameState> {
   const lock = mixerLockOf(state, playerId)
   if (!lock) return refuse('The mixer panel is not open.')
   const can = lockedCan(state, lock)
@@ -456,7 +456,7 @@ export function applyMixerCommand(
 }
 
 /** Adds a scoop of matting powder to the can at the player's open base station panel (8.1). */
-export function scoopAtPanel(
+function scoopAtPanel(
   state: GameState,
   playerId: PlayerId,
   config: Config = CONFIG

@@ -32,6 +32,7 @@ import {
   isBundle,
   pickupPlacement,
   placeInPickup,
+  deliveryRefusal,
   planDelivery,
   takeFromPickup,
 } from './delivery'
@@ -117,7 +118,7 @@ export function focusActs(
 }
 
 /** True if two focuses name the same station, slot and action (`null` matches only `null`). */
-export function sameFocus(a: Readonly<Focus> | null, b: Readonly<Focus> | null): boolean {
+function sameFocus(a: Readonly<Focus> | null, b: Readonly<Focus> | null): boolean {
   if (a === null || b === null) return a === b
   return a.stationId === b.stationId && a.slot === b.slot && a.action === b.action
 }
@@ -354,7 +355,7 @@ function pickupActions(
  * The point on a desk station's working-side edge straight across from one of its customer
  * tiles: where a player behind the desk reaches to hand paint over to a customer standing there.
  */
-export function acrossDeskPoint(
+function acrossDeskPoint(
   station: Readonly<Station>,
   tile: Readonly<{ x: number; y: number }>,
   config: Config = CONFIG
@@ -519,8 +520,7 @@ export function unavailableReason(
   if (!station) {
     const customer = state.customers.find((c) => c.id === focus.stationId)
     if (!customer) return null
-    const plan = planDelivery(state, playerId, customer, config)
-    return plan.ok ? null : plan.reason
+    return deliveryRefusal(state, playerId, customer, config)
   }
   const carrying = findPlayer(state, playerId)?.carrying ?? null
   if (carrying && station.type !== 'register') {

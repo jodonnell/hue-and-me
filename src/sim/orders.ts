@@ -277,7 +277,7 @@ export function matchItemsToCans(state: GameState, config: Config = CONFIG): Ite
 }
 
 /** Which items have a can on its way (`matchItemsToCans`), as `"order/item"` keys. */
-export function itemsInProgress(state: GameState, config: Config = CONFIG): Set<string> {
+function itemsInProgress(state: GameState, config: Config = CONFIG): Set<string> {
   return new Set(matchItemsToCans(state, config).map((m) => `${m.orderNumber}/${m.item}`))
 }
 

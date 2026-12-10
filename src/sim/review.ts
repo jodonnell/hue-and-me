@@ -292,7 +292,7 @@ export interface DayResults {
 }
 
 /** Material cost of the cans the review will throw away (0 outside the results). */
-export function pendingWaste(state: Pick<GameState, 'cans' | 'day'>): number {
+function pendingWaste(state: Pick<GameState, 'cans' | 'day'>): number {
   if (state.day.phase !== 'results') return 0
   const marked = new Set(state.day.discard)
   return cansValue(state.cans.filter((c) => marked.has(c.id)))
@@ -303,7 +303,7 @@ export function pendingWaste(state: Pick<GameState, 'cans' | 'day'>): number {
  * (work in progress), as confirming will record them (`recordClosing`). Outside the results
  * nothing is marked, so that's every can.
  */
-export function keptValues(
+function keptValues(
   state: Pick<GameState, 'cans' | 'day'>,
   config: Config = CONFIG
 ): { storedValue: number; workInProgress: number } {

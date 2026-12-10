@@ -220,7 +220,7 @@ export function openStore(state: GameState, config: Config = CONFIG): GameState 
  * paint where they are; collection spots clear; anyone at a mixer panel is let go (their pour,
  * if already started, waits in the mixer for tomorrow); started disposals are dropped.
  */
-export function turnLightsOut(state: GameState, config: Config = CONFIG): GameState {
+function turnLightsOut(state: GameState, config: Config = CONFIG): GameState {
   const staying = state.customers.filter((c) => c.phase !== 'leaving')
   const lostOrders = new Set(
     staying.flatMap((c) => (c.orderNumber === null ? [] : [c.orderNumber]))

@@ -250,7 +250,7 @@ export function cartTotal(cart: readonly Readonly<CartLine>[], config: Config = 
 }
 
 /** The cart's cost by purchase category, in whole dollars (categories with nothing left out). */
-export function cartCategoryTotals(
+function cartCategoryTotals(
   cart: readonly Readonly<CartLine>[],
   config: Config = CONFIG
 ): Partial<Record<PurchaseCategory, number>> {
@@ -377,7 +377,7 @@ function withoutShelfPurchase(
 }
 
 /** The expansions in the cart (indexes into `CONFIG.expansions`), in order. */
-export function cartExpansions(cart: readonly Readonly<CartLine>[]): number[] {
+function cartExpansions(cart: readonly Readonly<CartLine>[]): number[] {
   return cart.filter((line) => line.product === 'expansion').map((line) => line.pack)
 }
 
@@ -385,7 +385,7 @@ export function cartExpansions(cart: readonly Readonly<CartLine>[]): number[] {
  * How many expansions the store has once the cart is bought: the last one in it (they're bought
  * in order), or `owned` without one.
  */
-export function projectedExpansions(owned: number, cart: readonly Readonly<CartLine>[]): number {
+function projectedExpansions(owned: number, cart: readonly Readonly<CartLine>[]): number {
   const bought = cartExpansions(cart)
   return bought.length > 0 ? Math.max(owned, bought[bought.length - 1] + 1) : owned
 }
@@ -480,7 +480,7 @@ function machinesProblem(
 }
 
 /** Units of `product` the cart brings. */
-export function cartUnits(
+function cartUnits(
   cart: readonly Readonly<CartLine>[],
   product: ProductId,
   config: Config = CONFIG
@@ -518,7 +518,7 @@ export interface StockCapacity {
 }
 
 /** The most of a product the store keeps, in its stock units. */
-export function capacityUnits(capacity: Readonly<StockCapacity>, product: ProductId): number {
+function capacityUnits(capacity: Readonly<StockCapacity>, product: ProductId): number {
   if (product === 'emptyCans') return capacity.emptyCans
   if (product === 'resin') return toUnits(capacity.resinOunces)
   if (product === 'powder') return capacity.powderScoops
@@ -935,7 +935,7 @@ export function dayForecast(
  * The unlocks the forecast day will have as far as is known now: at the results, tomorrow's
  * (today's totals; tonight's purchases aren't made yet), otherwise today's.
  */
-export function forecastUnlocks(
+function forecastUnlocks(
   state: Pick<GameState, 'day' | 'unlocks' | 'stats'>,
   config: Config = CONFIG
 ): Unlocks {

@@ -131,25 +131,12 @@ export function withExpansions(
   }
 }
 
-/** The expansion with this id, if any. */
-export function expansionById(
-  id: ExpansionId,
-  config: Config = CONFIG
-): Config['expansions'][number] | undefined {
-  return config.expansions.find((e) => e.id === id)
-}
-
 /** True if the shop may sell this expansion (it's unlocked; still bought in order). */
 export function expansionUnlocked(
   unlocks: Readonly<Pick<Unlocks, 'expansions'>>,
   id: ExpansionId
 ): boolean {
   return unlocks.expansions.includes(id)
-}
-
-/** True if `value` names an expansion. */
-export function isExpansionId(value: unknown, config: Config = CONFIG): value is ExpansionId {
-  return typeof value === 'string' && config.expansions.some((e) => e.id === value)
 }
 
 /**

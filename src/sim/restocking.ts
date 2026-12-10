@@ -109,7 +109,7 @@ export function frontLimit(product: ProductId, config: Config = CONFIG): number 
 }
 
 /** True if the layout has a base station (8.4: the front's resin and powder are its). */
-export function hasBaseStation(layout: Readonly<StoreLayout>): boolean {
+function hasBaseStation(layout: Readonly<StoreLayout>): boolean {
   return layout.stations.some((s) => s.type === 'baseStation')
 }
 
@@ -149,7 +149,7 @@ export function frontAmount(front: Readonly<FrontStock>, product: ProductId): nu
 }
 
 /** The mixers in a layout (starting and bought). */
-export function mixerStations(layout: Readonly<StoreLayout>): Station[] {
+function mixerStations(layout: Readonly<StoreLayout>): Station[] {
   return layout.stations.filter((s) => s.type === 'mixer')
 }
 
@@ -196,7 +196,7 @@ export function fillFront(
  * The front with only the canisters of mixers still in the layout; the rest (a mixer that no
  * longer exists) and what they held, as material cost in whole dollars.
  */
-export function keepStandingCanisters(
+function keepStandingCanisters(
   front: Readonly<FrontStock>,
   layout: Readonly<StoreLayout>,
   config: Config = CONFIG
@@ -212,7 +212,7 @@ export function keepStandingCanisters(
 }
 
 /** The material cost of ingredient amounts, in whole dollars (rounded once). */
-export function ouncesCost(ounces: Readonly<Ounces>, config: Config = CONFIG): number {
+function ouncesCost(ounces: Readonly<Ounces>, config: Config = CONFIG): number {
   const cost = INGREDIENT_IDS.reduce((sum, id) => sum + ounces[id] * ounceCost(id, config), 0)
   return roundDollars(cost / OUNCE_UNITS)
 }

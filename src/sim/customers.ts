@@ -386,11 +386,6 @@ export function patienceShare(customer: Readonly<Pick<Customer, 'patience' | 'pa
   return Math.min(1, Math.max(0, customer.patience / Math.max(1, customer.patienceTotal)))
 }
 
-/** The order with this number, if any. */
-export function orderByNumber(state: Pick<GameState, 'orders'>, orderNumber: number) {
-  return state.orders.find((o) => o.number === orderNumber)
-}
-
 /** Picks one of `items` with the RNG. Needs a non-empty list. */
 function pick<T>(rng: RngState, items: readonly T[]): { value: T; rng: RngState } {
   const next = nextInt(rng, 0, items.length)
@@ -695,7 +690,7 @@ function walk(
 }
 
 /** Wait spots no customer has picked: by an aisle if any are free, else to the side. */
-export function freeWaitSpots(state: Pick<GameState, 'customers' | 'layout'>): TilePoint[] {
+function freeWaitSpots(state: Pick<GameState, 'customers' | 'layout'>): TilePoint[] {
   const taken = state.customers.flatMap((c) => (c.waitSpot ? [c.waitSpot] : []))
   const free = (list: readonly TilePoint[]) =>
     list.filter((t) => !taken.some((o) => sameTile(o, t)))
@@ -705,7 +700,7 @@ export function freeWaitSpots(state: Pick<GameState, 'customers' | 'layout'>): T
 }
 
 /** Why a customer can't come in right now, or `null` if one can. */
-export function arrivalProblem(state: GameState, config: Config = CONFIG): string | null {
+function arrivalProblem(state: GameState, config: Config = CONFIG): string | null {
   if (state.day.phase !== 'open') return 'The store is closed.'
   const settings = customerSettings(config)
   if (state.customers.length >= settings.maxInStore) return 'The store is full.'

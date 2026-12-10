@@ -43,7 +43,7 @@ export interface BuiltShelf {
 }
 
 /** True if the unit is in the starting store (it isn't bought). */
-export function isStartingShelf(id: string, config: Config = CONFIG): boolean {
+function isStartingShelf(id: string, config: Config = CONFIG): boolean {
   return config.store.stations.some((s) => s.id === id && s.type === 'shelf')
 }
 
@@ -68,7 +68,7 @@ export function startingShelves(config: Config = CONFIG): BuiltShelf[] {
 }
 
 /** Shelf purchases that `shelves` took: a unit bought (not a starting one) and an upgrade each. */
-export function shelfPurchasesIn(shelves: readonly BuiltShelf[], config: Config = CONFIG): number {
+function shelfPurchasesIn(shelves: readonly BuiltShelf[], config: Config = CONFIG): number {
   return shelves.reduce(
     (n, s) =>
       n +
@@ -151,7 +151,7 @@ export function withShelfPurchase(
  * True if `shelves` is a shelf the store can have: known units, each once, every starting unit
  * among them, each with `startingSlots` or `upgradedSlots`.
  */
-export function isValidShelves(shelves: readonly BuiltShelf[], config: Config = CONFIG): boolean {
+function isValidShelves(shelves: readonly BuiltShelf[], config: Config = CONFIG): boolean {
   const { startingSlots, upgradedSlots } = config.storage
   const ids = new Set(shelves.map((s) => s.id))
   return (
@@ -183,7 +183,7 @@ function overlaps(a: Readonly<Station> | Readonly<ShelfUnit>, b: Readonly<ShelfU
 }
 
 /** A shelf unit as a station with `slots`, where config puts it. */
-export function shelfUnitStation(unit: Readonly<ShelfUnit>, slots: number): Station {
+function shelfUnitStation(unit: Readonly<ShelfUnit>, slots: number): Station {
   return {
     id: unit.id,
     type: 'shelf',

@@ -3,7 +3,7 @@ import { ok, refuse, type Outcome } from './outcome'
 import { carriedCan } from './cans'
 import { CONFIG, secondsToTicks, type Config } from './config'
 import { collectionSpotOf } from './customers'
-import { addStats, recordMixBonus, recordSale, recordTip, zeroStats, type Sale } from './ledger'
+import { addStats, recordMixBonus, recordSale, recordTip, type Sale } from './ledger'
 import { log } from './log'
 import { assignedItemKeys, canCountsForItem, orderItemPrice, orderTotal } from './orders'
 import {
@@ -34,7 +34,6 @@ import type {
   OrderItem,
   PlayerId,
   Station,
-  StoreStats,
 } from './types'
 
 /*
@@ -74,11 +73,6 @@ import type {
  * Closed orders are counted in `stats` and dropped from `orders` straight away, so the order cap
  * and snapshot limits only ever count open ones.
  */
-
-/** Running totals of a new campaign. */
-export function emptyStats(): StoreStats {
-  return zeroStats()
-}
 
 /** Every can a player is carrying (one, or a bundle), in can order. */
 export function carriedCans(state: Pick<GameState, 'cans'>, playerId: PlayerId): Can[] {
@@ -315,7 +309,7 @@ export function bundleSlotOf(
 }
 
 /** True if a player is carrying (part of) an order's bundle. */
-export function bundleIsCarried(state: Pick<GameState, 'cans'>, orderNumber: number): boolean {
+function bundleIsCarried(state: Pick<GameState, 'cans'>, orderNumber: number): boolean {
   return state.cans.some((c) => c.assignment?.order === orderNumber && c.location.kind === 'player')
 }
 

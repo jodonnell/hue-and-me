@@ -101,16 +101,6 @@ const ID_PREFIXES: Readonly<Record<MachineKind, string>> = {
   supplyRack: 'supply-rack',
 }
 
-/** True if `value` names a machine. */
-export function isMachineKind(value: unknown): value is MachineKind {
-  return typeof value === 'string' && MACHINE_KINDS.includes(value as MachineKind)
-}
-
-/** What a machine is and how it works. */
-export function machineSpec(kind: MachineKind, config: Config = CONFIG): Readonly<MachineSpec> {
-  return config.machines[kind]
-}
-
 /** A machine's name, e.g. "Express shaker". */
 export function machineName(kind: MachineKind, config: Config = CONFIG): string {
   return config.machines[kind].name
@@ -218,7 +208,7 @@ function startingIds(config: Config): Set<string> {
 }
 
 /** True for a machine the players bought (not one the starting store came with). */
-export function isBoughtMachine(
+function isBoughtMachine(
   station: Readonly<Pick<Station, 'id' | 'machine'>>,
   config: Config = CONFIG
 ): boolean {
@@ -982,7 +972,7 @@ function unsellable(can: Readonly<Can>, config: Config): boolean {
 }
 
 /** The state of one machine slot (see `MachineStatus`). */
-export function machineSlotStatus(
+function machineSlotStatus(
   state: GameState,
   station: Readonly<Station>,
   slot: number,
@@ -1007,7 +997,7 @@ export function machineSlotStatus(
  * True for the machines with state indicators (mixers, lid stations and shakers): not the
  * worktable or the supply rack, which only hold cans or supplies.
  */
-export function hasIndicator(kind: MachineKind, config: Config = CONFIG): boolean {
+function hasIndicator(kind: MachineKind, config: Config = CONFIG): boolean {
   const { type } = config.machines[kind]
   return type === 'mixer' || type === 'lidStation' || type === 'shaker'
 }

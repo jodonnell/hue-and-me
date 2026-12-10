@@ -263,7 +263,7 @@ export interface MixError {
 }
 
 /** How far `mix` is from `target` (both in hundredths of an ounce), water and resin included. */
-export function mixError(mix: Readonly<Mix>, target: Readonly<Mix>): MixError {
+function mixError(mix: Readonly<Mix>, target: Readonly<Mix>): MixError {
   let max = Math.max(Math.abs(mix.water - target.water), Math.abs(mix.resin - target.resin))
   let total = Math.abs(mix.water - target.water) + Math.abs(mix.resin - target.resin)
   for (const id of INGREDIENT_IDS) {

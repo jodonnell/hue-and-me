@@ -11,7 +11,7 @@ import {
   cleanName,
   createStoreLayout,
   emptyCanContents,
-  emptyStats,
+  zeroStats,
   isConfigStationId,
   isDirection,
   isMachineId,
@@ -165,7 +165,7 @@ function migrateV2(save: Fields): Fields {
       ...campaign,
       carriedCans: [],
       cash: CONFIG.pricing.startingCash,
-      stats: emptyStats(),
+      stats: zeroStats(),
     },
   }
 }
@@ -194,7 +194,7 @@ function migrateV4(save: Fields): Fields {
   return {
     ...save,
     version: 5,
-    campaign: { ...campaign, stats: { ...emptyStats(), ...stats } },
+    campaign: { ...campaign, stats: { ...zeroStats(), ...stats } },
   }
 }
 
@@ -231,7 +231,7 @@ function migrateV5(save: Fields): Fields {
     version: 6,
     campaign: {
       ...campaign,
-      stats: isObject(stats) ? { ...emptyStats(), ...stats } : stats,
+      stats: isObject(stats) ? { ...zeroStats(), ...stats } : stats,
       closing,
     },
   }
@@ -263,9 +263,9 @@ function migrateV7(save: Fields): Fields {
   const campaign = field(save, 'campaign')
   if (!isObject(campaign)) return { ...save, version: 8 }
   const rawStats = field(campaign, 'stats')
-  const stats = isObject(rawStats) ? { ...emptyStats(), ...rawStats } : rawStats
+  const stats = isObject(rawStats) ? { ...zeroStats(), ...rawStats } : rawStats
   // Totals that won't pass the decoder count as nothing here: the decoder refuses the save.
-  const totals = emptyStats()
+  const totals = zeroStats()
   if (isObject(stats)) {
     for (const key of Object.keys(totals) as (keyof StoreStats)[]) {
       totals[key] = int(field(stats, key), 0, SAVE_CONFIG.maxMoney) ?? 0
@@ -294,8 +294,8 @@ function migrateV8(save: Fields): Fields {
   const campaign = field(save, 'campaign')
   if (!isObject(campaign)) return { ...save, version: 9 }
   const rawStats = field(campaign, 'stats')
-  const stats = isObject(rawStats) ? { ...emptyStats(), ...rawStats } : rawStats
-  const totals = emptyStats()
+  const stats = isObject(rawStats) ? { ...zeroStats(), ...rawStats } : rawStats
+  const totals = zeroStats()
   if (isObject(stats)) {
     for (const key of Object.keys(totals) as (keyof StoreStats)[]) {
       totals[key] = int(field(stats, key), 0, SAVE_CONFIG.maxMoney) ?? 0
@@ -357,7 +357,7 @@ function migrateV10(save: Fields): Fields {
   const campaign = field(save, 'campaign')
   if (!isObject(campaign)) return { ...save, version: 11 }
   const stats = field(campaign, 'stats')
-  const totals = emptyStats()
+  const totals = zeroStats()
   if (isObject(stats)) {
     for (const key of Object.keys(totals) as (keyof StoreStats)[]) {
       totals[key] = int(field(stats, key), 0, SAVE_CONFIG.maxMoney) ?? 0
@@ -429,7 +429,7 @@ function migrateV11(save: Fields): Fields {
     next.stock = { ...stock, ounces: scaleOunces(field(stock, 'ounces')) }
   }
   const stats = field(campaign, 'stats')
-  if (isObject(stats)) next.stats = { ...emptyStats(), ...stats }
+  if (isObject(stats)) next.stats = { ...zeroStats(), ...stats }
   return { ...save, version: 12, campaign: next }
 }
 
@@ -742,7 +742,7 @@ function decodeCarriedCans(value: unknown): CarriedCan[] | null {
 
 function decodeStats(value: unknown): StoreStats | null {
   if (!isObject(value)) return null
-  const stats = emptyStats()
+  const stats = zeroStats()
   for (const key of Object.keys(stats) as (keyof StoreStats)[]) {
     const amount = int(field(value, key), 0, SAVE_CONFIG.maxMoney)
     if (amount === null) return null

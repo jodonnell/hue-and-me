@@ -44,18 +44,13 @@ export const UPGRADE_IDS: readonly UpgradeId[] = [
   'autoLidTuneUp',
 ]
 
-/** True if `value` names a store upgrade. */
-export function isUpgradeId(value: unknown): value is UpgradeId {
-  return typeof value === 'string' && UPGRADE_IDS.includes(value as UpgradeId)
-}
-
 /** No upgrades bought (a new campaign). */
 export function noUpgrades(): Upgrades {
   return Object.fromEntries(UPGRADE_IDS.map((id) => [id, 0])) as Upgrades
 }
 
 /** The upgrade line with this id, if config has it. */
-export function upgradeLine(
+function upgradeLine(
   id: UpgradeId,
   config: Config = CONFIG
 ): Config['upgrades'][number] | undefined {
@@ -98,7 +93,7 @@ export function upgradePack(id: UpgradeId, tier: number, config: Config = CONFIG
 }
 
 /** How many tiers upgrade `id` has. */
-export function upgradeTierCount(id: UpgradeId, config: Config = CONFIG): number {
+function upgradeTierCount(id: UpgradeId, config: Config = CONFIG): number {
   return upgradeLine(id, config)?.tiers.length ?? 0
 }
 

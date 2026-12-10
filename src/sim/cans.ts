@@ -151,7 +151,7 @@ export function contentsOf(can: Readonly<CanContents>): CanContents {
 }
 
 /** True if there are pigments in the can (a lid goes on any can with paint, 5.4). */
-export function hasPaint(can: Readonly<Pick<CanContents, 'ounces'>>): boolean {
+function hasPaint(can: Readonly<Pick<CanContents, 'ounces'>>): boolean {
   return totalOunces(can.ounces) > 0
 }
 
@@ -175,7 +175,7 @@ export const SEALED_STATES: ReadonlySet<CanState> = new Set([
 ])
 
 /** States with a lid on that isn't hammered shut yet. */
-export const LOOSE_LID_STATES: ReadonlySet<CanState> = new Set(['looseLid', 'hammering'])
+const LOOSE_LID_STATES: ReadonlySet<CanState> = new Set(['looseLid', 'hammering'])
 
 /** True if the can's lid is on but not yet hammered shut. */
 export function canBeHammered(can: Readonly<Pick<CanContents, 'state'>>): boolean {
@@ -285,7 +285,7 @@ export function normalizeCanProgress<T extends CanContents>(can: T, config: Conf
 // Reading untrusted can data (snapshots and saves)
 
 /** Hundredths of an ounce of every ingredient, each a whole number from 0 to `max`, from untrusted data. */
-export function readOunces(value: unknown, max: number): Ounces | null {
+function readOunces(value: unknown, max: number): Ounces | null {
   if (!isFields(value)) return null
   const ounces = noOunces()
   for (const id of INGREDIENT_IDS) {

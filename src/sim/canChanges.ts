@@ -35,7 +35,7 @@ export function canHolder(can: Readonly<Pick<Can, 'location'>>): PlayerId | null
 }
 
 /** Whether a can has its lid on (loose, being hammered, sealed or further). */
-export function canHasLid(can: Readonly<Pick<Can, 'state'>>): boolean {
+function canHasLid(can: Readonly<Pick<Can, 'state'>>): boolean {
   return !OPEN_STATES.includes(can.state)
 }
 

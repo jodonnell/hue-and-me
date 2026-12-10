@@ -97,7 +97,7 @@ export function isStartingRule(rule: Readonly<UnlockRule>): boolean {
 }
 
 /** True if everything `rule` unlocks is already unlocked. */
-export function ruleGranted(
+function ruleGranted(
   unlocks: Readonly<Unlocks>,
   rule: Readonly<UnlockRule>,
   config: Config = CONFIG
@@ -119,7 +119,7 @@ export function ruleGranted(
  * True if the campaign meets `rule` on day `day` with these lifetime totals: the day reached, and
  * the lifetime sales, supplies bought (`suppliesTotal`) and cans sold it needs made (`ignoreTotals` checks the day alone).
  */
-export function ruleMet(
+function ruleMet(
   rule: Readonly<UnlockRule>,
   day: number,
   totals: Readonly<StoreStats>,
@@ -135,7 +135,7 @@ export function ruleMet(
 }
 
 /** `unlocks` with everything `rule` unlocks added (config order kept). */
-export function grantRule(
+function grantRule(
   unlocks: Readonly<Unlocks>,
   rule: Readonly<UnlockRule>,
   config: Config = CONFIG
@@ -193,7 +193,7 @@ export function startingUnlocks(config: Config = CONFIG): Unlocks {
 }
 
 /** True for a rule that unlocks nothing and only gives a notice (`UnlockRule.notice`). */
-export function noticeOnly(rule: Readonly<UnlockRule>, config: Config = CONFIG): boolean {
+function noticeOnly(rule: Readonly<UnlockRule>, config: Config = CONFIG): boolean {
   return Boolean(rule.notice) && ruleGranted(noUnlocks(), rule, config)
 }
 

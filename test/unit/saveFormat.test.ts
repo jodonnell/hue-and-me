@@ -13,7 +13,7 @@ import {
   CONFIG,
   canAmount,
   canMatchesItem,
-  emptyStats,
+  zeroStats,
   emptyCanContents,
   finishedCanContents,
   mixedBaseContents,
@@ -549,7 +549,7 @@ describe('format 3: cash, totals and carried cans', () => {
             ...sampleSave().campaign,
             carriedCans: [],
             cash: 150,
-            stats: emptyStats(),
+            stats: zeroStats(),
           },
         })
       ),
@@ -559,7 +559,7 @@ describe('format 3: cash, totals and carried cans', () => {
   it('keeps cash, totals and carried cans, and leaves out a carried can it cannot read', () => {
     setLogSink(() => {})
     const stats = {
-      ...emptyStats(),
+      ...zeroStats(),
       cansSold: 4,
       sales: 110,
       tips: 7,
@@ -622,11 +622,11 @@ describe('format 5: end-of-day results', () => {
         ...sampleSave(),
         campaign: {
           ...sampleSave().campaign,
-          stats: { ...emptyStats(), ...v4Stats },
+          stats: { ...zeroStats(), ...v4Stats },
           // Its can has no base (8.1), so it counts for nothing.
           closing: { day: 5, storedValue: 0, workInProgress: 0 },
           // Worked out again from day 6 and $110 of sales (3.6): not enough sales for Red yet.
-          unlocks: campaignUnlocks(6, { ...emptyStats(), ...v4Stats }),
+          unlocks: campaignUnlocks(6, { ...zeroStats(), ...v4Stats }),
           day: 6,
         },
       }),
@@ -635,7 +635,7 @@ describe('format 5: end-of-day results', () => {
 
   it('keeps every total of a format 5 save, and refuses a missing one', () => {
     const stats = {
-      ...emptyStats(),
+      ...zeroStats(),
       materialCost: 40,
       waste: 9,
       fulfilmentTicks: 3600,
@@ -677,7 +677,7 @@ describe('format 6: accounting', () => {
       })
     )
     expect(result.ok && result.save.campaign).toMatchObject({
-      stats: { ...emptyStats(), ...v5Stats },
+      stats: { ...zeroStats(), ...v5Stats },
       // Its cans (the shelf's Sky Blue, a carried empty Matte can) have no base (8.1): they
       // can't be read any more, so they count for nothing, and format 18 leaves them out.
       closing: { day: 3, storedValue: 0, workInProgress: 0 },
@@ -704,7 +704,7 @@ describe('format 6: accounting', () => {
         error: 'invalid',
       })
     }
-    const stats = { ...emptyStats(), walkOutTips: 3, spentOnCans: 15, spentOnStorage: 100 }
+    const stats = { ...zeroStats(), walkOutTips: 3, spentOnCans: 15, spentOnStorage: 100 }
     const parsed = parseSave(rawCampaign({ stats }))
     expect(parsed.ok && parsed.save.campaign.stats).toEqual(stats)
   })
@@ -804,7 +804,7 @@ describe('format 8: progression and supplier credit', () => {
       creditRepaid: _repaid,
       ...v7Stats
     } = {
-      ...emptyStats(),
+      ...zeroStats(),
       sales: 1600,
       spentOnCans: 400,
     }
@@ -829,13 +829,13 @@ describe('format 8: progression and supplier credit', () => {
     const day1 = load(1)
     expect(day1.ok && day1.save.campaign).toMatchObject({
       creditOwed: 0,
-      stats: { ...emptyStats(), sales: 1600, spentOnCans: 400 },
+      stats: { ...zeroStats(), sales: 1600, spentOnCans: 400 },
       // Lined up with day 1 of the progression: the start colors only.
       unlocks: { ...startingUnlocks(), orderSize: 1 },
     })
     const day11 = load(11)
     expect(day11.ok && day11.save.campaign.unlocks).toEqual(
-      campaignUnlocks(11, { ...emptyStats(), sales: 1600, spentOnCans: 400 })
+      campaignUnlocks(11, { ...zeroStats(), sales: 1600, spentOnCans: 400 })
     )
     expect(day11.ok && day11.save.campaign.unlocks).toMatchObject({
       ingredients: ['white', 'yellow', 'blue', 'red', 'black'],
@@ -847,7 +847,7 @@ describe('format 8: progression and supplier credit', () => {
   it('keeps the credit owed and the unlocked order size, and refuses broken ones', () => {
     const owed = parseSave(rawCampaign({ creditOwed: 66 }))
     expect(owed.ok && owed.save.campaign.creditOwed).toBe(66)
-    const stats = { ...emptyStats(), creditTaken: 55, creditRepaid: 30 }
+    const stats = { ...zeroStats(), creditTaken: 55, creditRepaid: 30 }
     const parsed = parseSave(rawCampaign({ stats, creditOwed: 36 }))
     expect(parsed.ok && parsed.save.campaign.stats).toEqual(stats)
     for (const bad of [undefined, null, -1, 2.5, '66']) {
@@ -872,7 +872,7 @@ describe('format 9: equipment', () => {
     delete campaign.machines
     const { machines: _machines, ...v8Unlocks } = startingUnlocks()
     void _machines
-    const { spentOnEquipment: _spent, ...v8Stats } = { ...emptyStats(), sales: 900 }
+    const { spentOnEquipment: _spent, ...v8Stats } = { ...zeroStats(), sales: 900 }
     void _spent
     return legacy({
       ...raw(),
@@ -885,7 +885,7 @@ describe('format 9: equipment', () => {
     const early = parseSave(v8Save(3))
     expect(early.ok && early.save.campaign).toMatchObject({
       machines: [],
-      stats: { ...emptyStats(), sales: 900, spentOnEquipment: 0 },
+      stats: { ...zeroStats(), sales: 900, spentOnEquipment: 0 },
       unlocks: { machines: ['shaker', 'mixer', 'lidStation'] },
     })
     const late = parseSave(v8Save(13))
@@ -913,7 +913,7 @@ describe('format 9: equipment', () => {
         error: 'invalid',
       })
     }
-    const spent = { ...emptyStats(), spentOnEquipment: 800 }
+    const spent = { ...zeroStats(), spentOnEquipment: 800 }
     const parsed = parseSave(rawCampaign({ stats: spent }))
     expect(parsed.ok && parsed.save.campaign.stats).toEqual(spent)
   })
@@ -987,7 +987,7 @@ describe('format 12: fractions of an ounce (5.4)', () => {
       ounces,
       cost: materialCost({ ...base, ounces }),
     }
-    const stats = { ...emptyStats(), perfectMixes: 3, mixBonuses: 7, tips: 7 }
+    const stats = { ...zeroStats(), perfectMixes: 3, mixBonuses: 7, tips: 7 }
     const stockNow = { ...stock(), ounces: { ...NO_PAINT, white: 1234, yellow: 5, blue: 99 } }
     const parsed = parseSave(rawCampaign({ carriedCans: [mixing], stock: stockNow, stats }))
     expect(parsed.ok && parsed.save.campaign).toMatchObject({
@@ -1201,14 +1201,14 @@ describe('format 18: paint bases (8.1)', () => {
         storedCans: [base, ...sampleSave().campaign.storedCans],
         carriedCans: [finished],
         stock: { ...startingStock(), resin: 1250, powder: 37 },
-        stats: { ...emptyStats(), spentOnBase: 44 },
+        stats: { ...zeroStats(), spentOnBase: 44 },
       },
     })
     expect(parseSave(JSON.parse(JSON.stringify(save)))).toEqual({ ok: true, save })
   })
 
   it('loads a format 17 save without its cans, with the starting resin and powder', () => {
-    const v17Stats = { ...emptyStats(), sales: 300, spentOnBase: 12 }
+    const v17Stats = { ...zeroStats(), sales: 300, spentOnBase: 12 }
     const v17 = legacy({
       ...raw(),
       version: 17,

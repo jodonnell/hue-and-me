@@ -9,7 +9,7 @@ import type { BaseSupplyId, CartProduct, IngredientId, ProductId, Stock, Unlocks
  */
 
 /** The base supplies (8.1), in shop order. */
-export const BASE_SUPPLY_IDS: readonly BaseSupplyId[] = ['resin', 'powder']
+const BASE_SUPPLY_IDS: readonly BaseSupplyId[] = ['resin', 'powder']
 
 /**
  * Every product, in shop order: empty cans, the base supplies (8.1: resin and matting powder),

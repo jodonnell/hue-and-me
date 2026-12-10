@@ -296,7 +296,7 @@ function milestoneShows(
 }
 
 /** Whether the tutorial's current step has been done. */
-export function tutorialStepDone(tutorial: Readonly<TutorialState>, config: Config = CONFIG) {
+function tutorialStepDone(tutorial: Readonly<TutorialState>, config: Config = CONFIG) {
   switch (tutorial.step) {
     case 'move': {
       const need = tutorialMoveTicks(config)

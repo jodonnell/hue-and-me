@@ -51,7 +51,7 @@ import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './
 /** 8.1: `base` is resin and matting powder (sheen units before). */
 export type PurchaseCategory = 'cans' | 'base' | 'ingredients' | 'storage' | 'equipment'
 
-export const PURCHASE_CATEGORIES: readonly PurchaseCategory[] = [
+const PURCHASE_CATEGORIES: readonly PurchaseCategory[] = [
   'cans',
   'base',
   'ingredients',

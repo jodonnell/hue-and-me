@@ -29,8 +29,6 @@ export type PingTarget =
   /** A tile of the store: where the player stands when there's nothing else to ping. */
   | { kind: 'location'; x: number; y: number }
 
-export type PingTargetKind = PingTarget['kind']
-
 /** The UI spec's quick messages, in menu order (keys 1–8). */
 export type QuickMessageId =
   | 'illTakeOrder'
