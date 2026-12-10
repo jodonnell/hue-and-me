@@ -34,7 +34,7 @@ const WALL_GLOW = { width: 160, height: 120, alpha: 0.5 }
 const WALL_CONE = { width: 180, height: 110, alpha: 0.85 }
 const BULB_GLOW = { width: 46, height: 26, alpha: 0.95 }
 const FLOOR_POOL = { width: 380, height: 190, alpha: 0.3 }
-const SUN_ALPHA = 0.34
+const SUN_ALPHA = 0.46
 const SUN_COLOR = 0xffc870
 /** Shafts of sunlight in the air, and the dust in them: how many, how fast, how far they drift. */
 const SHAFT_ALPHA = 0.07
@@ -109,10 +109,11 @@ export function createLighting(renderer: Renderer): Lighting {
     const openings = [...windows, ...doors.flatMap((d) => doorOpenings(d.door, d.openness))]
     sun.clear()
     shafts.clear()
-    for (const opening of openings) {
-      sun.poly(sunPatch(opening)).fill(SUN_COLOR)
+    const patches = sun
+    openings.forEach((opening, index) => {
+      dappledPatch(patches, sunPatch(opening), index)
       shafts.poly(sunShaft(opening)).fill(SUN_COLOR)
-    }
+    })
     placeMotes(openings)
   }
 
@@ -278,6 +279,37 @@ export function createLighting(renderer: Renderer): Lighting {
       vignetteTexture.destroy(true)
       foliageTexture.destroy(true)
     },
+  }
+}
+
+/** Leaf shadows in a patch of sunlight: how many, and their size as shares of the patch. */
+const DAPPLES = { count: 7, size: 0.16 }
+/** How much of a patch's light is soft (everywhere) and how much falls between the leaves. */
+const SOFT_SHARE = 0.35
+
+/**
+ * A patch of sunlight on the floor broken up by the shadows of leaves outside: the whole patch
+ * faintly, then the rest of its light with leaf-shaped holes cut out. The leaves sit at fixed
+ * places across the patch (from `seed`), so the dapples move with it as the doors slide.
+ */
+function dappledPatch(g: Graphics, patch: readonly number[], seed: number): void {
+  g.poly([...patch]).fill({ color: SUN_COLOR, alpha: SOFT_SHARE })
+  g.poly([...patch]).fill({ color: SUN_COLOR, alpha: 1 - SOFT_SHARE })
+  // A point at (s, t) across the patch's four corners, both 0..1.
+  const [x0, y0, x1, y1, x2, y2, x3, y3] = patch
+  const at = (s: number, t: number) => ({
+    x: (1 - t) * ((1 - s) * x0 + s * x1) + t * ((1 - s) * x3 + s * x2),
+    y: (1 - t) * ((1 - s) * y0 + s * y1) + t * ((1 - s) * y3 + s * y2),
+  })
+  const span = Math.min(Math.hypot(x1 - x0, y1 - y0), Math.hypot(x3 - x0, y3 - y0))
+  const r = span * DAPPLES.size
+  if (r < 2) return
+  for (let i = 0; i < DAPPLES.count; i++) {
+    const s = 0.2 + 0.6 * hash2(seed * 17 + i, 2.3)
+    const t = 0.2 + 0.6 * hash2(seed * 5 + i, 7.9)
+    const p = at(s, t)
+    const scale = 0.6 + 0.6 * hash2(i, seed + 1.1)
+    g.ellipse(p.x, p.y, r * scale, r * scale * 0.55).cut()
   }
 }
 

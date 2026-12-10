@@ -27,7 +27,7 @@ export const LIGHT_CONFIG = {
    * light this far across the floor per pixel of height (tiles, x then y), into the store through
    * the south doors (north) and the west windows (east) alike.
    */
-  sun: { x: 0.6 / 64, y: -1.9 / 64 },
+  sun: { x: 1.3 / 64, y: -1.7 / 64 },
   /** Depth of the shadow along the foot of the tall walls, in tiles, and its layers. */
   wallShadeDepth: 0.45,
   wallShadeSteps: 5,

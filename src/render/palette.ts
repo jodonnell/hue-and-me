@@ -13,7 +13,7 @@ export const PALETTE = {
   employeeFloorLine: 0x6f3a1c,
   /** Plank tones, cycled across the boards so the floor doesn't read as one flat colour. */
   floorPlanks: [0xb8703f, 0xab6536, 0xc47e4a, 0xa55e32, 0xbd7744],
-  customerFloor: 0xdfd1bd,
+  customerFloor: 0xd9c9b2,
   customerFloorLine: 0xc9baa5,
   queueMark: 0x1f9e94,
   equipmentMark: 0xf08a3c,

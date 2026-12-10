@@ -30,7 +30,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 - [x] 6. **Window.** Concept: bigger window, green mullions in a grid, deep sill, greenery
       outside, sun through it in dappled patches. Game: small teal window, sky only. Green
       frame matching the beadboard, foliage and sky outside, more panes.
-- [ ] 7. **Dappled sunlight.** Concept: sun patches on the floor broken up by leaf shadows. Game:
+- [x] 7. **Dappled sunlight.** Concept: sun patches on the floor broken up by leaf shadows. Game:
       flat patches. Mask the sun patches with a leaf-shadow pattern.
 - [ ] 8. **Lusher plants.** Concept: hanging pothos is big and spills down; floor plants have
       broad glossy tropical leaves. Game: small sparse vines, spiky leaves. More, rounder
