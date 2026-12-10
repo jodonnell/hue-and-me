@@ -15,7 +15,7 @@ import {
   type Config,
   type GameState,
 } from '../../src/sim'
-import { openDay, openGame } from './simHelpers'
+import { openDay, openGame, SIMULATION_TIMEOUT_MS } from './simHelpers'
 import { netGamePair, positionOf } from './netGameHelpers'
 
 /*
@@ -31,7 +31,10 @@ const center = (t: number) => t * SCALE + SCALE / 2
 /** The row in front of the back wall's stations, which are worked from the south. */
 const BACK_ROW = 2400
 
-describe('the full loop with one interact key, networked', () => {
+/** The whole loop, networked, a tick at a time. */
+const WHOLE_LOOP = { timeout: SIMULATION_TIMEOUT_MS }
+
+describe('the full loop with one interact key, networked', WHOLE_LOOP, () => {
   it('the guest makes and delivers a can with E only; the host takes the order', async () => {
     // Only White Matte can be ordered, so the order is known.
     const config: Config = { ...CONFIG, customers: { ...CONFIG.customers, arrivals: false } }
@@ -183,7 +186,7 @@ describe('the full loop with one interact key, networked', () => {
     expect(host().stats).toMatchObject({ cansSold: 1, customersServed: 1 })
     expect(host().cash).toBe(before + price + host().stats.tips)
     expect(guestHud().cash).toBe(host().cash)
-  }, 30_000)
+  })
 })
 
 describe("the mixer panel's Take the can, networked", () => {

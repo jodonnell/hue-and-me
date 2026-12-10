@@ -36,7 +36,7 @@ import {
   type PlayerInput,
   type ProductId,
 } from '@/src/sim'
-import { isPlainJson } from './simHelpers'
+import { isPlainJson, SIMULATION_TIMEOUT_MS } from './simHelpers'
 import { runBots, shopFor } from './playtestBot'
 
 /*
@@ -244,7 +244,7 @@ describe('the shared cart', () => {
   })
 })
 
-describe('buying the cart', () => {
+describe('buying the cart', { timeout: SIMULATION_TIMEOUT_MS }, () => {
   it('needs both players ready; any change after that clears their marks', () => {
     let s = atResults()
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 2)))
@@ -450,7 +450,7 @@ describe('buying the cart', () => {
     expect(s.cash).toBe(
       CONFIG.pricing.startingCash + s.stats.sales + s.stats.tips - purchasesTotal(s.stats)
     )
-  }, 30_000)
+  })
 })
 
 describe('the forecast', () => {

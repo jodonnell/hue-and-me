@@ -21,6 +21,7 @@ import {
 } from '../../src/session'
 import { createGame } from '../../src/sim'
 import { manualTimers, memoryStorage, scriptedBytes } from './netHelpers'
+import { SIMULATION_TIMEOUT_MS } from './simHelpers'
 
 const ALPHABET = NET_CONFIG.roomCodeAlphabet
 
@@ -466,7 +467,7 @@ describe('starting the game', () => {
   })
 })
 
-describe('playing online', () => {
+describe('playing online', { timeout: SIMULATION_TIMEOUT_MS }, () => {
   async function started() {
     const ctx = await joined()
     ctx.host.setReady(true)
@@ -602,10 +603,10 @@ describe('playing online', () => {
     const ctx = await started()
     const game = ctx.guest.getView().game
     // Just past the timeout is enough to show it was cancelled; this runs the
-    // whole game a tick at a time, so it is slow under a loaded test run.
+    // whole game a tick at a time (hence the describe's timeout).
     await run(ctx, NET_CONFIG.firstSnapshotTimeoutMs + 500)
     expect(ctx.guest.getView().phase).toBe('started')
     expect(ctx.guest.getView().game).toBe(game)
     expect(game?.running).toBe(true)
-  }, 20_000)
+  })
 })

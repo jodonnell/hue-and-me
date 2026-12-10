@@ -40,7 +40,7 @@ import {
 import { fullShelves, shelfStages } from './shelfHelpers'
 import { runBots } from './playtestBot'
 import { sampleSave } from './saveHelpers'
-import { testCan } from './simHelpers'
+import { SIMULATION_TIMEOUT_MS, testCan } from './simHelpers'
 
 /*
  * 6.8: arranging everything inside. Between days the players move and turn every machine (the
@@ -387,7 +387,7 @@ describe('saving the arrangement', () => {
   })
 })
 
-describe('the bots in a rearranged store', () => {
+describe('the bots in a rearranged store', { timeout: SIMULATION_TIMEOUT_MS }, () => {
   it('play a whole day with the production line moved, serving everyone', () => {
     const start = createGame(1)
     const step = dayStep(start.day)!

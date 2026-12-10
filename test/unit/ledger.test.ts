@@ -63,7 +63,7 @@ import {
   type StoreStats,
 } from '@/src/sim'
 import { runBots } from './playtestBot'
-import { isPlainJson, openGame, testCan } from './simHelpers'
+import { isPlainJson, openGame, SIMULATION_TIMEOUT_MS, testCan } from './simHelpers'
 
 /*
  * 3.3: accounting. Sales are credited once, purchases charged once, consumption never charges,
@@ -454,7 +454,7 @@ describe('consumption', () => {
   })
 })
 
-describe('the books over several days and saves', () => {
+describe('the books over several days and saves', { timeout: SIMULATION_TIMEOUT_MS }, () => {
   it('gets every total and the cash exactly right in a scripted run', () => {
     // Day 1: two cans sold (one walked out), paint poured out, a can binned.
     let s = open(createGame(3, SHORT))
@@ -718,7 +718,7 @@ describe('the books over several days and saves', () => {
       }
     }
     // Bots play several days: slow when the whole suite runs at once.
-  }, 30_000)
+  })
 })
 
 describe('the closing figures in saves', () => {

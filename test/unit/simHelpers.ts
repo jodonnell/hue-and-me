@@ -165,3 +165,13 @@ export function isPlainJson(value: unknown): boolean {
   }
   return false
 }
+
+/**
+ * The timeout for tests that play the game for whole days (bots, soaks, the stress fill, a
+ * networked game run a tick at a time), instead of the default 5 s. Their time is all
+ * simulation, thousands of ticks of the full sim: 0.1–0.7 s each alone, but the full suite keeps
+ * every core busy, and on a machine also running other work (another test run, a build) a
+ * CPU-bound test was measured running 20–30 times slower than alone. Nothing in them waits on
+ * the clock: the time they need is the work they do.
+ */
+export const SIMULATION_TIMEOUT_MS = 30_000

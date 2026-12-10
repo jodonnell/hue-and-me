@@ -8,7 +8,7 @@ import {
   type GameState,
 } from '@/src/sim'
 import { NET_CONFIG } from '@/src/net/config'
-import { openGame } from './simHelpers'
+import { openGame, SIMULATION_TIMEOUT_MS } from './simHelpers'
 
 const nodeProcess = (
   globalThis as {
@@ -39,7 +39,7 @@ function run(state: GameState, ticks: number, config: Config): GameState {
   return next
 }
 
-describe('stress fill (dev only)', () => {
+describe('stress fill (dev only)', { timeout: SIMULATION_TIMEOUT_MS }, () => {
   it('is off in the shipped config', () => {
     expect(CONFIG.debug.stressCustomers).toBe(0)
     const state = openGame(3)

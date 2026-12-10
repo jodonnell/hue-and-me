@@ -21,7 +21,7 @@ import {
   type TickInputs,
   type TilePoint,
 } from '@/src/sim'
-import { testCan } from './simHelpers'
+import { SIMULATION_TIMEOUT_MS, testCan } from './simHelpers'
 
 /*
  * Serving across the desk under load (2.12): customers arrive faster than they can be served,
@@ -281,6 +281,6 @@ describe('serving across the desk under load', () => {
       // Customers took paint set out on the counter by themselves.
       expect(result.counterSales).toBeGreaterThan(0)
     },
-    30_000
+    SIMULATION_TIMEOUT_MS
   )
 })

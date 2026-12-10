@@ -21,16 +21,21 @@ const SEEDS = [1, 2]
 
 let human: EconomyRun[] = []
 
+/**
+ * The 30-day campaigns, and the busy days that measure capacity, take seconds each alone: more
+ * room than `SIMULATION_TIMEOUT_MS` (simHelpers.ts, which says why simulations get room at all).
+ */
+const CAMPAIGN_TIMEOUT_MS = 120_000
+
 /** The shakers in the store on `day` (1-based) in a run. */
 function shakersOn(run: EconomyRun, day: number): number {
   return run.days[day - 1]?.shakers ?? 1
 }
 
-describe('the economy simulation', () => {
+describe('the economy simulation', { timeout: CAMPAIGN_TIMEOUT_MS }, () => {
   beforeAll(() => {
     human = SEEDS.map((seed) => runEconomy({ seed, days: DAYS, speed: 'human' }))
-    // A long simulation: give it room when the whole suite runs at once.
-  }, 120_000)
+  }, CAMPAIGN_TIMEOUT_MS)
 
   it('plays every day of the campaign with supplies bought between days', () => {
     for (const run of human) {
@@ -94,7 +99,7 @@ describe('the economy simulation', () => {
         `day ${row.fromDay}, ${capacity.shakers} shaker(s) ${machines.join(' ')}`
       ).toBeLessThanOrEqual(capacity.cans)
     }
-  }, 30_000)
+  })
 
   it('keeps losses low in the middle game for a pair that buys sensibly', () => {
     // 4.7: days 13–20, with the warehouse and the machines the wishlist brings (5.6: and on).
@@ -248,7 +253,7 @@ describe('the economy simulation', () => {
     const servedAll = slowDays.filter((d) => d.lost === 0)
     const bronze = servedAll.filter((d) => d.rating !== 'silver' && d.rating !== 'gold')
     expect(bronze.length).toBeLessThanOrEqual(1)
-  }, 30_000)
+  })
 
   it('gets a stuck campaign going again with the supplier credit', () => {
     const broke: Config = { ...CONFIG, debug: { ...CONFIG.debug, startBroke: true } }

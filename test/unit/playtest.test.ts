@@ -8,6 +8,7 @@ import {
   type Config,
 } from '@/src/sim'
 import { runBots } from './playtestBot'
+import { SIMULATION_TIMEOUT_MS } from './simHelpers'
 
 /*
  * The playtest pass, as a sim-level smoke test: bots play whole days through the real `tick`
@@ -36,7 +37,7 @@ const BUSY: Config = {
   },
 }
 
-describe('playtest bots', () => {
+describe('playtest bots', { timeout: SIMULATION_TIMEOUT_MS }, () => {
   it('play day 1 through to the results, serving everyone the forecast promised', () => {
     const start = createGame(1)
     const report = runBots(start, DAY, { bots: ['p1', 'p2'], untilResults: true })
@@ -126,8 +127,7 @@ describe('playtest bots', () => {
     expect(duoLost).toBeLessThan(soloLost)
     expect(duoServed).toBeGreaterThan(soloServed)
     expect(soloLost).toBeGreaterThan(0)
-    // Bots play whole days: slow when the whole suite runs at once.
-  }, 30_000)
+  })
 
   it('still throws paint away with a reaction longer than the confirm window', () => {
     // Customers give up quickly (50 s, about one can's best time with slow presses; 8.5: was 35 s
