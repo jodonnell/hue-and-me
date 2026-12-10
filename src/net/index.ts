@@ -5,12 +5,14 @@
  * `peerjs`; everything else uses the `Transport` interface.
  */
 export * from './broadcastTransport'
+export * from './browser'
 export * from './config'
 export * from './connectionErrors'
 export * from './diagnostics'
 export * from './fakeTransport'
 export * from './gameCodec'
 export * from './heartbeat'
+export * from './listeners'
 export * from './peerOptions'
 export * from './peerTransport'
 export * from './protocol'

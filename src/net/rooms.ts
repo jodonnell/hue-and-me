@@ -1,3 +1,4 @@
+import { cryptoBytes, type RandomBytes } from './browser'
 import { NET_CONFIG } from './config'
 
 /*
@@ -5,13 +6,6 @@ import { NET_CONFIG } from './config'
  * players can read aloud; the host registers `hue-and-me-<CODE>` with the broker, and the guest
  * connects to that id.
  */
-
-/** Fills an array with random bytes. Default: `crypto.getRandomValues`. */
-export type RandomBytes = (bytes: Uint8Array<ArrayBuffer>) => void
-
-const cryptoBytes: RandomBytes = (bytes) => {
-  crypto.getRandomValues(bytes)
-}
 
 /** A new random room code (uniform over the alphabet, by rejection sampling). */
 export function generateRoomCode(randomBytes: RandomBytes = cryptoBytes): string {

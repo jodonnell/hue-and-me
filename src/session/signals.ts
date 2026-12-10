@@ -14,6 +14,7 @@ import {
   type QuickMessageId,
   type Signal,
 } from '@/src/sim'
+import { createNotifier } from './viewStore'
 
 /*
  * Pings and quick messages in a running game (the UI spec's cooperation tools). They are
@@ -179,14 +180,14 @@ export function createSignalChannel({
     NET_CONFIG.signalLimit,
     NET_CONFIG.signalWindowMs - NET_CONFIG.signalHostSlackMs
   )
-  const listeners = new Set<() => void>()
+  const listeners = createNotifier()
   let feed: SignalFeed = { entries: [], note: null }
   let noteAt = 0
   let nextId = 1
 
   const set = (next: SignalFeed) => {
     feed = next
-    for (const listener of [...listeners]) listener()
+    listeners.emit()
   }
   const add = (from: PlayerId, signal: Signal, state: GameState) => {
     const entry: SignalEntry = {
@@ -203,10 +204,7 @@ export function createSignalChannel({
 
   const board: SignalBoard = {
     getFeed: () => feed,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
+    subscribe: (listener) => listeners.add(listener),
     markers() {
       const at = now()
       const list: PingMarkerView[] = []

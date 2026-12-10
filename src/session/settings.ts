@@ -1,3 +1,4 @@
+import { pageStorage } from '@/src/net'
 import { APRONS, CONFIG, cleanName, type Apron } from '@/src/sim'
 import {
   BINDING_ACTIONS,
@@ -10,6 +11,7 @@ import {
   type KeyLayoutMap,
   type KeyboardLayoutSetting,
 } from './keyboardLayouts'
+import { createNotifier } from './viewStore'
 
 /*
  * This browser's settings: key bindings, keyboard layout, volumes and mute, UI scale, reduced motion, high
@@ -461,14 +463,6 @@ export interface SettingsStore {
   resetAll(): void
 }
 
-function pageStorage(): SettingsStorage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage
-  } catch {
-    return null
-  }
-}
-
 /** Reads the stored settings (defaults if there are none or they can't be read). */
 export function loadSettings(storage: SettingsStorage | null): Settings {
   let raw: string | null
@@ -494,7 +488,7 @@ export function createSettingsStore(
   storage: SettingsStorage | null = pageStorage()
 ): SettingsStore {
   let settings = loadSettings(storage)
-  const listeners = new Set<() => void>()
+  const listeners = createNotifier()
 
   const set = (next: Settings) => {
     settings = next
@@ -506,15 +500,12 @@ export function createSettingsStore(
     } catch {
       // Full or blocked: the change lasts until the page closes.
     }
-    for (const listener of [...listeners]) listener()
+    listeners.emit()
   }
 
   return {
     get: () => settings,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
+    subscribe: (listener) => listeners.add(listener),
     update(patch) {
       set(parseSettings({ ...settings, ...patch }))
     },

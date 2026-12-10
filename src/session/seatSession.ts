@@ -1,4 +1,4 @@
-import { NET_CONFIG, parseRoomCode, type RandomBytes, type Transport } from '@/src/net'
+import { NET_CONFIG, pageStorage, parseRoomCode, type RandomBytes, type Transport } from '@/src/net'
 import { CONFIG, type Config } from '@/src/sim'
 import { createGuestLobby } from './guestLobby'
 import { createHostLobby } from './hostLobby'
@@ -10,6 +10,7 @@ import {
   type OnlineLobby,
 } from './onlineLobby'
 import { createRejoinTokens } from './rejoinTokens'
+import { createStore } from './viewStore'
 import { realTimers, type Clock, type Timers } from './timers'
 
 /*
@@ -119,15 +120,6 @@ export const claimSeatWithLocks: ClaimSeat = (seat) => {
   })
 }
 
-/** `localStorage`, or `null` where it can't be used. */
-function pageStorage(): SeatStorage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage
-  } catch {
-    return null
-  }
-}
-
 /** What seat 1 published, as stored (a new value for every publish), or `null`. */
 function readSeatRoomRaw(storage: SeatStorage | null): string | null {
   try {
@@ -215,8 +207,7 @@ export function createSeatSession({
 }: SeatSessionOptions): SeatSession {
   const timeouts = timers ?? realTimers
   const other = seat === 1 ? 2 : 1
-  let view: SeatView = { seat, net, phase: 'claiming', room: null, message: null }
-  const listeners = new Set<() => void>()
+  const store = createStore<SeatView>({ seat, net, phase: 'claiming', room: null, message: null })
   let release: (() => void) | null = null
   let room: OnlineLobby | HostLobby | null = null
   let unsubscribeRoom: (() => void) | null = null
@@ -237,13 +228,7 @@ export function createSeatSession({
   let backoffMs = 0
   let waitedMs = 0
 
-  const set = (change: Partial<SeatView>) => {
-    const next = { ...view, ...change }
-    const keys = Object.keys(change) as (keyof SeatView)[]
-    if (keys.every((key) => next[key] === view[key])) return
-    view = next
-    for (const listener of [...listeners]) listener()
-  }
+  const set = store.set
 
   /** Takes the published PeerJS room code away, if it is still this tab's. */
   const unpublish = () => {
@@ -364,7 +349,7 @@ export function createSeatSession({
       set({
         room: latest,
         phase: playing ? 'playing' : 'waiting',
-        message: playing ? null : latest.phase === 'started' ? 'Starting…' : view.message,
+        message: playing ? null : latest.phase === 'started' ? 'Starting…' : store.get().message,
       })
       if (seat === 1 && net === 'peer' && latest.roomCode && published !== latest.roomCode) {
         published = latest.roomCode
@@ -453,7 +438,7 @@ export function createSeatSession({
         fail(problem)
         return
       }
-      const wasPlaying = view.phase === 'playing'
+      const wasPlaying = store.get().phase === 'playing'
       dropRoom()
       if (net === 'peer') {
         if (
@@ -511,16 +496,11 @@ export function createSeatSession({
   void begin()
 
   return {
-    getView: () => view,
+    getView: store.get,
     room: () => room,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => {
-        listeners.delete(listener)
-      }
-    },
+    subscribe: store.subscribe,
     retry() {
-      if (closed || view.phase !== 'failed') return
+      if (closed || store.get().phase !== 'failed') return
       triedRaw = null
       deadCode = false
       backoffMs = 0

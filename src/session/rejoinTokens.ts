@@ -1,4 +1,4 @@
-import { NET_CONFIG, isRejoinToken, parseRoomCode } from '@/src/net'
+import { NET_CONFIG, isRejoinToken, pageStorage, parseRoomCode } from '@/src/net'
 
 /*
  * The guest's rejoin tokens. When a guest gets into a room, the host gives it a random token;
@@ -19,15 +19,6 @@ export interface RejoinTokens {
 export interface TokenStorage {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
-}
-
-/** `localStorage`, or `null` where it can't be used. */
-function pageStorage(): TokenStorage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage
-  } catch {
-    return null
-  }
 }
 
 /**

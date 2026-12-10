@@ -1,3 +1,4 @@
+import { randomHex, windowPageHide } from './browser'
 import { NET_CONFIG } from './config'
 import { recordAttempts } from './diagnostics'
 import { createListenerSet } from './listeners'
@@ -84,15 +85,7 @@ const defaultTimers: TransportTimers = {
 }
 
 function cryptoId(): string {
-  const bytes = new Uint8Array(NET_CONFIG.broadcastIdBytes)
-  crypto.getRandomValues(bytes)
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
-}
-
-function windowPageHide(listener: () => void): Unsubscribe {
-  if (typeof window === 'undefined') return () => {}
-  window.addEventListener('pagehide', listener)
-  return () => window.removeEventListener('pagehide', listener)
+  return randomHex(NET_CONFIG.broadcastIdBytes)
 }
 
 function isId(value: unknown): value is string {

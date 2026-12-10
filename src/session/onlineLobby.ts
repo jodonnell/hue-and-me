@@ -20,6 +20,7 @@ import type {
 } from '@/src/sim'
 import type { NetGame } from './gameFrame'
 import type { Clock, Timers } from './timers'
+import { createStore, type ViewStore } from './viewStore'
 
 /*
  * Online rooms and the lobby, for both sides of a connection: what the two sides share. The
@@ -199,25 +200,8 @@ export function refusalMessage(
   )
 }
 
-export function createViewStore(initial: LobbyView) {
-  let view = initial
-  const listeners = new Set<() => void>()
-  return {
-    get: () => view,
-    set(change: Partial<LobbyView>) {
-      const next = { ...view, ...change }
-      const keys = Object.keys(change) as (keyof LobbyView)[]
-      if (keys.every((key) => next[key] === view[key])) return
-      view = next
-      for (const listener of [...listeners]) listener()
-    },
-    subscribe(listener: () => void) {
-      listeners.add(listener)
-      return () => {
-        listeners.delete(listener)
-      }
-    },
-  }
+export function createViewStore(initial: LobbyView): ViewStore<LobbyView> {
+  return createStore(initial)
 }
 
 /** The report behind `OnlineLobby.connectionReport`, for either side. */
@@ -257,15 +241,8 @@ export interface LobbyOptions {
   config?: Config
 }
 
-/** Calls `listener` when the page goes away; returns a function that stops. */
-export type OnPageHide = (listener: () => void) => () => void
-
-/** The window's `pagehide` event (nothing outside a browser). */
-export const windowPageHide: OnPageHide = (listener) => {
-  if (typeof window === 'undefined') return () => {}
-  window.addEventListener('pagehide', listener)
-  return () => window.removeEventListener('pagehide', listener)
-}
+// Kept here too, where the lobbies have always found them.
+export { windowPageHide, type OnPageHide } from '@/src/net'
 
 /** The other player's id. */
 export function partnerOf(id: PlayerId): PlayerId {

@@ -1,4 +1,5 @@
 import { BINDING_ACTIONS, type KeyBindings } from './keyboard'
+import { createNotifier } from './viewStore'
 
 /*
  * Keyboard layouts, for labelling keys. Bindings stay by position (`KeyboardEvent.code`, named
@@ -211,7 +212,7 @@ export function createKeyLayoutDetector(
   let current: KeyLayoutMap | null = null
   let asked = 0
   let disposed = false
-  const listeners = new Set<() => void>()
+  const listeners = createNotifier()
   const supported = typeof keyboard?.getLayoutMap === 'function'
 
   const refresh = async () => {
@@ -226,7 +227,7 @@ export function createKeyLayoutDetector(
     // A later question's answer wins; nothing changes after dispose.
     if (ask !== asked || disposed || sameMap(current, next)) return
     current = next
-    for (const listener of [...listeners]) listener()
+    listeners.emit()
   }
   const onChange = () => void refresh()
 
@@ -238,10 +239,7 @@ export function createKeyLayoutDetector(
 
   return {
     get: () => current,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
+    subscribe: (listener) => listeners.add(listener),
     refresh,
     dispose() {
       disposed = true

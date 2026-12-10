@@ -1,11 +1,13 @@
 import {
   NET_CONFIG,
+  cryptoBytes,
   decodeGuestMessage,
   describeConnectionError,
   encodeMessage,
   generateRoomCode,
   parseRoomCode,
   peerIdForRoom,
+  randomHex,
   startHeartbeat,
   toTransportError,
   type Connection,
@@ -130,10 +132,6 @@ export interface HostLobbyOptions extends LobbyOptions {
    * `resume`: a continued campaign is never a tutorial.
    */
   tutorial?: boolean
-}
-
-const cryptoBytes: RandomBytes = (bytes) => {
-  crypto.getRandomValues(bytes)
 }
 
 const BROKER_LOST =
@@ -315,11 +313,7 @@ export function createHostLobby({
     refusing.set(connection, cancel)
   }
 
-  const newToken = (): string => {
-    const bytes = new Uint8Array(NET_CONFIG.rejoinTokenBytes)
-    randomBytes(bytes)
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
-  }
+  const newToken = (): string => randomHex(NET_CONFIG.rejoinTokenBytes, randomBytes)
 
   /** Makes `connection` the guest's: welcomes it, then watches it for silence. */
   const admit = (connection: Connection, inGame: boolean) => {
