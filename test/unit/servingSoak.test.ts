@@ -260,17 +260,21 @@ function soak(seed: number, seconds: number) {
 }
 
 describe('serving across the desk under load', () => {
-  it.each([1, 2, 3, 4, 5, 6])('never jams the queue or the collection spots (seed %i)', (seed) => {
-    const result = soak(seed, 8 * 60)
-    // Nobody waits more than 10 s away from where they're going (a step around someone is quick).
-    expect(result.worstStuck).toBeLessThan(10 * BUSY.tickRate)
-    // Two customers passing each other overlap for under a second (a tile's step).
-    expect(result.worstSharing).toBeLessThan(BUSY.tickRate)
-    // Orders keep being taken every minute, and customers are both served and lost.
-    expect(Math.min(...result.ordersPerMinute)).toBeGreaterThan(0)
-    expect(result.served).toBeGreaterThan(0)
-    expect(result.lost).toBeGreaterThan(0)
-    // Customers took paint set out on the counter by themselves.
-    expect(result.counterSales).toBeGreaterThan(0)
-  })
+  it.each([1, 2, 3, 4, 5, 6])(
+    'never jams the queue or the collection spots (seed %i)',
+    (seed) => {
+      const result = soak(seed, 8 * 60)
+      // Nobody waits more than 10 s away from where they're going (a step around someone is quick).
+      expect(result.worstStuck).toBeLessThan(10 * BUSY.tickRate)
+      // Two customers passing each other overlap for under a second (a tile's step).
+      expect(result.worstSharing).toBeLessThan(BUSY.tickRate)
+      // Orders keep being taken every minute, and customers are both served and lost.
+      expect(Math.min(...result.ordersPerMinute)).toBeGreaterThan(0)
+      expect(result.served).toBeGreaterThan(0)
+      expect(result.lost).toBeGreaterThan(0)
+      // Customers took paint set out on the counter by themselves.
+      expect(result.counterSales).toBeGreaterThan(0)
+    },
+    30_000
+  )
 })

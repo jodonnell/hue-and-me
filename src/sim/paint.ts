@@ -136,13 +136,35 @@ export function paintTarget(
   amount: number,
   config: Config = CONFIG
 ): Mix {
-  const parts = amountParts(amount, config)
-  return {
-    ounces: recipeForAmount(color, parts.pigments),
-    water: parts.water,
-    resin: parts.resin,
+  let byConfig = targetCache.get(color)
+  if (!byConfig) {
+    byConfig = new Map()
+    targetCache.set(color, byConfig)
   }
+  let byAmount = byConfig.get(config)
+  if (!byAmount) {
+    byAmount = new Map()
+    byConfig.set(config, byAmount)
+  }
+  let target = byAmount.get(amount)
+  if (!target) {
+    const parts = amountParts(amount, config)
+    target = {
+      ounces: recipeForAmount(color, parts.pigments),
+      water: parts.water,
+      resin: parts.resin,
+    }
+    byAmount.set(amount, target)
+  }
+  // A copy: callers may keep (or change) what they're given.
+  return { ounces: { ...target.ounces }, water: target.water, resin: target.resin }
 }
+
+/**
+ * Targets already worked out, per color, config and amount: every check of a mix compares it
+ * with every color's target, many times a tick.
+ */
+const targetCache = new WeakMap<Readonly<CatalogColor>, Map<Config, Map<number, Mix>>>()
 
 /** A sheen's scoops of matting powder (8.1). */
 export function scoopsForSheen(sheen: SheenId, config: Config = CONFIG): number {

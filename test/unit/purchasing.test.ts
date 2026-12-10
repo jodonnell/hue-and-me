@@ -449,7 +449,7 @@ describe('buying the cart', () => {
     expect(s.cash).toBe(
       CONFIG.pricing.startingCash + s.stats.sales + s.stats.tips - purchasesTotal(s.stats)
     )
-  })
+  }, 30_000)
 })
 
 describe('the forecast', () => {

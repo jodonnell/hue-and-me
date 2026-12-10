@@ -127,10 +127,28 @@ function registerOf(layout: StoreLayout) {
 }
 
 /**
+ * Layouts are never changed once made (a change makes a new layout), so what's worked out from
+ * one alone is kept for it: customers ask for the queue and the entrances every tick.
+ */
+const queueCache = new WeakMap<StoreLayout, readonly TilePoint[]>()
+const entranceCache = new WeakMap<StoreLayout, Map<Config, readonly Entrance[]>>()
+
+/** An entrance tile, and where a customer coming in by it starts (see `entrances`). */
+type Entrance = { tile: TilePoint; start: { x: number; y: number } }
+
+/**
  * The queue's places, front first: the queue tiles, nearest the register's customer side first
  * (ties by row, then column). Empty without a register or queue tiles.
  */
-export function queueSpots(layout: StoreLayout): TilePoint[] {
+export function queueSpots(layout: StoreLayout): readonly TilePoint[] {
+  const cached = queueCache.get(layout)
+  if (cached) return cached
+  const spots = findQueueSpots(layout)
+  queueCache.set(layout, spots)
+  return spots
+}
+
+function findQueueSpots(layout: StoreLayout): TilePoint[] {
   const register = registerOf(layout)
   const front = register ? customerTiles(register)[0] : undefined
   if (!front) return []
@@ -150,11 +168,21 @@ export function queueSpots(layout: StoreLayout): TilePoint[] {
  * Entrance tiles customers come in by, each with where a customer starts: the centre of the
  * tile just outside the store (or the entrance itself if it has no outside neighbour).
  */
-export function entrances(
-  layout: StoreLayout,
-  config: Config = CONFIG
-): { tile: TilePoint; start: { x: number; y: number } }[] {
-  const result: { tile: TilePoint; start: { x: number; y: number } }[] = []
+export function entrances(layout: StoreLayout, config: Config = CONFIG): readonly Entrance[] {
+  let byConfig = entranceCache.get(layout)
+  if (!byConfig) {
+    byConfig = new Map()
+    entranceCache.set(layout, byConfig)
+  }
+  const cached = byConfig.get(config)
+  if (cached) return cached
+  const result = findEntrances(layout, config)
+  byConfig.set(config, result)
+  return result
+}
+
+function findEntrances(layout: StoreLayout, config: Config): Entrance[] {
+  const result: Entrance[] = []
   for (let y = 0; y < layout.height; y++) {
     for (let x = 0; x < layout.width; x++) {
       if (tileAt(layout, x, y)?.kind !== 'entrance' || !isCustomerTile(layout, x, y)) continue
