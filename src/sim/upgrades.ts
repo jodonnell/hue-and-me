@@ -159,6 +159,11 @@ export function upgradesCartProblem(
 const baseOf = new WeakMap<object, Config>()
 /** Upgraded configs already made, by base config and what's owned. */
 const upgradedCache = new WeakMap<object, Map<string, Config>>()
+/**
+ * The same, by the upgrades object itself (state is never changed in place, so a state's
+ * `upgrades` stay what they were): `tick` asks every tick, and this skips working out the key.
+ */
+const byUpgrades = new WeakMap<object, WeakMap<object, Config>>()
 
 /** A value rounded to a hundredth (so tenths added to a rate stay exact). */
 function hundredths(value: number): number {
@@ -173,6 +178,19 @@ function hundredths(value: number): number {
 export function upgradedConfig(config: Config, upgrades: Readonly<Upgrades> | undefined): Config {
   const base = baseOf.get(config) ?? config
   if (!upgrades) return base
+  let known = byUpgrades.get(upgrades)
+  const seen = known?.get(base)
+  if (seen) return seen
+  if (!known) {
+    known = new WeakMap()
+    byUpgrades.set(upgrades, known)
+  }
+  const made = upgradedFrom(base, upgrades)
+  known.set(base, made)
+  return made
+}
+
+function upgradedFrom(base: Config, upgrades: Readonly<Upgrades>): Config {
   const value = (id: UpgradeId): number | null => {
     const line = upgradeLine(id, base)
     const owned = Math.min(upgrades[id] ?? 0, line?.tiers.length ?? 0)

@@ -129,20 +129,48 @@ export function customerTiles(station: Readonly<Station>): TilePoint[] {
   return station.customerFacing === 'none' ? [] : tilesAlongSide(station, station.customerFacing)
 }
 
+/**
+ * Which tiles are solid (`isSolidTile`), as a grid: stamps each station's footprint once rather
+ * than searching the stations for every tile asked about.
+ */
+function solidGrid(layout: Readonly<StoreLayout>): Uint8Array {
+  const { width, height } = layout
+  const solid = new Uint8Array(width * height)
+  for (let i = 0; i < width * height; i++) {
+    const kind = layout.tiles[i]?.kind
+    solid[i] = kind === 'floor' || kind === 'entrance' ? 0 : 1
+  }
+  for (const station of layout.stations) {
+    for (const { x, y } of footprintTiles(station)) {
+      if (x >= 0 && y >= 0 && x < width && y < height) solid[y * width + x] = 1
+    }
+  }
+  return solid
+}
+
 /** The tiles players can walk to from the first spawn tile (`"x,y"` keys). */
 export function reachableTiles(layout: Readonly<StoreLayout>, config: Config): Set<string> {
   const start = config.store.spawns[0]
   const seen = new Set<string>()
   if (!start || isSolidTile(layout, start.x, start.y)) return seen
+  // Arranging checks every place a machine could go with this, so it works on a grid.
+  const { width, height } = layout
+  const solid = solidGrid(layout)
+  const reached = new Uint8Array(width * height)
+  reached[start.y * width + start.x] = 1
   seen.add(tileKey(start))
   const queue: TilePoint[] = [start]
   for (let i = 0; i < queue.length; i++) {
     const t = queue[i]
     for (const step of GRID_STEPS) {
-      const n = { x: t.x + step.x, y: t.y + step.y }
-      const key = tileKey(n)
-      if (seen.has(key) || isSolidTile(layout, n.x, n.y)) continue
-      seen.add(key)
+      const x = t.x + step.x
+      const y = t.y + step.y
+      if (x < 0 || y < 0 || x >= width || y >= height) continue
+      const index = y * width + x
+      if (reached[index] || solid[index]) continue
+      reached[index] = 1
+      const n = { x, y }
+      seen.add(tileKey(n))
       queue.push(n)
     }
   }

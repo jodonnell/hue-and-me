@@ -128,10 +128,16 @@ function registerOf(layout: StoreLayout) {
 
 /**
  * Layouts are never changed once made (a change makes a new layout), so what's worked out from
- * one alone is kept for it: customers ask for the queue and the entrances every tick.
+ * one alone is kept for it: customers ask for the queue, the entrances, the wait spots and the
+ * collection spots every tick.
  */
 const queueCache = new WeakMap<StoreLayout, readonly TilePoint[]>()
 const entranceCache = new WeakMap<StoreLayout, Map<Config, readonly Entrance[]>>()
+const waitSpotCache = new WeakMap<StoreLayout, WaitSpots>()
+const collectionSpotCache = new WeakMap<StoreLayout, readonly CollectionSpot[]>()
+
+/** Where customers wait after ordering (see `waitSpots`). */
+type WaitSpots = { readonly browse: readonly TilePoint[]; readonly side: readonly TilePoint[] }
 
 /** An entrance tile, and where a customer coming in by it starts (see `entrances`). */
 type Entrance = { tile: TilePoint; start: { x: number; y: number } }
@@ -204,7 +210,16 @@ function findEntrances(layout: StoreLayout, config: Config): Entrance[] {
  * If those run out, any other such customer tile not beside the entrance ("waiting to the
  * side"). Customers are only let in while there's a spot for each of them (`arrivalProblem`).
  */
-export function waitSpots(layout: StoreLayout): { browse: TilePoint[]; side: TilePoint[] } {
+export function waitSpots(layout: StoreLayout): WaitSpots {
+  let spots = waitSpotCache.get(layout)
+  if (!spots) {
+    spots = findWaitSpots(layout)
+    waitSpotCache.set(layout, spots)
+  }
+  return spots
+}
+
+function findWaitSpots(layout: StoreLayout): WaitSpots {
   const reserved = layout.stations.flatMap((s) => customerTiles(s))
   const browse: TilePoint[] = []
   const side: TilePoint[] = []
@@ -242,7 +257,16 @@ export interface CollectionSpot {
  * leaving out the tiles beside the queue keeps a way out for the customer who has just ordered
  * at its front, so a customer collecting there never blocks the queue or the entrance.
  */
-export function collectionSpots(layout: StoreLayout): CollectionSpot[] {
+export function collectionSpots(layout: StoreLayout): readonly CollectionSpot[] {
+  let spots = collectionSpotCache.get(layout)
+  if (!spots) {
+    spots = findCollectionSpots(layout)
+    collectionSpotCache.set(layout, spots)
+  }
+  return spots
+}
+
+function findCollectionSpots(layout: StoreLayout): CollectionSpot[] {
   const spots: CollectionSpot[] = []
   for (const station of layout.stations) {
     if (station.type !== 'pickupArea' && station.type !== 'frontCounter') continue
