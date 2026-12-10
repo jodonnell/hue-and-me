@@ -1,7 +1,8 @@
 import { shakingDone } from './cans'
 import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, OUNCE_UNITS, type Config } from './config'
-import { INGREDIENT_IDS, ounceCost, roundDollars } from './paint'
+import { roundDollars } from './paint'
+import { PRODUCT_IDS, byTheOunce, stockUnits, unitCost } from './products'
 import type { CanContents, ClosingValue, GameState, Stock, StoreStats } from './types'
 
 /*
@@ -148,11 +149,15 @@ export function keptValue(
  * matting powder (8.1) and ingredient ounces. For the economy simulation (3.7); not shown yet.
  */
 export function stockValue(stock: Readonly<Stock>, config: Config = CONFIG): number {
-  const { pricing } = config
-  const value = stock.emptyCans * pricing.canCost + stock.powder * pricing.powderCostPerScoop
-  let ingredients = stock.resin * pricing.resinCostPerOunce
-  for (const id of INGREDIENT_IDS) ingredients += stock.ounces[id] * ounceCost(id, config)
-  return roundDollars(value + ingredients / OUNCE_UNITS)
+  // Whole units (cans, scoops) and hundredths of an ounce summed apart, the ounces divided once.
+  let whole = 0
+  let hundredths = 0
+  for (const product of PRODUCT_IDS) {
+    const cost = stockUnits(stock, product) * unitCost(product, config)
+    if (byTheOunce(product)) hundredths += cost
+    else whole += cost
+  }
+  return roundDollars(whole + hundredths / OUNCE_UNITS)
 }
 
 /**

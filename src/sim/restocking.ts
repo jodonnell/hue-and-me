@@ -4,7 +4,15 @@ import { CONFIG, OUNCE_UNITS, type Config } from './config'
 import { recordWaste } from './ledger'
 import { log } from './log'
 import { INGREDIENT_IDS, noOunces, ounceCost, ouncesOf, roundDollars, toUnits } from './paint'
-import { isBaseSupply, isIngredientProduct, productUnlocked, stockAmount } from './products'
+import {
+  isBaseSupply,
+  isIngredientProduct,
+  productUnlocked,
+  stockAmount,
+  stockUnits,
+  supplyName,
+  withStockUnits,
+} from './products'
 import type {
   FrontStock,
   GameState,
@@ -98,22 +106,6 @@ export function frontLimit(product: ProductId, config: Config = CONFIG): number 
   if (product === 'resin') return toUnits(config.front.resinOunces)
   if (product === 'powder') return config.front.powderScoops
   return canisterUnits(config)
-}
-
-/** A product's amount in the warehouse in stock units (hundredths of an ounce for liquids). */
-function warehouseUnits(stock: Readonly<Stock>, product: ProductId): number {
-  if (product === 'emptyCans') return stock.emptyCans
-  if (product === 'resin') return stock.resin
-  if (product === 'powder') return stock.powder
-  return stock.ounces[product]
-}
-
-/** `stock` with a product's amount set, in stock units. */
-function withWarehouseUnits(stock: Readonly<Stock>, product: ProductId, units: number): Stock {
-  if (product === 'emptyCans') return { ...stock, emptyCans: units }
-  if (product === 'resin') return { ...stock, resin: units }
-  if (product === 'powder') return { ...stock, powder: units }
-  return { ...stock, ounces: { ...stock.ounces, [product]: units } }
 }
 
 /** True if the layout has a base station (8.4: the front's resin and powder are its). */
@@ -225,11 +217,10 @@ export function ouncesCost(ounces: Readonly<Ounces>, config: Config = CONFIG): n
   return roundDollars(cost / OUNCE_UNITS)
 }
 
+/** A supply's name mid-sentence: "empty cans", "resin", "matting powder" or an ingredient's. */
 function productName(product: ProductId, config: Config): string {
-  if (product === 'emptyCans') return 'empty cans'
-  if (product === 'resin') return 'resin'
-  if (product === 'powder') return 'matting powder'
-  return config.ingredients.find((i) => i.id === product)?.name ?? product
+  const name = supplyName(product, config)
+  return isIngredientProduct(product) ? name : name.toLowerCase()
 }
 
 /**
@@ -336,7 +327,7 @@ export function deliverSupplyProblem(
     if (product === 'emptyCans') return 'The can supply is full.'
     return `The ${containerName(product, config)} is already full.`
   }
-  if (warehouseUnits(state.stock, product) <= 0) {
+  if (stockUnits(state.stock, product) <= 0) {
     return `The warehouse is out of ${name}. Buy more between days.`
   }
   // A cartridge from a warehouse running low holds what's left there (under a canister's worth):
@@ -366,7 +357,7 @@ function frontUnits(
  * warehouse if that's less.
  */
 function cartridgeUnits(state: GameState, product: ProductId, config: Config): number {
-  return Math.min(frontLimit(product, config), warehouseUnits(state.stock, product))
+  return Math.min(frontLimit(product, config), stockUnits(state.stock, product))
 }
 
 /**
@@ -419,7 +410,7 @@ export function deliverSupply(
     return ok(recordWaste({ ...emptied, front, stock }, ouncesCost(lost, config)))
   }
   // A case of empty cans, or a bag of powder (8.4): topped up, taking only what's missing.
-  const have = warehouseUnits(state.stock, product)
+  const have = stockUnits(state.stock, product)
   const now = frontUnits(state.front, product, station)
   const amount = Math.min(frontLimit(product, config) - now, have)
   log.info(product === 'powder' ? 'Bag emptied' : 'Case unloaded', { playerId, product, amount })
@@ -427,7 +418,7 @@ export function deliverSupply(
     product === 'powder'
       ? { ...state.front, powder: now + amount }
       : { ...state.front, emptyCans: now + amount }
-  return ok({ ...emptied, front, stock: withWarehouseUnits(state.stock, product, have - amount) })
+  return ok({ ...emptied, front, stock: withStockUnits(state.stock, product, have - amount) })
 }
 
 /**

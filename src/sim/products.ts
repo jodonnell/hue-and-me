@@ -38,6 +38,11 @@ export function isIngredientProduct(product: ProductId): product is IngredientId
   return INGREDIENT_IDS.includes(product as IngredientId)
 }
 
+/** True for the products counted in hundredths of an ounce in stock (resin and ingredients). */
+export function byTheOunce(product: ProductId): boolean {
+  return product === 'resin' || isIngredientProduct(product)
+}
+
 export function productKind(product: ProductId): ProductKind {
   if (product === 'emptyCans') return 'emptyCans'
   return isBaseSupply(product) ? product : 'ingredient'
@@ -127,23 +132,37 @@ export function productUnlocked(unlocks: Readonly<Unlocks>, product: CartProduct
 }
 
 /**
+ * A product's amount in `stock` in its stock units: hundredths of an ounce for resin and
+ * ingredients, whole cans and scoops otherwise.
+ */
+export function stockUnits(stock: Readonly<Stock>, product: ProductId): number {
+  if (product === 'emptyCans') return stock.emptyCans
+  if (product === 'resin') return stock.resin
+  if (product === 'powder') return stock.powder
+  return stock.ounces[product]
+}
+
+/** `stock` with a product's amount set to `units`, in its stock units (see `stockUnits`). */
+export function withStockUnits(stock: Readonly<Stock>, product: ProductId, units: number): Stock {
+  if (product === 'emptyCans') return { ...stock, emptyCans: units }
+  if (product === 'resin') return { ...stock, resin: units }
+  if (product === 'powder') return { ...stock, powder: units }
+  return { ...stock, ounces: { ...stock.ounces, [product]: units } }
+}
+
+/**
  * One supply's amount in `stock`, in its product's units: empty cans, scoops of powder, or ounces
  * of resin or an ingredient (which may be fractional: stock keeps hundredths of an ounce, 5.4).
  */
 export function stockAmount(stock: Readonly<Stock>, product: ProductId): number {
-  if (product === 'emptyCans') return stock.emptyCans
-  if (product === 'resin') return ouncesOf(stock.resin)
-  if (product === 'powder') return stock.powder
-  return ouncesOf(stock.ounces[product as IngredientId])
+  const units = stockUnits(stock, product)
+  return byTheOunce(product) ? ouncesOf(units) : units
 }
 
-/**
- * `stock` with `units` more of `product` (its stock units: hundredths of an ounce for resin and
- * ingredients, whole cans and scoops otherwise; negative takes them away).
- */
-export function addToStock(stock: Readonly<Stock>, product: ProductId, units: number): Stock {
-  if (product === 'emptyCans') return { ...stock, emptyCans: stock.emptyCans + units }
-  if (product === 'resin') return { ...stock, resin: stock.resin + units }
-  if (product === 'powder') return { ...stock, powder: stock.powder + units }
-  return { ...stock, ounces: { ...stock.ounces, [product]: stock.ounces[product] + units } }
+/** A supply's name: "Empty cans", "Resin", "Matting powder" or an ingredient's. */
+export function supplyName(product: ProductId, config: Config = CONFIG): string {
+  if (product === 'emptyCans') return 'Empty cans'
+  if (product === 'resin') return 'Resin'
+  if (product === 'powder') return 'Matting powder'
+  return config.ingredients.find((i) => i.id === product)?.name ?? product
 }

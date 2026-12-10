@@ -53,12 +53,14 @@ import {
 } from './paint'
 import {
   PRODUCT_IDS,
-  isIngredientProduct,
   isProductId,
   packUnits,
   productKind,
   productUnlocked,
   stockAmount,
+  stockUnits,
+  supplyName,
+  byTheOunce,
   supplyLinePrice,
   type ProductKind,
 } from './products'
@@ -173,10 +175,7 @@ export function productName(product: CartProduct, config: Config = CONFIG): stri
   if (product === 'upgrade') return 'Upgrade'
   if (product === 'shelf') return 'Shelf'
   if (product === 'credit') return 'Supplier credit'
-  if (product === 'emptyCans') return 'Empty cans'
-  if (product === 'resin') return 'Resin'
-  if (product === 'powder') return 'Matting powder'
-  return config.ingredients.find((i) => i.id === product)?.name ?? product
+  return supplyName(product, config)
 }
 
 /** The most package sizes any cart product comes in (shelf purchases, machines, expansions). */
@@ -518,25 +517,12 @@ export interface StockCapacity {
   ouncesPerIngredient: number
 }
 
-/** A product's amount in `stock` in its stock units (hundredths of an ounce for resin and ingredients). */
-export function stockUnits(stock: Readonly<Stock>, product: ProductId): number {
-  if (product === 'emptyCans') return stock.emptyCans
-  if (product === 'resin') return stock.resin
-  if (product === 'powder') return stock.powder
-  return stock.ounces[product]
-}
-
 /** The most of a product the store keeps, in its stock units. */
 export function capacityUnits(capacity: Readonly<StockCapacity>, product: ProductId): number {
   if (product === 'emptyCans') return capacity.emptyCans
   if (product === 'resin') return toUnits(capacity.resinOunces)
   if (product === 'powder') return capacity.powderScoops
   return toUnits(capacity.ouncesPerIngredient)
-}
-
-/** True for the products counted in hundredths of an ounce in stock (resin and ingredients). */
-function byTheOunce(product: ProductId): boolean {
-  return product === 'resin' || isIngredientProduct(product)
 }
 
 /**
