@@ -20,7 +20,7 @@ export const PALETTE = {
   openingMat: 0xb8a48a,
   entranceMat: 0x9c4a3a,
 
-  wallTop: 0xf3ece2,
+  wallTop: 0xf6efe4,
   wallSide: 0xe2c3a1,
   wallBand: 0x1f9e94,
   /** Subway tiles on the tall walls, their grout, and the deep green beadboard under them. */

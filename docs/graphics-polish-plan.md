@@ -41,7 +41,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 - [x] 10. **Characters: softer shading.** Concept: a soft shadow side on the head and body, rosy
       cheeks, a contact shadow. Add a light/shade split and cheeks without changing their
       silhouettes.
-- [ ] 11. **Wall top cap and skirting.** Concept: a thick pale cap along the top of the tall
+- [x] 11. **Wall top cap and skirting.** Concept: a thick pale cap along the top of the tall
       walls, lit on top; a baseboard at the floor. Thicken/brighten the cap edge.
 - [ ] 12. **Posters.** Concept posters: "PRIMLY Interior · Low VOC · Durable" with a paint swatch
       motif, "EXTERIOR" with a house. Refresh the primer poster; add an exterior-paint poster.

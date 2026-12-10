@@ -156,7 +156,7 @@ function stoneFloor(g: Graphics, variant: number): void {
 }
 
 /** How thick the tall back walls are, in tiles: they stand at the inner edge of their tile. */
-const BACK_WALL_THICKNESS = 0.22
+const BACK_WALL_THICKNESS = 0.32
 /** Heights on a tall wall's face, in world pixels: skirting, beadboard, cap rail and top trim. */
 const SKIRTING_TOP = 6
 const WAINSCOT_TOP = 42
@@ -196,7 +196,10 @@ function wallFace(g: Graphics, face: WallFace, at: number, a0: number, a1: numbe
   g.poly(q(WAINSCOT_TOP, RAIL_TOP)).fill(shade(PALETTE.wallTop, 0.05 + dim))
   g.poly(q(RAIL_TOP - 1.5, RAIL_TOP)).fill(tint(PALETTE.wallTop, 0.5))
   g.poly(q(RAIL_TOP, h - TRIM)).fill(shade(PALETTE.wallTile, dim))
-  g.poly(q(h - TRIM, h)).fill(shade(PALETTE.wallTop, 0.08 + dim))
+  // A crown moulding under the cap: a lit band over a darker step, shading the tiles below it.
+  g.poly(q(h - TRIM, h)).fill(shade(PALETTE.wallTop, 0.02 + dim))
+  g.poly(q(h - TRIM, h - TRIM + 2)).fill(shade(PALETTE.wallTop, 0.16 + dim))
+  g.poly(q(h - TRIM - 6, h - TRIM)).fill({ color: PALETTE.shadow, alpha: 0.08 })
   // Beadboard: a dark groove between each pair of boards, with a lit bead beside it.
   for (let k = 0; k < BOARDS_ACROSS; k++) {
     const a = k / BOARDS_ACROSS
@@ -263,6 +266,10 @@ export function drawBackWall(g: Graphics, run: WallRun): void {
     g.moveTo(edge[0].x, edge[0].y)
       .lineTo(edge[1].x, edge[1].y)
       .stroke({ width: 1.5, color: shade(PALETTE.wallTop, 0.3) })
+    // The cap's top catches the light along its inner edge.
+    const lift = (p: { x: number; y: number }) => ({ x: p.x, y: p.y - 1.5 })
+    const [a, b] = edge.map(lift)
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 1.5, color: 0xffffff, alpha: 0.8 })
   }
 }
 
