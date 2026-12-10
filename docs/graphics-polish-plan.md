@@ -72,8 +72,8 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 - [x] 22. **Customers' variety.** (Checked: six distinct looks already; the number of looks is a
       sim config value, left alone.) Concept customers are simple but varied; check the customer
       looks are distinct and match the softened player shading.
-- [ ] 23. **Order bubbles and pills.** (Moved to 27: needs a player at the register.) Match the HUD's new look (cream, soft shadow) in-world.
-- [ ] 24. **Final pass.** Full screenshots of every phase side by side with the concept; fix
+- [x] 23. **Order bubbles and pills.** (See 27.) Match the HUD's new look (cream, soft shadow) in-world.
+- [x] 24. **Final pass.** (Done: every day phase, the menu, and a DPR-2 shot for retina; no seams or artefacts.) Full screenshots of every phase side by side with the concept; fix
       whatever stands out most; update this file with what's left.
 
 ## More items (added after the stretch list)
@@ -83,7 +83,9 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
       along the bottom, a warm lamp glow from the top. CSS only; off in high contrast.
 - [x] 26. **Title like the shop sign.** "PAINT CO." under the title and the sign's brush strokes
       in paint colours; the heading's text (and accessible name) stays "Hue And Me".
-- [ ] 27. **Order bubbles (item 23).** Drive a player to the register in the screenshot script
+- [x] 27. **Order bubbles (item 23).** Nothing to change: order bubbles are off by design
+      (`BUBBLE_CONFIG.showOrders`, after a playtest), and the mood badges that show instead
+      already match the HUD (paper ring, ink outline). Drive a player to the register in the screenshot script
       to see an order bubble, then match it to the HUD's look.
 
 ## Notes
