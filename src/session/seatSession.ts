@@ -22,7 +22,7 @@ import { realTimers, type Clock, type Timers } from './timers'
  * Either tab may open first: seat 2 keeps trying to reach seat 1 until it gets in. When seat 2
  * reloads, it takes its place back in the running game with its rejoin token (kept in the same
  * storage), and both seats mark themselves ready to carry on. When seat 1 reloads or closes, its
- * game is gone (games aren't saved yet), so the game restarts for both: seat 1 opens a fresh room,
+ * game is gone (seat mode never continues a saved campaign), so the game restarts for both: seat 1 opens a fresh room,
  * and seat 2 goes back to looking for seat 1.
  *
  * Over `BroadcastChannel` seat 1 always opens the room `NET_CONFIG.seatRoomCode`. Over PeerJS it

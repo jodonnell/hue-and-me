@@ -576,6 +576,9 @@ export function createHostLobby({
     if (closed || !guest || !lastCode || !saved || saved.delivered || saved.save !== lastSave) {
       return
     }
+    // Longer than a guest accepts (it would drop it unread): no copy, as when there is no code.
+    // The save itself is kept all the same, and the view still says the copy wasn't delivered.
+    if (lastCode.length > NET_CONFIG.maxSaveCodeChars) return
     send(guest.connection, { t: 'campaignSaved', code: lastCode })
     store.set({ saved: { ...saved, delivered: true } })
   }

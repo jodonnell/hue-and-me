@@ -457,8 +457,8 @@ export interface SettingsStore {
   /** Puts the key bindings back to the defaults. */
   resetBindings(): void
   /**
-   * Puts every setting back to its default, except the remembered name, apron, pins and whether
-   * the info panel is minimized.
+   * Puts every setting back to its default, except the remembered name, apron, pins, whether
+   * the info panel is minimized and whether the tutorial was seen.
    */
   resetAll(): void
 }

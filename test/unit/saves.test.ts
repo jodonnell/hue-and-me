@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from 'vitest'
 import { NET_CONFIG, createFakeNetwork, peerIdForRoom } from '../../src/net'
 import {
   SAVE_CONFIG,
@@ -26,6 +27,12 @@ import {
 } from '../../src/sim'
 import { manualTimers, memoryStorage, scriptedBytes } from './netHelpers'
 import { sampleSave } from './saveHelpers'
+
+// The real save codes, but a test can make one too long to send (see "saving").
+vi.mock('../../src/save', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/save')>()
+  return { ...actual, encodeSaveCode: vi.fn(actual.encodeSaveCode) }
+})
 
 /*
  * Chunk 1.8: the host's game menu pauses for both, Save keeps the campaign in the host's browser
@@ -306,6 +313,30 @@ describe('saving', () => {
       { ...rosa.saves.list()[0], selfId: 'p2', fromPartner: true },
     ])
     expect(back.getView().saved?.outcome).toBe('stored')
+  })
+
+  it('sends no copy of a save whose code is longer than a guest accepts', async () => {
+    const ctx = setup()
+    const rosa = browser()
+    const theo = browser()
+    const host = ctx.host(rosa)
+    await ctx.network.flush()
+    const guest = ctx.join(theo)
+    await start(ctx, host, guest)
+    const tooLong = 'x'.repeat(NET_CONFIG.maxSaveCodeChars + 1)
+    vi.mocked(encodeSaveCode).mockResolvedValueOnce(tooLong)
+    expect(host.save()).toBe(true)
+    await ctx.settle()
+    expect(rosa.saves.list()).toHaveLength(1)
+    expect(host.getView().saved).toMatchObject({ code: tooLong, delivered: false })
+    expect(theo.saves.list()).toEqual([])
+    expect(guest.getView().saved).toBeNull()
+
+    // The next save's code fits: that one is sent.
+    host.save()
+    await ctx.settle()
+    expect(host.getView().saved?.delivered).toBe(true)
+    expect(theo.saves.list()).toHaveLength(1)
   })
 
   it("dates the first save after Continue after the save it continues, whatever the host's clock says", async () => {
