@@ -139,9 +139,25 @@ function specOf(station: Readonly<Station>, config: Config): Readonly<MachineSpe
   return kind ? config.machines[kind] : null
 }
 
+/** Seconds a machine shakes a can for: its own shake time, or the standard `shakeSeconds`. */
+export function machineShakeSeconds(kind: MachineKind, config: Config = CONFIG): number {
+  return config.machines[kind].shakeSeconds ?? config.shakeSeconds
+}
+
+/** Seconds a machine (an auto-lid hammer) seals a can in: its own, or the standard `hammerSeconds`. */
+export function machineSealSeconds(kind: MachineKind, config: Config = CONFIG): number {
+  return config.machines[kind].sealSeconds ?? config.hammerSeconds
+}
+
+/** Seconds of hammering by hand at a machine (a lid station): its own, or the standard `hammerSeconds`. */
+export function machineHammerSeconds(kind: MachineKind, config: Config = CONFIG): number {
+  return config.machines[kind].hammerSeconds ?? config.hammerSeconds
+}
+
 /** Ticks a can takes in this shaker (the standard shaker's time for anything else). */
 export function shakerTicks(station: Readonly<Station>, config: Config = CONFIG): number {
-  return secondsToTicks(specOf(station, config)?.shakeSeconds ?? config.shakeSeconds, config)
+  const kind = machineOf(station)
+  return secondsToTicks(kind ? machineShakeSeconds(kind, config) : config.shakeSeconds, config)
 }
 
 /** True for an auto-lid hammer: a lid station that seals cans on its own. */
@@ -151,7 +167,8 @@ export function isAutoLid(station: Readonly<Station>, config: Config = CONFIG): 
 
 /** Ticks an auto-lid hammer takes to seal a can (the manual hammering time for others). */
 export function sealTicks(station: Readonly<Station>, config: Config = CONFIG): number {
-  return secondsToTicks(specOf(station, config)?.sealSeconds ?? config.hammerSeconds, config)
+  const kind = machineOf(station)
+  return secondsToTicks(kind ? machineSealSeconds(kind, config) : config.hammerSeconds, config)
 }
 
 /**
@@ -159,7 +176,8 @@ export function sealTicks(station: Readonly<Station>, config: Config = CONFIG): 
  * station hammer upgrade shortens it; the standard time, `hammerTicks`, for others).
  */
 export function handHammerTicks(station: Readonly<Station>, config: Config = CONFIG): number {
-  return secondsToTicks(specOf(station, config)?.hammerSeconds ?? config.hammerSeconds, config)
+  const kind = machineOf(station)
+  return secondsToTicks(kind ? machineHammerSeconds(kind, config) : config.hammerSeconds, config)
 }
 
 /**
