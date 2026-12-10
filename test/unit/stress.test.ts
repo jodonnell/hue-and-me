@@ -8,7 +8,7 @@ import {
   type GameState,
 } from '@/src/sim'
 import { NET_CONFIG } from '@/src/net/config'
-import { openGame, SIMULATION_TIMEOUT_MS } from './simHelpers'
+import { openGame, SIMULATION } from './simHelpers'
 
 const nodeProcess = (
   globalThis as {
@@ -23,7 +23,9 @@ const env = nodeProcess?.env
 /**
  * Milliseconds of CPU this process has used. The benchmark times the sim by this rather than the
  * wall clock: while the whole suite runs on every core (or the machine is busy with other work),
- * the wall clock also counts the time the test sat waiting for a core.
+ * the wall clock also counts the time the test sat waiting for a core. `cpuUsage` counts every
+ * thread in the process, so this is the test's own CPU only while each test file has a process
+ * to itself: Vitest's default `forks` pool (with `threads`, other files' work would count too).
  */
 function cpuMs(): number {
   const usage = nodeProcess!.cpuUsage()
@@ -39,7 +41,7 @@ function run(state: GameState, ticks: number, config: Config): GameState {
   return next
 }
 
-describe('stress fill (dev only)', { timeout: SIMULATION_TIMEOUT_MS }, () => {
+describe('stress fill (dev only)', () => {
   it('is off in the shipped config', () => {
     expect(CONFIG.debug.stressCustomers).toBe(0)
     const state = openGame(3)
@@ -65,7 +67,7 @@ describe('stress fill (dev only)', { timeout: SIMULATION_TIMEOUT_MS }, () => {
     expect(state.orders.filter((o) => o.status === 'open')).toHaveLength(waiting.length)
   })
 
-  it('keeps 30 in the store while it is open, and stops once it closes', () => {
+  it('keeps 30 in the store while it is open, and stops once it closes', SIMULATION, () => {
     let state = run(openGame(5), 600, STRESS)
     let lowest = Infinity
     for (let i = 0; i < 1500; i++) {
@@ -84,7 +86,7 @@ describe('stress fill (dev only)', { timeout: SIMULATION_TIMEOUT_MS }, () => {
     expect(state.customers.length).toBeLessThanOrEqual(CONFIG.debug.maxStressCustomers)
   })
 
-  it('runs ticks with 30 customers far faster than real time (benchmark)', () => {
+  it('runs ticks with 30 customers far faster than real time (benchmark)', SIMULATION, () => {
     const full = run(openGame(7), 600, STRESS)
     expect(full.customers.length).toBe(30)
     const ticks = 1000

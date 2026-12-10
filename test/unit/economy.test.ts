@@ -8,6 +8,7 @@ import {
   saturatedCapacity,
   type EconomyRun,
 } from './economySim'
+import { SIMULATION } from './simHelpers'
 
 /*
  * The economy simulation's targets (the Days spec), checked with human-speed bots over 30 days
@@ -26,13 +27,14 @@ let human: EconomyRun[] = []
  * room than `SIMULATION_TIMEOUT_MS` (simHelpers.ts, which says why simulations get room at all).
  */
 const CAMPAIGN_TIMEOUT_MS = 120_000
+const CAMPAIGN = { timeout: CAMPAIGN_TIMEOUT_MS }
 
 /** The shakers in the store on `day` (1-based) in a run. */
 function shakersOn(run: EconomyRun, day: number): number {
   return run.days[day - 1]?.shakers ?? 1
 }
 
-describe('the economy simulation', { timeout: CAMPAIGN_TIMEOUT_MS }, () => {
+describe('the economy simulation', () => {
   beforeAll(() => {
     human = SEEDS.map((seed) => runEconomy({ seed, days: DAYS, speed: 'human' }))
   }, CAMPAIGN_TIMEOUT_MS)
@@ -72,7 +74,7 @@ describe('the economy simulation', { timeout: CAMPAIGN_TIMEOUT_MS }, () => {
     }
   })
 
-  it('never lets demand outrun the equipment the players could have', () => {
+  it('never lets demand outrun the equipment the players could have', CAMPAIGN, () => {
     // Each demand row's largest day fits in what a pair makes flat out (averaged over two seeds)
     // with the machines they would own (the run with the fewest shakers) on the row's first day.
     for (const row of demandRows(DAYS)) {
@@ -236,26 +238,30 @@ describe('the economy simulation', { timeout: CAMPAIGN_TIMEOUT_MS }, () => {
     }
   })
 
-  it('rates well-played early days gold, and slower, sloppier play mostly silver', () => {
-    // 4.4: human-speed bots (0.8 s reactions) serve everyone quickly; slow bots (1.5 s) serve
-    // everyone too on days 1–6 but later in their patience.
-    const early = (runs: EconomyRun[]) => runs.flatMap((run) => run.days.slice(0, 6))
-    const slow = SEEDS.map((seed) => runEconomy({ seed, days: 6, speed: 'slow' }))
-    const humanDays = early(human)
-    const slowDays = early(slow)
-    const gold = (days: { rating: string | null }[]) =>
-      days.filter((d) => d.rating === 'gold').length
-    expect(gold(humanDays)).toBeGreaterThanOrEqual(Math.ceil(humanDays.length * 0.75))
-    expect(gold(slowDays)).toBeLessThanOrEqual(Math.floor(slowDays.length / 4))
-    // Slow play that serves everyone still earns at least silver, but for the odd day served late
-    // in everyone's patience (playtest: the two-tile mixer reshuffled the seeds' days; over seeds
-    // 1–6, 1 of 36 slow days served everyone and got bronze with the one-tile mixer, 2 with it now).
-    const servedAll = slowDays.filter((d) => d.lost === 0)
-    const bronze = servedAll.filter((d) => d.rating !== 'silver' && d.rating !== 'gold')
-    expect(bronze.length).toBeLessThanOrEqual(1)
-  })
+  it(
+    'rates well-played early days gold, and slower, sloppier play mostly silver',
+    SIMULATION,
+    () => {
+      // 4.4: human-speed bots (0.8 s reactions) serve everyone quickly; slow bots (1.5 s) serve
+      // everyone too on days 1–6 but later in their patience.
+      const early = (runs: EconomyRun[]) => runs.flatMap((run) => run.days.slice(0, 6))
+      const slow = SEEDS.map((seed) => runEconomy({ seed, days: 6, speed: 'slow' }))
+      const humanDays = early(human)
+      const slowDays = early(slow)
+      const gold = (days: { rating: string | null }[]) =>
+        days.filter((d) => d.rating === 'gold').length
+      expect(gold(humanDays)).toBeGreaterThanOrEqual(Math.ceil(humanDays.length * 0.75))
+      expect(gold(slowDays)).toBeLessThanOrEqual(Math.floor(slowDays.length / 4))
+      // Slow play that serves everyone still earns at least silver, but for the odd day served late
+      // in everyone's patience (playtest: the two-tile mixer reshuffled the seeds' days; over seeds
+      // 1–6, 1 of 36 slow days served everyone and got bronze with the one-tile mixer, 2 with it now).
+      const servedAll = slowDays.filter((d) => d.lost === 0)
+      const bronze = servedAll.filter((d) => d.rating !== 'silver' && d.rating !== 'gold')
+      expect(bronze.length).toBeLessThanOrEqual(1)
+    }
+  )
 
-  it('gets a stuck campaign going again with the supplier credit', () => {
+  it('gets a stuck campaign going again with the supplier credit', SIMULATION, () => {
     const broke: Config = { ...CONFIG, debug: { ...CONFIG.debug, startBroke: true } }
     const run = runEconomy({ seed: 3, days: 4, speed: 'human', equipment: false }, broke)
     expect(run.state.stats.creditTaken).toBeGreaterThan(0)

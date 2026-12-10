@@ -36,7 +36,7 @@ import {
   type PlayerInput,
   type ProductId,
 } from '@/src/sim'
-import { isPlainJson, SIMULATION_TIMEOUT_MS } from './simHelpers'
+import { isPlainJson, SIMULATION } from './simHelpers'
 import { runBots, shopFor } from './playtestBot'
 
 /*
@@ -244,7 +244,7 @@ describe('the shared cart', () => {
   })
 })
 
-describe('buying the cart', { timeout: SIMULATION_TIMEOUT_MS }, () => {
+describe('buying the cart', () => {
   it('needs both players ready; any change after that clears their marks', () => {
     let s = atResults()
     s = ok(changeCart(s, 'p1', change(s, 'emptyCans', 0, 2)))
@@ -428,7 +428,7 @@ describe('buying the cart', { timeout: SIMULATION_TIMEOUT_MS }, () => {
     game.stop()
   })
 
-  it('keeps bots playing day after day by buying instead of the debug restock', () => {
+  it('keeps bots playing day after day by buying instead of the debug restock', SIMULATION, () => {
     let s = createGame(11)
     for (let day = 1; day <= 4; day++) {
       const report = runBots(s, 9000, {

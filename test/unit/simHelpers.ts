@@ -175,3 +175,9 @@ export function isPlainJson(value: unknown): boolean {
  * the clock: the time they need is the work they do.
  */
 export const SIMULATION_TIMEOUT_MS = 30_000
+
+/**
+ * Test options for one such test: `it('…', SIMULATION, () => …)`. Only on the tests that
+ * simulate; the quick tests beside them keep the default.
+ */
+export const SIMULATION = { timeout: SIMULATION_TIMEOUT_MS }

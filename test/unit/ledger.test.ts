@@ -63,7 +63,7 @@ import {
   type StoreStats,
 } from '@/src/sim'
 import { runBots } from './playtestBot'
-import { isPlainJson, openGame, SIMULATION_TIMEOUT_MS, testCan } from './simHelpers'
+import { isPlainJson, openGame, SIMULATION, testCan } from './simHelpers'
 
 /*
  * 3.3: accounting. Sales are credited once, purchases charged once, consumption never charges,
@@ -454,7 +454,7 @@ describe('consumption', () => {
   })
 })
 
-describe('the books over several days and saves', { timeout: SIMULATION_TIMEOUT_MS }, () => {
+describe('the books over several days and saves', () => {
   it('gets every total and the cash exactly right in a scripted run', () => {
     // Day 1: two cans sold (one walked out), paint poured out, a can binned.
     let s = open(createGame(3, SHORT))
@@ -628,97 +628,105 @@ describe('the books over several days and saves', { timeout: SIMULATION_TIMEOUT_
     expect(isPlainJson(day3)).toBe(true)
   })
 
-  it('keeps the books balanced while bots play several days, with purchases and saves', () => {
-    for (const seed of [1, 2]) {
-      let s = createGame(seed)
-      // Supplies that came in at cost (purchases), so the material balance can be checked.
-      let added = 0
-      // Cans made, and cans emptied at the mixer, so far (save codes number cans afresh, so
-      // counted here): each rounds its cost to the dollar once.
-      let madeCans = 0
-      let emptied = 0
-      // Cartridges installed (5.10): each one's lost remainder is rounded to the dollar once.
-      let installed = 0
-      // Everything on hand: the warehouse and the front (5.10).
-      const v0 = stockValue(suppliesOnHand(s))
-      let rng = seed * 7919
-      const next = () => (rng = (rng * 48271) % 2147483647)
-      const balanced = (state: GameState) => {
-        expect(state.cash).toBe(expectedCash(state))
-        // Exact but for rounding: each can's cost is rounded to whole dollars once, and since
-        // 5.4 a can may hold fractions of an ounce: its cost is rounded to the dollar, at most
-        // 50¢ off for each can filled (made) or poured out (emptied), and the stock's own value;
-        // 5.10: and for each cartridge installed (the waste of what was left in the canister).
-        const material =
-          stockValue(suppliesOnHand(state)) + cansValue(state.cans) + state.stats.materialCost
-        expect(Math.abs(material - (v0 + added - state.stats.waste))).toBeLessThanOrEqual(
-          (madeCans + emptied + installed + 1) / 2
-        )
-        expect(operatingProfit(state.stats)).toBe(
-          state.stats.sales + state.stats.tips - state.stats.materialCost - state.stats.waste
-        )
-      }
-      for (let day = 1; day <= 3; day++) {
-        const report = runBots(s, 9000, { bots: ['p1', 'p2'], untilResults: true, restock: false })
-        madeCans += report.state.nextCanId - s.nextCanId
-        emptied += report.mixesRedone
-        installed += report.cartridgesInstalled
-        s = report.state
-        expect(s.day).toMatchObject({ number: day, phase: 'results' })
-        expect(s.day.stats.cansSold).toBeGreaterThan(0)
-        balanced(s)
-        // The review: whatever the results start with, sometimes throwing a kept can away.
-        const kept = s.cans.filter((c) => !s.day.discard.includes(c.id))
-        if (kept.length > 0 && next() % 2 === 0) {
-          const marked = new Set([...s.day.discard, kept[0].id])
-          const discard = s.cans.filter((c) => marked.has(c.id)).map((c) => c.id)
-          s = { ...s, day: { ...s.day, discard } }
+  it(
+    'keeps the books balanced while bots play several days, with purchases and saves',
+    SIMULATION,
+    () => {
+      for (const seed of [1, 2]) {
+        let s = createGame(seed)
+        // Supplies that came in at cost (purchases), so the material balance can be checked.
+        let added = 0
+        // Cans made, and cans emptied at the mixer, so far (save codes number cans afresh, so
+        // counted here): each rounds its cost to the dollar once.
+        let madeCans = 0
+        let emptied = 0
+        // Cartridges installed (5.10): each one's lost remainder is rounded to the dollar once.
+        let installed = 0
+        // Everything on hand: the warehouse and the front (5.10).
+        const v0 = stockValue(suppliesOnHand(s))
+        let rng = seed * 7919
+        const next = () => (rng = (rng * 48271) % 2147483647)
+        const balanced = (state: GameState) => {
+          expect(state.cash).toBe(expectedCash(state))
+          // Exact but for rounding: each can's cost is rounded to whole dollars once, and since
+          // 5.4 a can may hold fractions of an ounce: its cost is rounded to the dollar, at most
+          // 50¢ off for each can filled (made) or poured out (emptied), and the stock's own value;
+          // 5.10: and for each cartridge installed (the waste of what was left in the canister).
+          const material =
+            stockValue(suppliesOnHand(state)) + cansValue(state.cans) + state.stats.materialCost
+          expect(Math.abs(material - (v0 + added - state.stats.waste))).toBeLessThanOrEqual(
+            (madeCans + emptied + installed + 1) / 2
+          )
+          expect(operatingProfit(state.stats)).toBe(
+            state.stats.sales + state.stats.tips - state.stats.materialCost - state.stats.waste
+          )
         }
-        const results = dayResults(s, CONFIG)
-        s = setDayReady(setDayReady(s, 'p1', true), 'p2', true)
-        s = ok(confirmDay(s))
-        balanced(s)
-        // What the review kept is recorded once, matching what confirming leaves.
-        expect(s.closing).toEqual({ day, ...keptValue(s.cans) })
-        expect(s.closing.storedValue).toBe(results.storedValue)
-        expect(s.closing.workInProgress).toBe(results.workInProgress)
-        expect(s.closing.storedValue + s.closing.workInProgress).toBe(cansValue(s.cans))
-        // Between days: buy empty cans, White, and resin and powder for the bases (8.1), at a
-        // price that may include a discount.
-        const cans = 1 + (next() % 5)
-        const price = cans * CONFIG.pricing.canCost - (next() % 2)
-        s = ok(recordPurchase(s, { category: 'cans', amount: price }))
-        s = { ...s, stock: { ...s.stock, emptyCans: s.stock.emptyCans + cans } }
-        added += cans * CONFIG.pricing.canCost
-        const ounces = 8
-        s = ok(recordPurchase(s, { category: 'ingredients', amount: ounces }))
-        const white = s.stock.ounces.white + toUnits(ounces)
-        s = { ...s, stock: { ...s.stock, ounces: { ...s.stock.ounces, white } } }
-        added += ounces
-        const base = 16
-        s = ok(recordPurchase(s, { category: 'base', amount: 2 * base }))
-        s = {
-          ...s,
-          stock: {
-            ...s.stock,
-            resin: s.stock.resin + toUnits(base),
-            powder: s.stock.powder + base,
-          },
+        for (let day = 1; day <= 3; day++) {
+          const report = runBots(s, 9000, {
+            bots: ['p1', 'p2'],
+            untilResults: true,
+            restock: false,
+          })
+          madeCans += report.state.nextCanId - s.nextCanId
+          emptied += report.mixesRedone
+          installed += report.cartridgesInstalled
+          s = report.state
+          expect(s.day).toMatchObject({ number: day, phase: 'results' })
+          expect(s.day.stats.cansSold).toBeGreaterThan(0)
+          balanced(s)
+          // The review: whatever the results start with, sometimes throwing a kept can away.
+          const kept = s.cans.filter((c) => !s.day.discard.includes(c.id))
+          if (kept.length > 0 && next() % 2 === 0) {
+            const marked = new Set([...s.day.discard, kept[0].id])
+            const discard = s.cans.filter((c) => marked.has(c.id)).map((c) => c.id)
+            s = { ...s, day: { ...s.day, discard } }
+          }
+          const results = dayResults(s, CONFIG)
+          s = setDayReady(setDayReady(s, 'p1', true), 'p2', true)
+          s = ok(confirmDay(s))
+          balanced(s)
+          // What the review kept is recorded once, matching what confirming leaves.
+          expect(s.closing).toEqual({ day, ...keptValue(s.cans) })
+          expect(s.closing.storedValue).toBe(results.storedValue)
+          expect(s.closing.workInProgress).toBe(results.workInProgress)
+          expect(s.closing.storedValue + s.closing.workInProgress).toBe(cansValue(s.cans))
+          // Between days: buy empty cans, White, and resin and powder for the bases (8.1), at a
+          // price that may include a discount.
+          const cans = 1 + (next() % 5)
+          const price = cans * CONFIG.pricing.canCost - (next() % 2)
+          s = ok(recordPurchase(s, { category: 'cans', amount: price }))
+          s = { ...s, stock: { ...s.stock, emptyCans: s.stock.emptyCans + cans } }
+          added += cans * CONFIG.pricing.canCost
+          const ounces = 8
+          s = ok(recordPurchase(s, { category: 'ingredients', amount: ounces }))
+          const white = s.stock.ounces.white + toUnits(ounces)
+          s = { ...s, stock: { ...s.stock, ounces: { ...s.stock.ounces, white } } }
+          added += ounces
+          const base = 16
+          s = ok(recordPurchase(s, { category: 'base', amount: 2 * base }))
+          s = {
+            ...s,
+            stock: {
+              ...s.stock,
+              resin: s.stock.resin + toUnits(base),
+              powder: s.stock.powder + base,
+            },
+          }
+          added +=
+            base * CONFIG.pricing.resinCostPerOunce + base * CONFIG.pricing.powderCostPerScoop
+          expect(recordPurchase(s, { category: 'storage', amount: s.cash + 1 }).ok).toBe(false)
+          balanced(s)
+          const restored = saveAndContinue(s, seed + day, CONFIG)
+          expect(restored.stats).toEqual(s.stats)
+          expect(restored.cash).toBe(s.cash)
+          expect(restored.closing).toEqual(s.closing)
+          expect(cansValue(restored.cans)).toBe(cansValue(s.cans))
+          s = restored
+          balanced(s)
         }
-        added += base * CONFIG.pricing.resinCostPerOunce + base * CONFIG.pricing.powderCostPerScoop
-        expect(recordPurchase(s, { category: 'storage', amount: s.cash + 1 }).ok).toBe(false)
-        balanced(s)
-        const restored = saveAndContinue(s, seed + day, CONFIG)
-        expect(restored.stats).toEqual(s.stats)
-        expect(restored.cash).toBe(s.cash)
-        expect(restored.closing).toEqual(s.closing)
-        expect(cansValue(restored.cans)).toBe(cansValue(s.cans))
-        s = restored
-        balanced(s)
       }
     }
-    // Bots play several days: slow when the whole suite runs at once.
-  })
+  )
 })
 
 describe('the closing figures in saves', () => {
