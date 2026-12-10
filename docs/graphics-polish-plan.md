@@ -1,0 +1,60 @@
+# Graphics polish plan (from the concept render)
+
+Inspiration: a concept render of the store (warm lamp-lit diorama, deep green beadboard, long
+honey-brown planks, lush plants, glowing sconces). The game already has the same layout and most
+of the same objects, so this is a polish pass, one item at a time. Each item: change, screenshot
+(`?solo`), compare with the concept, run `pnpm lint && pnpm test && pnpm build && pnpm format`,
+commit.
+
+Rendering only: no sim, net or save changes. Colours stay in `src/render/palette.ts`; new art
+goes through the kit (`art/kit.ts`, `art/materials.ts`).
+
+## Items
+
+- [x] 1. **Wainscot → deep green beadboard.** Concept: forest-green vertical tongue-and-groove
+      boards about a quarter of the wall's height, with a cream cap rail and a dark skirting.
+      Game: a short teal tile band. Raise it, make it vertical boards in deep green.
+- [ ] 2. **Counter bodies match the beadboard.** Concept counters are the same deep green with
+      vertical board lines under the marble tops. Game: glossy teal. Retint `counterBody`, give
+      the gloss sides board grooves.
+- [ ] 3. **Wall sconces that glow.** Concept: dark shade on a gooseneck arm, a lit bulb visible
+      under the rim, and a fan of warm light washing _down_ the wall below the lamp. Game: round
+      glow centred above the lamp. Move the wall glow under the shade and shape it as a downward
+      cone; brighter rim/bulb.
+- [ ] 4. **Wood floor: longer, richer planks.** Concept: long boards, honey-to-chestnut tones,
+      fewer joints, a soft sheen. Game: short, saturated orange planks with many joints.
+      Deepen the tones, lengthen the boards (joints every ~2 tiles), add subtle sheen streaks.
+- [ ] 5. **Stone floor: calmer large tiles.** Concept: big pale cream tiles with thin grout and
+      a polished sheen. Game: busy small tiles with blotches. Larger tiles (one per floor tile),
+      thinner grout, gentle gloss.
+- [ ] 6. **Window.** Concept: bigger window, green mullions in a grid, deep sill, greenery
+      outside, sun through it in dappled patches. Game: small teal window, sky only. Green
+      frame matching the beadboard, foliage and sky outside, more panes.
+- [ ] 7. **Dappled sunlight.** Concept: sun patches on the floor broken up by leaf shadows. Game:
+      flat patches. Mask the sun patches with a leaf-shadow pattern.
+- [ ] 8. **Lusher plants.** Concept: hanging pothos is big and spills down; floor plants have
+      broad glossy tropical leaves. Game: small sparse vines, spiky leaves. More, rounder
+      leaves with highlights; fuller hanging plant.
+- [ ] 9. **Contact shadows / ambient occlusion.** Concept: everything sits in a soft dark pool,
+      and the wall-floor seam is shaded. Strengthen the wall foot shadow; check every station
+      and character has a soft contact shadow.
+- [ ] 10. **Characters: softer shading.** Concept: a soft shadow side on the head and body, rosy
+      cheeks, a contact shadow. Add a light/shade split and cheeks without changing their
+      silhouettes.
+- [ ] 11. **Wall top cap and skirting.** Concept: a thick pale cap along the top of the tall
+      walls, lit on top; a baseboard at the floor. Thicken/brighten the cap edge.
+- [ ] 12. **Posters.** Concept posters: "PRIMLY Interior · Low VOC · Durable" with a paint swatch
+      motif, "EXTERIOR" with a house. Refresh the primer poster; add an exterior-paint poster.
+- [ ] 13. **Light grade and floor reflections.** Concept: warm, contrasty, lamp pools reflected
+      as soft streaks on the glossy wood. Tune the open-phase grade, add faint reflection
+      streaks under lamps on wood.
+- [ ] 14. **HUD polish.** Concept: the clock pill is dark teal with a shop icon and white text;
+      key hints have dark key caps; a thin day-progress line beside "Day 1"; panels have
+      softer, deeper shadows. CSS-only where possible.
+- [ ] 15. **Swatch display cubbies.** Concept: cubbies full of bright colour cards. Check and
+      brighten the retail shelf fronts.
+
+## Notes
+
+- Screenshots: a headless Chrome script against `vite --port 5310` with `?solo&daylen=600`
+  (scratch only, not in the repo).

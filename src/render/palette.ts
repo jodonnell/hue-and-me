@@ -23,10 +23,10 @@ export const PALETTE = {
   wallTop: 0xf3ece2,
   wallSide: 0xe2c3a1,
   wallBand: 0x1f9e94,
-  /** Subway tiles on the tall walls, their grout, and the teal wainscot under them. */
+  /** Subway tiles on the tall walls, their grout, and the deep green beadboard under them. */
   wallTile: 0xf5ecdc,
   wallGrout: 0xd9c9b0,
-  wainscot: 0x2a7f7a,
+  wainscot: 0x2f6650,
   /** The low front walls: a pale stone ledge. */
   ledgeTop: 0xf2ece3,
   ledgeSide: 0xd8cbb9,

@@ -134,66 +134,83 @@ function stoneFloor(g: Graphics, variant: number): void {
 
 /** How thick the tall back walls are, in tiles: they stand at the inner edge of their tile. */
 const BACK_WALL_THICKNESS = 0.22
-/** Heights on a tall wall's face, in world pixels: skirting, wainscot, rail and top trim. */
-const SKIRTING_TOP = 5
-const WAINSCOT_TOP = 34
-const RAIL_TOP = 38
+/** Heights on a tall wall's face, in world pixels: skirting, beadboard, cap rail and top trim. */
+const SKIRTING_TOP = 6
+const WAINSCOT_TOP = 42
+const RAIL_TOP = 47
 const TRIM = 7
 /** Subway tile rows on a tall wall, in pixels, and tiles across one floor tile's width. */
 const SUBWAY_ROW = 8
 const SUBWAY_ACROSS = 5
+/** Beadboard boards across one floor tile's width. */
+const BOARDS_ACROSS = 9
 
 /**
- * The inside face of a tall wall, one tile wide: teal wainscot under a cream rail, then cream
- * subway tiles up to a trim. East faces are a touch darker (the light comes from the south-west).
- * Joints are laid out per whole tile, so neighbouring wall tiles join without a seam.
+ * The inside face of a tall wall, one tile wide: deep green beadboard under a cream cap rail,
+ * then cream subway tiles up to a trim. East faces are a touch darker (the light comes from the
+ * south-west). Joints are laid out per whole tile, so neighbouring wall tiles join without a seam.
  */
 function wallFace(g: Graphics, face: WallFace, at: number, a0: number, a1: number, h: number) {
   const dim = face === 'east' ? 0.06 : 0
   const q = (z0: number, z1: number) => faceQuad(face, at, a0, a1, z0, z1)
-  g.poly(q(0, SKIRTING_TOP)).fill(shade(PALETTE.wainscot, 0.35 + dim))
-  g.poly(q(SKIRTING_TOP, WAINSCOT_TOP)).fill(shade(PALETTE.wainscot, dim))
-  g.poly(q(WAINSCOT_TOP, RAIL_TOP)).fill(shade(PALETTE.wallTile, 0.04 + dim))
-  g.poly(q(RAIL_TOP, h - TRIM)).fill(shade(PALETTE.wallTile, dim))
-  g.poly(q(h - TRIM, h)).fill(shade(PALETTE.wallTop, 0.08 + dim))
-  // Square tiles on the wainscot, two rows.
-  const mid = (SKIRTING_TOP + WAINSCOT_TOP) / 2
-  for (const z of [mid]) {
+  const line = (a: number, z0: number, z1: number) => {
+    const p0 = facePoint(face, at, a, z0)
+    const p1 = facePoint(face, at, a, z1)
+    g.moveTo(p0.x, p0.y).lineTo(p1.x, p1.y)
+  }
+  const along = (z: number) => {
     const p0 = facePoint(face, at, a0, z)
     const p1 = facePoint(face, at, a1, z)
     g.moveTo(p0.x, p0.y).lineTo(p1.x, p1.y)
   }
-  for (let k = 0; k <= 8; k++) {
-    const a = k / 8
-    if (a < a0 || a > a1) continue
-    const p0 = facePoint(face, at, a, SKIRTING_TOP)
-    const p1 = facePoint(face, at, a, WAINSCOT_TOP)
-    g.moveTo(p0.x, p0.y).lineTo(p1.x, p1.y)
+  const wainscot = shade(PALETTE.wainscot, dim)
+  g.poly(q(0, SKIRTING_TOP)).fill(shade(PALETTE.wainscot, 0.4 + dim))
+  g.poly(q(SKIRTING_TOP, WAINSCOT_TOP)).fill(wainscot)
+  // Light falls on the upper boards; they darken towards the floor.
+  g.poly(q(WAINSCOT_TOP - 12, WAINSCOT_TOP)).fill({ color: 0xffffff, alpha: 0.05 })
+  g.poly(q(SKIRTING_TOP, SKIRTING_TOP + 10)).fill({ color: 0x000000, alpha: 0.08 })
+  // The cap rail: a lit top edge over a cream moulding.
+  g.poly(q(WAINSCOT_TOP, RAIL_TOP)).fill(shade(PALETTE.wallTop, 0.05 + dim))
+  g.poly(q(RAIL_TOP - 1.5, RAIL_TOP)).fill(tint(PALETTE.wallTop, 0.5))
+  g.poly(q(RAIL_TOP, h - TRIM)).fill(shade(PALETTE.wallTile, dim))
+  g.poly(q(h - TRIM, h)).fill(shade(PALETTE.wallTop, 0.08 + dim))
+  // Beadboard: a dark groove between each pair of boards, with a lit bead beside it.
+  for (let k = 0; k < BOARDS_ACROSS; k++) {
+    const a = k / BOARDS_ACROSS
+    if (a <= a0 || a >= a1) continue
+    line(a, SKIRTING_TOP, WAINSCOT_TOP)
   }
-  g.stroke({ width: 1, color: shade(PALETTE.wainscot, 0.3), alpha: 0.7 })
+  g.stroke({ width: 1.4, color: shade(PALETTE.wainscot, 0.45), alpha: 0.85 })
+  for (let k = 0; k < BOARDS_ACROSS; k++) {
+    const a = k / BOARDS_ACROSS + 0.018
+    if (a <= a0 || a >= a1) continue
+    line(a, SKIRTING_TOP + 1, WAINSCOT_TOP - 1)
+  }
+  g.stroke({ width: 1, color: tint(PALETTE.wainscot, 0.3), alpha: 0.5 })
+  // The skirting's top edge, and the rail's shadow on the boards.
+  along(SKIRTING_TOP)
+  g.stroke({ width: 1, color: tint(PALETTE.wainscot, 0.25), alpha: 0.6 })
+  g.poly(q(WAINSCOT_TOP - 3, WAINSCOT_TOP)).fill({ color: 0x000000, alpha: 0.18 })
   // Subway tiles: rows of bricks, every other row offset by half a brick.
   const grout = shade(PALETTE.wallGrout, dim)
   let row = 0
   for (let z = RAIL_TOP; z < h - TRIM; z += SUBWAY_ROW, row++) {
-    const p0 = facePoint(face, at, a0, z)
-    const p1 = facePoint(face, at, a1, z)
-    g.moveTo(p0.x, p0.y).lineTo(p1.x, p1.y)
+    along(z)
     const top = Math.min(z + SUBWAY_ROW, h - TRIM)
     const offset = row % 2 === 0 ? 0 : 0.5 / SUBWAY_ACROSS
     for (let k = 0; k <= SUBWAY_ACROSS; k++) {
       const a = k / SUBWAY_ACROSS + offset
       if (a <= a0 || a >= a1) continue
-      const b0 = facePoint(face, at, a, z)
-      const b1 = facePoint(face, at, a, top)
-      g.moveTo(b0.x, b0.y).lineTo(b1.x, b1.y)
+      line(a, z, top)
     }
   }
   g.stroke({ width: 1, color: grout, alpha: 0.9 })
-  // The rail's shadow, and a soft darkening towards the floor.
-  const r0 = facePoint(face, at, a0, RAIL_TOP)
-  const r1 = facePoint(face, at, a1, RAIL_TOP)
-  g.moveTo(r0.x, r0.y).lineTo(r1.x, r1.y).stroke({ width: 1.5, color: EDGE, alpha: 0.25 })
-  g.poly(q(0, 12)).fill({ color: EDGE, alpha: 0.12 })
+  // A highlight along the top of each tile row (a glazed bevel).
+  for (let z = RAIL_TOP + SUBWAY_ROW - 1.5; z < h - TRIM; z += SUBWAY_ROW) along(z)
+  g.stroke({ width: 1, color: 0xffffff, alpha: 0.35 })
+  // The rail's shadow on the tiles above it.
+  along(RAIL_TOP + 1)
+  g.stroke({ width: 2, color: EDGE, alpha: 0.18 })
 }
 
 /**
