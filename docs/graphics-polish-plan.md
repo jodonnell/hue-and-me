@@ -43,7 +43,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
       silhouettes.
 - [x] 11. **Wall top cap and skirting.** Concept: a thick pale cap along the top of the tall
       walls, lit on top; a baseboard at the floor. Thicken/brighten the cap edge.
-- [ ] 12. **Posters.** Concept posters: "PRIMLY Interior · Low VOC · Durable" with a paint swatch
+- [x] 12. **Posters.** Concept posters: "PRIMLY Interior · Low VOC · Durable" with a paint swatch
       motif, "EXTERIOR" with a house. Refresh the primer poster; add an exterior-paint poster.
 - [ ] 13. **Light grade and floor reflections.** Concept: warm, contrasty, lamp pools reflected
       as soft streaks on the glossy wood. Tune the open-phase grade, add faint reflection

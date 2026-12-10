@@ -16,6 +16,7 @@ const DECOR_WIDTHS: Readonly<Record<DecorKind, number>> = {
   swatchPoster: 1,
   brandPoster: 1,
   primerPoster: 1,
+  exteriorPoster: 1,
   hangingPlant: 1,
   lamp: 1,
   window: 1,
@@ -30,7 +31,8 @@ const DECOR_WIDTHS: Readonly<Record<DecorKind, number>> = {
 export const DECOR_PLACES: readonly { kind: DecorKind; face: DecorFace; along: number }[] = [
   { kind: 'swatchPoster', face: 'south', along: 6 },
   { kind: 'storeSign', face: 'south', along: 10 },
-  { kind: 'brandPoster', face: 'east', along: 2 },
+  { kind: 'exteriorPoster', face: 'east', along: 2 },
+  { kind: 'brandPoster', face: 'east', along: 6 },
   { kind: 'primerPoster', face: 'east', along: 4 },
   { kind: 'swatchPoster', face: 'east', along: 11 },
   { kind: 'hangingPlant', face: 'south', along: 8 },

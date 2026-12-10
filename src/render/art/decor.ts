@@ -20,6 +20,7 @@ const DECOR_ENLARGE: Partial<Record<DecorKind, { scale: number; lift: number }>>
   swatchPoster: { scale: 1.18, lift: 18 },
   brandPoster: { scale: 1.18, lift: 18 },
   primerPoster: { scale: 1.18, lift: 18 },
+  exteriorPoster: { scale: 1.18, lift: 18 },
 }
 /** The height on the wall (in the original drawing) that posters are enlarged about. */
 const DECOR_MIDDLE = 67
@@ -151,6 +152,31 @@ export function drawDecor(g: Graphics, kind: DecorKind, face: DecorFace): void {
       faceText(BRANDS.primer, at(0.5, 88), face, 10, PALETTE.cream)
       faceText('PRIMER', at(0.5, 77), face, 6, PALETTE.doorLock)
       faceText('sticks like gossip', at(0.5, 41), face, 5, PALETTE.cream, '600')
+      return
+    }
+    case 'exteriorPoster': {
+      // Outdoor paint: a little house in the sun, freshly painted, over the name (low on the
+      // poster, clear of a lamp hung above it).
+      shadowed(0.14, 0.86, 34, 100)
+      panel(g, quad(0.14, 0.86, 34, 100), PALETTE.orange)
+      g.poly(quad(0.14, 0.86, 34, 50)).fill(PALETTE.cream)
+      const sun = at(0.7, 88)
+      g.circle(sun.x, sun.y, 4).fill(PALETTE.doorLock)
+      // The house: walls, a roof, a door and a window, on a strip of lawn.
+      g.poly(quad(0.2, 0.8, 52, 56)).fill(PALETTE.leaf)
+      g.poly(quad(0.3, 0.66, 55, 71))
+        .fill(PALETTE.cream)
+        .stroke({ width: 1.2, color: EDGE, join: 'round' })
+      const eaveL = at(0.26, 71)
+      const eaveR = at(0.7, 71)
+      const ridge = at(0.48, 82)
+      g.poly([eaveL.x, eaveL.y, ridge.x, ridge.y, eaveR.x, eaveR.y])
+        .fill(PALETTE.wainscot)
+        .stroke({ width: 1.2, color: EDGE, join: 'round' })
+      g.poly(quad(0.42, 0.5, 55, 65)).fill(PALETTE.teal)
+      g.poly(quad(0.55, 0.63, 61, 67)).fill(0x9fd3e6)
+      faceText('EXTERIOR', at(0.5, 44), face, 8, PALETTE.ink)
+      faceText('rain or shine', at(0.5, 38), face, 4.5, shade(PALETTE.orange, 0.3), '600')
       return
     }
   }
