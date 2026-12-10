@@ -61,6 +61,7 @@ import {
   type ProductId,
   type SheenId,
   type Station,
+  type StoreLayout,
   type TickInputs,
   type TilePoint,
   creditOfferProblem,
@@ -427,31 +428,67 @@ function sign(n: number): -1 | 0 | 1 {
   return n > 0 ? 1 : n < 0 ? -1 : 0
 }
 
-/** Next tile on a shortest walkable path from `from` to `to` (BFS), avoiding `blocked`. */
+/** Which tiles are solid (`isSolidTile`), per layout: layouts never change once made. */
+const solidCache = new WeakMap<StoreLayout, Uint8Array>()
+
+function solidTiles(layout: StoreLayout): Uint8Array {
+  let solid = solidCache.get(layout)
+  if (!solid) {
+    solid = new Uint8Array(layout.width * layout.height)
+    for (let y = 0; y < layout.height; y++) {
+      for (let x = 0; x < layout.width; x++) {
+        solid[y * layout.width + x] = isSolidTile(layout, x, y) ? 1 : 0
+      }
+    }
+    solidCache.set(layout, solid)
+  }
+  return solid
+}
+
+const STEPS = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+] as const
+
+/**
+ * Next tile on a shortest walkable path from `from` to `to` (BFS from `to`), avoiding `blocked`.
+ * The bots ask every tick, so it works on tile indexes and a cached solid map.
+ */
 function nextTile(
   state: GameState,
   from: TilePoint,
   to: TilePoint,
   blocked: ReadonlySet<string>
 ): TilePoint | null {
-  const key = (t: TilePoint) => `${t.x},${t.y}`
-  const prev = new Map<string, TilePoint | null>([[key(to), null]])
-  const queue: TilePoint[] = [to]
-  while (queue.length > 0) {
-    const t = queue.shift() as TilePoint
-    if (t.x === from.x && t.y === from.y) {
-      return prev.get(key(t)) ?? to
+  const { layout } = state
+  const { width, height } = layout
+  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height
+  if (!inside(to.x, to.y)) return null
+  const solid = solidTiles(layout)
+  /** Each reached tile's step towards `to` (its index), -1 for `to`, -2 if not reached. */
+  const prev = new Int32Array(width * height).fill(-2)
+  const start = to.y * width + to.x
+  const target = from.y * width + from.x
+  prev[start] = -1
+  const queue = [start]
+  for (let head = 0; head < queue.length; head++) {
+    const index = queue[head]
+    if (index === target) {
+      const step = prev[index]
+      return step < 0 ? to : { x: step % width, y: Math.floor(step / width) }
     }
-    for (const [dx, dy] of [
-      [0, -1],
-      [1, 0],
-      [0, 1],
-      [-1, 0],
-    ]) {
-      const n = { x: t.x + dx, y: t.y + dy }
-      if (prev.has(key(n)) || isSolidTile(state.layout, n.x, n.y)) continue
-      if (blocked.has(key(n)) && !(n.x === from.x && n.y === from.y)) continue
-      prev.set(key(n), t)
+    const x = index % width
+    const y = Math.floor(index / width)
+    for (const [dx, dy] of STEPS) {
+      const nx = x + dx
+      const ny = y + dy
+      if (!inside(nx, ny)) continue
+      const n = ny * width + nx
+      if (prev[n] !== -2 || solid[n]) continue
+      if (n !== target && blocked.has(`${nx},${ny}`)) continue
+      prev[n] = index
       queue.push(n)
     }
   }
