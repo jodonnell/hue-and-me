@@ -154,6 +154,15 @@ export interface MachineMoveOption {
 }
 
 /**
+ * Why the station can't be put down at a place, from its move option (`machineMoveOptions`):
+ * the option's own problem, or, for a place the options don't list (they're worked out for the
+ * staff floor only), that it isn't on the staff floor.
+ */
+export function moveOptionProblem(option: Readonly<MachineMoveOption> | undefined): string | null {
+  return option ? option.problem : 'Only on the staff floor: behind the desk or in the back rooms.'
+}
+
+/**
  * Every place in the given tiles (and every working side) the station `stationId` could be moved
  * to now, with why each would be refused (`null` where it can go, and where it already is).
  * Empty for a station that can't be moved or when it's no time to move one.

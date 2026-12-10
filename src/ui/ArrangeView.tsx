@@ -1,6 +1,8 @@
 import { useState, type CSSProperties, type KeyboardEvent } from 'react'
 import type { ArrangeHud, ArrangeStationHud } from '@/src/session'
 import {
+  DIRECTIONS,
+  moveOptionProblem,
   tilesAlongSide,
   turnedFootprint,
   type Direction,
@@ -34,17 +36,10 @@ export type MoveMachineHandler = (move: MachineMove) => void
 /** Where each station picked up may go (see `selectArrangeOptions` in the session). */
 export type ArrangeOptionsSource = (stationId: string) => readonly MachineMoveOption[]
 
-const TURN_RIGHT: Record<Direction, Direction> = {
-  north: 'east',
-  east: 'south',
-  south: 'west',
-  west: 'north',
-}
-const TURN_LEFT: Record<Direction, Direction> = {
-  north: 'west',
-  west: 'south',
-  south: 'east',
-  east: 'north',
+/** `facing` turned a quarter clockwise (`right`) or anticlockwise. */
+function turned(facing: Direction, way: 'right' | 'left'): Direction {
+  const n = DIRECTIONS.length
+  return DIRECTIONS[(DIRECTIONS.indexOf(facing) + (way === 'right' ? 1 : n - 1)) % n] ?? facing
 }
 
 const ARROWS: Record<string, [number, number]> = {
@@ -155,13 +150,13 @@ function noteStyle(
 const NO_OPTIONS: readonly MachineMoveOption[] = []
 
 /** Each list of options (the session keeps one while nothing changes) by place: `"x,y,facing"`. */
-const problemMaps = new WeakMap<readonly MachineMoveOption[], Map<string, string | null>>()
+const optionMaps = new WeakMap<readonly MachineMoveOption[], Map<string, MachineMoveOption>>()
 
-function problemMap(options: readonly MachineMoveOption[]): Map<string, string | null> {
-  let map = problemMaps.get(options)
+function optionMap(options: readonly MachineMoveOption[]): Map<string, MachineMoveOption> {
+  let map = optionMaps.get(options)
   if (!map) {
-    map = new Map(options.map((o) => [`${o.x},${o.y},${o.facing}`, o.problem]))
-    problemMaps.set(options, map)
+    map = new Map(options.map((o) => [`${o.x},${o.y},${o.facing}`, o]))
+    optionMaps.set(options, map)
   }
   return map
 }
@@ -200,7 +195,7 @@ export function ArrangeTab({
 
   // The session keeps these while the layout, cart, step and where players stand stay the same,
   // so a change to any of them (the partner's move, a machine in the cart) is checked again.
-  const problems = problemMap(holding ? optionsFor(holding.station.id) : NO_OPTIONS)
+  const options = optionMap(holding ? optionsFor(holding.station.id) : NO_OPTIONS)
 
   /** Where the station held would go with its top-left at `spot`, and why it can't. */
   const placing = (spot: Tile) => {
@@ -210,12 +205,9 @@ export function ArrangeTab({
       ghost.x === holding.station.x &&
       ghost.y === holding.station.y &&
       ghost.facing === holding.station.facing
-    const known = problems.get(`${ghost.x},${ghost.y},${ghost.facing}`)
     const problem = unmoved
       ? null
-      : known === undefined
-        ? 'Only on the staff floor: behind the desk or in the back rooms.'
-        : known
+      : moveOptionProblem(options.get(`${ghost.x},${ghost.y},${ghost.facing}`))
     return { ghost, unmoved, problem }
   }
 
@@ -273,7 +265,7 @@ export function ArrangeTab({
 
   const turn = (way: 'right' | 'left') => {
     if (!held) return
-    setHeld({ ...held, facing: (way === 'right' ? TURN_RIGHT : TURN_LEFT)[held.facing] })
+    setHeld({ ...held, facing: turned(held.facing, way) })
   }
 
   const undo = () => {
@@ -368,7 +360,9 @@ export function ArrangeTab({
     const x = arrange.x + (i % arrange.width)
     const y = arrange.y + Math.floor(i / arrange.width)
     const fits =
-      holding !== null && problems.get(`${x},${y},${holding.facing}`) === null && kind !== 'wall'
+      holding !== null &&
+      options.get(`${x},${y},${holding.facing}`)?.problem === null &&
+      kind !== 'wall'
     const at = cursor !== null && !holding && cursor.x === x && cursor.y === y
     return (
       <div

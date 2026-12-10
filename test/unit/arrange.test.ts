@@ -24,6 +24,7 @@ import {
   machineMoveOptions,
   moveMachine,
   moveMachineProblem,
+  moveOptionProblem,
   queueSpots,
   reachProblem,
   sanitizeInput,
@@ -629,5 +630,15 @@ describe('saving the layout', () => {
     const cost = campaign.storedCans[2].cost
     expect(loaded.stats.waste).toBe(campaign.stats.waste + cost)
     expect(loaded.day.stats.waste).toBe(cost)
+  })
+})
+
+describe('move option problems', () => {
+  it("gives a listed place's own problem, and a place off the list as off the staff floor", () => {
+    expect(moveOptionProblem({ x: 1, y: 2, facing: 'north', problem: null })).toBeNull()
+    expect(moveOptionProblem({ x: 1, y: 2, facing: 'north', problem: 'Blocked.' })).toBe('Blocked.')
+    expect(moveOptionProblem(undefined)).toBe(
+      'Only on the staff floor: behind the desk or in the back rooms.'
+    )
   })
 })
