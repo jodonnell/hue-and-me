@@ -107,7 +107,7 @@ export const claimSeatWithLocks: ClaimSeat = (seat) => {
     const abort = new AbortController()
     const timer = setTimeout(() => abort.abort(), NET_CONFIG.seatClaimWaitMs)
     locks
-      .request(`hue-and-me-seat-${seat}`, { signal: abort.signal }, () => {
+      .request(`${NET_CONFIG.seatLockPrefix}${seat}`, { signal: abort.signal }, () => {
         clearTimeout(timer)
         resolve(release)
         return held

@@ -36,7 +36,7 @@ export function generateRoomCode(randomBytes: RandomBytes = cryptoBytes): string
  * `null` if it isn't a valid code.
  */
 export function parseRoomCode(input: string): string | null {
-  if (input.length > 64) return null
+  if (input.length > NET_CONFIG.maxRoomCodeInputChars) return null
   const code = input.replace(/[\s-]/g, '').toUpperCase()
   if (code.length !== NET_CONFIG.roomCodeLength) return null
   for (const char of code) {

@@ -30,9 +30,6 @@ function pageStorage(): TokenStorage | null {
   }
 }
 
-/** Longest stored value read back, in characters (far above what we write). */
-const MAX_STORED_CHARS = 16 * 1024
-
 /**
  * Reads the stored tokens, oldest first, skipping anything malformed (a token must be one the
  * host could have sent: see `isRejoinToken`). `dropped` says whether anything was skipped.
@@ -46,7 +43,7 @@ function read(storage: TokenStorage | null): { entries: [string, string][]; drop
   }
   if (!raw) return { entries: [], dropped: false }
   let value: unknown = null
-  if (raw.length <= MAX_STORED_CHARS) {
+  if (raw.length <= NET_CONFIG.maxStoredRejoinChars) {
     try {
       value = JSON.parse(raw)
     } catch {

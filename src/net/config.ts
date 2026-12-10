@@ -53,6 +53,8 @@ export const NET_CONFIG = {
   maxMessageChars: 256 * 1024,
   /** Longest text field (a name or version string) accepted before cleaning, in characters. */
   maxFieldChars: 256,
+  /** Longest typed room code read (before spaces and dashes are dropped), in characters. */
+  maxRoomCodeInputChars: 64,
   /**
    * Longest save code accepted from the host (the guest's copy of a save), in characters. Must
    * equal `SAVE_CONFIG.maxCodeChars` in `src/save/config.ts` (net can't import save; a test
@@ -97,6 +99,8 @@ export const NET_CONFIG = {
   maxRejoinTokens: 8,
   /** The `localStorage` key holding the guest's rejoin tokens, by room code. */
   rejoinTokenStorageKey: 'hue-and-me-rejoin',
+  /** Longest stored rejoin-token value read back, in characters (far above what is written). */
+  maxStoredRejoinChars: 16 * 1024,
   /** The host's first wait before getting back to the signaling broker after losing it, in ms. */
   brokerReconnectMs: 1000,
   /** The longest wait between the host's tries at getting back to the broker, in ms. */
@@ -150,6 +154,8 @@ export const NET_CONFIG = {
   maxMoneyEvents: 64,
   /** Most ticks of walking a tutorial counts for its move step (5.5; the sim stops counting sooner). */
   maxTutorialMoveTicks: 10_000,
+  /** Most scripted tutorial customers accepted in a snapshot (5.5: the script brings two). */
+  maxTutorialCustomers: 2,
   /**
    * When no guest input has arrived for a tick, the host repeats the guest's last movement for up
    * to this many ticks (a late input usually continues it), then stands the guest still.
@@ -231,10 +237,14 @@ export const NET_CONFIG = {
   broadcastConnectTimeoutMs: 1000,
   /** How many given-up connects the same-browser transport remembers, to close late answers. */
   broadcastGivenUpIds: 16,
+  /** Random bytes in the same-browser transport's ids (connections and probes), sent as hex. */
+  broadcastIdBytes: 8,
   /** The room code seat tabs use over `BroadcastChannel` (PeerJS seats use a fresh code). */
   seatRoomCode: 'SEATAB',
   /** The `localStorage` key where seat 1 publishes its PeerJS room code for seat 2. */
   seatRoomStorageKey: 'hue-and-me-seat-room',
+  /** The Web Lock a seat tab holds its seat with is this prefix plus the seat number. */
+  seatLockPrefix: 'hue-and-me-seat-',
   /**
    * How often seat 2 tries to reach seat 1 again over `BroadcastChannel`, in ms. Over PeerJS,
    * how often it looks in `localStorage` for a new room code (no network involved).

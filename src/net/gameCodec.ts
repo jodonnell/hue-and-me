@@ -8,6 +8,7 @@ import {
   PLAYER_IDS,
   CART_PRODUCT_IDS,
   SHEEN_IDS,
+  TUTORIAL_STEPS,
   canGroupProblem,
   cartInOrder,
   isCartProduct,
@@ -770,6 +771,9 @@ function distinctList<T>(
   return items
 }
 
+/** Tutorial step ids (`done` included): at most one milestone is reached per step. */
+const TUTORIAL_IDS = TUTORIAL_STEPS.length + 1
+
 /**
  * The tutorial (5.5), or `null` in an ordinary game; `undefined` if malformed. Its players take
  * part in the game, its customers are at most the two the script brings, and its steps and
@@ -790,9 +794,13 @@ function decodeTutorial(
   const reached = distinctList<TutorialMilestone>(
     ownField(value, 'reached'),
     toTutorialMilestone,
-    16
+    TUTORIAL_IDS
   )
-  const skipped = distinctList<TutorialStepId>(ownField(value, 'skipped'), toTutorialStep, 16)
+  const skipped = distinctList<TutorialStepId>(
+    ownField(value, 'skipped'),
+    toTutorialStep,
+    TUTORIAL_IDS
+  )
   const skippedAll = ownField(value, 'skippedAll')
   const leftoverPlaced = ownField(value, 'leftoverPlaced')
   const rawCustomers = ownField(value, 'customers')
@@ -806,14 +814,15 @@ function decodeTutorial(
     if (ticks === null) return undefined
     moveTicks.push(ticks)
   }
-  if (!Array.isArray(rawCustomers) || rawCustomers.length > 2) return undefined
+  if (!Array.isArray(rawCustomers) || rawCustomers.length > NET_CONFIG.maxTutorialCustomers)
+    return undefined
   const customers: TutorialCustomer[] = []
   for (const raw of rawCustomers as unknown[]) {
     if (!isFields(raw)) return undefined
     const customerId = ownField(raw, 'customerId')
     const color = ownField(raw, 'color')
     const sheen = oneOf(SHEEN_IDS, ownField(raw, 'sheen'))
-    if (typeof customerId !== 'string' || !/^customer-[1-9][0-9]{0,15}$/.test(customerId)) {
+    if (typeof customerId !== 'string' || !CUSTOMER_ID.test(customerId)) {
       return undefined
     }
     if (typeof color !== 'string' || !config.colors.some((c) => c.code === color) || !sheen) {
