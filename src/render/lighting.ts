@@ -12,8 +12,14 @@ import { DOOR_LEAF, WINDOW, planLamps, planWindows, type Doorway } from './store
 
 /** Light timings and strengths (rendering only). */
 export const LIGHT_CONFIG = {
-  /** Height on the wall of the middle of a lamp's glow, in world pixels. */
-  wallGlowZ: 116,
+  /** Height on the wall of the middle of a lamp's halo, in world pixels. */
+  wallGlowZ: 128,
+  /**
+   * A lamp's bulb: how high (the rim of its shade, as `art/decor.ts` draws it) and how far out
+   * from the wall, in tiles. Its cone of light washes down the wall from just under it.
+   */
+  bulbZ: 128,
+  bulbOut: 0.26,
   /** Tiles out from the wall of the middle of a lamp's pool of light on the floor. */
   floorPoolOut: 0.9,
   /**
@@ -29,8 +35,12 @@ export const LIGHT_CONFIG = {
 
 export interface LampLight {
   face: DecorFace
-  /** Middle of the glow on the wall face. */
+  /** Middle of the halo on the wall face. */
   wall: ScreenPoint
+  /** The bulb under the shade, standing off the wall. */
+  bulb: ScreenPoint
+  /** Top of the cone of light washing down the wall, on the wall face under the bulb. */
+  cone: ScreenPoint
   /** Middle of the pool of light on the floor in front. */
   floor: ScreenPoint
 }
@@ -41,9 +51,13 @@ export function planLampLights(layout: StoreLayout): LampLight[] {
     const [wx, wy] = face === 'south' ? [along + 0.5, 1] : [1, along + 0.5]
     const out = LIGHT_CONFIG.floorPoolOut
     const [fx, fy] = face === 'south' ? [wx, wy + out] : [wx + out, wy]
+    const { bulbZ, bulbOut } = LIGHT_CONFIG
+    const [bx, by] = face === 'south' ? [wx, wy + bulbOut] : [wx + bulbOut, wy]
     return {
       face,
       wall: worldToScreen(wx, wy, LIGHT_CONFIG.wallGlowZ),
+      bulb: worldToScreen(bx, by, bulbZ),
+      cone: worldToScreen(wx, wy, bulbZ - 2),
       floor: worldToScreen(fx, fy),
     }
   })

@@ -26,8 +26,13 @@ import { PALETTE } from './palette'
 /** How a vertical face's horizontal lines slope on screen (2:1 tiles). */
 const FACE_SKEW = Math.atan2(TILE_HEIGHT, TILE_WIDTH)
 
-/** Sizes (world pixels) and strengths of the lamp glows. */
-const WALL_GLOW = { width: 220, height: 210, alpha: 0.62 }
+/**
+ * Sizes (world pixels) and strengths of the lamp glows: a halo round the shade, a cone of light
+ * washing down the wall under it, and the bulb itself.
+ */
+const WALL_GLOW = { width: 160, height: 120, alpha: 0.5 }
+const WALL_CONE = { width: 180, height: 110, alpha: 0.85 }
+const BULB_GLOW = { width: 46, height: 26, alpha: 0.95 }
 const FLOOR_POOL = { width: 380, height: 190, alpha: 0.3 }
 const SUN_ALPHA = 0.34
 const SUN_COLOR = 0xffc870
@@ -64,6 +69,7 @@ export function createLighting(renderer: Renderer): Lighting {
   const lights = new Container()
   const ambient = new Container()
   const glow = radialTexture(false)
+  const cone = coneTexture()
   const vignetteTexture = radialTexture(true)
   const vignette = new Sprite(vignetteTexture)
   vignette.alpha = VIGNETTE_ALPHA
@@ -204,11 +210,23 @@ export function createLighting(renderer: Renderer): Lighting {
       pool.height = FLOOR_POOL.height
       wall.alpha = WALL_GLOW.alpha
       pool.alpha = FLOOR_POOL.alpha
-      for (const light of [wall, pool]) {
+      // The cone hangs from its top middle, under the bulb, sloped along the wall.
+      const wash = new Sprite({ texture: cone, anchor: { x: 0.5, y: 0 } })
+      wash.position.set(lamp.cone.x, lamp.cone.y)
+      wash.width = WALL_CONE.width
+      wash.height = WALL_CONE.height
+      wash.skew.y = wall.skew.y
+      wash.alpha = WALL_CONE.alpha
+      const bulb = new Sprite({ texture: glow, anchor: 0.5 })
+      bulb.position.set(lamp.bulb.x, lamp.bulb.y)
+      bulb.width = BULB_GLOW.width
+      bulb.height = BULB_GLOW.height
+      bulb.alpha = BULB_GLOW.alpha
+      for (const light of [wall, pool, wash, bulb]) {
         light.tint = PALETTE.lampLight
         light.blendMode = 'add'
       }
-      lampGlows.addChild(wall, pool)
+      lampGlows.addChild(wall, wash, pool, bulb)
     }
   }
 
@@ -256,6 +274,7 @@ export function createLighting(renderer: Renderer): Lighting {
       lights.destroy({ children: true })
       ambient.destroy({ children: true })
       glow.destroy(true)
+      cone.destroy(true)
       vignetteTexture.destroy(true)
       foliageTexture.destroy(true)
     },
@@ -298,6 +317,41 @@ function radialTexture(vignette: boolean): Texture {
     }
     ctx.fillStyle = gradient
     ctx.fillRect(0, 0, size, size)
+  }
+  return Texture.from(canvas)
+}
+
+/**
+ * A cone of light on a canvas, narrow at the top middle and widening downwards, brightest under
+ * its top and fading towards the bottom. Its sides are soft: it's a stack of ever narrower cones,
+ * so the middle gathers the most light.
+ */
+function coneTexture(): Texture {
+  const width = 256
+  const height = 192
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    const layers = 14
+    for (let i = 0; i < layers; i++) {
+      const spread = 1 - i / layers
+      const top = 14 + 18 * spread
+      const bottom = width * (0.3 + 0.7 * spread)
+      const gradient = ctx.createLinearGradient(0, 0, 0, height)
+      gradient.addColorStop(0, `rgba(255, 255, 255, ${(1.6 / layers).toFixed(3)})`)
+      gradient.addColorStop(0.45, `rgba(255, 255, 255, ${(0.7 / layers).toFixed(3)})`)
+      gradient.addColorStop(1, 'rgba(255, 255, 255, 0)')
+      ctx.fillStyle = gradient
+      ctx.beginPath()
+      ctx.moveTo(width / 2 - top / 2, 0)
+      ctx.lineTo(width / 2 + top / 2, 0)
+      ctx.lineTo(width / 2 + bottom / 2, height)
+      ctx.lineTo(width / 2 - bottom / 2, height)
+      ctx.closePath()
+      ctx.fill()
+    }
   }
   return Texture.from(canvas)
 }

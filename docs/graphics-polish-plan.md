@@ -17,7 +17,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 - [x] 2. **Counter bodies match the beadboard.** Concept counters are the same deep green with
       vertical board lines under the marble tops. Game: glossy teal. Retint `counterBody`, give
       the gloss sides board grooves.
-- [ ] 3. **Wall sconces that glow.** Concept: dark shade on a gooseneck arm, a lit bulb visible
+- [x] 3. **Wall sconces that glow.** Concept: dark shade on a gooseneck arm, a lit bulb visible
       under the rim, and a fan of warm light washing _down_ the wall below the lamp. Game: round
       glow centred above the lamp. Move the wall glow under the shade and shape it as a downward
       cone; brighter rim/bulb.

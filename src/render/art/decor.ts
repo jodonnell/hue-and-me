@@ -218,8 +218,6 @@ function drawLamp(g: Graphics, face: DecorFace): void {
   const plate = offWall(face, 0.5, 0, LAMP_PLATE)
   const elbow = offWall(face, 0.5, 0.22, LAMP_PLATE + 2)
   const rim = offWall(face, 0.5, 0.26, LAMP_RIM)
-  // Glow on the wall around the lamp.
-  g.ellipse(plate.x, plate.y + 10, 22 * k, 16 * k).fill({ color: PALETTE.lampLight, alpha: 0.18 })
   g.roundRect(plate.x - 4 * k, plate.y - 6 * k, 8 * k, 12 * k, 2 * k).fill(PALETTE.lampShade)
   g.moveTo(plate.x, plate.y)
     .quadraticCurveTo(elbow.x, elbow.y - 8 * k, rim.x, rim.y - 13 * k)
@@ -247,8 +245,10 @@ function drawLamp(g: Graphics, face: DecorFace): void {
   g.moveTo(rim.x - 5 * k, rim.y - 11 * k)
     .quadraticCurveTo(rim.x - 8 * k, rim.y - 6 * k, rim.x - 8 * k, rim.y - 2 * k)
     .stroke({ width: 1.5 * k, color: 0xffffff, alpha: 0.25, cap: 'round' })
-  g.ellipse(rim.x, rim.y, 11 * k, 3.5 * k).fill(shade(PALETTE.lampShade, 0.3))
-  g.ellipse(rim.x, rim.y + 0.5 * k, 7 * k, 2.4 * k).fill(tint(PALETTE.lampLight, 0.65))
+  // The lit inside of the shade's rim, and the bulb in it (`lightViews.ts` adds its glow).
+  g.ellipse(rim.x, rim.y, 11 * k, 3.5 * k).fill(PALETTE.lampLight)
+  g.ellipse(rim.x, rim.y - 0.4 * k, 9.5 * k, 2.6 * k).fill(tint(PALETTE.lampLight, 0.35))
+  g.ellipse(rim.x, rim.y + 0.6 * k, 4.5 * k, 2.6 * k).fill(tint(PALETTE.lampLight, 0.8))
 }
 
 /** Leaves of a hanging plant: around the pot's top, then trailing down, in pot pixels. */
