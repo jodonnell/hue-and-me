@@ -422,8 +422,11 @@ export const STATION_ART: Record<StationLook, StationArt> = {
     for (const z of [12, 40]) {
       for (let i = 0; i < 6; i++) {
         const a = 0.08 + i * 0.15
-        panel(g, face(a, a + 0.06, z, z + 14), PALETTE.woodLight, 1.5)
-        panel(g, face(a - 0.01, a + 0.07, z + 14, z + 22), PALETTE.pigments[(i + z) % 8], 1.5)
+        // A brush hung bristles up: handle, a metal ferrule, then the coloured bristles.
+        g.poly(face(a + 0.02, a + 0.04, z - 4, z)).fill(shade(PALETTE.wood, 0.5))
+        panel(g, face(a, a + 0.06, z, z + 11), PALETTE.woodLight, 1.5)
+        panel(g, face(a - 0.005, a + 0.065, z + 11, z + 15), PALETTE.metal, 1.2)
+        panel(g, face(a - 0.01, a + 0.07, z + 15, z + 23), PALETTE.pigments[(i + z) % 8], 1.5)
       }
     }
   },
@@ -562,10 +565,14 @@ export const STATION_ART: Record<StationLook, StationArt> = {
     const face = frontFace(facing, w, h, 0.12)
     const chips = [...PALETTE.pigments.map((c) => tint(c, 0.45)), ...PALETTE.pigments]
     let n = 0
+    // Cubbies: a dark recess round each colour card, which sits in it under the shelf's shadow.
     for (const z of [8, 30, 52]) {
       for (let i = 0; i < 6; i++) {
         const a = 0.06 + i * 0.155
+        g.poly(face(a - 0.015, a + 0.135, z - 2.5, z + 18.5)).fill(shade(PALETTE.wood, 0.5))
         panel(g, face(a, a + 0.12, z, z + 16), chips[n++ % chips.length], 1.5)
+        g.poly(face(a, a + 0.12, z + 12, z + 16)).fill({ color: PALETTE.shadow, alpha: 0.28 })
+        g.poly(face(a + 0.015, a + 0.04, z + 2, z + 11)).fill({ color: 0xffffff, alpha: 0.3 })
       }
     }
   },

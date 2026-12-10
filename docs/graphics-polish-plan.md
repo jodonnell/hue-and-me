@@ -51,7 +51,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 - [x] 14. **HUD polish.** Concept: the clock pill is dark teal with a shop icon and white text;
       key hints have dark key caps; a thin day-progress line beside "Day 1"; panels have
       softer, deeper shadows. CSS-only where possible.
-- [ ] 15. **Swatch display cubbies.** Concept: cubbies full of bright colour cards. Check and
+- [x] 15. **Swatch display cubbies.** Concept: cubbies full of bright colour cards. Check and
       brighten the retail shelf fronts.
 
 ## Stretch items (after the main list)
