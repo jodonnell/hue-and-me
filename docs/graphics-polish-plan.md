@@ -54,6 +54,26 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 - [ ] 15. **Swatch display cubbies.** Concept: cubbies full of bright colour cards. Check and
       brighten the retail shelf fronts.
 
+## Stretch items (after the main list)
+
+- [ ] 16. **Machines get more detail.** Concept: the tinting machine has a lit control screen and
+        panel seams; the shaker has a vent grille. Add panel lines, screen glow, small knobs.
+- [ ] 17. **Stocked-looking shelves.** Concept: the wooden shelf and steel racks look full. Check
+        the empty-shelf look; add a few decorative pails behind the stock where it's sparse.
+- [ ] 18. **Front door and mat.** Concept: green-framed glass doors with a hanging sign on a
+        chain; a red doormat with a darker border. Match the door frame to the beadboard green.
+- [ ] 19. **Front ledge.** Concept: a thick pale stone ledge with a lit top edge and a shaded
+        front. Give the ledge depth (a bevel, a shadow line under the cap).
+- [ ] 20. **Night and after-hours mood.** Check each day phase's grade still looks good with the
+        new colours; tune lamp strength for lights out (a few emergency glows?).
+- [ ] 21. **Subtle bloom on lights.** Fake bloom: a blurred additive copy of the lamp bulbs and
+        bright window panes.
+- [ ] 22. **Customers' variety.** Concept customers are simple but varied; check the customer
+        looks are distinct and match the softened player shading.
+- [ ] 23. **Order bubbles and pills.** Match the HUD's new look (cream, soft shadow) in-world.
+- [ ] 24. **Final pass.** Full screenshots of every phase side by side with the concept; fix
+        whatever stands out most; update this file with what's left.
+
 ## Notes
 
 - Screenshots: a headless Chrome script against `vite --port 5310` with `?solo&daylen=600`
