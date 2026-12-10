@@ -50,6 +50,7 @@ import {
 } from './art/kit'
 import { DOOR_LEAF, WINDOW } from './storeDecor'
 import { MATERIALS, hash2, painted, withColors, type Material } from './art/materials'
+import { GRAINS, INGREDIENT_SYMBOL_PARTS, WAVE_ROWS } from './art/symbolPaths'
 import {
   registerLayout,
   registerMonitorFaces,
@@ -158,8 +159,9 @@ function drawInto(g: Graphics, key: ArtKey): void {
 // Building blocks
 
 /**
- * An ingredient's symbol (the same shapes as the HTML panels' `IngredientSymbol`), `size` pixels
- * across, centred on (x, y), filled with `fill` and outlined in ink.
+ * An ingredient's symbol (`art/symbolPaths.ts`, the same shapes as the HTML panels'
+ * `IngredientSymbol`), `size` pixels across, centred on (x, y), filled with `fill` and outlined in
+ * ink.
  */
 export function ingredientSymbol(
   g: Graphics,
@@ -175,9 +177,14 @@ export function ingredientSymbol(
   const at = (px: number, py: number): [number, number] => [x + (px - 10) * s, y + (py - 10) * s]
   switch (symbol) {
     case 'circle':
-      g.circle(x, y, 6.5 * s)
-        .fill(fill)
-        .stroke(stroke)
+    case 'square':
+      for (const part of INGREDIENT_SYMBOL_PARTS[symbol]) {
+        if (part.kind === 'circle') g.circle(...at(part.cx, part.cy), part.r * s)
+        else if (part.kind === 'rect') {
+          g.roundRect(...at(part.x, part.y), part.width * s, part.height * s, part.rx * s)
+        }
+        g.fill(fill).stroke(stroke)
+      }
       break
     case 'sun':
       for (let i = 0; i < 8; i++) {
@@ -211,17 +218,12 @@ export function ingredientSymbol(
         .fill(fill)
         .stroke(stroke)
       break
-    case 'square':
-      g.roundRect(x - 6 * s, y - 6 * s, 12 * s, 12 * s, 1.5 * s)
-        .fill(fill)
-        .stroke(stroke)
-      break
   }
 }
 
 /**
- * A base ingredient's symbol (8.2; the same shapes as the panel's `BaseSymbol`): water's three
- * waves, resin's hexagon, matting powder's grains. `size` pixels across, centred on (x, y).
+ * A base ingredient's symbol (8.2; `art/symbolPaths.ts`, as the panel's `BaseSymbol`): water's
+ * three waves, resin's hexagon, matting powder's grains. `size` pixels across, centred on (x, y).
  */
 export function baseSymbol(
   g: Graphics,
@@ -238,7 +240,7 @@ export function baseSymbol(
     case 'wave': {
       // Three waves, an ink outline under a stroke in the fill colour.
       const waves = () => {
-        for (const py of [6, 10.5, 15]) {
+        for (const py of WAVE_ROWS) {
           g.moveTo(...at(3, py))
             .quadraticCurveTo(...at(5.75, py - 3), ...at(8.5, py))
             .quadraticCurveTo(...at(11.25, py + 3), ...at(14, py))
@@ -261,14 +263,8 @@ export function baseSymbol(
       break
     }
     case 'grains':
-      for (const [px, py, r] of [
-        [10, 5.5, 2.3],
-        [5.5, 10, 2.3],
-        [14.5, 10, 2.3],
-        [7.5, 15, 2.3],
-        [12.5, 15, 2.3],
-      ] as const) {
-        g.circle(...at(px, py), r * s)
+      for (const grain of GRAINS) {
+        g.circle(...at(grain.cx, grain.cy), grain.r * s)
           .fill(fill)
           .stroke(stroke)
       }
