@@ -9,6 +9,8 @@ import type {
 import {
   CONFIG,
   formatOunces,
+  machineSealSeconds,
+  machineShakeSeconds,
   productKind,
   productName,
   toUnits,
@@ -487,13 +489,13 @@ function StoreUpgradeRow({
 function machineBlurbs(config: Config): Readonly<Record<MachineKind, string>> {
   const { machines } = config
   return {
-    shaker: `Shakes a sealed can in ${machines.shaker.shakeSeconds} s.`,
-    expressShaker: `Shakes a sealed can in ${machines.expressShaker.shakeSeconds} s.`,
-    dualShaker: `Two cans at once, each on its own ${machines.dualShaker.shakeSeconds} s cycle. Takes two spots.`,
+    shaker: `Shakes a sealed can in ${machineShakeSeconds('shaker', config)} s.`,
+    expressShaker: `Shakes a sealed can in ${machineShakeSeconds('expressShaker', config)} s.`,
+    dualShaker: `Two cans at once, each on its own ${machineShakeSeconds('dualShaker', config)} s cycle. Takes two spots.`,
     mixer: 'Another mixer, so two cans can be mixed at once.',
     advancedMixer: 'Pours twice as fast. You still enter the formula yourself.',
     lidStation: 'Another lid station, for hammering two lids at once.',
-    autoLidHammer: `Lids and seals a full can on its own in ${machines.autoLidHammer.sealSeconds} s. Holds one can.`,
+    autoLidHammer: `Lids and seals a full can on its own in ${machineSealSeconds('autoLidHammer', config)} s. Holds one can.`,
     worktable: `Holds ${machines.worktable.slots} cans for a while. Finished paint still goes on the shelf at night.`,
     supplyRack: `Room for ${machines.supplyRack.capacity?.emptyCans ?? 0} more empty cans, ${
       machines.supplyRack.capacity?.resinOunces ?? 0

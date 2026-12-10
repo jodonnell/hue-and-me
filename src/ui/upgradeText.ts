@@ -1,5 +1,8 @@
 import {
   CONFIG,
+  machineHammerSeconds,
+  machineSealSeconds,
+  machineShakeSeconds,
   noUpgrades,
   upgradeTiers,
   upgradedConfig,
@@ -53,17 +56,17 @@ const EFFECTS: Readonly<
   signage: { lead: 'Top tip', read: (c) => c.pricing.tips[0]?.percent ?? 0, unit: '%' },
   shakerTuneUp: {
     lead: 'Shakers take',
-    read: (c) => c.machines.shaker.shakeSeconds ?? c.shakeSeconds,
+    read: (c) => machineShakeSeconds('shaker', c),
     unit: ' s',
   },
   lidHammer: {
     lead: 'Hand hammering takes',
-    read: (c) => c.machines.lidStation.hammerSeconds ?? c.hammerSeconds,
+    read: (c) => machineHammerSeconds('lidStation', c),
     unit: ' s',
   },
   autoLidTuneUp: {
     lead: 'Auto-lid seals in',
-    read: (c) => c.machines.autoLidHammer.sealSeconds ?? c.hammerSeconds,
+    read: (c) => machineSealSeconds('autoLidHammer', c),
     unit: ' s',
   },
 }

@@ -6,14 +6,15 @@ import {
   baseShakeTicks,
   colorByCode,
   formatOunces,
+  machineShakeSeconds,
   paintTarget,
   recipeUnits,
   scoopsForSheen,
+  secondsToTicks,
   type CatalogColor,
   type Config,
   type IngredientId,
   type TutorialStepId,
-  shakeTicks,
 } from '@/src/sim'
 import { choiceKeyLabel } from './panelKeys'
 import { ingredientName, mainKeyLabel, movementKeysText, partsText, sheenName } from './prompts'
@@ -70,7 +71,10 @@ export function tutorialCardText(
     INGREDIENT_IDS.find((id) => (firstColor?.recipe[id] ?? 0) > 0) ?? t.ingredients[0]
   const mixUnlocked = [...t.ingredients, t.mixIngredient]
   const can = config.canSizeOunces
-  const shakeSeconds = Math.round(shakeTicks(config) / config.tickRate)
+  // The tutorial store's standard shaker, as long as it really shakes for.
+  const shakeSeconds = Math.round(
+    secondsToTicks(machineShakeSeconds('shaker', config), config) / config.tickRate
+  )
   const baseSeconds = Math.round(baseShakeTicks(config) / config.tickRate)
   const parts = amountParts(recipeUnits(config), config)
   const baseOunces = formatOunces(parts.water + parts.resin)
