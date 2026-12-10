@@ -32,7 +32,7 @@ export const KEYBOARD_LAYOUT_SETTINGS: readonly KeyboardLayoutSetting[] = [
 ]
 
 /** The named layouts, in the order Settings lists them. */
-export const NAMED_KEYBOARD_LAYOUTS: readonly NamedKeyboardLayout[] = [
+const NAMED_KEYBOARD_LAYOUTS: readonly NamedKeyboardLayout[] = [
   'qwerty',
   'dvorak',
   'azerty',

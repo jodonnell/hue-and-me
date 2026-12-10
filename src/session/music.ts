@@ -1,4 +1,6 @@
 import { CONFIG, daySecondsLeft, type Config, type GameState } from '@/src/sim'
+import type { Settings } from './settings'
+import { effectsGain } from './sounds'
 
 /*
  * Music (the Audio spec): a playful, slightly jazzy loop, written here as original note data and
@@ -301,6 +303,11 @@ export const MUSIC_CONFIG = {
     },
   } satisfies Record<MusicSection, SectionSpec>,
 } as const
+
+/** The music's loudness (0..1) from the settings, as `effectsGain` (see `sounds.ts`). */
+export function musicGain(settings: Pick<Settings, 'masterVolume' | 'musicVolume' | 'muted'>) {
+  return effectsGain({ ...settings, effectsVolume: settings.musicVolume })
+}
 
 /**
  * What the music should be for a game in `state` (`null`: no game, the menus): calm before

@@ -71,5 +71,3 @@ export const SAVE_CONFIG = {
   /** Longest stored value read back from `localStorage`, in characters. */
   maxStoredChars: 2 * 1024 * 1024,
 } as const
-
-export type SaveConfig = typeof SAVE_CONFIG

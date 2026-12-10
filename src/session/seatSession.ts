@@ -91,14 +91,14 @@ export interface SeatStorage {
 export type ClaimSeat = (seat: Seat) => Promise<(() => void) | null>
 
 /** Names and aprons seats play with (aprons: the host wears teal, the guest gets orange). */
-export const SEAT_NAMES: Readonly<Record<Seat, string>> = { 1: 'Seat 1', 2: 'Seat 2' }
+const SEAT_NAMES: Readonly<Record<Seat, string>> = { 1: 'Seat 1', 2: 'Seat 2' }
 
 /**
  * Holds the seat with a Web Lock, which the browser lets go of when the tab closes or reloads.
  * Waits up to `seatClaimWaitMs` for it, since a reloading tab may hold it a moment longer.
  * Without Web Locks every claim succeeds.
  */
-export const claimSeatWithLocks: ClaimSeat = (seat) => {
+const claimSeatWithLocks: ClaimSeat = (seat) => {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
   if (!locks) return Promise.resolve(() => {})
   return new Promise((resolve) => {

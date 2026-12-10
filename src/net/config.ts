@@ -269,5 +269,3 @@ export const NET_CONFIG = {
    */
   seatClaimWaitMs: 2000,
 } as const
-
-export type NetConfig = typeof NET_CONFIG

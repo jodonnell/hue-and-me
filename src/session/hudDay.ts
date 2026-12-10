@@ -190,7 +190,7 @@ function arrangeName(state: GameState, station: Readonly<Station>, config: Confi
  * The arrange grid (see `ArrangeHud`), or `null` when the shop is closed (moves are only made
  * before opening and at the results) or the store has no staff floor.
  */
-export function selectArrange(state: GameState, config: Config = CONFIG): ArrangeHud | null {
+function selectArrange(state: GameState, config: Config = CONFIG): ArrangeHud | null {
   const step = dayStep(state.day)
   if (!step) return null
   const cached = arrangeCache

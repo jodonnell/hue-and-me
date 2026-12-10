@@ -74,7 +74,7 @@ export type PanelCommand =
 const MAX_QUEUED_PANEL_COMMANDS = 3
 
 /** How long a panel notice stays on the HUD, in seconds. */
-export const PANEL_NOTICE_SECONDS = 3
+const PANEL_NOTICE_SECONDS = 3
 
 export interface ProductionPanels {
   /**

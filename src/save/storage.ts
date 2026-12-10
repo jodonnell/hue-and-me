@@ -48,7 +48,7 @@ export interface SaveStore {
 }
 
 /** `localStorage`, or `null` where it can't be used. */
-export function pageSaveStorage(): SaveStorage | null {
+function pageSaveStorage(): SaveStorage | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage
   } catch {

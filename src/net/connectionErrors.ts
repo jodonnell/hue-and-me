@@ -7,7 +7,7 @@ import type { TransportError, TransportErrorCode } from './transport'
  */
 
 /** Where in the README a self-hosting player sets up a relay (TURN) server. */
-export const TURN_HELP = 'see "Online play settings" in the README'
+const TURN_HELP = 'see "Online play settings" in the README'
 
 export interface ConnectionErrorContext {
   /** Opening a room (host) or joining one (guest). */
@@ -19,7 +19,7 @@ export interface ConnectionErrorContext {
 }
 
 /** Advice for two networks that can't reach each other directly. */
-export const DIRECT_LINK_ADVICE =
+const DIRECT_LINK_ADVICE =
   'Some home, school, work and mobile networks block direct connections between players. Try ' +
   'again on another network for one of you (a phone hotspot often works). If you run this game ' +
   `yourself, adding a relay (TURN) server fixes this: ${TURN_HELP}.`

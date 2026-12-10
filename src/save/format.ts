@@ -606,7 +606,7 @@ function migrateV18(save: Fields): Fields {
 }
 
 /** Save-format migrations, keyed by the version they upgrade from. */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = {
+const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
   2: migrateV2,
   3: migrateV3,
@@ -642,7 +642,7 @@ const CAMPAIGN_ID = new RegExp(`^[0-9a-f]{${SAVE_CONFIG.campaignIdBytes * 2}}$`)
 const ROOM_CODE = /^[A-Z0-9]{1,16}$/
 
 /** A label as shown in the Continue list: cleaned and cut to `maxLabelChars`; '' if blank. */
-export function cleanLabel(raw: string): string {
+function cleanLabel(raw: string): string {
   return cleanText(raw, SAVE_CONFIG.maxLabelChars)
 }
 

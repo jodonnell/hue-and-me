@@ -45,7 +45,7 @@ export function peerIdForRoom(code: string): string {
 }
 
 /** The query parameter that carries a room code in an invite link. */
-export const ROOM_PARAM = 'room'
+const ROOM_PARAM = 'room'
 
 /** The invite link for a room: the game's address with `?room=<CODE>` (other query and hash dropped). */
 export function inviteUrl(pageUrl: string, code: string): string {

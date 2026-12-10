@@ -58,18 +58,11 @@ import type {
  */
 
 export * from './hudTypes'
-export {
-  selectArrange,
-  selectArrangeOptions,
-  selectDayHud,
-  selectReview,
-  selectShop,
-  todayHud,
-} from './hudDay'
+export { selectArrangeOptions, selectDayHud, selectReview, selectShop, todayHud } from './hudDay'
 export { playerHudEqual, shareHud } from './hudShare'
 
 /** Most order items the mixer panel offers as targets. */
-export const MAX_MIXER_TARGETS = 4
+const MAX_MIXER_TARGETS = 4
 
 /** The tutorial for `playerId`, or `null` outside one. */
 export function selectTutorialHud(

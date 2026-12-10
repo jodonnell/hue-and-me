@@ -35,7 +35,7 @@ export interface Settings {
    * named layout. Labels only: bindings stay by key position.
    */
   keyboardLayout: KeyboardLayoutSetting
-  /** Volumes, 0–100 (see `effectsGain` and `musicGain` in `sounds.ts`). */
+  /** Volumes, 0–100 (see `effectsGain` in `sounds.ts` and `musicGain` in `music.ts`). */
   masterVolume: number
   musicVolume: number
   effectsVolume: number
