@@ -316,3 +316,46 @@
   font-weight: 400;
   color: var(--ink-soft);
 }
+
+/* Outside a game, the screens clear the beadboard band below. */
+.app-shell:not(:has(.game-host)) {
+  padding-bottom: 6rem;
+}
+
+/* Outside a game, the screens sit on the shop's wall: cream subway tiles under a warm lamp glow,
+   with a band of the store's deep green beadboard along the bottom (fixed behind everything). */
+.app-shell:not(:has(.game-host))::before,
+.app-shell:not(:has(.game-host))::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.app-shell:not(:has(.game-host))::before {
+  background:
+    radial-gradient(ellipse 55% 45% at 50% 0%, rgba(255, 214, 150, 0.55), transparent 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='64'%3E%3Cg fill='none' stroke='%23e2d2b6' stroke-width='2'%3E%3Cpath d='M0 1H128M0 33H128M1 0V32M65 32V64'/%3E%3C/g%3E%3Cg fill='%23fff' opacity='.35'%3E%3Crect x='4' y='4' width='56' height='3' rx='1.5'/%3E%3Crect x='70' y='37' width='56' height='3' rx='1.5'/%3E%3C/g%3E%3C/svg%3E"),
+    #f3e8d6;
+}
+
+.app-shell:not(:has(.game-host))::after {
+  top: auto;
+  height: 4.5rem;
+  border-top: 0.5rem solid #3c7a62;
+  box-shadow: 0 -0.35rem 0.8rem rgba(43, 36, 32, 0.18);
+  background:
+    linear-gradient(rgba(0, 0, 0, 0.18), transparent 1.2rem),
+    repeating-linear-gradient(
+      90deg,
+      #2f6650 0 2.6rem,
+      #24503f 2.6rem 2.75rem,
+      #3c7a62 2.75rem 2.9rem
+    );
+}
+
+html[data-high-contrast='true'] .app-shell::before,
+html[data-high-contrast='true'] .app-shell::after {
+  display: none;
+}

@@ -69,11 +69,22 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
       new colours; tune lamp strength for lights out (a few emergency glows?).
 - [x] 21. **Subtle bloom on lights.** Fake bloom: a blurred additive copy of the lamp bulbs and
       bright window panes.
-- [ ] 22. **Customers' variety.** Concept customers are simple but varied; check the customer
+- [x] 22. **Customers' variety.** (Checked: six distinct looks already; the number of looks is a
+      sim config value, left alone.) Concept customers are simple but varied; check the customer
       looks are distinct and match the softened player shading.
-- [ ] 23. **Order bubbles and pills.** Match the HUD's new look (cream, soft shadow) in-world.
+- [ ] 23. **Order bubbles and pills.** (Moved to 27: needs a player at the register.) Match the HUD's new look (cream, soft shadow) in-world.
 - [ ] 24. **Final pass.** Full screenshots of every phase side by side with the concept; fix
       whatever stands out most; update this file with what's left.
+
+## More items (added after the stretch list)
+
+- [x] 25. **Menu backdrop: the shop wall.** The menus are plain cream. Give every non-game
+      screen the store's wall as a backdrop: cream subway tiles, a strip of deep green beadboard
+      along the bottom, a warm lamp glow from the top. CSS only; off in high contrast.
+- [ ] 26. **Title like the shop sign.** "PAINT CO." under the title and the sign's brush strokes
+      in paint colours; the heading's text (and accessible name) stays "Hue And Me".
+- [ ] 27. **Order bubbles (item 23).** Drive a player to the register in the screenshot script
+      to see an order bubble, then match it to the HUD's look.
 
 ## Notes
 
