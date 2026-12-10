@@ -28,10 +28,35 @@ import {
 import { manualTimers, memoryStorage, scriptedBytes } from './netHelpers'
 import { sampleSave } from './saveHelpers'
 
-// The real save codes, but a test can make one too long to send (see "saving").
+/**
+ * Save codes being made or read: they run through real (de)compression streams, which finish in
+ * their own time, outside the fake clock and network. `settle` waits for them.
+ */
+const codecWork = vi.hoisted(() => {
+  const pending = new Set<Promise<unknown>>()
+  return {
+    pending,
+    track<A extends unknown[], R>(fn: (...args: A) => Promise<R>) {
+      return (...args: A): Promise<R> => {
+        const work = fn(...args)
+        pending.add(work)
+        const done = () => void pending.delete(work)
+        work.then(done, done)
+        return work
+      }
+    },
+  }
+})
+
+// The real save codes, but a test can make one too long to send (see "saving"); both ways are
+// tracked for `settle`.
 vi.mock('../../src/save', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/save')>()
-  return { ...actual, encodeSaveCode: vi.fn(actual.encodeSaveCode) }
+  return {
+    ...actual,
+    encodeSaveCode: vi.fn(codecWork.track(actual.encodeSaveCode)),
+    decodeSaveCode: codecWork.track(actual.decodeSaveCode),
+  }
 })
 
 /*
@@ -97,12 +122,17 @@ function setup() {
       saves: b.saves,
       wallClock: () => wall,
     })
-  /** Lets messages and save-code compression (real streams) finish. */
+  /**
+   * Delivers messages and waits for the save codes being made or read, and for whatever they set
+   * off (a code sent on, then read), until neither is left.
+   */
   const settle = async () => {
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 100; i++) {
       await network.flush()
-      await new Promise((resolve) => setTimeout(resolve, 1))
+      if (codecWork.pending.size === 0) return
+      await Promise.allSettled(codecWork.pending)
     }
+    throw new Error('Save codes kept coming: never settled.')
   }
   const run = async (ms: number) => {
     await network.flush()
