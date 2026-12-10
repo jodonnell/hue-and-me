@@ -110,9 +110,13 @@ export function createLighting(renderer: Renderer): Lighting {
     placeMotes(openings)
   }
 
-  /** Scatters dust motes through the shafts (the same places every time). */
+  /**
+   * Scatters dust motes through the shafts (the same places every time). The sprites are kept
+   * and moved (made or destroyed only as the number of motes changes), since the doors redraw
+   * the sun every frame while they slide.
+   */
   function placeMotes(openings: readonly LightOpening[]): void {
-    for (const child of motes.removeChildren()) child.destroy()
+    const sprites = moteHomes.map((mote) => mote.sprite)
     moteHomes = []
     openings.forEach((opening, index) => {
       const shaft = sunShaft(opening)
@@ -125,15 +129,22 @@ export function createLighting(renderer: Renderer): Lighting {
         const x = x0 + (x1 - x0) * hash2(index * 13 + tries, 1.7)
         const y = y0 + (y1 - y0) * hash2(index * 7 + tries, 4.1)
         if (!insidePolygon(shaft, x, y)) continue
-        const sprite = new Sprite({ texture: glow, anchor: 0.5 })
+        let sprite = sprites[moteHomes.length]
+        if (!sprite) {
+          sprite = new Sprite({ texture: glow, anchor: 0.5 })
+          sprite.tint = 0xfff4d8
+          sprite.blendMode = 'add'
+          motes.addChild(sprite)
+        }
+        // As a new mote: where it drifts to is set by `driftMotes`.
+        sprite.position.set(0, 0)
+        sprite.alpha = 1
         sprite.width = sprite.height = 3 + 3 * hash2(tries, index)
-        sprite.tint = 0xfff4d8
-        sprite.blendMode = 'add'
-        motes.addChild(sprite)
         moteHomes.push({ sprite, x, y, seed: hash2(index, tries) * 1000 })
         i++
       }
     })
+    for (const sprite of sprites.slice(moteHomes.length)) sprite.destroy()
   }
 
   /** Lets the dust drift and twinkle (still with reduced motion). */

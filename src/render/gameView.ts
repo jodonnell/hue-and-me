@@ -6,26 +6,21 @@ import {
   Graphics,
   Rectangle,
   Sprite,
-  Text,
   type Ticker,
 } from 'pixi.js'
 import {
   CONFIG,
   createStoreLayout,
   findFocus,
-  tutorialTargets,
-  type Can,
   type Config,
-  type Focus,
   type GameState,
   type PlayerId,
-  type Station,
   type StoreLayout,
   type DayPhase,
 } from '@/src/sim'
 import { createPlaceholderAtlas, type ArtAtlas } from './atlas'
-import { canKey, type ArtKey, type CharacterLook, type DoorSign } from './artKeys'
-import { canTags, shelfCard, type CanTag, type ShelfCard } from './canTags'
+import { type ArtKey, type CharacterLook, type DoorSign } from './artKeys'
+import { canTags, shelfCard } from './canTags'
 import {
   cameraFromPlan,
   easeCamera,
@@ -38,13 +33,7 @@ import {
   type Insets,
   type Rect,
 } from './camera'
-import {
-  IN_STATION_DEPTH,
-  createDepthSorter,
-  slotCanDepth,
-  type DepthSorter,
-  type Footprint,
-} from './depth'
+import { IN_STATION_DEPTH, createDepthSorter, type DepthSorter, type Footprint } from './depth'
 import { createEffectViews } from './effectViews'
 import { createLighting } from './lightViews'
 import { AMBIENCE, easeAmbience, gradeMatrix, type Ambience } from './lighting'
@@ -59,7 +48,7 @@ import {
   slideDoor,
   type Doorway,
 } from './storeDecor'
-import { canGroupPlaces, groupOffset, moneyFloats, type MoneyFloatView } from './deliveryViews'
+import { moneyFloats } from './deliveryViews'
 import { createCustomerBadge, updateCustomerBadge, type CustomerBadge } from './customerBadges'
 import {
   interpolateCustomers,
@@ -69,21 +58,20 @@ import {
   type PlayerView,
 } from './interpolate'
 import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
-import { isoCircleRadii, isoRoundedRect } from './isoShapes'
+import { isoCircleRadii } from './isoShapes'
 import { createSupplyViews } from './supplyViews'
 import { createSupplyStockViews } from './supplyStockViews'
-import { createMachineGauges, type StationOffset } from './machineGauges'
-import { mixerIcons, type MixerIcon } from './machineIcons'
+import { createMachineGauges } from './machineGauges'
+import { mixerIcons } from './machineIcons'
 import { PALETTE, mix, shade } from './palette'
 import type { PingMarker } from './pingPlacement'
 import { createPingViews } from './pingViews'
 import { createOrderBubbleViews } from './orderBubbleViews'
 import { cameraTargets, playArea } from './playArea'
 import { createShaker } from './screenShake'
-import { TICKET_RING_HALF, highlightedCustomer } from './ticketHighlight'
+import { highlightedCustomer } from './ticketHighlight'
 import { ART_HEIGHTS } from './artHeights'
 import {
-  FOCUS_MARKER_LIFT,
   carriedCanOffset,
   customerPose,
   planFloor,
@@ -95,10 +83,11 @@ import {
   playerFootprint,
   playerPose,
   shelfSlotSpots,
-  slotTier,
-  slotSpot,
 } from './scene'
-import { FONT } from './art/kit'
+import { createCanViews, type StationView } from './canViews'
+import { TICKET_ARROW_GAP, createFocusViews } from './focusViews'
+import { createLabelViews } from './labelViews'
+import { createNameLabel } from './pillLabels'
 
 /*
  * The Pixi side of the renderer. `mountGameView` creates one Pixi `Application` inside a host
@@ -184,29 +173,11 @@ const CAMERA_FOCUS_LIFT = 50
 /** Walk cycle: bob height in world pixels and speed in radians per millisecond. */
 const BOB_HEIGHT = 5
 const BOB_SPEED = 0.018
-/** Focus highlight: pulse speed (radians per millisecond) and marker bob height (world pixels). */
-const FOCUS_PULSE_SPEED = 0.006
-const FOCUS_MARKER_BOB = 6
 /** An angry customer's badge rocks this far (radians) at this speed (radians per millisecond). */
 const ANGRY_ROCK = 0.18
 const ANGRY_ROCK_SPEED = 0.02
-/** Height above a mixer's can spot of the bottom of its icon, clear of the focus arrow. */
-const MIXER_ICON_LIFT = FOCUS_MARKER_LIFT + 44
-/** From the bottom of a customer's badge to the tip of the selected-ticket arrow above it. */
-const TICKET_ARROW_GAP = 46
 /** Canvas pixels between the top of a customer's order bubble and the arrow's tip over it. */
 const BUBBLE_ARROW_GAP = 4
-/** Gap between the top of a can and the bottom of its code tag, in world pixels. */
-const CAN_TAG_GAP = 3
-/** How much higher a raised tag sits (every other slot on a crowded shelf), in world pixels. */
-const CAN_TAG_ROW = 30
-/** Height above a can's top of the bottom of the card naming a shelved can in focus. */
-const SHELF_CARD_LIFT = 64
-/** Floating payment amounts: how far they rise (world pixels) and the gap between stacked ones. */
-const MONEY_RISE = 60
-const MONEY_STACK_GAP = 30
-/** Half the size of the focus ring drawn around a customer, in tiles. */
-const CUSTOMER_FOCUS_HALF = 0.42
 
 export function mountGameView(host: HTMLElement, options: GameViewOptions): GameView {
   const app = new Application()
@@ -270,11 +241,6 @@ interface CustomerSprites {
   badge: CustomerBadge
   key: ArtKey | null
   walkTime: number
-}
-
-interface CanSprite {
-  sprite: Sprite
-  key: ArtKey
 }
 
 /** A doorway's two sliding leaves and how open they are (0 shut .. 1 open). */
@@ -345,30 +311,16 @@ function startScene(app: Application, options: GameViewOptions): () => void {
 
   let layout: StoreLayout | null = null
   let statics: { sprite: Sprite; footprint: Footprint }[] = []
-  let stationSprites = new Map<
-    string,
-    {
-      station: Station
-      sprite: Sprite
-      /** Drawn over the station's cans (a storage shelf's top board and front posts), if any. */
-      front: Sprite | null
-      /** A tall shelf's upper board (between its lower and upper cans), if it has one. */
-      middle: Sprite | null
-      base: { x: number; y: number }
-    }
-  >()
+  let stationSprites = new Map<string, StationView>()
   let depthSorter: DepthSorter = createDepthSorter([])
   const players = new Map<PlayerId, PlayerSprites>()
   const customers = new Map<string, CustomerSprites>()
-  const cans = new Map<string, CanSprite>()
-  const icons = new Map<string, { key: string; label: Container }>()
-  const tags = new Map<string, { key: string; label: Container }>()
+  const cans = createCanViews(objectLayer, setFrame)
   // The spots on the shelves where cans go, one Graphics per shelf (rebuilt with the layout).
   // One per tier of a tall shelf (its upper marks go over its upper board).
   let shelfMarks: { stationId: string; tier: number; marks: Graphics }[] = []
-  // The card naming the shelved can in the local player's focus.
-  let card: { key: string; label: Container } | null = null
-  const floats = new Map<number, Text>()
+  // Can tags, the shelf card, mixer icons and money floats.
+  const labels = createLabelViews(labelLayer)
   // Lid station progress and blows, the shaker's clock and shaking.
   const gauges = createMachineGauges(labelLayer, config)
   const supplies = createSupplyViews(labelLayer, config)
@@ -379,51 +331,22 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   // The front door's sliding glass leaves.
   let doors: DoorView[] = []
 
-  // The local player's focus: an outline on the floor around the station, a brighter station and
-  // a marker bobbing above the slot. Redrawn only when the focus changes.
-  const focusOutline = new Graphics()
-  focusFloorLayer.addChild(focusOutline)
-  const focusMarker = new Graphics()
-  focusMarker.zIndex = Number.MAX_SAFE_INTEGER
-  markLayer.addChild(focusMarker)
-  const focusFilter = new ColorMatrixFilter()
-  focusFilter.brightness(1.18, false)
-  // The selected ticket's customer: a ring on the floor and an arrow over their badge.
-  const ticketRing = new Graphics()
-    .poly(
-      isoRoundedRect(
-        -TICKET_RING_HALF,
-        -TICKET_RING_HALF,
-        TICKET_RING_HALF,
-        TICKET_RING_HALF,
-        0,
-        TICKET_RING_HALF
-      )
-    )
-    .fill({ color: PALETTE.ticketHighlight, alpha: 0.25 })
-    .stroke({ width: 6, color: PALETTE.ticketHighlight })
-  ticketRing.visible = false
-  focusFloorLayer.addChild(ticketRing)
-  const ticketArrow = new Graphics()
-  drawFocusMarker(ticketArrow, PALETTE.ticketHighlight)
-  ticketArrow.visible = false
-  ticketArrow.zIndex = Number.MAX_SAFE_INTEGER - 1
-  markLayer.addChild(ticketArrow)
-  // The selected ticket's paint kept on the shelf: an arrow over its tag.
-  const shelfArrow = new Graphics()
-  drawFocusMarker(shelfArrow, PALETTE.ticketHighlight)
-  shelfArrow.visible = false
-  shelfArrow.zIndex = Number.MAX_SAFE_INTEGER - 1
-  markLayer.addChild(shelfArrow)
+  // The local player's focus, the selected ticket's customer and paint, and the tutorial's
+  // targets.
+  const marks = createFocusViews({
+    floorLayer: focusFloorLayer,
+    markLayer,
+    localId,
+    scene: {
+      station: (id) => stationSprites.get(id),
+      customer: (id) => customers.get(id),
+      markPoint,
+      highlightStock: (id, filter) => stockViews.highlight(id, filter),
+      still: () => still,
+    },
+  })
   const highlightedOrder = options.highlightedOrder ?? (() => null)
-  // The tutorial (5.5): what its current step is about gets a ring and an arrow in its own colour.
-  const tutorialMarks: { ring: Graphics; arrow: Graphics }[] = []
-  let tutorialKey = ''
-  let focusKey = ''
   let lastState: GameState | null = null
-  let focusSprite: Sprite | null = null
-  let focusFront: Sprite | null = null
-  let focusTime = 0
   let viewW = -1
   let viewH = -1
   let camera: Camera | null = null
@@ -550,9 +473,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         eastFootprint: { minX: 0, maxX: 0, ...row },
       }
     })
-    focusKey = '' // redraw the focus highlight against the new layout
-    focusSprite = null
-    focusFront = null
+    marks.resetFocus() // redraw the focus highlight against the new layout
     // Walls and stations never move, so their relations are worked out once per layout.
     depthSorter = createDepthSorter(statics.map((st) => st.footprint))
     targets = { ...cameraTargets(next), area: playArea(next).polygon }
@@ -747,24 +668,6 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     view.eastFootprint.maxX = eastU + 1
   }
 
-  /** Moves the ring and arrow to the selected ticket's customer, or hides them. */
-  function updateTicketHighlight(view: CustomerView | null, ticker: Ticker): void {
-    ticketRing.visible = view !== null
-    ticketArrow.visible = view !== null
-    if (!view) return
-    const floor = worldToScreen(view.x, view.y)
-    ticketRing.position.set(floor.x, floor.y)
-    ticketRing.alpha = view.opacity
-    ticketArrow.alpha = view.opacity
-    // Above the mood badge or order bubble, bouncing gently unless motion is reduced.
-    const entry = customers.get(view.id)
-    const mark = entry
-      ? markPoint(view.id, entry)
-      : { x: floor.x, y: floor.y - ART_HEIGHTS.customerBadge - TICKET_ARROW_GAP }
-    const pulse = still ? 0 : (Math.sin(ticker.lastTime * FOCUS_PULSE_SPEED) + 1) / 2
-    ticketArrow.position.set(mark.x, mark.y - pulse * FOCUS_MARKER_BOB)
-  }
-
   /**
    * Where an arrow pointing at a customer goes (its tip, in world pixels): over their order
    * bubble while it shows (6.6), else over their badge.
@@ -863,7 +766,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       still,
       customerTop: bubbleTopWorld,
     })
-    updateTicketHighlight(highlightedCustomer(customerViews, highlightedOrder()), ticker)
+    marks.updateTicket(highlightedCustomer(customerViews, highlightedOrder()), ticker.lastTime)
     depthSorter.order(movers).forEach((index, rank) => {
       const sprite =
         index < statics.length ? statics[index].sprite : moverSprites[index - statics.length]
@@ -892,7 +795,10 @@ function startScene(app: Application, options: GameViewOptions): () => void {
         (stationSprites.get(stationId)?.sprite.zIndex ?? 0) +
         (tier > 0 ? IN_STATION_DEPTH.upperMarks : IN_STATION_DEPTH.marks)
     }
-    updateCans(frame.current.cans, offsets)
+    cans.update(frame.current.cans, offsets, {
+      player: (id) => players.get(id),
+      station: (id) => stationSprites.get(id),
+    })
     stockViews.update(frame.current, (id) => {
       const sprite = stationSprites.get(id)?.sprite
       return sprite ? { x: sprite.x, y: sprite.y, zIndex: sprite.zIndex } : undefined
@@ -909,385 +815,30 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       },
       contrastOn
     )
-    effects.update(frame.current, ticker.lastTime, still, contrastOn, (id) => cans.get(id)?.sprite)
+    effects.update(frame.current, ticker.lastTime, still, contrastOn, (id) => cans.sprite(id))
     const focus =
       frame.focus !== undefined ? frame.focus : findFocus(frame.current, localId, config)
     const shown = shelfCard(frame.current, focus, config)
     const tagList = canTags(frame.current, config)
-    updateCanTags(tagList, shown?.canId ?? null)
-    updateShelfCard(shown)
-    updateShelfArrow(tagList, highlightedOrder(), ticker)
-    updateMixerIcons(mixerIcons(frame.current, config))
-    updateMoneyFloats(moneyFloats(frame.current, frame.alpha, config))
+    const canSprite = (id: string) => cans.sprite(id)
+    labels.updateCanTags(tagList, shown?.canId ?? null, canSprite)
+    labels.updateShelfCard(shown, canSprite)
+    const order = highlightedOrder()
+    const wanted = order === null ? undefined : tagList.find((t) => t.forOrder === order)
+    marks.updateShelfArrow(wanted ? labels.canTag(wanted.canId) : undefined, ticker.lastTime)
+    labels.updateMixerIcons(mixerIcons(frame.current, config), (id) => stationSprites.get(id))
+    labels.updateMoneyFloats(moneyFloats(frame.current, frame.alpha, config), still)
     // 6.1: only where Interact would do something; a spot that only says why not gets no mark
     // (the HUD still shows the reason).
     const marked = markedFocus(focus)
-    updateFocus(marked, ticker.deltaMS)
-    updateTutorialMarks(frame.current, marked, ticker)
-  }
-
-  /** The `index`th tutorial mark (made the first time it's needed). */
-  function tutorialMark(index: number) {
-    let mark = tutorialMarks[index]
-    if (!mark) {
-      const ring = new Graphics()
-      focusFloorLayer.addChild(ring)
-      const arrow = new Graphics()
-      drawFocusMarker(arrow, PALETTE.tutorial)
-      arrow.zIndex = Number.MAX_SAFE_INTEGER - 2
-      markLayer.addChild(arrow)
-      mark = { ring, arrow }
-      tutorialMarks[index] = mark
-    }
-    return mark
-  }
-
-  /**
-   * The tutorial's targets for this player (`tutorialTargets`): a ring round each station or
-   * under each customer, and an arrow over it (none over a station the focus arrow is already
-   * on). Customers walk, so their marks follow them every frame.
-   */
-  function updateTutorialMarks(state: GameState, focus: Focus | null, ticker: Ticker): void {
-    const targets = tutorialTargets(state, localId)
-    const stationsShown = targets.stations.flatMap((id) => {
-      const entry = stationSprites.get(id)
-      return entry ? [entry.station] : []
-    })
-    const people = targets.customers.flatMap((id) => {
-      const entry = customers.get(id)
-      return entry ? [{ id, entry }] : []
-    })
-    const key = [...stationsShown.map((st) => st.id), ...people.map((p) => p.id)].join('|')
-    if (key !== tutorialKey) {
-      tutorialKey = key
-      stationsShown.forEach((station, index) => {
-        const { ring, arrow } = tutorialMark(index)
-        const pad = 0.14
-        ring
-          .clear()
-          .poly(
-            isoRoundedRect(
-              station.x - pad,
-              station.y - pad,
-              station.x + station.width + pad,
-              station.y + station.height + pad,
-              0,
-              0.2
-            )
-          )
-          .fill({ color: PALETTE.tutorial, alpha: 0.18 })
-          .stroke({ width: 5, color: PALETTE.tutorial, join: 'round' })
-        ring.position.set(0, 0)
-        const spot = slotSpot(station, null)
-        const p = worldToScreen(spot.x, spot.y, spot.z + FOCUS_MARKER_LIFT)
-        arrow.position.set(p.x, p.y)
-      })
-      people.forEach((_, i) => {
-        const h = CUSTOMER_FOCUS_HALF + 0.08
-        tutorialMark(stationsShown.length + i)
-          .ring.clear()
-          .poly(isoRoundedRect(-h, -h, h, h, 0, h))
-          .fill({ color: PALETTE.tutorial, alpha: 0.18 })
-          .stroke({ width: 5, color: PALETTE.tutorial, join: 'round' })
-      })
-    }
-    const shown = stationsShown.length + people.length
-    tutorialMarks.forEach((mark, index) => {
-      mark.ring.visible = index < shown
-      mark.arrow.visible = index < shown
-    })
-    stationsShown.forEach((station, index) => {
-      // The focus arrow already points at it.
-      if (focus?.stationId === station.id) tutorialMarks[index].arrow.visible = false
-    })
-    const floor = worldToScreen(0, 0)
-    people.forEach(({ id, entry }, i) => {
-      const mark = tutorialMarks[stationsShown.length + i]
-      const feet = entry.body.position
-      mark.ring.position.set(feet.x - floor.x, feet.y - floor.y)
-      const point = markPoint(id, entry)
-      mark.arrow.position.set(point.x, point.y)
-    })
-    const pulse = still ? 1 : (Math.sin(ticker.lastTime * FOCUS_PULSE_SPEED) + 1) / 2
-    for (const mark of tutorialMarks.slice(0, shown)) {
-      mark.ring.alpha = 0.6 + 0.4 * pulse
-      mark.arrow.pivot.y = still ? 0 : pulse * FOCUS_MARKER_BOB
-    }
-  }
-
-  /** Where a can's tag (or card) stands: just above the can, raised a row if asked. */
-  function tagPosition(sprite: Sprite, raised: boolean): { x: number; y: number } {
-    return {
-      x: sprite.x,
-      y: sprite.y - ART_HEIGHTS.can - CAN_TAG_GAP - (raised ? CAN_TAG_ROW : 0),
-    }
-  }
-
-  /**
-   * The card over the shelved can in the local player's focus (code and name, sheen, and the
-   * order it's kept for), standing in for its tag; rebuilt when what it says changes.
-   */
-  function updateShelfCard(view: ShelfCard | null): void {
-    const sprite = view ? cans.get(view.canId)?.sprite : undefined
-    if (!view || !sprite) {
-      card?.label.destroy({ children: true })
-      card = null
-      return
-    }
-    const key = `${view.canId}/${view.title}/${view.detail}/${view.forOrder}/${view.swatch}`
-    if (!card || card.key !== key) {
-      card?.label.destroy({ children: true })
-      card = { key, label: createShelfCard(view) }
-      card.label.zIndex = Number.MAX_SAFE_INTEGER - 3
-      labelLayer.addChild(card.label)
-    }
-    card.label.visible = sprite.visible
-    // Above the focus marker, which points at the can.
-    card.label.position.set(sprite.x, sprite.y - ART_HEIGHTS.can - SHELF_CARD_LIFT)
-  }
-
-  /** An arrow over the tag of the selected ticket's paint kept on the shelf, if any. */
-  function updateShelfArrow(list: readonly CanTag[], order: number | null, ticker: Ticker): void {
-    const tag = order === null ? undefined : list.find((t) => t.forOrder === order)
-    const entry = tag ? tags.get(tag.canId) : undefined
-    shelfArrow.visible = entry !== undefined && entry.label.visible
-    if (!entry || !shelfArrow.visible) return
-    const pulse = still ? 0 : (Math.sin(ticker.lastTime * FOCUS_PULSE_SPEED) + 1) / 2
-    const top = entry.label.getLocalBounds().minY
-    shelfArrow.position.set(entry.label.x, entry.label.y + top - 4 - pulse * FOCUS_MARKER_BOB)
-  }
-
-  /**
-   * The floating "+$26" over a customer who just paid: it rises and fades out (with reduced
-   * motion it stays put and only fades). Amounts paid together stack up.
-   */
-  function updateMoneyFloats(list: readonly MoneyFloatView[]): void {
-    const seen = new Set<number>()
-    for (const view of list) {
-      seen.add(view.id)
-      let text = floats.get(view.id)
-      if (!text) {
-        text = new Text({
-          text: view.text,
-          resolution: 2,
-          style: {
-            fontFamily: FONT,
-            fontSize: 30,
-            fontWeight: '800',
-            fill: view.kind === 'sale' ? PALETTE.money : PALETTE.tip,
-            stroke: { color: PALETTE.cream, width: 6 },
-          },
-        })
-        text.anchor.set(0.5, 1)
-        labelLayer.addChild(text)
-        floats.set(view.id, text)
-      }
-      const p = worldToScreen(view.x, view.y)
-      const rise = still ? 0 : view.progress * MONEY_RISE
-      text.position.set(
-        p.x,
-        p.y - ART_HEIGHTS.customerBadge - 44 - view.stack * MONEY_STACK_GAP - rise
-      )
-      text.alpha = 1 - Math.max(0, view.progress - 0.6) / 0.4
-      text.zIndex = Number.MAX_SAFE_INTEGER - 2
-    }
-    for (const [id, text] of floats) {
-      if (seen.has(id)) continue
-      text.destroy()
-      floats.delete(id)
-    }
-  }
-
-  /**
-   * One sprite per can, drawn right after whatever holds it: depth ranks are whole numbers, so
-   * +-0.25 (in hands) and +0.5 (in a slot) slot cans in without disturbing anything else.
-   */
-  function updateCans(list: readonly Can[], offsets: ReadonlyMap<string, StationOffset>): void {
-    const seen = new Set<string>()
-    const places = canGroupPlaces(list)
-    for (const can of list) {
-      const place = places.get(can.id) ?? { index: 0, count: 1 }
-      seen.add(can.id)
-      const key = canKey(can)
-      let entry = cans.get(can.id)
-      if (!entry) {
-        entry = { sprite: new Sprite(), key }
-        objectLayer.addChild(entry.sprite)
-        cans.set(can.id, entry)
-        setFrame(entry.sprite, key)
-      } else if (entry.key !== key) {
-        entry.key = key
-        setFrame(entry.sprite, key)
-      }
-      const { sprite } = entry
-      sprite.scale.set(1) // a bounce (see effectViews) squashes it for a moment
-      const loc = can.location
-      if (loc.kind === 'player') {
-        const holder = players.get(loc.playerId)
-        sprite.visible = holder?.body.visible ?? false
-        if (!holder) continue
-        const hold = holder.carryOffset
-        const stack = groupOffset(place, true)
-        sprite.position.set(holder.body.x + hold.dx + stack.dx, holder.body.y + hold.dy + stack.dy)
-        sprite.zIndex = holder.body.zIndex + (hold.behind ? -0.25 : 0.25) + place.index * 0.001
-      } else {
-        const holder = stationSprites.get(loc.stationId)
-        sprite.visible = holder !== undefined
-        if (!holder) continue
-        const spot = slotSpot(holder.station, loc.slot)
-        const p = worldToScreen(spot.x, spot.y, spot.z)
-        const offset = offsets.get(loc.stationId)
-        const spread = groupOffset(place, false)
-        sprite.position.set(p.x + (offset?.dx ?? 0) + spread.dx, p.y + (offset?.dy ?? 0))
-        sprite.zIndex = slotCanDepth(
-          holder.sprite.zIndex,
-          loc.slot,
-          place.index,
-          slotTier(holder.station, loc.slot)
-        )
-      }
-    }
-    for (const [id, entry] of cans) {
-      if (seen.has(id)) continue
-      entry.sprite.destroy()
-      cans.delete(id)
-    }
-  }
-
-  /**
-   * The code tag just above each can of mixed paint, following its can (and hidden with it):
-   * rebuilt when what it says changes.
-   */
-  function updateCanTags(list: readonly CanTag[], hidden: string | null): void {
-    const seen = new Set<string>()
-    for (const tag of list) {
-      const can = cans.get(tag.canId)
-      if (!can) continue
-      seen.add(tag.canId)
-      const key = `${tag.text}/${tag.swatch}/${tag.forOrder}`
-      let entry = tags.get(tag.canId)
-      if (!entry || entry.key !== key) {
-        entry?.label.destroy({ children: true })
-        entry = { key, label: createCanTag(tag) }
-        labelLayer.addChild(entry.label)
-        tags.set(tag.canId, entry)
-      }
-      const { sprite } = can
-      // The shelf card stands in for the tag of the can in focus.
-      entry.label.visible = sprite.visible && tag.canId !== hidden
-      const p = tagPosition(sprite, tag.raised)
-      entry.label.position.set(p.x, p.y)
-      // Stored paint an order wants is drawn over its neighbours' tags.
-      entry.label.zIndex = tag.forOrder === null ? sprite.y : sprite.y + 100_000
-    }
-    for (const [id, entry] of tags) {
-      if (seen.has(id)) continue
-      entry.label.destroy({ children: true })
-      tags.delete(id)
-    }
-  }
-
-  /** The icon above each mixer that is pouring or holds paint: rebuilt when what it says changes. */
-  function updateMixerIcons(list: readonly MixerIcon[]): void {
-    const seen = new Set<string>()
-    for (const icon of list) {
-      const holder = stationSprites.get(icon.stationId)
-      if (!holder) continue
-      seen.add(icon.stationId)
-      const key = `${icon.text}/${icon.swatch}/${icon.pouring}/${icon.paused}`
-      let entry = icons.get(icon.stationId)
-      if (!entry || entry.key !== key) {
-        entry?.label.destroy({ children: true })
-        entry = { key, label: createMixerIcon(icon) }
-        labelLayer.addChild(entry.label)
-        icons.set(icon.stationId, entry)
-      }
-      const spot = slotSpot(holder.station, 0)
-      const p = worldToScreen(spot.x, spot.y, spot.z + MIXER_ICON_LIFT)
-      entry.label.position.set(p.x, p.y)
-      entry.label.zIndex = p.y
-    }
-    for (const [id, entry] of icons) {
-      if (seen.has(id)) continue
-      entry.label.destroy({ children: true })
-      icons.delete(id)
-    }
+    marks.updateFocus(marked, ticker.deltaMS)
+    marks.updateTutorial(frame.current, marked, ticker.lastTime)
   }
 
   function setFrame(sprite: Sprite, key: ArtKey): void {
     const frame = atlas.frame(key)
     sprite.texture = frame.texture
     sprite.anchor.set(frame.anchor.x, frame.anchor.y)
-  }
-
-  function updateFocus(focus: Focus | null, deltaMs: number): void {
-    const target = focus ? stationSprites.get(focus.stationId) : undefined
-    const customer = focus && !target ? customers.get(focus.stationId) : undefined
-    const key =
-      focus && (target || customer) ? `${focus.stationId}/${focus.slot}/${focus.action}` : ''
-    if (key !== focusKey) {
-      focusKey = key
-      focusOutline.clear()
-      focusMarker.clear()
-      if (focusSprite) focusSprite.filters = []
-      if (focusFront) focusFront.filters = []
-      stockViews.highlight(null, focusFilter)
-      focusSprite = null
-      focusFront = null
-      if (focus && target) {
-        const { station, sprite } = target
-        const color = focus.action === 'confirmDispose' ? PALETTE.focusWarning : PALETTE.focus
-        const pad = 0.08
-        focusOutline
-          .poly(
-            isoRoundedRect(
-              station.x - pad,
-              station.y - pad,
-              station.x + station.width + pad,
-              station.y + station.height + pad,
-              0,
-              0.18
-            )
-          )
-          .fill({ color, alpha: 0.25 })
-          .stroke({ width: 6, color, join: 'round' })
-        drawFocusMarker(focusMarker, color)
-        const spot = slotSpot(station, focus.slot)
-        const p = worldToScreen(spot.x, spot.y, spot.z + FOCUS_MARKER_LIFT)
-        focusMarker.position.set(p.x, p.y)
-        sprite.filters = [focusFilter]
-        if (target.front) target.front.filters = [focusFilter]
-        stockViews.highlight(station.id, focusFilter)
-        focusSprite = sprite
-        focusFront = target.front
-      } else if (focus && customer) {
-        // A customer to deliver to: a ring at their feet and the arrow over their badge or bubble,
-        // following them each frame below.
-        const color = PALETTE.focus
-        const h = CUSTOMER_FOCUS_HALF
-        focusOutline
-          .poly(isoRoundedRect(-h, -h, h, h, 0, h))
-          .fill({ color, alpha: 0.25 })
-          .stroke({ width: 6, color, join: 'round' })
-        drawFocusMarker(focusMarker, color)
-      }
-    }
-    if (customer) {
-      // Customers walk: keep the ring under them and the arrow above their badge or bubble.
-      const feet = customer.body.position
-      const floor = worldToScreen(0, 0)
-      focusOutline.position.set(feet.x - floor.x, feet.y - floor.y)
-      const point = markPoint(focus?.stationId ?? '', customer)
-      focusMarker.position.set(point.x, point.y)
-    } else {
-      focusOutline.position.set(0, 0)
-    }
-    if (!focusKey) return
-    focusTime += deltaMs
-    // Reduced motion: a steady, fully lit highlight with the arrow at rest.
-    const pulse = still ? 1 : (Math.sin(focusTime * FOCUS_PULSE_SPEED) + 1) / 2
-    focusOutline.alpha = 0.55 + 0.45 * pulse
-    focusMarker.pivot.y = still ? 0 : pulse * FOCUS_MARKER_BOB
   }
 
   app.ticker.add(update)
@@ -1299,12 +850,12 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     effects.destroy()
     pings.destroy()
     bubbles.destroy()
-    floats.clear()
+    labels.destroy()
+    cans.destroy()
     shelfMarks = []
-    card = null
     lighting.destroy()
     app.destroy(true, { children: true })
-    focusFilter.destroy()
+    marks.destroy()
     contrastFilter.destroy()
     warmFilter.destroy()
     atlas.destroy()
@@ -1349,166 +900,4 @@ function placeSprite(atlas: ArtAtlas, key: ArtKey, x: number, y: number): Sprite
   const sprite = new Sprite({ texture: frame.texture, anchor: frame.anchor })
   sprite.position.set(x, y)
   return sprite
-}
-
-/** A chunky arrow pointing down at the focused slot, tip at (0, 0). */
-function drawFocusMarker(g: Graphics, color: number): void {
-  g.poly([0, 0, -13, -16, -6, -16, -6, -30, 6, -30, 6, -16, 13, -16])
-    .fill(color)
-    .stroke({ width: 3, color: PALETTE.ink, join: 'round' })
-}
-
-/**
- * A mixer's icon: a swatch and the color's code and name (or "Custom mix", or how full), with
- * "Pouring…" under it while the mixer pours ("Paused" while its pour waits for working hours). Centred on its bottom edge. The words carry the
- * meaning; the swatch is for looks.
- */
-function createMixerIcon(icon: MixerIcon): Container {
-  const label = new Container()
-  const style = {
-    fontFamily: FONT,
-    fill: PALETTE.ink,
-  }
-  const title = new Text({
-    text: icon.text,
-    resolution: 2,
-    style: { ...style, fontSize: 22, fontWeight: '700' as const },
-  })
-  const subText = icon.pouring ? 'Pouring…' : icon.paused ? 'Paused' : null
-  const sub = subText
-    ? new Text({ text: subText, resolution: 2, style: { ...style, fontSize: 17 } })
-    : null
-  const swatchSize = 22
-  const gap = 8
-  const padX = 12
-  const padY = 6
-  const textWidth = Math.max(title.width, sub?.width ?? 0)
-  const width = padX * 2 + swatchSize + gap + textWidth
-  const height = padY * 2 + title.height + (sub?.height ?? 0)
-  const left = -width / 2
-  const top = -height - 2
-  const pill = new Graphics()
-    .roundRect(left, top, width, height, 12)
-    .fill(PALETTE.cream)
-    .stroke({ width: 3, color: PALETTE.ink })
-  const swatch = new Graphics()
-    .circle(left + padX + swatchSize / 2, top + height / 2, swatchSize / 2)
-    .fill(icon.swatch ?? PALETTE.cream)
-    .stroke({ width: 2, color: PALETTE.ink })
-  const textLeft = left + padX + swatchSize + gap
-  title.position.set(textLeft, top + padY)
-  label.addChild(pill, swatch, title)
-  if (sub) {
-    sub.position.set(textLeft, top + padY + title.height)
-    label.addChild(sub)
-  }
-  return label
-}
-
-/**
- * A can's code tag: a small swatch dot and the code ("BLU-02", or "Custom"; on a shelf with the
- * sheen, "BLU-02 SG"), centred on its bottom edge. Paint kept for an order says which ("#3
- * BLU-02 SG") in the selected-ticket violet. The words carry the meaning; the dot is for looks.
- */
-function createCanTag(tag: CanTag): Container {
-  const label = new Container()
-  const wanted = tag.forOrder !== null
-  const text = new Text({
-    text: wanted ? `#${tag.forOrder} ${tag.text}` : tag.text,
-    resolution: 2,
-    style: {
-      fontFamily: FONT,
-      fontSize: 18,
-      fontWeight: '700',
-      fill: wanted ? PALETTE.cream : PALETTE.ink,
-    },
-  })
-  const dot = 11
-  const gap = 4
-  const padX = 6
-  const padY = 2
-  const width = padX * 2 + dot + gap + text.width
-  const height = padY * 2 + text.height
-  const left = -width / 2
-  const top = -height
-  const pill = new Graphics()
-    .roundRect(left, top, width, height, 6)
-    .fill(wanted ? PALETTE.ticketHighlight : PALETTE.cream)
-    .stroke({ width: wanted ? 3 : 2, color: PALETTE.ink })
-  const swatch = new Graphics()
-    .circle(left + padX + dot / 2, top + height / 2, dot / 2)
-    .fill(tag.swatch ?? PALETTE.cream)
-    .stroke({ width: 1.5, color: PALETTE.ink })
-  text.position.set(left + padX + dot + gap, top + padY)
-  label.addChild(pill, swatch, text)
-  return label
-}
-
-/**
- * The card over the shelved can in focus: a swatch, the code and name, and under them the sheen
- * (and "For order #3" when an order wants it), centred on its bottom edge.
- */
-function createShelfCard(view: ShelfCard): Container {
-  const label = new Container()
-  const style = {
-    fontFamily: FONT,
-    fill: PALETTE.ink,
-  }
-  const title = new Text({
-    text: view.title,
-    resolution: 2,
-    style: { ...style, fontSize: 22, fontWeight: '700' as const },
-  })
-  const detail = new Text({
-    text: view.forOrder === null ? view.detail : `${view.detail} · For order #${view.forOrder}`,
-    resolution: 2,
-    style: { ...style, fontSize: 18 },
-  })
-  const swatchSize = 22
-  const gap = 8
-  const padX = 12
-  const padY = 6
-  const textWidth = Math.max(title.width, detail.width)
-  const width = padX * 2 + swatchSize + gap + textWidth
-  const height = padY * 2 + title.height + detail.height
-  const left = -width / 2
-  const top = -height
-  const pill = new Graphics()
-    .roundRect(left, top, width, height, 12)
-    .fill(PALETTE.cream)
-    .stroke({ width: 3, color: view.forOrder === null ? PALETTE.ink : PALETTE.ticketHighlight })
-  const swatch = new Graphics()
-    .circle(left + padX + swatchSize / 2, top + height / 2, swatchSize / 2)
-    .fill(view.swatch ?? PALETTE.cream)
-    .stroke({ width: 2, color: PALETTE.ink })
-  const textLeft = left + padX + swatchSize + gap
-  title.position.set(textLeft, top + padY)
-  detail.position.set(textLeft, top + padY + title.height)
-  label.addChild(pill, swatch, title, detail)
-  return label
-}
-
-/** A rounded name tag in the player's apron colour, centred on its bottom edge. */
-function createNameLabel(name: string, look: CharacterLook): Container {
-  const label = new Container()
-  const text = new Text({
-    text: name,
-    resolution: 2,
-    style: {
-      fontFamily: FONT,
-      fontSize: 24,
-      fontWeight: '700',
-      fill: PALETTE.ink,
-    },
-  })
-  text.anchor.set(0.5, 1)
-  text.position.set(0, -6)
-  const width = text.width + 24
-  const height = text.height + 8
-  const pill = new Graphics()
-    .roundRect(-width / 2, -height - 2, width, height, height / 2)
-    .fill(PALETTE.cream)
-    .stroke({ width: 3, color: look === 'teal' ? PALETTE.teal : PALETTE.orange })
-  label.addChild(pill, text)
-  return label
 }
