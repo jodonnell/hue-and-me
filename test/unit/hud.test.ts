@@ -181,3 +181,134 @@ describe('shareHud (5.7)', () => {
     expect(shared.tickets).toBe(withTickets.tickets)
   })
 })
+
+describe('HUD comparison covers every field', () => {
+  const base: PlayerHud = selectPlayerHud(game({ x: 1500, y: 2400 }), 'p1')
+  const sample: PlayerHud = {
+    ...base,
+    carrying: {
+      id: 'can-1',
+      sheen: 'matte',
+      ounces: { ...ZERO, blue: 100 },
+      water: 10,
+      resin: 20,
+      state: 'base',
+      count: 2,
+      orderNumber: 3,
+    },
+    carryingSupply: 'emptyCans',
+    focus: {
+      stationId: 'shaker-1',
+      stationType: 'shaker',
+      machine: 'shaker',
+      slot: 0,
+      action: 'place',
+      reason: 'Busy.',
+      detail: { orderNumber: 3, color: 'WHT-01', cans: 1 },
+    },
+    mixer: {
+      kind: 'mixer',
+      stationId: 'mixer-1',
+      canId: 'can-1',
+      sheen: 'matte',
+      state: 'base',
+      ounces: { ...ZERO, red: 50 },
+      water: 1,
+      resin: 2,
+      scoops: 3,
+      scoopSheen: 'satin',
+      resinLeft: 4,
+      powderLeft: 5,
+      resinCapacity: 6,
+      powderCapacity: 7,
+      resinLow: true,
+      powderLow: false,
+      ingredients: [{ id: 'white', available: 1, capacity: 2, low: false, inWarehouse: 3 }],
+      pouring: 'white',
+      flow: 0.5,
+      targets: [
+        {
+          orderNumber: 3,
+          item: 0,
+          color: 'WHT-01',
+          amount: 400,
+          sheen: 'matte',
+          matched: false,
+          mine: true,
+        },
+      ],
+    },
+    supplyPicker: {
+      stationId: 'rack-1',
+      kind: 'cartridgeRack',
+      options: [{ id: 'white', stock: 1, fillsTo: 2 }],
+    },
+    notice: 'Hello',
+    tickets: [
+      {
+        orderNumber: 3,
+        customerId: 'customer-3',
+        items: [
+          {
+            color: 'WHT-01',
+            sheen: 'matte',
+            amount: 400,
+            price: 20,
+            status: 'toDo',
+            onShelf: true,
+          },
+        ],
+        total: 20,
+        status: 'toDo',
+        patienceSeconds: 10,
+        patienceTotalSeconds: 90,
+        mood: 'happy',
+        mine: true,
+        partners: false,
+      },
+    ],
+  }
+
+  /** Every leaf (a primitive or `null`) of `value`, by path. */
+  function leaves(value: unknown, path: (string | number)[] = []): (string | number)[][] {
+    if (typeof value !== 'object' || value === null) return [path]
+    return Object.entries(value).flatMap(([key, child]) =>
+      leaves(child, [...path, Array.isArray(value) ? Number(key) : key])
+    )
+  }
+
+  /** A copy of `hud` with the value at `path` changed by `change`. */
+  function changed(hud: PlayerHud, path: (string | number)[], change: (old: unknown) => unknown) {
+    const copy = structuredClone(hud) as unknown as Record<string | number, unknown>
+    let parent = copy
+    for (const key of path.slice(0, -1)) parent = parent[key] as Record<string | number, unknown>
+    const last = path[path.length - 1]
+    parent[last] = change(parent[last])
+    return copy as unknown as PlayerHud
+  }
+
+  it('notices a change to any field, however deep', () => {
+    const paths = leaves(sample)
+    expect(paths.length).toBeGreaterThan(80)
+    for (const path of paths) {
+      const next = changed(sample, path, () => Symbol('changed'))
+      expect(playerHudEqual(sample, next), path.join('.')).toBe(false)
+      expect(shareHud(sample, next), path.join('.')).not.toBe(sample)
+    }
+  })
+
+  it('notices a field added to any part', () => {
+    const objects = leaves(sample)
+      .map((path) => path.slice(0, -1))
+      .filter((path, i, all) => all.findIndex((p) => p.join('.') === path.join('.')) === i)
+    for (const path of objects) {
+      const next =
+        path.length === 0
+          ? ({ ...structuredClone(sample), added: 1 } as PlayerHud)
+          : changed(sample, path, (old) =>
+              Array.isArray(old) ? [...(old as unknown[]), 1] : { ...(old as object), added: 1 }
+            )
+      expect(playerHudEqual(sample, next), path.join('.')).toBe(false)
+    }
+  })
+})
