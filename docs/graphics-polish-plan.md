@@ -24,7 +24,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 - [x] 4. **Wood floor: longer, richer planks.** Concept: long boards, honey-to-chestnut tones,
       fewer joints, a soft sheen. Game: short, saturated orange planks with many joints.
       Deepen the tones, lengthen the boards (joints every ~2 tiles), add subtle sheen streaks.
-- [ ] 5. **Stone floor: calmer large tiles.** Concept: big pale cream tiles with thin grout and
+- [x] 5. **Stone floor: calmer large tiles.** Concept: big pale cream tiles with thin grout and
       a polished sheen. Game: busy small tiles with blotches. Larger tiles (one per floor tile),
       thinner grout, gentle gloss.
 - [ ] 6. **Window.** Concept: bigger window, green mullions in a grid, deep sill, greenery

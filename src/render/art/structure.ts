@@ -121,35 +121,38 @@ function woodFloor(g: Graphics, variant: number): void {
   g.stroke({ width: 1.3, color: line, alpha: 0.6 })
 }
 
-/** Pale stone tiles, four to a floor tile, each a touch different, with grout and a polish. */
+/**
+ * One large pale stone tile per floor tile, each a touch different in tone, with a soft polish
+ * towards the light and a faint cloud in the stone. Grout runs along the tile's north and west
+ * edges only, so neighbouring tiles share one thin line.
+ */
 function stoneFloor(g: Graphics, variant: number): void {
   const base = PALETTE.customerFloor
-  for (let i = 0; i < 4; i++) {
-    const u0 = (i % 2) * 0.5
-    const v0 = Math.floor(i / 2) * 0.5
-    const tone = hash2(variant * 4 + i, 9)
-    g.poly(floorQuad(u0, v0, u0 + 0.5, v0 + 0.5)).fill(
-      tone < 0.5 ? shade(base, tone * 0.07) : tint(base, (tone - 0.5) * 0.25)
-    )
-    g.poly(floorQuad(u0 + 0.04, v0 + 0.04, u0 + 0.26, v0 + 0.26)).fill({
-      color: 0xffffff,
-      alpha: 0.22,
-    })
-    // A faint cloud in the stone.
-    const p = worldToScreen(
-      u0 + 0.15 + 0.2 * hash2(i, variant),
-      v0 + 0.15 + 0.2 * hash2(variant, i)
-    )
-    g.ellipse(p.x, p.y, 9, 3.5).fill({ color: PALETTE.customerFloorLine, alpha: 0.12 })
+  const tone = hash2(variant * 4 + 1, 9)
+  g.poly(floorQuad(0, 0, 1, 1)).fill(
+    tone < 0.5 ? shade(base, tone * 0.05) : tint(base, (tone - 0.5) * 0.18)
+  )
+  // Polish: a broad soft sheen across the tile, brightest near its north-west corner.
+  for (const [s0, s1, alpha] of [
+    [0.05, 0.75, 0.08],
+    [0.08, 0.5, 0.1],
+    [0.1, 0.3, 0.12],
+  ] as const) {
+    g.poly(floorQuad(s0, s0, s1, s1)).fill({ color: 0xffffff, alpha })
   }
-  for (const t of [0, 0.5]) {
-    const a = worldToScreen(0, t)
-    const b = worldToScreen(1, t)
-    const c = worldToScreen(t, 0)
-    const d = worldToScreen(t, 1)
-    g.moveTo(a.x, a.y).lineTo(b.x, b.y).moveTo(c.x, c.y).lineTo(d.x, d.y)
-  }
-  g.stroke({ width: 1.4, color: PALETTE.customerFloorLine })
+  const p = worldToScreen(0.3 + 0.4 * hash2(variant, 3), 0.3 + 0.4 * hash2(3, variant))
+  g.ellipse(p.x, p.y, 16, 5).fill({ color: PALETTE.customerFloorLine, alpha: 0.1 })
+  const a = worldToScreen(0, 0)
+  const b = worldToScreen(1, 0)
+  const c = worldToScreen(0, 1)
+  g.moveTo(c.x, c.y).lineTo(a.x, a.y).lineTo(b.x, b.y)
+  g.stroke({ width: 1.2, color: PALETTE.customerFloorLine, alpha: 0.9 })
+  // The grout's lit lip on the tile's side of the line.
+  const a2 = worldToScreen(0.02, 0.02)
+  const b2 = worldToScreen(1, 0.02)
+  const c2 = worldToScreen(0.02, 1)
+  g.moveTo(c2.x, c2.y).lineTo(a2.x, a2.y).lineTo(b2.x, b2.y)
+  g.stroke({ width: 1, color: 0xffffff, alpha: 0.35 })
 }
 
 /** How thick the tall back walls are, in tiles: they stand at the inner edge of their tile. */
