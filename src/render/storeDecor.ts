@@ -44,10 +44,10 @@ export const DECOR_PLACES: readonly { kind: DecorKind; face: DecorFace; along: n
  * by its art and the sunlight through its four panes.
  */
 export const WINDOW = {
-  a0: 0.14,
-  a1: 0.86,
-  z0: 34,
-  z1: 82,
+  a0: 0.12,
+  a1: 0.88,
+  z0: 58,
+  z1: 128,
   bar: { a: 0.025, z: 2.5 },
 } as const
 

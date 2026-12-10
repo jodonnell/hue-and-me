@@ -17,9 +17,9 @@ import { WINDOW } from '../storeDecor'
  */
 const DECOR_ENLARGE: Partial<Record<DecorKind, { scale: number; lift: number }>> = {
   storeSign: { scale: 1.25, lift: 18 },
-  swatchPoster: { scale: 1.28, lift: 14 },
-  brandPoster: { scale: 1.28, lift: 14 },
-  primerPoster: { scale: 1.28, lift: 14 },
+  swatchPoster: { scale: 1.18, lift: 18 },
+  brandPoster: { scale: 1.18, lift: 18 },
+  primerPoster: { scale: 1.18, lift: 18 },
 }
 /** The height on the wall (in the original drawing) that posters are enlarged about. */
 const DECOR_MIDDLE = 67
@@ -87,7 +87,7 @@ export function drawDecor(g: Graphics, kind: DecorKind, face: DecorFace): void {
       drawHangingPlant(g, face)
       return
     case 'window':
-      drawWindow(g, quad, at)
+      drawWindow(g, face, quad, at)
       return
     case 'storeSign': {
       // Lettering painted straight on the tiles, over a swoosh of brush strokes in paint colours.
@@ -165,46 +165,106 @@ function offWall(face: DecorFace, a: number, out: number, z: number) {
 }
 
 /**
- * A window in the wall (`WINDOW`): a cream frame and sill round four panes of bright daylight
- * sky, with a glint, the cross bars between them.
+ * A window in the wall (`WINDOW`): a deep green frame (the beadboard's) round panes of daylight,
+ * a garden outside (sky over a hedge and a tree), thin glazing bars between the four big panes,
+ * glints on the glass and a deep cream sill standing out from the wall.
  */
 function drawWindow(
   g: Graphics,
+  face: DecorFace,
   quad: (a0: number, a1: number, z0: number, z1: number) => number[],
   at: (a: number, z: number) => { x: number; y: number }
 ): void {
   const { a0, a1, z0, z1, bar } = WINDOW
   const frame = 0.05
-  const wood = PALETTE.teal
-  g.poly(quad(a0 - frame + 0.02, a1 + frame + 0.02, z0 - 9, z1 + 3)).fill({
+  const wood = PALETTE.wainscot
+  g.poly(quad(a0 - frame + 0.03, a1 + frame + 0.03, z0 - 10, z1 + 2)).fill({
     color: PALETTE.shadow,
-    alpha: 0.18,
+    alpha: 0.2,
   })
-  g.poly(quad(a0 - frame, a1 + frame, z0 - 6, z1 + 6))
+  g.poly(quad(a0 - frame, a1 + frame, z0 - 6, z1 + 7))
     .fill(wood)
     .stroke({ width: 1.5, color: edgeOf(wood), join: 'round' })
-  // Daylight: blue sky, paler towards the horizon, with a cloud.
+  // Daylight: blue sky, paler towards the horizon.
   const bands = 6
   for (let i = 0; i < bands; i++) {
     const b0 = z0 + ((z1 - z0) * i) / bands
     const b1 = z0 + ((z1 - z0) * (i + 1)) / bands
-    g.poly(quad(a0, a1, b0, b1)).fill(mix(0xcfeaf5, 0x6fb6e0, i / (bands - 1)))
+    g.poly(quad(a0, a1, b0, b1)).fill(mix(0xe4f2ee, 0x86c3e4, i / (bands - 1)))
   }
-  const cloud = at(0.34, z1 - 16)
-  g.ellipse(cloud.x, cloud.y, 10, 4).fill({ color: 0xffffff, alpha: 0.9 })
-  g.ellipse(cloud.x + 7, cloud.y - 2, 7, 4).fill({ color: 0xffffff, alpha: 0.9 })
-  // Cross bars.
+  const cloud = at(0.3, z1 - 14)
+  g.ellipse(cloud.x, cloud.y, 11, 4).fill({ color: 0xffffff, alpha: 0.85 })
+  g.ellipse(cloud.x + 8, cloud.y - 2, 7, 4).fill({ color: 0xffffff, alpha: 0.85 })
+  // The garden: a tree on the far side, then a sunlit hedge along the bottom of the glass, its
+  // top a row of bumps kept inside the panes.
+  const tree = at(0.62, z0 + 38)
+  for (const [dx, dy, r, color] of [
+    [-6, 3, 8, 0x4f8a4a],
+    [5, 2, 8, 0x3f7a40],
+    [0, -6, 9, 0x5d9a52],
+    [-3, -2, 5, 0x7ab060],
+  ] as const) {
+    g.circle(tree.x + dx, tree.y + dy, r).fill(color)
+  }
+  const hedgeTop = z0 + 18
+  const bumps = 5
+  const hedge: number[] = []
+  const start = at(a0, z0)
+  hedge.push(start.x, start.y)
+  for (let i = 0; i <= bumps; i++) {
+    const p = at(a0 + ((a1 - a0) * i) / bumps, hedgeTop - (i % 2 ? 0 : 4))
+    hedge.push(p.x, p.y)
+  }
+  const end = at(a1, z0)
+  hedge.push(end.x, end.y)
+  g.poly(hedge).fill(0x46824a)
+  for (let i = 0; i < bumps; i++) {
+    const p = at(a0 + ((a1 - a0) * (i + 0.5)) / bumps, hedgeTop - 7)
+    g.ellipse(p.x, p.y, 3, 2).fill({ color: 0x9cc76e, alpha: 0.7 })
+  }
+  // Glazing: the big cross bars, then thin bars halving each pane's height.
   const am = (a0 + a1) / 2
   const zm = (z0 + z1) / 2
+  for (const z of [(z0 + zm) / 2, (zm + z1) / 2]) {
+    g.poly(quad(a0, a1, z - 1, z + 1)).fill(wood)
+  }
   g.poly(quad(am - bar.a, am + bar.a, z0, z1)).fill(wood)
   g.poly(quad(a0, a1, zm - bar.z, zm + bar.z)).fill(wood)
-  // A glint across the glass, and a cream sill.
-  const p = at(a0 + 0.1, z1 - 6)
-  const q = at(a0 + 0.26, zm + 6)
-  g.moveTo(p.x, p.y)
-    .lineTo(q.x, q.y)
-    .stroke({ width: 3, color: 0xffffff, alpha: 0.6, cap: 'round' })
-  g.poly(quad(a0 - frame - 0.04, a1 + frame + 0.04, z0 - 10, z0 - 5)).fill(PALETTE.cream)
+  g.poly(quad(a0, a1, z0, z1)).stroke({ width: 2, color: shade(wood, 0.35), join: 'round' })
+  // Glints across the glass.
+  for (const [s, e, width] of [
+    [0.06, 0.22, 3],
+    [0.16, 0.26, 1.5],
+  ] as const) {
+    const p = at(a0 + s, z1 - 5)
+    const q = at(a0 + e, zm + 6)
+    g.moveTo(p.x, p.y).lineTo(q.x, q.y).stroke({ width, color: 0xffffff, alpha: 0.5, cap: 'round' })
+  }
+  // A deep sill standing out from the wall under the frame.
+  const out = (a: number, depth: number, z: number) =>
+    face === 'south' ? worldToScreen(a, depth, z) : worldToScreen(depth, 1 - a, z)
+  const s0 = a0 - frame - 0.05
+  const s1 = a1 + frame + 0.05
+  const sillTop = z0 - 6
+  const top = [
+    out(s0, 0, sillTop),
+    out(s1, 0, sillTop),
+    out(s1, 0.14, sillTop),
+    out(s0, 0.14, sillTop),
+  ]
+  const front = [
+    out(s0, 0.14, sillTop),
+    out(s1, 0.14, sillTop),
+    out(s1, 0.14, sillTop - 5),
+    out(s0, 0.14, sillTop - 5),
+  ]
+  g.poly(front.flatMap((p) => [p.x, p.y])).fill(shade(PALETTE.cream, 0.14))
+  g.poly(top.flatMap((p) => [p.x, p.y])).fill(PALETTE.cream)
+  g.poly(top.flatMap((p) => [p.x, p.y])).stroke({
+    width: 1,
+    color: edgeOf(PALETTE.cream),
+    join: 'round',
+  })
 }
 
 /** Heights of a wall lamp: its wall plate, and the rim of its shade; and its size. */

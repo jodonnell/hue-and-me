@@ -27,7 +27,7 @@ goes through the kit (`art/kit.ts`, `art/materials.ts`).
 - [x] 5. **Stone floor: calmer large tiles.** Concept: big pale cream tiles with thin grout and
       a polished sheen. Game: busy small tiles with blotches. Larger tiles (one per floor tile),
       thinner grout, gentle gloss.
-- [ ] 6. **Window.** Concept: bigger window, green mullions in a grid, deep sill, greenery
+- [x] 6. **Window.** Concept: bigger window, green mullions in a grid, deep sill, greenery
       outside, sun through it in dappled patches. Game: small teal window, sky only. Green
       frame matching the beadboard, foliage and sky outside, more panes.
 - [ ] 7. **Dappled sunlight.** Concept: sun patches on the floor broken up by leaf shadows. Game:
