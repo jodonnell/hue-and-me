@@ -1,3 +1,4 @@
+import { findPlayer } from './gameState'
 import { ok, refuse, type Outcome } from './outcome'
 import { carriedCan } from './cans'
 import { CONFIG, secondsToTicks, type Config } from './config'
@@ -13,6 +14,7 @@ import {
   matchMix,
   mixAccuracy,
   closestColor,
+  ingredientName,
   paintTarget,
   recipeUnits,
   roundDollars,
@@ -174,7 +176,7 @@ export function offByText(
     { name: 'Water', have: mix.water, want: target.water },
     { name: 'Resin', have: mix.resin, want: target.resin },
     ...INGREDIENT_IDS.map((id) => ({
-      name: config.ingredients.find((i) => i.id === id)?.name ?? id,
+      name: ingredientName(id, config),
       have: mix.ounces[id],
       want: target.ounces[id],
     })),
@@ -689,7 +691,7 @@ export function onCustomerFloor(
   playerId: PlayerId,
   config: Config = CONFIG
 ): boolean {
-  const player = state.players.find((p) => p.id === playerId)
+  const player = findPlayer(state, playerId)
   if (!player) return false
   const scale = config.positionScale
   const tile = tileAt(state.layout, Math.floor(player.x / scale), Math.floor(player.y / scale))

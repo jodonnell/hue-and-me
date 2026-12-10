@@ -1,4 +1,5 @@
-import { canId, finishedCanContents } from './cans'
+import { findPlayer } from './gameState'
+import { canId, carriedCan, finishedCanContents } from './cans'
 import { CONFIG, secondsToTicks, type Config } from './config'
 import { spawnCustomer } from './customers'
 import { openStore } from './days'
@@ -562,10 +563,8 @@ export function tutorialTargets(state: GameState, playerId: PlayerId): TutorialT
     const id = tutorial.customers[index]?.customerId
     return id && state.customers.some((c) => c.id === id && c.phase !== 'leaving') ? [id] : []
   }
-  const held = state.cans.find(
-    (c) => c.location.kind === 'player' && c.location.playerId === playerId
-  )
-  const carrying = state.players.find((p) => p.id === playerId)?.carrying ?? null
+  const held = carriedCan(state, playerId)
+  const carrying = findPlayer(state, playerId)?.carrying ?? null
   switch (tutorial.step) {
     case 'case':
       return { stations: carrying ? of('canSupply') : of('canCases'), customers: [] }

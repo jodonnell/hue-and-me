@@ -1,3 +1,4 @@
+import { findPlayer } from './gameState'
 import { CONFIG, type Config } from './config'
 import { machineCounts, machineName, stationTypeName } from './equipment'
 import { findFocus } from './interaction'
@@ -106,7 +107,7 @@ export function pingTargetFor(
   playerId: PlayerId,
   config: Config = CONFIG
 ): PingTarget | null {
-  const player = state.players.find((p) => p.id === playerId)
+  const player = findPlayer(state, playerId)
   if (!player) return null
   const focus = findFocus(state, playerId, config)
   if (focus) {

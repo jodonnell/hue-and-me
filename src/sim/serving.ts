@@ -1,3 +1,4 @@
+import { findCan } from './gameState'
 import { CONFIG, type Config } from './config'
 import { collectionSpotOf, collectionSpots, type CollectionSpot } from './customers'
 import {
@@ -144,7 +145,7 @@ function collectionWants(state: GameState, config: Config): Want[] {
   // Desk cans: to the station of the (first) can set out for them, at the spot nearest it.
   for (const claim of deskClaims(state, config)) {
     if (wants.has(claim.customerId)) continue
-    const can = state.cans.find((c) => c.id === claim.canId)
+    const can = findCan(state, claim.canId)
     const where = can?.location.kind === 'slot' ? can.location : null
     const station = where && state.layout.stations.find((s) => s.id === where.stationId)
     if (!where || !station) continue

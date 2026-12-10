@@ -1,3 +1,4 @@
+import { findPlayer, updatePlayer } from './gameState'
 import { canInSlot, carriedCan, takeEmptyCan } from './cans'
 import { CONFIG, disposalConfirmTicks, type Config } from './config'
 import { upgradedConfig } from './upgrades'
@@ -38,6 +39,7 @@ import { slotPlace } from './shelfTiers'
 import {
   deliverSupply,
   deliverSupplyProblem,
+  handsFull,
   isWarehouseShelf,
   returnSupply,
   shelfProducts,
@@ -447,7 +449,7 @@ export function findFocus(
 ): Focus | null {
   // 6.9: what the store's upgrades make the limits (a bigger can supply takes a case sooner).
   const config = upgradedConfig(base, state.upgrades)
-  const player = state.players.find((p) => p.id === playerId)
+  const player = findPlayer(state, playerId)
   if (!player || player.mixerLock || !productionOpen(state)) return null
   const carried = carriedCan(state, playerId)
   const reachSquared = config.interactionReach * config.interactionReach
@@ -520,7 +522,7 @@ export function unavailableReason(
     const plan = planDelivery(state, playerId, customer, config)
     return plan.ok ? null : plan.reason
   }
-  const carrying = state.players.find((p) => p.id === playerId)?.carrying ?? null
+  const carrying = findPlayer(state, playerId)?.carrying ?? null
   if (carrying && station.type !== 'register') {
     if (station.type === supplyDestination(carrying)) {
       return deliverSupplyProblem(state, carrying, station, config)
@@ -558,10 +560,7 @@ function setDisposalConfirm(
   playerId: PlayerId,
   disposalConfirm: Player['disposalConfirm']
 ): GameState {
-  return {
-    ...state,
-    players: state.players.map((p) => (p.id === playerId ? { ...p, disposalConfirm } : p)),
-  }
+  return updatePlayer(state, playerId, { disposalConfirm })
 }
 
 /**
@@ -596,7 +595,7 @@ export function applyAction(
     rejectCommand(playerId, action, 'nothing to do here')
     return state
   }
-  const player = state.players.find((p) => p.id === playerId)
+  const player = findPlayer(state, playerId)
   if (player && focus.action === 'deliver') {
     return settle(state, deliver(state, playerId, focus.stationId, config), playerId, action)
   }
@@ -622,7 +621,7 @@ export function applyAction(
     case 'returnSupply':
       return settle(state, returnSupply(state, playerId), playerId, action)
     case 'takeCan': {
-      if (carried || player.carrying) {
+      if (handsFull(state, playerId)) {
         rejectCommand(playerId, action, 'hands full')
         return state
       }

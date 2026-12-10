@@ -1,3 +1,4 @@
+import { findPlayer, replaceCan, stationOfCan } from './gameState'
 import {
   canBeHammered,
   canInSlot,
@@ -144,10 +145,6 @@ export function lidAction(can: Readonly<Can>): 'putLid' | 'hammer' | 'pickUp' {
   return putLid(can).ok ? 'putLid' : 'pickUp'
 }
 
-function replaceCan(state: GameState, can: Can): GameState {
-  return { ...state, cans: state.cans.map((c) => (c.id === can.id ? can : c)) }
-}
-
 /** Puts a loose lid on the can in a lid station slot. */
 export function lidCanAt(
   state: GameState,
@@ -235,7 +232,7 @@ export function advanceHammering(
   const done = new Set<string>()
   for (const { playerId, focus } of hammering) {
     if (!focus || focus.action !== 'hammer' || focus.slot === null) continue
-    const player = next.players.find((p) => p.id === playerId)
+    const player = findPlayer(next, playerId)
     if (!player || player.mixerLock || carriedCan(next, playerId)) continue
     const station = next.layout.stations.find((s) => s.id === focus.stationId)
     if (!station || station.type !== 'lidStation' || isAutoLid(station, config)) continue
@@ -251,14 +248,6 @@ export function advanceHammering(
     if (result.value.state === 'sealed') log.info('Lid sealed', { canId: can.id, playerId })
   }
   return next
-}
-
-/** The station a can sits in, if it's in a slot. */
-function stationOfCan(state: GameState, can: Readonly<Can>): Station | undefined {
-  const { location } = can
-  return location.kind === 'slot'
-    ? state.layout.stations.find((s) => s.id === location.stationId)
-    : undefined
 }
 
 /**

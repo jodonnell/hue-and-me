@@ -474,6 +474,11 @@ function sheenDefinition(sheen: SheenId, config: Config) {
   return found
 }
 
+/** An ingredient's display name (its id if it isn't in the config). */
+export function ingredientName(id: IngredientId, config: Config): string {
+  return config.ingredients.find((i) => i.id === id)?.name ?? id
+}
+
 function ingredientDefinition(id: IngredientId, config: Config) {
   const found = config.ingredients.find((i) => i.id === id)
   if (!found) throw new Error(`Unknown ingredient ${id}`)

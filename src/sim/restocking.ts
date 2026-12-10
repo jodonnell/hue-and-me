@@ -1,3 +1,4 @@
+import { findPlayer, holdsCan, updatePlayer } from './gameState'
 import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, OUNCE_UNITS, type Config } from './config'
 import { recordWaste } from './ledger'
@@ -241,21 +242,14 @@ export function carriedName(product: ProductId, config: Config = CONFIG): string
   return `${form} of ${productName(product, config)}`
 }
 
-function playerOf(state: GameState, playerId: PlayerId) {
-  return state.players.find((p) => p.id === playerId)
-}
-
 function setCarrying(state: GameState, playerId: PlayerId, carrying: ProductId | null): GameState {
-  return {
-    ...state,
-    players: state.players.map((p) => (p.id === playerId ? { ...p, carrying } : p)),
-  }
+  return updatePlayer(state, playerId, { carrying })
 }
 
 /** True if the player holds anything: a can (or bundle), a case, a cartridge or a bag. */
 export function handsFull(state: GameState, playerId: PlayerId): boolean {
-  if (playerOf(state, playerId)?.carrying) return true
-  return state.cans.some((c) => c.location.kind === 'player' && c.location.playerId === playerId)
+  if (findPlayer(state, playerId)?.carrying) return true
+  return holdsCan(state, playerId)
 }
 
 /**
@@ -296,7 +290,7 @@ export function takeSupply(
 
 /** Puts the carried case, cartridge or bag back on its shelf (the stock never left it). */
 export function returnSupply(state: GameState, playerId: PlayerId): Outcome<GameState> {
-  if (!playerOf(state, playerId)?.carrying) return refuse('You are not carrying anything back.')
+  if (!findPlayer(state, playerId)?.carrying) return refuse('You are not carrying anything back.')
   return ok(setCarrying(state, playerId, null))
 }
 
@@ -387,7 +381,7 @@ export function deliverSupply(
   station: Readonly<Station>,
   config: Config = CONFIG
 ): Outcome<GameState> {
-  const product = playerOf(state, playerId)?.carrying
+  const product = findPlayer(state, playerId)?.carrying
   if (!product) return refuse('You are not carrying a case or cartridge.')
   const problem = deliverSupplyProblem(state, product, station, config)
   if (problem) return refuse(problem)

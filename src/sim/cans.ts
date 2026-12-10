@@ -1,3 +1,4 @@
+import { findCan, replaceCan, stationOfCan } from './gameState'
 import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, baseShakeTicks, hammerTicks, shakeTicks, type Config } from './config'
 import { MACHINE_KINDS } from './machineKinds'
@@ -6,6 +7,7 @@ import {
   INGREDIENT_IDS,
   SHEEN_IDS,
   canCapacityUnits,
+  ingredientName,
   materialCost,
   maxScoops,
   mixTotal,
@@ -738,14 +740,6 @@ export function canInSlot(state: GameState, stationId: string, slot: number): Ca
   )
 }
 
-function findCan(state: GameState, id: string): Can | undefined {
-  return state.cans.find((c) => c.id === id)
-}
-
-function replaceCan(state: GameState, can: Can): GameState {
-  return { ...state, cans: state.cans.map((c) => (c.id === can.id ? can : c)) }
-}
-
 /**
  * Applies a can transition that uses no stock to the can with `canId` in the game, or refuses.
  */
@@ -789,10 +783,8 @@ export function takeEmptyCan(
 
 /** The base station a can sits in (8.1), if it's in one. */
 function baseStationOf(state: GameState, can: Readonly<Can>) {
-  const where = can.location
-  return where.kind === 'slot'
-    ? state.layout.stations.find((s) => s.id === where.stationId && s.type === 'baseStation')
-    : undefined
+  const station = stationOfCan(state, can)
+  return station?.type === 'baseStation' ? station : undefined
 }
 
 /**
@@ -855,11 +847,8 @@ export function pourIngredient(
   const can = findCan(state, canId)
   if (!can) return refuse('No such can.')
   if (!state.unlocks.ingredients.includes(ingredient)) return refuse('That ingredient is locked.')
-  const where = can.location
-  const mixer =
-    where.kind === 'slot'
-      ? state.layout.stations.find((s) => s.id === where.stationId && s.type === 'mixer')
-      : undefined
+  const station = stationOfCan(state, can)
+  const mixer = station?.type === 'mixer' ? station : undefined
   if (!mixer) return refuse('Put the can in a mixer first.')
   const canisters = canistersOf(state.front, mixer.id)
   const inCanister = canisters[ingredient]
@@ -878,10 +867,6 @@ export function pourIngredient(
       }),
     },
   })
-}
-
-function ingredientName(ingredient: IngredientId, config: Config): string {
-  return config.ingredients.find((i) => i.id === ingredient)?.name ?? ingredient
 }
 
 /**

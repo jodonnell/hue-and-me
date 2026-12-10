@@ -1,3 +1,4 @@
+import { findPlayer, holdsCan, replaceCan, updatePlayer } from './gameState'
 import { ok, refuse, rejectCommand, settle, type Outcome } from './outcome'
 import {
   baseOpen,
@@ -13,7 +14,14 @@ import { CONFIG, flowUnits, POUR_FLOW_FULL, pourEase, type Config } from './conf
 import { pourRate } from './equipment'
 import { recordWaste } from './ledger'
 import { log } from './log'
-import { BASE_LIQUID_IDS, INGREDIENT_IDS, canCapacityUnits, mixTotal, noOunces } from './paint'
+import {
+  BASE_LIQUID_IDS,
+  INGREDIENT_IDS,
+  canCapacityUnits,
+  ingredientName,
+  mixTotal,
+  noOunces,
+} from './paint'
 import { canistersOf } from './restocking'
 import type {
   BaseLiquidId,
@@ -57,15 +65,8 @@ import type {
  * the mixer, Empty pours it away (waste).
  */
 
-function findPlayer(state: GameState, playerId: PlayerId): Player | undefined {
-  return state.players.find((p) => p.id === playerId)
-}
-
 function setLock(state: GameState, playerId: PlayerId, mixerLock: MixerLock | null): GameState {
-  return {
-    ...state,
-    players: state.players.map((p) => (p.id === playerId ? { ...p, mixerLock } : p)),
-  }
+  return updatePlayer(state, playerId, { mixerLock })
 }
 
 /** The mixer panel a player has open, or `null`. */
@@ -197,9 +198,7 @@ export function openMixer(
   const station = state.layout.stations.find((s) => s.id === stationId)
   if (!player || !station || !hasPanel(station)) return refuse('No mixer here.')
   if (player.mixerLock) return refuse('The mixer panel is already open.')
-  if (state.cans.some((c) => c.location.kind === 'player' && c.location.playerId === playerId)) {
-    return refuse('Put the can down first.')
-  }
+  if (holdsCan(state, playerId)) return refuse('Put the can down first.')
   const can = canInSlot(state, stationId, slot)
   if (!can) return refuse('The mixer is empty.')
   const busy = slotBusyReason(state, stationId, slot, playerId)
@@ -241,12 +240,7 @@ export function emptyMixerCan(
   log.info('Paint poured out', { playerId, canId: can.id, wasted: result.value.wasted })
   // Emptying cuts the flow: no tail lands in the emptied can.
   const stopped = setLock(state, playerId, { ...lock, pouring: null, flow: null })
-  return ok(
-    recordWaste(
-      { ...stopped, cans: stopped.cans.map((c) => (c.id === can.id ? result.value.can : c)) },
-      result.value.wasted
-    )
-  )
+  return ok(recordWaste(replaceCan(stopped, result.value.can), result.value.wasted))
 }
 
 /**
@@ -258,19 +252,10 @@ export function takeFromMixer(state: GameState, playerId: PlayerId): Outcome<Gam
   if (!lock) return refuse('The mixer panel is not open.')
   const can = lockedCan(state, lock)
   if (!can) return refuse('The can is gone.')
-  if (state.cans.some((c) => c.location.kind === 'player' && c.location.playerId === playerId)) {
-    return refuse('Your hands are full.')
-  }
+  if (holdsCan(state, playerId)) return refuse('Your hands are full.')
   log.info('Can taken from the mixer', { playerId, canId: can.id })
   const taken: Can = { ...can, location: { kind: 'player', playerId } }
-  return ok({
-    ...setLock(state, playerId, null),
-    cans: state.cans.map((c) => (c.id === can.id ? taken : c)),
-  })
-}
-
-function ingredientName(id: IngredientId, config: Config): string {
-  return config.ingredients.find((i) => i.id === id)?.name ?? id
+  return ok(replaceCan(setLock(state, playerId, null), taken))
 }
 
 /** What can be poured into a can: what's in it, and the unlocked ingredients with their stock. */

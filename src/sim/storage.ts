@@ -1,3 +1,4 @@
+import { findCan } from './gameState'
 import { CONFIG, type Config, type ShelfUnit } from './config'
 import { tileCenter } from './game'
 import { log } from './log'
@@ -336,7 +337,7 @@ export function storedPaintMatches(state: GameState, config: Config = CONFIG): S
   const matches = matchItemsToCans(state, config)
   const result: StoredPaintMatch[] = []
   for (const match of matches) {
-    const can = state.cans.find((c) => c.id === match.canId)
+    const can = findCan(state, match.canId)
     if (!can || can.state !== 'finished' || !isOnShelf(can, state.layout)) continue
     const order = state.orders.find((o) => o.number === match.orderNumber)
     const item = order?.items[match.item]
