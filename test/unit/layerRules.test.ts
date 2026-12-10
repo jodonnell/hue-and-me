@@ -101,6 +101,13 @@ async function ruleIds(filePath: string, source: string): Promise<(string | null
 }
 
 describe('layer import rules', () => {
+  // The first lint loads ESLint's config, its plugins and the TypeScript parser (TypeScript
+  // itself): seconds of module loading on a busy machine. Done once here, with room for it, so
+  // no single case below carries it.
+  beforeAll(async () => {
+    await eslint.lintText('export {}\n', { filePath: 'src/sim/probe.ts' })
+  }, 60_000)
+
   describe.each(LAYERS)('src/%s/', (layer) => {
     const { mayImport, bannedPackages } = TABLE[layer]
     const forbiddenLayers = LAYERS.filter((other) => other !== layer && !mayImport.includes(other))
