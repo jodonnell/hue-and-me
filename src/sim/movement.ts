@@ -1,3 +1,4 @@
+import { isFields, isIntAtLeast, ownField } from './read'
 import { CONFIG, diagonalMovePerTick, movePerTick, type Config } from './config'
 import { FOCUS_ACTIONS } from './interaction'
 import { log } from './log'
@@ -58,35 +59,33 @@ const ACTIONS: readonly PlayerAction[] = [
 
 /** An order claim from untrusted input, or `null` if malformed. */
 export function toClaim(value: unknown): OrderClaim | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
-  const orderNumber = Object.hasOwn(record, 'orderNumber') ? record.orderNumber : undefined
-  const mine = Object.hasOwn(record, 'mine') ? record.mine : undefined
-  if (typeof orderNumber !== 'number' || !Number.isSafeInteger(orderNumber) || orderNumber < 1) {
-    return null
-  }
+  if (!isFields(value)) return null
+  const record = value
+  const orderNumber = ownField(record, 'orderNumber')
+  const mine = ownField(record, 'mine')
+  if (!isIntAtLeast(orderNumber, 1)) return null
   if (typeof mine !== 'boolean') return null
   return { orderNumber, mine }
 }
 
 /** A day step from untrusted input, or `null` if malformed. */
 export function toDayStep(value: unknown): DayStep | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
-  const day = Object.hasOwn(record, 'day') ? record.day : undefined
-  const step = Object.hasOwn(record, 'step') ? record.step : undefined
-  if (typeof day !== 'number' || !Number.isSafeInteger(day) || day < 1) return null
+  if (!isFields(value)) return null
+  const record = value
+  const day = ownField(record, 'day')
+  const step = ownField(record, 'step')
+  if (!isIntAtLeast(day, 1)) return null
   if (step !== 'open' && step !== 'next') return null
   return { day, step }
 }
 
 /** An end-day vote from untrusted input, or `null` if malformed: a day from 1 and a boolean. */
 export function toEndDayVote(value: unknown): EndDayVote | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
-  const day = Object.hasOwn(record, 'day') ? record.day : undefined
-  const vote = Object.hasOwn(record, 'vote') ? record.vote : undefined
-  if (typeof day !== 'number' || !Number.isSafeInteger(day) || day < 1) return null
+  if (!isFields(value)) return null
+  const record = value
+  const day = ownField(record, 'day')
+  const vote = ownField(record, 'vote')
+  if (!isIntAtLeast(day, 1)) return null
   if (typeof vote !== 'boolean') return null
   return { day, vote }
 }
@@ -96,12 +95,12 @@ export const CAN_ID = /^can-([1-9][0-9]{0,15})$/
 
 /** A round-end review mark from untrusted input, or `null` if malformed. */
 export function toCanReview(value: unknown): CanReview | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
-  const day = Object.hasOwn(record, 'day') ? record.day : undefined
-  const canId = Object.hasOwn(record, 'canId') ? record.canId : undefined
-  const keep = Object.hasOwn(record, 'keep') ? record.keep : undefined
-  if (typeof day !== 'number' || !Number.isSafeInteger(day) || day < 1) return null
+  if (!isFields(value)) return null
+  const record = value
+  const day = ownField(record, 'day')
+  const canId = ownField(record, 'canId')
+  const keep = ownField(record, 'keep')
+  if (!isIntAtLeast(day, 1)) return null
   if (typeof canId !== 'string' || !CAN_ID.test(canId) || typeof keep !== 'boolean') return null
   return { day, canId, keep }
 }
@@ -117,14 +116,14 @@ export function toCartChange(
   maxDelta: number,
   config: Config = CONFIG
 ): CartChange | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
-  const step = toDayStep(Object.hasOwn(record, 'step') ? record.step : undefined)
-  const product = Object.hasOwn(record, 'product') ? record.product : undefined
-  const pack = Object.hasOwn(record, 'pack') ? record.pack : undefined
-  const delta = Object.hasOwn(record, 'delta') ? record.delta : undefined
+  if (!isFields(value)) return null
+  const record = value
+  const step = toDayStep(ownField(record, 'step'))
+  const product = ownField(record, 'product')
+  const pack = ownField(record, 'pack')
+  const delta = ownField(record, 'delta')
   if (!step || !isCartProduct(product)) return null
-  if (typeof pack !== 'number' || !Number.isSafeInteger(pack) || pack < 0) return null
+  if (!isIntAtLeast(pack, 0)) return null
   if (!isPack(product, pack, config)) return null
   if (typeof delta !== 'number' || !Number.isSafeInteger(delta) || delta === 0) return null
   if (Math.abs(delta) > maxDelta) return null
@@ -143,9 +142,9 @@ const MAX_STATION_ID = 64
  * the sim.
  */
 export function toMachineMove(value: unknown, maxTile: number): MachineMove | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
-  const get = (key: string) => (Object.hasOwn(record, key) ? record[key] : undefined)
+  if (!isFields(value)) return null
+  const record = value
+  const get = (key: string) => ownField(record, key)
   const step = toDayStep(get('step'))
   const stationId = get('stationId')
   const x = get('x')
@@ -235,16 +234,16 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
       input.action = 'none'
     }
   }
-  if (Object.hasOwn(record, 'hold') && record.hold === true) input.hold = true
-  if (Object.hasOwn(record, 'missing') && record.missing === true) input.missing = true
+  if (ownField(record, 'hold') === true) input.hold = true
+  if (ownField(record, 'missing') === true) input.missing = true
   if (Object.hasOwn(record, 'pour') && record.pour !== undefined) {
     const pour = [...INGREDIENT_IDS, ...BASE_LIQUID_IDS].find((i) => i === record.pour)
     if (pour) input.pour = pour
     else log.warn('Invalid pour ignored', { pour: typeof record.pour })
   }
   if (input.action === 'dayReady') {
-    const ready = Object.hasOwn(record, 'ready') ? record.ready : undefined
-    const readyFor = toDayStep(Object.hasOwn(record, 'readyFor') ? record.readyFor : undefined)
+    const ready = ownField(record, 'ready')
+    const readyFor = toDayStep(ownField(record, 'readyFor'))
     if (typeof ready === 'boolean' && readyFor) {
       input.ready = ready
       input.readyFor = readyFor
@@ -254,7 +253,7 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     }
   }
   if (input.action === 'reviewCan') {
-    const review = toCanReview(Object.hasOwn(record, 'review') ? record.review : undefined)
+    const review = toCanReview(ownField(record, 'review'))
     if (review) input.review = review
     else {
       log.warn('Invalid review mark; command ignored', { review: typeof record.review })
@@ -262,7 +261,7 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     }
   }
   if (input.action === 'cartChange') {
-    const raw = Object.hasOwn(record, 'cart') ? record.cart : undefined
+    const raw = ownField(record, 'cart')
     const cart = toCartChange(raw, config.purchasing.maxPacksPerLine, config)
     if (cart) input.cart = cart
     else {
@@ -271,7 +270,7 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     }
   }
   if (input.action === 'restock') {
-    const raw = Object.hasOwn(record, 'restock') ? record.restock : undefined
+    const raw = ownField(record, 'restock')
     const restock = toDayStep(raw)
     if (restock) input.restock = restock
     else {
@@ -280,7 +279,7 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     }
   }
   if (input.action === 'moveMachine') {
-    const raw = Object.hasOwn(record, 'machine') ? record.machine : undefined
+    const raw = ownField(record, 'machine')
     const machine = toMachineMove(raw, Number.MAX_SAFE_INTEGER)
     if (machine) input.machine = machine
     else {
@@ -289,7 +288,7 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     }
   }
   if (input.action === 'endDay') {
-    const raw = Object.hasOwn(record, 'endDay') ? record.endDay : undefined
+    const raw = ownField(record, 'endDay')
     const endDay = toEndDayVote(raw)
     if (endDay) input.endDay = endDay
     else {
@@ -298,7 +297,7 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     }
   }
   if (input.action === 'tutorial') {
-    const raw = Object.hasOwn(record, 'tutorial') ? record.tutorial : undefined
+    const raw = ownField(record, 'tutorial')
     const tutorial = toTutorialCommand(raw)
     if (tutorial) input.tutorial = tutorial
     else {
@@ -307,7 +306,7 @@ export function sanitizeInput(raw: unknown, config: Config = CONFIG): PlayerInpu
     }
   }
   if (input.action === 'claimOrder') {
-    const claim = toClaim(Object.hasOwn(record, 'claim') ? record.claim : undefined)
+    const claim = toClaim(ownField(record, 'claim'))
     if (claim) input.claim = claim
     else {
       log.warn('Invalid order claim; command ignored', { claim: typeof record.claim })

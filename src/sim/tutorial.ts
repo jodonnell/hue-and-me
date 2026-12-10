@@ -1,3 +1,4 @@
+import { isFields, ownField } from './read'
 import { findPlayer } from './gameState'
 import { canId, carriedCan, finishedCanContents } from './cans'
 import { CONFIG, secondsToTicks, type Config } from './config'
@@ -123,10 +124,10 @@ export function toTutorialMilestone(value: unknown): TutorialMilestone | null {
 
 /** A tutorial command from untrusted input, or `null` if malformed. */
 export function toTutorialCommand(value: unknown): TutorialCommand | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
-  const kind = Object.hasOwn(record, 'kind') ? record.kind : undefined
-  const step = toTutorialStep(Object.hasOwn(record, 'step') ? record.step : undefined)
+  if (!isFields(value)) return null
+  const record = value
+  const kind = ownField(record, 'kind')
+  const step = toTutorialStep(ownField(record, 'step'))
   if (kind !== 'book' && kind !== 'skip' && kind !== 'skipAll') return null
   return step ? { kind, step } : null
 }

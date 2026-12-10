@@ -1,9 +1,67 @@
-import { allUnlocks, noUnlocks, unlockGroup, unlockSheen } from './cans'
 import { MACHINE_KINDS } from './machineKinds'
 import { CONFIG, type Config, type UnlockRule } from './config'
 import { suppliesTotal, zeroStats } from './ledger'
 import { log } from './log'
-import type { GameState, StoreStats, Unlocks } from './types'
+import { INGREDIENT_IDS, SHEEN_IDS } from './paint'
+import type { GameState, IngredientId, SheenId, StoreStats, UnlockGroup, Unlocks } from './types'
+
+/** Nothing unlocked yet: no ingredients, sheens, colors, machines or expansions; one-can orders. */
+export function noUnlocks(): Unlocks {
+  return { ingredients: [], sheens: [], colors: [], orderSize: 1, machines: [], expansions: [] }
+}
+
+/**
+ * Every ingredient, sheen and color unlocked, and the largest order any progression rule allows
+ * (the debug "unlock everything").
+ */
+export function allUnlocks(config: Config = CONFIG): Unlocks {
+  const open = new Set<UnlockGroup>(config.unlockGroups)
+  return {
+    ingredients: config.ingredients.filter((i) => open.has(i.unlockGroup)).map((i) => i.id),
+    sheens: [...SHEEN_IDS],
+    colors: config.colors.filter((c) => open.has(c.unlockGroup)).map((c) => c.code),
+    orderSize: Math.max(1, ...config.unlocks.map((rule) => rule.orderSize ?? 1)),
+    machines: [...MACHINE_KINDS],
+    expansions: config.expansions.map((e) => e.id),
+  }
+}
+
+/** `unlocks` with an unlock group's ingredients and colors added (config order kept). */
+export function unlockGroup(
+  unlocks: Readonly<Unlocks>,
+  group: UnlockGroup,
+  config: Config = CONFIG
+): Unlocks {
+  const ingredients = new Set<IngredientId>(unlocks.ingredients)
+  const colors = new Set(unlocks.colors)
+  for (const i of config.ingredients) if (i.unlockGroup === group) ingredients.add(i.id)
+  for (const c of config.colors) if (c.unlockGroup === group) colors.add(c.code)
+  return {
+    ingredients: INGREDIENT_IDS.filter((id) => ingredients.has(id)),
+    sheens: [...unlocks.sheens],
+    colors: config.colors.map((c) => c.code).filter((code) => colors.has(code)),
+    orderSize: unlocks.orderSize,
+    machines: [...unlocks.machines],
+    expansions: [...unlocks.expansions],
+  }
+}
+
+/** `unlocks` with a sheen added (config order kept). */
+export function unlockSheen(unlocks: Readonly<Unlocks>, sheen: SheenId): Unlocks {
+  return {
+    ingredients: [...unlocks.ingredients],
+    sheens: SHEEN_IDS.filter((s) => s === sheen || unlocks.sheens.includes(s)),
+    colors: [...unlocks.colors],
+    orderSize: unlocks.orderSize,
+    machines: [...unlocks.machines],
+    expansions: [...unlocks.expansions],
+  }
+}
+
+/** The debug toggle: unlocks everything in a running game. */
+export function unlockEverything(state: GameState, config: Config = CONFIG): GameState {
+  return { ...state, unlocks: allUnlocks(config) }
+}
 
 /*
  * Progression (the Days spec): what's unlocked grows with the days played, lifetime sales and

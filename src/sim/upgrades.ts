@@ -1,3 +1,4 @@
+import { isFields, isIntAtLeast } from './read'
 import { CONFIG, type Config, type MachineSpec, type UpgradeTier } from './config'
 import { MACHINE_KINDS } from './machineKinds'
 import type { CartLine, GameState, MachineKind, UpgradeId, Upgrades } from './types'
@@ -261,13 +262,12 @@ function applyUpgrades(base: Config, value: (id: UpgradeId) => number | null): C
  * its line has counts as all of them).
  */
 export function readUpgrades(value: unknown, config: Config = CONFIG): Upgrades | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const fields = value as Record<string, unknown>
+  if (!isFields(value)) return null
   const upgrades = noUpgrades()
   for (const id of UPGRADE_IDS) {
-    if (!Object.hasOwn(fields, id)) continue
-    const tiers = fields[id]
-    if (typeof tiers !== 'number' || !Number.isSafeInteger(tiers) || tiers < 0) return null
+    if (!Object.hasOwn(value, id)) continue
+    const tiers = value[id]
+    if (!isIntAtLeast(tiers, 0)) return null
     // More than the line has (retuned since): all it has.
     upgrades[id] = Math.min(tiers, upgradeTierCount(id, config))
   }
