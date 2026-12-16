@@ -1,6 +1,7 @@
 import {
   DepthTexture,
   HalfFloatType,
+  Matrix4,
   NoBlending,
   RGBFormat,
   RawShaderMaterial,
@@ -78,6 +79,73 @@ class ScenePass extends Pass {
   }
 }
 
+/** The shade is worked out with a pattern of directions this many pixels square. */
+const PATTERN = 5
+
+/**
+ * Smooths the shade's grain away. Its pattern repeats every `PATTERN` pixels, so the average of that
+ * many square has none left; pixels off this one's surface (the plane its depth slopes along) don't
+ * count, so shade stays on the side of an edge it belongs to. Stands in for `GTAOPass`'s own smoothing,
+ * which writes to `tNormal` and `cameraProjectionMatrixInverse`: unused here, but they must exist.
+ */
+const createSmoothing = () =>
+  new ShaderMaterial({
+    uniforms: {
+      tDiffuse: { value: null as Texture | null },
+      tDepth: { value: null as Texture | null },
+      tNormal: { value: null as Texture | null },
+      resolution: { value: new Vector2(1, 1) },
+      cameraProjectionMatrixInverse: { value: new Matrix4() },
+      uRange: { value: 1 },
+    },
+    blending: NoBlending,
+    depthTest: false,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse;
+      uniform sampler2D tDepth;
+      uniform vec2 resolution;
+      uniform float uRange;
+      varying vec2 vUv;
+      float depthAt(vec2 offset) {
+        return textureLod(tDepth, vUv + offset / resolution, 0.0).r * uRange;
+      }
+      // The gentler slope of the two sides: the other may be over an edge.
+      float slope(float before, float here, float after) {
+        float a = here - before;
+        float b = after - here;
+        return abs(a) < abs(b) ? a : b;
+      }
+      void main() {
+        float here = depthAt(vec2(0.0));
+        vec2 lean = vec2(
+          slope(depthAt(vec2(-1.0, 0.0)), here, depthAt(vec2(1.0, 0.0))),
+          slope(depthAt(vec2(0.0, -1.0)), here, depthAt(vec2(0.0, 1.0)))
+        );
+        float shade = 0.0;
+        float total = 0.0;
+        const int reach = ${(PATTERN - 1) / 2};
+        for (int y = -reach; y <= reach; y++) {
+          for (int x = -reach; x <= reach; x++) {
+            vec2 offset = vec2(float(x), float(y));
+            float off = depthAt(offset) - here - dot(lean, offset);
+            float weight = 1.0 / (1.0 + off * off * 2500.0);
+            shade += textureLod(tDiffuse, vUv + offset / resolution, 0.0).r * weight;
+            total += weight;
+          }
+        }
+        gl_FragColor = vec4(vec3(shade / total), 1.0);
+      }
+    `,
+  })
+
 /**
  * Ambient occlusion worked out at half size, then laid over the full-size picture: each pixel takes
  * the shade of its neighbours at its own depth, so shade never bleeds over an edge.
@@ -132,6 +200,14 @@ class ShadePass extends GTAOPass {
   })
   private readonly quad = new FullScreenQuad(this.lay)
 
+  constructor(scene: Scene, camera: Camera, width: number, height: number) {
+    super(scene, camera, width, height)
+    // Its own smoothing compares a few scattered pixels, which leaves the shade grainy.
+    this.pdMaterial.dispose()
+    this.pdMaterial = createSmoothing()
+    this.pdMaterial.uniforms.tDiffuse.value = this.gtaoRenderTarget.texture
+  }
+
   override setSize(width: number, height: number): void {
     const [w, h] = [Math.ceil(width / 2), Math.ceil(height / 2)]
     super.setSize(w, h)
@@ -146,12 +222,13 @@ class ShadePass extends GTAOPass {
     maskActive: boolean
   ): void {
     this.output = GTAOPass.OUTPUT.Off
+    const { near, far } = this.camera as OrthographicCamera
+    this.pdMaterial.uniforms.uRange.value = far - near
     super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive)
     const { uniforms } = this.lay
     uniforms.tDiffuse.value = readBuffer.texture
     uniforms.tShade.value = this.gtaoMap
     uniforms.tDepth.value = this.depthTexture
-    const { near, far } = this.camera as OrthographicCamera
     uniforms.uRange.value = far - near
     renderer.setRenderTarget(writeBuffer)
     this.quad.render(renderer)
@@ -224,14 +301,6 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
   // See-through things aren't in the depth, so they cast no shade.
   shade.setGBuffer(draw.target.depthTexture ?? undefined)
   shade.updateGtaoMaterial(SHADE)
-  shade.updatePdMaterial({
-    radius: 6,
-    samples: 8,
-    rings: 2,
-    lumaPhi: 10,
-    depthPhi: 2,
-    normalPhi: 3,
-  })
   const glow = new GlowPass(new Vector2(1, 1), BLOOM.strength, BLOOM.radius, BLOOM.threshold)
   const gradeMaterial = createGrade()
   const grade = new ShaderPass(gradeMaterial)

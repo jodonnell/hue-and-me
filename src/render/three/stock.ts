@@ -16,6 +16,10 @@ import type { Pictures } from './pictures'
 
 const INK: Look = { color: PALETTE.ink }
 const STEEL: Look = { color: PALETTE.canLid, finish: 'metal' }
+/** The far side of a glass container, seen through it: pale, so an empty one looks empty. */
+const FAR_GLASS: Look = { color: 0xb4c6ce }
+/** From the camera, the far half of something round: where a lathe starts, and how far it goes. */
+const FAR_HALF = { from: Math.PI * 0.75, sweep: Math.PI, sides: 14 } as const
 const gloss = (color: number): Look => ({ color, finish: 'gloss' })
 const satin = (color: number): Look => ({ color, finish: 'satin' })
 
@@ -57,13 +61,29 @@ function container(
     else b.tube({ u, v, r: radius, z0, h }, finish)
   }
   column(r + 0.008, shelf, 2, STEEL)
+  /** The inside of the glass's far wall, up to `h`: what's seen through clear glass or water. */
+  const farWall = (inset: number, h: number, finish: Look) => {
+    const [z0, k] = [shelf + 2, r - inset]
+    if (look.square) {
+      b.box({ u0: u - k, u1: u - k + 0.004, v0: v - k, v1: v + k, z0, h, r: 0 }, finish)
+      b.box({ u0: u - k, u1: u + k, v0: v - k, v1: v - k + 0.004, z0, h, r: 0 }, finish)
+      return
+    }
+    // (Top to bottom, so it faces in.)
+    const wall = [
+      [k, z0 + h],
+      [k, z0],
+    ] as const
+    b.lathe(u, v, wall, finish, FAR_HALF)
+  }
+  // Otherwise a dark backboard behind would show through as if it were the contents.
+  farWall(0.004, glass - 2, FAR_GLASS)
   const level = fraction * (glass - 3)
   if (level > 0.5) {
     const paint: Look = look.clear ? { color: look.color, finish: 'glass' } : gloss(look.color)
     column(r - 0.014, shelf + 2, level, paint)
-    // Water is so clear that a second layer inside makes it show.
-    if (look.clear)
-      column(r - 0.03, shelf + 2, level, { color: shade(look.color, 0.1), finish: 'glass' })
+    // Water is too clear to show by itself: it colours what's seen through it.
+    if (look.clear) farWall(0.008, level, { color: look.color })
   }
   column(r, shelf + 2, glass - 2, { color: 0xeaf3f6, finish: 'glass' })
   for (const share of [0.25, 0.5, 0.75]) {
@@ -81,7 +101,8 @@ function container(
           [r + 0.004, z + 0.6],
         ],
         INK,
-        { from: 0.25, sweep: -0.9, sides: 8 }
+        // (Turning the other way would face them into the tube, unseen.)
+        { from: -0.65, sweep: 0.9, sides: 8 }
       )
     }
   }

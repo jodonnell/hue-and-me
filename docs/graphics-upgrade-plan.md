@@ -28,14 +28,17 @@ playable, so we can stop after any of them.
 
 ## Stage 0: solid ground
 
-- [ ] 0.1 **Play-test the new lighting.** A full day solo, a two-player game, and a store with every
-      station and expansion. Fix what turns up.
+- [x] 0.1 **Play-test the new lighting.** A full day solo, a two-player game, and a store with every
+      station and expansion. Fix what turns up. (Done: six problems fixed. Two players were tested
+      over PeerJS on one computer only, not between two networks.)
 - [ ] 0.2 **A repeatable speed test.** A script that opens a fixed busy store and reports the median
       and slowest frames, so each item can be compared with the last. Write the starting figures
-      here.
+      here. Also check the automatic quality: in 0.1, reflections and glow sometimes switched off and
+      on while the computer was busy.
 - [ ] 0.3 **True paint colours.** Compare every paint in the morning, at sunset and at lights out. If
       the golden light shifts them too far, light the paint in cans (and the swatches) with a more
-      neutral light than the room.
+      neutral light than the room. Seen in 0.1: blue turns lavender at closing time, and the black
+      canister looks brown by a lamp.
 
 ## Stage 1: liquid paint
 

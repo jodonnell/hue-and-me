@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { CONFIG, createGame } from '@/src/sim'
 import type { CustomerView } from '@/src/render/interpolate'
 import { worldToScreen } from '@/src/render/iso'
+import { AMBIENCE } from '@/src/render/lighting'
 import { PALETTE } from '@/src/render/palette'
 import { planFloorMarks, type FloorMarkInput } from '@/src/render/three/floorMarks'
 import { QUALITY_STEPS, createQualityWatch } from '@/src/render/three/quality'
@@ -15,7 +16,14 @@ import {
   rise,
   turnTowards,
 } from '@/src/render/three/space'
-import { sunAt } from '@/src/render/three/sun'
+import {
+  daylightAt,
+  moonlight,
+  stepDaylight,
+  sunAt,
+  type Daylight,
+  type DaylightTarget,
+} from '@/src/render/three/sun'
 
 /*
  * The 3D store's maths: that its camera puts every point exactly where the 2D projection does (the
@@ -190,5 +198,72 @@ describe('the quality watch', () => {
 
   it('ignores hidden tabs', () => {
     expect(run(createQualityWatch(), 0, 5000, 1000).step).toBe(0)
+  })
+})
+
+describe('daylight from one time of day to another', () => {
+  const FRAME = 1000 / 60
+  /** Every frame of the light following `target`, starting from `from`. */
+  const follow = (from: Daylight, target: DaylightTarget, ms: number) => {
+    const frames = [from]
+    for (let t = 0; t < ms; t += FRAME) {
+      frames.push(stepDaylight(frames[frames.length - 1], target, FRAME, false))
+    }
+    return frames
+  }
+  /** The sun only ever changes places in the dark, and nothing jumps. */
+  const expectSmooth = (frames: readonly Daylight[]) => {
+    frames.slice(1).forEach((now, i) => {
+      const before = frames[i]
+      if (Math.abs(now.progress - before.progress) > 0.03 || now.night !== before.night) {
+        expect(now.fade).toBe(0)
+        expect(before.fade).toBeLessThan(0.05)
+      }
+      expect(Math.abs(now.fade - before.fade)).toBeLessThan(0.05)
+      expect(Math.abs(now.evening - before.evening)).toBeLessThan(0.05)
+    })
+  }
+
+  it('follows the clock at full strength through the day', () => {
+    let light = daylightAt({ progress: 0, night: false })
+    for (let progress = 0; progress <= 1; progress += 1 / 4800) {
+      light = stepDaylight(light, { progress, night: false }, 50, false)
+      expect(light).toMatchObject({ progress, fade: 1 })
+    }
+  })
+
+  it('fades from the evening sun to the morning one for a new day, never jumping', () => {
+    const target = { progress: 0, night: false }
+    const frames = follow(daylightAt({ progress: 1, night: false }), target, 8000)
+    expectSmooth(frames)
+    expect(frames[frames.length - 1]).toEqual(daylightAt(target))
+  })
+
+  it('fades from sun to moon and back, though the clock moves on meanwhile', () => {
+    const evening = daylightAt({ progress: 1, night: false })
+    const up = follow(evening, { progress: 1, night: true }, 2000)
+    expectSmooth(up)
+    expect(up[up.length - 1]).toEqual(daylightAt({ progress: 1, night: true }))
+    const down = follow(up[up.length - 1], { progress: 0, night: false }, 8000)
+    expectSmooth(down)
+    expect(down[down.length - 1]).toEqual(daylightAt({ progress: 0, night: false }))
+  })
+
+  it('is at once with reduced motion', () => {
+    const target = { progress: 0, night: false }
+    const evening = daylightAt({ progress: 1, night: false })
+    expect(stepDaylight(evening, target, 1, true)).toEqual(daylightAt(target))
+  })
+
+  it('is at once on coming back to a hidden tab, never blinking off', () => {
+    const before = daylightAt({ progress: 0.2, night: false })
+    const target = { progress: 0.5, night: false }
+    expect(stepDaylight(before, target, 10_000, false)).toEqual(daylightAt(target))
+  })
+
+  it('has a moon only at lights out', () => {
+    const { lightsOut, ...lit } = AMBIENCE
+    expect(moonlight(lightsOut)).toBe(1)
+    for (const ambience of Object.values(lit)) expect(moonlight(ambience)).toBe(0)
   })
 })

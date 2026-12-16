@@ -13,7 +13,13 @@ import type { Camera, ViewSize } from '../camera'
 import { canGroupPlaces, CARRIED_STACK_STEP, SLOT_GROUP_SPREAD } from '../deliveryViews'
 import { bounceAt, createEffectTracker, type Bounce } from '../effects'
 import type { CustomerView, PlayerView } from '../interpolate'
-import { doorOpenings, windowOpenings, type Ambience, type LightOpening } from '../lighting'
+import {
+  AMBIENCE,
+  doorOpenings,
+  windowOpenings,
+  type Ambience,
+  type LightOpening,
+} from '../lighting'
 import type { StationOffset } from '../machineGauges'
 import { PALETTE, shade } from '../palette'
 import { shelfSlotSpots, slotSpot } from '../scene'
@@ -96,6 +102,8 @@ const CAMERA_DISTANCE = 80
 /** High contrast, as a CSS filter on the canvas (the 2D view's colour matrix). */
 const CONTRAST_FILTER = 'contrast(1.35) saturate(1.25)'
 const CONTRAST_BACKGROUND = 0x000000
+/** Its light: the same plain daylight all day, without the lamps' orange or the dark at lights out. */
+const CONTRAST_LIGHT: Ambience = { brightness: 1.15, red: 1, green: 1, blue: 1, lamps: 0, sun: 1 }
 
 /**
  * Where broad shafts of sunlight come in over the west wall, as if from high windows or between
@@ -166,6 +174,8 @@ export function createStore3d(
     []
   let size = { width: 0, height: 0, ratio: 0 }
   let contrast = false
+  let ambience = AMBIENCE.beforeOpening
+  let drawnMs: number | null = null
   let stockInputs: unknown[] = []
 
   function build(layout: StoreLayout): void {
@@ -350,7 +360,12 @@ export function createStore3d(
         : phase === 'open' && ticksLeft !== null
           ? 1 - Math.min(1, ticksLeft / openTicks(config))
           : 1
-    lights.setProgress(progress)
+    // (The first picture shows the light as it is, not coming up.)
+    const deltaMs = drawnMs === null ? 0 : nowMs - drawnMs
+    const snap = still || contrast || drawnMs === null
+    drawnMs = nowMs
+    if (contrast) lights.follow(CONTRAST_LIGHT, 0, deltaMs, snap)
+    else lights.follow(ambience, progress, deltaMs, snap)
     const { sun, strength } = lights.sunlight()
     sunlight.setSun(sun, strength)
     const key = open.map((d) => d.openness.toFixed(2)).join()
@@ -382,7 +397,9 @@ export function createStore3d(
   return {
     canvas,
     build,
-    setAmbience: lights.setAmbience,
+    setAmbience(next) {
+      ambience = next
+    },
     posePlayers(views, carriers, at) {
       for (const figure of players.values()) figure.group.visible = false
       for (const view of views) {

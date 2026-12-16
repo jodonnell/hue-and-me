@@ -185,7 +185,7 @@ function App({
   let content
   if (screen === 'seat') {
     content = seatSession ? (
-      <SeatScreen session={seatSession} onLeave={toMenu} />
+      <SeatScreen session={seatSession} config={gameConfig} onLeave={toMenu} />
     ) : (
       <p className="loading">Taking your seat…</p>
     )

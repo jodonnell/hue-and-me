@@ -57,6 +57,7 @@ export default function LocalTestScreen({
       playerNames: PLAYER_NAMES,
       // Solo: your own pings show, as your confirmation (the idle partner sends none).
       pings: () => game.signals.markers(),
+      config,
     }
     return { game, input, options }
   })

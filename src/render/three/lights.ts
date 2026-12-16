@@ -24,7 +24,7 @@ import type { StoreLayout } from '@/src/sim'
 import type { Ambience } from '../lighting'
 import type { Building, LampSpot } from './building'
 import { TOWARDS_CAMERA, rise } from './space'
-import { MOON, sunAt, type Sun } from './sun'
+import { MOON, daylightAt, moonlight, stepDaylight, sunAt, type Sun } from './sun'
 import { glowTexture } from './textures'
 
 /*
@@ -57,9 +57,11 @@ ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
 
 export interface Lights {
   build(layout: StoreLayout, building: Building): void
-  setAmbience(ambience: Ambience): void
-  /** Moves the sun to `progress` (0..1) through the open day. */
-  setProgress(progress: number): void
+  /**
+   * Lights the store for this moment: the part of the day, and `progress` (0..1) through the open
+   * day, which the sun follows (`stepDaylight`; at once if `still`).
+   */
+  follow(ambience: Ambience, progress: number, deltaMs: number, still: boolean): void
   /** The sun (or moon) now, and how strongly it shines in (0..1 and over). */
   sunlight(): { sun: Sun; strength: number }
   /** The light the store spills on the ground round it. */
@@ -139,7 +141,7 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
   })
   let bulbs: Building['bulbs'] | null = null
   let ambience: Ambience | null = null
-  let progress = 0
+  let daylight = daylightAt({ progress: 0, night: false })
   let layoutSize = { width: 1, height: 1 }
   let shining = { sun: sunAt(0), strength: 1 }
   const spill = new Color()
@@ -163,21 +165,21 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
   function apply(): void {
     if (!ambience) return
     const { brightness, red, green, blue, lamps: lit, sun: day } = ambience
-    // Moonlight fades in as the last of the sun and the lamps go.
-    const night = Math.max(0, 1 - 4 * Math.max(day, lit))
-    const now = night > 0 ? MOON : sunAt(progress)
-    const strength = night > 0 ? night : Math.min(1, day)
-    shining = { sun: now, strength: night > 0 ? night * 0.35 : strength }
+    const { progress, night: moonlit, fade, evening: late } = daylight
+    const night = moonlight(ambience)
+    const now = moonlit ? MOON : sunAt(progress)
+    const strength = (moonlit ? night : Math.min(1, day)) * fade
+    shining = { sun: now, strength: moonlit ? strength * 0.35 : strength }
     aim(now)
     sun.color.set(now.color)
     sun.intensity = now.strength * strength
     // The sky's light goes down with the sun, so the lamps take over.
-    const dusk = 1 - 0.28 * progress ** 2 * (1 - night)
+    const dusk = 1 - 0.28 * late ** 2 * (1 - night)
     sky.intensity = SKY.strength * brightness ** 1.6 * dusk
     sky.color.set(SKY.above).multiply(tone.setRGB(red, green, blue))
-    edge.intensity = EDGE.strength * (0.7 + 0.5 * progress)
+    edge.intensity = EDGE.strength * (0.7 + 0.5 * late)
     scene.environmentIntensity = REFLECTION * brightness * dusk
-    const evening = lit * (0.8 + 0.45 * progress)
+    const evening = lit * (0.8 + 0.45 * late)
     for (const child of lamps.children) {
       if (child instanceof PointLight) child.intensity = LAMP.strength * evening
     }
@@ -226,13 +228,10 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
       aim(shining.sun)
       apply()
     },
-    setAmbience(next) {
+    follow(next, progress, deltaMs, still) {
       ambience = next
-      apply()
-    },
-    setProgress(next) {
-      if (next === progress) return
-      progress = next
+      const night = moonlight(next) > 0
+      daylight = stepDaylight(daylight, { progress, night }, deltaMs, still)
       apply()
     },
     sunlight: () => shining,

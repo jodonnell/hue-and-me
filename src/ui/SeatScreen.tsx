@@ -1,8 +1,11 @@
 import { lazy, Suspense, useSyncExternalStore } from 'react'
 import type { SeatSession } from '@/src/session'
+import type { Config } from '@/src/sim'
 
 interface SeatScreenProps {
   session: SeatSession
+  /** The config the seats play with (`vite dev` can change it). Default `CONFIG`. */
+  config?: Config
   onLeave: () => void
 }
 
@@ -13,7 +16,7 @@ const OnlineGameScreen = lazy(() => import('./OnlineGameScreen'))
  * A `?seat=` tab: says what it's waiting for until the game runs, then shows the game. Names,
  * aprons, ready marks and the start are done for the players (see `createSeatSession`).
  */
-export function SeatScreen({ session, onLeave }: SeatScreenProps) {
+export function SeatScreen({ session, config, onLeave }: SeatScreenProps) {
   const view = useSyncExternalStore(session.subscribe, session.getView)
   const game = view.room?.game
   if (view.phase === 'playing' && view.room && game) {
@@ -23,6 +26,7 @@ export function SeatScreen({ session, onLeave }: SeatScreenProps) {
       <Suspense fallback={<p className="loading">Loading the store…</p>}>
         <OnlineGameScreen
           game={game}
+          config={config}
           view={view.room}
           onLeave={onLeave}
           onOpenMenu={room?.openMenu}

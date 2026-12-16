@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { CharacterLook, GameViewOptions } from '@/src/render'
 import type { LobbyView, NetGame } from '@/src/session'
-import { DEFAULT_PLAYER_NAMES, type MenuScreen, type PlayerId } from '@/src/sim'
+import { DEFAULT_PLAYER_NAMES, type Config, type MenuScreen, type PlayerId } from '@/src/sim'
 import { ColorBook } from './ColorBook'
 import { PausePanel } from './PausePanel'
 import { savedTime } from './savedTime'
@@ -26,6 +26,8 @@ import { useMarkTutorialSeen, useTutorialBook } from './useTutorialBook'
 
 interface OnlineGameScreenProps {
   game: NetGame
+  /** The config it's played with, for the view. Default `CONFIG`. */
+  config?: Config
   /** The room's view: players' names and aprons, the pause, and any notice or error. */
   view: LobbyView
   onLeave: () => void
@@ -54,6 +56,7 @@ const DEFAULT_LOOKS: Record<PlayerId, CharacterLook> = { p1: 'teal', p2: 'orange
  */
 export default function OnlineGameScreen({
   game,
+  config,
   view,
   onLeave,
   onResumeReady,
@@ -80,8 +83,9 @@ export default function OnlineGameScreen({
       looks,
       localPlayerId: game.selfId,
       pings: () => game.signals.markers(),
+      config,
     }
-  }, [game, players])
+  }, [game, players, config])
   // This player's color book (Tab) and order list (Q): local only, and play goes on while
   // they're open. The selected ticket's customer is highlighted in the store.
   const overlays = useGameOverlays(hud.tickets)
