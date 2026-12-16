@@ -193,3 +193,12 @@ shading already ground everything), while frames took about 10–30% longer.
 | 5 Bounced light     | Much work for a subtle gain     | Stop after 5.1                            |
 | 7 Lamp shadows      | Slow on weak cards              | High quality only                         |
 | Stages 3–4 together | The outside outshines the store | Darken and simplify the street            |
+
+## Speed (16 December 2026)
+
+Play in Safari wasn't smooth, and all the measuring had been in Chrome. Made cheaper with the same
+picture: corner shade, glow, blur and colour are one pass at full size (there were four more); sun
+shadows and reflections are drawn in turns, every other frame; shapes share their corners and tiny
+curves have fewer faces. Graphics card time fell by about a third and script time by about two fifths in
+Chrome, with the game also open in Safari. Auto quality now goes by the average frame and gives up
+sharpness to hold 60 fps; effects only go below about 42. Still to do: measure in Safari itself.

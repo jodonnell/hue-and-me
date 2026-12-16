@@ -1,4 +1,4 @@
-import { OrthographicCamera, Vector3 } from 'three'
+import { OrthographicCamera, Scene, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { CONFIG, createGame } from '@/src/sim'
 import type { CustomerView } from '@/src/render/interpolate'
@@ -6,6 +6,7 @@ import { worldToScreen } from '@/src/render/iso'
 import { AMBIENCE } from '@/src/render/lighting'
 import { PALETTE } from '@/src/render/palette'
 import { planFloorMarks, type FloorMarkInput } from '@/src/render/three/floorMarks'
+import { createMirror, createReflections } from '@/src/render/three/reflections'
 import {
   GRAPHICS_STEPS,
   QUALITY_STEPS,
@@ -209,6 +210,18 @@ describe('the quality watch', () => {
     expect(game().pass(60, card(30))).toBe(2)
   })
 
+  it('gives up sharpness when some frames come late, though most are in time', () => {
+    const { pass, changes } = game()
+    // Two in five frames miss their turn until less is drawn: 43 fps, but the middle frame is fine.
+    let i = 0
+    pass(60, (step) => (step < 2 && i++ % 5 < 2 ? 2000 / 60 : 1000 / 60))
+    expect(changes.map((c) => c.step)).toEqual([1, 2])
+  })
+
+  it('keeps every effect at 50 fps', () => {
+    expect(game().pass(120, () => 20)).toBe(2)
+  })
+
   it('takes no notice of busy spells, however often they come', () => {
     const { pass, changes } = game()
     for (let i = 0; i < 20; i++) {
@@ -380,5 +393,45 @@ describe('the graphics setting and the stretch to the screen', () => {
     expect(stretchesCrisply(medium, 1)).toBe(false)
     for (const screen of [1, 2, 3]) expect(stretchesCrisply(high, screen)).toBe(false)
     expect(stretchesCrisply(low, 2)).toBe(false)
+  })
+})
+
+describe('reflections drawn a frame ago', () => {
+  it('still line up after the camera has moved and zoomed', () => {
+    const view = { width: 1440, height: 900 }
+    const eyeFor = (camera: { scale: number; offsetX: number; offsetY: number }) =>
+      Object.assign(new OrthographicCamera(), frustumFor(camera, view))
+    const mirror = createMirror()
+    const nothing = () => {}
+    const renderer = {
+      getClearAlpha: () => 1,
+      setClearAlpha: nothing,
+      setRenderTarget: nothing,
+      clear: nothing,
+      render: nothing,
+    }
+    const reflections = createReflections(renderer as never, mirror)
+    const before = eyeFor({ scale: 0.8, offsetX: 600, offsetY: 100 })
+    const after = eyeFor({ scale: 0.9, offsetX: 560, offsetY: 140 })
+    // Where a spot in front of the camera is in its mirror view: upside down.
+    const seen = (eye: OrthographicCamera, x: number, y: number) => [
+      (x - eye.left) / (eye.right - eye.left),
+      (eye.top - y) / (eye.top - eye.bottom),
+    ]
+    reflections.render(new Scene(), before, [])
+    reflections.fit(before)
+    expect(mirror.uMirrorFit.value.toArray()).toEqual([1, 1, 0, 0])
+    reflections.fit(after)
+    const [sx, sy, dx, dy] = mirror.uMirrorFit.value.toArray()
+    for (const [x, y] of [
+      [0, 0],
+      [5, -3],
+      [-4, 6],
+    ]) {
+      const [u, v] = seen(after, x, y)
+      const [u0, v0] = seen(before, x, y)
+      expect(u * sx + dx).toBeCloseTo(u0)
+      expect(v * sy + dy).toBeCloseTo(v0)
+    }
   })
 })

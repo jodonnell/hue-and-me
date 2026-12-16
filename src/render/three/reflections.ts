@@ -1,5 +1,6 @@
 import {
   HalfFloatType,
+  Vector4,
   LinearFilter,
   LinearMipmapLinearFilter,
   OrthographicCamera,
@@ -27,12 +28,18 @@ export interface Mirror {
   tMirror: { value: WebGLRenderTarget['texture'] | null }
   uMirrorOn: { value: number }
   uViewport: { value: Vector2 }
+  /**
+   * From a place in this frame's mirror view (0..1) to the same one in the picture, which may have been
+   * drawn a frame ago, before the camera moved: how much to stretch (xy) and shift (zw) it.
+   */
+  uMirrorFit: { value: Vector4 }
 }
 
 export const createMirror = (): Mirror => ({
   tMirror: { value: null },
   uMirrorOn: { value: 0 },
   uViewport: { value: new Vector2(1, 1) },
+  uMirrorFit: { value: new Vector4(1, 1, 0, 0) },
 })
 
 /**
@@ -54,6 +61,7 @@ export function polish(
         uniform sampler2D tMirror;
         uniform float uMirrorOn;
         uniform vec2 uViewport;
+        uniform vec4 uMirrorFit;
         ${PLACE}`
       )
       .replace(
@@ -62,6 +70,7 @@ export function polish(
         if (uMirrorOn > 0.0) {
           vec2 at = gl_FragCoord.xy / uViewport;
           at.y = 1.0 - at.y;
+          at = at * uMirrorFit.xy + uMirrorFit.zw;
           // The grain and the joints bend it a little.
           at += (normal.xy - normalize(vNormal).xy) * 0.02;
           float dull = 1.0;
@@ -97,8 +106,10 @@ export function polish(
 
 export interface Reflections {
   setSize(width: number, height: number): void
-  /** Draws the mirror view for this frame, without what's in `hidden`. */
+  /** Draws the mirror view as `eye` sees it now, without what's in `hidden`. */
   render(scene: Scene, eye: OrthographicCamera, hidden: readonly Object3D[]): void
+  /** Lines the last picture up with `eye`: every frame, drawn again or not. */
+  fit(eye: OrthographicCamera): void
   destroy(): void
 }
 
@@ -140,6 +151,15 @@ export function createReflections(renderer: WebGLRenderer, mirror: Mirror): Refl
       renderer.setClearAlpha(alpha)
       mirror.tMirror.value = target.texture
       for (const object of shown) object.visible = true
+    },
+    fit(eye) {
+      const [width, height] = [under.right - under.left, under.top - under.bottom]
+      mirror.uMirrorFit.value.set(
+        (eye.right - eye.left) / width,
+        (eye.top - eye.bottom) / height,
+        (eye.left - under.left) / width,
+        (-under.bottom - eye.top) / height
+      )
     },
     destroy() {
       target.dispose()

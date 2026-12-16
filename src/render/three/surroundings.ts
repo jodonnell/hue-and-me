@@ -98,6 +98,7 @@ export function createSurroundings(
       uSize: { value: new Vector2(layout.width, layout.height) },
       tMirror: mirror.tMirror,
       uMirrorOn: mirror.uMirrorOn,
+      uMirrorFit: mirror.uMirrorFit,
       uWet: wet,
       uWhite: white,
       uFog: fog,
@@ -106,6 +107,7 @@ export function createSurroundings(
     },
     vertexShader: /* glsl */ `
       uniform vec2 uSize;
+      uniform vec4 uMirrorFit;
       varying vec2 vUv;
       varying vec2 vAt;
       varying vec2 vMirror;
@@ -115,7 +117,7 @@ export function createSurroundings(
         vAt = at;
         // Where the mirror's picture (of a floor at height 0, upside down) has this bit of ground.
         vec4 under = projectionMatrix * viewMatrix * vec4(at.x, -place.y, at.y, 1.0);
-        vMirror = vec2(0.5 + 0.5 * under.x, 0.5 - 0.5 * under.y);
+        vMirror = vec2(0.5 + 0.5 * under.x, 0.5 - 0.5 * under.y) * uMirrorFit.xy + uMirrorFit.zw;
         vUv = (at + ${REACH.toFixed(1)}) / (uSize + ${(2 * REACH).toFixed(1)});
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }

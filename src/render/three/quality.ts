@@ -43,8 +43,13 @@ const WINDOW_MS = 1000
 const FEWEST_FRAMES = 10
 /** The first windows aren't judged: the store is still loading and its shaders compiling. */
 const SETTLING = 2
-/** A window whose middle frame took longer than this (ms, about 42 fps) is slow... */
-const SLOW_MS = 24
+/**
+ * A window whose frames took longer than this on average is slow (ms): just short of a steady 60 fps
+ * while all there is to lose is some sharpness, and about 42 fps before effects go.
+ */
+const SLOW_MS = { sharpness: 19, effects: 24 } as const
+/** The share of a window's slowest frames left out of its average: hitches pass. */
+const HITCHES = 0.05
 /** ...and one slower than this (about 21 fps) counts twice. */
 const VERY_SLOW_MS = 48
 /**
@@ -72,6 +77,12 @@ function sameOn(screenRatio: number, a: Quality, b: Quality): boolean {
   )
 }
 
+/** Whether the next step down only draws fewer pixels, on a screen with `screenRatio`. */
+function givesSharpness(step: number, screenRatio: number): boolean {
+  const [now, next] = [QUALITY_STEPS[step], QUALITY_STEPS[step + 1]]
+  return next !== undefined && next.ratio < Math.min(now.ratio, screenRatio)
+}
+
 export interface QualityWatch {
   /**
    * Counts a frame at `nowMs`; returns the step of `QUALITY_STEPS` to draw at. `resting` is between
@@ -90,7 +101,7 @@ export function createQualityWatch(): QualityWatch {
   let slow = 0
   let good = 0
   let wasResting = true
-  /** The latest windows' middle frames at this step, and their average when it left the first. */
+  /** The latest windows' average frames at this step, and their average when it left the first. */
   let recent: number[] = []
   let before = 0
   let leftFirst = 0
@@ -104,7 +115,7 @@ export function createQualityWatch(): QualityWatch {
   /** Fewer effects made no difference: something else holds the frames up. */
   let pointless = false
 
-  const average = () => recent.reduce((sum, middle) => sum + middle, 0) / recent.length
+  const average = () => recent.reduce((sum, ms) => sum + ms, 0) / recent.length
 
   function goTo(next: number): void {
     step = next
@@ -131,18 +142,19 @@ export function createQualityWatch(): QualityWatch {
     goTo(next)
   }
 
-  function judge(middle: number, resting: boolean, screenRatio: number): void {
+  function judge(frameMs: number, resting: boolean, screenRatio: number): void {
     if (++windows <= SETTLING) return
-    recent.push(middle)
+    recent.push(frameMs)
     if (recent.length > PATIENCE.playing) recent.shift()
-    if (middle <= SLOW_MS) {
+    const limit = givesSharpness(step, screenRatio) ? SLOW_MS.sharpness : SLOW_MS.effects
+    if (frameMs <= limit) {
       slow = Math.max(0, slow - 1)
       good++
       // Whatever held the frames up has gone.
       if (good >= RECOVERED) pointless = false
       return
     }
-    slow += middle > VERY_SLOW_MS ? 2 : 1
+    slow += frameMs > VERY_SLOW_MS ? 2 : 1
     good = Math.max(0, good - 1)
     if (pointless || slow < (resting ? PATIENCE.resting : PATIENCE.playing)) return
     if (step < PLAINEST) return stepDown(screenRatio)
@@ -177,12 +189,14 @@ export function createQualityWatch(): QualityWatch {
       if (gap <= 0) return step
       gaps.push(gap)
       windowMs += gap
-      // The middle frame, so a hitch or a while in a hidden tab doesn't count.
+      // The average, since late frames among quick ones are what looks jerky; but without the slowest few,
+      // so a hitch or a while in a hidden tab doesn't count.
       if (windowMs >= WINDOW_MS && gaps.length >= FEWEST_FRAMES) {
-        const middle = gaps.sort((a, b) => a - b)[gaps.length >> 1]
+        const kept = gaps.sort((a, b) => a - b).slice(0, -Math.ceil(gaps.length * HITCHES))
+        const average = kept.reduce((sum, ms) => sum + ms, 0) / kept.length
         gaps = []
         windowMs = 0
-        judge(middle, resting, screenRatio)
+        judge(average, resting, screenRatio)
       }
       return step
     },

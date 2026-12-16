@@ -11,7 +11,7 @@ import { rise } from './space'
 
 /** A leaf growing from the origin along +z, `length` by `width` tiles, arching up then over. */
 function leafShape(length: number, width: number, droop: number): BufferGeometry {
-  const geometry = new PlaneGeometry(1, 1, 4, 8)
+  const geometry = new PlaneGeometry(1, 1, 2, 6)
   const position = geometry.getAttribute('position')
   for (let i = 0; i < position.count; i++) {
     const across = position.getX(i) * 2

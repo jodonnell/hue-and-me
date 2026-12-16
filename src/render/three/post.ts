@@ -1,6 +1,6 @@
 import {
   DepthTexture,
-  HalfFloatType,
+  GLSL3,
   Matrix4,
   NoBlending,
   RGBFormat,
@@ -15,12 +15,8 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three'
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js'
-import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js'
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
-import { CopyShader } from 'three/addons/shaders/CopyShader.js'
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import type { SharpBand } from './miniature'
 import { createUpscale } from './upscale'
 
@@ -30,57 +26,12 @@ import { createUpscale } from './upscale'
  * a crisp stretch to the screen's size if it was drawn smaller.
  */
 
-const BLOOM = { strength: 0.42, radius: 0.75, threshold: 1.5 } as const
+/** What glows (brighter than this), and how much of each size of glow there is, smallest first. */
+const BLOOM = { threshold: 1.5, shares: [0.17, 0.21, 0.25, 0.29, 0.34, 0.2] } as const
 const SHADE = { radius: 0.42, distanceExponent: 1.4, thickness: 0.6, samples: 8, scale: 1.15 }
 
-/**
- * Draws the scene smooth-edged (multisampled) once, then hands on a plain copy: every later pass
- * working on multisampled pictures would cost several times as much.
- */
-class ScenePass extends Pass {
-  readonly target = new WebGLRenderTarget(1, 1, {
-    format: RGBFormat,
-    type: UnsignedInt101111Type,
-    samples: 4,
-    depthTexture: new DepthTexture(1, 1),
-  })
-  private readonly copy = new ShaderMaterial({
-    ...CopyShader,
-    uniforms: { tDiffuse: { value: this.target.texture }, opacity: { value: 1 } },
-    blending: NoBlending,
-    depthTest: false,
-    depthWrite: false,
-  })
-  private readonly quad = new FullScreenQuad(this.copy)
-
-  private readonly scene: Scene
-  private readonly camera: Camera
-
-  constructor(scene: Scene, camera: Camera) {
-    super()
-    this.scene = scene
-    this.camera = camera
-  }
-
-  override setSize(width: number, height: number): void {
-    this.target.setSize(width, height)
-  }
-
-  override render(renderer: WebGLRenderer, writeBuffer: WebGLRenderTarget): void {
-    renderer.setRenderTarget(this.target)
-    renderer.clear()
-    renderer.render(this.scene, this.camera)
-    renderer.setRenderTarget(writeBuffer)
-    this.quad.render(renderer)
-  }
-
-  override dispose(): void {
-    this.target.depthTexture?.dispose()
-    this.target.dispose()
-    this.copy.dispose()
-    this.quad.dispose()
-  }
-}
+/** Compact colour, brighter than white allowed: half the memory traffic of half floats. */
+const COLOR = { format: RGBFormat, type: UnsignedInt101111Type } as const
 
 /** The shade is worked out with a pattern of directions this many pixels square. */
 const PATTERN = 5
@@ -149,125 +100,204 @@ const createSmoothing = () =>
     `,
   })
 
-/**
- * Ambient occlusion worked out at half size, then laid over the full-size picture: each pixel takes
- * the shade of its neighbours at its own depth, so shade never bleeds over an edge.
- */
+/** Ambient occlusion worked out at half size; the final pass lays it over the picture (`LAY`). */
 class ShadePass extends GTAOPass {
-  private readonly lay = new ShaderMaterial({
-    uniforms: {
-      tDiffuse: { value: null as Texture | null },
-      tShade: { value: null as Texture | null },
-      tDepth: { value: null as Texture | null },
-      uShadeSize: { value: new Vector2(1, 1) },
-      // Depth is 0..1 over the camera's whole range: this makes it tiles.
-      uRange: { value: 1 },
-    },
-    blending: NoBlending,
-    depthTest: false,
-    depthWrite: false,
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform sampler2D tDiffuse;
-      uniform sampler2D tShade;
-      uniform sampler2D tDepth;
-      uniform vec2 uShadeSize;
-      uniform float uRange;
-      varying vec2 vUv;
-      void main() {
-        vec4 color = texture2D(tDiffuse, vUv);
-        float here = texture2D(tDepth, vUv).r;
-        vec2 cell = vUv * uShadeSize - 0.5;
-        vec2 corner = floor(cell);
-        vec2 f = cell - corner;
-        float shade = 0.0;
-        float total = 0.0;
-        for (int i = 0; i < 4; i++) {
-          vec2 o = vec2(float(i & 1), float(i >> 1));
-          vec2 at = (corner + o + 0.5) / uShadeSize;
-          vec2 near = mix(1.0 - f, f, o) + 0.02;
-          float apart = abs(texture2D(tDepth, at).r - here) * uRange;
-          float weight = near.x * near.y / (0.02 + apart * apart * 40.0);
-          shade += texture2D(tShade, at).r * weight;
-          total += weight;
-        }
-        gl_FragColor = vec4(color.rgb * mix(1.0, shade / total, 0.85), 1.0);
-      }
-    `,
-  })
-  private readonly quad = new FullScreenQuad(this.lay)
-
-  constructor(scene: Scene, camera: Camera, width: number, height: number) {
-    super(scene, camera, width, height)
+  constructor(scene: Scene, camera: Camera) {
+    super(scene, camera, 1, 1)
+    this.output = GTAOPass.OUTPUT.Off
     // Its own smoothing compares a few scattered pixels, which leaves the shade grainy.
     this.pdMaterial.dispose()
     this.pdMaterial = createSmoothing()
     this.pdMaterial.uniforms.tDiffuse.value = this.gtaoRenderTarget.texture
   }
 
-  override setSize(width: number, height: number): void {
-    const [w, h] = [Math.ceil(width / 2), Math.ceil(height / 2)]
-    super.setSize(w, h)
-    this.lay.uniforms.uShadeSize.value.set(w, h)
-  }
-
-  override render(
-    renderer: WebGLRenderer,
-    writeBuffer: WebGLRenderTarget,
-    readBuffer: WebGLRenderTarget,
-    deltaTime: number,
-    maskActive: boolean
-  ): void {
-    this.output = GTAOPass.OUTPUT.Off
+  draw(renderer: WebGLRenderer, unused: WebGLRenderTarget): void {
     const { near, far } = this.camera as OrthographicCamera
     this.pdMaterial.uniforms.uRange.value = far - near
-    super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive)
-    const { uniforms } = this.lay
-    uniforms.tDiffuse.value = readBuffer.texture
-    uniforms.tShade.value = this.gtaoMap
-    uniforms.tDepth.value = this.depthTexture
-    uniforms.uRange.value = far - near
-    renderer.setRenderTarget(writeBuffer)
-    this.quad.render(renderer)
-  }
-
-  override dispose(): void {
-    super.dispose()
-    this.lay.dispose()
-    this.quad.dispose()
+    this.render(renderer, unused, unused, 0, false)
   }
 }
 
-/** Glow, from a half-size picture down. */
-class GlowPass extends UnrealBloomPass {
-  override setSize(width: number, height: number): void {
-    super.setSize(Math.ceil(width / 2), Math.ceil(height / 2))
+/** Sizes of the glow, each half the one before, starting from a quarter of the picture. */
+const GLOWS = 6
+
+const VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+const FLAT = {
+  blending: NoBlending,
+  depthTest: false,
+  depthWrite: false,
+  toneMapped: false,
+} as const
+
+/**
+ * The glow: what's brighter than white, shrunk by halves and then added back up from the widest. Small
+ * pictures throughout, and few reads each.
+ */
+function createGlow() {
+  const targets = Array.from({ length: GLOWS }, () => [
+    new WebGLRenderTarget(1, 1, { ...COLOR, depthBuffer: false }),
+    new WebGLRenderTarget(1, 1, { ...COLOR, depthBuffer: false }),
+  ])
+  const shrink = new ShaderMaterial({
+    ...FLAT,
+    uniforms: {
+      tFrom: { value: null as Texture | null },
+      uStep: { value: new Vector2() },
+      uFirst: { value: 0 },
+    },
+    vertexShader: VERTEX,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tFrom;
+      uniform vec2 uStep;
+      uniform float uFirst;
+      varying vec2 vUv;
+      vec3 at(float x, float y) {
+        vec3 c = texture2D(tFrom, vUv + vec2(x, y) * uStep).rgb;
+        // Only what's brighter than white glows.
+        float light = dot(c, vec3(0.299, 0.587, 0.114));
+        return uFirst > 0.0 ? c * smoothstep(${BLOOM.threshold.toFixed(2)}, ${(BLOOM.threshold + 0.01).toFixed(2)}, light) : c;
+      }
+      void main() {
+        vec3 sum = at(0.0, 0.0) * 4.0;
+        sum += at(-1.0, -1.0) + at(1.0, -1.0) + at(-1.0, 1.0) + at(1.0, 1.0);
+        sum += (at(-1.0, 0.0) + at(1.0, 0.0) + at(0.0, -1.0) + at(0.0, 1.0)) * 2.0;
+        gl_FragColor = vec4(sum / 16.0, 1.0);
+      }
+    `,
+  })
+  const grow = new ShaderMaterial({
+    ...FLAT,
+    uniforms: {
+      tOwn: { value: null as Texture | null },
+      tWider: { value: null as Texture | null },
+      uStep: { value: new Vector2() },
+      uShare: { value: new Vector2() },
+    },
+    vertexShader: VERTEX,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tOwn;
+      uniform sampler2D tWider;
+      uniform vec2 uStep;
+      uniform vec2 uShare;
+      varying vec2 vUv;
+      vec3 at(float x, float y) {
+        return texture2D(tWider, vUv + vec2(x, y) * uStep).rgb;
+      }
+      void main() {
+        vec3 sum = at(0.0, 0.0) * 4.0;
+        sum += at(-1.0, -1.0) + at(1.0, -1.0) + at(-1.0, 1.0) + at(1.0, 1.0);
+        sum += (at(-1.0, 0.0) + at(1.0, 0.0) + at(0.0, -1.0) + at(0.0, 1.0)) * 2.0;
+        gl_FragColor = vec4(texture2D(tOwn, vUv).rgb * uShare.x + sum / 16.0 * uShare.y, 1.0);
+      }
+    `,
+  })
+  const quad = new FullScreenQuad(shrink)
+  return {
+    texture: targets[0][1].texture,
+    setSize(width: number, height: number) {
+      targets.forEach((pair, i) => {
+        const by = 4 * 2 ** i
+        for (const target of pair) {
+          target.setSize(Math.max(1, Math.round(width / by)), Math.max(1, Math.round(height / by)))
+        }
+      })
+    },
+    render(renderer: WebGLRenderer, from: WebGLRenderTarget) {
+      let source = from
+      quad.material = shrink
+      for (const [i, [small]] of targets.entries()) {
+        shrink.uniforms.tFrom.value = source.texture
+        // (Between pixels, so each read is the average of four.)
+        shrink.uniforms.uStep.value.set(1 / source.width, 1 / source.height)
+        shrink.uniforms.uFirst.value = i === 0 ? 1 : 0
+        renderer.setRenderTarget(small)
+        quad.render(renderer)
+        source = small
+      }
+      quad.material = grow
+      for (let i = GLOWS - 2; i >= 0; i--) {
+        const wider = i === GLOWS - 2 ? targets[i + 1][0] : targets[i + 1][1]
+        grow.uniforms.tOwn.value = targets[i][0].texture
+        grow.uniforms.tWider.value = wider.texture
+        grow.uniforms.uStep.value.set(1 / wider.width, 1 / wider.height)
+        // The wider glows count for a little more, as light scattered in a lens.
+        grow.uniforms.uShare.value.set(BLOOM.shares[i], i === GLOWS - 2 ? BLOOM.shares[i + 1] : 1)
+        renderer.setRenderTarget(targets[i][1])
+        quad.render(renderer)
+      }
+    },
+    destroy() {
+      for (const pair of targets) for (const target of pair) target.dispose()
+      shrink.dispose()
+      grow.dispose()
+      quad.dispose()
+    },
   }
 }
 
-/** Tone mapping (which keeps paint colours true), a gentle grade, and dither against banding. */
+/**
+ * The shade for a pixel of the full picture, from the half-size one: that of its neighbours at its own
+ * depth, so shade never bleeds over an edge.
+ */
+const LAY = /* glsl */ `
+  float shadeAt(vec2 uv) {
+    if (uShade == 0.0) return 1.0;
+    float here = texture2D(tDepth, uv).r;
+    vec2 cell = uv * uShadeSize - 0.5;
+    vec2 corner = floor(cell);
+    vec2 f = cell - corner;
+    float shade = 0.0;
+    float total = 0.0;
+    for (int i = 0; i < 4; i++) {
+      vec2 o = vec2(float(i & 1), float(i >> 1));
+      vec2 at = (corner + o + 0.5) / uShadeSize;
+      vec2 near = mix(1.0 - f, f, o) + 0.02;
+      float apart = abs(texture2D(tDepth, at).r - here) * uRange;
+      float weight = near.x * near.y / (0.02 + apart * apart * 40.0);
+      shade += texture2D(tShade, at).r * weight;
+      total += weight;
+    }
+    return mix(1.0, shade / total, 0.85);
+  }
+`
+
+/**
+ * Everything that's done pixel by pixel, in one go: corner shade, glow, blur for the miniature look,
+ * tone mapping (which keeps paint colours true), a gentle grade, and dither against banding.
+ */
 const createGrade = () =>
   new RawShaderMaterial({
     uniforms: {
-      tDiffuse: { value: null },
+      tDiffuse: { value: null as Texture | null },
+      tShade: { value: null as Texture | null },
+      tDepth: { value: null as Texture | null },
+      tGlow: { value: null as Texture | null },
+      uShade: { value: 1 },
+      uGlow: { value: 1 },
+      uShadeSize: { value: new Vector2(1, 1) },
+      // Depth is 0..1 over the camera's whole range: this makes it tiles.
+      uRange: { value: 1 },
       toneMappingExposure: { value: 1 },
       // The miniature look: how far the blur reaches (share of the picture), and what stays sharp.
       uBlur: { value: new Vector2(0, 0) },
       uSharp: { value: new Vector2(0, 1) },
     },
+    depthTest: false,
+    depthWrite: false,
+    glslVersion: GLSL3,
     vertexShader: /* glsl */ `
       precision highp float;
       uniform mat4 modelViewMatrix;
       uniform mat4 projectionMatrix;
-      attribute vec3 position;
-      attribute vec2 uv;
-      varying vec2 vUv;
+      in vec3 position;
+      in vec2 uv;
+      out vec2 vUv;
       void main() {
         vUv = uv;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -275,12 +305,22 @@ const createGrade = () =>
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
+      #define texture2D texture
       uniform sampler2D tDiffuse;
+      uniform sampler2D tShade;
+      uniform sampler2D tDepth;
+      uniform sampler2D tGlow;
+      uniform float uShade;
+      uniform float uGlow;
+      uniform vec2 uShadeSize;
+      uniform float uRange;
+      out vec4 result;
       uniform vec2 uBlur;
       uniform vec2 uSharp;
       #include <tonemapping_pars_fragment>
       #include <colorspace_pars_fragment>
-      varying vec2 vUv;
+      in vec2 vUv;
+      ${LAY}
       /** The picture at this spot, out of focus towards the top and bottom if asked. */
       vec3 seen() {
         vec3 color = texture2D(tDiffuse, vUv).rgb;
@@ -299,7 +339,7 @@ const createGrade = () =>
         return color / total;
       }
       void main() {
-        vec3 color = NeutralToneMapping(seen());
+        vec3 color = NeutralToneMapping(seen() * shadeAt(vUv) + texture2D(tGlow, vUv).rgb * uGlow);
         color = sRGBTransferOETF(vec4(color, 1.0)).rgb;
         float light = dot(color, vec3(0.2126, 0.7152, 0.0722));
         // Cool shadows, warm lights, a little more contrast and colour.
@@ -307,7 +347,7 @@ const createGrade = () =>
         color = mix(color, color * color * (3.0 - 2.0 * color), 0.16);
         color = mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.07);
         float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-        gl_FragColor = vec4(clamp(color + (grain - 0.5) / 255.0, 0.0, 1.0), 1.0);
+        result = vec4(clamp(color + (grain - 0.5) / 255.0, 0.0, 1.0), 1.0);
       }
     `,
   })
@@ -323,47 +363,82 @@ export interface Post {
   destroy(): void
 }
 
-export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera): Post {
-  const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false })
-  const composer = new EffectComposer(renderer, target)
-  composer.setPixelRatio(1)
-  const draw = new ScenePass(scene, camera)
-  const shade = new ShadePass(scene, camera, 1, 1)
+export function createPost(
+  renderer: WebGLRenderer,
+  scene: Scene,
+  camera: OrthographicCamera
+): Post {
+  // Smooth-edged (multisampled) while it's drawn, and plain for everything after.
+  const drawn = new WebGLRenderTarget(1, 1, {
+    ...COLOR,
+    samples: 4,
+    depthTexture: new DepthTexture(1, 1),
+  })
+  // Only for a picture that's to be stretched: what's done is put here first.
+  const finished = new WebGLRenderTarget(1, 1, { depthBuffer: false })
+  const shade = new ShadePass(scene, camera)
   // See-through things aren't in the depth, so they cast no shade.
-  shade.setGBuffer(draw.target.depthTexture ?? undefined)
+  shade.setGBuffer(drawn.depthTexture ?? undefined)
   shade.updateGtaoMaterial(SHADE)
-  const glow = new GlowPass(new Vector2(1, 1), BLOOM.strength, BLOOM.radius, BLOOM.threshold)
-  const gradeMaterial = createGrade()
-  const grade = new ShaderPass(gradeMaterial)
-  const upscaleMaterial = createUpscale()
-  const upscale = new ShaderPass(upscaleMaterial)
-  const passes = [draw, shade, glow, grade, upscale]
-  for (const pass of passes) composer.addPass(pass)
+  const glow = createGlow()
+  const grade = createGrade()
+  const { uniforms } = grade
+  uniforms.tDiffuse.value = drawn.texture
+  uniforms.tDepth.value = drawn.depthTexture
+  uniforms.tGlow.value = glow.texture
+  const upscale = createUpscale()
+  upscale.uniforms.tDiffuse.value = finished.texture
+  const quad = new FullScreenQuad(grade)
   const size = new Vector2(1, 1)
+  const on = { shade: true, glow: true, stretched: false }
   return {
     setSize(width, height, stretched) {
       size.set(width, height)
-      composer.setSize(width, height)
+      on.stretched = stretched
+      drawn.setSize(width, height)
+      // Not kept around at full size for nothing.
+      finished.setSize(stretched ? width : 1, stretched ? height : 1)
+      const [w, h] = [Math.ceil(width / 2), Math.ceil(height / 2)]
+      shade.setSize(w, h)
+      uniforms.uShadeSize.value.set(w, h)
+      glow.setSize(width, height)
       upscale.uniforms.uFrom.value.copy(size)
-      upscale.enabled = stretched
     },
     setMiniature(band, reach) {
-      const { uBlur, uSharp } = grade.uniforms
+      const { uBlur, uSharp } = uniforms
       if (band) uBlur.value.set(reach / size.x, reach / size.y)
       else uBlur.value.set(0, 0)
       // (The picture's own heights count from the bottom.)
       if (band) uSharp.value.set(1 - band.bottom, 1 - band.top)
     },
     setEffects(withShade, withGlow) {
-      shade.enabled = withShade
-      glow.enabled = withGlow
+      on.shade = withShade
+      on.glow = withGlow
     },
-    render: () => composer.render(),
+    render() {
+      renderer.setRenderTarget(drawn)
+      renderer.clear()
+      renderer.render(scene, camera)
+      if (on.shade) shade.draw(renderer, finished)
+      if (on.glow) glow.render(renderer, drawn)
+      const { near, far } = camera
+      uniforms.uRange.value = far - near
+      uniforms.tShade.value = shade.gtaoMap
+      uniforms.uShade.value = on.shade ? 1 : 0
+      uniforms.uGlow.value = on.glow ? 1 : 0
+      quad.material = grade
+      renderer.setRenderTarget(on.stretched ? finished : null)
+      quad.render(renderer)
+      if (on.stretched) {
+        quad.material = upscale
+        renderer.setRenderTarget(null)
+        quad.render(renderer)
+      }
+    },
     destroy() {
-      for (const pass of passes) pass.dispose()
-      gradeMaterial.dispose()
-      upscaleMaterial.dispose()
-      composer.dispose()
+      drawn.depthTexture?.dispose()
+      for (const item of [drawn, finished, shade, grade, upscale, quad]) item.dispose()
+      glow.destroy()
     },
   }
 }

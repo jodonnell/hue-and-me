@@ -150,7 +150,8 @@ export function createFixtures(scene: Scene, materials: Materials): Fixtures {
       }
       for (const [finish, meshes] of byFinish) {
         const vertices = meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count, 0)
-        const batch = new BatchedMesh(meshes.length, vertices, 0, materials.get(finish))
+        const corners = meshes.reduce((n, m) => n + (m.geometry.index?.count ?? 0), 0)
+        const batch = new BatchedMesh(meshes.length, vertices, corners, materials.get(finish))
         batch.castShadow = batch.receiveShadow = true
         batch.frustumCulled = false
         batch.perObjectFrustumCulled = false

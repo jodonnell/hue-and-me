@@ -235,6 +235,9 @@ export function createStore3d(
   const rings: { key: string; group: Group; line: MeshBasicMaterial; fill: MeshBasicMaterial }[] =
     []
   let band: SharpBand | null = null
+  /** Whose turn it is to be drawn again, the shadows' or the reflections', or both after a change. */
+  let turn = false
+  let redraw = true
   let size = { width: 0, height: 0, ratio: 0, crisp: false }
   let contrast = false
   let ambience = AMBIENCE.beforeOpening
@@ -242,6 +245,7 @@ export function createStore3d(
   let stockInputs: unknown[] = []
 
   function build(layout: StoreLayout): void {
+    redraw = true
     if (building) {
       removeObject(building.group)
       building.destroy()
@@ -550,6 +554,7 @@ export function createStore3d(
     const resized = view.width !== size.width || view.height !== size.height
     if (resized || ratio !== size.ratio || crisp !== size.crisp) {
       size = { ...view, ratio, crisp }
+      redraw = true
       // Drawn much smaller than the screen, it's stretched here, crisply; otherwise by the browser.
       renderer.setPixelRatio(crisp ? screen : ratio)
       renderer.setSize(view.width, view.height)
@@ -687,15 +692,22 @@ export function createStore3d(
       if (surroundings) surroundings.mesh.visible = !contrast
       if (street) street.group.visible = !contrast
       if (footprints && contrast) footprints.mesh.visible = false
+      if (mirrored !== mirror.uMirrorOn.value > 0) redraw = true
       mirror.uMirrorOn.value = mirrored ? 1 : 0
-      renderer.shadowMap.needsUpdate = true
+      // The shadows and the reflections each need the whole store drawn again, so they take turns: one
+      // frame old, neither can be told apart from fresh. (Both at once after any change of view.)
+      const fresh = redraw
+      redraw = false
+      turn = !turn
+      renderer.shadowMap.needsUpdate = turn || fresh || !mirrored
       scene.updateMatrixWorld()
       crowd.update()
       fixtures.update()
       if (mirrored && building && surroundings && falling) {
         const { floor } = building
         const unseen = [floor, surroundings.mesh, sunlight.group, falling.group]
-        reflections.render(scene, eye, unseen)
+        if (!turn || fresh) reflections.render(scene, eye, unseen)
+        reflections.fit(eye)
       }
       post.setEffects(level.shade && !contrast, level.glow && !contrast)
       post.render()

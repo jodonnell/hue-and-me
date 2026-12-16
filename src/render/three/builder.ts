@@ -13,9 +13,9 @@ import {
   SphereGeometry,
   TorusGeometry,
   Vector2,
+  Vector3,
   type Object3D,
 } from 'three'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { rise } from './space'
 import type { Finish, Materials } from './materials'
@@ -62,14 +62,49 @@ const ROUND = 0.018
  * a store has thousands of them, each drawn again in the shadows and the reflections.
  */
 const FINE = 0.02
+/** Rounded edges up to this (tiles) get one bend instead of two: a third of a pixel's difference. */
+const FINE_EDGE = 0.06
+/** Round things up to this (tiles) need fewer sides to look round. */
+const SMALL = 0.07
+
+/**
+ * A box with rounded edges. (`RoundedBoxGeometry` gives every triangle corners of its own: three times
+ * the work for the same shape.)
+ */
+function roundedBox(
+  w: number,
+  h: number,
+  d: number,
+  bends: number,
+  radius: number
+): BufferGeometry {
+  const steps = bends * 2 + 1
+  const geometry = new BoxGeometry(1, 1, 1, steps, steps, steps)
+  const position = geometry.getAttribute('position')
+  const normal = geometry.getAttribute('normal')
+  const inner = new Vector3(w, h, d).divideScalar(2).subScalar(radius)
+  const at = new Vector3()
+  const out = new Vector3()
+  const half = 0.5 / steps
+  for (let i = 0; i < position.count; i++) {
+    at.fromBufferAttribute(position, i)
+    const side = new Vector3(Math.sign(at.x), Math.sign(at.y), Math.sign(at.z))
+    out.copy(at).addScaledVector(side, -half).normalize()
+    normal.setXYZ(i, out.x, out.y, out.z)
+    at.copy(inner).multiply(side).addScaledVector(out, radius)
+    position.setXYZ(i, at.x, at.y, at.z)
+  }
+  return geometry
+}
 
 export class Builder {
   private readonly parts = new Map<Finish, BufferGeometry[]>()
 
   /** Adds `geometry` (in three.js space; used up) in one colour, moved by `matrix` if given. */
   add(geometry: BufferGeometry, look: Look, matrix?: Matrix4): this {
-    const g = geometry.index ? geometry.toNonIndexed() : geometry
-    if (g !== geometry) geometry.dispose()
+    const g = geometry
+    // Shapes are put together by corner numbers, so corners are shared: one without gets its own.
+    if (!g.index) g.setIndex(Array.from({ length: g.getAttribute('position').count }, (_, i) => i))
     if (matrix) g.applyMatrix4(matrix)
     for (const name of Object.keys(g.attributes)) {
       if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name)
@@ -96,29 +131,42 @@ export class Builder {
     const radius = Math.min(r, w / 2.01, t / 2.01, d / 2.01)
     const geometry =
       radius > 0.004
-        ? new RoundedBoxGeometry(w, t, d, radius > FINE ? 2 : 1, radius)
+        ? roundedBox(w, t, d, radius > FINE_EDGE ? 2 : 1, radius)
         : new BoxGeometry(w, t, d)
     geometry.translate((u0 + u1) / 2, rise(z0) + t / 2, (v0 + v1) / 2)
     textureByPlace(geometry)
     return this.add(geometry, look)
   }
 
-  tube({ u, v, r, rTop = r, z0 = 0, h, open = false, sides = 28 }: Tube, look: Look): this {
+  tube({ u, v, r, rTop = r, z0 = 0, h, open = false, sides }: Tube, look: Look): this {
     const t = rise(h)
     return this.add(
-      new CylinderGeometry(rTop, r, t, sides, 1, open).translate(u, rise(z0) + t / 2, v),
+      new CylinderGeometry(
+        rTop,
+        r,
+        t,
+        sides ?? (Math.max(r, rTop) > SMALL ? 28 : 16),
+        1,
+        open
+      ).translate(u, rise(z0) + t / 2, v),
       look
     )
   }
 
   ball(u: number, v: number, z: number, r: number, look: Look, squash = 1): this {
-    return this.at(new SphereGeometry(r, 18, 14).scale(1, squash, 1), u, v, z, look)
+    return this.at(
+      new SphereGeometry(r, ...(r > SMALL ? [18, 14] : [12, 9])).scale(1, squash, 1),
+      u,
+      v,
+      z,
+      look
+    )
   }
 
   /** A flat ring lying down, `wire` thick. */
   ring(u: number, v: number, z: number, r: number, wire: number, look: Look): this {
     return this.at(
-      new TorusGeometry(r, wire, wire > FINE ? 8 : 5, 32).rotateX(Math.PI / 2),
+      new TorusGeometry(r, wire, wire > FINE ? 8 : 5, r > SMALL ? 32 : 18).rotateX(Math.PI / 2),
       u,
       v,
       z,
