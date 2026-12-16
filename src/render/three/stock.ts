@@ -80,12 +80,15 @@ function container(
   farWall(0.004, glass - 2, FAR_GLASS)
   const level = fraction * (glass - 3)
   if (level > 0.5) {
-    const paint: Look = look.clear ? { color: look.color, finish: 'glass' } : gloss(look.color)
+    const paint: Look = look.clear
+      ? { color: look.color, finish: 'glass' }
+      : { color: look.color, finish: 'paint' }
     column(r - 0.014, shelf + 2, level, paint)
     // Water is too clear to show by itself: it colours what's seen through it.
     if (look.clear) farWall(0.008, level, { color: look.color })
   }
-  column(r, shelf + 2, glass - 2, { color: 0xeaf3f6, finish: 'glass' })
+  // (Dark itself, so it adds its shine and not a milky film over the colour inside.)
+  column(r, shelf + 2, glass - 2, { color: 0x66757c, finish: 'glass' })
   for (const share of [0.25, 0.5, 0.75]) {
     const z = shelf + 2 + share * (glass - 3)
     const mark = { z0: z - 0.5, h: 1, r: 0 }

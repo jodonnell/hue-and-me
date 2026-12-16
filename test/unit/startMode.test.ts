@@ -4,6 +4,7 @@ import {
   startCashFromUrl,
   dayLengthFromUrl,
   flatViewFromUrl,
+  qualityFromUrl,
   devConfigFromUrl,
   hasStartParams,
   startDayFromUrl,
@@ -199,6 +200,17 @@ describe('dev day shortcuts', () => {
     expect(devConfigFromUrl(url, false)).toBe(CONFIG)
     expect(CONFIG.debug.stressCustomers).toBe(0)
     expect(withoutStartParams(url)).toBe('https://example.com/')
+  })
+})
+
+describe('qualityFromUrl', () => {
+  it('reads a step of the quality, and nothing else', () => {
+    expect(qualityFromUrl('http://x.test/?solo&quality=0')).toBe(0)
+    expect(qualityFromUrl('http://x.test/?solo&quality=4')).toBe(4)
+    for (const query of ['', '&quality', '&quality=5', '&quality=-1', '&quality=1&quality=2']) {
+      expect(qualityFromUrl(`http://x.test/?solo${query}`)).toBeNull()
+    }
+    expect(qualityFromUrl('not a url')).toBeNull()
   })
 })
 

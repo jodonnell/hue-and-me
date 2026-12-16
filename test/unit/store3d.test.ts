@@ -166,38 +166,104 @@ describe('the sun', () => {
 })
 
 describe('the quality watch', () => {
-  const run = (
-    watch: ReturnType<typeof createQualityWatch>,
-    from: number,
-    ms: number,
-    n: number
-  ) => {
-    let step = 0
-    for (let i = 1; i <= n; i++) step = watch.frame(from + i * ms)
-    return { step, now: from + n * ms }
+  /** A card that takes `base` ms a frame, and less with each step if `helps`. */
+  const card =
+    (base: number, helps = true) =>
+    (step: number) =>
+      helps ? base * (1 - 0.15 * step) : base
+  const QUICK = () => 1000 / 60
+  const PLAINEST = QUALITY_STEPS.length - 1
+
+  /** Plays on for a while at a time; tells the step after each, and every change so far. */
+  const game = () => {
+    const watch = createQualityWatch()
+    const changes: { step: number; resting: boolean }[] = []
+    let [now, step] = [0, 0]
+    const pass = (seconds: number, frameMs: (step: number) => number, resting = false) => {
+      for (const end = now + seconds * 1000; now < end; now += frameMs(step)) {
+        const next = watch.frame(now, resting)
+        if (next !== step) changes.push({ step: next, resting })
+        step = next
+      }
+      return step
+    }
+    return { pass, changes, skip: (ms: number) => (now += ms) }
   }
 
   it('keeps everything on while frames are quick, or only slow at the start', () => {
-    const watch = createQualityWatch()
-    const { now } = run(watch, 0, 60, 100)
-    expect(run(watch, now, 16.7, 2000).step).toBe(0)
+    const { pass, changes } = game()
+    pass(1.5, card(60))
+    pass(60, QUICK)
+    expect(changes).toEqual([])
   })
 
-  it('gives effects up one by one while frames are slow, and stops at the plainest', () => {
-    const watch = createQualityWatch()
-    const first = run(watch, 0, 40, 181)
-    expect(first.step).toBe(1)
-    expect(run(watch, first.now, 40, 2000).step).toBe(QUALITY_STEPS.length - 1)
+  it('gives things up one by one on a card that stays too slow, and stops when it keeps up', () => {
+    const slow = game()
+    expect(slow.pass(60, card(70))).toBe(PLAINEST)
+    expect(slow.changes.map((c) => c.step)).toEqual([1, 2, 3, 4])
+    expect(game().pass(60, card(30))).toBe(2)
   })
 
-  it('tries again once frames have been quick for a while', () => {
-    const watch = createQualityWatch()
-    const slow = run(watch, 0, 40, 181)
-    expect(run(watch, slow.now, 16.7, 1000).step).toBe(0)
+  it('takes no notice of busy spells, however often they come', () => {
+    const { pass, changes } = game()
+    for (let i = 0; i < 20; i++) {
+      pass(6, card(40, false))
+      pass(8, QUICK)
+    }
+    expect(changes).toEqual([])
   })
 
-  it('ignores hidden tabs', () => {
-    expect(run(createQualityWatch(), 0, 5000, 1000).step).toBe(0)
+  it('takes no notice of hitches or hidden tabs', () => {
+    const { pass, skip, changes } = game()
+    for (let i = 0; i < 100; i++) {
+      pass(0.5, QUICK)
+      skip(i % 10 === 0 ? 60_000 : 300)
+    }
+    expect(changes).toEqual([])
+  })
+
+  it('notices a card so slow that every frame is a hitch', () => {
+    expect(game().pass(120, card(400))).toBe(PLAINEST)
+  })
+
+  it('brings everything back after a long busy spell, but only between days', () => {
+    const { pass, changes } = game()
+    expect(pass(60, card(60))).toBe(PLAINEST)
+    expect(pass(180, QUICK)).toBe(PLAINEST)
+    expect(pass(20, QUICK, true)).toBe(0)
+    expect(pass(240, QUICK)).toBe(0)
+    expect(changes.filter((c) => c.step === 0)).toEqual([{ step: 0, resting: true }])
+  })
+
+  it('tries a slow card again ever less often, going straight back to what it could do', () => {
+    const { pass, changes } = game()
+    const tries: number[] = []
+    for (let day = 1; day <= 16; day++) {
+      const before = changes.length
+      pass(20, QUICK, true)
+      if (changes.length > before) tries.push(day)
+      expect(pass(240, card(30))).toBe(2)
+    }
+    expect(tries).toEqual([2, 4, 7, 12])
+    // One step down and one more on the first day, then one change back per try.
+    expect(changes.slice(2).map((c) => c.step)).toEqual(tries.flatMap(() => [0, 2]))
+  })
+
+  it('puts everything back for good if having less never helped', () => {
+    const { pass, changes } = game()
+    const capped = card(1000 / 30, false)
+    expect(pass(120, capped)).toBe(PLAINEST)
+    expect(pass(20, capped, true)).toBe(0)
+    changes.length = 0
+    for (let day = 0; day < 5; day++) {
+      pass(240, capped)
+      pass(20, capped, true)
+    }
+    expect(changes).toEqual([])
+  })
+
+  it('finds that out before the store opens, if it can', () => {
+    expect(game().pass(25, card(1000 / 30, false), true)).toBe(0)
   })
 })
 

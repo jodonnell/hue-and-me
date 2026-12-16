@@ -6,6 +6,7 @@ import {
   type Material,
   type MeshStandardMaterialParameters,
 } from 'three'
+import { trueColor } from './paint'
 import { polish, type Mirror } from './reflections'
 import { grainTexture, stoneTexture, subwayTexture } from './textures'
 
@@ -19,6 +20,7 @@ export type Finish =
   | 'matte'
   | 'satin'
   | 'gloss'
+  | 'paint'
   | 'metal'
   | 'wood'
   | 'floorWood'
@@ -51,6 +53,7 @@ export function createMaterials(mirror: Mirror): Materials {
     matte: () => standard({ roughness: 0.88 }),
     satin: () => standard({ roughness: 0.55 }),
     gloss: () => standard({ roughness: 0.24 }),
+    paint: () => trueColor(standard({ roughness: 0.24 })),
     metal: () => standard({ roughness: 0.34, metalness: 0.75 }),
     wood: () => standard({ roughness: 0.62, map: grain, bumpMap: grain, bumpScale: 0.6 }),
     floorWood: () =>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { mountGameView, type GameViewOptions, type RenderFrame } from '@/src/render'
 import { createKeyboardTracker, type KeyboardInput } from '@/src/session'
 import { hudSpace } from './hudLayout'
-import { flatViewFromUrl } from './startMode'
+import { flatViewFromUrl, qualityFromUrl } from './startMode'
 import { useHudFrame } from './useHudFrame'
 import { useReducedMotion, useScreenShake, useSettings, useSettingsStore } from './settingsContext'
 
@@ -66,8 +66,10 @@ export function useGameCanvas(
     if (!host) return
     const keyboard = createKeyboardTracker(window, () => settings.get().bindings)
     input.plug(keyboard)
+    const quality = import.meta.env.DEV ? qualityFromUrl(window.location.href) : null
     const view = mountGameView(host, {
       flat: flatViewFromUrl(window.location.href),
+      quality: () => quality,
       ...options,
       hud: () => spaceRef.current,
       highContrast: () => contrastRef.current,

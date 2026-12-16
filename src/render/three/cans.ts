@@ -1,16 +1,26 @@
-import { CylinderGeometry, Group, Mesh, MeshStandardMaterial, type BufferGeometry } from 'three'
+import { Group, Mesh, Quaternion, Vector3, type BufferGeometry } from 'three'
 import { SEALED_STATES, canBeHammered, type Can, type Config } from '@/src/sim'
 import { ART_HEIGHTS } from '../artHeights'
 import { baseIngredient, baseLookKey, canPaintLook, parseBaseLookKey } from '../baseLook'
 import { PALETTE, shade } from '../palette'
 import { Builder, type Look } from './builder'
 import type { Finish, Materials } from './materials'
+import {
+  LEVEL_SLOSH,
+  STILL_SURFACE,
+  paintLevel,
+  stepSlosh,
+  stepSurface,
+  type Slosh,
+  type Surface,
+} from './liquid'
+import { createPaintSurface, paintShape } from './paint'
 import { rise } from './space'
 
 /*
  * A paint can in 3D, showing its state as the 2D art does: open, with what's in it (an unmixed
  * base's water, resin and powder told apart, or the paint in its own colour), a loose lid sitting
- * crooked, or a lid hammered flat. Shapes are made once per look and shared.
+ * crooked, or a lid hammered flat. The paint rises as it's poured, and moves (`liquid.ts`). Shapes are made once per look and shared.
  */
 
 const R = 0.14
@@ -52,10 +62,13 @@ function lid(b: Builder): void {
   b.ring(0, 0, 1.4, R * 0.6, 0.005, STEEL)
 }
 
+/** Where an unmixed base's liquids are drawn: the can moves them to their real level. */
+const CONTENTS_Z = H - 4
+
 /** What lies in a can: the bare bottom, or a base's parts before they're mixed. */
 function contents(b: Builder, look: string | null): void {
   const base = look ? parseBaseLookKey(look) : null
-  const surface = H - 4
+  const surface = CONTENTS_Z
   const disc = (r: number, z: number, color: number, u = 0, v = 0) =>
     b.tube({ u, v, r, z0: z, h: 0.6 }, { color, finish: 'gloss' })
   if (!base?.water && !base?.resin) disc(R - 0.013, 3, shade(PALETTE.canLid, 0.3))
@@ -78,8 +91,23 @@ export interface CanModel {
   group: Group
   /** Shows the can's state and contents. */
   update(can: Readonly<Can>): void
+  /**
+   * Moves its paint, once the can is placed for the frame: `pour` is what's being poured in.
+   */
+  animate(pour: { color: number; flow: number } | null, at: CanMoment): void
+  /** The height of what's in it, in world pixels from its bottom (the rim with a lid on). */
+  level(): number
   destroy(): void
 }
+
+export interface CanMoment {
+  nowMs: number
+  deltaMs: number
+  still: boolean
+}
+
+/** A can faster than this (tiles a second) was put somewhere else, not carried there. */
+const FASTEST = 12
 
 export interface CanModels {
   create(): CanModel
@@ -106,7 +134,10 @@ export function createCanModels(materials: Materials, config: Config): CanModels
       group.add(mesh)
     }
   }
-  const paintShape = new CylinderGeometry(R - 0.012, R - 0.012, rise(1), 28)
+  const surfaceShape = paintShape(R - 0.012)
+
+  const facing = new Quaternion()
+  const lean = new Vector3()
 
   return {
     create() {
@@ -114,14 +145,17 @@ export function createCanModels(materials: Materials, config: Config): CanModels
       const body = new Group()
       const inside = new Group()
       const cover = new Group()
-      const material = new MeshStandardMaterial({ roughness: 0.3 })
-      const paint = new Mesh(paintShape, material)
-      paint.position.y = rise(H - 4)
-      paint.receiveShadow = true
+      const paint = createPaintSurface(surfaceShape, R - 0.012)
       fill(body, shape('shell', shell))
       fill(cover, shape('lid', lid))
-      group.add(body, inside, cover, paint)
+      group.add(body, inside, cover, paint.mesh)
       let drawn = ''
+      let level: number = H
+      let surface: Surface = STILL_SURFACE
+      let streak = 0
+      let slosh: Slosh = LEVEL_SLOSH
+      let last: { x: number; z: number; vx: number; vz: number } | null = null
+      const place = new Vector3()
       return {
         group,
         update(can) {
@@ -131,12 +165,13 @@ export function createCanModels(materials: Materials, config: Config): CanModels
           cover.position.set(loose ? 0.03 : 0, rise(H + (loose ? 4 : 0)), 0)
           cover.rotation.set(loose ? 0.1 : 0, 0, loose ? -0.22 : 0)
           const look = sealed ? null : canPaintLook(can, config)
-          paint.visible = look !== null
-          if (look) {
-            material.color.setHex(look.color)
-            material.roughness = 0.75 - 0.6 * look.gloss
-          }
+          paint.mesh.visible = look !== null
+          if (look) paint.setPaint(look.color, look.gloss)
+          const depth = paintLevel(can, config)
+          level = sealed ? H : depth
+          paint.mesh.position.y = rise(depth)
           inside.visible = !sealed && look === null
+          inside.position.y = can.water + can.resin > 0 ? rise(depth - CONTENTS_Z) : 0
           const key = baseLookKey({ ...can, scoops: can.scoops ?? 0 }) ?? ''
           if (inside.visible && drawn !== `in/${key}`) {
             drawn = `in/${key}`
@@ -146,16 +181,36 @@ export function createCanModels(materials: Materials, config: Config): CanModels
             )
           }
         },
+        animate(pour, { nowMs, deltaMs, still }) {
+          if (pour) streak = pour.color
+          surface = stepSurface(surface, pour?.flow ?? 0, deltaMs, still)
+          paint.setMotion(surface, streak, nowMs)
+          if (deltaMs <= 0) return
+          group.getWorldPosition(place)
+          const seconds = deltaMs / 1000
+          const speed = last
+            ? { vx: (place.x - last.x) / seconds, vz: (place.z - last.z) / seconds }
+            : { vx: 0, vz: 0 }
+          const jumped = Math.hypot(speed.vx, speed.vz) > FASTEST
+          const { vx, vz } = jumped || !last ? { vx: 0, vz: 0 } : speed
+          slosh = stepSlosh(slosh, vx - (last?.vx ?? 0), vz - (last?.vz ?? 0), deltaMs, still)
+          last = { x: place.x, z: place.z, vx, vz }
+          // Leaning the way it moves in the store, whichever way the hands holding it are turned.
+          const turn = group.getWorldQuaternion(facing).invert()
+          lean.set(slosh.z, 0, -slosh.x).applyQuaternion(turn)
+          paint.mesh.rotation.set(lean.x, 0, lean.z)
+        },
+        level: () => level,
         destroy() {
           group.removeFromParent()
-          material.dispose()
+          paint.destroy()
         },
       }
     },
     destroy() {
       for (const parts of shapes.values()) for (const { geometry } of parts) geometry.dispose()
       shapes.clear()
-      paintShape.dispose()
+      surfaceShape.dispose()
     },
   }
 }

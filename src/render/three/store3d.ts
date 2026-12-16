@@ -7,11 +7,18 @@ import {
   Scene,
   WebGLRenderer,
 } from 'three'
-import { openTicks, type Config, type GameState, type PlayerId, type StoreLayout } from '@/src/sim'
+import {
+  activePours,
+  openTicks,
+  type Config,
+  type GameState,
+  type PlayerId,
+  type StoreLayout,
+} from '@/src/sim'
 import type { CharacterLook, DoorSign } from '../artKeys'
 import type { Camera, ViewSize } from '../camera'
 import { canGroupPlaces, CARRIED_STACK_STEP, SLOT_GROUP_SPREAD } from '../deliveryViews'
-import { bounceAt, createEffectTracker, type Bounce } from '../effects'
+import { bounceAt, createEffectTracker, pourStreams, type Bounce } from '../effects'
 import type { CustomerView, PlayerView } from '../interpolate'
 import {
   AMBIENCE,
@@ -39,6 +46,7 @@ import { createFigures, type Figure } from './characters'
 import type { FloorMark } from './floorMarks'
 import { createLights } from './lights'
 import { createMaterials } from './materials'
+import { createPours } from './paint'
 import { createPictures } from './pictures'
 import { createPost } from './post'
 import { QUALITY_STEPS, createQualityWatch } from './quality'
@@ -76,6 +84,13 @@ export interface Store3dFrame {
   highContrast: boolean
   still: boolean
   nowMs: number
+}
+
+export interface Store3dOptions {
+  config: Config
+  looks: Record<PlayerId, CharacterLook>
+  /** See `GameViewOptions.quality`. */
+  quality?: () => number | null
 }
 
 export interface PoseInput {
@@ -127,7 +142,7 @@ interface StationEntry {
 
 export function createStore3d(
   host: HTMLElement,
-  { config, looks }: { config: Config; looks: Record<PlayerId, CharacterLook> }
+  { config, looks, quality: fixedQuality = () => null }: Store3dOptions
 ): Store3d {
   const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
@@ -150,7 +165,7 @@ export function createStore3d(
   const mirror = createMirror()
   const reflections = createReflections(renderer, mirror)
   const post = createPost(renderer, scene, eye)
-  const quality = createQualityWatch()
+  const watch = createQualityWatch()
   const sunlight = createSunlight()
   scene.add(sunlight.group)
   const materials = createMaterials(mirror)
@@ -158,6 +173,7 @@ export function createStore3d(
   const lights = createLights(scene, renderer)
   const figures = createFigures(materials)
   const canModels = createCanModels(materials, config)
+  const pours = createPours(scene)
   const effects = createEffectTracker(config)
 
   let building: Building | null = null
@@ -244,6 +260,7 @@ export function createStore3d(
     group.position.set(home.x + along, rise(-(offset?.dy ?? 0)), home.z - along)
   }
 
+  let pouredMs: number | null = null
   const bounce: Bounce = { dy: 0, scaleX: 1, scaleY: 1 }
   function updateCans({ state, offsets, still, nowMs }: Store3dFrame): void {
     const places = canGroupPlaces(state.cans)
@@ -288,6 +305,28 @@ export function createStore3d(
       group.position.y += rise(-bounce.dy)
       group.scale.set(bounce.scaleX, bounce.scaleY, bounce.scaleX)
     }
+    const deltaMs = Math.max(0, nowMs - (pouredMs ?? nowMs))
+    pouredMs = nowMs
+    const moment = { nowMs, deltaMs, still }
+    const streams = pourStreams(state, config)
+    const pouring = new Map(activePours(state).map((p) => [p.canId, p.stationId]))
+    for (const [id, model] of cans) {
+      const stream = streams.find((s) => s.stationId === pouring.get(id))
+      model.animate(stream ?? null, moment)
+    }
+    pours.update(
+      streams,
+      (stationId) => {
+        const can = state.cans.find(
+          ({ location }) => location.kind === 'slot' && location.stationId === stationId
+        )
+        const station = layoutStations.get(stationId)
+        const model = can && cans.get(can.id)
+        if (!can || !model || !station || can.location.kind !== 'slot') return undefined
+        return slotSpot(station, can.location.slot).z + model.level()
+      },
+      moment
+    )
     for (const [id, model] of cans) {
       if (live.has(id)) continue
       model.destroy()
@@ -460,7 +499,12 @@ export function createStore3d(
     },
     draw(frame) {
       const { state, offsets } = frame
-      const level = QUALITY_STEPS[quality.frame(frame.nowMs)]
+      const { phase } = state.day
+      const resting = phase === 'beforeOpening' || phase === 'results'
+      const step = fixedQuality() ?? watch.frame(frame.nowMs, resting)
+      // `vite dev` only: lets browser scripts (`scripts/perf-store.mjs`) see the quality in use.
+      if (import.meta.env.DEV) canvas.dataset.quality = String(step)
+      const level = QUALITY_STEPS[step]
       fit(frame.view, frame.camera, level.ratio)
       if (frame.highContrast !== contrast) {
         contrast = frame.highContrast
@@ -524,6 +568,7 @@ export function createStore3d(
       sunlight.destroy()
       reflections.destroy()
       post.destroy()
+      pours.destroy()
       canModels.destroy()
       figures.destroy()
       lights.destroy()

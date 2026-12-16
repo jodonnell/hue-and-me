@@ -4,7 +4,7 @@ What comes after the lighting upgrade in `src/render/three/`: liquid paint, bett
 weather, a street outside, bounced light, more movement, lamp shadows and a miniature look. Paint
 comes first, since it's what the game is about.
 
-Work through the stages in order, one item at a time. Each stage leaves the game finished and
+Work through the stages in order, a stage at a time, with one review at the end of each. Each stage leaves the game finished and
 playable, so we can stop after any of them.
 
 ## Rules for every item
@@ -31,33 +31,62 @@ playable, so we can stop after any of them.
 - [x] 0.1 **Play-test the new lighting.** A full day solo, a two-player game, and a store with every
       station and expansion. Fix what turns up. (Done: six problems fixed. Two players were tested
       over PeerJS on one computer only, not between two networks.)
-- [ ] 0.2 **A repeatable speed test.** A script that opens a fixed busy store and reports the median
+- [x] 0.2 **A repeatable speed test.** A script that opens a fixed busy store and reports the median
       and slowest frames, so each item can be compared with the last. Write the starting figures
       here. Also check the automatic quality: in 0.1, reflections and glow sometimes switched off and
       on while the computer was busy.
+
+      `node scripts/perf-store.mjs [baseUrl] [runs]` (what it needs is at its top). Compare `card`,
+      the graphics card's own work per frame, and judge a change with `PERF_AGAINST`, which measures
+      the old code in turn with the new. Starting figures, in ms: M3 MacBook, 1440×900 window, five
+      runs, middle run (lowest–highest). Another program was using the card about two thirds of the
+      time, so the frame times are far worse than a quiet computer's, and `card` is good to 1–2 ms.
+
+      | Pixel ratio, time, quality   | `card`           | `script` | Middle frame | 95%  | Slowest |
+      | ---------------------------- | ---------------- | -------- | ------------ | ---- | ------- |
+      | 1×, midday, 0 (everything)   | 10.6 (8.1–11.1)  | 8.5      | 34.9         | 63.3 | 65.6    |
+      | 1×, midday, 4 (plainest)     | 8.0 (7.2–11.2)   | 6.2      | 32.2         | 41.3 | 49.0    |
+      | 1×, closing, 0               | 9.9 (8.3–12.1)   | 9.6      | 43.3         | 63.5 | 65.7    |
+      | 1×, closing, 4               | 9.9 (8.5–10.6)   | 6.4      | 31.7         | 46.0 | 53.3    |
+      | 2×, midday, 0                | 15.1 (14.2–15.9) | 8.5      | 67.4         | 79.3 | 84.6    |
+      | 2×, midday, 4                | 11.8 (11.6–12.0) | 5.9      | 34.9         | 45.8 | 53.0    |
+      | 2×, closing, 0               | 14.9 (14.6–15.4) | 7.9      | 67.6         | 79.5 | 86.4    |
+      | 2×, closing, 4               | 10.6 (10.1–11.8) | 6.3      | 33.0         | 46.7 | 53.1    |
+
+      Between frames on screen, with the automatic quality (middle, 95%, slowest): 16.7, 33.4 and
+      50 ms at 1×, staying at quality 0; 33–50, 66.7 and 183–200 ms at 2×, going down to 4. At 2×
+      everything on leaves only 1–2 ms of a 16.7 ms frame, so new effects need savings first.
+
+      The switching came from judging one second's average, which a few late frames tip over the
+      limit, and trying the better picture again eight seconds later. Now only lasting slowness
+      counts, and the better picture comes back between days (`three/quality.ts`).
+
 - [ ] 0.3 **True paint colours.** Compare every paint in the morning, at sunset and at lights out. If
       the golden light shifts them too far, light the paint in cans (and the swatches) with a more
       neutral light than the room. Seen in 0.1: blue turns lavender at closing time, and the black
-      canister looks brown by a lamp.
+      canister looks brown by a lamp. (Started with stage 1: paint in cans, canisters and streams
+      keeps its own colour, `trueColor` in `three/paint.ts`. Left: the swatches, and comparing every
+      paint.)
 
 ## Stage 1: liquid paint
 
-Today a pour is a row of flat drops drawn by PixiJS over the 3D store (`effectViews.ts`), and the
-paint in a can is a flat disc that never rises (`three/cans.ts`).
+Before this stage, a pour was a row of flat drops drawn by PixiJS over the 3D store (`effectViews.ts`), and the
+paint in a can was a flat disc that never rose (`three/cans.ts`). (Now: `three/liquid.ts` works out
+how paint moves, `three/paint.ts` draws it.)
 
-- [ ] 1.1 **Paint fills the can.** The surface rises with what's been poured, with a glossy rim where
+- [x] 1.1 **Paint fills the can.** The surface rises with what's been poured, with a glossy rim where
       it meets the wall. Overfull and nearly full must still be easy to tell apart.
-- [ ] 1.2 **Pouring streams.** A thick, glossy 3D stream from canister to can that stretches as it
+- [x] 1.2 **Pouring streams.** A thick, glossy 3D stream from canister to can that stretches as it
       starts and thins to drips as it stops. Reuse `pourStreams` and `pourPoint` (`effects.ts`) for
       where and when; PixiJS stops drawing its drops in the 3D view.
-- [ ] 1.3 **Ripples.** Rings spread from where the stream lands, and the surface tilts and settles
+- [x] 1.3 **Ripples.** Rings spread from where the stream lands, and the surface tilts and settles
       when a can is carried or put down.
-- [ ] 1.4 **Swirls.** A new pigment lands as a ribbon of its own colour and swirls into the rest, done
+- [x] 1.4 **Swirls.** A new pigment lands as a ribbon of its own colour and swirls into the rest, done
       in the paint's shader. It settles to the true mixed colour about a second after pouring stops,
       so the player can judge it.
 - [ ] 1.5 **Wet and dry.** Wet paint gleams; each sheen, matte to high gloss, is clearly different
       under the lamps.
-- [ ] 1.6 **Splashes.** A few droplets on pouring, and small glossy splats round the mixer that fade
+- [x] 1.6 **Splashes.** A few droplets on pouring, and small glossy splats round the mixer that fade
       within seconds. (Real spills to mop are a gameplay idea, in `ideas.md`.)
 
 ## Stage 2: better materials

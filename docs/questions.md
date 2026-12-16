@@ -4,6 +4,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 
 ## Open
 
+- **Plainer picture after a slow spell (graphics 0.2).** Default: once frames have been slow for a while and effects are dropped, they come back only between days, so nothing changes mid-play. Alternative: bring them back as soon as there's room.
 - **Light at a new day (graphics 0.1).** Default: the evening light fades out and the morning in, 0.45 s each (at once with reduced motion). Alternative: slower, like a sunrise.
 - **High contrast in the 3D store (graphics 0.1).** Default: the same plain daylight all day, with no lamp colour, as clear as possible; the clock alone tells the time. Alternative: a slight change of brightness through the day.
 

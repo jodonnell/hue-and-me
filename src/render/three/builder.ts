@@ -57,6 +57,11 @@ export interface Tube {
 }
 
 const ROUND = 0.018
+/**
+ * Curves no rounder than this (tiles) are a pixel or two on screen, so they get the fewest faces:
+ * a store has thousands of them, each drawn again in the shadows and the reflections.
+ */
+const FINE = 0.02
 
 export class Builder {
   private readonly parts = new Map<Finish, BufferGeometry[]>()
@@ -90,7 +95,9 @@ export class Builder {
     const [w, t, d] = [u1 - u0, rise(h), v1 - v0]
     const radius = Math.min(r, w / 2.01, t / 2.01, d / 2.01)
     const geometry =
-      radius > 0.004 ? new RoundedBoxGeometry(w, t, d, 2, radius) : new BoxGeometry(w, t, d)
+      radius > 0.004
+        ? new RoundedBoxGeometry(w, t, d, radius > FINE ? 2 : 1, radius)
+        : new BoxGeometry(w, t, d)
     geometry.translate((u0 + u1) / 2, rise(z0) + t / 2, (v0 + v1) / 2)
     textureByPlace(geometry)
     return this.add(geometry, look)
@@ -110,7 +117,13 @@ export class Builder {
 
   /** A flat ring lying down, `wire` thick. */
   ring(u: number, v: number, z: number, r: number, wire: number, look: Look): this {
-    return this.at(new TorusGeometry(r, wire, 8, 32).rotateX(Math.PI / 2), u, v, z, look)
+    return this.at(
+      new TorusGeometry(r, wire, wire > FINE ? 8 : 5, 32).rotateX(Math.PI / 2),
+      u,
+      v,
+      z,
+      look
+    )
   }
 
   /** A flat rectangle lying `z` above the floor. */
@@ -143,7 +156,8 @@ export class Builder {
     const [x0, y0, z0] = [from[0], rise(from[2]), from[1]]
     const [dx, dy, dz] = [to[0] - x0, rise(to[2]) - y0, to[1] - z0]
     const length = Math.hypot(dx, dy, dz)
-    const geometry = new CapsuleGeometry(r, length, 3, 10).translate(0, length / 2, 0)
+    const [caps, sides] = r > FINE ? [3, 10] : [1, 6]
+    const geometry = new CapsuleGeometry(r, length, caps, sides).translate(0, length / 2, 0)
     // Lean the upright rod over, then turn it round to point along the line.
     geometry.rotateX(Math.acos(Math.min(1, Math.max(-1, dy / (length || 1)))))
     geometry.rotateY(Math.atan2(dx, dz))

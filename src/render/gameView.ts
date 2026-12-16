@@ -148,6 +148,11 @@ export interface GameViewOptions {
    * three.js can't start). Default: in 3D.
    */
   flat?: boolean
+  /**
+   * The step of `QUALITY_STEPS` (`three/quality.ts`) to draw the 3D store at, read every frame, or
+   * `null` to go by how quick the frames are. Default: by the frames.
+   */
+  quality?: () => number | null
   config?: Config
 }
 
@@ -293,7 +298,11 @@ function startScene(app: Application, host: HTMLElement, options: GameViewOption
   const reducedMotion = options.reducedMotion ?? (() => false)
   let still = false
 
-  const store3d = startStore3d(host, app.canvas, options, { config, looks })
+  const store3d = startStore3d(host, app.canvas, options, {
+    config,
+    looks,
+    quality: options.quality,
+  })
   // See-through over the 3D store (which has its own background): clear to nothing, black too, since
   // the browser adds a see-through canvas's colour to what's under it.
   // (The alpha goes last: setting a colour makes it solid again.)
@@ -365,7 +374,7 @@ function startScene(app: Application, host: HTMLElement, options: GameViewOption
   // 6.5: the cans, tubs, canisters and cases standing on the supplies, following their stock.
   const stockViews = createSupplyStockViews(objectLayer, config)
   // Sparks, checkmarks, bouncing cans and paint pouring.
-  const effects = createEffectViews(labelLayer, config)
+  const effects = createEffectViews(labelLayer, config, { pours: store3d === null })
   // The front door's sliding glass leaves.
   let doors: DoorView[] = []
 
