@@ -10,6 +10,7 @@ import {
   type Scene,
   type WebGLRenderer,
 } from 'three'
+import { PLACE } from './finishes'
 
 /*
  * Polished floors. The store is drawn once more from under the floor, looking up (the view a mirror
@@ -17,6 +18,9 @@ import {
  * this camera the mirror view is exactly the picture upside down, so a floor pixel finds its
  * reflection by flipping its place on screen.
  */
+
+/** Boards across one tile of wooden floor. */
+export const BOARDS = 4
 
 /** What the floor materials read (shared by them all). */
 export interface Mirror {
@@ -31,11 +35,15 @@ export const createMirror = (): Mirror => ({
   uViewport: { value: new Vector2(1, 1) },
 })
 
-/** Makes a floor material reflect the store, `strength` (0..1) at its shiniest. */
+/**
+ * Makes a floor material reflect the store, `strength` (0..1) at its shiniest. `boards`: each board
+ * lies a hair differently, so reflections break up from one to the next, and dulls at its joints.
+ */
 export function polish(
   material: MeshStandardMaterial,
   mirror: Mirror,
-  strength: number
+  strength: number,
+  boards = false
 ): MeshStandardMaterial {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, mirror)
@@ -45,7 +53,8 @@ export function polish(
         /* glsl */ `#include <common>
         uniform sampler2D tMirror;
         uniform float uMirrorOn;
-        uniform vec2 uViewport;`
+        uniform vec2 uViewport;
+        ${PLACE}`
       )
       .replace(
         '#include <opaque_fragment>',
@@ -55,6 +64,17 @@ export function polish(
           at.y = 1.0 - at.y;
           // The grain and the joints bend it a little.
           at += (normal.xy - normalize(vNormal).xy) * 0.02;
+          float dull = 1.0;
+          ${
+            boards
+              ? `float across = placeOf(vViewPosition).z * ${BOARDS.toFixed(1)};
+          float board = fract(sin(floor(across) * 91.7) * 4375.85) - 0.5;
+          at += vec2(0.004, 0.009) * board;
+          // Varnish pools in the middle of a board and wears thin along its edges.
+          dull = 0.45 + 0.55 * smoothstep(0.0, 0.22, 0.5 - abs(fract(across) - 0.5));
+          dull *= 1.0 + 0.5 * board;`
+              : ''
+          }
           vec4 seen = vec4(0.0);
           float total = 0.0;
           for (int i = -4; i <= 4; i++) {
@@ -65,13 +85,13 @@ export function polish(
             total += weight;
           }
           seen /= total;
-          float shine = ${strength.toFixed(3)} * uMirrorOn * (1.15 - roughnessFactor * 0.5);
+          float shine = ${strength.toFixed(3)} * uMirrorOn * dull * (1.15 - roughnessFactor * 0.5);
           outgoingLight = mix(outgoingLight, seen.rgb / max(seen.a, 0.001), shine * seen.a);
         }
         #include <opaque_fragment>`
       )
   }
-  material.customProgramCacheKey = () => `polish/${strength}`
+  material.customProgramCacheKey = () => `polish/${strength}/${boards}`
   return material
 }
 

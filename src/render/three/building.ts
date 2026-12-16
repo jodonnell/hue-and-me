@@ -21,6 +21,7 @@ import { PALETTE, mix, shade, tint } from '../palette'
 import { isBackWall, ledgePlant } from '../scene'
 import { DECOR_PLACES, DOOR_LEAF, WINDOW, planDecor, planLamps } from '../storeDecor'
 import { Builder } from './builder'
+import { BOARDS } from './reflections'
 import { hangingPlant, pottedPlant } from './foliage'
 import type { Materials } from './materials'
 import { rise } from './space'
@@ -31,8 +32,7 @@ import { doorSignTexture, gardenTexture, posterTexture, signTexture } from './te
  * doors, what hangs on the walls, and the front door's sliding leaves.
  */
 
-/** Boards to a floor tile, and the width of the dark gap between them (tiles). */
-const BOARDS = 4
+/** The width of the dark gap between floorboards (tiles). */
 const GAP = 0.013
 /** Depth of the floor slab's side under the floor, in world pixels. */
 const SLAB = 18
