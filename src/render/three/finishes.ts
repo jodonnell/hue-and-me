@@ -1,9 +1,30 @@
-import type { Material, MeshStandardMaterial } from 'three'
+import { Vector3, type Material, type MeshBasicMaterial, type MeshStandardMaterial } from 'three'
 
 /*
  * What sets the store's materials apart close up, added to three.js's own shaders: brushed steel,
  * edges on glass, and light through leaves. Each is a few sums per pixel, with no extra drawing.
  */
+
+/** People near enough to a plant to stir it. */
+export const MOST_STIRRING = 6
+
+/** What moves the materials: the weather, and people walking by. Shared by them all. */
+export interface Air {
+  /** How deep snow lies outdoors (0..1). */
+  uSnow: { value: number }
+  uWind: { value: number }
+  /** Time in ms, which stands still with reduced motion. */
+  uTime: { value: number }
+  /** Where people are walking (x, z in tiles), and how briskly (0..1). */
+  uWalkers: { value: Vector3[] }
+}
+
+export const createAir = (): Air => ({
+  uSnow: { value: 0 },
+  uWind: { value: 0 },
+  uTime: { value: 0 },
+  uWalkers: { value: Array.from({ length: MOST_STIRRING }, () => new Vector3()) },
+})
 
 /** Adds GLSL to a material's fragment shader, after the named chunks. `key` names the result. */
 function extend<M extends Material>(
@@ -83,11 +104,8 @@ export function glassy(material: MeshStandardMaterial): MeshStandardMaterial {
   })
 }
 
-/** Tops left out in the weather: snow settles on them, `snow` (0..1) deep. */
-export function snowed(
-  material: MeshStandardMaterial,
-  snow: { value: number }
-): MeshStandardMaterial {
+/** Tops left out in the weather: snow settles on them. */
+export function snowed(material: MeshStandardMaterial, air: Air): MeshStandardMaterial {
   return extend(
     material,
     'snowed',
@@ -110,13 +128,42 @@ export function snowed(
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.9, 1.0) * (0.86 + 0.2 * deep), cover);
         }`,
     },
-    { uSnow: snow }
+    { uSnow: air.uSnow }
   )
 }
 
-/** Leaves: the sun (or moon) behind one shines through it, yellower and greener. */
-export function translucent(material: MeshStandardMaterial): MeshStandardMaterial {
-  return extend(material, 'translucent', '', {
+/** Screens and little lights: a soft band of light passes over them now and then. */
+export function screenLit(material: MeshBasicMaterial, air: Air): MeshBasicMaterial {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = air.uTime
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vUp;')
+      .replace(
+        '#include <project_vertex>',
+        /* glsl */ `#include <project_vertex>
+        // (Down the screen, whatever it's part of.)
+        vUp = mvPosition.y;`
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vUp;\nuniform float uTime;')
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+        float sweep = fract(vUp * 0.9 + uTime * 0.0003);
+        diffuseColor.rgb *= 1.0 + 0.45 * smoothstep(0.0, 0.08, sweep) *
+                            (1.0 - smoothstep(0.08, 0.16, sweep));`
+      )
+  }
+  material.customProgramCacheKey = () => 'screenLit'
+  return material
+}
+
+/**
+ * Leaves: the sun (or moon) behind one shines through it, yellower and greener. They stir in the
+ * wind, and lean away from whoever walks past: more towards the tip (`uv.y`).
+ */
+export function translucent(material: MeshStandardMaterial, air: Air): MeshStandardMaterial {
+  extend(material, 'translucent', '', {
     lights_fragment_end: /* glsl */ `
       #if NUM_DIR_LIGHTS > 0
         float behind = saturate(dot(-normal, directionalLights[0].direction));
@@ -124,4 +171,39 @@ export function translucent(material: MeshStandardMaterial): MeshStandardMateria
                                         sqrt(diffuseColor.rgb) * vec3(0.5, 0.62, 0.16);
       #endif`,
   })
+  const light = material.onBeforeCompile.bind(material)
+  material.onBeforeCompile = (shader, renderer) => {
+    light(shader, renderer)
+    Object.assign(shader.uniforms, {
+      uWind: air.uWind,
+      uTime: air.uTime,
+      uWalkers: air.uWalkers,
+    })
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        uniform float uWind;
+        uniform float uTime;
+        uniform vec3 uWalkers[${MOST_STIRRING}];`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `#include <begin_vertex>
+        {
+          float give = uv.y * uv.y;
+          float gust = 0.55 + 0.45 * sin(uTime * 0.0007 + transformed.x * 0.4);
+          float when = uTime * 0.0032 + transformed.x * 3.0 + transformed.z * 2.0;
+          vec2 sway = vec2(sin(when), cos(when * 0.83)) * (0.008 + 0.034 * uWind * gust);
+          sway.x += 0.03 * uWind * gust;
+          for (int i = 0; i < ${MOST_STIRRING}; i++) {
+            vec2 from = transformed.xz - uWalkers[i].xy;
+            float near = exp(-dot(from, from) * 1.3) * uWalkers[i].z;
+            sway += normalize(from + 0.001) * near * (0.06 + 0.03 * sin(uTime * 0.012));
+          }
+          transformed.xz += sway * give;
+        }`
+      )
+  }
+  return material
 }

@@ -1,7 +1,7 @@
 import { MeshStandardMaterial, ShaderLib } from 'three'
 import { describe, expect, it } from 'vitest'
 import { createGame } from '@/src/sim'
-import { brushed, glassy, snowed, translucent } from '@/src/render/three/finishes'
+import { brushed, createAir, glassy, snowed, translucent } from '@/src/render/three/finishes'
 import { insideMap } from '@/src/render/three/precipitation'
 import { carsAt, stepStreetlight, streetlightGlow } from '@/src/render/three/street'
 
@@ -10,6 +10,7 @@ import { carsAt, stepStreetlight, streetlightGlow } from '@/src/render/three/str
 describe('passing cars', () => {
   it('drive steadily along their lanes, each lane one way, with quiet spells', () => {
     let seen = 0
+    const wrong: string[] = []
     let last = carsAt(0, 21)
     for (let ms = 50; ms < 600_000; ms += 50) {
       const now = carsAt(ms, 21)
@@ -17,17 +18,19 @@ describe('passing cars', () => {
         const before = last[lane]
         if (car) {
           seen++
-          expect(car.ahead).toBe(lane === 0 ? 1 : -1)
+          if (car.ahead !== (lane === 0 ? 1 : -1)) wrong.push(`${ms}: the wrong way`)
         }
         if (car && before) {
-          expect((car.x - before.x) * car.ahead).toBeCloseTo(0.35, 5)
-          expect(car.look).toBe(before.look)
+          const went = (car.x - before.x) * car.ahead
+          if (Math.abs(went - 0.35) > 1e-5) wrong.push(`${ms}: went ${went}`)
+          if (car.look !== before.look) wrong.push(`${ms}: changed colour`)
         }
         // They come from and go to far past the store.
         if (car && !before) expect(Math.abs(car.x - 10.5)).toBeGreaterThan(40)
       })
       last = now
     }
+    expect(wrong).toEqual([])
     const share = seen / (2 * 12_000)
     expect(share).toBeGreaterThan(0.2)
     expect(share).toBeLessThan(0.6)
@@ -72,15 +75,15 @@ describe('where rain and snow may fall', () => {
 
 describe('the finishes added to three.js’s shaders', () => {
   it('all find their place in it, which a new version could move', () => {
-    const { fragmentShader } = ShaderLib.standard
+    const { fragmentShader, vertexShader } = ShaderLib.standard
     const material = () => new MeshStandardMaterial()
     for (const made of [
       brushed(material()),
       glassy(material()),
-      translucent(material()),
-      snowed(material(), { value: 0 }),
+      translucent(material(), createAir()),
+      snowed(material(), createAir()),
     ]) {
-      const shader = { fragmentShader, uniforms: {} }
+      const shader = { fragmentShader, vertexShader, uniforms: {} }
       made.onBeforeCompile(shader as never, undefined as never)
       // The shared functions, and the effect itself: each chunk is kept, with more after it.
       const added = shader.fragmentShader.split('#include').length

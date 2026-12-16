@@ -7,7 +7,7 @@ import {
   type Material,
   type MeshStandardMaterialParameters,
 } from 'three'
-import { brushed, glassy, snowed, translucent } from './finishes'
+import { brushed, createAir, glassy, screenLit, snowed, translucent } from './finishes'
 import { trueColor } from './paint'
 import { polish, type Mirror } from './reflections'
 import { grainTexture, stoneTexture, subwayTexture } from './textures'
@@ -47,9 +47,9 @@ export interface Materials {
 const GLOW = 1.5
 
 /**
- * `mirror` is what the floors reflect (`reflections.ts`), `snow` how deep it lies outdoors (0..1).
+ * `mirror` is what the floors reflect (`reflections.ts`), `air` what stirs leaves and brings snow.
  */
-export function createMaterials(mirror: Mirror, snow = { value: 0 }): Materials {
+export function createMaterials(mirror: Mirror, air = createAir()): Materials {
   const grain = grainTexture()
   const stone = stoneTexture()
   const subway = subwayTexture()
@@ -58,7 +58,7 @@ export function createMaterials(mirror: Mirror, snow = { value: 0 }): Materials 
   const make: Record<Finish, () => Material> = {
     matte: () => standard({ roughness: 0.88 }),
     satin: () => standard({ roughness: 0.55 }),
-    outdoors: () => snowed(standard({ roughness: 0.55 }), snow),
+    outdoors: () => snowed(standard({ roughness: 0.55 }), air),
     // Enamel: the colour under a clear coat, with its own sharper highlight.
     gloss: () =>
       new MeshPhysicalMaterial({
@@ -80,10 +80,14 @@ export function createMaterials(mirror: Mirror, snow = { value: 0 }): Materials 
     marble: () => standard({ roughness: 0.2, map: stone }),
     floorStone: () => polish(standard({ roughness: 0.36, map: stone }), mirror, 0.26),
     subway: () => standard({ roughness: 0.32, map: subway, bumpMap: subway, bumpScale: 1.6 }),
-    leaf: () => translucent(standard({ roughness: 0.46, side: DoubleSide })),
+    leaf: () => translucent(standard({ roughness: 0.46, side: DoubleSide }), air),
     glass: () =>
       glassy(standard({ roughness: 0.08, transparent: true, opacity: 0.14, depthWrite: false })),
-    glow: () => new MeshBasicMaterial({ vertexColors: true, color: new Color(GLOW, GLOW, GLOW) }),
+    glow: () =>
+      screenLit(
+        new MeshBasicMaterial({ vertexColors: true, color: new Color(GLOW, GLOW, GLOW) }),
+        air
+      ),
   }
   const made = new Map<string, Material>()
   return {

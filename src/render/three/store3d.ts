@@ -46,6 +46,8 @@ import { createCanModels, type CanModel } from './cans'
 import { createFigures, type Figure } from './characters'
 import type { FloorMark } from './floorMarks'
 import { createLights } from './lights'
+import { MOST_STIRRING, createAir } from './finishes'
+import { rattle } from './liveliness'
 import { createMaterials } from './materials'
 import { createPours } from './paint'
 import { createPictures } from './pictures'
@@ -195,8 +197,8 @@ export function createStore3d(
   const watch = createQualityWatch()
   const sunlight = createSunlight()
   scene.add(sunlight.group)
-  const snow = { value: 0 }
-  const materials = createMaterials(mirror, snow)
+  const air = createAir()
+  const materials = createMaterials(mirror, air)
   const pictures = createPictures()
   const lights = createLights(scene, renderer)
   const crowd = createCrowd(scene)
@@ -439,6 +441,21 @@ export function createStore3d(
     for (const ring of rings.slice(marks.length)) ring.group.visible = false
   }
 
+  /** Leaves lean away from whoever walks past: the first few who are moving will do. */
+  function stir(deltaMs: number): void {
+    const fade = Math.exp(-deltaMs / 220)
+    let i = 0
+    for (const walker of walkers.values()) {
+      if (i === MOST_STIRRING) break
+      const place = air.uWalkers.value[i++]
+      const far = Math.hypot(walker.x - place.x, walker.y - place.y)
+      // (Someone else's place in the list, or a new day, isn't a stride.)
+      const brisk = far > 0.5 ? 0 : Math.min(1, (far / Math.max(1, deltaMs)) * 400)
+      place.set(walker.x, walker.y, deltaMs > 0 ? Math.max(brisk, place.z * fade) : 0)
+    }
+    while (i < MOST_STIRRING) air.uWalkers.value[i++].z = 0
+  }
+
   /** The sun's place in the day, and its light through the windows and the (sliding) doors. */
   function updateSun({ state, doors: open, nowMs, still, camera }: Store3dFrame): void {
     const { phase, ticksLeft } = state.day
@@ -475,7 +492,10 @@ export function createStore3d(
     surroundings?.setWeather(weather, nowMs, still)
     street?.update(lights.dark(), nowMs, still)
     falling?.update(weather, lights.spill(), contrast ? 0 : lights.night(), nowMs, still)
-    snow.value = weather.white
+    air.uSnow.value = weather.white
+    air.uWind.value = weather.wind
+    air.uTime.value = still ? 0 : nowMs % 10_000_000
+    stir(still ? 0 : deltaMs)
   }
 
   function fit(view: ViewSize, camera: Camera, most: number): void {
@@ -574,9 +594,26 @@ export function createStore3d(
         renderer.setClearColor(contrast ? CONTRAST_BACKGROUND : PALETTE.background)
       }
       updateStock(state)
-      for (const [id, entry] of stations) {
+      const shaking = state.layout.stations.filter((s) => offsets.get(s.id)?.moveStation)
+      for (const station of state.layout.stations) {
+        const { id } = station
+        const entry = stations.get(id)
+        if (!entry) continue
         const offset = offsets.get(id)
-        nudge(entry.root, entry.home, offset?.moveStation ? offset : undefined)
+        if (offset?.moveStation) nudge(entry.root, entry.home, offset)
+        else {
+          // A running shaker rattles what stands beside it.
+          let [dx, dy] = [0, 0]
+          for (const shaker of shaking) {
+            const share = rattle(shaker, station)
+            const by = offsets.get(shaker.id)
+            if (!by || share === 0) continue
+            // (Back when it goes forth, so it looks knocked rather than joined on.)
+            dx -= by.dx * share
+            dy += by.dy * share
+          }
+          nudge(entry.root, entry.home, { dx, dy, moveStation: true })
+        }
         const lit = id === frame.focusStation
         if (lit !== entry.lit) {
           entry.lit = lit

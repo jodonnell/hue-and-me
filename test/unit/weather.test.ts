@@ -56,19 +56,25 @@ describe('lightning', () => {
     let last = 0
     let ended = -Infinity
     let flashes = 0
+    // (Judged at the end: an assertion for each moment would take seconds.)
+    let [lowest, highest, jump, gap] = [1, 0, 0, Infinity]
     for (let ms = 0; ms < 60 * FLASH_EVERY_MS; ms += step) {
       const now = lightning(ms)
-      expect(now).toBeGreaterThanOrEqual(0)
-      expect(now).toBeLessThanOrEqual(1)
-      // No jumps from dark to bright.
-      expect(Math.abs(now - last)).toBeLessThan(0.15)
+      lowest = Math.min(lowest, now)
+      highest = Math.max(highest, now)
+      jump = Math.max(jump, Math.abs(now - last))
       if (now > 0 && last === 0) {
-        expect(ms - ended).toBeGreaterThan(10_000)
+        gap = Math.min(gap, ms - ended)
         flashes++
       }
       if (now === 0 && last > 0) ended = ms
       last = now
     }
+    expect(lowest).toBe(0)
+    expect(highest).toBeLessThanOrEqual(1)
+    // No jumps from dark to bright.
+    expect(jump).toBeLessThan(0.15)
+    expect(gap).toBeGreaterThan(10_000)
     expect(flashes).toBeGreaterThan(20)
   })
 })

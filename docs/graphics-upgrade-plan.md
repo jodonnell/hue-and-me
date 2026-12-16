@@ -145,10 +145,13 @@ how paint moves, `three/paint.ts` draws it.)
 
 ## Stage 6: more movement
 
-- [ ] 6.1 **Plants and lamps sway,** more in a storm or when someone walks past.
-- [ ] 6.2 **Characters.** A little squash and stretch, hair and aprons that lag behind, blinking.
-- [ ] 6.3 **Machines.** The shaker blurs and rattles what's beside it, and screens animate. None of
-      it may hide the progress gauges.
+- [x] 6.1 **Plants sway,** more in a storm or when someone walks past. (The lamps don't: they're
+      fixed to the wall on iron brackets.)
+- [x] 6.2 **Characters.** A little stretch in each step, heads that come round a moment after the
+      body, and blinking. (Aprons don't trail: they're one shape with the body, and at this size it
+      wouldn't show.)
+- [x] 6.3 **Machines.** A running shaker rattles what's beside it, and a soft light sweeps down
+      screens. (No blur on the shaker: it would hide the cans in it.)
 
 ## Stage 7: lamp shadows
 

@@ -14,6 +14,7 @@ import { RIG_CONFIG, stepBlend } from '../characterRig'
 import { PALETTE, shade } from '../palette'
 import type { Crowd } from './batching'
 import { Builder, type Look } from './builder'
+import { blinking, headLag, stepStretch } from './liveliness'
 import type { Materials } from './materials'
 import { HOLD, rise, turnTowards } from './space'
 
@@ -58,7 +59,7 @@ const customer = (index: number): Person => ({
   stains: [],
 })
 
-type PartName = 'torso' | 'head' | 'leg' | 'arm'
+type PartName = 'torso' | 'head' | 'lids' | 'leg' | 'arm'
 type PartShapes = Record<PartName, BufferGeometry>
 
 /** The body's outline, hem to collar: [radius, height]. `out` swells it, for the apron. */
@@ -110,16 +111,29 @@ function buildTorso(b: Builder, p: Person): void {
   })
 }
 
+/** A place on the face, `turn` to its side and `up` from its middle (radians), `out` tiles proud. */
+function onFace(turn: number, up: number, out = 0): [number, number, number] {
+  const { r, z } = SIZE.head
+  const c = Math.cos(up)
+  const k = r + out
+  return [Math.sin(turn) * c * k, Math.cos(turn) * c * k, z + Math.sin(up) * k * 78 * 0.96]
+}
+
+/** Eyelids, shown for a blink: the eyes' shape in skin, with a lash line. */
+function buildLids(b: Builder, p: Person): void {
+  for (const side of [-1, 1]) {
+    const [u, v, z] = onFace(side * 0.3, -0.05, -0.01)
+    b.at(new SphereGeometry(0.042, 12, 10).scale(0.95, 1.3, 0.8), u, v, z, { color: p.skin })
+    const [lu, lv, lz] = onFace(side * 0.3, -0.08, 0.022)
+    b.ball(lu, lv, lz, 0.026, { color: shade(p.skin, 0.65) }, 0.25)
+  }
+}
+
 function buildHead(b: Builder, p: Person): void {
   const { r, z } = SIZE.head
   const skin: Look = { color: p.skin }
   b.ball(0, 0, z, r, skin, 0.96)
   // The face looks along +z (south).
-  const onFace = (turn: number, up: number, out = 0): [number, number, number] => {
-    const c = Math.cos(up)
-    const k = r + out
-    return [Math.sin(turn) * c * k, Math.cos(turn) * c * k, z + Math.sin(up) * k * 78 * 0.96]
-  }
   for (const side of [-1, 1]) {
     const [eu, ev, ez] = onFace(side * 0.3, -0.05, -0.014)
     b.at(new SphereGeometry(0.036, 12, 10).scale(0.85, 1.3, 0.7), eu, ev, ez, {
@@ -221,6 +235,8 @@ const DOWN = new Vector3(0, -1, 0)
 
 export function createFigures(materials: Materials, crowd: Crowd): Figures {
   const shapes = new Map<string, PartShapes>()
+  /** How many people there have been, so each blinks in their own time. */
+  let made = 0
   // One matte skin for everyone: solid people share it, fading ones get a see-through copy.
   const solid = materials.get('matte') as MeshStandardMaterial
 
@@ -236,6 +252,7 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
       found = {
         torso: part(buildTorso),
         head: part(buildHead),
+        lids: part(buildLids),
         leg: part(buildLeg),
         arm: part(buildArm),
       }
@@ -261,8 +278,10 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     const face = mesh(parts.head)
     // The head turns about the neck.
     head.position.y = rise(SIZE.neck)
-    face.position.y = -rise(SIZE.neck)
-    head.add(face)
+    const lids = mesh(parts.lids)
+    lids.castShadow = false
+    face.position.y = lids.position.y = -rise(SIZE.neck)
+    head.add(face, lids)
     const legs = [1, -1].map((side) => {
       const leg = mesh(parts.leg)
       leg.position.set(side * SIZE.hip.x, rise(SIZE.hip.z), 0)
@@ -282,6 +301,8 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     /** See-through people can't be drawn with the crowd (`batching.ts`). */
     let drawnAlone = false
     let heading: number | null = null
+    const who = made++
+    let lag = 0
     let walk = 0
     let walkMs = 0
     let sinceChange = Infinity
@@ -316,7 +337,10 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
       update(input) {
         const { still, deltaMs } = input
         const c = RIG_CONFIG
-        heading = turnTowards(heading ?? input.heading, input.heading, deltaMs, still)
+        const before = heading ?? input.heading
+        heading = turnTowards(before, input.heading, deltaMs, still)
+        lag = headLag(lag, heading - before, deltaMs, still)
+        lids.visible = !still && blinking(who, input.timeMs)
         sinceChange = input.carrying === carried ? sinceChange + deltaMs : 0
         carried = input.carrying
         walk = still ? 0 : stepBlend(walk, input.moving, deltaMs)
@@ -333,9 +357,11 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         group.rotation.y = heading
         body.position.y = rise(bob)
         body.rotation.x = c.lean * walk
-        const tall = 1 + breath * c.breath - pop * c.popSquash
+        const tall = (1 + breath * c.breath - pop * c.popSquash) * stepStretch(phase, walk)
         torso.scale.set(1 + (1 - tall) * 0.6, tall, 1 + (1 - tall) * 0.6)
         head.position.y = rise(SIZE.neck) * tall
+        // The head, and the hair on it, comes round a moment after the body.
+        head.rotation.y = lag
         head.rotation.z = Math.sin(phase - 0.5) * c.headTilt * walk
         legs.forEach((leg, i) => {
           const side = i === 0 ? 1 : -1
