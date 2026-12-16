@@ -74,6 +74,7 @@ import { createShaker } from './screenShake'
 import { highlightedCustomer } from './ticketHighlight'
 import { planFloorMarks } from './three/floorMarks'
 import { createStore3d, type Store3d } from './three/store3d'
+import type { Weather } from './three/weather'
 import { ART_HEIGHTS } from './artHeights'
 import {
   customerPose,
@@ -153,6 +154,8 @@ export interface GameViewOptions {
    * `null` to go by how quick the frames are. Default: by the frames.
    */
   quality?: () => number | null
+  /** The weather outside the 3D store, every day. Default: each day's own (`weatherOn`). */
+  weather?: Weather | null
   config?: Config
 }
 
@@ -302,6 +305,7 @@ function startScene(app: Application, host: HTMLElement, options: GameViewOption
     config,
     looks,
     quality: options.quality,
+    weather: options.weather,
   })
   // See-through over the 3D store (which has its own background): clear to nothing, black too, since
   // the browser adds a see-through canvas's colour to what's under it.

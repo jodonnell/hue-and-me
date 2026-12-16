@@ -105,19 +105,22 @@ how paint moves, `three/paint.ts` draws it.)
 
 ## Stage 3: weather
 
-- [ ] 3.1 **The forecast.** `weather.ts`: a pure function from seed and day number to clear, cloudy,
+- [x] 3.1 **The forecast.** `weather.ts`: a pure function from seed and day number to clear, cloudy,
       rain, storm, fog or snow. Mostly clear, and day 1 always is. An address option (`&weather=rain`)
       for testing.
-- [ ] 3.2 **The light follows.** Sun strength and colour, shadow softness, beams and the ground's
+- [x] 3.2 **The light follows.** Sun strength and colour, shadow softness, beams and the ground's
       light each take the weather into account, easing between states.
-- [ ] 3.3 **Rain.** Streaks round the outside of the store (never inside, though its roof is cut
+- [x] 3.3 **Rain.** Streaks round the outside of the store (never inside, though its roof is cut
       away), splashes on the ground, drops running down the windows, and a wet ground that reflects
       the store.
-- [ ] 3.4 **Storms.** Now and then a flash that throws hard shadows through the windows. Soft and
+- [x] 3.4 **Storms.** Now and then a flash that throws hard shadows through the windows. Soft and
       rare: at most one in ten seconds, never strobing, and none with reduced motion.
-- [ ] 3.5 **Fog and snow.** Fog: a soft glow round lamps and doors. Snow: slow flakes, and a white
+- [x] 3.5 **Fog and snow.** Fog: a soft glow round lamps and doors. Snow: slow flakes, and a white
       ground and ledge.
-- [ ] 3.6 **Wet footprints** by the doors on rainy days, fading quickly.
+- [x] 3.6 **Wet footprints** by the doors on rainy days, fading quickly.
+
+      Stage 3 costs nothing measurable (a storm against a clear day: 13.6 and 13.2 ms of the card's
+      time at 2×, less than the runs differ).
 
 ## Stage 4: the street outside
 

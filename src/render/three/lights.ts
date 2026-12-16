@@ -26,6 +26,7 @@ import type { Building, LampSpot } from './building'
 import { TOWARDS_CAMERA, rise } from './space'
 import { MOON, daylightAt, moonlight, stepDaylight, sunAt, type Sun } from './sun'
 import { glowTexture } from './textures'
+import { WEATHER_LOOKS, type WeatherLook } from './weather'
 
 /*
  * The 3D store's lights, following the day (`AMBIENCE` in `lighting.ts`, `sunAt`): a sun from the
@@ -41,6 +42,8 @@ const LAMP = { color: 0xffb05a, strength: 3.4, reach: 4.6 } as const
 /** Real lamp lights at most (each costs every pixel something); any more only glow. */
 const MOST_LAMPS = 8
 const SHADOW_MAP = 3072
+const CLOUD = 0xb4c4dc
+const LIGHTNING = { color: 0xdfe8ff, strength: 2.2 } as const
 /** How bright a lit bulb is, against white (over 1 glows, `post.ts`). */
 const BULB = 6
 /** The cone of light under a lamp: radii and length, in tiles. */
@@ -59,13 +62,23 @@ export interface Lights {
   build(layout: StoreLayout, building: Building): void
   /**
    * Lights the store for this moment: the part of the day, and `progress` (0..1) through the open
-   * day, which the sun follows (`stepDaylight`; at once if `still`).
+   * day, which the sun follows (`stepDaylight`; at once if `still`), under that `weather`, with
+   * lightning `flash` (0..1) bright.
    */
-  follow(ambience: Ambience, progress: number, deltaMs: number, still: boolean): void
+  follow(
+    ambience: Ambience,
+    progress: number,
+    weather: WeatherLook,
+    flash: number,
+    deltaMs: number,
+    still: boolean
+  ): void
   /** The sun (or moon) now, and how strongly it shines in (0..1 and over). */
   sunlight(): { sun: Sun; strength: number }
   /** The light the store spills on the ground round it. */
   spill(): Color
+  /** The light on what's seen through the windows. */
+  outside(): Color
   destroy(): void
 }
 
@@ -141,11 +154,15 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
   })
   let bulbs: Building['bulbs'] | null = null
   let ambience: Ambience | null = null
+  let weather = WEATHER_LOOKS.clear
+  let flash = 0
   let daylight = daylightAt({ progress: 0, night: false })
   let layoutSize = { width: 1, height: 1 }
   let shining = { sun: sunAt(0), strength: 1 }
   const spill = new Color()
+  const outside = new Color(1, 1, 1)
   const tone = new Color()
+  const cloud = new Color()
 
   /** Points the sun the way its light travels, its shadows covering the whole building. */
   function aim({ shift }: Sun): void {
@@ -167,30 +184,42 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
     const { brightness, red, green, blue, lamps: lit, sun: day } = ambience
     const { progress, night: moonlit, fade, evening: late } = daylight
     const night = moonlight(ambience)
-    const now = moonlit ? MOON : sunAt(progress)
-    const strength = (moonlit ? night : Math.min(1, day)) * fade
+    const { grey } = weather
+    // Clouds take the gold out of the light, and lightning comes from wherever it last did.
+    const clear = moonlit ? MOON : sunAt(progress)
+    tone.set(clear.color).lerp(cloud.set(CLOUD), grey * 0.8)
+    const now = { ...clear, color: tone.lerp(cloud.set(LIGHTNING.color), flash).getHex() }
+    const strength = (moonlit ? night : Math.min(1, day)) * fade * weather.sun + flash
     shining = { sun: now, strength: moonlit ? strength * 0.35 : strength }
     aim(now)
     sun.color.set(now.color)
-    sun.intensity = now.strength * strength
+    sun.intensity = now.strength * strength + LIGHTNING.strength * flash
     // The sky's light goes down with the sun, so the lamps take over.
     const dusk = 1 - 0.28 * late ** 2 * (1 - night)
-    sky.intensity = SKY.strength * brightness ** 1.6 * dusk
-    sky.color.set(SKY.above).multiply(tone.setRGB(red, green, blue))
+    sky.intensity = SKY.strength * brightness ** 1.6 * dusk * weather.sky + flash * 0.5
+    sky.color.set(SKY.above).lerp(cloud.set(CLOUD), grey * 0.6)
+    sky.color.multiply(tone.setRGB(red, green, blue))
     edge.intensity = EDGE.strength * (0.7 + 0.5 * late)
     scene.environmentIntensity = REFLECTION * brightness * dusk
-    const evening = lit * (0.8 + 0.45 * late)
+    // A grey day makes the lamps count for more.
+    const evening = lit * (0.8 + 0.45 * Math.max(late, grey * 0.8))
     for (const child of lamps.children) {
       if (child instanceof PointLight) child.intensity = LAMP.strength * evening
     }
-    halo.opacity = 0.26 * evening
+    halo.opacity = 0.26 * evening * (1 + 0.7 * weather.fog)
     wash.opacity = 0.22 * evening
     cone.uniforms.uStrength.value = 0.3 * evening
     const bulb = bulbs?.children[0]
     if (bulb instanceof Mesh && bulb.material instanceof MeshBasicMaterial) {
       bulb.material.color.setScalar(0.25 + (BULB - 0.25) * lit)
     }
-    spill.set(now.color).multiplyScalar(0.1 * strength)
+    // Grey in bad weather, gold towards evening, and deep blue once the lights are out.
+    const open = (1 - night) * (1 - 0.45 * grey)
+    outside
+      .set(0x1b2a55)
+      .lerp(cloud.setRGB(1, 1 - 0.3 * late * (1 - grey), 1 - 0.5 * late * (1 - grey)), open)
+    outside.addScalar(flash * 0.6)
+    spill.set(now.color).multiplyScalar(0.1 * strength + 0.25 * flash)
     spill.add(tone.set(LAMP.color).multiplyScalar(0.16 * evening))
   }
 
@@ -228,14 +257,17 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
       aim(shining.sun)
       apply()
     },
-    follow(next, progress, deltaMs, still) {
+    follow(next, progress, look, bright, deltaMs, still) {
       ambience = next
+      weather = look
+      flash = bright
       const night = moonlight(next) > 0
       daylight = stepDaylight(daylight, { progress, night }, deltaMs, still)
       apply()
     },
     sunlight: () => shining,
     spill: () => spill,
+    outside: () => outside,
     destroy() {
       for (const item of [
         sun,

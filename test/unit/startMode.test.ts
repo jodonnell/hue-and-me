@@ -5,6 +5,7 @@ import {
   dayLengthFromUrl,
   flatViewFromUrl,
   qualityFromUrl,
+  weatherFromUrl,
   devConfigFromUrl,
   hasStartParams,
   startDayFromUrl,
@@ -200,6 +201,15 @@ describe('dev day shortcuts', () => {
     expect(devConfigFromUrl(url, false)).toBe(CONFIG)
     expect(CONFIG.debug.stressCustomers).toBe(0)
     expect(withoutStartParams(url)).toBe('https://example.com/')
+  })
+})
+
+describe('weatherFromUrl', () => {
+  it('reads a weather there is, and nothing else', () => {
+    expect(weatherFromUrl('http://x.test/?solo&weather=snow')).toBe('snow')
+    for (const url of ['http://x.test/?solo', 'http://x.test/?weather=frogs', 'not a url']) {
+      expect(weatherFromUrl(url)).toBeNull()
+    }
   })
 })
 

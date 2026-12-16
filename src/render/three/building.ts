@@ -1,4 +1,5 @@
 import {
+  type Color,
   DoubleSide,
   Group,
   Mesh,
@@ -342,12 +343,53 @@ export interface Building {
   lamps: LampSpot[]
   /** The bulbs, lit with the lamps. */
   bulbs: Group
+  /** Tints what's seen through the windows: the weather, and the time of day. Rain runs
+   * down them. */
+  setOutside(tint: Color, rain: number, nowMs: number): void
   destroy(): void
+}
+
+interface PaneRain {
+  uRain: { value: number }
+  uTime: { value: number }
+}
+
+/** Drops running down a window's view, bending what's behind them. */
+function runWithRain(view: MeshBasicMaterial, rain: PaneRain): void {
+  view.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, rain)
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        uniform float uRain;
+        uniform float uTime;`
+      )
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `
+        float lane = floor(vMapUv.x * 22.0);
+        float luck = fract(sin(lane * 91.7) * 4375.85);
+        // Each lane's drop stops and starts on its way down, with a wet trail above it.
+        float run = uTime * (0.00012 + 0.00016 * luck) + luck * 7.0;
+        float head = 1.0 - fract(run + 0.06 * sin(run * 19.0));
+        float above = vMapUv.y - head;
+        float across = abs(fract(vMapUv.x * 22.0) - 0.5);
+        float drop = step(0.0, above) * (1.0 - smoothstep(0.0, 0.35, above)) *
+                     (1.0 - smoothstep(0.15, 0.4, across)) * uRain;
+        vec4 seen = texture2D(map, vMapUv + vec2(0.0, 0.12 * drop));
+        diffuseColor *= seen;
+        diffuseColor.rgb += 0.28 * drop;`
+      )
+  }
+  view.customProgramCacheKey = () => 'rainyWindow'
 }
 
 export function createBuilding(layout: StoreLayout, materials: Materials): Building {
   const b = new Builder()
   const own: { dispose(): void }[] = []
+  const views: MeshBasicMaterial[] = []
+  const rain: PaneRain = { uRain: { value: 0 }, uTime: { value: 0 } }
   const pictures = new Group()
   const ground = new Builder()
   floors(ground, layout)
@@ -364,9 +406,13 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
     out: number,
     glow = false
   ) => {
-    const material: Material = glow
-      ? new MeshBasicMaterial({ map })
-      : new MeshStandardMaterial({ map, roughness: 0.7, transparent: true })
+    const outside = glow ? new MeshBasicMaterial({ map }) : null
+    if (outside) {
+      views.push(outside)
+      runWithRain(outside, rain)
+    }
+    const material: Material =
+      outside ?? new MeshStandardMaterial({ map, roughness: 0.7, transparent: true })
     const mesh = new Mesh(new PlaneGeometry(w, h), material)
     if (face === 'south') mesh.position.set(along, rise(z), 1 + out)
     else {
@@ -442,6 +488,11 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
     floor,
     lamps,
     bulbs,
+    setOutside(tint, amount, nowMs) {
+      for (const view of views) view.color.copy(tint)
+      rain.uRain.value = amount
+      rain.uTime.value = nowMs % 10_000_000
+    },
     destroy() {
       for (const item of own) item.dispose()
     },

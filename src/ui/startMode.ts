@@ -1,5 +1,6 @@
 import type { Seat, SeatNet } from '@/src/session'
 import { CONFIG, type Config } from '@/src/sim'
+import { WEATHERS, type Weather } from '@/src/render/three/weather'
 
 /*
  * Test shortcuts in the page address, read once when the app opens:
@@ -19,7 +20,8 @@ import { CONFIG, type Config } from '@/src/sim'
  * `&broke` starts a new game with no cash and no supplies, to try the emergency supplier credit;
  * `&stress=N` (1 to 60) keeps N customers in the store while it's open, to measure the frame rate
  * (see `stressArrival` in `src/sim/customers.ts` and `scripts/perf-stress.mjs`); `&quality=N` (0 to
- * 4) draws the 3D store at one quality instead of going by how quick the frames are.
+ * 4) draws the 3D store at one quality instead of going by how quick the frames are; `&weather=rain` (or `clear`, `cloudy`,
+ * `storm`, `fog`, `snow`) sets the weather outside.
  */
 
 export type StartMode =
@@ -192,6 +194,19 @@ export function devConfigFromUrl(pageUrl: string, dev: boolean, config: Config =
     next = { ...next, days: { ...next.days, openSeconds, afterHoursSeconds } }
   }
   return next
+}
+
+/**
+ * The weather to show every day from `&weather=rain` (any of `WEATHERS`), or `null` for each day's
+ * own. Only `vite dev` reads it, to compare pictures.
+ */
+export function weatherFromUrl(pageUrl: string): Weather | null {
+  try {
+    const wanted = new URL(pageUrl).searchParams.get('weather')
+    return WEATHERS.find((weather) => weather === wanted) ?? null
+  } catch {
+    return null
+  }
 }
 
 /**

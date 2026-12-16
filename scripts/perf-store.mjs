@@ -18,6 +18,9 @@
  * `PERF_SHOTS=folder` (it must exist) saves a screenshot of each case. The same code gives exactly
  * the same pictures every time, so any difference between two folders comes from the change.
  *
+ * `PERF_WEATHER=storm` sets the weather outside (`clear` unless given); the `before` side of
+ * `PERF_AGAINST` stays clear, so the same server given twice shows what a weather costs.
+ *
  * `PERF_AGAINST=url` measures a second dev server in turn with the first (its rows end in `before`):
  * **the fair way to judge a change**, with the code as it was in another worktree, since how busy the
  * computer is sways figures from different times more than most changes do.
@@ -46,6 +49,7 @@ const base = new URL(process.argv[2] ?? 'http://localhost:5173/').href
 const runs = Number(process.argv[3] ?? 8)
 const only = process.env.PERF_ONLY ?? ''
 const shots = process.env.PERF_SHOTS
+const weather = process.env.PERF_WEATHER ?? 'clear'
 const against = process.env.PERF_AGAINST && new URL(process.env.PERF_AGAINST).href
 
 const VIEW = { width: 1440, height: 900 }
@@ -103,7 +107,7 @@ function takeOver() {
 }
 
 /** Runs in the page: builds the busy store and opens the game's view on it. */
-async function openStore() {
+async function openStore(weather) {
   const sim = await import('/src/sim/index.ts')
   const { mountGameView } = await import('/src/render/index.ts')
   const { perf } = window
@@ -196,6 +200,7 @@ async function openStore() {
   document.body.append(host)
   await mountGameView(host, {
     config,
+    weather,
     source: { getFrame },
     quality: () => perf.shown.quality,
     reducedMotion: () => perf.shown.still,
@@ -386,7 +391,7 @@ const browser = await puppeteer.launch({
 
 let failed = false
 /** The busy store in a page of its own. */
-async function open(ratio, server = base) {
+async function open(ratio, server = base, sky = weather) {
   const page = await browser.newPage()
   page.on('pageerror', (error) => {
     failed = true
@@ -405,7 +410,7 @@ async function open(ratio, server = base) {
   })
   await page.evaluateOnNewDocument(takeOver)
   await page.goto(address)
-  const store = await page.evaluate(openStore)
+  const store = await page.evaluate(openStore, sky)
   if (/swiftshader|llvmpipe|software/i.test(store.card)) {
     throw new Error(`Chrome is drawing without a graphics card (${store.card})`)
   }
@@ -434,7 +439,9 @@ try {
     ).filter(({ name }) => name.includes(only))
     if (cases.length === 0) continue
     const opened = []
-    for (const { address } of servers) opened.push(await open(ratio, address))
+    for (const { address, label } of servers) {
+      opened.push(await open(ratio, address, label ? 'clear' : weather))
+    }
     if (!announced) {
       announced = true
       const { card, stations, cans, customers } = opened[0].store

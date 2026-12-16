@@ -56,6 +56,9 @@ import { TILE_PX, TOWARDS_CAMERA, frustumFor, headingOf, holdOffset, rise } from
 import { createStation } from './stations'
 import { createCarried, createStock } from './stock'
 import { createSunlight } from './sunlight'
+import { createFootprints, type Footprints, type Walker } from './footprints'
+import { createPrecipitation, type Precipitation } from './precipitation'
+import { WEATHER_LOOKS, lightning, stepWeather, weatherOn, type Weather } from './weather'
 import { createSurroundings, type Surroundings } from './surroundings'
 
 /*
@@ -92,6 +95,8 @@ export interface Store3dOptions {
   looks: Record<PlayerId, CharacterLook>
   /** See `GameViewOptions.quality`. */
   quality?: () => number | null
+  /** See `GameViewOptions.weather`. */
+  weather?: Weather | null
 }
 
 export interface PoseInput {
@@ -156,7 +161,12 @@ interface StationEntry {
 
 export function createStore3d(
   host: HTMLElement,
-  { config, looks, quality: fixedQuality = () => null }: Store3dOptions
+  {
+    config,
+    looks,
+    quality: fixedQuality = () => null,
+    weather: fixedWeather = null,
+  }: Store3dOptions
 ): Store3d {
   const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
@@ -196,6 +206,10 @@ export function createStore3d(
 
   let building: Building | null = null
   let surroundings: Surroundings | null = null
+  let falling: Precipitation | null = null
+  let footprints: Footprints | null = null
+  const walkers = new Map<string, Walker>()
+  let weather = WEATHER_LOOKS.clear
   let windows: LightOpening[] = []
   let doorsKey = ''
   const stations = new Map<string, StationEntry>()
@@ -220,8 +234,14 @@ export function createStore3d(
     building = createBuilding(layout, materials)
     scene.add(building.group)
     surroundings?.destroy()
-    surroundings = createSurroundings(layout)
+    surroundings = createSurroundings(layout, mirror)
     scene.add(surroundings.mesh)
+    falling?.destroy()
+    falling = createPrecipitation(layout)
+    scene.add(falling.group)
+    footprints?.destroy()
+    footprints = createFootprints(entranceDoorways(layout))
+    scene.add(footprints.mesh)
     windows = windowOpenings(layout)
     doorsKey = ''
     for (const entry of stations.values()) removeObject(entry.root)
@@ -425,8 +445,12 @@ export function createStore3d(
     const deltaMs = drawnMs === null ? 0 : nowMs - drawnMs
     const snap = still || contrast || drawnMs === null
     drawnMs = nowMs
-    if (contrast) lights.follow(CONTRAST_LIGHT, 0, deltaMs, snap)
-    else lights.follow(ambience, progress, deltaMs, snap)
+    const { seed, number } = state.day
+    const sky = contrast ? 'clear' : (fixedWeather ?? weatherOn(seed, number))
+    weather = stepWeather(weather, WEATHER_LOOKS[sky], deltaMs, snap)
+    const flash = still ? 0 : weather.storm * lightning(nowMs)
+    if (contrast) lights.follow(CONTRAST_LIGHT, 0, weather, 0, deltaMs, snap)
+    else lights.follow(ambience, progress, weather, flash, deltaMs, snap)
     const { sun, strength } = lights.sunlight()
     sunlight.setSun(sun, strength)
     const key = open.map((d) => d.openness.toFixed(2)).join()
@@ -438,7 +462,11 @@ export function createStore3d(
       )
     }
     sunlight.update(nowMs, still, TILE_PX * camera.scale * size.ratio)
+    building?.setOutside(lights.outside(), weather.rain, still ? 0 : nowMs)
+    footprints?.update([...walkers.values()], contrast ? 0 : weather.wet, nowMs, still)
     surroundings?.setLight(lights.spill())
+    surroundings?.setWeather(weather, nowMs, still)
+    falling?.update(weather, lights.spill(), nowMs, still)
   }
 
   function fit(view: ViewSize, camera: Camera, most: number): void {
@@ -464,6 +492,7 @@ export function createStore3d(
     posePlayers(views, carriers, at) {
       for (const figure of players.values()) figure.group.visible = false
       for (const view of views) {
+        walkers.set(view.id, { id: view.id, x: view.x, y: view.y })
         let figure = players.get(view.id)
         if (!figure) {
           figure = figures.player(looks[view.id])
@@ -488,6 +517,7 @@ export function createStore3d(
       const live = new Set<string>()
       for (const view of views) {
         live.add(view.id)
+        walkers.set(view.id, { id: view.id, x: view.x, y: view.y })
         let entry = customers.get(view.id)
         if (!entry || entry.look !== view.look) {
           entry?.figure.destroy()
@@ -511,6 +541,7 @@ export function createStore3d(
         if (live.has(id)) continue
         figure.destroy()
         customers.delete(id)
+        walkers.delete(id)
       }
     },
     carryOffset(id) {
@@ -564,8 +595,10 @@ export function createStore3d(
       scene.updateMatrixWorld()
       crowd.update()
       fixtures.update()
-      if (mirrored && building && surroundings) {
-        reflections.render(scene, eye, [building.floor, surroundings.mesh, sunlight.group])
+      if (mirrored && building && surroundings && falling) {
+        const { floor } = building
+        const unseen = [floor, surroundings.mesh, sunlight.group, falling.group]
+        reflections.render(scene, eye, unseen)
       }
       post.setEffects(level.shade && !contrast, level.glow && !contrast)
       post.render()
@@ -590,6 +623,8 @@ export function createStore3d(
         building.destroy()
       }
       surroundings?.destroy()
+      falling?.destroy()
+      footprints?.destroy()
       sunlight.destroy()
       reflections.destroy()
       post.destroy()
