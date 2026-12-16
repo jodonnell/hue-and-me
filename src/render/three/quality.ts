@@ -43,13 +43,29 @@ const PATIENCE = { playing: 8, resting: 3 } as const
 const RECOVERED = 20
 /** At the plainest, frames this share of what they were before mean it didn't help. */
 const NO_HELP = 0.9
+/**
+ * ...but only if it got there within this many windows of leaving the first step: later on, the store
+ * may simply be busier than it was.
+ */
+const COMPARABLE = 48
+
+/** Whether two steps look the same on a screen with `screenRatio` device pixels per CSS pixel. */
+function sameOn(screenRatio: number, a: Quality, b: Quality): boolean {
+  return (
+    Math.min(screenRatio, a.ratio) === Math.min(screenRatio, b.ratio) &&
+    a.shade === b.shade &&
+    a.reflections === b.reflections &&
+    a.glow === b.glow
+  )
+}
 
 export interface QualityWatch {
   /**
    * Counts a frame at `nowMs`; returns the step of `QUALITY_STEPS` to draw at. `resting` is between
-   * days: before opening and at the results.
+   * days: before opening and at the results. `screenRatio` is the screen's device pixels per CSS
+   * pixel: steps that would change nothing on it are passed over.
    */
-  frame(nowMs: number, resting: boolean): number
+  frame(nowMs: number, resting: boolean, screenRatio?: number): number
 }
 
 export function createQualityWatch(): QualityWatch {
@@ -64,6 +80,9 @@ export function createQualityWatch(): QualityWatch {
   /** The latest windows' middle frames at this step, and their average when it left the first. */
   let recent: number[] = []
   let before = 0
+  let leftFirst = 0
+  /** Whether being at the plainest has been found to help or not, since getting there. */
+  let compared = false
   /** Where it was before everything was tried again, to go straight back to. */
   let fallback: number | null = null
   /** Rests to let pass before the next try, and how many after that one if it fails. */
@@ -79,32 +98,45 @@ export function createQualityWatch(): QualityWatch {
     slow = 0
     good = 0
     recent = []
+    compared = false
   }
 
-  function stepDown(): void {
-    if (step === 0) before = average()
+  function stepDown(screenRatio: number): void {
+    if (step === 0) {
+      before = average()
+      leftFirst = windows
+    }
     if (fallback !== null) {
       goTo(fallback)
       fallback = null
       wait = nextWait
       nextWait *= 2
-    } else goTo(step + 1)
+      return
+    }
+    let next = step + 1
+    while (next < PLAINEST && sameOn(screenRatio, QUALITY_STEPS[step], QUALITY_STEPS[next])) next++
+    goTo(next)
   }
 
-  function judge(middle: number, resting: boolean): void {
+  function judge(middle: number, resting: boolean, screenRatio: number): void {
     if (++windows <= SETTLING) return
     recent.push(middle)
     if (recent.length > PATIENCE.playing) recent.shift()
     if (middle <= SLOW_MS) {
       slow = Math.max(0, slow - 1)
       good++
+      // Whatever held the frames up has gone.
+      if (good >= RECOVERED) pointless = false
       return
     }
     slow += middle > VERY_SLOW_MS ? 2 : 1
     good = Math.max(0, good - 1)
     if (pointless || slow < (resting ? PATIENCE.resting : PATIENCE.playing)) return
-    if (step < PLAINEST) return stepDown()
-    pointless = average() > before * NO_HELP
+    if (step < PLAINEST) return stepDown(screenRatio)
+    if (!compared) {
+      compared = true
+      pointless = windows - leftFirst <= COMPARABLE && average() > before * NO_HELP
+    }
     if (pointless && resting) goTo(0)
     else slow = 0
   }
@@ -124,7 +156,7 @@ export function createQualityWatch(): QualityWatch {
   }
 
   return {
-    frame(nowMs, resting) {
+    frame(nowMs, resting, screenRatio = Infinity) {
       const gap = last === null ? 0 : nowMs - last
       last = nowMs
       if (resting && !wasResting) rest()
@@ -137,7 +169,7 @@ export function createQualityWatch(): QualityWatch {
         const middle = gaps.sort((a, b) => a - b)[gaps.length >> 1]
         gaps = []
         windowMs = 0
-        judge(middle, resting)
+        judge(middle, resting, screenRatio)
       }
       return step
     },

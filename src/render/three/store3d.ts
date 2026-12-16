@@ -236,6 +236,7 @@ export function createStore3d(
     })
     stockInputs = []
     lights.build(layout, building)
+    pours.warm()
   }
 
   function updateStock(state: GameState): void {
@@ -262,7 +263,7 @@ export function createStore3d(
 
   let pouredMs: number | null = null
   const bounce: Bounce = { dy: 0, scaleX: 1, scaleY: 1 }
-  function updateCans({ state, offsets, still, nowMs }: Store3dFrame): void {
+  function updateCans({ state, offsets, still, highContrast, nowMs }: Store3dFrame): void {
     const places = canGroupPlaces(state.cans)
     const layoutStations = new Map(state.layout.stations.map((s) => [s.id, s]))
     const live = new Set<string>()
@@ -307,7 +308,8 @@ export function createStore3d(
     }
     const deltaMs = Math.max(0, nowMs - (pouredMs ?? nowMs))
     pouredMs = nowMs
-    const moment = { nowMs, deltaMs, still }
+    // High contrast leaves out what only adds mood, so the paint stays plain to see.
+    const moment = { nowMs, deltaMs, still: still || highContrast }
     const streams = pourStreams(state, config)
     const pouring = new Map(activePours(state).map((p) => [p.canId, p.stationId]))
     for (const [id, model] of cans) {
@@ -501,7 +503,7 @@ export function createStore3d(
       const { state, offsets } = frame
       const { phase } = state.day
       const resting = phase === 'beforeOpening' || phase === 'results'
-      const step = fixedQuality() ?? watch.frame(frame.nowMs, resting)
+      const step = fixedQuality() ?? watch.frame(frame.nowMs, resting, window.devicePixelRatio)
       // `vite dev` only: lets browser scripts (`scripts/perf-store.mjs`) see the quality in use.
       if (import.meta.env.DEV) canvas.dataset.quality = String(step)
       const level = QUALITY_STEPS[step]

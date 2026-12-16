@@ -102,7 +102,9 @@ export function createPaintSurface(shape: BufferGeometry, r: number): PaintSurfa
         float ribbon(vec2 at) {
           float out_ = length(at);
           float round_ = atan(at.y, at.x);
-          float wound = round_ + 4.5 * out_ - uTurn * (2.2 - out_)
+          float wound = round_ + 4.5 * out_ - uTurn * 1.5
+            // (Wound only so far: any tighter and the ribbons turn to speckles.)
+            + min(uTurn, 5.0) * out_
             + 0.7 * sin(at.x * 5.0 + uTurn) + 0.6 * sin(at.y * 6.0 - uTurn * 0.7);
           float band = smoothstep(0.05, 0.6, sin(wound));
           float pool = 1.0 - smoothstep(0.12, 0.34, out_);
@@ -159,14 +161,35 @@ const THICK = 0.046
 const DROPS = { count: 7, flightMs: 420, radius: 0.013, reach: 0.15, high: 0.16 } as const
 const SPLATS = { count: 5, lastMs: 4500, fadeMs: 2000, radius: 0.034 } as const
 
+/**
+ * One of each look poured paint has. Kept for good once made: three.js throws a shader away with the
+ * last material using it, and making it again takes long enough to freeze the game for a moment.
+ */
+interface WetMaterials {
+  paint: MeshPhysicalMaterial
+  water: MeshPhysicalMaterial
+  splat: MeshPhysicalMaterial
+}
+
+function wetMaterials(): WetMaterials {
+  const wet = () =>
+    trueColor(new MeshPhysicalMaterial({ roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.08 }))
+  const [paint, water, splat] = [wet(), wet(), wet()]
+  water.transparent = true
+  water.opacity = 0.6
+  splat.transparent = true
+  splat.depthWrite = false
+  return { paint, water, splat }
+}
+
 interface Pour {
   stream: Stream | null
   source: PourStream
   group: Group
   tube: Mesh<BufferGeometry, MeshPhysicalMaterial>
+  materials: WetMaterials
   drops: Mesh[]
   splats: Mesh[]
-  splatMaterial: MeshPhysicalMaterial
   /** The worktop the can stands on, above the floor. */
   worktop: number
   /** When paint last landed. */
@@ -174,6 +197,8 @@ interface Pour {
 }
 
 export interface Pours {
+  /** Gets the shaders ready over the next frames, so the first pour doesn't hold the game up. */
+  warm(): void
   /**
    * Draws this frame's `streams`, each landing at `surfaceOf` its station (the paint's height above
    * the floor in world pixels; default the can's top).
@@ -191,6 +216,19 @@ export function createPours(scene: Scene): Pours {
   const dropShape = new SphereGeometry(1, 10, 8)
   const splatShape = new CircleGeometry(1, 18).rotateX(-Math.PI / 2)
 
+  // Too small to see, but drawn, with every shader that poured paint and a can of it need.
+  const spare = { materials: wetMaterials(), surface: createPaintSurface(dropShape, 1) }
+  // (Glossy, as every paint is a little: without it, it's another shader.)
+  spare.surface.setPaint(0xffffff, 1)
+  const warmer = new Group()
+  for (const material of Object.values(spare.materials)) warmer.add(new Mesh(dropShape, material))
+  warmer.add(spare.surface.mesh)
+  for (const child of warmer.children) child.frustumCulled = false
+  warmer.scale.setScalar(1e-5)
+  warmer.visible = false
+  scene.add(warmer)
+  let warmFrames = 0
+
   function create(source: PourStream): Pour {
     const points = LENGTHS * SIDES
     const geometry = new BufferGeometry()
@@ -206,20 +244,12 @@ export function createPours(scene: Scene): Pours {
       }
     }
     geometry.setIndex(index)
-    const wet = () =>
-      trueColor(
-        new MeshPhysicalMaterial({ roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.08 })
-      )
-    const material = wet()
-    material.side = 2
-    const tube = new Mesh(geometry, material)
+    const materials = wetMaterials()
+    const tube = new Mesh(geometry, materials.paint)
     tube.castShadow = true
     tube.frustumCulled = false
-    const drops = Array.from({ length: DROPS.count }, () => new Mesh(dropShape, material))
-    const splatMaterial = wet()
-    splatMaterial.transparent = true
-    splatMaterial.depthWrite = false
-    const splats = Array.from({ length: SPLATS.count }, () => new Mesh(splatShape, splatMaterial))
+    const drops = Array.from({ length: DROPS.count }, () => new Mesh(dropShape, materials.paint))
+    const splats = Array.from({ length: SPLATS.count }, () => new Mesh(splatShape, materials.splat))
     const group = new Group()
     group.add(tube, ...drops, ...splats)
     scene.add(group)
@@ -228,9 +258,9 @@ export function createPours(scene: Scene): Pours {
       source,
       group,
       tube,
+      materials,
       drops,
       splats,
-      splatMaterial,
       worktop: 0,
       landedMs: -Infinity,
     }
@@ -298,16 +328,12 @@ export function createPours(scene: Scene): Pours {
     })
   }
 
-  function remove(id: string, pour: Pour): void {
-    pour.group.removeFromParent()
-    pour.tube.geometry.dispose()
-    pour.tube.material.dispose()
-    pour.splatMaterial.dispose()
-    pours.delete(id)
-  }
-
   return {
+    warm() {
+      warmFrames = 3
+    },
     update(streams, surfaceOf, { nowMs, deltaMs, still }) {
+      warmer.visible = warmFrames-- > 0
       for (const source of streams) {
         let pour = pours.get(source.stationId)
         if (!pour) pours.set(source.stationId, (pour = create(source)))
@@ -319,17 +345,20 @@ export function createPours(scene: Scene): Pours {
       }
       for (const [id, pour] of pours) {
         const live = streams.find((s) => s.stationId === id)
+        if (!live && !pour.group.visible) continue
+        pour.group.visible = true
         const z = surfaceOf(id)
         if (z !== undefined) pour.source = { ...pour.source, to: { ...pour.source.to, z } }
         pour.stream = pour.stream && stepStream(pour.stream, live?.flow ?? 0, deltaMs, still)
-        const { stream, source, tube, splats, splatMaterial } = pour
+        const { stream, source, tube, drops, splats, materials } = pour
+        const splatMaterial = materials.splat
         const clear = source.ingredient === 'water'
         tube.visible = stream !== null
         const landing = stream !== null && stream.head >= 1
         if (stream) {
+          tube.material = clear ? materials.water : materials.paint
           tube.material.color.setHex(source.color)
-          tube.material.transparent = clear
-          tube.material.opacity = clear ? 0.6 : 1
+          for (const drop of drops) drop.material = tube.material
           shapeTube(pour, stream, nowMs, still)
         }
         moveDrops(pour, landing && !still, stream?.flow ?? 0, nowMs)
@@ -356,11 +385,20 @@ export function createPours(scene: Scene): Pours {
           const size = SPLATS.radius * (0.45 + 0.55 * (((i * 5) % 4) / 3))
           splat.scale.set(size * 1.25, 1, size)
         })
-        if (!stream && !(left > 0)) remove(id, pour)
+        // Kept for the next pour here (`WetMaterials`).
+        if (!stream && !(left > 0)) pour.group.visible = false
       }
     },
     destroy() {
-      for (const [id, pour] of pours) remove(id, pour)
+      for (const { group, tube, materials } of pours.values()) {
+        group.removeFromParent()
+        tube.geometry.dispose()
+        for (const material of Object.values(materials)) material.dispose()
+      }
+      pours.clear()
+      warmer.removeFromParent()
+      spare.surface.destroy()
+      for (const material of Object.values(spare.materials)) material.dispose()
       dropShape.dispose()
       splatShape.dispose()
     },

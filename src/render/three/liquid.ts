@@ -55,10 +55,12 @@ export function stepSurface(
       turn: surface.turn + deltaMs * TURN.pouring,
     }
   }
-  if (surface.ripple === 0 && surface.swirl === 0) return surface
+  const ripple = Math.max(0, surface.ripple - deltaMs / RIPPLE_MS)
+  const swirl = Math.max(0, surface.swirl - (deltaMs / SWIRL_MS) * MOST_SWIRL)
+  if (ripple === 0 && swirl === 0) return STILL_SURFACE
   return {
-    ripple: Math.max(0, surface.ripple - deltaMs / RIPPLE_MS),
-    swirl: Math.max(0, surface.swirl - (deltaMs / SWIRL_MS) * MOST_SWIRL),
+    ripple,
+    swirl,
     turn: surface.turn + deltaMs * TURN.resting,
   }
 }
@@ -85,7 +87,7 @@ export function stepStream(
   still: boolean
 ): Stream | null {
   if (still) return flow > 0 ? { head: 1, tail: 0, flow } : null
-  const fall = deltaMs / FALL_MS
+  const fall = Math.min(1, deltaMs / FALL_MS)
   const head = Math.min(1, stream.head + fall)
   if (flow > 0) {
     // Poured again before the last of it landed: a new stream from the canister.

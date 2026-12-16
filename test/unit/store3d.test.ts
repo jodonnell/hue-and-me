@@ -262,6 +262,24 @@ describe('the quality watch', () => {
     expect(changes).toEqual([])
   })
 
+  it('never takes a busier store for effects that make no difference', () => {
+    const { pass } = game()
+    const weak = (ms: readonly number[]) => (step: number) => ms[step]
+    const [quiet, busy] = [weak([50, 45, 40, 36, 30]), weak([78, 70, 62, 55, 46])]
+    for (let day = 0; day < 6; day++) {
+      pass(20, quiet, true)
+      pass(90, quiet)
+      expect(pass(90, busy)).toBe(PLAINEST)
+    }
+  })
+
+  it('passes over steps that change nothing on a plain screen', () => {
+    const watch = createQualityWatch()
+    const seen = new Set<number>()
+    for (let ms = 0; ms < 60_000; ms += 40) seen.add(watch.frame(ms, false, 1))
+    expect([...seen]).toEqual([0, 3, 4])
+  })
+
   it('finds that out before the store opens, if it can', () => {
     expect(game().pass(25, card(1000 / 30, false), true)).toBe(0)
   })

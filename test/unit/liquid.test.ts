@@ -40,8 +40,7 @@ describe('the paint in a can', () => {
     for (let t = 0; t < SWIRL_MS + FRAME; t += FRAME) {
       surface = stepSurface(surface, 0, FRAME, false)
     }
-    expect(surface).toMatchObject({ swirl: 0, ripple: 0 })
-    expect(stepSurface(surface, 0, FRAME, false)).toBe(surface)
+    expect(surface).toBe(STILL_SURFACE)
   })
 
   it('is at rest with reduced motion', () => {
@@ -72,6 +71,8 @@ describe('a pouring stream', () => {
     const again = stepStream({ head: 1, tail: 0.5, flow: 1 }, 1, FRAME, false)
     expect(again?.tail).toBe(0)
     expect(again?.head).toBeLessThan(0.2)
+    // Even when the next frame comes long after.
+    expect(stepStream({ head: 1, tail: 0.5, flow: 1 }, 1, 60_000, false)?.head).toBe(1)
   })
 
   it('is simply there or not with reduced motion', () => {
