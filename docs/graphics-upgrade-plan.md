@@ -137,11 +137,15 @@ how paint moves, `three/paint.ts` draws it.)
 
 ## Stage 5: bounced light
 
-- [ ] 5.1 **Try it.** When a store is built, sample the light at a coarse grid of points through the
+**Tried and dropped (16 December 2026).** With 300 sample points the store came out brighter but
+flatter: the lamps' pools of light, the bricks and the posters washed out, and everything turned paler,
+which is bad for matching paint. Sampling took 10–12 s a store. The flat sky light stays.
+
+- [x] 5.1 **Try it.** When a store is built, sample the light at a coarse grid of points through the
       room (a few per frame, so nothing freezes) and use it in place of the flat sky light. Compare
       screenshots: go on only if it's clearly better.
-- [ ] 5.2 **Through the day.** Sample a few times of day and blend between them.
-- [ ] 5.3 **After changes.** Resample when stations move or the store expands, easing from old to new.
+- 5.2 (dropped) **Through the day.** Sample a few times of day and blend between them.
+- 5.3 (dropped) **After changes.** Resample when stations move or the store expands, easing from old to new.
 
 ## Stage 6: more movement
 
@@ -155,10 +159,14 @@ how paint moves, `three/paint.ts` draws it.)
 
 ## Stage 7: lamp shadows
 
-- [ ] 7.1 **Evening shadows from the lamps.** Only the lamps nearest the players cast them, redrawn in
-      turn rather than all at once. Graphics cards limit how many textures a material can use, so
-      check the count before adding shadow maps.
-- [ ] 7.2 **Blend them** so a shadow never pops as players move from lamp to lamp.
+**Tried and dropped (16 December 2026).** With the two lamps nearest a player casting shadows, the
+difference could hardly be seen (the lamps hang on the back walls, and the sun's shadows and the corner
+shading already ground everything), while frames took about 10–30% longer.
+
+- 7.1 (dropped) **Evening shadows from the lamps.** Only the lamps nearest the players cast them, redrawn in
+  turn rather than all at once. Graphics cards limit how many textures a material can use, so
+  check the count before adding shadow maps.
+- 7.2 (dropped) **Blend them** so a shadow never pops as players move from lamp to lamp.
 
 ## Stage 8: the final look
 
@@ -168,7 +176,8 @@ how paint moves, `three/paint.ts` draws it.)
       than soft. On the middle steps only: it costs about a fifth more card time, too much for the
       plainest step, and at high quality it made thin floor lines look dotted.
 - [x] 8.3 **A graphics setting.** Auto, high, medium or low.
-- [ ] 8.4 **Last pass.** Every weather at every time of day, on a slower computer too.
+- [ ] 8.4 **Last pass.** Every weather at every time of day, on a slower computer too. (All 24 checked on
+      16 December 2026; still to try on a slower computer.)
 
 ## Left out
 
