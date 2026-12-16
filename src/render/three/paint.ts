@@ -60,12 +60,13 @@ export interface PaintSurface {
 
 /** The shape of the paint in a can of inside radius `r`: flat, climbing a little up the wall. */
 export function paintShape(r: number): BufferGeometry {
+  // (From the wall in, so it faces up: facing down, it would shadow itself in speckles.)
   const profile = [
-    [0, 0],
-    [r * 0.45, 0],
-    [r * 0.8, 0.001],
-    [r * 0.93, 0.005],
     [r, 0.014],
+    [r * 0.93, 0.005],
+    [r * 0.8, 0.001],
+    [r * 0.45, 0],
+    [0, 0],
   ].map(([x, y]) => new Vector2(x, y))
   return new LatheGeometry(profile, 36)
 }
@@ -78,7 +79,7 @@ export function createPaintSurface(shape: BufferGeometry, r: number): PaintSurfa
     uTurn: { value: 0 },
     uTime: { value: 0 },
   }
-  const material = new MeshPhysicalMaterial({ side: 2 })
+  const material = new MeshPhysicalMaterial()
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = shader.vertexShader
@@ -97,11 +98,11 @@ export function createPaintSurface(shape: BufferGeometry, r: number): PaintSurfa
         uniform float uSwirl;
         uniform float uTurn;
         uniform float uTime;
-        // How much new pigment lies here: two ribbons wound up from the middle, thinning as they go.
+        // How much new pigment lies here: a ribbon wound up from the middle, thinning as they go.
         float ribbon(vec2 at) {
           float out_ = length(at);
           float round_ = atan(at.y, at.x);
-          float wound = round_ * 2.0 + 7.0 * out_ - uTurn * (2.2 - out_)
+          float wound = round_ + 4.5 * out_ - uTurn * (2.2 - out_)
             + 0.7 * sin(at.x * 5.0 + uTurn) + 0.6 * sin(at.y * 6.0 - uTurn * 0.7);
           float band = smoothstep(0.05, 0.6, sin(wound));
           float pool = 1.0 - smoothstep(0.12, 0.34, out_);
