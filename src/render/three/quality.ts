@@ -25,6 +25,18 @@ export const QUALITY_STEPS: readonly Quality[] = [
 ]
 const PLAINEST = QUALITY_STEPS.length - 1
 
+/** The steps the graphics setting's choices stay at, whatever the frames do (auto goes by them). */
+export const GRAPHICS_STEPS = { auto: null, high: 0, medium: 2, low: PLAINEST } as const
+
+/**
+ * Whether a step's picture is stretched with care (`upscale.ts`) on a screen of `screenRatio`. Not a
+ * small stretch: it gains little, and makes thin slanting lines look dotted. Nor at the plainest,
+ * where the time it takes (about a fifth more on the graphics card) matters most.
+ */
+export function stretchesCrisply(step: number, screenRatio: number): boolean {
+  return step < PLAINEST && screenRatio / QUALITY_STEPS[step].ratio >= 1.75
+}
+
 /** Frames are judged a second at a time (ms), and at least this many of them. */
 const WINDOW_MS = 1000
 const FEWEST_FRAMES = 10

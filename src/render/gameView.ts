@@ -154,6 +154,11 @@ export interface GameViewOptions {
    * `null` to go by how quick the frames are. Default: by the frames.
    */
   quality?: () => number | null
+  /**
+   * Whether the 3D store looks like a miniature, out of focus at the top and bottom of the screen,
+   * read every frame. Default: no.
+   */
+  miniature?: () => boolean
   /** The weather outside the 3D store, every day. Default: each day's own (`weatherOn`). */
   weather?: Weather | null
   config?: Config
@@ -305,6 +310,7 @@ function startScene(app: Application, host: HTMLElement, options: GameViewOption
     config,
     looks,
     quality: options.quality,
+    miniature: options.miniature,
     weather: options.weather,
   })
   // See-through over the 3D store (which has its own background): clear to nothing, black too, since

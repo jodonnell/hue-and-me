@@ -28,6 +28,7 @@ import {
   type Ambience,
   type LightOpening,
 } from '../lighting'
+import { worldToScreen } from '../iso'
 import type { StationOffset } from '../machineGauges'
 import { PALETTE, shade } from '../palette'
 import { shelfSlotSpots, slotSpot } from '../scene'
@@ -53,7 +54,8 @@ import { createMaterials } from './materials'
 import { createPours } from './paint'
 import { createPictures } from './pictures'
 import { createPost } from './post'
-import { QUALITY_STEPS, createQualityWatch } from './quality'
+import { easeBand, miniatureStrength, sharpBand, type SharpBand } from './miniature'
+import { QUALITY_STEPS, createQualityWatch, stretchesCrisply } from './quality'
 import { createMirror, createReflections } from './reflections'
 import { TILE_PX, TOWARDS_CAMERA, frustumFor, headingOf, holdOffset, rise } from './space'
 import { createStation } from './stations'
@@ -99,6 +101,8 @@ export interface Store3dOptions {
   looks: Record<PlayerId, CharacterLook>
   /** See `GameViewOptions.quality`. */
   quality?: () => number | null
+  /** See `GameViewOptions.miniature`. */
+  miniature?: () => boolean
   /** See `GameViewOptions.weather`. */
   weather?: Weather | null
 }
@@ -122,6 +126,8 @@ export interface Store3d {
   destroy(): void
 }
 
+/** How far the miniature look's blur reaches, in CSS pixels. */
+const MINIATURE_BLUR_PX = 8
 /** How far the camera stands back, in tiles (it only has to clear the biggest store). */
 const CAMERA_DISTANCE = 80
 /** High contrast, as a CSS filter on the canvas (the 2D view's colour matrix). */
@@ -169,6 +175,7 @@ export function createStore3d(
     config,
     looks,
     quality: fixedQuality = () => null,
+    miniature = () => false,
     weather: fixedWeather = null,
   }: Store3dOptions
 ): Store3d {
@@ -227,7 +234,8 @@ export function createStore3d(
   const carried = new Map<PlayerId, { key: string; group: Group }>()
   const rings: { key: string; group: Group; line: MeshBasicMaterial; fill: MeshBasicMaterial }[] =
     []
-  let size = { width: 0, height: 0, ratio: 0 }
+  let band: SharpBand | null = null
+  let size = { width: 0, height: 0, ratio: 0, crisp: false }
   let contrast = false
   let ambience = AMBIENCE.beforeOpening
   let drawnMs: number | null = null
@@ -486,8 +494,11 @@ export function createStore3d(
     return all
   }
 
-  /** The sun's place in the day, and its light through the windows and the (sliding) doors. */
-  function updateSun({ state, doors: open, nowMs, still, camera }: Store3dFrame): void {
+  /**
+   * The sun's place in the day, and its light through the windows and the (sliding) doors. Returns
+   * the time since the last frame.
+   */
+  function updateSun({ state, doors: open, nowMs, still, camera }: Store3dFrame): number {
     const { phase, ticksLeft } = state.day
     const progress =
       phase === 'beforeOpening'
@@ -529,20 +540,43 @@ export function createStore3d(
     air.uTime.value = calm ? 0 : nowMs % 10_000_000
     air.uSweep.value = calm ? 0 : 1
     stir(calm ? 0 : deltaMs)
+    return deltaMs
   }
 
-  function fit(view: ViewSize, camera: Camera, most: number): void {
-    const ratio = Math.min(most, window.devicePixelRatio || 1)
-    if (view.width !== size.width || view.height !== size.height || ratio !== size.ratio) {
-      size = { ...view, ratio }
-      renderer.setPixelRatio(ratio)
+  function fit(view: ViewSize, camera: Camera, step: number): void {
+    const screen = window.devicePixelRatio || 1
+    const ratio = Math.min(QUALITY_STEPS[step].ratio, screen)
+    const crisp = stretchesCrisply(step, screen)
+    const resized = view.width !== size.width || view.height !== size.height
+    if (resized || ratio !== size.ratio || crisp !== size.crisp) {
+      size = { ...view, ratio, crisp }
+      // Drawn much smaller than the screen, it's stretched here, crisply; otherwise by the browser.
+      renderer.setPixelRatio(crisp ? screen : ratio)
       renderer.setSize(view.width, view.height)
-      const [width, height] = [canvas.width, canvas.height]
-      post.setSize(width, height)
+      const width = Math.max(1, Math.floor(view.width * ratio))
+      const height = Math.max(1, Math.floor(view.height * ratio))
+      post.setSize(width, height, crisp)
       reflections.setSize(width, height)
     }
     Object.assign(eye, frustumFor(camera, view))
     eye.updateProjectionMatrix()
+  }
+
+  /** The miniature look: blur above and below whoever is at work and the stations they use. */
+  function updateMiniature(frame: Store3dFrame, deltaMs: number): void {
+    const { state, camera, view, focusStation } = frame
+    const strength = miniature() && !contrast ? miniatureStrength(camera.scale) : 0
+    if (strength === 0) {
+      band = null
+      return post.setMiniature(null, 0)
+    }
+    const spots = [
+      ...state.players.flatMap(({ id }) => walkers.get(id) ?? []),
+      ...state.layout.stations.filter((s) => s.id === focusStation),
+    ]
+    const heights = spots.map(({ x, y }) => worldToScreen(x, y).y * camera.scale + camera.offsetY)
+    band = easeBand(band, sharpBand(heights, camera, view), deltaMs)
+    post.setMiniature(band, MINIATURE_BLUR_PX * strength * size.ratio)
   }
 
   return {
@@ -621,7 +655,7 @@ export function createStore3d(
       // `vite dev` only: lets browser scripts (`scripts/perf-store.mjs`) see the quality in use.
       if (import.meta.env.DEV) canvas.dataset.quality = String(step)
       const level = QUALITY_STEPS[step]
-      fit(frame.view, frame.camera, level.ratio)
+      fit(frame.view, frame.camera, step)
       if (frame.highContrast !== contrast) {
         contrast = frame.highContrast
         canvas.style.filter = contrast ? CONTRAST_FILTER : ''
@@ -648,7 +682,7 @@ export function createStore3d(
         view.west.set(middle - 1 - openness, alpha, sign)
         view.east.set(middle + openness, alpha, sign)
       })
-      updateSun(frame)
+      updateMiniature(frame, updateSun(frame))
       // High contrast is for seeing clearly: no glow, beams or reflections.
       const mirrored = level.reflections && !contrast
       sunlight.group.visible = !contrast

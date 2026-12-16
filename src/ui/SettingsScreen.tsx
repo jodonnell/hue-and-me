@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import {
   BINDING_ACTIONS,
+  GRAPHICS_SETTINGS,
   LETTER_ACTIONS,
   KEYBOARD_LAYOUT_SETTINGS,
   LOCKED_BINDING,
@@ -14,6 +15,7 @@ import {
   sameBindings,
   type BindResult,
   type BindingAction,
+  type GraphicsSetting,
   type KeyBindings,
   type KeyLayoutMap,
   type NamedKeyboardLayout,
@@ -64,6 +66,13 @@ const LAYOUT_NAMES: Record<NamedKeyboardLayout, string> = {
   dvorak: 'Dvorak',
   azerty: 'AZERTY',
   colemak: 'Colemak',
+}
+
+const GRAPHICS_NAMES: Record<GraphicsSetting, string> = {
+  auto: 'Auto',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
 }
 
 /** The Automatic choice's name, saying what the browser reported. */
@@ -128,6 +137,8 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
   const [capturing, setCapturing] = useState<{ action: BindingAction; slot: number } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const scaleId = useId()
+  const graphicsId = useId()
+  const miniatureId = useId()
   const motionId = useId()
   const contrastId = useId()
   const shakeId = useId()
@@ -359,6 +370,23 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
             }))}
             onChange={(uiScale) => update({ uiScale })}
           />
+          <SelectSetting
+            id={graphicsId}
+            label="Graphics"
+            value={settings.graphics}
+            options={GRAPHICS_SETTINGS.map((value) => ({ value, label: GRAPHICS_NAMES[value] }))}
+            onChange={(graphics) => update({ graphics })}
+          />
+          <OnOffSetting
+            id={miniatureId}
+            label="Miniature look"
+            value={settings.miniature}
+            onChange={(miniature) => update({ miniature })}
+          />
+          <p className="form-note">
+            Auto graphics draw less when the game runs slowly. The miniature look blurs the top and
+            bottom of the screen a little, so the store looks like a model.
+          </p>
         </section>
 
         <section aria-labelledby="access-title" className="settings-section">

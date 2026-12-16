@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { mountGameView, type GameViewOptions, type RenderFrame } from '@/src/render'
+import { GRAPHICS_STEPS, mountGameView, type GameViewOptions, type RenderFrame } from '@/src/render'
 import { createKeyboardTracker, type KeyboardInput } from '@/src/session'
 import { hudSpace } from './hudLayout'
 import { flatViewFromUrl, qualityFromUrl, weatherFromUrl } from './startMode'
@@ -10,7 +10,7 @@ import { useReducedMotion, useScreenShake, useSettings, useSettingsStore } from 
  * Mounts the Pixi game view in the returned element and plugs the keyboard into `input` while
  * the component is mounted. `options` are read once per `options` object, so pass a stable one
  * (e.g. from `useState` or `useMemo`). The keyboard follows this browser's key bindings and the
- * view its reduced-motion, high-contrast and screen-shake settings, the HUD's room (see
+ * view its graphics, reduced-motion, high-contrast and screen-shake settings, the HUD's room (see
  * `hudLayout.ts`) and `highlightedOrder` (the selected ticket, whose customer is
  * highlighted), all as they are at each moment (no remount when they change).
  * Returns an error message if the view couldn't start, and this player's zoom (the camera shows
@@ -69,7 +69,8 @@ export function useGameCanvas(
     const quality = import.meta.env.DEV ? qualityFromUrl(window.location.href) : null
     const view = mountGameView(host, {
       flat: flatViewFromUrl(window.location.href),
-      quality: () => quality,
+      quality: () => quality ?? GRAPHICS_STEPS[settings.get().graphics],
+      miniature: () => settings.get().miniature,
       weather: import.meta.env.DEV ? weatherFromUrl(window.location.href) : null,
       ...options,
       hud: () => spaceRef.current,

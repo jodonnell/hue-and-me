@@ -1,5 +1,6 @@
 import { act, render } from '@testing-library/react'
 import type { GameViewOptions } from '@/src/render'
+import { GRAPHICS_STEPS } from '@/src/render/three/quality'
 import { createKeyboardInput, createLocalGame, createSettingsStore } from '@/src/session'
 import { hudInsets } from '@/src/ui/hudLayout'
 import { SettingsContext } from '@/src/ui/settingsContext'
@@ -8,6 +9,7 @@ import { useGameCanvas } from '@/src/ui/useGameCanvas'
 // Record what the game view is given instead of starting PixiJS.
 const mounted: GameViewOptions[] = []
 vi.mock('@/src/render', () => ({
+  GRAPHICS_STEPS,
   mountGameView: (_host: HTMLElement, options: GameViewOptions) => {
     mounted.push(options)
     return { ready: Promise.resolve(), destroy: () => {} }
@@ -41,6 +43,8 @@ describe('the game canvas and the settings', () => {
     const view = mounted.at(-1)!
     expect(view.highContrast?.()).toBe(false)
     expect(view.screenShake?.()).toBe(true)
+    expect(view.quality?.()).toBeNull()
+    expect(view.miniature?.()).toBe(false)
     // jsdom's root font is 16 px: the top band of the HUD layout.
     expect(view.hud?.().insets).toEqual(hudInsets(16, 1280))
     expect(view.hud?.().obstacles).toHaveLength(5)
@@ -54,6 +58,11 @@ describe('the game canvas and the settings', () => {
     expect(view.screenShake?.()).toBe(false)
     act(() => settings.update({ reducedMotion: 'off', screenShake: false }))
     expect(view.screenShake?.()).toBe(false)
+    act(() => settings.update({ graphics: 'high', miniature: true }))
+    expect(view.quality?.()).toBe(0)
+    expect(view.miniature?.()).toBe(true)
+    act(() => settings.update({ graphics: 'low' }))
+    expect(view.quality?.()).toBe(GRAPHICS_STEPS.low)
     // Still the same view: settings never remount it.
     expect(mounted.at(-1)).toBe(view)
   })

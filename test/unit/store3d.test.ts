@@ -6,7 +6,12 @@ import { worldToScreen } from '@/src/render/iso'
 import { AMBIENCE } from '@/src/render/lighting'
 import { PALETTE } from '@/src/render/palette'
 import { planFloorMarks, type FloorMarkInput } from '@/src/render/three/floorMarks'
-import { QUALITY_STEPS, createQualityWatch } from '@/src/render/three/quality'
+import {
+  GRAPHICS_STEPS,
+  QUALITY_STEPS,
+  createQualityWatch,
+  stretchesCrisply,
+} from '@/src/render/three/quality'
 import {
   HOLD,
   TOWARDS_CAMERA,
@@ -349,5 +354,23 @@ describe('daylight from one time of day to another', () => {
     const { lightsOut, ...lit } = AMBIENCE
     expect(moonlight(lightsOut)).toBe(1)
     for (const ambience of Object.values(lit)) expect(moonlight(ambience)).toBe(0)
+  })
+})
+
+describe('the graphics setting and the stretch to the screen', () => {
+  it('has a step for each choice but automatic, plainer each time', () => {
+    const { auto, high, medium, low } = GRAPHICS_STEPS
+    expect(auto).toBeNull()
+    expect(high).toBe(0)
+    expect(medium).toBeGreaterThan(high)
+    expect(low).toBe(QUALITY_STEPS.length - 1)
+  })
+
+  it('takes care over a big stretch only, and never at the plainest', () => {
+    const { high, medium, low } = GRAPHICS_STEPS
+    expect(stretchesCrisply(medium, 2)).toBe(true)
+    expect(stretchesCrisply(medium, 1)).toBe(false)
+    expect(stretchesCrisply(high, 2)).toBe(false)
+    expect(stretchesCrisply(low, 2)).toBe(false)
   })
 })

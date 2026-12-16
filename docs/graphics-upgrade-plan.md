@@ -162,11 +162,12 @@ how paint moves, `three/paint.ts` draws it.)
 
 ## Stage 8: the final look
 
-- [ ] 8.1 **Miniature look.** A slight blur at the top and bottom edges of the screen, never over a
+- [x] 8.1 **Miniature look.** A slight blur at the top and bottom edges of the screen, never over a
       station in use, and less when zoomed out. A setting, off until we've tried it in play.
-- [ ] 8.2 **Sharper at low quality.** FSR 1-style upscaling, so lower quality steps look crisp rather
-      than soft. Move this up if players see the picture go blurry.
-- [ ] 8.3 **A graphics setting.** Auto, high, medium or low.
+- [x] 8.2 **Sharper at low quality.** FSR 1-style upscaling, so lower quality steps look crisp rather
+      than soft. On the middle steps only: it costs about a fifth more card time, too much for the
+      plainest step, and at high quality it made thin floor lines look dotted.
+- [x] 8.3 **A graphics setting.** Auto, high, medium or low.
 - [ ] 8.4 **Last pass.** Every weather at every time of day, on a slower computer too.
 
 ## Left out
