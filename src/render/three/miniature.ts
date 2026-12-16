@@ -1,3 +1,4 @@
+import type { Station } from '@/src/sim'
 import type { Camera, ViewSize } from '../camera'
 
 /*
@@ -17,6 +18,35 @@ const WIDEST: SharpBand = { top: 0.24, bottom: 0.8 }
 const ROOM = { above: 250, below: 70 } as const
 /** Full strength at this many screen pixels per world pixel, none at the lower. */
 const SCALE = { none: 0.35, full: 0.75 } as const
+
+/** Close enough to a station to be using it, in tiles from its edge. */
+const AT_WORK = 1
+
+/**
+ * The places (in tiles) to keep sharp: the players, and the back and front corners of every station
+ * one of them stands at, since a wide one reaches well past whoever uses it.
+ */
+export function placesInUse(
+  players: readonly { x: number; y: number }[],
+  stations: readonly Pick<Station, 'x' | 'y' | 'width' | 'height' | 'interactive'>[]
+): { x: number; y: number }[] {
+  const used = stations.filter(
+    ({ x, y, width, height, interactive }) =>
+      interactive &&
+      players.some((p) => {
+        const dx = Math.max(x - p.x, 0, p.x - (x + width))
+        const dy = Math.max(y - p.y, 0, p.y - (y + height))
+        return Math.max(dx, dy) <= AT_WORK
+      })
+  )
+  return [
+    ...players,
+    ...used.flatMap(({ x, y, width, height }) => [
+      { x, y },
+      { x: x + width, y: y + height },
+    ]),
+  ]
+}
 
 /** What stays sharp with players and stations at these heights on screen (CSS pixels). */
 export function sharpBand(

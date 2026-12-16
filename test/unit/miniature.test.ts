@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { easeBand, miniatureStrength, sharpBand } from '@/src/render/three/miniature'
+import { createGame } from '@/src/sim'
+import { worldToScreen } from '@/src/render/iso'
+import { easeBand, miniatureStrength, placesInUse, sharpBand } from '@/src/render/three/miniature'
 
 /* The miniature look: what stays sharp while the top and bottom of the screen blur. */
 
@@ -21,6 +23,40 @@ describe('the miniature look', () => {
       expect(top * view.height).toBeLessThanOrEqual(Math.max(0, y - 100))
       expect(bottom * view.height).toBeGreaterThanOrEqual(Math.min(view.height, y + 40))
     }
+  })
+
+  it('keeps all of every station in the store sharp for whoever stands at it', () => {
+    const { layout } = createGame(1)
+    const used = layout.stations.filter((s) => s.interactive)
+    expect(used.length).toBeGreaterThan(3)
+    for (const { x, y, width, height } of used) {
+      const corners = [
+        { x, y },
+        { x: x + width, y: y + height },
+      ]
+      for (const at of [
+        { x: x + 0.5, y: y - 0.5 },
+        { x: x + width - 0.5, y: y + height + 0.5 },
+      ]) {
+        const places = placesInUse([at], layout.stations)
+        for (const corner of corners) expect(places).toContainEqual(corner)
+        // Wherever the station is on screen.
+        for (const offsetY of [-400, 0, 400]) {
+          const seen = { scale: 1, offsetX: 0, offsetY }
+          const heights = places.map((p) => worldToScreen(p.x, p.y).y + offsetY)
+          const { top, bottom } = sharpBand(heights, seen, view)
+          const front = worldToScreen(x + width, y + height).y + offsetY
+          const back = worldToScreen(x, y).y + offsetY
+          expect(bottom * view.height).toBeGreaterThanOrEqual(Math.min(view.height, front))
+          expect(top * view.height).toBeLessThanOrEqual(Math.max(0, back - 150))
+        }
+      }
+    }
+  })
+
+  it('leaves stations nobody is at to blur', () => {
+    const station = { x: 10, y: 10, width: 2, height: 1, interactive: true }
+    expect(placesInUse([{ x: 3, y: 3 }], [station])).toEqual([{ x: 3, y: 3 }])
   })
 
   it('moves gently, and not at all once there', () => {

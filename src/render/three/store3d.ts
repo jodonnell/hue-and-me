@@ -54,7 +54,7 @@ import { createMaterials } from './materials'
 import { createPours } from './paint'
 import { createPictures } from './pictures'
 import { createPost } from './post'
-import { easeBand, miniatureStrength, sharpBand, type SharpBand } from './miniature'
+import { easeBand, miniatureStrength, placesInUse, sharpBand, type SharpBand } from './miniature'
 import { QUALITY_STEPS, createQualityWatch, stretchesCrisply } from './quality'
 import { createMirror, createReflections } from './reflections'
 import { TILE_PX, TOWARDS_CAMERA, frustumFor, headingOf, holdOffset, rise } from './space'
@@ -564,16 +564,14 @@ export function createStore3d(
 
   /** The miniature look: blur above and below whoever is at work and the stations they use. */
   function updateMiniature(frame: Store3dFrame, deltaMs: number): void {
-    const { state, camera, view, focusStation } = frame
+    const { state, camera, view } = frame
     const strength = miniature() && !contrast ? miniatureStrength(camera.scale) : 0
     if (strength === 0) {
       band = null
       return post.setMiniature(null, 0)
     }
-    const spots = [
-      ...state.players.flatMap(({ id }) => walkers.get(id) ?? []),
-      ...state.layout.stations.filter((s) => s.id === focusStation),
-    ]
+    const players = state.players.flatMap(({ id }) => walkers.get(id) ?? [])
+    const spots = placesInUse(players, state.layout.stations)
     const heights = spots.map(({ x, y }) => worldToScreen(x, y).y * camera.scale + camera.offsetY)
     band = easeBand(band, sharpBand(heights, camera, view), deltaMs)
     post.setMiniature(band, MINIATURE_BLUR_PX * strength * size.ratio)

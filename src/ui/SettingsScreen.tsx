@@ -385,7 +385,8 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
           />
           <p className="form-note">
             Auto graphics draw less when the game runs slowly. The miniature look blurs the top and
-            bottom of the screen a little, so the store looks like a model.
+            bottom of the screen a little, so the store looks like a model. Neither changes the flat
+            store, drawn where 3D can't start.
           </p>
         </section>
 

@@ -6,10 +6,8 @@ import { NoBlending, ShaderMaterial, Vector2 } from 'three'
  * blends along it rather than across.
  *
  * This is the upscaling half of AMD FidelityFX Super Resolution 1.0 (EASU), rewritten for WebGL.
- * Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved. MIT License: permission is
- * granted, free of charge, to use, copy, modify, merge, publish, distribute, sublicense and sell
- * copies of the software, provided this notice is included; it is provided "as is", without warranty
- * of any kind.
+ * Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved. MIT License: the full notice is
+ * in `public/third-party-notices.txt`, which ships with the game.
  */
 
 export const createUpscale = () =>

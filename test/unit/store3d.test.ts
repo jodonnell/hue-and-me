@@ -285,6 +285,14 @@ describe('the quality watch', () => {
     expect([...seen]).toEqual([0, 3, 4])
   })
 
+  it('carries on where it was after a fixed choice, which it is not asked during', () => {
+    const { pass, changes, skip } = game()
+    pass(30, () => 1000 / 60)
+    skip(10 * 60_000)
+    pass(30, () => 1000 / 60)
+    expect(changes).toEqual([])
+  })
+
   it('finds that out before the store opens, if it can', () => {
     expect(game().pass(25, card(1000 / 30, false), true)).toBe(0)
   })
@@ -370,7 +378,7 @@ describe('the graphics setting and the stretch to the screen', () => {
     const { high, medium, low } = GRAPHICS_STEPS
     expect(stretchesCrisply(medium, 2)).toBe(true)
     expect(stretchesCrisply(medium, 1)).toBe(false)
-    expect(stretchesCrisply(high, 2)).toBe(false)
+    for (const screen of [1, 2, 3]) expect(stretchesCrisply(high, screen)).toBe(false)
     expect(stretchesCrisply(low, 2)).toBe(false)
   })
 })
