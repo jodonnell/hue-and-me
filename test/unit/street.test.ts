@@ -1,9 +1,16 @@
-import { MeshStandardMaterial, ShaderLib } from 'three'
+import { MeshBasicMaterial, MeshStandardMaterial, ShaderLib } from 'three'
 import { describe, expect, it } from 'vitest'
 import { createGame } from '@/src/sim'
-import { brushed, createAir, glassy, snowed, translucent } from '@/src/render/three/finishes'
+import {
+  brushed,
+  createAir,
+  glassy,
+  screenLit,
+  snowed,
+  translucent,
+} from '@/src/render/three/finishes'
 import { insideMap } from '@/src/render/three/precipitation'
-import { carsAt, stepStreetlight, streetlightGlow } from '@/src/render/three/street'
+import { carsAt, stepStreetlights, streetlightGlow } from '@/src/render/three/street'
 
 /* Outside the 3D store: its street, and where the weather may fall. */
 
@@ -38,25 +45,27 @@ describe('passing cars', () => {
 })
 
 describe('streetlights', () => {
-  const off = { on: false, sinceMs: -Infinity }
-
-  it('come on at dusk, not all at once, and stay on through small changes', () => {
-    const on = (dark: number) =>
-      Array.from({ length: 10 }, (_, i) => stepStreetlight(off, i, dark, 0).on)
-    expect(on(0.3)).not.toContain(true)
-    expect(on(0.7)).not.toContain(false)
-    expect(new Set(on(0.58)).size).toBe(2)
-    const lit = stepStreetlight(off, 0, 0.7, 5)
-    expect(stepStreetlight(lit, 0, 0.69, 10)).toBe(lit)
-    expect(stepStreetlight(lit, 0, 0.2, 10).on).toBe(false)
+  it('come on at dusk, and stay on through small changes', () => {
+    const off = stepStreetlights(null, 0.3, 0)
+    expect(off.on).toBe(false)
+    const lit = stepStreetlights(off, 0.55, 5000)
+    expect(lit).toEqual({ on: true, sinceMs: 5000 })
+    expect(stepStreetlights(lit, 0.46, 6000)).toBe(lit)
+    expect(stepStreetlights(lit, 0.2, 6000).on).toBe(false)
   })
 
-  it('warm up in a moment, or at once with reduced motion', () => {
-    const lamp = { on: true, sinceMs: 1000 }
-    expect(streetlightGlow(lamp, 1000, false)).toBeLessThan(0.05)
-    expect(streetlightGlow(lamp, 1000, true)).toBe(1)
-    expect(streetlightGlow(lamp, 5000, false)).toBe(1)
-    expect(streetlightGlow(off, 5000, false)).toBe(0)
+  it('warm up in a moment, one after another, or at once with reduced motion', () => {
+    const lit = { on: true, sinceMs: 1000 }
+    const glows = (ms: number, still = false) =>
+      [0, 1, 2, 3].map((i) => streetlightGlow(lit, i, ms, still))
+    expect(glows(1000)).toEqual([0, 0, 0, 0])
+    expect(new Set(glows(2000)).size).toBe(4)
+    expect(glows(4000)).toEqual([1, 1, 1, 1])
+    expect(glows(1000, true)).toEqual([1, 1, 1, 1])
+  })
+
+  it('are already on when the store is drawn at night, as after a rebuild', () => {
+    expect(streetlightGlow(stepStreetlights(null, 1, 5000), 0, 5000, false)).toBe(1)
   })
 })
 
@@ -74,22 +83,21 @@ describe('where rain and snow may fall', () => {
 })
 
 describe('the finishes added to three.js’s shaders', () => {
-  it('all find their place in it, which a new version could move', () => {
-    const { fragmentShader, vertexShader } = ShaderLib.standard
-    const material = () => new MeshStandardMaterial()
-    for (const made of [
-      brushed(material()),
-      glassy(material()),
-      translucent(material(), createAir()),
-      snowed(material(), createAir()),
-    ]) {
-      const shader = { fragmentShader, vertexShader, uniforms: {} }
-      made.onBeforeCompile(shader as never, undefined as never)
-      // The shared functions, and the effect itself: each chunk is kept, with more after it.
-      const added = shader.fragmentShader.split('#include').length
-      expect(added).toBe(fragmentShader.split('#include').length)
-      expect(shader.fragmentShader).not.toBe(fragmentShader)
-      expect(shader.fragmentShader).toMatch(/behind =|float edge =|float rough =|float cover =/)
+  it('all find their place in them, which a new version could move', () => {
+    const standard = () => new MeshStandardMaterial()
+    const air = createAir()
+    const cases = [
+      [brushed(standard()), ShaderLib.standard, [/float rough =/]],
+      [glassy(standard()), ShaderLib.standard, [/float edge =/]],
+      [snowed(standard(), air), ShaderLib.standard, [/float cover =/]],
+      [translucent(standard(), air), ShaderLib.standard, [/float behind =/, /vec2 sway =/]],
+      [screenLit(new MeshBasicMaterial(), air), ShaderLib.basic, [/float sweep =/, /vUp = mv/]],
+    ] as const
+    for (const [material, { vertexShader, fragmentShader }, effects] of cases) {
+      const shader = { vertexShader, fragmentShader, uniforms: {} }
+      material.onBeforeCompile(shader as never, undefined as never)
+      const code = shader.vertexShader + shader.fragmentShader
+      for (const effect of effects) expect(code).toMatch(effect)
     }
   })
 })

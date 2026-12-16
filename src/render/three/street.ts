@@ -73,35 +73,41 @@ export function carsAt(nowMs: number, width: number): [Car | null, Car | null] {
   return [lane(0), lane(1)]
 }
 
-/** When streetlight `i` comes on: how dark it has to be (0..1), each a little different. */
-const comesOn = (i: number) => 0.5 + 0.16 * hash(i, 41)
-/** Once on, one stays on until it's clearly lighter. */
+/** How dark it has to be (0..1) for the streetlights, and how much lighter before they go off. */
+const COMES_ON = 0.5
 const STAYS = 0.08
 const WARM_MS = 1100
+/** They don't all start in the same instant: the last is this much after the first. */
+const STAGGER_MS = 900
 
-export interface Streetlight {
+export interface Streetlights {
   on: boolean
-  /** When it came on. */
+  /** When they came on. */
   sinceMs: number
 }
 
-/** Streetlight `i` in this much `dark`. */
-export function stepStreetlight(
-  lamp: Streetlight,
-  i: number,
+/** The streetlights in this much `dark`. From nothing (`null`) they're as they should be already. */
+export function stepStreetlights(
+  now: Streetlights | null,
   dark: number,
   nowMs: number
-): Streetlight {
-  const on = dark > comesOn(i) - (lamp.on ? STAYS : 0)
-  return on === lamp.on ? lamp : { on, sinceMs: nowMs }
+): Streetlights {
+  const on = dark > COMES_ON - (now?.on ? STAYS : 0)
+  if (now?.on === on) return now
+  return { on, sinceMs: now ? nowMs : -Infinity }
 }
 
-/** How bright it is (0..1): two slow, dim stutters as it warms up (none if `still`). */
-export function streetlightGlow(lamp: Streetlight, nowMs: number, still: boolean): number {
-  if (!lamp.on) return 0
-  const t = (nowMs - lamp.sinceMs) / WARM_MS
-  if (still || t >= 1 || t < 0) return 1
-  return t * (0.65 + 0.35 * Math.cos(t * Math.PI * 4))
+/** How bright number `i` is (0..1): two slow, dim stutters as it warms up (none if `still`). */
+export function streetlightGlow(
+  lights: Streetlights,
+  i: number,
+  nowMs: number,
+  still: boolean
+): number {
+  if (!lights.on) return 0
+  const t = (nowMs - lights.sinceMs - hash(i, 41) * STAGGER_MS) / WARM_MS
+  if (still || t >= 1) return 1
+  return t <= 0 ? 0 : t * (0.65 + 0.35 * Math.cos(t * Math.PI * 4))
 }
 
 export interface Street {
@@ -144,7 +150,7 @@ export function createStreet(
   const iron = { color: shadeOf(PALETTE.lampShade), finish: 'satin' } as const
   const bulbShape = new SphereGeometry(0.15, 12, 8)
   own.push(bulbShape)
-  const bulbs: { material: MeshBasicMaterial; state: Streetlight }[] = []
+  const bulbs: MeshBasicMaterial[] = []
   const bulb = (x: number, z: number, height: number, shape: BufferGeometry) => {
     const material = new MeshBasicMaterial()
     own.push(material)
@@ -160,10 +166,7 @@ export function createStreet(
     posts.tube({ u: x, v: z, r: 0.12, rTop: 0.07, z0: GROUND, h: 8, sides: 8 }, iron)
     const top = GROUND + LAMP_HEIGHT
     posts.tube({ u: x, v: z, r: 0.24, rTop: 0.05, z0: top + 8, h: 9, sides: 12 }, iron)
-    bulbs.push({
-      material: bulb(x, z, rise(top + 3), bulbShape),
-      state: { on: false, sinceMs: -Infinity },
-    })
+    bulbs.push(bulb(x, z, rise(top + 3), bulbShape))
   }
   const lampPosts = posts.build(materials)
   group.add(lampPosts)
@@ -246,20 +249,21 @@ export function createStreet(
   }
 
   const warm = new Color(0xffd9a0)
+  let lights: Streetlights | null = null
   return {
     group,
     update(dark, nowMs, still) {
+      const now = (lights = stepStreetlights(lights, dark, nowMs))
       let glow = 0
       bulbs.forEach((lamp, i) => {
-        lamp.state = stepStreetlight(lamp.state, i, dark, nowMs)
-        const bright = streetlightGlow(lamp.state, nowMs, still)
+        const bright = streetlightGlow(now, i, nowMs, still)
         glow += bright / bulbs.length
-        lamp.material.color.copy(warm).multiplyScalar(0.12 + 3.2 * bright)
+        lamp.color.copy(warm).multiplyScalar(0.12 + 3.2 * bright)
       })
       light.uLamps.value.set(first, LAMP_EVERY, front + STREET.lamps, glow)
-      const now = still ? [null, null] : carsAt(nowMs, layout.width)
+      const passing = still ? [null, null] : carsAt(nowMs, layout.width)
       cars.forEach(({ root, bodies, headlight, tail, lane }, i) => {
-        const car = now[i]
+        const car = passing[i]
         root.visible = car !== null
         const beams = light.uCars.value[i]
         if (!car) return void beams.set(0, front + lane, 1, 0)

@@ -5,7 +5,7 @@ import { Vector3, type Material, type MeshBasicMaterial, type MeshStandardMateri
  * edges on glass, and light through leaves. Each is a few sums per pixel, with no extra drawing.
  */
 
-/** People near enough to a plant to stir it. */
+/** The most people who stir the plants they pass at once. */
 export const MOST_STIRRING = 6
 
 /** What moves the materials: the weather, and people walking by. Shared by them all. */
@@ -15,6 +15,8 @@ export interface Air {
   uWind: { value: number }
   /** Time in ms, which stands still with reduced motion. */
   uTime: { value: number }
+  /** Whether light sweeps down the screens (0 or 1). */
+  uSweep: { value: number }
   /** Where people are walking (x, z in tiles), and how briskly (0..1). */
   uWalkers: { value: Vector3[] }
 }
@@ -23,6 +25,7 @@ export const createAir = (): Air => ({
   uSnow: { value: 0 },
   uWind: { value: 0 },
   uTime: { value: 0 },
+  uSweep: { value: 0 },
   uWalkers: { value: Array.from({ length: MOST_STIRRING }, () => new Vector3()) },
 })
 
@@ -91,7 +94,7 @@ export function glassy(material: MeshStandardMaterial): MeshStandardMaterial {
   return extend(material, 'glassy', PLACE, {
     opaque_fragment: /* glsl */ `
       {
-        float edge = pow(1.0 - abs(dot(normal, normalize(vec3(0.0, 0.0, 1.0)))), 2.5);
+        float edge = pow(max(0.0, 1.0 - abs(normal.z)), 2.5);
         vec3 place = placeOf(vViewPosition);
         // Flat panes have no edges to catch the light, so they get slanting bands of it.
         float slant = fract((place.x + place.z) * 1.1 - place.y * 1.5);
@@ -136,6 +139,7 @@ export function snowed(material: MeshStandardMaterial, air: Air): MeshStandardMa
 export function screenLit(material: MeshBasicMaterial, air: Air): MeshBasicMaterial {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = air.uTime
+    shader.uniforms.uSweep = air.uSweep
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying float vUp;')
       .replace(
@@ -145,12 +149,15 @@ export function screenLit(material: MeshBasicMaterial, air: Air): MeshBasicMater
         vUp = mvPosition.y;`
       )
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vUp;\nuniform float uTime;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying float vUp;\nuniform float uTime;\nuniform float uSweep;'
+      )
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         float sweep = fract(vUp * 0.9 + uTime * 0.0003);
-        diffuseColor.rgb *= 1.0 + 0.45 * smoothstep(0.0, 0.08, sweep) *
+        diffuseColor.rgb *= 1.0 + 0.45 * uSweep * smoothstep(0.0, 0.08, sweep) *
                             (1.0 - smoothstep(0.08, 0.16, sweep));`
       )
   }

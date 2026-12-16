@@ -217,7 +217,8 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
     edge.intensity = EDGE.strength * (0.7 + 0.5 * late)
     scene.environmentIntensity = REFLECTION * brightness * dusk
     // A grey day makes the lamps count for more.
-    dark = Math.max(late, night, grey * 0.75)
+    // (It stays light outside until the last third of the day.)
+    dark = Math.max(late ** 2, night, grey * 0.75)
     const evening = lit * (0.8 + 0.45 * Math.max(late, grey * 0.8))
     for (const child of lamps.children) {
       if (child instanceof PointLight) child.intensity = LAMP.strength * evening

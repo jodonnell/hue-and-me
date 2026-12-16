@@ -6,6 +6,7 @@ import {
   PCFShadowMap,
   Scene,
   WebGLRenderer,
+  Vector3,
 } from 'three'
 import {
   activePours,
@@ -46,7 +47,7 @@ import { createCanModels, type CanModel } from './cans'
 import { createFigures, type Figure } from './characters'
 import type { FloorMark } from './floorMarks'
 import { createLights } from './lights'
-import { MOST_STIRRING, createAir } from './finishes'
+import { createAir } from './finishes'
 import { rattle } from './liveliness'
 import { createMaterials } from './materials'
 import { createPours } from './paint'
@@ -441,19 +442,48 @@ export function createStore3d(
     for (const ring of rings.slice(marks.length)) ring.group.visible = false
   }
 
-  /** Leaves lean away from whoever walks past: the first few who are moving will do. */
+  /** Leaves lean away from whoever walks past: the briskest few. */
+  const strides = new Map<string, Vector3>()
   function stir(deltaMs: number): void {
     const fade = Math.exp(-deltaMs / 220)
-    let i = 0
-    for (const walker of walkers.values()) {
-      if (i === MOST_STIRRING) break
-      const place = air.uWalkers.value[i++]
-      const far = Math.hypot(walker.x - place.x, walker.y - place.y)
-      // (Someone else's place in the list, or a new day, isn't a stride.)
+    for (const id of strides.keys()) if (!walkers.has(id)) strides.delete(id)
+    for (const { id, x, y } of walkers.values()) {
+      const last = strides.get(id)
+      if (!last) {
+        strides.set(id, new Vector3(x, y, 0))
+        continue
+      }
+      const far = Math.hypot(x - last.x, y - last.y)
+      // (A jump, on a new day, isn't a stride.)
       const brisk = far > 0.5 ? 0 : Math.min(1, (far / Math.max(1, deltaMs)) * 400)
-      place.set(walker.x, walker.y, deltaMs > 0 ? Math.max(brisk, place.z * fade) : 0)
+      last.set(x, y, deltaMs > 0 ? Math.max(brisk, last.z * fade) : 0)
     }
-    while (i < MOST_STIRRING) air.uWalkers.value[i++].z = 0
+    const briskest = [...strides.values()].sort((a, b) => b.z - a.z)
+    air.uWalkers.value.forEach((place, i) => {
+      if (briskest[i]) place.copy(briskest[i])
+      else place.z = 0
+    })
+  }
+
+  /** The shaking machines' moves, and what they pass on to whatever stands beside them. */
+  function rattled({ state, offsets }: Store3dFrame): ReadonlyMap<string, StationOffset> {
+    const shaking = state.layout.stations.filter((s) => offsets.get(s.id)?.moveStation)
+    if (shaking.length === 0) return offsets
+    const all = new Map(offsets)
+    for (const station of state.layout.stations) {
+      if (all.has(station.id)) continue
+      let [dx, dy] = [0, 0]
+      for (const shaker of shaking) {
+        const share = rattle(shaker, station)
+        const by = offsets.get(shaker.id)
+        if (!by || share === 0) continue
+        // (Back when it goes forth, so it looks knocked rather than joined on.)
+        dx -= by.dx * share
+        dy += by.dy * share
+      }
+      if (dx !== 0 || dy !== 0) all.set(station.id, { dx, dy, moveStation: true })
+    }
+    return all
   }
 
   /** The sun's place in the day, and its light through the windows and the (sliding) doors. */
@@ -493,9 +523,12 @@ export function createStore3d(
     street?.update(lights.dark(), nowMs, still)
     falling?.update(weather, lights.spill(), contrast ? 0 : lights.night(), nowMs, still)
     air.uSnow.value = weather.white
-    air.uWind.value = weather.wind
-    air.uTime.value = still ? 0 : nowMs % 10_000_000
-    stir(still ? 0 : deltaMs)
+    // Reduced motion and high contrast keep leaves and screens still.
+    const calm = still || contrast
+    air.uWind.value = calm ? 0 : weather.wind
+    air.uTime.value = calm ? 0 : nowMs % 10_000_000
+    air.uSweep.value = calm ? 0 : 1
+    stir(calm ? 0 : deltaMs)
   }
 
   function fit(view: ViewSize, camera: Camera, most: number): void {
@@ -580,7 +613,8 @@ export function createStore3d(
       return { dx: x, dy: y, behind: false }
     },
     draw(frame) {
-      const { state, offsets } = frame
+      const { state } = frame
+      const offsets = rattled(frame)
       const { phase } = state.day
       const resting = phase === 'beforeOpening' || phase === 'results'
       const step = fixedQuality() ?? watch.frame(frame.nowMs, resting, window.devicePixelRatio)
@@ -594,33 +628,16 @@ export function createStore3d(
         renderer.setClearColor(contrast ? CONTRAST_BACKGROUND : PALETTE.background)
       }
       updateStock(state)
-      const shaking = state.layout.stations.filter((s) => offsets.get(s.id)?.moveStation)
-      for (const station of state.layout.stations) {
-        const { id } = station
-        const entry = stations.get(id)
-        if (!entry) continue
+      for (const [id, entry] of stations) {
         const offset = offsets.get(id)
-        if (offset?.moveStation) nudge(entry.root, entry.home, offset)
-        else {
-          // A running shaker rattles what stands beside it.
-          let [dx, dy] = [0, 0]
-          for (const shaker of shaking) {
-            const share = rattle(shaker, station)
-            const by = offsets.get(shaker.id)
-            if (!by || share === 0) continue
-            // (Back when it goes forth, so it looks knocked rather than joined on.)
-            dx -= by.dx * share
-            dy += by.dy * share
-          }
-          nudge(entry.root, entry.home, { dx, dy, moveStation: true })
-        }
+        nudge(entry.root, entry.home, offset?.moveStation ? offset : undefined)
         const lit = id === frame.focusStation
         if (lit !== entry.lit) {
           entry.lit = lit
           setLit(entry.root, lit, materials)
         }
       }
-      updateCans(frame)
+      updateCans({ ...frame, offsets })
       updateCarried(state)
       updateRings(frame.marks)
       frame.doors.forEach(({ door, openness, sign }, i) => {
