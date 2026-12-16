@@ -61,12 +61,16 @@ playable, so we can stop after any of them.
       limit, and trying the better picture again eight seconds later. Now only lasting slowness
       counts, and the better picture comes back between days (`three/quality.ts`).
 
-- [ ] 0.3 **True paint colours.** Compare every paint in the morning, at sunset and at lights out. If
+- [x] 0.3 **True paint colours.** Compare every paint in the morning, at sunset and at lights out. If
       the golden light shifts them too far, light the paint in cans (and the swatches) with a more
       neutral light than the room. Seen in 0.1: blue turns lavender at closing time, and the black
-      canister looks brown by a lamp. (Started with stage 1: paint in cans, canisters and streams
-      keeps its own colour, `trueColor` in `three/paint.ts`. Left: the swatches, and comparing every
-      paint.)
+      canister looks brown by a lamp. (Done: paint in cans,
+      canisters and streams keeps its own colour, `trueColor` in `three/paint.ts`, and is drawn over
+      the sunbeams, which turned navy purple. All 23 colours compared at midday, closing time and
+      lights out. The wall's swatch poster is only decoration and takes the room's light.)
+- [x] 0.4 **Room for more.** Cans, people and stations are drawn in batches (`three/batching.ts`):
+      about 1,700 draws a frame became 460 in the busy store, and `script` fell by a fifth or more
+      (6.4 to 5.0 ms at 1×, midday). `card` barely moved (7.3 to 6.9), so it's still the limit at 2×.
 
 ## Stage 1: liquid paint
 
@@ -84,7 +88,7 @@ how paint moves, `three/paint.ts` draws it.)
 - [x] 1.4 **Swirls.** A new pigment lands as a ribbon of its own colour and swirls into the rest, done
       in the paint's shader. It settles to the true mixed colour about a second after pouring stops,
       so the player can judge it.
-- [ ] 1.5 **Wet and dry.** Wet paint gleams; each sheen, matte to high gloss, is clearly different
+- [x] 1.5 **Wet and dry.** Wet paint gleams; each sheen, matte to high gloss, is clearly different
       under the lamps.
 - [x] 1.6 **Splashes.** A few droplets on pouring, and small glossy splats round the mixer that fade
       within seconds. (Real spills to mop are a gameplay idea, in `ideas.md`.)

@@ -33,6 +33,7 @@ import { shelfSlotSpots, slotSpot } from '../scene'
 import { doorAlpha, entranceDoorways, type Doorway } from '../storeDecor'
 import { supplyLabels, type CarriedSupply } from '../supplyLabels'
 import { supplyStock } from '../supplyStock'
+import { createCrowd, createFixtures } from './batching'
 import { Builder, removeObject, setLit } from './builder'
 import {
   createBuilding,
@@ -133,6 +134,19 @@ function highLight(layout: StoreLayout): LightOpening[] {
   return shafts
 }
 
+/** Drawn, too small to see, when there are no rings: their shader is then ready for the first. */
+const NO_RING: FloorMark = {
+  x: 0,
+  y: 0,
+  width: 1,
+  height: 1,
+  radius: 0.1,
+  scale: 1e-5,
+  color: 0,
+  alpha: 0,
+  fill: 0,
+}
+
 interface StationEntry {
   root: Group
   home: { x: number; z: number }
@@ -156,6 +170,8 @@ export function createStore3d(
   host.appendChild(canvas)
 
   const scene = new Scene()
+  // Worked out once a frame, not each time the store is drawn in it.
+  scene.matrixWorldAutoUpdate = false
   const eye = new OrthographicCamera(-1, 1, 1, -1, 1, CAMERA_DISTANCE * 2)
   eye.position
     .set(TOWARDS_CAMERA.x, TOWARDS_CAMERA.y, TOWARDS_CAMERA.z)
@@ -171,8 +187,10 @@ export function createStore3d(
   const materials = createMaterials(mirror)
   const pictures = createPictures()
   const lights = createLights(scene, renderer)
-  const figures = createFigures(materials)
-  const canModels = createCanModels(materials, config)
+  const crowd = createCrowd(scene)
+  const fixtures = createFixtures(scene, materials)
+  const figures = createFigures(materials, crowd)
+  const canModels = createCanModels(materials, config, crowd)
   const pours = createPours(scene)
   const effects = createEffectTracker(config)
 
@@ -218,6 +236,7 @@ export function createStore3d(
         lit: false,
       })
     }
+    fixtures.build([...stations.values()].map((entry) => entry.root))
     // Rings where cans go on the shelves.
     const spots = new Builder()
     for (const { spot } of shelfSlotSpots(layout)) {
@@ -355,7 +374,8 @@ export function createStore3d(
   }
 
   /** Puts this frame's rings on the floor, reusing last frame's shapes where they fit. */
-  function updateRings(marks: readonly FloorMark[]): void {
+  function updateRings(wanted: readonly FloorMark[]): void {
+    const marks = wanted.length > 0 ? wanted : [NO_RING]
     marks.forEach((mark, i) => {
       const { width: w, height: h, radius } = mark
       const key = `${w}/${h}/${radius}`
@@ -541,6 +561,9 @@ export function createStore3d(
       if (surroundings) surroundings.mesh.visible = !contrast
       mirror.uMirrorOn.value = mirrored ? 1 : 0
       renderer.shadowMap.needsUpdate = true
+      scene.updateMatrixWorld()
+      crowd.update()
+      fixtures.update()
       if (mirrored && building && surroundings) {
         reflections.render(scene, eye, [building.floor, surroundings.mesh, sunlight.group])
       }
@@ -573,6 +596,8 @@ export function createStore3d(
       pours.destroy()
       canModels.destroy()
       figures.destroy()
+      crowd.destroy()
+      fixtures.destroy()
       lights.destroy()
       pictures.destroy()
       materials.destroy()

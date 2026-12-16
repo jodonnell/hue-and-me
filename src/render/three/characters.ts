@@ -12,6 +12,7 @@ import { CUSTOMER_LOOKS, LOOKS } from '../art/characters'
 import type { CharacterLook } from '../artKeys'
 import { RIG_CONFIG, stepBlend } from '../characterRig'
 import { PALETTE, shade } from '../palette'
+import type { Crowd } from './batching'
 import { Builder, type Look } from './builder'
 import type { Materials } from './materials'
 import { HOLD, rise, turnTowards } from './space'
@@ -218,7 +219,7 @@ export interface Figures {
 
 const DOWN = new Vector3(0, -1, 0)
 
-export function createFigures(materials: Materials): Figures {
+export function createFigures(materials: Materials, crowd: Crowd): Figures {
   const shapes = new Map<string, PartShapes>()
   // One matte skin for everyone: solid people share it, fading ones get a see-through copy.
   const solid = materials.get('matte') as MeshStandardMaterial
@@ -250,6 +251,7 @@ export function createFigures(materials: Materials): Figures {
       const made = new Mesh(geometry, solid)
       made.castShadow = made.receiveShadow = true
       meshes.push(made)
+      crowd.add(made)
       return made
     }
     const group = new Group()
@@ -277,6 +279,8 @@ export function createFigures(materials: Materials): Figures {
     group.add(...legs, body)
 
     let faded: MeshStandardMaterial | null = null
+    /** See-through people can't be drawn with the crowd (`batching.ts`). */
+    let drawnAlone = false
     let heading: number | null = null
     let walk = 0
     let walkMs = 0
@@ -292,6 +296,13 @@ export function createFigures(materials: Materials): Figures {
         faded ??= solid.clone()
         faded.transparent = true
         faded.opacity = opacity
+      }
+      if (seeThrough !== drawnAlone) {
+        drawnAlone = seeThrough
+        for (const m of meshes) {
+          if (seeThrough) crowd.remove(m)
+          else crowd.add(m)
+        }
       }
       for (const m of meshes) {
         m.material = seeThrough && faded ? faded : solid
@@ -349,6 +360,7 @@ export function createFigures(materials: Materials): Figures {
       heading: () => heading ?? 0,
       bob: () => bob,
       destroy() {
+        for (const m of meshes) crowd.remove(m)
         group.removeFromParent()
         faded?.dispose()
       },

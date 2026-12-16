@@ -3,6 +3,7 @@ import { SEALED_STATES, canBeHammered, type Can, type Config } from '@/src/sim'
 import { ART_HEIGHTS } from '../artHeights'
 import { baseIngredient, baseLookKey, canPaintLook, parseBaseLookKey } from '../baseLook'
 import { PALETTE, shade } from '../palette'
+import type { Crowd } from './batching'
 import { Builder, type Look } from './builder'
 import type { Finish, Materials } from './materials'
 import {
@@ -114,7 +115,7 @@ export interface CanModels {
   destroy(): void
 }
 
-export function createCanModels(materials: Materials, config: Config): CanModels {
+export function createCanModels(materials: Materials, config: Config, crowd: Crowd): CanModels {
   const shapes = new Map<string, Parts>()
   const shape = (key: string, build: (b: Builder) => void): Parts => {
     let parts = shapes.get(key)
@@ -126,11 +127,15 @@ export function createCanModels(materials: Materials, config: Config): CanModels
     }
     return parts
   }
-  const fill = (group: Group, parts: Parts) => {
+  const empty = (group: Group) => {
+    for (const child of group.children) if (child instanceof Mesh) crowd.remove(child)
     group.clear()
+  }
+  const fill = (group: Group, parts: Parts) => {
+    empty(group)
     for (const { finish, geometry } of parts) {
       const mesh = new Mesh(geometry, materials.get(finish))
-      mesh.castShadow = mesh.receiveShadow = true
+      crowd.add(mesh)
       group.add(mesh)
     }
   }
@@ -202,6 +207,7 @@ export function createCanModels(materials: Materials, config: Config): CanModels
         },
         level: () => level,
         destroy() {
+          for (const part of [body, inside, cover]) empty(part)
           group.removeFromParent()
           paint.destroy()
         },

@@ -50,6 +50,9 @@ export function trueColor<M extends MeshStandardMaterial>(material: M): M {
   return material
 }
 
+/** Past every sunbeam and lamp glow (`sunlight.ts`, `lights.ts`). */
+const OVER_BEAMS = 10
+
 export interface PaintSurface {
   mesh: Mesh
   setPaint(color: number, gloss: number): void
@@ -78,15 +81,22 @@ export function createPaintSurface(shape: BufferGeometry, r: number): PaintSurfa
     uSwirl: { value: 0 },
     uTurn: { value: 0 },
     uTime: { value: 0 },
+    uGloss: { value: 1 },
+    // (Not written into the shader: every surface shares one, whatever its size.)
+    uRadius: { value: r },
   }
-  const material = new MeshPhysicalMaterial()
+  // Drawn after the sunbeams and the lamps' haze: seen through one, navy paint would look purple.
+  const material = new MeshPhysicalMaterial({ transparent: true })
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vPaint;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec2 vPaint;\nuniform float uRadius;'
+      )
       .replace(
         '#include <begin_vertex>',
-        `#include <begin_vertex>\nvPaint = position.xz / ${r.toFixed(4)};`
+        '#include <begin_vertex>\nvPaint = position.xz / uRadius;'
       )
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -98,6 +108,7 @@ export function createPaintSurface(shape: BufferGeometry, r: number): PaintSurfa
         uniform float uSwirl;
         uniform float uTurn;
         uniform float uTime;
+        uniform float uGloss;
         // How much new pigment lies here: a ribbon wound up from the middle, thinning as they go.
         float ribbon(vec2 at) {
           float out_ = length(at);
@@ -128,9 +139,22 @@ export function createPaintSurface(shape: BufferGeometry, r: number): PaintSurfa
         }`
       )
       .replace(DIFFUSE_LINE, TRUE_COLOR)
+      .replace(
+        '#include <opaque_fragment>',
+        /* glsl */ `
+        // A bright curve along the far wall, longer and crisper the glossier, so each sheen tells
+        // apart: a can is too small on screen for real reflections to.
+        float off = abs(atan(vPaint.y + 0.12, -vPaint.x));
+        float blur = 0.55 - 0.45 * uGloss;
+        float along = 1.0 - smoothstep(1.25 * uGloss - blur, 1.25 * uGloss, off);
+        float across = 1.0 - smoothstep(0.02, 0.08 + 0.12 * blur, abs(length(vPaint) - 0.68));
+        outgoingLight += vec3(0.85 * uGloss * uGloss * along * across);
+        #include <opaque_fragment>`
+      )
   }
   material.customProgramCacheKey = () => 'paintSurface'
   const mesh = new Mesh(shape, material)
+  mesh.renderOrder = OVER_BEAMS
   mesh.receiveShadow = true
   return {
     mesh,
@@ -139,6 +163,7 @@ export function createPaintSurface(shape: BufferGeometry, r: number): PaintSurfa
       // From chalky to wet glass, so the sheens tell apart.
       material.roughness = 0.9 - 0.68 * gloss
       material.clearcoat = gloss
+      uniforms.uGloss.value = gloss
       material.clearcoatRoughness = 0.32 - 0.26 * gloss
     },
     setMotion({ ripple, swirl, turn }, streak, nowMs) {

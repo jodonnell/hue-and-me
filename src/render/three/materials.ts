@@ -32,7 +32,7 @@ export type Finish =
   | 'glow'
 
 /** How much brighter the station in the player's focus is drawn (as the 2D view's filter). */
-const LIT = 1.3
+export const LIT = 1.3
 
 export interface Materials {
   get(finish: Finish, lit?: boolean): Material

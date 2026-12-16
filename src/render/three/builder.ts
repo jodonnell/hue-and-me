@@ -218,6 +218,7 @@ export function setLit(object: Object3D, lit: boolean, materials: Materials): vo
   object.traverse((child) => {
     if (child instanceof Mesh && child.userData.finish) {
       child.material = materials.get(child.userData.finish as Finish, lit)
+      child.userData.lit = lit
     }
   })
 }
