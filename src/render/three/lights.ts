@@ -22,6 +22,7 @@ import {
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { StoreLayout } from '@/src/sim'
 import type { Ambience } from '../lighting'
+import { entranceDoorways } from '../storeDecor'
 import type { Building, LampSpot } from './building'
 import { TOWARDS_CAMERA, rise } from './space'
 import { MOON, daylightAt, moonlight, stepDaylight, sunAt, type Sun } from './sun'
@@ -77,6 +78,10 @@ export interface Lights {
   sunlight(): { sun: Sun; strength: number }
   /** The light the store spills on the ground round it. */
   spill(): Color
+  /** How dark it is outside (0..1). */
+  dark(): number
+  /** How far the moon is up (0..1). */
+  night(): number
   /** The light on what's seen through the windows. */
   outside(): Color
   destroy(): void
@@ -91,7 +96,6 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
   sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP)
   sun.shadow.bias = -0.0004
   sun.shadow.normalBias = 0.025
-  sun.shadow.radius = 3.5
   const lamps = new Group()
   scene.add(sky, edge, sun, sun.target, lamps)
 
@@ -108,6 +112,13 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
     map: glow,
     blending: AdditiveBlending,
     depthWrite: false,
+  })
+  const doorway = new SpriteMaterial({
+    color: 0xe8dcc8,
+    map: glow,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    opacity: 0,
   })
   const wash = new MeshBasicMaterial({
     color: LAMP.color,
@@ -156,6 +167,7 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
   let ambience: Ambience | null = null
   let weather = WEATHER_LOOKS.clear
   let flash = 0
+  let dark = 0
   let daylight = daylightAt({ progress: 0, night: false })
   let layoutSize = { width: 1, height: 1 }
   let shining = { sun: sunAt(0), strength: 1 }
@@ -192,6 +204,9 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
     const strength = (moonlit ? night : Math.min(1, day)) * fade * weather.sun + flash
     shining = { sun: now, strength: moonlit ? strength * 0.35 : strength }
     aim(now)
+    // Clouds spread the light, so shadows blur; lightning's are the sharpest.
+    const spread = (1 - weather.sun) * (1 - flash)
+    sun.shadow.radius = 3.5 + 7 * spread - 1.5 * flash
     sun.color.set(now.color)
     sun.intensity = now.strength * strength + LIGHTNING.strength * flash
     // The sky's light goes down with the sun, so the lamps take over.
@@ -202,10 +217,12 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
     edge.intensity = EDGE.strength * (0.7 + 0.5 * late)
     scene.environmentIntensity = REFLECTION * brightness * dusk
     // A grey day makes the lamps count for more.
+    dark = Math.max(late, night, grey * 0.75)
     const evening = lit * (0.8 + 0.45 * Math.max(late, grey * 0.8))
     for (const child of lamps.children) {
       if (child instanceof PointLight) child.intensity = LAMP.strength * evening
     }
+    doorway.opacity = 0.2 * weather.fog * (0.4 + 0.6 * lit)
     halo.opacity = 0.26 * evening * (1 + 0.7 * weather.fog)
     wash.opacity = 0.22 * evening
     cone.uniforms.uStrength.value = 0.3 * evening
@@ -252,6 +269,14 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
         child.removeFromParent()
       }
       bulbs = building.bulbs
+      // In fog, the light from the doorways hangs in the air.
+      for (const door of entranceDoorways(layout)) {
+        const sprite = new Sprite(doorway)
+        sprite.scale.set(door.width * 3, door.width * 2, 1)
+        sprite.position.set(door.x + door.width / 2, 1.2, door.y + 2)
+        sprite.renderOrder = 4
+        lamps.add(sprite)
+      }
       building.lamps.forEach((spot, i) => addLamp(spot, i < MOST_LAMPS))
       layoutSize = { width: layout.width, height: layout.height }
       aim(shining.sun)
@@ -267,6 +292,8 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
     },
     sunlight: () => shining,
     spill: () => spill,
+    dark: () => dark,
+    night: () => (ambience ? moonlight(ambience) : 0),
     outside: () => outside,
     destroy() {
       for (const item of [
@@ -276,6 +303,7 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
         environment,
         glow,
         halo,
+        doorway,
         wash,
         washShape,
         cone,

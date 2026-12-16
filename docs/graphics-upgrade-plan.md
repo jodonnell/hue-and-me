@@ -65,8 +65,8 @@ playable, so we can stop after any of them.
       the golden light shifts them too far, light the paint in cans (and the swatches) with a more
       neutral light than the room. Seen in 0.1: blue turns lavender at closing time, and the black
       canister looks brown by a lamp. (Done: paint in cans,
-      canisters and streams keeps its own colour, `trueColor` in `three/paint.ts`, and is drawn over
-      the sunbeams, which turned navy purple. All 23 colours compared at midday, closing time and
+      canisters and streams keeps its own colour, `trueColor` in `three/paint.ts`, and paint in cans
+      is drawn over the sunbeams, which turned navy purple. All 23 colours compared at midday, closing time and
       lights out. The wall's swatch poster is only decoration and takes the room's light.)
 - [x] 0.4 **Room for more.** Cans, people and stations are drawn in batches (`three/batching.ts`):
       about 1,700 draws a frame became 460 in the busy store, and `script` fell by a fifth or more
@@ -126,11 +126,14 @@ how paint moves, `three/paint.ts` draws it.)
 
 ## Stage 4: the street outside
 
-- [ ] 4.1 **A pavement and road** round the store, dark and simple, so the store stays the brightest
+- [x] 4.1 **A pavement and road** round the store, dark and simple, so the store stays the brightest
       thing on screen. It must fit every store size and expansion.
-- [ ] 4.2 **Streetlights** that flicker on at dusk.
-- [ ] 4.3 **Passing cars.** Headlights sweep across the ground and through the doors in the evening.
-- [ ] 4.4 **Small life.** Fireflies on clear nights, drifting leaves on windy days.
+- [x] 4.2 **Streetlights** that flicker on at dusk.
+- [x] 4.3 **Passing cars.** Headlights sweep across the ground and through the doors in the evening.
+- [x] 4.4 **Small life.** Fireflies on clear nights, drifting leaves on windy days.
+
+      The street's cost: nothing measurable at 2× (13.1 and 12.2 ms of the card's time, against 12.9
+      and 12.6); perhaps 1 ms at 1× (9.6 and 10.3, against 9.3 and 8.4), where there's room.
 
 ## Stage 5: bounced light
 

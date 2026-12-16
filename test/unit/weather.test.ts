@@ -21,6 +21,11 @@ describe('the forecast', () => {
     for (const weather of WEATHERS) expect(share(weather)).toBeGreaterThan(0.04)
   })
 
+  it('stays what it was from version to version', () => {
+    const week = Array.from({ length: 8 }, (_, i) => weatherOn(7, i + 1))
+    expect(week).toEqual(['clear', 'clear', 'clear', 'cloudy', 'clear', 'clear', 'clear', 'clear'])
+  })
+
   it('differs from game to game and day to day', () => {
     const fortnight = (seed: number) =>
       Array.from({ length: 14 }, (_, i) => weatherOn(seed, i + 2)).join()

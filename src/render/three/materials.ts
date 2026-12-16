@@ -7,7 +7,7 @@ import {
   type Material,
   type MeshStandardMaterialParameters,
 } from 'three'
-import { brushed, glassy, translucent } from './finishes'
+import { brushed, glassy, snowed, translucent } from './finishes'
 import { trueColor } from './paint'
 import { polish, type Mirror } from './reflections'
 import { grainTexture, stoneTexture, subwayTexture } from './textures'
@@ -21,6 +21,8 @@ import { grainTexture, stoneTexture, subwayTexture } from './textures'
 export type Finish =
   | 'matte'
   | 'satin'
+  /** Satin out in the weather: snow settles on it. */
+  | 'outdoors'
   | 'gloss'
   | 'paint'
   | 'metal'
@@ -44,8 +46,10 @@ export interface Materials {
 /** How bright screens and lights are against white: over 1, so they glow (`post.ts`). */
 const GLOW = 1.5
 
-/** `mirror` is what the floors reflect (`reflections.ts`). */
-export function createMaterials(mirror: Mirror): Materials {
+/**
+ * `mirror` is what the floors reflect (`reflections.ts`), `snow` how deep it lies outdoors (0..1).
+ */
+export function createMaterials(mirror: Mirror, snow = { value: 0 }): Materials {
   const grain = grainTexture()
   const stone = stoneTexture()
   const subway = subwayTexture()
@@ -54,6 +58,7 @@ export function createMaterials(mirror: Mirror): Materials {
   const make: Record<Finish, () => Material> = {
     matte: () => standard({ roughness: 0.88 }),
     satin: () => standard({ roughness: 0.55 }),
+    outdoors: () => snowed(standard({ roughness: 0.55 }), snow),
     // Enamel: the colour under a clear coat, with its own sharper highlight.
     gloss: () =>
       new MeshPhysicalMaterial({

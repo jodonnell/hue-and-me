@@ -20,8 +20,8 @@ import { WEATHERS, type Weather } from '@/src/render/three/weather'
  * `&broke` starts a new game with no cash and no supplies, to try the emergency supplier credit;
  * `&stress=N` (1 to 60) keeps N customers in the store while it's open, to measure the frame rate
  * (see `stressArrival` in `src/sim/customers.ts` and `scripts/perf-stress.mjs`); `&quality=N` (0 to
- * 4) draws the 3D store at one quality instead of going by how quick the frames are; `&weather=rain` (or `clear`, `cloudy`,
- * `storm`, `fog`, `snow`) sets the weather outside.
+ * 4) draws the 3D store at one quality instead of going by how quick the frames are;
+ * `&weather=rain` (or `clear`, `cloudy`, `storm`, `fog`, `snow`) sets the weather outside.
  */
 
 export type StartMode =

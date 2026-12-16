@@ -215,7 +215,7 @@ export function createSunlight(): Sunlight {
       uniform float uStrength;
       varying float vLight;
       void main() {
-        float spot = smoothstep(0.5, 0.05, length(gl_PointCoord - 0.5));
+        float spot = 1.0 - smoothstep(0.05, 0.5, length(gl_PointCoord - 0.5));
         gl_FragColor = vec4(uColor * uStrength * vLight * spot * 1.1, 1.0);
       }
     `,

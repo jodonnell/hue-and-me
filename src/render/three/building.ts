@@ -21,6 +21,7 @@ import { PALETTE, mix, shade, tint } from '../palette'
 import { isBackWall, ledgePlant } from '../scene'
 import { DECOR_PLACES, DOOR_LEAF, WINDOW, planDecor, planLamps } from '../storeDecor'
 import { Builder } from './builder'
+import { glassy } from './finishes'
 import { BOARDS } from './reflections'
 import { hangingPlant, pottedPlant } from './foliage'
 import type { Materials } from './materials'
@@ -203,7 +204,8 @@ function tallWall(b: Builder, face: DecorFace, a0: number, a1: number): void {
   const cream = { color: PALETTE.wallTop, finish: 'satin' } as const
   b.box({ ...box(a0, a1, 0, 0.065, WALL.wainscot, WALL.rail), r: 0.02 }, cream)
   b.box({ ...box(a0, a1, t, 0.03, WALL.top - WALL.cap - 4, WALL.top - WALL.cap), r: 0.01 }, cream)
-  b.box({ ...box(a0, a1, t + 0.04, 0.06, WALL.top - WALL.cap, WALL.top), r: 0.02 }, cream)
+  const cap = { color: PALETTE.wallTop, finish: 'outdoors' } as const
+  b.box({ ...box(a0, a1, t + 0.04, 0.06, WALL.top - WALL.cap, WALL.top), r: 0.02 }, cap)
 }
 
 /** The walls and ledges (`b`), and the coping round the slab under the floor (`under`). */
@@ -246,7 +248,7 @@ function walls(b: Builder, under: Builder, layout: StoreLayout): void {
             h: 6,
             r: 0,
           },
-          { color: PALETTE.ledgeTop, finish: 'satin' }
+          { color: PALETTE.ledgeTop, finish: 'outdoors' }
         )
         if (ledgePlant(layout, x, y)) pottedPlant(b, x + 0.5, y + 0.5, top)
       }
@@ -256,6 +258,7 @@ function walls(b: Builder, under: Builder, layout: StoreLayout): void {
           { u0: x, u1: x + 1, v0: y + 0.94, v1: y + 1.05, z0: -5, h: 5, r: 0 },
           {
             color: PALETTE.ledgeTop,
+            finish: 'outdoors',
           }
         )
       }
@@ -264,6 +267,7 @@ function walls(b: Builder, under: Builder, layout: StoreLayout): void {
           { u0: x + 0.94, u1: x + 1.05, v0: y, v1: y + 1, z0: -5, h: 5, r: 0 },
           {
             color: PALETTE.ledgeTop,
+            finish: 'outdoors',
           }
         )
       }
@@ -354,8 +358,8 @@ interface PaneRain {
   uTime: { value: number }
 }
 
-/** Drops running down a window's view, bending what's behind them. */
-function runWithRain(view: MeshBasicMaterial, rain: PaneRain): void {
+/** Glass over a window's view, with drops running down it that bend what's behind them. */
+function glaze(view: MeshBasicMaterial, rain: PaneRain): void {
   view.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, rain)
     shader.fragmentShader = shader.fragmentShader
@@ -379,10 +383,17 @@ function runWithRain(view: MeshBasicMaterial, rain: PaneRain): void {
                      (1.0 - smoothstep(0.15, 0.4, across)) * uRain;
         vec4 seen = texture2D(map, vMapUv + vec2(0.0, 0.12 * drop));
         diffuseColor *= seen;
-        diffuseColor.rgb += 0.28 * drop;`
+        diffuseColor.rgb += 0.28 * drop;
+        // The panes: light across them slantwise, and along their edges.
+        float slant = vMapUv.x + vMapUv.y * 0.7;
+        float sheen = smoothstep(0.62, 0.66, slant) * (1.0 - smoothstep(0.84, 0.88, slant)) +
+                      0.6 * smoothstep(0.93, 0.95, slant) * (1.0 - smoothstep(0.99, 1.01, slant));
+        vec2 rim = abs(vMapUv - 0.5) * 2.0;
+        sheen += 0.8 * smoothstep(0.88, 1.0, max(rim.x, rim.y));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * vec3(0.95, 1.0, 1.0) + 0.04, 0.26 * sheen);`
       )
   }
-  view.customProgramCacheKey = () => 'rainyWindow'
+  view.customProgramCacheKey = () => 'glazed'
 }
 
 export function createBuilding(layout: StoreLayout, materials: Materials): Building {
@@ -409,7 +420,7 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
     const outside = glow ? new MeshBasicMaterial({ map }) : null
     if (outside) {
       views.push(outside)
-      runWithRain(outside, rain)
+      glaze(outside, rain)
     }
     const material: Material =
       outside ?? new MeshStandardMaterial({ map, roughness: 0.7, transparent: true })
@@ -573,12 +584,14 @@ export function createDoorLeaf(y: number, withSign: boolean): DoorLeaf {
   )
   // Its own materials, since the leaves fade as they open.
   const frame = new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, transparent: true })
-  const glass = new MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.05,
-    transparent: true,
-    depthWrite: false,
-  })
+  const glass = glassy(
+    new MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.05,
+      transparent: true,
+      depthWrite: false,
+    })
+  )
   const group = new Group()
   for (const { finish, geometry } of b.geometries()) {
     const mesh = new Mesh(geometry, finish === 'glass' ? glass : frame)

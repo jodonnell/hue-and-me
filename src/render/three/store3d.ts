@@ -59,7 +59,8 @@ import { createSunlight } from './sunlight'
 import { createFootprints, type Footprints, type Walker } from './footprints'
 import { createPrecipitation, type Precipitation } from './precipitation'
 import { WEATHER_LOOKS, lightning, stepWeather, weatherOn, type Weather } from './weather'
-import { createSurroundings, type Surroundings } from './surroundings'
+import { createStreet, type Street } from './street'
+import { createStreetLight, createSurroundings, type Surroundings } from './surroundings'
 
 /*
  * The store in 3D ("2.5D": solid, lit and shadowed, seen from one fixed angle). Draws everything in
@@ -194,7 +195,8 @@ export function createStore3d(
   const watch = createQualityWatch()
   const sunlight = createSunlight()
   scene.add(sunlight.group)
-  const materials = createMaterials(mirror)
+  const snow = { value: 0 }
+  const materials = createMaterials(mirror, snow)
   const pictures = createPictures()
   const lights = createLights(scene, renderer)
   const crowd = createCrowd(scene)
@@ -206,6 +208,8 @@ export function createStore3d(
 
   let building: Building | null = null
   let surroundings: Surroundings | null = null
+  let street: Street | null = null
+  const streetLight = createStreetLight()
   let falling: Precipitation | null = null
   let footprints: Footprints | null = null
   const walkers = new Map<string, Walker>()
@@ -234,8 +238,11 @@ export function createStore3d(
     building = createBuilding(layout, materials)
     scene.add(building.group)
     surroundings?.destroy()
-    surroundings = createSurroundings(layout, mirror)
+    surroundings = createSurroundings(layout, mirror, streetLight)
     scene.add(surroundings.mesh)
+    street?.destroy()
+    street = createStreet(layout, materials, streetLight)
+    scene.add(street.group)
     falling?.destroy()
     falling = createPrecipitation(layout)
     scene.add(falling.group)
@@ -463,10 +470,12 @@ export function createStore3d(
     }
     sunlight.update(nowMs, still, TILE_PX * camera.scale * size.ratio)
     building?.setOutside(lights.outside(), weather.rain, still ? 0 : nowMs)
-    footprints?.update([...walkers.values()], contrast ? 0 : weather.wet, nowMs, still)
+    footprints?.update([...walkers.values()], weather.rain, nowMs, still)
     surroundings?.setLight(lights.spill())
     surroundings?.setWeather(weather, nowMs, still)
-    falling?.update(weather, lights.spill(), nowMs, still)
+    street?.update(lights.dark(), nowMs, still)
+    falling?.update(weather, lights.spill(), contrast ? 0 : lights.night(), nowMs, still)
+    snow.value = weather.white
   }
 
   function fit(view: ViewSize, camera: Camera, most: number): void {
@@ -590,6 +599,8 @@ export function createStore3d(
       const mirrored = level.reflections && !contrast
       sunlight.group.visible = !contrast
       if (surroundings) surroundings.mesh.visible = !contrast
+      if (street) street.group.visible = !contrast
+      if (footprints && contrast) footprints.mesh.visible = false
       mirror.uMirrorOn.value = mirrored ? 1 : 0
       renderer.shadowMap.needsUpdate = true
       scene.updateMatrixWorld()
@@ -624,6 +635,7 @@ export function createStore3d(
       }
       surroundings?.destroy()
       falling?.destroy()
+      street?.destroy()
       footprints?.destroy()
       sunlight.destroy()
       reflections.destroy()

@@ -49,18 +49,19 @@ export interface WeatherLook {
   /** How wet the ground is, and how white. */
   wet: number
   white: number
+  wind: number
   /** Whether there's lightning. */
   storm: number
 }
 
 const DRY = { rain: 0, snow: 0, fog: 0, wet: 0, white: 0, storm: 0 } as const
 export const WEATHER_LOOKS: Record<Weather, WeatherLook> = {
-  clear: { ...DRY, sun: 1, sky: 1, grey: 0 },
-  cloudy: { ...DRY, sun: 0.35, sky: 0.95, grey: 0.6 },
-  rain: { ...DRY, sun: 0.12, sky: 0.8, grey: 0.9, rain: 0.65, wet: 1 },
-  storm: { ...DRY, sun: 0.04, sky: 0.62, grey: 1, rain: 1, wet: 1, storm: 1 },
-  fog: { ...DRY, sun: 0.2, sky: 0.9, grey: 0.7, fog: 1, wet: 0.35 },
-  snow: { ...DRY, sun: 0.3, sky: 1, grey: 0.75, snow: 1, white: 1 },
+  clear: { ...DRY, wind: 0.15, sun: 1, sky: 1, grey: 0 },
+  cloudy: { ...DRY, wind: 0.9, sun: 0.35, sky: 0.95, grey: 0.6 },
+  rain: { ...DRY, wind: 0.5, sun: 0.12, sky: 0.8, grey: 0.9, rain: 0.65, wet: 1 },
+  storm: { ...DRY, wind: 1, sun: 0.04, sky: 0.62, grey: 1, rain: 1, wet: 1, storm: 1 },
+  fog: { ...DRY, wind: 0, sun: 0.2, sky: 0.9, grey: 0.7, fog: 1, wet: 0.35 },
+  snow: { ...DRY, wind: 0.4, sun: 0.3, sky: 1, grey: 0.75, snow: 1, white: 1 },
 }
 
 const CHANGE_MS = 1200

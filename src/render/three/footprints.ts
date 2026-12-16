@@ -107,7 +107,7 @@ export function createFootprints(doors: readonly Doorway[]): Footprints {
   const wetness = new InstancedBufferAttribute(new Float32Array(MOST_PRINTS), 1)
   geometry.setAttribute('aPlace', places)
   geometry.setAttribute('aWet', wetness)
-  geometry.instanceCount = 0
+  let ready = false
   const material = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -144,8 +144,10 @@ export function createFootprints(doors: readonly Doorway[]): Footprints {
     update(walkers, wet, nowMs, still) {
       trail.step(walkers, wet, nowMs)
       const { prints } = trail
-      mesh.visible = prints.length > 0
-      geometry.instanceCount = prints.length
+      // (Drawn once with nothing to show, so its shader is ready before anyone walks in.)
+      mesh.visible = prints.length > 0 || !ready
+      ready = true
+      geometry.instanceCount = Math.max(1, prints.length)
       if (prints.length === 0) return
       prints.forEach(({ x, y, dx, dy, side, wet: left, bornMs }, i) => {
         places.setXYZW(i, x - dy * side * 0.07, y + dx * side * 0.07, dx, dy)

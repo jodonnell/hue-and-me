@@ -10,9 +10,11 @@ function extend<M extends Material>(
   material: M,
   key: string,
   functions: string,
-  after: Record<string, string>
+  after: Record<string, string>,
+  uniforms: Record<string, { value: unknown }> = {}
 ): M {
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms)
     let code = shader.fragmentShader.replace('#include <common>', `#include <common>\n${functions}`)
     for (const [chunk, extra] of Object.entries(after)) {
       code = code.replace(`#include <${chunk}>`, `#include <${chunk}>\n${extra}`)
@@ -79,6 +81,37 @@ export function glassy(material: MeshStandardMaterial): MeshStandardMaterial {
         gl_FragColor.a = min(0.9, gl_FragColor.a + edge * 0.5 + band * 0.1 * lit);
       }`,
   })
+}
+
+/** Tops left out in the weather: snow settles on them, `snow` (0..1) deep. */
+export function snowed(
+  material: MeshStandardMaterial,
+  snow: { value: number }
+): MeshStandardMaterial {
+  return extend(
+    material,
+    'snowed',
+    /* glsl */ `${PLACE}
+      uniform float uSnow;
+      float flake(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float drift(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(flake(i), flake(i + vec2(1.0, 0.0)), f.x),
+                   mix(flake(i + vec2(0.0, 1.0)), flake(i + vec2(1.0, 1.0)), f.x), f.y);
+      }`,
+    {
+      normal_fragment_maps: /* glsl */ `
+        if (uSnow > 0.0 && worldOf(normal).y > 0.7) {
+          vec2 at = placeOf(vViewPosition).xz;
+          float deep = 0.65 * drift(at * 1.7) + 0.35 * drift(at * 6.0);
+          float cover = smoothstep(0.1, 0.4, deep + uSnow - 0.8) * uSnow;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.9, 1.0) * (0.86 + 0.2 * deep), cover);
+        }`,
+    },
+    { uSnow: snow }
+  )
 }
 
 /** Leaves: the sun (or moon) behind one shines through it, yellower and greener. */
