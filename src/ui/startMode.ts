@@ -192,3 +192,15 @@ export function devConfigFromUrl(pageUrl: string, dev: boolean, config: Config =
   }
   return next
 }
+
+/**
+ * Whether the page address asks for the flat store (`&view=2d`, in any game and any build): the
+ * PixiJS sprites instead of the 3D store, to compare them or for a weak graphics card.
+ */
+export function flatViewFromUrl(pageUrl: string): boolean {
+  try {
+    return new URL(pageUrl).searchParams.get('view') === '2d'
+  } catch {
+    return false
+  }
+}

@@ -7,7 +7,10 @@ import { INK, splat } from './kit'
  * The players and customers (see `drawArt.ts`), drawn around their feet.
  */
 
-const LOOKS: Record<CharacterLook, { apron: number; skin: number; hair: number; bun: boolean }> = {
+export const LOOKS: Record<
+  CharacterLook,
+  { apron: number; skin: number; hair: number; bun: boolean }
+> = {
   teal: { apron: PALETTE.teal, skin: 0xf1c6a1, hair: 0x3b2a20, bun: false },
   orange: { apron: PALETTE.orange, skin: 0xc68a63, hair: 0x6b2f1c, bun: true },
 }
@@ -158,7 +161,7 @@ export function drawCharacterPart(
  * Customer looks: shirt, trousers, skin, hair, and a hair style. Customers wear no apron, so they
  * never pass for staff.
  */
-const CUSTOMER_LOOKS: {
+export const CUSTOMER_LOOKS: {
   shirt: number
   trousers: number
   skin: number

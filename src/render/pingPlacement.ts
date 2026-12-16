@@ -1,4 +1,12 @@
-import type { PingTarget, PlayerId, QuickMessageId } from '@/src/sim'
+import {
+  pingTargetPoint,
+  type Config,
+  type GameState,
+  type PingTarget,
+  type PlayerId,
+  type QuickMessageId,
+} from '@/src/sim'
+import type { CustomerView } from './interpolate'
 import type { ScreenPoint } from './iso'
 
 /*
@@ -21,6 +29,39 @@ export interface PingMarker {
   message: QuickMessageId | null
   /** 1 while fresh, down to 0 as it fades out. */
   alpha: number
+}
+
+/** Half the size of a ping's floor ring, in tiles. */
+export const PING_RING_HALF = 0.46
+/** The ring's pulse: how much it grows (share) and how fast (radians per ms). */
+const RING_PULSE = 0.18
+const RING_PULSE_SPEED = 0.008
+
+/** How big a ping's ring is at `time`, as a share of its size. */
+export function pingRingPulse(time: number, still: boolean): number {
+  return still ? 1 : 1 + RING_PULSE * Math.sin(time * RING_PULSE_SPEED)
+}
+
+/**
+ * Where on the floor a ping points (tiles), and the customer it's on, if any; `null` if its target
+ * is gone.
+ */
+export function pingFloorPoint(
+  { target }: Readonly<PingMarker>,
+  state: GameState,
+  customers: readonly CustomerView[],
+  config: Config
+): { floor: { x: number; y: number }; customer: string | null } | null {
+  // Customers walk: follow them as drawn (between snapshots), not as of the last tick.
+  const view =
+    target.kind === 'customer'
+      ? customers.find((c) => c.id === target.customerId)
+      : target.kind === 'order'
+        ? customers.find((c) => c.orderNumber === target.orderNumber)
+        : undefined
+  if (view) return { floor: { x: view.x, y: view.y }, customer: view.id }
+  const point = pingTargetPoint(state, target, config)
+  return point && { floor: point, customer: null }
 }
 
 /** An arrow at the edge of the view pointing at a marker off screen. */

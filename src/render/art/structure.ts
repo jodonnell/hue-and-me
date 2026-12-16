@@ -165,7 +165,7 @@ function stoneFloor(g: Graphics, variant: number): void {
 }
 
 /** How thick the tall back walls are, in tiles: they stand at the inner edge of their tile. */
-const BACK_WALL_THICKNESS = 0.32
+export const BACK_WALL_THICKNESS = 0.32
 /** Heights on a tall wall's face, in world pixels: skirting, beadboard, cap rail and top trim. */
 const SKIRTING_TOP = 6
 const WAINSCOT_TOP = 42

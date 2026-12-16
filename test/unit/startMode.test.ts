@@ -3,6 +3,7 @@ import {
   brokeFromUrl,
   startCashFromUrl,
   dayLengthFromUrl,
+  flatViewFromUrl,
   devConfigFromUrl,
   hasStartParams,
   startDayFromUrl,
@@ -198,5 +199,14 @@ describe('dev day shortcuts', () => {
     expect(devConfigFromUrl(url, false)).toBe(CONFIG)
     expect(CONFIG.debug.stressCustomers).toBe(0)
     expect(withoutStartParams(url)).toBe('https://example.com/')
+  })
+})
+
+describe('flatViewFromUrl', () => {
+  it('is on only for view=2d', () => {
+    expect(flatViewFromUrl('http://x.test/?solo&view=2d')).toBe(true)
+    expect(flatViewFromUrl('http://x.test/?solo')).toBe(false)
+    expect(flatViewFromUrl('http://x.test/?view=3d')).toBe(false)
+    expect(flatViewFromUrl('not a url')).toBe(false)
   })
 })

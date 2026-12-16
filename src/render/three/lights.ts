@@ -1,0 +1,259 @@
+import {
+  AdditiveBlending,
+  Color,
+  CylinderGeometry,
+  DirectionalLight,
+  DoubleSide,
+  Group,
+  HemisphereLight,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  PMREMGenerator,
+  PointLight,
+  ShaderChunk,
+  ShaderMaterial,
+  Sprite,
+  SpriteMaterial,
+  Vector3,
+  type Scene,
+  type WebGLRenderer,
+} from 'three'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import type { StoreLayout } from '@/src/sim'
+import type { Ambience } from '../lighting'
+import type { Building, LampSpot } from './building'
+import { TOWARDS_CAMERA, rise } from './space'
+import { MOON, sunAt, type Sun } from './sun'
+import { glowTexture } from './textures'
+
+/*
+ * The 3D store's lights, following the day (`AMBIENCE` in `lighting.ts`, `sunAt`): a sun from the
+ * south-west that casts the shadows and sinks towards evening, the sky's soft light, a cool light
+ * from behind that edges people and machines, a faint studio reflection for metal and glaze, and
+ * the wall lamps with their cones of light.
+ */
+
+const SKY = { above: 0xe9ecff, below: 0x9a6a44, strength: 0.7 } as const
+const EDGE = { color: 0x8fb4ff, strength: 0.75, from: { x: 1, y: 0.55, z: -0.75 } } as const
+const REFLECTION = 0.32
+const LAMP = { color: 0xffb05a, strength: 3.4, reach: 4.6 } as const
+/** Real lamp lights at most (each costs every pixel something); any more only glow. */
+const MOST_LAMPS = 8
+const SHADOW_MAP = 3072
+/** How bright a lit bulb is, against white (over 1 glows, `post.ts`). */
+const BULB = 6
+/** The cone of light under a lamp: radii and length, in tiles. */
+const CONE = { top: 0.16, bottom: 0.72, length: 1.5 } as const
+
+/**
+ * Skips lamps too far from a pixel to light it. The engine works every light out for every pixel,
+ * which with a lamp on every few tiles of wall is most of the work.
+ */
+ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
+  /(getPointLightInfo\([\s\S]*?)(RE_Direct\( directLight)/,
+  '$1if ( directLight.visible ) $2'
+)
+
+export interface Lights {
+  build(layout: StoreLayout, building: Building): void
+  setAmbience(ambience: Ambience): void
+  /** Moves the sun to `progress` (0..1) through the open day. */
+  setProgress(progress: number): void
+  /** The sun (or moon) now, and how strongly it shines in (0..1 and over). */
+  sunlight(): { sun: Sun; strength: number }
+  /** The light the store spills on the ground round it. */
+  spill(): Color
+  destroy(): void
+}
+
+export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
+  const sky = new HemisphereLight(SKY.above, SKY.below, SKY.strength)
+  const edge = new DirectionalLight(EDGE.color, EDGE.strength)
+  edge.position.set(EDGE.from.x, EDGE.from.y, EDGE.from.z)
+  const sun = new DirectionalLight()
+  sun.castShadow = true
+  sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP)
+  sun.shadow.bias = -0.0004
+  sun.shadow.normalBias = 0.025
+  sun.shadow.radius = 3.5
+  const lamps = new Group()
+  scene.add(sky, edge, sun, sun.target, lamps)
+
+  const generator = new PMREMGenerator(renderer)
+  const room = new RoomEnvironment()
+  const environment = generator.fromScene(room, 0.04)
+  room.dispose()
+  generator.dispose()
+  scene.environment = environment.texture
+
+  const glow = glowTexture()
+  const halo = new SpriteMaterial({
+    color: LAMP.color,
+    map: glow,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  })
+  const wash = new MeshBasicMaterial({
+    color: LAMP.color,
+    map: glow,
+    blending: AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+  })
+  const washShape = new PlaneGeometry(1.9, 2.4)
+  const coneShape = new CylinderGeometry(CONE.top, CONE.bottom, CONE.length, 40, 1, true)
+  const cone = new ShaderMaterial({
+    uniforms: {
+      uColor: { value: new Color(LAMP.color) },
+      uStrength: { value: 0 },
+      uTowards: { value: new Vector3(TOWARDS_CAMERA.x, TOWARDS_CAMERA.y, TOWARDS_CAMERA.z) },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalW;
+      varying float vDown;
+      void main() {
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        vDown = 1.0 - uv.y;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform vec3 uTowards;
+      uniform float uStrength;
+      varying vec3 vNormalW;
+      varying float vDown;
+      void main() {
+        // Thin at its edges, where there's less lit air to look through.
+        float body = pow(abs(dot(normalize(vNormalW), uTowards)), 2.2);
+        // (Never below nothing: a pixel's samples can fall just past the edge, and NaN spreads.)
+        float fade = pow(clamp(1.0 - vDown, 0.0, 1.0), 1.8);
+        gl_FragColor = vec4(uColor * body * fade * uStrength, 1.0);
+      }
+    `,
+  })
+  let bulbs: Building['bulbs'] | null = null
+  let ambience: Ambience | null = null
+  let progress = 0
+  let layoutSize = { width: 1, height: 1 }
+  let shining = { sun: sunAt(0), strength: 1 }
+  const spill = new Color()
+  const tone = new Color()
+
+  /** Points the sun the way its light travels, its shadows covering the whole building. */
+  function aim({ shift }: Sun): void {
+    const [cx, cz] = [layoutSize.width / 2, layoutSize.height / 2]
+    const radius = Math.hypot(cx, cz) + 1
+    sun.target.position.set(cx, 0, cz)
+    sun.position.set(-shift.x, 1, -shift.z).setLength(radius * 2)
+    sun.position.add(sun.target.position)
+    const box = sun.shadow.camera
+    box.left = box.bottom = -radius
+    box.right = box.top = radius
+    box.near = radius * 0.5
+    box.far = radius * 3.5
+    box.updateProjectionMatrix()
+  }
+
+  function apply(): void {
+    if (!ambience) return
+    const { brightness, red, green, blue, lamps: lit, sun: day } = ambience
+    // Moonlight fades in as the last of the sun and the lamps go.
+    const night = Math.max(0, 1 - 4 * Math.max(day, lit))
+    const now = night > 0 ? MOON : sunAt(progress)
+    const strength = night > 0 ? night : Math.min(1, day)
+    shining = { sun: now, strength: night > 0 ? night * 0.35 : strength }
+    aim(now)
+    sun.color.set(now.color)
+    sun.intensity = now.strength * strength
+    // The sky's light goes down with the sun, so the lamps take over.
+    const dusk = 1 - 0.28 * progress ** 2 * (1 - night)
+    sky.intensity = SKY.strength * brightness ** 1.6 * dusk
+    sky.color.set(SKY.above).multiply(tone.setRGB(red, green, blue))
+    edge.intensity = EDGE.strength * (0.7 + 0.5 * progress)
+    scene.environmentIntensity = REFLECTION * brightness * dusk
+    const evening = lit * (0.8 + 0.45 * progress)
+    for (const child of lamps.children) {
+      if (child instanceof PointLight) child.intensity = LAMP.strength * evening
+    }
+    halo.opacity = 0.26 * evening
+    wash.opacity = 0.22 * evening
+    cone.uniforms.uStrength.value = 0.3 * evening
+    const bulb = bulbs?.children[0]
+    if (bulb instanceof Mesh && bulb.material instanceof MeshBasicMaterial) {
+      bulb.material.color.setScalar(0.25 + (BULB - 0.25) * lit)
+    }
+    spill.set(now.color).multiplyScalar(0.1 * strength)
+    spill.add(tone.set(LAMP.color).multiplyScalar(0.16 * evening))
+  }
+
+  const addLamp = (spot: LampSpot, real: boolean) => {
+    const [dx, dz] = spot.face === 'south' ? [0, 1] : [1, 0]
+    const sprite = new Sprite(halo)
+    sprite.scale.setScalar(1.25)
+    sprite.position.set(spot.x + dx * 0.1, spot.y - 0.16, spot.z + dz * 0.1)
+    sprite.renderOrder = 4
+    // Light washing down the wall from under the shade.
+    const onWall = new Mesh(washShape, wash)
+    onWall.position.set(spot.x - dx * 0.26, spot.y - 0.5, spot.z - dz * 0.26)
+    if (spot.face === 'east') onWall.rotation.y = Math.PI / 2
+    onWall.renderOrder = 3
+    const beam = new Mesh(coneShape, cone)
+    beam.position.set(spot.x, spot.y - CONE.length / 2 + 0.02, spot.z)
+    beam.renderOrder = 4
+    for (const mesh of [onWall, beam]) mesh.userData.sharedGeometry = true
+    lamps.add(sprite, onWall, beam)
+    if (!real) return
+    const light = new PointLight(LAMP.color, LAMP.strength, LAMP.reach, 1.6)
+    light.position.set(spot.x + dx * 0.12, spot.y - rise(8), spot.z + dz * 0.12)
+    lamps.add(light)
+  }
+
+  return {
+    build(layout, building) {
+      for (const child of [...lamps.children]) {
+        if (child instanceof PointLight) child.dispose()
+        child.removeFromParent()
+      }
+      bulbs = building.bulbs
+      building.lamps.forEach((spot, i) => addLamp(spot, i < MOST_LAMPS))
+      layoutSize = { width: layout.width, height: layout.height }
+      aim(shining.sun)
+      apply()
+    },
+    setAmbience(next) {
+      ambience = next
+      apply()
+    },
+    setProgress(next) {
+      if (next === progress) return
+      progress = next
+      apply()
+    },
+    sunlight: () => shining,
+    spill: () => spill,
+    destroy() {
+      for (const item of [
+        sun,
+        sky,
+        edge,
+        environment,
+        glow,
+        halo,
+        wash,
+        washShape,
+        cone,
+        coneShape,
+      ]) {
+        item.dispose()
+      }
+      for (const child of lamps.children) if (child instanceof PointLight) child.dispose()
+      scene.environment = null
+    },
+  }
+}

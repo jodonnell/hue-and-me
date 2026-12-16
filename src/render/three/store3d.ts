@@ -1,0 +1,521 @@
+import {
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  OrthographicCamera,
+  PCFShadowMap,
+  Scene,
+  WebGLRenderer,
+} from 'three'
+import { openTicks, type Config, type GameState, type PlayerId, type StoreLayout } from '@/src/sim'
+import type { CharacterLook, DoorSign } from '../artKeys'
+import type { Camera, ViewSize } from '../camera'
+import { canGroupPlaces, CARRIED_STACK_STEP, SLOT_GROUP_SPREAD } from '../deliveryViews'
+import { bounceAt, createEffectTracker, type Bounce } from '../effects'
+import type { CustomerView, PlayerView } from '../interpolate'
+import { doorOpenings, windowOpenings, type Ambience, type LightOpening } from '../lighting'
+import type { StationOffset } from '../machineGauges'
+import { PALETTE, shade } from '../palette'
+import { shelfSlotSpots, slotSpot } from '../scene'
+import { doorAlpha, entranceDoorways, type Doorway } from '../storeDecor'
+import { supplyLabels, type CarriedSupply } from '../supplyLabels'
+import { supplyStock } from '../supplyStock'
+import { Builder, removeObject, setLit } from './builder'
+import {
+  createBuilding,
+  createDoorLeaf,
+  roundedShape,
+  type Building,
+  type DoorLeaf,
+} from './building'
+import { createCanModels, type CanModel } from './cans'
+import { createFigures, type Figure } from './characters'
+import type { FloorMark } from './floorMarks'
+import { createLights } from './lights'
+import { createMaterials } from './materials'
+import { createPictures } from './pictures'
+import { createPost } from './post'
+import { QUALITY_STEPS, createQualityWatch } from './quality'
+import { createMirror, createReflections } from './reflections'
+import { TILE_PX, TOWARDS_CAMERA, frustumFor, headingOf, holdOffset, rise } from './space'
+import { createStation } from './stations'
+import { createCarried, createStock } from './stock'
+import { createSunlight } from './sunlight'
+import { createSurroundings, type Surroundings } from './surroundings'
+
+/*
+ * The store in 3D ("2.5D": solid, lit and shadowed, seen from one fixed angle). Draws everything in
+ * the world on its own canvas, under the PixiJS one, which keeps the words and arrows over it
+ * (`gameView.ts`); `space.ts` keeps the two lined up to the pixel. Like the 2D view it only ever
+ * reads sim state.
+ */
+
+export interface DoorState {
+  door: Doorway
+  openness: number
+  sign: DoorSign
+}
+
+export interface Store3dFrame {
+  state: GameState
+  /** The 2D camera, with any shake added. */
+  camera: Camera
+  view: ViewSize
+  doors: readonly DoorState[]
+  /** Machines shaking, and cans dipping under a mallet (world pixels on screen). */
+  offsets: ReadonlyMap<string, StationOffset>
+  marks: readonly FloorMark[]
+  /** The station in the player's focus, drawn brighter. */
+  focusStation: string | null
+  highContrast: boolean
+  still: boolean
+  nowMs: number
+}
+
+export interface PoseInput {
+  deltaMs: number
+  nowMs: number
+  still: boolean
+}
+
+export interface Store3d {
+  readonly canvas: HTMLCanvasElement
+  build(layout: StoreLayout): void
+  setAmbience(ambience: Ambience): void
+  /** Poses the people for this frame: before `draw`, and before anything asks where hands are. */
+  posePlayers(views: readonly PlayerView[], carriers: ReadonlySet<PlayerId>, at: PoseInput): void
+  poseCustomers(views: readonly CustomerView[], at: PoseInput): void
+  /** Where a thing a player carries stands on screen, from their feet (world pixels). */
+  carryOffset(id: PlayerId): { dx: number; dy: number; behind: boolean } | null
+  draw(frame: Store3dFrame): void
+  destroy(): void
+}
+
+/** How far the camera stands back, in tiles (it only has to clear the biggest store). */
+const CAMERA_DISTANCE = 80
+/** High contrast, as a CSS filter on the canvas (the 2D view's colour matrix). */
+const CONTRAST_FILTER = 'contrast(1.35) saturate(1.25)'
+const CONTRAST_BACKGROUND = 0x000000
+
+/**
+ * Where broad shafts of sunlight come in over the west wall, as if from high windows or between
+ * trees: one every few tiles along it, uneven like real ones.
+ */
+function highLight(layout: StoreLayout): LightOpening[] {
+  const shafts: LightOpening[] = []
+  for (let a = 2.6, i = 0; a < layout.height + 2; a += 3.1, i++) {
+    const width = [1.1, 0.6, 1.4][i % 3]
+    shafts.push({ face: 'east', at: 1, a0: a, a1: a + width, z0: 185, z1: 250 + (i % 2) * 40 })
+  }
+  return shafts
+}
+
+interface StationEntry {
+  root: Group
+  home: { x: number; z: number }
+  stock: { key: string; group: Group } | null
+  lit: boolean
+}
+
+export function createStore3d(
+  host: HTMLElement,
+  { config, looks }: { config: Config; looks: Record<PlayerId, CharacterLook> }
+): Store3d {
+  const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = PCFShadowMap
+  // Once a frame, however many times the store is drawn in it.
+  renderer.shadowMap.autoUpdate = false
+  renderer.setClearColor(PALETTE.background)
+  const canvas = renderer.domElement
+  canvas.style.position = 'absolute'
+  canvas.style.inset = '0'
+  host.appendChild(canvas)
+
+  const scene = new Scene()
+  const eye = new OrthographicCamera(-1, 1, 1, -1, 1, CAMERA_DISTANCE * 2)
+  eye.position
+    .set(TOWARDS_CAMERA.x, TOWARDS_CAMERA.y, TOWARDS_CAMERA.z)
+    .multiplyScalar(CAMERA_DISTANCE)
+  eye.lookAt(0, 0, 0)
+
+  const mirror = createMirror()
+  const reflections = createReflections(renderer, mirror)
+  const post = createPost(renderer, scene, eye)
+  const quality = createQualityWatch()
+  const sunlight = createSunlight()
+  scene.add(sunlight.group)
+  const materials = createMaterials(mirror)
+  const pictures = createPictures()
+  const lights = createLights(scene, renderer)
+  const figures = createFigures(materials)
+  const canModels = createCanModels(materials, config)
+  const effects = createEffectTracker(config)
+
+  let building: Building | null = null
+  let surroundings: Surroundings | null = null
+  let windows: LightOpening[] = []
+  let doorsKey = ''
+  const stations = new Map<string, StationEntry>()
+  let doors: { west: DoorLeaf; east: DoorLeaf; door: Doorway }[] = []
+  const players = new Map<PlayerId, Figure>()
+  const customers = new Map<string, { figure: Figure; look: number }>()
+  const cans = new Map<string, CanModel>()
+  const carried = new Map<PlayerId, { key: string; group: Group }>()
+  const rings: { key: string; group: Group; line: MeshBasicMaterial; fill: MeshBasicMaterial }[] =
+    []
+  let size = { width: 0, height: 0, ratio: 0 }
+  let contrast = false
+  let stockInputs: unknown[] = []
+
+  function build(layout: StoreLayout): void {
+    if (building) {
+      removeObject(building.group)
+      building.destroy()
+    }
+    building = createBuilding(layout, materials)
+    scene.add(building.group)
+    surroundings?.destroy()
+    surroundings = createSurroundings(layout)
+    scene.add(surroundings.mesh)
+    windows = windowOpenings(layout)
+    doorsKey = ''
+    for (const entry of stations.values()) removeObject(entry.root)
+    stations.clear()
+    for (const station of layout.stations) {
+      const root = createStation(station, materials, pictures)
+      scene.add(root)
+      stations.set(station.id, {
+        root,
+        home: { x: station.x, z: station.y },
+        stock: null,
+        lit: false,
+      })
+    }
+    // Rings where cans go on the shelves.
+    const spots = new Builder()
+    for (const { spot } of shelfSlotSpots(layout)) {
+      spots.ring(spot.x, spot.y, spot.z + 0.7, 0.15, 0.008, { color: shade(PALETTE.wood, 0.45) })
+    }
+    building.group.add(spots.build(materials))
+    for (const { west, east } of doors) {
+      west.destroy()
+      east.destroy()
+    }
+    doors = entranceDoorways(layout).map((door) => {
+      const west = createDoorLeaf(door.y, true)
+      const east = createDoorLeaf(door.y, false)
+      scene.add(west.group, east.group)
+      return { door, west, east }
+    })
+    stockInputs = []
+    lights.build(layout, building)
+  }
+
+  function updateStock(state: GameState): void {
+    const held = state.players.map((p) => p.carrying ?? '').join()
+    const inputs = [state.layout, state.front, state.stock, state.unlocks, state.upgrades, held]
+    if (inputs.every((x, i) => x === stockInputs[i])) return
+    stockInputs = inputs
+    for (const stock of supplyStock(state, config)) {
+      const entry = stations.get(stock.stationId)
+      if (!entry || entry.stock?.key === stock.key) continue
+      if (entry.stock) removeObject(entry.stock.group)
+      const group = createStock(stock, materials, pictures)
+      if (entry.lit) setLit(group, true, materials)
+      entry.root.add(group)
+      entry.stock = { key: stock.key, group }
+    }
+  }
+
+  /** A move on screen (world pixels) as one sideways and up in the store. */
+  function nudge(group: Group, home: { x: number; z: number }, offset?: StationOffset): void {
+    const along = (offset?.dx ?? 0) / TILE_PX / Math.SQRT2
+    group.position.set(home.x + along, rise(-(offset?.dy ?? 0)), home.z - along)
+  }
+
+  const bounce: Bounce = { dy: 0, scaleX: 1, scaleY: 1 }
+  function updateCans({ state, offsets, still, nowMs }: Store3dFrame): void {
+    const places = canGroupPlaces(state.cans)
+    const layoutStations = new Map(state.layout.stations.map((s) => [s.id, s]))
+    const live = new Set<string>()
+    for (const can of state.cans) {
+      live.add(can.id)
+      let model = cans.get(can.id)
+      if (!model) {
+        model = canModels.create()
+        cans.set(can.id, model)
+      }
+      model.update(can)
+      const { group } = model
+      group.scale.setScalar(1)
+      const { index, count } = places.get(can.id) ?? { index: 0, count: 1 }
+      const { location } = can
+      if (location.kind === 'player') {
+        const hold = players.get(location.playerId)?.hold
+        group.visible = hold !== undefined
+        if (hold && group.parent !== hold) hold.add(group)
+        // A bundle is carried as a stack, each can on the lid of the one below.
+        group.position.set(0, rise(index * CARRIED_STACK_STEP * 1.28), 0)
+        continue
+      }
+      const station = layoutStations.get(location.stationId)
+      group.visible = station !== undefined
+      if (!station) continue
+      if (group.parent !== scene) scene.add(group)
+      const spot = slotSpot(station, location.slot)
+      const offset = offsets.get(location.stationId)
+      const spread =
+        (((index - (count - 1) / 2) * SLOT_GROUP_SPREAD + (offset?.dx ?? 0)) / TILE_PX) *
+        Math.SQRT1_2
+      group.position.set(spot.x + spread, rise(spot.z - (offset?.dy ?? 0)), spot.y - spread)
+    }
+    for (const { event, startMs } of effects.update(state, nowMs)) {
+      if (event.kind !== 'bounce' || still || event.canId === undefined) continue
+      const group = cans.get(event.canId)?.group
+      if (!group) continue
+      bounceAt(nowMs - startMs, bounce)
+      group.position.y += rise(-bounce.dy)
+      group.scale.set(bounce.scaleX, bounce.scaleY, bounce.scaleX)
+    }
+    for (const [id, model] of cans) {
+      if (live.has(id)) continue
+      model.destroy()
+      cans.delete(id)
+    }
+  }
+
+  function updateCarried(state: GameState): void {
+    const items = new Map<PlayerId, CarriedSupply>()
+    for (const item of supplyLabels(state, config).carried) items.set(item.playerId, item)
+    for (const [id, figure] of players) {
+      const item = items.get(id)
+      const had = carried.get(id)
+      if (had && had.key !== item?.product) {
+        removeObject(had.group)
+        carried.delete(id)
+      }
+      if (item && !carried.has(id)) {
+        const group = createCarried(item, materials)
+        figure.hold.add(group)
+        carried.set(id, { key: item.product, group })
+      }
+    }
+  }
+
+  /** Puts this frame's rings on the floor, reusing last frame's shapes where they fit. */
+  function updateRings(marks: readonly FloorMark[]): void {
+    marks.forEach((mark, i) => {
+      const { width: w, height: h, radius } = mark
+      const key = `${w}/${h}/${radius}`
+      let ring = rings[i]
+      if (!ring) {
+        const options = { transparent: true, depthWrite: false, toneMapped: false }
+        ring = {
+          key: '',
+          group: new Group(),
+          line: new MeshBasicMaterial(options),
+          fill: new MeshBasicMaterial(options),
+        }
+        scene.add(ring.group)
+        rings[i] = ring
+      }
+      if (ring.key !== key) {
+        ring.key = key
+        for (const child of [...ring.group.children]) removeObject(child)
+        const corners = [-w / 2, -h / 2, w / 2, h / 2] as const
+        ring.group.add(
+          new Mesh(roundedShape(...corners, radius), ring.fill),
+          new Mesh(roundedShape(...corners, radius, 0.06), ring.line)
+        )
+      }
+      ring.group.visible = true
+      // Each a hair over the one before, all over the floor's own paint.
+      ring.group.position.set(mark.x, rise(1.5 + i * 0.1), mark.y)
+      ring.group.scale.setScalar(mark.scale)
+      ring.line.color.setHex(mark.color)
+      ring.fill.color.setHex(mark.color)
+      ring.line.opacity = mark.alpha
+      ring.fill.opacity = mark.alpha * mark.fill
+    })
+    for (const ring of rings.slice(marks.length)) ring.group.visible = false
+  }
+
+  /** The sun's place in the day, and its light through the windows and the (sliding) doors. */
+  function updateSun({ state, doors: open, nowMs, still, camera }: Store3dFrame): void {
+    const { phase, ticksLeft } = state.day
+    const progress =
+      phase === 'beforeOpening'
+        ? 0
+        : phase === 'open' && ticksLeft !== null
+          ? 1 - Math.min(1, ticksLeft / openTicks(config))
+          : 1
+    lights.setProgress(progress)
+    const { sun, strength } = lights.sunlight()
+    sunlight.setSun(sun, strength)
+    const key = open.map((d) => d.openness.toFixed(2)).join()
+    if (key !== doorsKey) {
+      doorsKey = key
+      sunlight.setOpenings(
+        [...windows, ...open.flatMap((d) => doorOpenings(d.door, d.openness))],
+        highLight(state.layout)
+      )
+    }
+    sunlight.update(nowMs, still, TILE_PX * camera.scale * size.ratio)
+    surroundings?.setLight(lights.spill())
+  }
+
+  function fit(view: ViewSize, camera: Camera, most: number): void {
+    const ratio = Math.min(most, window.devicePixelRatio || 1)
+    if (view.width !== size.width || view.height !== size.height || ratio !== size.ratio) {
+      size = { ...view, ratio }
+      renderer.setPixelRatio(ratio)
+      renderer.setSize(view.width, view.height)
+      const [width, height] = [canvas.width, canvas.height]
+      post.setSize(width, height)
+      reflections.setSize(width, height)
+    }
+    Object.assign(eye, frustumFor(camera, view))
+    eye.updateProjectionMatrix()
+  }
+
+  return {
+    canvas,
+    build,
+    setAmbience: lights.setAmbience,
+    posePlayers(views, carriers, at) {
+      for (const figure of players.values()) figure.group.visible = false
+      for (const view of views) {
+        let figure = players.get(view.id)
+        if (!figure) {
+          figure = figures.player(looks[view.id])
+          scene.add(figure.group)
+          players.set(view.id, figure)
+        }
+        figure.group.visible = true
+        figure.update({
+          x: view.x,
+          y: view.y,
+          heading: headingOf(view.facingX, view.facingY),
+          moving: view.moving,
+          carrying: carriers.has(view.id),
+          opacity: 1,
+          deltaMs: at.deltaMs,
+          timeMs: at.nowMs,
+          still: at.still,
+        })
+      }
+    },
+    poseCustomers(views, at) {
+      const live = new Set<string>()
+      for (const view of views) {
+        live.add(view.id)
+        let entry = customers.get(view.id)
+        if (!entry || entry.look !== view.look) {
+          entry?.figure.destroy()
+          entry = { figure: figures.customer(view.look), look: view.look }
+          scene.add(entry.figure.group)
+          customers.set(view.id, entry)
+        }
+        entry.figure.update({
+          x: view.x,
+          y: view.y,
+          heading: headingOf(view.facingX, view.facingY),
+          moving: view.moving,
+          carrying: false,
+          opacity: view.opacity,
+          deltaMs: at.deltaMs,
+          timeMs: at.nowMs,
+          still: at.still,
+        })
+      }
+      for (const [id, { figure }] of customers) {
+        if (live.has(id)) continue
+        figure.destroy()
+        customers.delete(id)
+      }
+    },
+    carryOffset(id) {
+      const figure = players.get(id)
+      if (!figure) return null
+      const { x, y } = holdOffset(figure.heading(), figure.bob())
+      return { dx: x, dy: y, behind: false }
+    },
+    draw(frame) {
+      const { state, offsets } = frame
+      const level = QUALITY_STEPS[quality.frame(frame.nowMs)]
+      fit(frame.view, frame.camera, level.ratio)
+      if (frame.highContrast !== contrast) {
+        contrast = frame.highContrast
+        canvas.style.filter = contrast ? CONTRAST_FILTER : ''
+        renderer.setClearColor(contrast ? CONTRAST_BACKGROUND : PALETTE.background)
+      }
+      updateStock(state)
+      for (const [id, entry] of stations) {
+        const offset = offsets.get(id)
+        nudge(entry.root, entry.home, offset?.moveStation ? offset : undefined)
+        const lit = id === frame.focusStation
+        if (lit !== entry.lit) {
+          entry.lit = lit
+          setLit(entry.root, lit, materials)
+        }
+      }
+      updateCans(frame)
+      updateCarried(state)
+      updateRings(frame.marks)
+      frame.doors.forEach(({ door, openness, sign }, i) => {
+        const view = doors[i]
+        if (!view) return
+        const middle = door.x + door.width / 2
+        const alpha = doorAlpha(openness)
+        view.west.set(middle - 1 - openness, alpha, sign)
+        view.east.set(middle + openness, alpha, sign)
+      })
+      updateSun(frame)
+      // High contrast is for seeing clearly: no glow, beams or reflections.
+      const mirrored = level.reflections && !contrast
+      sunlight.group.visible = !contrast
+      if (surroundings) surroundings.mesh.visible = !contrast
+      mirror.uMirrorOn.value = mirrored ? 1 : 0
+      renderer.shadowMap.needsUpdate = true
+      if (mirrored && building && surroundings) {
+        reflections.render(scene, eye, [building.floor, surroundings.mesh, sunlight.group])
+      }
+      post.setEffects(level.shade && !contrast, level.glow && !contrast)
+      post.render()
+    },
+    destroy() {
+      for (const model of cans.values()) model.destroy()
+      for (const item of carried.values()) removeObject(item.group)
+      for (const figure of players.values()) figure.destroy()
+      for (const { figure } of customers.values()) figure.destroy()
+      for (const entry of stations.values()) removeObject(entry.root)
+      for (const { west, east } of doors) {
+        west.destroy()
+        east.destroy()
+      }
+      for (const { group, line, fill } of rings) {
+        removeObject(group)
+        line.dispose()
+        fill.dispose()
+      }
+      if (building) {
+        removeObject(building.group)
+        building.destroy()
+      }
+      surroundings?.destroy()
+      sunlight.destroy()
+      reflections.destroy()
+      post.destroy()
+      canModels.destroy()
+      figures.destroy()
+      lights.destroy()
+      pictures.destroy()
+      materials.destroy()
+      renderer.dispose()
+      // Let the browser have the graphics context back at once (it allows only a few).
+      renderer.forceContextLoss()
+      canvas.remove()
+    },
+  }
+}

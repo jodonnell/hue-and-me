@@ -1,0 +1,128 @@
+import {
+  HalfFloatType,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  OrthographicCamera,
+  Vector2,
+  WebGLRenderTarget,
+  type MeshStandardMaterial,
+  type Object3D,
+  type Scene,
+  type WebGLRenderer,
+} from 'three'
+
+/*
+ * Polished floors. The store is drawn once more from under the floor, looking up (the view a mirror
+ * would give), and the floor's materials mix that in, softened and streaked like worn varnish. With
+ * this camera the mirror view is exactly the picture upside down, so a floor pixel finds its
+ * reflection by flipping its place on screen.
+ */
+
+/** What the floor materials read (shared by them all). */
+export interface Mirror {
+  tMirror: { value: WebGLRenderTarget['texture'] | null }
+  uMirrorOn: { value: number }
+  uViewport: { value: Vector2 }
+}
+
+export const createMirror = (): Mirror => ({
+  tMirror: { value: null },
+  uMirrorOn: { value: 0 },
+  uViewport: { value: new Vector2(1, 1) },
+})
+
+/** Makes a floor material reflect the store, `strength` (0..1) at its shiniest. */
+export function polish(
+  material: MeshStandardMaterial,
+  mirror: Mirror,
+  strength: number
+): MeshStandardMaterial {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, mirror)
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        uniform sampler2D tMirror;
+        uniform float uMirrorOn;
+        uniform vec2 uViewport;`
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        /* glsl */ `
+        if (uMirrorOn > 0.0) {
+          vec2 at = gl_FragCoord.xy / uViewport;
+          at.y = 1.0 - at.y;
+          // The grain and the joints bend it a little.
+          at += (normal.xy - normalize(vNormal).xy) * 0.02;
+          vec4 seen = vec4(0.0);
+          float total = 0.0;
+          for (int i = -4; i <= 4; i++) {
+            float away = float(i) / 4.0;
+            float weight = 1.0 - 0.7 * abs(away);
+            vec2 step = vec2(away * 0.0012, away * 0.011);
+            seen += textureLod(tMirror, at + step, 0.5 + 1.6 * abs(away)) * weight;
+            total += weight;
+          }
+          seen /= total;
+          float shine = ${strength.toFixed(3)} * uMirrorOn * (1.15 - roughnessFactor * 0.5);
+          outgoingLight = mix(outgoingLight, seen.rgb / max(seen.a, 0.001), shine * seen.a);
+        }
+        #include <opaque_fragment>`
+      )
+  }
+  material.customProgramCacheKey = () => `polish/${strength}`
+  return material
+}
+
+export interface Reflections {
+  setSize(width: number, height: number): void
+  /** Draws the mirror view for this frame, without what's in `hidden`. */
+  render(scene: Scene, eye: OrthographicCamera, hidden: readonly Object3D[]): void
+  destroy(): void
+}
+
+export function createReflections(renderer: WebGLRenderer, mirror: Mirror): Reflections {
+  const target = new WebGLRenderTarget(1, 1, {
+    type: HalfFloatType,
+    generateMipmaps: true,
+    minFilter: LinearMipmapLinearFilter,
+    magFilter: LinearFilter,
+  })
+  const under = new OrthographicCamera()
+  return {
+    setSize(width, height) {
+      mirror.uViewport.value.set(width, height)
+      target.setSize(Math.max(1, Math.round(width / 3)), Math.max(1, Math.round(height / 3)))
+    },
+    render(scene, eye, hidden) {
+      under.position.set(eye.position.x, -eye.position.y, eye.position.z)
+      under.lookAt(0, 0, 0)
+      Object.assign(under, {
+        left: eye.left,
+        right: eye.right,
+        top: -eye.bottom,
+        bottom: -eye.top,
+        near: eye.near,
+        far: eye.far,
+      })
+      under.updateProjectionMatrix()
+      const shown = hidden.filter((object) => object.visible)
+      for (const object of shown) object.visible = false
+      const alpha = renderer.getClearAlpha()
+      renderer.setClearAlpha(0)
+      // Nothing may read the picture while it's being drawn.
+      mirror.tMirror.value = null
+      renderer.setRenderTarget(target)
+      renderer.clear()
+      renderer.render(scene, under)
+      renderer.setRenderTarget(null)
+      renderer.setClearAlpha(alpha)
+      mirror.tMirror.value = target.texture
+      for (const object of shown) object.visible = true
+    },
+    destroy() {
+      target.dispose()
+    },
+  }
+}

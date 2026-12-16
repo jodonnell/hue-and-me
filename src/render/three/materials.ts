@@ -1,0 +1,89 @@
+import {
+  Color,
+  DoubleSide,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  type Material,
+  type MeshStandardMaterialParameters,
+} from 'three'
+import { polish, type Mirror } from './reflections'
+import { grainTexture, stoneTexture, subwayTexture } from './textures'
+
+/*
+ * The 3D store's materials: a handful of finishes shared by everything, with the colour in the
+ * geometry's vertices, so a whole station is a few meshes (one per finish) however many parts
+ * it has.
+ */
+
+export type Finish =
+  | 'matte'
+  | 'satin'
+  | 'gloss'
+  | 'metal'
+  | 'wood'
+  | 'floorWood'
+  | 'marble'
+  | 'floorStone'
+  | 'subway'
+  | 'leaf'
+  | 'glass'
+  | 'glow'
+
+/** How much brighter the station in the player's focus is drawn (as the 2D view's filter). */
+const LIT = 1.3
+
+export interface Materials {
+  get(finish: Finish, lit?: boolean): Material
+  destroy(): void
+}
+
+/** How bright screens and lights are against white: over 1, so they glow (`post.ts`). */
+const GLOW = 1.5
+
+/** `mirror` is what the floors reflect (`reflections.ts`). */
+export function createMaterials(mirror: Mirror): Materials {
+  const grain = grainTexture()
+  const stone = stoneTexture()
+  const subway = subwayTexture()
+  const standard = (options: MeshStandardMaterialParameters) =>
+    new MeshStandardMaterial({ vertexColors: true, ...options })
+  const make: Record<Finish, () => Material> = {
+    matte: () => standard({ roughness: 0.88 }),
+    satin: () => standard({ roughness: 0.55 }),
+    gloss: () => standard({ roughness: 0.24 }),
+    metal: () => standard({ roughness: 0.34, metalness: 0.75 }),
+    wood: () => standard({ roughness: 0.62, map: grain, bumpMap: grain, bumpScale: 0.6 }),
+    floorWood: () =>
+      polish(
+        standard({ roughness: 0.42, map: grain, bumpMap: grain, bumpScale: 0.5 }),
+        mirror,
+        0.34
+      ),
+    marble: () => standard({ roughness: 0.2, map: stone }),
+    floorStone: () => polish(standard({ roughness: 0.36, map: stone }), mirror, 0.26),
+    subway: () => standard({ roughness: 0.32, map: subway, bumpMap: subway, bumpScale: 1.6 }),
+    leaf: () => standard({ roughness: 0.5, side: DoubleSide }),
+    glass: () => standard({ roughness: 0.08, transparent: true, opacity: 0.16, depthWrite: false }),
+    glow: () => new MeshBasicMaterial({ vertexColors: true, color: new Color(GLOW, GLOW, GLOW) }),
+  }
+  const made = new Map<string, Material>()
+  return {
+    get(finish, lit = false) {
+      const key = `${finish}/${lit}`
+      let material = made.get(key)
+      if (!material) {
+        material = make[finish]()
+        if (lit && 'color' in material && material.color instanceof Color) {
+          material.color.multiplyScalar(LIT)
+        }
+        made.set(key, material)
+      }
+      return material
+    },
+    destroy() {
+      for (const material of made.values()) material.dispose()
+      made.clear()
+      for (const texture of [grain, stone, subway]) texture.dispose()
+    },
+  }
+}

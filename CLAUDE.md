@@ -26,6 +26,7 @@ Leave things better than you found them. When you run into a problem on the way 
 - `src/render/` — PixiJS draws the game world, driven directly from sim state each frame (no `@pixi/react`).
   - `src/render/art/` — the reusable art kit: isometric shapes (`kit.ts`, `geometry.ts`) and materials (`materials.ts`: wood, marble, steel, gloss paint...). Build new art from these rather than drawing details by hand.
   - Lighting is faked (Pixi has no lights): `lighting.ts` plans it from the layout and day phase (pure, tested), `lightViews.ts` draws it (lamp glows, sunlight through the doors, wall shadow, vignette, leaves, a colour grade per day phase).
+  - `src/render/three/` — the store in 3D ("2.5D": three.js, real lights and shadows, one fixed angle), on its own canvas under the PixiJS one, which then draws only the labels, gauges and arrows. `space.ts` lines the two up exactly; `store3d.ts` runs the scene. Light follows the day (`sun.ts`, `lights.ts`, `sunlight.ts`), floors mirror the store (`reflections.ts`), and `post.ts` adds corner shading, glow and colour; `quality.ts` drops effects when frames are slow, and high contrast turns them off. The flat sprites are still positioned (not drawn) because the labels go by them. `&view=2d` in the address draws the flat store instead, as does a failed start. New station art needs both versions: `art/stations.ts` and `three/stations.ts`.
 - `src/ui/` — React draws the HTML overlay (menus, lobby, HUD, settings) and reads state through the session store.
 - `test/unit/` — tests (`*.test.ts(x)`), setup in `test/setupTests.ts`
 - `docs/` — build plan (`hue-and-me-build-plan.md`), open questions (`questions.md`) and later ideas (`ideas.md`)
@@ -36,14 +37,14 @@ Leave things better than you found them. When you run into a problem on the way 
 
 Each `src/` folder imports only what it's allowed (full table in `docs/hue-and-me-build-plan.md`, "Layer rules"):
 
-| Folder    | May import                                | Must not import                              |
-| --------- | ----------------------------------------- | -------------------------------------------- |
-| `sim`     | nothing outside itself                    | other layers, `react`, `pixi.js`, `peerjs`   |
-| `net`     | `sim`                                     | other layers, `react`, `pixi.js`             |
-| `save`    | `sim`                                     | other layers, `react`, `pixi.js`, `peerjs`   |
-| `session` | `sim`, `net`, `save`                      | `render`, `ui`, `react`, `pixi.js`, `peerjs` |
-| `render`  | `sim`                                     | other layers, `react`, `peerjs`              |
-| `ui`      | `sim`, `net`, `save`, `session`, `render` | `pixi.js`, `peerjs`                          |
+| Folder    | May import                                | Must not import                                       |
+| --------- | ----------------------------------------- | ----------------------------------------------------- |
+| `sim`     | nothing outside itself                    | other layers, `react`, `pixi.js`, `three`, `peerjs`   |
+| `net`     | `sim`                                     | other layers, `react`, `pixi.js`, `three`             |
+| `save`    | `sim`                                     | other layers, `react`, `pixi.js`, `three`, `peerjs`   |
+| `session` | `sim`, `net`, `save`                      | `render`, `ui`, `react`, `pixi.js`, `three`, `peerjs` |
+| `render`  | `sim`                                     | other layers, `react`, `peerjs`                       |
+| `ui`      | `sim`, `net`, `save`, `session`, `render` | `pixi.js`, `three`, `peerjs`                          |
 
 - Enforced by `eslint.config.js` for every JS/TS extension: `no-restricted-imports` per folder for static imports and re-exports, and `no-restricted-syntax` for `import()` and `typeof import('x')`, matching both `@/src/...` and relative paths (layers also can't import `App`/`main`, and paths like `a/../b` or `a//b` are refused). For `src/sim/` also: `no-restricted-globals` (browser globals), `no-restricted-properties` (`Math.random`, `Date.now`, `performance.now`), `no-restricted-syntax` (`new Date()`, `Date()`), no triple-slash references, and `tsconfig.sim.json` (no DOM lib, no ambient `@types`), which `tsc -b` checks. `test/unit/layerRules.test.ts` pins the rules to the table.
 - Only `src/net/` imports `peerjs`; other layers go through `net`'s transport interface.
