@@ -16,14 +16,20 @@ import { worldToScreen } from './iso'
 import {
   RUN_FILL,
   blowsToSeal,
+  bulbCount,
   createProgressSmoother,
   hammerBlowTicks,
   hammerBlows,
   lidGauges,
   shakerGauges,
 } from './machineIcons'
-import type { LidReading, MachineReadings, ShakerReading } from './machineReadings'
-import { LID_BOARD } from './artHeights'
+import {
+  slotKey,
+  type LidReading,
+  type MachineReadings,
+  type ShakerReading,
+} from './machineReadings'
+import { LID_BOARD, SHAKER_DIAL } from './artHeights'
 import { PALETTE } from './palette'
 import { FOCUS_MARKER_LIFT, dialSpot, slotSpot } from './scene'
 import { createWords } from './words'
@@ -63,8 +69,6 @@ const BURST_MS = 180
 const HAMMERING_MS = 250
 /** The seconds on a dial's face. */
 const DIAL_WORDS = 21
-/** The top of a 3D dial's lamp, above its middle (world pixels). */
-const DIAL_TOP = 44
 /** "Paused", over a dial or a board of bulbs (world pixels above its top). */
 const PAUSED_WORDS = 14
 const PAUSED_LIFT = 14
@@ -168,7 +172,16 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
         sinceBlow: Infinity,
         ticks: 0,
         rose: -Infinity,
-        reading: { stationId, slot, ticks: 0, blows: 0, of: 1, sinceBlow: 0, hammering: false },
+        reading: {
+          key: slotKey(stationId, slot),
+          stationId,
+          slot,
+          ticks: 0,
+          blows: 0,
+          of: 1,
+          sinceBlow: 0,
+          hammering: false,
+        },
       }
       lids.set(key, entry)
     }
@@ -196,7 +209,15 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
         flat: null,
         seconds: null,
         tag: null,
-        reading: { stationId, slot, run: 'paint', fraction: 0, done: false, paused: false },
+        reading: {
+          key: slotKey(stationId, slot),
+          stationId,
+          slot,
+          run: 'paint',
+          fraction: 0,
+          done: false,
+          paused: false,
+        },
       }
       shakers.set(key, entry)
     }
@@ -284,7 +305,7 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
     label.position.set(p.x, p.y + 1)
     label.zIndex = p.y
     label.alpha = paused ? 0.6 : 1
-    const top = worldToScreen(spot.x, spot.y, spot.z + DIAL_TOP)
+    const top = worldToScreen(spot.x, spot.y, spot.z + SHAKER_DIAL.top)
     setTag(entry, paused, top.x, top.y)
   }
 
@@ -484,7 +505,7 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
           live.add(key)
           const entry = lidEntry(key, station.id, slot)
           const reading = entry.reading
-          reading.of = entry.canId === can.id ? reading.of : bulbsOf(station.id)
+          reading.of = entry.canId === can.id ? reading.of : bulbsOf(station)
           entry.canId = can.id
           reading.blows = reading.of
           reading.ticks = 0
@@ -509,12 +530,15 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
       }
       return offsets
 
-      /** As many bulbs as the lid had blows, if it was seen being hammered. */
-      function bulbsOf(stationId: string): number {
+      /**
+       * As many bulbs as the lid had blows, if it was seen being hammered; else as many as the
+       * station takes now (after a new layout, or joining with the lid already shut).
+       */
+      function bulbsOf(station: Readonly<Station>): number {
         for (const [id, entry] of lids) {
-          if (id.startsWith(`lid/${stationId}/`)) return entry.reading.of
+          if (id.startsWith(`lid/${station.id}/`)) return entry.reading.of
         }
-        return Number.MAX_SAFE_INTEGER
+        return bulbCount(station, config, state.upgrades)
       }
     },
     destroy() {

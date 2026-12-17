@@ -186,6 +186,51 @@ function underTallDecor(face: DecorFace, along: number): boolean {
   )
 }
 
+/**
+ * Where the wall clock hangs (characters 1.6): first choice on the west wall over the customers'
+ * side, between a lamp and the window, where no machine ever stands. (Faces are the way a thing on
+ * the wall looks out, as in `DECOR_PLACES`: `east` is on the west wall, `south` on the north wall.)
+ */
+const CLOCK_PLACE = { face: 'east', along: 9 } as const
+
+/** The wall clock's place: a back wall tile it hangs in the middle of, with its face. */
+export interface WallClockPlan {
+  face: DecorFace
+  along: number
+}
+
+/**
+ * Where the wall clock hangs in `layout`: on a back wall tile with floor in front, where no
+ * decoration or lamp hangs and no station stands against the wall to hide it (`CLOCK_PLACE` if it's
+ * free, else the first free tile along the west wall, then the north). `null` if none is free.
+ */
+export function planWallClock(layout: StoreLayout): WallClockPlan | null {
+  const lamps = planLamps(layout)
+  const free = (face: DecorFace, along: number) =>
+    fitsOnBackWall(layout, face, along, 1) &&
+    !DECOR_PLACES.some(
+      (place) =>
+        place.face === face &&
+        along >= place.along &&
+        along < place.along + DECOR_WIDTHS[place.kind]
+    ) &&
+    !lamps.some((lamp) => lamp.face === face && lamp.along === along) &&
+    !layout.stations.some((s) =>
+      face === 'south'
+        ? s.y === 1 && along >= s.x && along < s.x + s.width
+        : s.x === 1 && along >= s.y && along < s.y + s.height
+    )
+  if (free(CLOCK_PLACE.face, CLOCK_PLACE.along)) return { ...CLOCK_PLACE }
+  const runs: [DecorFace, number][] = [
+    ['east', layout.height],
+    ['south', layout.width],
+  ]
+  for (const [face, length] of runs) {
+    for (let along = 1; along < length; along++) if (free(face, along)) return { face, along }
+  }
+  return null
+}
+
 /** Whether every tile a decoration covers is back wall with floor in front of it. */
 function fitsOnBackWall(
   layout: StoreLayout,

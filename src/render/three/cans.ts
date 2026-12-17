@@ -1,7 +1,19 @@
-import { Group, Mesh, Quaternion, Vector3, type BufferGeometry } from 'three'
+import {
+  Color,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  Quaternion,
+  Shape,
+  ShapeGeometry,
+  Vector2,
+  Vector3,
+  type BufferGeometry,
+} from 'three'
 import { SEALED_STATES, canBeHammered, type Can, type Config } from '@/src/sim'
 import { ART_HEIGHTS } from '../artHeights'
 import { baseIngredient, baseLookKey, canPaintLook, parseBaseLookKey } from '../baseLook'
+import { DAB_EDGE, dabColor, dabEdgeColor, dabOutline } from '../lidDab'
 import { PALETTE, shade } from '../palette'
 import type { Crowd } from './batching'
 import { Builder, type Look } from './builder'
@@ -15,13 +27,14 @@ import {
   type Slosh,
   type Surface,
 } from './liquid'
-import { createPaintSurface, paintShape } from './paint'
+import { OVER_BEAMS, createPaintSurface, paintShape, trueColor } from './paint'
 import { rise } from './space'
 
 /*
  * A paint can in 3D, showing its state as the 2D art does: open, with what's in it (an unmixed
  * base's water, resin and powder told apart, or the paint in its own colour), a loose lid sitting
- * crooked, or a lid hammered flat. The paint rises as it's poured, and moves (`liquid.ts`). Shapes are made once per look and shared.
+ * crooked, or a lid hammered flat with a dab of its paint brushed on top (`lidDab.ts`). The paint rises
+ * as it's poured, and moves (`liquid.ts`). Shapes are made once per look and shared.
  */
 
 const R = 0.14
@@ -61,6 +74,12 @@ function lid(b: Builder): void {
   b.tube({ u: 0, v: 0, r: R - 0.012, z0: -1, h: 2.5 }, STEEL)
   b.ring(0, 0, 1.5, R - 0.02, 0.01, STEEL)
   b.ring(0, 0, 1.4, R * 0.6, 0.005, STEEL)
+}
+
+/** The dab on a lid (or its edge, a little bigger and under it): flat, just over the lid's rings. */
+function dabShape(grow: number, z: number): BufferGeometry {
+  const shape = new Shape(dabOutline(grow).map(([u, v]) => new Vector2(u, -v)))
+  return new ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, rise(1.5) + z, 0)
 }
 
 /** Where an unmixed base's liquids are drawn: the can moves them to their real level. */
@@ -140,6 +159,11 @@ export function createCanModels(materials: Materials, config: Config, crowd: Cro
     }
   }
   const surfaceShape = paintShape(R - 0.012)
+  // Every dab is one draw, each in its own can's colour (`Crowd`), kept true as the paint in cans
+  // is: whatever the light, and over the sunbeams.
+  const dabs = dabShape(0, 0.013)
+  const edges = dabShape(DAB_EDGE, 0.011)
+  const dabPaint = trueColor(new MeshStandardMaterial({ roughness: 0.75, transparent: true }))
 
   const facing = new Quaternion()
   const lean = new Vector3()
@@ -153,6 +177,20 @@ export function createCanModels(materials: Materials, config: Config, crowd: Cro
       const paint = createPaintSurface(surfaceShape, R - 0.012)
       fill(body, shape('shell', shell))
       fill(cover, shape('lid', lid))
+      const dab = new Mesh(dabs, dabPaint)
+      const edge = new Mesh(edges, dabPaint)
+      dab.renderOrder = edge.renderOrder = OVER_BEAMS
+      const dabTint = new Color(1, 1, 1)
+      const edgeTint = new Color(1, 1, 1)
+      let dabOf: {
+        ounces: unknown
+        scoops: unknown
+        sealed: boolean
+        color: number | null
+      } | null = null
+      cover.add(dab, edge)
+      crowd.add(dab, { tint: dabTint, shadow: false })
+      crowd.add(edge, { tint: edgeTint, shadow: false })
       group.add(body, inside, cover, paint.mesh)
       let drawn = ''
       let level: number = H
@@ -169,6 +207,16 @@ export function createCanModels(materials: Materials, config: Config, crowd: Cro
           cover.visible = loose || sealed
           cover.position.set(loose ? 0.03 : 0, rise(H + (loose ? 4 : 0)), 0)
           cover.rotation.set(loose ? 0.1 : 0, 0, loose ? -0.22 : 0)
+          // (Worked out again only when what's in it changes.)
+          const { ounces, scoops } = can
+          if (dabOf?.ounces !== ounces || dabOf.scoops !== scoops || dabOf.sealed !== sealed) {
+            dabOf = { ounces, scoops, sealed, color: dabColor(can, config) }
+            if (dabOf.color !== null) {
+              dabTint.setHex(dabOf.color)
+              edgeTint.setHex(dabEdgeColor(dabOf.color))
+            }
+          }
+          dab.visible = edge.visible = dabOf.color !== null
           const look = sealed ? null : canPaintLook(can, config)
           paint.mesh.visible = look !== null
           if (look) paint.setPaint(look.color, look.gloss)
@@ -217,6 +265,9 @@ export function createCanModels(materials: Materials, config: Config, crowd: Cro
       for (const parts of shapes.values()) for (const { geometry } of parts) geometry.dispose()
       shapes.clear()
       surfaceShape.dispose()
+      dabs.dispose()
+      edges.dispose()
+      dabPaint.dispose()
     },
   }
 }

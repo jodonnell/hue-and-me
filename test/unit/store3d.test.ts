@@ -120,6 +120,7 @@ describe('floor marks', () => {
     pings: [],
     pingColor: () => 0x123456,
     localId: 'p1',
+    stationRing: true,
     nowMs: 0,
     still: true,
     config: CONFIG,
@@ -128,6 +129,20 @@ describe('floor marks', () => {
 
   it('has none with nothing to point at', () => {
     expect(planFloorMarks(input({}))).toEqual([])
+  })
+
+  it('leaves the station in focus to its glow, but in high contrast', () => {
+    const station = createGame(1).layout.stations.find((s) => s.type === 'shelf')
+    if (!station) throw new Error('no shelf')
+    const focus = { stationId: station.id, slot: 0, action: 'pickUp' as const }
+    expect(planFloorMarks(input({ focus, stationRing: false }))).toEqual([])
+    const [ring] = planFloorMarks(input({ focus, stationRing: true }))
+    expect(ring).toMatchObject({ width: station.width + 0.16, color: PALETTE.focus })
+    // A customer in focus keeps their ring either way.
+    const deliver = { stationId: 'c1', slot: null, action: 'deliver' as const }
+    expect(planFloorMarks(input({ focus: deliver, stationRing: false }))).toMatchObject([
+      { x: 4, y: 8, color: PALETTE.focus },
+    ])
   })
 
   it('rings the station in focus, in the warning colour when binning needs confirming', () => {

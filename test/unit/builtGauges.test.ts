@@ -1,13 +1,20 @@
 // @vitest-environment node
-import { Vector3 } from 'three'
+import { InstancedMesh, Scene, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
-import { LID_CAN, SHAKER_DIAL } from '@/src/render/artHeights'
-import { blowsToSeal, hammerBlowTicks, hammerBlows, hammerRaise } from '@/src/render/machineIcons'
-import { dialSpot, slotSpot } from '@/src/render/scene'
-import { bulbCount } from '@/src/render/three/gauges'
+import { ART_HEIGHTS, LID_BOARD, LID_CAN, SHAKER_DIAL } from '@/src/render/artHeights'
+import {
+  blowsToSeal,
+  bulbCount,
+  hammerBlowTicks,
+  hammerBlows,
+  hammerRaise,
+} from '@/src/render/machineIcons'
+import { worldToScreen } from '@/src/render/iso'
+import { FOCUS_MARKER_SIZE, dialSpot, focusMarkerSpot, slotSpot } from '@/src/render/scene'
+import { createGauges } from '@/src/render/three/gauges'
 import { AUTO_HAMMER } from '@/src/render/three/hammer'
 import { TOWARDS_CAMERA } from '@/src/render/three/space'
-import { CONFIG, hammerTicks, type Station } from '@/src/sim'
+import { CONFIG, createGame, hammerTicks, withMachines, type Station } from '@/src/sim'
 import { openGame } from './simHelpers'
 
 /* The gauges built into the 3D store's machines: the hammer's swing, the bulbs and the dials. */
@@ -96,5 +103,91 @@ describe('the dials and the auto-lid hammer', () => {
     expect(Math.hypot(LID_CAN.u - u, LID_CAN.v - v)).toBeCloseTo(reach)
     expect(u).toBeLessThan(0.9)
     expect(v).toBeGreaterThan(0.1)
+  })
+})
+
+describe('the gauges, built again for a new layout', () => {
+  const layout = withMachines(createGame(1).layout, ['dualShaker', 'autoLidHammer']).layout
+  const parts = (scene: Scene) => scene.children.filter((c) => c instanceof InstancedMesh)
+
+  it('stay hidden in high contrast', () => {
+    const scene = new Scene()
+    const gauges = createGauges(scene, CONFIG)
+    gauges.build(layout)
+    gauges.show(false)
+    // An expansion, or machines moved: a new layout, still in high contrast.
+    gauges.build(layout)
+    expect(parts(scene).length).toBeGreaterThan(0)
+    for (const part of parts(scene)) expect(part.visible).toBe(false)
+    gauges.show(true)
+    gauges.build(layout)
+    for (const part of parts(scene)) expect(part.visible).toBe(true)
+    gauges.destroy()
+  })
+
+  it('free the old faces’ shape each time', () => {
+    const scene = new Scene()
+    const gauges = createGauges(scene, CONFIG)
+    gauges.build(layout)
+    const freed: string[] = []
+    for (const part of parts(scene)) {
+      part.geometry.addEventListener('dispose', () => freed.push(part.geometry.uuid))
+    }
+    gauges.build(layout)
+    // The faces' own copy (the bulbs share theirs, kept for the next layout).
+    expect(freed).toHaveLength(1)
+    gauges.destroy()
+  })
+})
+
+describe('the focus marker, with the gauges built in', () => {
+  const game = openGame(1)
+  const facings = ['north', 'east', 'south', 'west'] as const
+  const { height, bob } = FOCUS_MARKER_SIZE
+  const screen = ({ x, y, z }: { x: number; y: number; z: number }) => worldToScreen(x, y, z)
+
+  it('points down at a shaker’s dial from over it and its "Paused", at every facing', () => {
+    const shaker = game.layout.stations.find((s) => s.type === 'shaker')!
+    for (const facing of facings) {
+      const sideways = facing === 'east' || facing === 'west'
+      for (const slots of [1, 2]) {
+        const s: Station = {
+          ...shaker,
+          facing,
+          slots,
+          width: sideways ? 1 : slots,
+          height: sideways ? slots : 1,
+        }
+        for (let slot = 0; slot < slots; slot++) {
+          const tip = screen(focusMarkerSpot(s, slot, true))
+          const dial = dialSpot(s, slot)
+          const top = screen({ ...dial, z: dial.z + SHAKER_DIAL.top })
+          // Right over it, and over "Paused" (about 24 pixels tall) on the dial's lamp.
+          expect(Math.abs(tip.x - top.x)).toBeLessThan(1)
+          expect(top.y - tip.y).toBeGreaterThanOrEqual(26)
+        }
+      }
+    }
+  })
+
+  it('stays under a lid station’s board, bobbing, and over its can', () => {
+    const lid = game.layout.stations.find((s) => s.type === 'lidStation')!
+    for (const facing of facings) {
+      const s: Station = { ...lid, facing }
+      const tip = screen(focusMarkerSpot(s, 0, true))
+      const board = screen({ x: s.x + LID_BOARD.u, y: s.y + LID_BOARD.v, z: LID_BOARD.z })
+      // The board runs across the screen: its bottom edge is level.
+      expect(tip.y - height - bob).toBeGreaterThan(board.y)
+      const can = slotSpot(s, 0)
+      expect(screen({ ...can, z: can.z + ART_HEIGHTS.can }).y).toBeGreaterThan(tip.y)
+    }
+  })
+
+  it('stays over the can for the flat gauges, which stand higher', () => {
+    for (const s of game.layout.stations) {
+      const can = slotSpot(s, 0)
+      expect(focusMarkerSpot(s, 0, false).z).toBeGreaterThan(can.z + ART_HEIGHTS.can)
+      expect(focusMarkerSpot(s, 0, false).x).toBe(can.x)
+    }
   })
 })

@@ -170,6 +170,8 @@ export const SHAKER_DIAL = {
   z: 146,
   /** The face, not counting the rim round it. */
   radius: 27 / 90.5,
+  /** The top of its lamp, above the face's middle (world pixels): "Paused" stands on it. */
+  top: 44,
 } as const
 
 /**

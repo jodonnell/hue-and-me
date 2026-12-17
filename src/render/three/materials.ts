@@ -35,11 +35,8 @@ export type Finish =
   | 'glass'
   | 'glow'
 
-/** How much brighter the station in the player's focus is drawn (as the 2D view's filter). */
-export const LIT = 1.3
-
 export interface Materials {
-  get(finish: Finish, lit?: boolean): Material
+  get(finish: Finish): Material
   destroy(): void
 }
 
@@ -91,15 +88,11 @@ export function createMaterials(mirror: Mirror, air = createAir()): Materials {
   }
   const made = new Map<string, Material>()
   return {
-    get(finish, lit = false) {
-      const key = `${finish}/${lit}`
-      let material = made.get(key)
+    get(finish) {
+      let material = made.get(finish)
       if (!material) {
         material = make[finish]()
-        if (lit && 'color' in material && material.color instanceof Color) {
-          material.color.multiplyScalar(LIT)
-        }
-        made.set(key, material)
+        made.set(finish, material)
       }
       return material
     },

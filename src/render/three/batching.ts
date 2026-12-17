@@ -1,6 +1,7 @@
 import {
   BatchedMesh,
   Color,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -10,7 +11,7 @@ import {
   type Object3D,
   type Scene,
 } from 'three'
-import { LIT, type Finish, type Materials } from './materials'
+import type { Finish, Materials } from './materials'
 
 /*
  * Draws many objects in a few goes. Each object drawn by itself costs the computer time to ask for,
@@ -49,9 +50,23 @@ function shown(object: Object3D): boolean {
   return false
 }
 
+/** How one of a crowd is drawn, besides its shape and material. */
+export interface CrowdLook {
+  /**
+   * Its own colour, multiplying its material's, followed as it changes: a shape always drawn with
+   * one, or always without.
+   */
+  tint?: Color
+  /** Whether it casts a shadow (default yes). */
+  shadow?: boolean
+}
+
 export interface Crowd {
-  /** Draws `mesh` with the others of its shape from now on, for as long as it's in the scene. */
-  add(mesh: Mesh): void
+  /**
+   * Draws `mesh` with the others of its shape from now on, for as long as it's in the scene, in
+   * the order its `renderOrder` says.
+   */
+  add(mesh: Mesh, look?: CrowdLook): void
   /** Draws it by itself again. */
   remove(mesh: Mesh): void
   /** Copies where everyone is: after the scene's matrices are worked out, before it's drawn. */
@@ -60,27 +75,35 @@ export interface Crowd {
 }
 
 export function createCrowd(scene: Scene): Crowd {
-  const members = new Set<Mesh>()
+  const members = new Map<Mesh, CrowdLook>()
   const groups = new Map<BufferGeometry, Map<Material, InstancedMesh>>()
   const copies = new Map<Material, Material>()
   // (Shadows have a material of their own, shared by everything unless told otherwise.)
   const shadow = new MeshDepthMaterial()
 
-  function groupFor(geometry: BufferGeometry, material: Material): InstancedMesh {
+  function groupFor(mesh: Mesh, look: CrowdLook): InstancedMesh {
+    const { geometry } = mesh
+    const material = mesh.material as Material
     let byMaterial = groups.get(geometry)
     if (!byMaterial) groups.set(geometry, (byMaterial = new Map()))
     const old = byMaterial.get(material)
     if (old && old.count < old.instanceMatrix.count) return old
     let copy = copies.get(material)
     if (!copy) copies.set(material, (copy = copyFor(material)))
-    const made = new InstancedMesh(geometry, copy, old ? old.count * 2 : 8)
+    const room = old ? old.count * 2 : 8
+    const made = new InstancedMesh(geometry, copy, room)
     made.customDepthMaterial = shadow
     made.count = 0
-    made.castShadow = made.receiveShadow = true
+    made.castShadow = look.shadow ?? true
+    made.receiveShadow = true
+    made.renderOrder = mesh.renderOrder
+    // (Made with its colours, so its shader never changes.)
+    if (look.tint) made.instanceColor = new InstancedBufferAttribute(new Float32Array(room * 3), 3)
     // Its own bounds would have to be worked out anew every frame.
     made.frustumCulled = false
     if (old) {
       made.instanceMatrix.array.set(old.instanceMatrix.array)
+      if (old.instanceColor) made.instanceColor?.array.set(old.instanceColor.array)
       made.count = old.count
       old.removeFromParent()
       old.dispose()
@@ -91,8 +114,8 @@ export function createCrowd(scene: Scene): Crowd {
   }
 
   return {
-    add(mesh) {
-      members.add(mesh)
+    add(mesh, look = {}) {
+      members.set(mesh, look)
       unsee(mesh)
     },
     remove(mesh) {
@@ -103,15 +126,17 @@ export function createCrowd(scene: Scene): Crowd {
       for (const byMaterial of groups.values()) {
         for (const group of byMaterial.values()) group.count = 0
       }
-      for (const mesh of members) {
+      for (const [mesh, look] of members) {
         if (!shown(mesh)) continue
-        const group = groupFor(mesh.geometry, mesh.material as Material)
+        const group = groupFor(mesh, look)
+        if (look.tint) group.setColorAt(group.count, look.tint)
         group.setMatrixAt(group.count++, mesh.matrixWorld)
       }
       for (const byMaterial of groups.values()) {
         for (const group of byMaterial.values()) {
           group.visible = group.count > 0
           group.instanceMatrix.needsUpdate = group.visible
+          if (group.instanceColor) group.instanceColor.needsUpdate = group.visible
         }
       }
     },
@@ -134,13 +159,10 @@ export function createCrowd(scene: Scene): Crowd {
 export interface Fixtures {
   /** Takes over drawing the solid parts of `objects` (made by `Builder`), and no others. */
   build(objects: readonly Object3D[]): void
-  /** Follows any that moved, lit up or were hidden (`setShown`): after the scene's matrices are worked out. */
+  /** Follows any that moved or were hidden (`setShown`): after the scene's matrices are worked out. */
   update(): void
   destroy(): void
 }
-
-const PLAIN = new Color(1, 1, 1)
-const BRIGHT = new Color(LIT, LIT, LIT)
 
 export function createFixtures(scene: Scene, materials: Materials): Fixtures {
   let batches: BatchedMesh[] = []
@@ -151,7 +173,6 @@ export function createFixtures(scene: Scene, materials: Materials): Fixtures {
     batch: BatchedMesh
     id: number
     at: Matrix4
-    lit: boolean
     shown: boolean
   }[] = []
 
@@ -193,8 +214,7 @@ export function createFixtures(scene: Scene, materials: Materials): Fixtures {
         for (const mesh of meshes) {
           const id = batch.addInstance(batch.addGeometry(mesh.geometry))
           batch.setMatrixAt(id, mesh.matrixWorld)
-          batch.setColorAt(id, PLAIN)
-          parts.push({ mesh, batch, id, at: mesh.matrixWorld.clone(), lit: false, shown: true })
+          parts.push({ mesh, batch, id, at: mesh.matrixWorld.clone(), shown: true })
           unsee(mesh)
         }
         scene.add(batch)
@@ -207,11 +227,6 @@ export function createFixtures(scene: Scene, materials: Materials): Fixtures {
         if (!at.equals(mesh.matrixWorld)) {
           at.copy(mesh.matrixWorld)
           batch.setMatrixAt(id, at)
-        }
-        const lit = mesh.userData.lit === true
-        if (lit !== part.lit) {
-          part.lit = lit
-          batch.setColorAt(id, lit ? BRIGHT : PLAIN)
         }
         if (mesh.visible !== part.shown) {
           part.shown = mesh.visible

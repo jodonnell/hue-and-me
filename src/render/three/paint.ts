@@ -51,7 +51,7 @@ export function trueColor<M extends MeshStandardMaterial>(material: M): M {
 }
 
 /** Past every sunbeam and lamp glow (`sunlight.ts`, `lights.ts`). */
-const OVER_BEAMS = 10
+export const OVER_BEAMS = 10
 
 export interface PaintSurface {
   mesh: Mesh

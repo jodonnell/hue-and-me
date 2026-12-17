@@ -89,13 +89,13 @@ over the 3D store. The flat store keeps those, and so does high contrast.
 - [x] 1.2 **The lid station's bulbs.** A row that lights up, one with each blow (`hammerBlows`).
 - [x] 1.3 **A real hammer.** 3D, in place of the floating mallet: on its own arm on the auto-lid hammer.
       By hand it swings over the can until 2.1 puts it in the player's hand.
-- [ ] 1.4 **A dab of paint on each sealed lid,** in the paint's true colour (`trueColor`), as paint shops
+- [x] 1.4 **A dab of paint on each sealed lid,** in the paint's true colour (`trueColor`), as paint shops
       do. No words or codes, since the labels were taken off on purpose. It tells players a little
       more than now, so play-test it.
-- [ ] 1.5 **A softer highlight.** A gentle glow round the station in focus, in place of its ring on the
+- [x] 1.5 **A softer highlight.** A gentle glow round the station in focus, in place of its ring on the
       floor (`floorMarks.ts`). The other rings (customers, tickets, the tutorial, pings) stay, and so
       does the station's ring in high contrast.
-- [ ] 1.6 **A wall clock** whose hand goes round with the day (`DayState.ticksLeft`). The HUD's clock
+- [x] 1.6 **A wall clock** whose hand goes round with the day (`DayState.ticksLeft`). The HUD's clock
       stays.
 
 ## Stage 2: players who work

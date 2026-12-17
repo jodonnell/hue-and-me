@@ -8,6 +8,8 @@ import type { ShakerRun } from './machineIcons'
 
 /** A shaker's slot with a can in it. */
 export interface ShakerReading {
+  /** Its slot's `slotKey`. */
+  key: string
   stationId: string
   slot: number
   run: ShakerRun
@@ -20,6 +22,8 @@ export interface ShakerReading {
 
 /** A lid station's slot with a can that has a lid on, loose or shut. */
 export interface LidReading {
+  /** Its slot's `slotKey`. */
+  key: string
   stationId: string
   slot: number
   /** Ticks of hammering, smoothed up to a tick ahead of the game. */

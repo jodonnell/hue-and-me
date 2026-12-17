@@ -6,7 +6,7 @@ import type { CustomerView } from './interpolate'
 import { worldToScreen } from './iso'
 import { isoRoundedRect } from './isoShapes'
 import { PALETTE } from './palette'
-import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
+import { FOCUS_MARKER_SIZE, focusMarkerSpot } from './scene'
 import { TICKET_RING_HALF } from './ticketHighlight'
 
 /*
@@ -18,7 +18,7 @@ import { TICKET_RING_HALF } from './ticketHighlight'
 
 /** Focus highlight: pulse speed (radians per millisecond) and marker bob height (world pixels). */
 const FOCUS_PULSE_SPEED = 0.006
-const FOCUS_MARKER_BOB = 6
+const FOCUS_MARKER_BOB = FOCUS_MARKER_SIZE.bob
 /** Gap between the top of the selected ticket's can and its arrow, in world pixels. */
 const CAN_ARROW_GAP = 8
 /** From the bottom of a customer's badge to the tip of the selected-ticket arrow above it. */
@@ -42,6 +42,8 @@ export interface MarkScene {
   highlightStock(stationId: string | null, filter: Filter): void
   /** Reduced motion, this frame: the marks hold still. */
   still(): boolean
+  /** Whether the machines' gauges are built into the 3D store (not flat over it): arrows keep clear. */
+  builtGauges(): boolean
 }
 
 export interface FocusViews {
@@ -87,7 +89,8 @@ function aroundStation(station: Station, pad: number): [number, number, number, 
 
 /** A chunky arrow pointing down at the focused slot, tip at (0, 0). */
 export function drawFocusMarker(g: Graphics, color: number): void {
-  g.poly([0, 0, -13, -16, -6, -16, -6, -30, 6, -30, 6, -16, 13, -16])
+  const top = -FOCUS_MARKER_SIZE.height
+  g.poly([0, 0, -13, -16, -6, -16, -6, top, 6, top, 6, -16, 13, -16])
     .fill(color)
     .stroke({ width: 3, color: PALETTE.ink, join: 'round' })
 }
@@ -175,8 +178,11 @@ export function createFocusViews({
     updateFocus(focus, deltaMs) {
       const target = focus ? scene.station(focus.stationId) : undefined
       const customer = focus && !target ? scene.customer(focus.stationId) : undefined
+      const built = scene.builtGauges()
       const key =
-        focus && (target || customer) ? `${focus.stationId}/${focus.slot}/${focus.action}` : ''
+        focus && (target || customer)
+          ? `${focus.stationId}/${focus.slot}/${focus.action}/${built}`
+          : ''
       if (key !== focusKey) {
         focusKey = key
         focusOutline.clear()
@@ -194,8 +200,8 @@ export function createFocusViews({
             width: 6,
           })
           drawFocusMarker(focusMarker, color)
-          const spot = slotSpot(station, focus.slot)
-          const p = worldToScreen(spot.x, spot.y, spot.z + FOCUS_MARKER_LIFT)
+          const spot = focusMarkerSpot(station, focus.slot, built)
+          const p = worldToScreen(spot.x, spot.y, spot.z)
           focusMarker.position.set(p.x, p.y)
           sprite.filters = [focusFilter]
           if (target.front) target.front.filters = [focusFilter]
@@ -264,7 +270,9 @@ export function createFocusViews({
         const entry = scene.customer(id)
         return entry ? [{ id, entry }] : []
       })
-      const key = [...stationsShown.map((st) => st.id), ...people.map((p) => p.id)].join('|')
+      const key = [...stationsShown.map((st) => st.id), ...people.map((p) => p.id)]
+        .concat(String(scene.builtGauges()))
+        .join('|')
       if (key !== tutorialKey) {
         tutorialKey = key
         const style = { alpha: 0.18, width: 5 }
@@ -273,8 +281,8 @@ export function createFocusViews({
           ring.clear()
           drawRing(ring, aroundStation(station, 0.14), 0.2, PALETTE.tutorial, style)
           ring.position.set(0, 0)
-          const spot = slotSpot(station, null)
-          const p = worldToScreen(spot.x, spot.y, spot.z + FOCUS_MARKER_LIFT)
+          const spot = focusMarkerSpot(station, null, scene.builtGauges())
+          const p = worldToScreen(spot.x, spot.y, spot.z)
           arrow.position.set(p.x, p.y)
         })
         people.forEach((_, i) => {

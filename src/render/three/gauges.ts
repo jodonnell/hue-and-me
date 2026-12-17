@@ -14,11 +14,16 @@ import {
   Vector3,
   type Scene,
 } from 'three'
-import type { Config, Station, StoreLayout } from '@/src/sim'
-import { hammerTicks, isAutoLid, sealTicks, upgradedConfig } from '@/src/sim'
+import {
+  isAutoLid,
+  type Config,
+  type Station,
+  type StoreLayout,
+  type upgradedConfig,
+} from '@/src/sim'
 import { ART_HEIGHTS, LID_BOARD, SHAKER_DIAL } from '../artHeights'
 import { stationLook } from '../artKeys'
-import { RUN_FILL, blowsToSeal } from '../machineIcons'
+import { RUN_FILL, bulbCount } from '../machineIcons'
 import { slotKey, type MachineReadings } from '../machineReadings'
 import { PALETTE, shade } from '../palette'
 import { dialSpot } from '../scene'
@@ -208,10 +213,14 @@ const POP_MS = 160
 /** A dial's green comes and goes this much, this often (ms): gentle, far from a flash. */
 const PULSE = { deep: 0.14, ms: 1500 } as const
 
+/** What a dial or a board last showed, so only a change is drawn. */
 interface Dial {
   key: string
   index: number
-  shown: string
+  kind: number
+  /** Its fraction in steps of half a degree (-1 before anything's shown). */
+  step: number
+  bright: number
 }
 
 interface Board {
@@ -220,7 +229,11 @@ interface Board {
   /** Its first bulb, and how many it may have. */
   first: number
   room: number
-  shown: string
+  count: number
+  blows: number
+  read: boolean
+  /** The last bulb's size, in hundredths. */
+  grown: number
 }
 
 export interface Gauges {
@@ -237,14 +250,10 @@ export interface Gauges {
   destroy(): void
 }
 
-/** How many bulbs a lid station has: a blow each, with the store's upgrades. */
-export function bulbCount(
-  station: Readonly<Station>,
-  config: Config,
-  upgrades: Parameters<typeof upgradedConfig>[1]
-): number {
-  const own = upgradedConfig(config, upgrades)
-  return blowsToSeal(isAutoLid(station, own) ? sealTicks(station, own) : hammerTicks(own), own)
+/** The reading for a machine's slot (`slotKey`), if it has one: a plain loop, making nothing. */
+function readingFor<R extends { key: string }>(list: readonly R[], key: string): R | undefined {
+  for (const reading of list) if (reading.key === key) return reading
+  return undefined
 }
 
 export function createGauges(scene: Scene, config: Config): Gauges {
@@ -266,7 +275,12 @@ export function createGauges(scene: Scene, config: Config): Gauges {
   const place = new Vector3()
   const size = new Vector3(1, 1, 1)
 
+  /** Whether they show: kept for the next layout's, too. */
+  let shownNow = true
+
   function clear(): void {
+    // (The faces' shape is a copy each layout, with its numbers.)
+    faces?.geometry.dispose()
     for (const mesh of [faces, lights]) {
       mesh?.removeFromParent()
       mesh?.dispose()
@@ -295,10 +309,11 @@ export function createGauges(scene: Scene, config: Config): Gauges {
   }
 
   function updateDial(dial: Dial, kind: number, fraction: number, bright: number): void {
-    const shown = `${kind}/${Math.round(fraction * 720)}/${bright}`
-    if (shown === dial.shown || !state || !lights) return
-    const wasDone = dial.shown.startsWith(`${KIND.done}/`)
-    dial.shown = shown
+    const step = Math.round(fraction * 720)
+    if (!state || !lights) return
+    if (step === dial.step && kind === dial.kind && bright === dial.bright) return
+    const wasDone = dial.kind === KIND.done
+    Object.assign(dial, { kind, step, bright })
     state.setXYZ(dial.index, fraction, kind, bright)
     state.needsUpdate = true
     if (wasDone === (kind === KIND.done)) return
@@ -325,7 +340,16 @@ export function createGauges(scene: Scene, config: Config): Gauges {
         if (station.type !== 'lidStation') continue
         // (The most it can need: without any upgrades.)
         const room = bulbCount(station, config, undefined)
-        boards.push({ station, key: slotKey(station.id, 0), first: next, room, shown: '' })
+        boards.push({
+          station,
+          key: slotKey(station.id, 0),
+          first: next,
+          room,
+          count: -1,
+          blows: -1,
+          read: false,
+          grown: -1,
+        })
         next += room
       }
       faces = new InstancedMesh(face, dialMaterial, Math.max(1, spots.length))
@@ -347,20 +371,21 @@ export function createGauges(scene: Scene, config: Config): Gauges {
         place.set(spot.x, rise(spot.z), spot.y).addScaledVector(up, SHAKER_DIAL.radius + 0.1)
         lights?.setMatrixAt(index, matrix.compose(place, leant, size.set(0.11, 0.06, 0.11)))
         lights?.setColorAt(index, LAMP.off)
-        dials.push({ key, index, shown: '' })
+        dials.push({ key, index, kind: KIND.idle, step: -1, bright: -1 })
       })
       for (const board of boards) {
         for (let i = 0; i < board.room; i++) setBulb(board, i, board.room, 1, BULB.off)
       }
       for (const mesh of [faces, lights]) {
         mesh.frustumCulled = false
+        mesh.visible = shownNow
         scene.add(mesh)
       }
     },
     update(readings, upgrades, nowMs, still) {
       let done = false
       for (const dial of dials) {
-        const reading = readings.shakers.find((r) => slotKey(r.stationId, r.slot) === dial.key)
+        const reading = readingFor(readings.shakers, dial.key)
         if (!reading) updateDial(dial, KIND.idle, 0, 1)
         else if (reading.done) {
           done = true
@@ -372,7 +397,7 @@ export function createGauges(scene: Scene, config: Config): Gauges {
         dialMaterial.uniforms.uPulse.value = 1 + PULSE.deep * beat
       }
       for (const board of boards) {
-        const reading = readings.lids.find((r) => r.stationId === board.station.id)
+        const reading = readingFor(readings.lids, board.key)
         const count = Math.min(
           board.room,
           reading?.of ?? bulbCount(board.station, config, upgrades)
@@ -380,9 +405,14 @@ export function createGauges(scene: Scene, config: Config): Gauges {
         const blows = Math.min(count, reading?.blows ?? 0)
         const pop = reading && !still && reading.sinceBlow < POP_MS
         const grown = pop ? 1 + 0.35 * (1 - reading.sinceBlow / POP_MS) : 1
-        const shown = `${count}/${blows}/${reading !== undefined}/${grown.toFixed(2)}`
-        if (shown === board.shown) continue
-        board.shown = shown
+        const read = reading !== undefined
+        const hundredths = Math.round(grown * 100)
+        const { count: was, blows: had, read: wasRead, grown: wasGrown } = board
+        if (count === was && blows === had && read === wasRead && hundredths === wasGrown) continue
+        board.count = count
+        board.blows = blows
+        board.read = read
+        board.grown = hundredths
         for (let i = 0; i < board.room; i++) {
           if (i >= count) setBulb(board, i, count, 0, BULB.off)
           else if (i < blows) setBulb(board, i, count, i === blows - 1 ? grown : 1, BULB.lit)
@@ -391,11 +421,11 @@ export function createGauges(scene: Scene, config: Config): Gauges {
       }
     },
     show(shown) {
+      shownNow = shown
       if (faces) faces.visible = shown
       if (lights) lights.visible = shown
     },
     destroy() {
-      faces?.geometry.dispose()
       clear()
       face.dispose()
       bulb.dispose()

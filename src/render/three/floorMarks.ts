@@ -12,9 +12,10 @@ import { PING_RING_HALF, pingFloorPoint, pingRingPulse, type PingMarker } from '
 import { TICKET_RING_HALF } from '../ticketHighlight'
 
 /*
- * The rings on the floor in 3D, worked out from sim state (pure, no three.js): round the station or
- * customer in the player's focus, under the selected ticket's customer, round what the tutorial is
- * about, and under pings. The same rings as the 2D view's (`focusViews.ts`, `pingViews.ts`), whose
+ * The rings on the floor in 3D, worked out from sim state (pure, no three.js): under the customer in
+ * the player's focus (and round the station in focus in high contrast: otherwise the station glows,
+ * `focusGlow.ts`), under the selected ticket's customer, round what the tutorial is about, and under
+ * pings. The same rings as the 2D view's (`focusViews.ts`, `pingViews.ts`), whose
  * arrows and pins are still drawn over the store.
  */
 
@@ -43,6 +44,8 @@ export interface FloorMarkInput {
   pings: readonly PingMarker[]
   pingColor: (from: PlayerId) => number
   localId: PlayerId
+  /** Whether the station in focus has a ring too (high contrast), rather than only its glow. */
+  stationRing: boolean
   nowMs: number
   still: boolean
   config: Config
@@ -111,7 +114,7 @@ export function planFloorMarks(input: FloorMarkInput): FloorMark[] {
       fill: 0.25,
       alpha: 0.55 + 0.45 * pulse,
     }
-    if (s) marks.push({ ...around(s, 0.08), radius: 0.18, ...look })
+    if (s && input.stationRing) marks.push({ ...around(s, 0.08), radius: 0.18, ...look })
     else if (customer) marks.push({ ...under(customer, CUSTOMER_HALF), ...look })
   }
   return marks

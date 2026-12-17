@@ -270,16 +270,6 @@ function textureByPlace(geometry: BufferGeometry): void {
   }
 }
 
-/** Draws an object built by `Builder` brighter (or not): the station in the player's focus. */
-export function setLit(object: Object3D, lit: boolean, materials: Materials): void {
-  object.traverse((child) => {
-    if (child instanceof Mesh && child.userData.finish) {
-      child.material = materials.get(child.userData.finish as Finish, lit)
-      child.userData.lit = lit
-    }
-  })
-}
-
 /** Shows or hides an object built by `Builder`, whoever draws it (`batching.ts` goes by this). */
 export function setShown(object: Object3D, shown: boolean): void {
   object.traverse((child) => {

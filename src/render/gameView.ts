@@ -74,6 +74,7 @@ import { cameraTargets, playArea } from './playArea'
 import { createShaker } from './screenShake'
 import { highlightedCustomer } from './ticketHighlight'
 import { planFloorMarks } from './three/floorMarks'
+import { clockHoursBetween } from './wallClock'
 import { createStore3d, type Store3d } from './three/store3d'
 import type { Weather } from './three/weather'
 import { ART_HEIGHTS } from './artHeights'
@@ -409,6 +410,7 @@ function startScene(
       markPoint,
       highlightStock: (id, filter) => stockViews.highlight(id, filter),
       still: () => still,
+      builtGauges: () => store3d !== null && !contrastOn,
     },
   })
   const highlightedOrder = options.highlightedOrder ?? (() => null)
@@ -938,11 +940,14 @@ function startScene(
         pings: pingMarkers(),
         pingColor: (from) => apronColor(looks[from]),
         localId,
+        stationRing: contrastOn,
         nowMs: ticker.lastTime,
         still,
         config,
       }),
       focusStation: marked?.stationId ?? null,
+      focusColor: marked?.action === 'confirmDispose' ? PALETTE.focusWarning : PALETTE.focus,
+      clockHours: clockHoursBetween(previous.day, current.day, frame.alpha, config),
       highContrast: contrastOn,
       still,
       nowMs: ticker.lastTime,

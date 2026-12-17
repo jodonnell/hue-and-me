@@ -11,7 +11,7 @@ import {
 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { createCrowd, createFixtures } from '@/src/render/three/batching'
-import { Builder, setLit, setShown } from '@/src/render/three/builder'
+import { Builder, setShown } from '@/src/render/three/builder'
 import type { Materials } from '@/src/render/three/materials'
 
 /* Drawing many objects in a few goes: everything's there, where it should be, and once. */
@@ -87,6 +87,34 @@ describe('a crowd', () => {
     meshes[0].parent!.visible = true
     expect(drawn()).toEqual([0, 3])
   })
+
+  it('gives each its own colour, kept as the group grows, in one draw', () => {
+    const scene = new Scene()
+    const crowd = createCrowd(scene)
+    const shape = new BoxGeometry()
+    const material = materials.get('paint')
+    const tints = Array.from({ length: 12 }, (_, i) => new Color(i / 12, 0, 1))
+    for (const tint of tints) {
+      const mesh = new Mesh(shape, material)
+      mesh.renderOrder = 10
+      scene.add(mesh)
+      crowd.add(mesh, { tint, shadow: false })
+    }
+    tints[0].setRGB(0, 1, 0)
+    scene.updateMatrixWorld()
+    crowd.update()
+    const groups = scene.children.filter((c) => c instanceof InstancedMesh && c.visible)
+    expect(groups).toHaveLength(1)
+    const [group] = groups as InstancedMesh[]
+    expect(group.count).toBe(12)
+    expect(group.renderOrder).toBe(10)
+    expect(group.castShadow).toBe(false)
+    const color = new Color()
+    group.getColorAt(0, color)
+    expect(color.toArray()).toEqual([0, 1, 0])
+    group.getColorAt(11, color)
+    expect(color.r).toBeCloseTo(11 / 12)
+  })
 })
 
 describe('fixtures', () => {
@@ -107,17 +135,12 @@ describe('fixtures', () => {
     return { station, fixtures, batches, update }
   }
 
-  it('follow a station as it shakes and lights up', () => {
+  it('follow a station as it shakes', () => {
     const { station, batches, update } = setUp()
     const [batch] = batches()
     station.position.x = 2
-    setLit(station, true, materials)
     update()
     expect(batch.getMatrixAt(0, new Matrix4()).elements[12]).toBe(2)
-    expect((batch.getColorAt(0, new Color()) as Color).r).toBeGreaterThan(1)
-    setLit(station, false, materials)
-    update()
-    expect((batch.getColorAt(0, new Color()) as Color).r).toBe(1)
   })
 
   it('hide what is hidden, and show it again (the gauges in high contrast)', () => {

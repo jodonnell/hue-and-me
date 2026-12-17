@@ -317,6 +317,38 @@ export function markedFocus<F extends Readonly<Focus>>(focus: F | null): F | nul
 
 /** Pixels above a slot's can spot where the focus marker floats. */
 export const FOCUS_MARKER_LIFT = ART_HEIGHTS.can + 26
+/**
+ * How far over a built dial's lamp the focus marker's tip is (world pixels): as far as over a can,
+ * which leaves room for the dial's "Paused" tag in between.
+ */
+const OVER_DIAL_TAG = FOCUS_MARKER_LIFT - ART_HEIGHTS.can
+/**
+ * How far over a lid station's can the marker's tip is with its board of bulbs built (world
+ * pixels): low enough that the marker, bobbing, stays under the board.
+ */
+const UNDER_LID_BOARD = ART_HEIGHTS.can + 10
+/** The focus marker's height and how far it bobs (world pixels: `focusViews.ts`). */
+export const FOCUS_MARKER_SIZE = { height: 30, bob: 6 } as const
+
+/**
+ * Where the focus marker's tip goes for a station's slot (`null`: its first): over the can. With
+ * the gauges built into the 3D machines (`built`), clear of them, so the seconds and bulbs show:
+ * over a shaker's dial (which stands right above its can on screen, at every facing), and under a
+ * lid station's board.
+ */
+export function focusMarkerSpot(
+  station: Readonly<Station>,
+  slot: number | null,
+  built: boolean
+): WorldSpot {
+  if (built && station.type === 'shaker') {
+    const dial = dialSpot(station, slot ?? 0)
+    return { ...dial, z: dial.z + SHAKER_DIAL.top + OVER_DIAL_TAG }
+  }
+  const spot = slotSpot(station, slot)
+  const lift = built && station.type === 'lidStation' ? UNDER_LID_BOARD : FOCUS_MARKER_LIFT
+  return { ...spot, z: spot.z + lift }
+}
 
 /**
  * Where a carried can is drawn relative to the character's feet, in world pixels, and whether

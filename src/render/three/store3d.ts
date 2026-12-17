@@ -14,6 +14,7 @@ import {
   type Config,
   type GameState,
   type PlayerId,
+  type Station,
   type StoreLayout,
 } from '@/src/sim'
 import type { CharacterLook, DoorSign } from '../artKeys'
@@ -29,7 +30,7 @@ import {
   type LightOpening,
 } from '../lighting'
 import type { StationOffset } from '../machineGauges'
-import type { MachineReadings } from '../machineReadings'
+import type { LidReading, MachineReadings } from '../machineReadings'
 import { PALETTE, shade } from '../palette'
 import { shelfSlotSpots, slotSpot } from '../scene'
 import { doorAlpha, entranceDoorways, type Doorway } from '../storeDecor'
@@ -37,7 +38,7 @@ import { supplyLabels, type CarriedSupply } from '../supplyLabels'
 import { supplyStock } from '../supplyStock'
 import { WORK_POSES } from './acting'
 import { createCrowd, createFixtures } from './batching'
-import { Builder, removeObject, setLit, setShown } from './builder'
+import { Builder, removeObject, setShown } from './builder'
 import {
   createBuilding,
   createDoorLeaf,
@@ -68,6 +69,8 @@ import { createSunlight } from './sunlight'
 import { createFootprints, type Footprints, type Walker } from './footprints'
 import { createPrecipitation, type Precipitation } from './precipitation'
 import { WEATHER_LOOKS, lightning, stepWeather, weatherOn, type Weather } from './weather'
+import { createWallClock, type WallClock } from './wallClock'
+import { createFocusGlow } from './focusGlow'
 import { createStreet, type Street } from './street'
 import { createStreetLight, createSurroundings, type Surroundings } from './surroundings'
 
@@ -95,8 +98,11 @@ export interface Store3dFrame {
   /** What the machines' gauges say, for the ones built into them (not in high contrast). */
   readings: MachineReadings
   marks: readonly FloorMark[]
-  /** The station in the player's focus, drawn brighter. */
+  /** The station in the player's focus, glowing round in `focusColor` (`focusGlow.ts`). */
   focusStation: string | null
+  focusColor: number
+  /** The time on the wall clock (`clockHours`). */
+  clockHours: number
   highContrast: boolean
   still: boolean
   nowMs: number
@@ -172,6 +178,12 @@ const NO_RING: FloorMark = {
   fill: 0,
 }
 
+/** A lid station's reading (it has one slot), by a plain loop that makes nothing. */
+function lidReading(readings: MachineReadings, stationId: string): LidReading | undefined {
+  for (const reading of readings.lids) if (reading.stationId === stationId) return reading
+  return undefined
+}
+
 /** Something built for a station, and what it was built from. */
 interface Made {
   key: string
@@ -179,12 +191,12 @@ interface Made {
 }
 
 interface StationEntry {
+  station: Readonly<Station>
   root: Group
   home: { x: number; z: number }
   /** What stands on it, and what's in that, which changes with every drop poured. */
   stock: Made | null
   levels: Made | null
-  lit: boolean
   /** A lid station's hammer, and the frame of its gauges, which stands still while it shakes. */
   hammer: StationHammer | null
   gauge: Group | null
@@ -247,6 +259,9 @@ export function createStore3d(
   let built = true
 
   let building: Building | null = null
+  let clock: WallClock | null = null
+  const glow = createFocusGlow()
+  scene.add(glow.group)
   let spareCan: { model: CanModel; frames: number } | null = null
   let surroundings: Surroundings | null = null
   let street: Street | null = null
@@ -308,6 +323,9 @@ export function createStore3d(
     }
     building = createBuilding(layout, materials)
     scene.add(building.group)
+    clock?.destroy()
+    clock = createWallClock(layout, materials)
+    if (clock) scene.add(clock.group)
     surroundings?.destroy()
     surroundings = createSurroundings(layout, mirror, streetLight)
     scene.add(surroundings.mesh)
@@ -338,11 +356,11 @@ export function createStore3d(
         setShown(gauge, built)
       }
       stations.set(station.id, {
+        station,
         root,
         home: { x: station.x, z: station.y },
         stock: null,
         levels: null,
-        lit: false,
         hammer,
         gauge,
       })
@@ -386,7 +404,6 @@ export function createStore3d(
         if (old?.key === key) return old
         if (old) removeObject(old.group)
         const group = create()
-        if (entry.lit) setLit(group, true, materials)
         entry.root.add(group)
         return { key, group }
       }
@@ -761,15 +778,10 @@ export function createStore3d(
       for (const [id, entry] of stations) {
         const offset = offsets.get(id)
         nudge(entry.root, entry.home, offset?.moveStation ? offset : undefined)
-        const lit = id === frame.focusStation
-        if (lit !== entry.lit) {
-          entry.lit = lit
-          setLit(entry.root, lit, materials)
-          if (entry.gauge) setLit(entry.gauge, lit, materials)
-        }
-        const reading = built ? frame.readings.lids.find((r) => r.stationId === id) : undefined
+        const reading = built ? lidReading(frame.readings, id) : undefined
         entry.hammer?.update(reading, sinceDrawn, frame.still)
       }
+      clock?.update(frame.clockHours, sinceDrawn, frame.still)
       updateCans({ ...frame, offsets })
       if (spareCan && spareCan.frames-- === 0) {
         spareCan.model.destroy()
@@ -794,6 +806,15 @@ export function createStore3d(
       if (footprints && contrast) footprints.mesh.visible = false
       if (mirrored !== mirror.uMirrorOn.value > 0) redraw = true
       mirror.uMirrorOn.value = mirrored ? 1 : 0
+      // High contrast keeps the ring on the floor instead (`planFloorMarks`).
+      const focused = contrast ? undefined : stations.get(frame.focusStation ?? '')
+      glow.update(
+        focused?.station ?? null,
+        focused?.root ?? null,
+        frame.focusColor,
+        frame.nowMs,
+        frame.still
+      )
       scene.updateMatrixWorld()
       crowd.update()
       fixtures.update()
@@ -812,7 +833,7 @@ export function createStore3d(
       renderer.shadowMap.needsUpdate = turn || fresh || !mirrored
       if (mirrored && building && surroundings && falling) {
         const { floor } = building
-        const unseen = [floor, surroundings.mesh, sunlight.group, falling.group]
+        const unseen = [floor, surroundings.mesh, sunlight.group, falling.group, glow.group]
         if (!turn || fresh) reflections.render(scene, eye, unseen)
         reflections.fit(eye)
       }
@@ -832,6 +853,8 @@ export function createStore3d(
         if (entry.gauge) removeObject(entry.gauge)
       }
       gauges.destroy()
+      clock?.destroy()
+      glow.destroy()
       for (const { west, east } of doors) {
         west.destroy()
         east.destroy()

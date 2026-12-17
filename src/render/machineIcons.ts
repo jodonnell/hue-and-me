@@ -16,6 +16,7 @@ import {
   mixTotal,
   type Config,
   type GameState,
+  type Station,
   upgradedConfig,
 } from '@/src/sim'
 import { baseIngredient, canPaintColor } from './baseLook'
@@ -127,6 +128,16 @@ export function hammerBlows(ticks: number, config: Config = CONFIG): number {
 /** How many blows shut a lid that takes `total` ticks of hammering. */
 export function blowsToSeal(total: number, config: Config = CONFIG): number {
   return Math.max(1, Math.ceil(total / hammerBlowTicks(config)))
+}
+
+/** How many bulbs a lid station has in 3D: a blow each, with the store's upgrades. */
+export function bulbCount(
+  station: Readonly<Station>,
+  config: Config,
+  upgrades: Parameters<typeof upgradedConfig>[1]
+): number {
+  const own = upgradedConfig(config, upgrades)
+  return blowsToSeal(isAutoLid(station, own) ? sealTicks(station, own) : hammerTicks(own), own)
 }
 
 /** Where in each blow the hammer stops resting on the lid, is all the way up, and starts down. */
