@@ -1,27 +1,26 @@
-import { Group, MathUtils, Quaternion, Vector3 } from 'three'
+import { Group, MathUtils, Matrix4, Quaternion, Vector3, type Object3D } from 'three'
 import { isAutoLid, type Station } from '@/src/sim'
 import { ART_HEIGHTS, LID_CAN } from '../artHeights'
 import { hammerRaise } from '../machineIcons'
 import type { LidReading } from '../machineReadings'
 import { PALETTE } from '../palette'
+import { BLEND_MS, HAMMER_REACH } from './acting'
 import { Builder } from './builder'
 import type { Materials } from './materials'
 import { rise } from './space'
+import { HAMMER_HEAD as HEAD, LID_TOP } from './work'
 
 /*
- * The hammer that shuts lids: by hand it lies on the bench and swings over the can, and on an
- * auto-lid hammer it swings from the machine's own column. Its swing comes from the ticks of
- * hammering done (`hammerRaise`), so it lands with the sparks and the sound of each blow.
+ * The hammer that shuts lids: by hand it lies on the bench, and is in the hand of whoever is seen
+ * hammering (`work.ts`), and on an auto-lid hammer it swings from the machine's own column. Its swing
+ * comes from the ticks of hammering done (`hammerRaise`), so it lands with the sparks and the sound
+ * of each blow. When nobody is seen hammering while blows come (high contrast hides the people's
+ * part, or the screens see the hammerer walk off before the blows stop), it swings over the can by
+ * itself.
  */
 
-/** The head: how long it is (world pixels, top to face) and how thick (tiles). */
-const HEAD = { high: 17, r: 0.062 } as const
-
 /** A hammer swung by hand: from the grip to the middle of its head, in tiles. */
-export const HAND_REACH = 0.36
-
-/** Where the top of a can's loose lid is struck, over the can's foot (world pixels). */
-const LID_TOP = ART_HEIGHTS.can + 4
+const HAND_REACH = HAMMER_REACH
 
 /** The way from the can to where the hammer is held: straight to the right as seen, by hand. */
 const TO_GRIP = { u: Math.SQRT1_2, v: -Math.SQRT1_2 } as const
@@ -89,8 +88,16 @@ function turnHammer(out: Quaternion, du: number, dv: number, angle: number, roll
 
 export interface StationHammer {
   group: Group
-  /** Swings it as far as `reading` says, or puts it down. */
-  update(reading: LidReading | undefined, deltaMs: number, still: boolean): void
+  /**
+   * Swings it as far as `reading` says, or puts it down; or, given a `hand` (`Figure.grip`), puts it
+   * there. It goes from one to the other over `BLEND_MS`, as the arm does.
+   */
+  update(
+    reading: LidReading | undefined,
+    deltaMs: number,
+    still: boolean,
+    hand?: Object3D | null
+  ): void
 }
 
 /** The hammer of a lid station, at its place from the station's north corner. */
@@ -108,20 +115,26 @@ function benchHammer(materials: Materials): StationHammer {
     at: new Vector3(0.5, rise(40) + HEAD.r, 0.79),
     turn: turnHammer(new Quaternion(), 0.92, -0.4, 0, Math.PI / 2),
   }
+  // Where it is by itself (on the bench, or swinging over the can), and in a hand.
+  const own = { at: new Vector3(), turn: new Quaternion() }
+  const inHand = { at: new Vector3(), turn: new Quaternion() }
+  /** Where it was when it last went from one to the other, and how far on it is since (0..1). */
+  const from = { at: new Vector3(), turn: new Quaternion() }
+  let moved = 1
+  let holder: Object3D | null = null
   const held = new Vector3()
   const swung = new Quaternion()
+  const relative = new Matrix4()
+  const size = new Vector3()
   let lifted = 0
-  const place = () => {
-    group.position.lerpVectors(lying.at, held, lifted)
-    group.quaternion.slerpQuaternions(lying.turn, swung, lifted)
-  }
-  place()
+  group.position.copy(lying.at)
+  group.quaternion.copy(lying.turn)
   return {
     group,
-    update(reading, deltaMs, still) {
-      // With reduced motion it stays down: the bulbs count the blows.
+    update(reading, deltaMs, still, hand = null) {
+      // With reduced motion it stays down by itself: the bulbs count the blows.
       const busy = reading !== undefined && reading.hammering && !still
-      if (!busy && lifted === 0) return
+      if (!busy && lifted === 0 && !hand && !holder && moved === 1) return
       const target = busy ? 1 : 0
       lifted = still ? 0 : MathUtils.damp(lifted, target, 1 / PICK_UP_MS, deltaMs)
       if (Math.abs(lifted - target) < 0.01) lifted = target
@@ -135,7 +148,27 @@ function benchHammer(materials: Materials): StationHammer {
         )
         turnHammer(swung, -TO_GRIP.u, -TO_GRIP.v, raise * RAISED)
       }
-      place()
+      own.at.lerpVectors(lying.at, held, lifted)
+      own.turn.slerpQuaternions(lying.turn, swung, lifted)
+      if (hand !== holder) {
+        // From wherever it is now: a hand, the bench, or halfway between.
+        from.at.copy(group.position)
+        from.turn.copy(group.quaternion)
+        holder = hand
+        moved = 0
+      }
+      moved = still ? 1 : Math.min(1, moved + Math.max(0, deltaMs) / BLEND_MS)
+      if (hand && group.parent) {
+        // The hand, as seen from the station.
+        hand.updateWorldMatrix(true, false)
+        group.parent.updateWorldMatrix(true, false)
+        relative.copy(group.parent.matrixWorld).invert().multiply(hand.matrixWorld)
+        relative.decompose(inHand.at, inHand.turn, size)
+      }
+      const to = hand ? inHand : own
+      const k = moved * moved * (3 - 2 * moved)
+      group.position.lerpVectors(from.at, to.at, k)
+      group.quaternion.slerpQuaternions(from.turn, to.turn, k)
     },
   }
 }

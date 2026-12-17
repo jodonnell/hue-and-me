@@ -29,14 +29,16 @@ import {
   type Ambience,
   type LightOpening,
 } from '../lighting'
+import { ART_HEIGHTS, LID_CAN, MIXER_CANISTER_TOP } from '../artHeights'
 import type { StationOffset } from '../machineGauges'
+import { hammerBlows, hammerRaise } from '../machineIcons'
 import type { LidReading, MachineReadings } from '../machineReadings'
 import { PALETTE, shade } from '../palette'
 import { shelfSlotSpots, slotSpot } from '../scene'
 import { doorAlpha, entranceDoorways, type Doorway } from '../storeDecor'
 import { supplyLabels, type CarriedSupply } from '../supplyLabels'
 import { supplyStock } from '../supplyStock'
-import { WORK_POSES } from './acting'
+import { WORK_POSES, type Aim, type PoseName } from './acting'
 import { createCrowd, createFixtures } from './batching'
 import { Builder, removeObject, setShown } from './builder'
 import {
@@ -70,6 +72,8 @@ import { createFootprints, type Footprints, type Walker } from './footprints'
 import { createPrecipitation, type Precipitation } from './precipitation'
 import { WEATHER_LOOKS, lightning, stepWeather, weatherOn, type Weather } from './weather'
 import { createWallClock, type WallClock } from './wallClock'
+import { STILL_RAISE, newPlan, planHammering, planPouring, type WorkPlan } from './work'
+import { createHammer } from './hammer'
 import { createFocusGlow } from './focusGlow'
 import { createStreet, type Street } from './street'
 import { createStreetLight, createSurroundings, type Surroundings } from './surroundings'
@@ -123,6 +127,11 @@ export interface PoseInput {
   deltaMs: number
   nowMs: number
   still: boolean
+  /**
+   * What the gauges say (`Store3dFrame.readings`), which a hammering arm swings by: none in high
+   * contrast, where nobody is seen hammering.
+   */
+  readings?: MachineReadings | null
 }
 
 export interface Store3d {
@@ -276,7 +285,10 @@ export function createStore3d(
   let doors: { west: DoorLeaf; east: DoorLeaf; door: Doorway }[] = []
   const players = new Map<PlayerId, Figure>()
   const customers = new Map<string, { figure: Figure; look: number }>()
-  let posers: { poser: Poser; figure: Figure }[] = []
+  let posers: { poser: Poser; figure: Figure; plan: WorkPlan | null }[] = []
+  /** What each player at work goes by, and who holds each lid station's hammer this frame. */
+  const plans = new Map<PlayerId, WorkPlan>()
+  const hammerers = new Map<string, Figure>()
   const cans = new Map<string, CanModel>()
   const carried = new Map<PlayerId, { key: string; group: Group }>()
   const rings: { key: string; group: Group; line: MeshBasicMaterial; fill: MeshBasicMaterial }[] =
@@ -303,15 +315,43 @@ export function createStore3d(
     scene.add(spareCan.model.group)
   }
 
-  /** Puts everyone who shows a pose (`&poses`) in their places. */
+  /** Puts everyone who shows a pose (`&poses`) in their places, a hammer in the hammerers' hands. */
   function lineUp(layout: StoreLayout): void {
     for (const { figure } of posers) figure.destroy()
     posers = planPoseLineUp(layout).map((poser) => {
       const figure =
         poser.who === 'staff' ? figures.player(looks.p1) : figures.customer(poser.index)
       scene.add(figure.group)
-      return { poser, figure }
+      const working = poser.pose === 'hammer' || poser.pose === 'pour'
+      if (poser.pose === 'hammer') figure.grip.add(createHammer(materials))
+      return { poser, figure, plan: working ? newPlan() : null }
     })
+  }
+
+  /** What someone in the line-up works at: a bench or a mixer as if just south of them. */
+  function lineUpAim(poser: Poser, plan: WorkPlan, { nowMs, still }: PoseInput): Aim {
+    const ahead = { x: poser.x, y: poser.y + 0.85 }
+    if (poser.pose === 'hammer') {
+      // Blow after blow, as at a lid station.
+      const ticks = (nowMs / 1000) * config.tickRate
+      const raise = still ? STILL_RAISE : hammerRaise(ticks, hammerBlows(ticks, config))
+      planHammering(poser, { x: ahead.x - LID_CAN.u, y: ahead.y - LID_CAN.v }, raise, plan)
+      return plan.aim
+    }
+    const flow = still ? 1 : 0.5 - 0.5 * Math.cos((nowMs / 3000) * Math.PI * 2)
+    planPouring(
+      poser,
+      {
+        stationId: '',
+        from: { x: poser.x + 0.3, y: poser.y + 1.05, z: MIXER_CANISTER_TOP },
+        to: { x: poser.x - 0.05, y: poser.y + 0.7, z: ART_HEIGHTS.mixer + ART_HEIGHTS.can },
+        ingredient: 'white',
+        color: 0xffffff,
+        flow,
+      },
+      plan
+    )
+    return plan.aim
   }
 
   function build(layout: StoreLayout): void {
@@ -671,6 +711,8 @@ export function createStore3d(
     },
     posePlayers(views, carriers, { current, hostState }, at) {
       const work = works.update(current, hostState)
+      hammerers.clear()
+      let streams: ReturnType<typeof pourStreams> | null = null
       for (const figure of players.values()) figure.group.visible = false
       for (const view of views) {
         walkers.set(view.id, { id: view.id, x: view.x, y: view.y })
@@ -681,12 +723,38 @@ export function createStore3d(
           players.set(view.id, figure)
         }
         figure.group.visible = true
+        let plan = plans.get(view.id)
+        if (!plan) plans.set(view.id, (plan = newPlan()))
+        const doing = work.get(view.id)
+        let pose: PoseName = 'rest'
+        if (doing?.doing === 'hammering' && doing.stationId !== null && at.readings) {
+          const reading = lidReading(at.readings, doing.stationId)
+          const station = stations.get(doing.stationId)?.station
+          // Raised and ready, with reduced motion: the bulbs count the blows.
+          const raise = at.still
+            ? STILL_RAISE
+            : reading
+              ? hammerRaise(reading.ticks, reading.blows)
+              : 0
+          if (reading && station && planHammering(view, station, raise, plan)) {
+            pose = WORK_POSES.hammering
+            hammerers.set(station.id, figure)
+          }
+        } else if (doing?.doing === 'pouring') {
+          streams ??= pourStreams(current, config)
+          const stream = streams.find((s) => s.stationId === doing.stationId)
+          if (stream) {
+            planPouring(view, stream, plan)
+            pose = WORK_POSES.pouring
+          }
+        }
         figure.update({
           x: view.x,
           y: view.y,
-          heading: headingOf(view.facingX, view.facingY),
+          heading: pose === 'rest' ? headingOf(view.facingX, view.facingY) : plan.heading,
           moving: view.moving,
-          pose: WORK_POSES[work.get(view.id)?.doing ?? 'nothing'],
+          pose,
+          aim: pose === 'rest' ? null : plan.aim,
           carrying: carriers.has(view.id),
           opacity: 1,
           deltaMs: at.deltaMs,
@@ -694,14 +762,17 @@ export function createStore3d(
           still: at.still,
         })
       }
-      for (const { poser, figure } of posers) {
+      for (const id of plans.keys()) if (!players.has(id)) plans.delete(id)
+      for (const { poser, figure, plan } of posers) {
+        const aim = plan ? lineUpAim(poser, plan, at) : null
         figure.update({
           x: poser.x,
           y: poser.y,
           // Three quarters on to the camera: faces show, and so do arms held out in front.
-          heading: headingOf(0, 1),
+          heading: plan ? plan.heading : headingOf(0, 1),
           moving: false,
           pose: poser.pose,
+          aim,
           face: poser.face,
           carrying: false,
           opacity: 1,
@@ -779,7 +850,9 @@ export function createStore3d(
         const offset = offsets.get(id)
         nudge(entry.root, entry.home, offset?.moveStation ? offset : undefined)
         const reading = built ? lidReading(frame.readings, id) : undefined
-        entry.hammer?.update(reading, sinceDrawn, frame.still)
+        const hammerer = hammerers.get(id)
+        const hand = hammerer?.holding() ? hammerer.grip : null
+        entry.hammer?.update(reading, sinceDrawn, frame.still, hand)
       }
       clock?.update(frame.clockHours, sinceDrawn, frame.still)
       updateCans({ ...frame, offsets })

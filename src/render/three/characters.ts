@@ -7,12 +7,13 @@ import {
   TorusGeometry,
   Vector3,
   type BufferGeometry,
+  type Euler,
 } from 'three'
 import { CUSTOMER_LOOKS, LOOKS } from '../art/characters'
 import type { CharacterLook } from '../artKeys'
 import { RIG_CONFIG, stepBlend } from '../characterRig'
 import { PALETTE, shade } from '../palette'
-import { createActor, type ActingInput, type Face } from './acting'
+import { BODY, HAND_ON_HANDLE, createActor, handOf, type ActingInput, type Face } from './acting'
 import type { Crowd } from './batching'
 import { Builder, type Look } from './builder'
 import { blinking, headLag, stepStretch } from './liveliness'
@@ -29,10 +30,10 @@ import { HOLD, rise, turnTowards } from './space'
 /** Sizes in tiles across and world pixels up. */
 const SIZE = {
   hip: { x: 0.095, z: 27 },
-  shoulder: { x: 0.215, z: 60 },
+  shoulder: BODY.shoulder,
   arm: 0.3,
   neck: 62,
-  head: { z: 90, r: 0.305 },
+  head: { z: BODY.headZ, r: 0.305 },
 } as const
 
 interface Person {
@@ -198,7 +199,7 @@ function buildLeg(b: Builder, p: Person): void {
 
 /** An arm hanging from its shoulder at the origin: a sleeve and a hand. */
 function buildArm(b: Builder, p: Person): void {
-  const hand = -SIZE.arm * 78
+  const hand = -BODY.armPx
   b.rod([0, 0, 0], [0, 0, hand + 6], 0.06, { color: p.shirt })
   b.ball(0, 0, hand, 0.066, { color: p.skin })
 }
@@ -220,6 +221,13 @@ export interface Figure {
   group: Group
   /** Where a carried can or supply goes: its base. */
   hold: Group
+  /**
+   * Where a tool is held, in the hand (`Stance.holding`), with its handle along x: what goes in it
+   * is up to whoever gives it (`hammer.ts`).
+   */
+  grip: Group
+  /** Whether a hand holds a tool now. */
+  holding(): boolean
   update(input: FigureInput): void
   /** The way it faces now (turning), and how high it's raised by its step (world pixels). */
   heading(): number
@@ -234,6 +242,8 @@ export interface Figures {
 }
 
 const DOWN = new Vector3(0, -1, 0)
+/** Turned to face ahead first, then raised (`Euler` order). */
+const GRIP_ORDER: Euler['order'] = 'YZX'
 
 export function createFigures(materials: Materials, crowd: Crowd): Figures {
   const shapes = new Map<string, PartShapes>()
@@ -296,7 +306,8 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     })
     const hold = new Group()
     hold.position.set(0, rise(HOLD.height), HOLD.forward)
-    body.add(torso, head, ...arms, hold)
+    const grip = new Group()
+    body.add(torso, head, ...arms, hold, grip)
     group.add(...legs, body)
 
     let faded: MeshStandardMaterial | null = null
@@ -313,6 +324,8 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     let bob = 0
     const reach = new Vector3()
     const turn = new Quaternion()
+    const hand = { x: 0, y: 0, z: 0 }
+    let holding = false
 
     function setOpacity(opacity: number): void {
       const seeThrough = opacity < 1
@@ -337,6 +350,8 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     return {
       group,
       hold,
+      grip,
+      holding: () => holding,
       update(input) {
         const { still, deltaMs } = input
         const c = RIG_CONFIG
@@ -388,6 +403,18 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
           arm.scale.y = Math.min(1.5, reach.length() / SIZE.arm)
           arm.quaternion.copy(turn.setFromUnitVectors(DOWN, reach.normalize()))
         })
+        // A tool in the hand, held near the end of its handle, which points ahead, raised by the pose.
+        holding = stance.holding !== null && !carried
+        if (stance.holding !== null) {
+          handOf(stance[stance.holding], stance.holding, hand)
+          const pitch = stance.toolPitch
+          grip.position.set(
+            hand.x,
+            hand.y + Math.sin(pitch) * HAND_ON_HANDLE,
+            hand.z + Math.cos(pitch) * HAND_ON_HANDLE
+          )
+          grip.rotation.set(0, -Math.PI / 2, pitch, GRIP_ORDER)
+        }
         setOpacity(input.opacity)
       },
       heading: () => heading ?? 0,

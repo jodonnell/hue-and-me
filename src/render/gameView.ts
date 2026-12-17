@@ -785,7 +785,16 @@ function startScene(
       if (can.location.kind === 'player') carriers.add(can.location.playerId)
     }
     for (const p of frame.current.players) if (p.carrying !== null) carriers.add(p.id)
-    const pose = { deltaMs: ticker.deltaMS, nowMs: ticker.lastTime, still }
+    // In 3D the gauges are built into the machines, but for high contrast's (and the shaker's seconds).
+    // (Read before the people are posed: a hammering arm swings by them.)
+    const built = store3d !== null && !contrastOn
+    const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still, built)
+    const pose = {
+      deltaMs: ticker.deltaMS,
+      nowMs: ticker.lastTime,
+      still,
+      readings: built ? gauges.readings : null,
+    }
     store3d?.posePlayers(views, carriers, frame, pose)
     for (const view of views) updatePlayer(view, carriers.has(view.id), ticker)
     for (const [id, entry] of players) {
@@ -860,9 +869,6 @@ function startScene(
     for (const entry of players.values()) entry.figure.syncDepth()
     for (const entry of customers.values()) entry.figure.syncDepth()
 
-    // In 3D the gauges are built into the machines, but for high contrast's (and the shaker's seconds).
-    const built = store3d !== null && !contrastOn
-    const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still, built)
     for (const { station, sprite, front, middle, base } of stationSprites.values()) {
       const offset = offsets.get(station.id)
       const moved = offset?.moveStation ? offset : undefined

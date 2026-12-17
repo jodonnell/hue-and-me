@@ -100,10 +100,10 @@ over the 3D store. The flat store keeps those, and so does high contrast.
 
 ## Stage 2: players who work
 
-- [ ] 2.1 **Hammering.** A hammer in hand, raised and brought down so each blow lands with its sparks
+- [x] 2.1 **Hammering.** A hammer in hand, raised and brought down so each blow lands with its sparks
       and sound, with a small dip of the body. Time it from `hammerTicks`, so faster hammers (the lid
       station upgrade) swing faster.
-- [ ] 2.2 **Pouring.** One hand reaches to the canister that's pouring and the head tips towards the
+- [x] 2.2 **Pouring.** One hand reaches to the canister that's pouring and the head tips towards the
       can. The reach follows the flow: a trickle is careful, full flow is committed.
 - [ ] 2.3 **Taking an order.** Facing the customer, tapping at the register, with a nod as the order
       is revealed.
@@ -113,7 +113,8 @@ over the 3D store. The flat store keeps those, and so does high contrast.
       the apron. Small and rare.
 
       Arms are one stiff piece each and stretch to reach. Judge that with 2.1 and 2.2: add elbows only
-      if it looks wrong, since they add two parts per person.
+      if it looks wrong, since they add two parts per person. (Judged at 2.1 and 2.2: none for now; see
+      `questions.md`.)
 
 ## Stage 3: customers with feelings
 
