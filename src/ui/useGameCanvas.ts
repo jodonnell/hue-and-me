@@ -71,7 +71,6 @@ export function useGameCanvas(
     const view = mountGameView(host, {
       flat: flatViewFromUrl(window.location.href),
       quality: () => quality ?? GRAPHICS_STEPS[settings.get().graphics],
-      miniature: () => settings.get().miniature,
       weather: import.meta.env.DEV ? weatherFromUrl(window.location.href) : null,
       ...options,
       hud: () => spaceRef.current,

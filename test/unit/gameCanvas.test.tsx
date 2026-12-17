@@ -50,7 +50,6 @@ describe('the game canvas and the settings', () => {
     expect(view.highContrast?.()).toBe(false)
     expect(view.screenShake?.()).toBe(true)
     expect(view.quality?.()).toBeNull()
-    expect(view.miniature?.()).toBe(false)
     // jsdom's root font is 16 px: the top band of the HUD layout.
     expect(view.hud?.().insets).toEqual(hudInsets(16, 1280))
     expect(view.hud?.().obstacles).toHaveLength(5)
@@ -64,9 +63,8 @@ describe('the game canvas and the settings', () => {
     expect(view.screenShake?.()).toBe(false)
     act(() => settings.update({ reducedMotion: 'off', screenShake: false }))
     expect(view.screenShake?.()).toBe(false)
-    act(() => settings.update({ graphics: 'high', miniature: true }))
+    act(() => settings.update({ graphics: 'high' }))
     expect(view.quality?.()).toBe(0)
-    expect(view.miniature?.()).toBe(true)
     act(() => settings.update({ graphics: 'low' }))
     expect(view.quality?.()).toBe(GRAPHICS_STEPS.low)
     // Still the same view: settings never remount it.

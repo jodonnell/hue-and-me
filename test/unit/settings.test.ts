@@ -284,12 +284,13 @@ describe('parseSettings (untrusted stored values)', () => {
     expect(store.get().highContrast).toBe(false)
   })
 
-  it('keeps the graphics choices (version 6); older and odd ones get the defaults', () => {
-    const defaults = { graphics: 'auto', miniature: false }
+  it('keeps the graphics choice (version 6); older and odd ones get auto, and `miniature` is gone', () => {
+    const defaults = { graphics: 'auto' }
     expect(parseSettings({ version: 5, muted: true })).toMatchObject({ ...defaults, muted: true })
-    expect(parseSettings({ graphics: 'ultra', miniature: 'yes' })).toMatchObject(defaults)
-    const chosen = { graphics: 'low', miniature: true }
-    expect(parseSettings(chosen)).toMatchObject(chosen)
+    expect(parseSettings({ graphics: 'ultra' })).toMatchObject(defaults)
+    const stored = parseSettings({ graphics: 'low', miniature: true })
+    expect(stored.graphics).toBe('low')
+    expect(stored).not.toHaveProperty('miniature')
   })
 
   it('keeps mute (version 4); older settings come back unmuted', () => {

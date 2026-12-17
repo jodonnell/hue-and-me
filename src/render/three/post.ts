@@ -18,7 +18,6 @@ import {
 } from 'three'
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
-import type { SharpBand } from './miniature'
 import { createUpscale } from './upscale'
 
 /*
@@ -269,8 +268,8 @@ const LAY = /* glsl */ `
 `
 
 /**
- * Everything that's done pixel by pixel, in one go: corner shade, glow, blur for the miniature look,
- * tone mapping (which keeps paint colours true), a gentle grade, and dither against banding.
+ * Everything that's done pixel by pixel, in one go: corner shade, glow, tone mapping (which
+ * keeps paint colours true), a gentle grade, and dither against banding.
  */
 const createGrade = () =>
   new RawShaderMaterial({
@@ -285,9 +284,6 @@ const createGrade = () =>
       // Depth is 0..1 over the camera's whole range: this makes it tiles.
       uRange: { value: 1 },
       toneMappingExposure: { value: 1 },
-      // The miniature look: how far the blur reaches (share of the picture), and what stays sharp.
-      uBlur: { value: new Vector2(0, 0) },
-      uSharp: { value: new Vector2(0, 1) },
     },
     depthTest: false,
     depthWrite: false,
@@ -316,31 +312,12 @@ const createGrade = () =>
       uniform vec2 uShadeSize;
       uniform float uRange;
       out vec4 result;
-      uniform vec2 uBlur;
-      uniform vec2 uSharp;
       #include <tonemapping_pars_fragment>
       #include <colorspace_pars_fragment>
       in vec2 vUv;
       ${LAY}
-      /** The picture at this spot, out of focus towards the top and bottom if asked. */
-      vec3 seen() {
-        vec3 color = texture2D(tDiffuse, vUv).rgb;
-        if (uBlur.y == 0.0) return color;
-        float off = max(uSharp.x - vUv.y, vUv.y - uSharp.y) / 0.16;
-        if (off <= 0.0) return color;
-        vec2 reach = uBlur * smoothstep(0.0, 1.0, off);
-        float total = 1.0;
-        for (int i = 1; i <= 20; i++) {
-          float turn = float(i) * 2.39996;
-          vec2 spot = vec2(cos(turn), sin(turn)) * sqrt(float(i) / 20.0);
-          // (Capped, or a bulb would leave dots.)
-          color += min(texture2D(tDiffuse, vUv + spot * reach).rgb, vec3(3.0));
-          total += 1.0;
-        }
-        return color / total;
-      }
       void main() {
-        vec3 color = NeutralToneMapping(seen() * shadeAt(vUv) + texture2D(tGlow, vUv).rgb * uGlow);
+        vec3 color = NeutralToneMapping(texture2D(tDiffuse, vUv).rgb * shadeAt(vUv) + texture2D(tGlow, vUv).rgb * uGlow);
         color = sRGBTransferOETF(vec4(color, 1.0)).rgb;
         float light = dot(color, vec3(0.2126, 0.7152, 0.0722));
         // Cool shadows, warm lights, a little more contrast and colour.
@@ -356,8 +333,6 @@ const createGrade = () =>
 export interface Post {
   /** The size it's drawn at, and whether it's to be stretched to a bigger canvas. */
   setSize(width: number, height: number, stretched: boolean): void
-  /** The miniature look: what stays sharp, and the blur's reach elsewhere (pixels drawn). */
-  setMiniature(band: SharpBand | null, reach: number): void
   /** Whether corners are shaded, and bright things glow (dropped on slow graphics cards). */
   setEffects(shade: boolean, glow: boolean): void
   /** Gets the shaders of everything in the scene ready, all at once, while the page goes on. */
@@ -406,13 +381,6 @@ export function createPost(
       uniforms.uShadeSize.value.set(w, h)
       glow.setSize(width, height)
       upscale.uniforms.uFrom.value.copy(size)
-    },
-    setMiniature(band, reach) {
-      const { uBlur, uSharp } = uniforms
-      if (band) uBlur.value.set(reach / size.x, reach / size.y)
-      else uBlur.value.set(0, 0)
-      // (The picture's own heights count from the bottom.)
-      if (band) uSharp.value.set(1 - band.bottom, 1 - band.top)
     },
     setEffects(withShade, withGlow) {
       on.shade = withShade

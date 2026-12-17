@@ -138,7 +138,6 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
   const [message, setMessage] = useState<string | null>(null)
   const scaleId = useId()
   const graphicsId = useId()
-  const miniatureId = useId()
   const motionId = useId()
   const contrastId = useId()
   const shakeId = useId()
@@ -377,16 +376,9 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
             options={GRAPHICS_SETTINGS.map((value) => ({ value, label: GRAPHICS_NAMES[value] }))}
             onChange={(graphics) => update({ graphics })}
           />
-          <OnOffSetting
-            id={miniatureId}
-            label="Miniature look"
-            value={settings.miniature}
-            onChange={(miniature) => update({ miniature })}
-          />
           <p className="form-note">
-            Auto graphics draw less when the game runs slowly. The miniature look blurs the top and
-            bottom of the screen a little, so the store looks like a model. Neither changes the flat
-            store, drawn where 3D can't start.
+            Auto draws less when the game runs slowly. This doesn't change the flat store, drawn
+            where 3D can't start.
           </p>
         </section>
 

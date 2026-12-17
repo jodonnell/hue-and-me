@@ -48,8 +48,6 @@ export interface Settings {
   /** Size of the HTML overlay (menus, HUD), in percent: one of `SETTINGS_CONFIG.uiScales`. */
   uiScale: number
   graphics: GraphicsSetting
-  /** The store looks like a miniature: a little blurred at the top and bottom of the screen. */
-  miniature: boolean
   /** Drop bobbing, pulsing and transitions: follow the system setting, or always on or off. */
   reducedMotion: ReducedMotionSetting
   /**
@@ -92,7 +90,7 @@ export const SETTINGS_CONFIG = {
    * 3: high contrast and screen shake (older settings get their defaults). 4: mute (older
    * settings aren't muted). 5: the tutorial nudge and warehouse tip markers (older settings
    * haven't seen either). The warehouse tip is gone (6.1): a stored `warehouseTipSeen` is ignored.
-   * 6: graphics and the miniature look (older settings get their defaults).
+   * 6: graphics (older settings get auto).
    */
   version: 6,
   /** Longest stored value read back, in characters (far above what is written). */
@@ -114,7 +112,6 @@ export const DEFAULT_SETTINGS: Settings = {
   muted: false,
   uiScale: 100,
   graphics: 'auto',
-  miniature: false,
   reducedMotion: 'system',
   highContrast: false,
   screenShake: true,
@@ -429,7 +426,6 @@ export function parseSettings(value: unknown): Settings {
         ? uiScale
         : d.uiScale,
     graphics: GRAPHICS_SETTINGS.find((g) => g === graphics) ?? d.graphics,
-    miniature: flag(get('miniature'), d.miniature),
     reducedMotion:
       reducedMotion === 'on' || reducedMotion === 'off' || reducedMotion === 'system'
         ? reducedMotion

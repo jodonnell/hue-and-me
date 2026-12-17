@@ -127,7 +127,6 @@ describe('the Settings screen', () => {
     fireEvent.change(screen.getByLabelText('Music volume'), { target: { value: '25' } })
     fireEvent.change(screen.getByLabelText('UI scale'), { target: { value: '125' } })
     fireEvent.change(screen.getByLabelText('Graphics'), { target: { value: 'medium' } })
-    fireEvent.change(screen.getByLabelText('Miniature look'), { target: { value: 'on' } })
     fireEvent.change(screen.getByLabelText('Reduced motion'), { target: { value: 'on' } })
     fireEvent.change(screen.getByLabelText('High contrast'), { target: { value: 'on' } })
     fireEvent.change(screen.getByLabelText('Screen shake'), { target: { value: 'off' } })
@@ -146,7 +145,6 @@ describe('the Settings screen', () => {
     expect(JSON.parse(storage.data.get(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
       version: 6,
       graphics: 'medium',
-      miniature: true,
       muted: true,
       musicVolume: 25,
       uiScale: 125,

@@ -170,7 +170,8 @@ shading already ground everything), while frames took about 10–30% longer.
 
 ## Stage 8: the final look
 
-- [x] 8.1 **Miniature look.** A slight blur at the top and bottom edges of the screen, never over a
+- [x] 8.1 (Taken out again on 16 December 2026: too subtle to notice, and in the way if stronger.)
+      **Miniature look.** A slight blur at the top and bottom edges of the screen, never over a
       station in use, and less when zoomed out. A setting, off until we've tried it in play.
 - [x] 8.2 **Sharper at low quality.** FSR 1-style upscaling, so lower quality steps look crisp rather
       than soft. On the middle steps only: it costs about a fifth more card time, too much for the
