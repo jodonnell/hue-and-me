@@ -144,14 +144,14 @@ PixiJS, over the 3D store. High contrast keeps those.
 
 ## Stage 5: a varied crowd
 
-- [ ] 5.1 **Builds.** Slight differences in height and width, from the customer's id. Within about 6%, so
+- [x] 5.1 **Builds.** Slight differences in height and width, from the customer's id. Within about 6%, so
       badges and labels still sit right.
-- [ ] 5.2 **Dressed for the weather.** Raincoats and folded umbrellas in rain, scarves and woolly hats in
+- [x] 5.2 **Dressed for the weather.** Raincoats and folded umbrellas in rain, scarves and woolly hats in
       snow, sunglasses on some clear days.
-- [ ] 5.3 **More looks.** More hair, hats and clothes over the six customer looks. Work it out from the
+- [x] 5.3 **More looks.** More hair, hats and clothes over the six customer looks. Work it out from the
       id in the drawing, rather than raising `CONFIG.customers.looks`, which would change the sim's
       random draws.
-- [ ] 5.4 **A dog.** Now and then one trots in behind a customer, sits while they wait and wags when
+- [x] 5.4 **A dog.** Now and then one trots in behind a customer, sits while they wait and wags when
       they're served. Only a look: it never blocks anyone. Drop it if it gets in the way.
 
 ## Stage 6: a lived-in store

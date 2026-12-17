@@ -45,11 +45,38 @@ import {
 import type { Crowd, CrowdLook } from './batching'
 import { Builder, type Look } from './builder'
 import { CAN_R, dabShape } from './cans'
+import {
+  DOG_COATS,
+  HAIRS,
+  HATS,
+  PLAIN,
+  TOPS,
+  type Dress,
+  type Hair,
+  type Hat,
+  type Top,
+} from './outfits'
 import { MOOD_FACES, MOODS, STROKE, type FacePoint } from './faces'
 import { blinking, headLag, stepStretch } from './liveliness'
 import type { Materials } from './materials'
 import { OVER_BEAMS, trueColor } from './paint'
 import { rise, turnTowards } from './space'
+import {
+  DOG,
+  HEAD,
+  buildDogBody,
+  buildDogLeg,
+  buildDogTail,
+  buildHair,
+  buildHairUnderHat,
+  buildHat,
+  buildScarf,
+  buildSleeve,
+  buildSunglasses,
+  buildTop,
+  buildUmbrella,
+  onFace,
+} from './wear'
 import { farSide, toOwn } from './work'
 
 /*
@@ -63,7 +90,7 @@ const SIZE = {
   hip: { x: 0.095, z: 27 },
   shoulder: BODY.shoulder,
   neck: 62,
-  head: { z: BODY.headZ, r: 0.305 },
+  head: HEAD,
 } as const
 
 interface Person {
@@ -71,7 +98,8 @@ interface Person {
   trousers: number
   skin: number
   hair: number
-  style: 'short' | 'cap' | 'bun' | 'bald'
+  /** Hair built into the head (the staff's): a customer's is worn over it, as they choose. */
+  style: 'short' | 'bun' | 'bald'
   apron: number | null
   stains: readonly number[]
   /**
@@ -102,6 +130,7 @@ const staff = (look: CharacterLook): Person => {
 
 const customer = (index: number): Person => ({
   ...CUSTOMER_LOOKS[Math.abs(Math.trunc(index)) % CUSTOMER_LOOKS.length],
+  style: 'bald',
   apron: null,
   stains: [],
   mouth: false,
@@ -159,14 +188,6 @@ function buildTorso(b: Builder, p: Person): void {
   })
 }
 
-/** A place on the face, `turn` to its side and `up` from its middle (radians), `out` tiles proud. */
-function onFace(turn: number, up: number, out = 0): [number, number, number] {
-  const { r, z } = SIZE.head
-  const c = Math.cos(up)
-  const k = r + out
-  return [Math.sin(turn) * c * k, Math.cos(turn) * c * k, z + Math.sin(up) * k * 78 * 0.96]
-}
-
 /** Eyelids, shown for a blink: the eyes' shape in skin, with a lash line. */
 function buildLids(b: Builder, p: Person): void {
   for (const side of [-1, 1]) {
@@ -200,29 +221,8 @@ function buildHead(b: Builder, p: Person): void {
     const smile = new TorusGeometry(0.045, 0.009, 6, 14, Math.PI * 0.8)
     b.at(smile.rotateZ(Math.PI * 1.1).rotateX(0.25), mu, mv, mz, { color: mouthOf(p.skin) })
   }
-
-  const hair: Look = { color: p.style === 'cap' ? p.shirt : p.hair, finish: 'satin' }
-  if (p.style === 'bald') return
-  // Hair (or a cap) is a dome a little bigger than the head, tipped back off the face.
-  const dome = new SphereGeometry(r + 0.018, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.56)
-  b.at(dome.scale(1, 0.98, 1).rotateX(p.style === 'cap' ? -0.18 : -0.48), 0, 0, z + 1, hair)
-  if (p.style === 'cap') {
-    const brim = new SphereGeometry(0.2, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.14, 1)
-    b.at(brim.rotateX(0.12), 0, r * 0.95, z + 6, { color: shade(p.shirt, 0.25), finish: 'satin' })
-    b.ball(0, -0.04, z + 25, 0.025, { color: shade(p.shirt, 0.25) })
-    return
-  }
-  // A sweep of fringe across the forehead.
-  for (const [turn, up, size] of [
-    [-0.55, 0.52, 0.1],
-    [-0.15, 0.62, 0.11],
-    [0.3, 0.6, 0.1],
-    [0.7, 0.48, 0.085],
-  ]) {
-    const [u, v, fz] = onFace(turn, up, -0.055)
-    b.ball(u, v, fz, size, hair, 0.75)
-  }
-  if (p.style === 'bun') b.ball(0, -0.06, z + 28, 0.115, hair)
+  // The staff's hair; a customer's is worn over the head (`wear.ts`).
+  if (p.style !== 'bald') buildHair(b, p.style, p.hair)
 }
 
 /**
@@ -368,6 +368,11 @@ export interface Figure {
   /** The way it faces now (turning), and how high it's raised by its step (world pixels). */
   heading(): number
   bob(): number
+  /**
+   * How far the top of their head is above where the usual figure's would be (world pixels): their
+   * step, and their height (`Build`), which a badge over them goes by.
+   */
+  lift(): number
   /** Where a carried thing's foot is now, in their own space (tiles, from their feet), step and all. */
   held(): Readonly<Place>
   /** How many cans hang from each hand now (`FigureInput.carry`). */
@@ -375,18 +380,131 @@ export interface Figure {
   destroy(): void
 }
 
-export interface Figures {
-  player(look: CharacterLook): Figure
-  customer(look: number): Figure
-  /**
-   * One customer of each look, between them showing every mood's face, all with their eyes shut and
-   * carrying paint, and one more fading, for the store to draw too small to see while it loads (and
-   * then destroy): everything a customer shows, coming in and going out too, is then made and drawn
-   * before play.
-   */
-  spares(): Figure[]
+/** Where a dog is and what it's doing (`dogWalk.ts`), and how it's drawn this frame. */
+export interface DogInput {
+  x: number
+  y: number
+  heading: number
+  /** How far it went since the last frame (tiles): its legs trot by it. */
+  moved: number
+  /** How far it's sat down, 0..1. */
+  sit: number
+  /** How far its tail is swung to one side (radians, `tailWag`). */
+  wag: number
+  opacity: number
+  deltaMs: number
+  still: boolean
+}
+
+/** A customer's dog (5.4). */
+export interface DogFigure {
+  group: Group
+  update(input: DogInput): void
   destroy(): void
 }
+
+/** Something drawn while the store loads, then thrown away (`Figures.spares`). */
+export interface Spare {
+  group: Group
+  destroy(): void
+}
+
+export interface Figures {
+  player(look: CharacterLook): Figure
+  /** A customer of look `look`, built and dressed as `dress` says (the usual figure if not given). */
+  customer(look: number, dress?: Dress | null): Figure
+  /** A dog with a coat of colour `coat`. */
+  dog(coat: number): DogFigure
+  /**
+   * One customer of each look, between them showing every mood's face and wearing everything there
+   * is, all with their eyes shut and carrying paint, a dog, and one more of each fading, for the
+   * store to draw too small to see while it loads (and then destroy): everything a customer shows,
+   * coming in and going out too, is then made and drawn before play.
+   */
+  spares(): Spare[]
+  destroy(): void
+}
+
+/** How many dogs the crowd has room for from the start: about one customer in eleven has one. */
+export const DOG_ROOM = 8
+
+/**
+ * What a spare customer wears (`Figures.spares`): between them, every piece there is, every hair
+ * with a hat and without.
+ */
+function spareDress(i: number): Dress {
+  return {
+    build: PLAIN.build,
+    outfit: {
+      hair: HAIRS[i % HAIRS.length],
+      hat: i < HAIRS.length ? HATS[i % HATS.length] : null,
+      hatColor: 0xffffff,
+      top: TOPS[i % TOPS.length],
+      topColor: 0xffffff,
+      scarf: 0xffffff,
+      umbrella: 0xffffff,
+      sunglasses: true,
+    },
+    dog: null,
+  }
+}
+
+/** The shapes customers wear and their dogs are made of (`wear.ts`), each made once. */
+interface WearShapes {
+  hair: Record<Exclude<Hair, 'bald'>, BufferGeometry>
+  /** What shows of hair under a hat (`buildHairUnderHat`). */
+  underHat: Record<'bob' | 'ponytail', BufferGeometry>
+  hat: Record<Hat, BufferGeometry>
+  top: Record<Top, BufferGeometry>
+  sleeve: BufferGeometry
+  scarf: BufferGeometry
+  sunglasses: BufferGeometry
+  umbrella: BufferGeometry
+  dogBody: BufferGeometry
+  dogLeg: BufferGeometry
+  dogTail: BufferGeometry
+}
+
+const shapeOf = (build: (b: Builder) => void): BufferGeometry => {
+  const b = new Builder()
+  build(b)
+  return b.merged()
+}
+
+function buildWear(): WearShapes {
+  const each = <K extends string>(keys: readonly K[], build: (b: Builder, key: K) => void) =>
+    Object.fromEntries(keys.map((key) => [key, shapeOf((b) => build(b, key))])) as Record<
+      K,
+      BufferGeometry
+    >
+  return {
+    hair: each(
+      HAIRS.filter((hair): hair is Exclude<Hair, 'bald'> => hair !== 'bald'),
+      buildHair
+    ),
+    underHat: each(['bob', 'ponytail'] as const, buildHairUnderHat),
+    hat: each(HATS, buildHat),
+    top: each(TOPS, buildTop),
+    sleeve: shapeOf(buildSleeve),
+    scarf: shapeOf(buildScarf),
+    sunglasses: shapeOf(buildSunglasses),
+    umbrella: shapeOf(buildUmbrella),
+    dogBody: shapeOf(buildDogBody),
+    dogLeg: shapeOf(buildDogLeg),
+    dogTail: shapeOf(buildDogTail),
+  }
+}
+
+/** The hand a folded umbrella hangs from: their right, so a single can goes in their left. */
+const UMBRELLA_HAND: Side = 'right'
+/** How far a hanging umbrella is from the hand, away from the body (tiles), and with cans in it. */
+const UMBRELLA_OUT = { free: 0.06, byCans: 0.15 } as const
+/** Sunglasses cast no shadow: it would darken the face. */
+const GLASSES: CrowdLook = { shadow: false }
+
+/** A dog's stride (tiles), and how far its hips drop and its front rises as it sits. */
+const DOG_STRIDE = 0.24
+const DOG_SIT = { drop: 6, pitch: 0.5, fold: 1.3 } as const
 
 /** How a spare customer stands (`Figures.spares`). */
 const SPARE: FigureInput = {
@@ -429,6 +547,19 @@ function seeThroughCopy(material: MeshStandardMaterial): MeshStandardMaterial {
   copy.customProgramCacheKey = material.customProgramCacheKey
   copy.transparent = true
   return copy
+}
+
+/** How a spare dog stands: sat, wagging. */
+const SPARE_DOG: DogInput = {
+  x: 0,
+  y: 0,
+  heading: 0,
+  moved: 0,
+  sit: 1,
+  wag: 0.5,
+  opacity: 1,
+  deltaMs: 0,
+  still: true,
 }
 
 /** What spare customers carry: a full load. */
@@ -486,6 +617,80 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
   for (const shape of Object.values(dabShapes)) {
     crowd.reserve(new Mesh(shape, dabPaint), dabLook(new Color()), CARRIED_ROOM)
   }
+  // What customers wear, and their dogs: each tinted with its own colours, so however many colours
+  // there are, it's one group to draw, made now with room for a full store of it.
+  const wear = buildWear()
+  const room = (shape: BufferGeometry, count: number, look: CrowdLook = { tint: new Color() }) =>
+    crowd.reserve(new Mesh(shape, solid), look, count)
+  for (const shape of [
+    ...Object.values(wear.hair),
+    ...Object.values(wear.underHat),
+    ...Object.values(wear.hat),
+    ...Object.values(wear.top),
+    wear.scarf,
+    wear.umbrella,
+  ]) {
+    room(shape, CUSTOMER_ROOM)
+  }
+  room(wear.sleeve, CUSTOMER_ROOM * 2)
+  room(wear.sunglasses, CUSTOMER_ROOM, GLASSES)
+  room(wear.dogBody, DOG_ROOM)
+  room(wear.dogTail, DOG_ROOM)
+  room(wear.dogLeg, DOG_ROOM * 4)
+
+  /**
+   * Someone's parts, drawn by the crowd while solid, and each by itself through a see-through copy
+   * while they fade (the crowd can't draw those, `batching.ts`).
+   */
+  function partSet() {
+    const meshes = new Map<Mesh, Part>()
+    /** One see-through copy of the skin for every part without a tint of its own. */
+    let faded: MeshStandardMaterial | null = null
+    let drawnAlone = false
+    return {
+      mesh(geometry: BufferGeometry, look: CrowdLook = {}, base: Material = solid): Mesh {
+        const made = new Mesh(geometry, base)
+        made.castShadow = look.shadow ?? true
+        made.receiveShadow = true
+        meshes.set(made, { look, base, faded: null })
+        crowd.add(made, look)
+        return made
+      },
+      setOpacity(opacity: number): void {
+        const seeThrough = opacity < 1
+        if (seeThrough !== drawnAlone) {
+          drawnAlone = seeThrough
+          for (const [m, { look }] of meshes) {
+            if (seeThrough) crowd.remove(m)
+            else crowd.add(m, look)
+          }
+        }
+        for (const [m, part] of meshes) {
+          const { look, base } = part
+          m.castShadow = opacity > 0.5 && (look.shadow ?? true)
+          if (!seeThrough) {
+            m.material = base
+            continue
+          }
+          // Drawn alone, a tint isn't applied: a part with one (a mouth, a dab, a hat) has its own
+          // copy with the colour in it.
+          let alone: MeshStandardMaterial
+          if (look.tint || base !== solid) {
+            part.faded ??= fadedOf(base as MeshStandardMaterial)
+            alone = part.faded
+            if (look.tint) alone.color.copy(look.tint)
+          } else alone = faded ??= fadedOf(solid)
+          alone.opacity = opacity
+          m.material = alone
+        }
+      },
+      destroy(): void {
+        for (const m of meshes.keys()) crowd.remove(m)
+        done(solid, faded)
+        for (const { base, faded: copy } of meshes.values()) done(base, copy)
+      },
+    }
+  }
 
   function shapesFor(key: string, person: Person): PartShapes {
     let found = shapes.get(key)
@@ -508,19 +713,15 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     return found
   }
 
-  function create(key: string, person: Person): Figure {
+  function create(key: string, person: Person, dress: Dress | null = null): Figure {
     const parts = shapesFor(key, person)
-    /** Each part, how the crowd draws it, and its see-through copy when it's drawn alone. */
-    const meshes = new Map<Mesh, Part>()
-    const mesh = (geometry: BufferGeometry, look: CrowdLook = {}, base: Material = solid) => {
-      const made = new Mesh(geometry, base)
-      made.castShadow = look.shadow ?? true
-      made.receiveShadow = true
-      meshes.set(made, { look, base, faded: null })
-      crowd.add(made, look)
-      return made
-    }
+    const drawn = partSet()
+    const mesh = drawn.mesh
+    const build = dress?.build ?? PLAIN.build
+    const worn = dress?.outfit ?? null
     const group = new Group()
+    // Taller or shorter, wider or narrower (5.1): all of them, so every pose still fits.
+    group.scale.set(build.wide, build.tall, build.wide)
     const body = new Group()
     const torso = mesh(parts.torso)
     const head = new Group()
@@ -544,14 +745,33 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         head.add(part)
       }
     }
+    // What they wear on their head and body, over their look (5.2, 5.3).
+    const onHead = (geometry: BufferGeometry, look: CrowdLook) => {
+      const part = mesh(geometry, look)
+      part.position.y = -rise(SIZE.neck)
+      head.add(part)
+    }
+    // Under a hat, only what shows below it.
+    const hair = worn?.hair ?? 'bald'
+    const hairTint: CrowdLook = { tint: new Color(person.hair) }
+    if (worn?.hat) {
+      if (hair === 'bob' || hair === 'ponytail') onHead(wear.underHat[hair], hairTint)
+    } else if (hair !== 'bald') onHead(wear.hair[hair], hairTint)
+    if (worn?.hat) onHead(wear.hat[worn.hat], { tint: new Color(worn.hatColor) })
+    if (worn?.sunglasses) onHead(wear.sunglasses, GLASSES)
+    const topTint = new Color(worn?.topColor ?? 0xffffff)
+    if (worn?.top) torso.add(mesh(wear.top[worn.top], { tint: topTint }))
+    if (worn && worn.scarf !== null) torso.add(mesh(wear.scarf, { tint: new Color(worn.scarf) }))
     const legs = [1, -1].map((side) => {
       const leg = mesh(parts.leg)
       leg.position.set(side * SIZE.hip.x, rise(SIZE.hip.z), 0)
       return leg
     })
+    const sleeved = worn?.top === 'jacket' || worn?.top === 'raincoat'
     const arms = [1, -1].map((side) => {
       const arm = mesh(parts.arm)
       arm.position.set(side * SIZE.shoulder.x, rise(SIZE.shoulder.z), 0)
+      if (sleeved) arm.add(mesh(wear.sleeve, { tint: topTint }))
       return arm
     })
     const hold = new Group()
@@ -567,6 +787,12 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
       Array.from({ length: CARRY.perHand }, () => carriedCan(hands[side]))
     const handCans = person.mouth ? null : { left: cansFor('left'), right: cansFor('right') }
     const inHands = { left: 0, right: 0 }
+    // A folded umbrella hangs from a hand, upright, whatever the arm does.
+    const umbrella =
+      worn && worn.umbrella !== null
+        ? mesh(wear.umbrella, { tint: new Color(worn.umbrella) })
+        : null
+    if (umbrella) hands[UMBRELLA_HAND].add(umbrella)
 
     /** A can that hangs from a hand, hidden till it's carried. */
     function carriedCan(hand: Group): CarriedCan {
@@ -586,10 +812,6 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
       return { group: can, dabTint, edgeTint }
     }
 
-    /** One see-through copy of the skin for every part without a tint of its own. */
-    let faded: MeshStandardMaterial | null = null
-    /** See-through people can't be drawn with the crowd (`batching.ts`). */
-    let drawnAlone = false
     let heading: number | null = null
     const who = made++
     const actor = createActor()
@@ -612,35 +834,6 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     const spot = { x: 0, y: 0, z: 0 }
     const holdAt = { x: 0, y: 0, z: 0 }
     const held = { x: 0, y: 0, z: 0 }
-
-    function setOpacity(opacity: number): void {
-      const seeThrough = opacity < 1
-      if (seeThrough !== drawnAlone) {
-        drawnAlone = seeThrough
-        for (const [m, { look }] of meshes) {
-          if (seeThrough) crowd.remove(m)
-          else crowd.add(m, look)
-        }
-      }
-      for (const [m, part] of meshes) {
-        const { look, base } = part
-        m.castShadow = opacity > 0.5 && (look.shadow ?? true)
-        if (!seeThrough) {
-          m.material = base
-          continue
-        }
-        // Drawn alone, a tint isn't applied: a part with one (a mouth, a dab) has its own copy with the
-        // colour in it.
-        let alone: MeshStandardMaterial
-        if (look.tint || base !== solid) {
-          part.faded ??= fadedOf(base as MeshStandardMaterial)
-          alone = part.faded
-          if (look.tint) alone.color.copy(look.tint)
-        } else alone = faded ??= fadedOf(solid)
-        alone.opacity = opacity
-        m.material = alone
-      }
-    }
 
     return {
       group,
@@ -704,8 +897,15 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         hold.position.set(holdAt.x, holdAt.y, holdAt.z)
         fromBody(holdAt, stance.lean, held)
         held.y += rise(bob)
-        // Paint carried out by the handles: the first can in the hand nearer the camera.
-        const near: Side = farSide(heading) === 'left' ? 'right' : 'left'
+        // Paint carried out by the handles: the first can in the hand nearer the camera, or in the one
+        // without an umbrella.
+        const near: Side = umbrella
+          ? UMBRELLA_HAND === 'left'
+            ? 'right'
+            : 'left'
+          : farSide(heading) === 'left'
+            ? 'right'
+            : 'left'
         cansInHands(handCans ? (input.carry?.length ?? 0) : 0, near, inHands)
         holdByHandles(stance, inHands)
 
@@ -748,12 +948,13 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
           arm.scale.y = stretch
         }
         const colors = input.carry
-        for (let i = 0; handCans && colors && i < 2; i++) {
+        for (let i = 0; i < 2; i++) {
           const side = SIDES[i]
           const arm = arms[i]
           const hand = hands[side]
           const count = inHands[side]
-          if (count === 0) {
+          const brolly = umbrella !== null && side === UMBRELLA_HAND
+          if (count === 0 && !brolly) {
             hand.removeFromParent()
             continue
           }
@@ -762,13 +963,24 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
           toHand.set(0, -rise(BODY.armPx) * arm.scale.y, 0).applyEuler(arm.rotation)
           hand.position.copy(arm.position).add(toHand)
           hand.rotation.set(-stance.lean, 0, -stance.roll)
-          // The first hand's cans are the first colours.
+          if (umbrella && brolly) {
+            // Away from the body, so it never hangs through them (or their coat, or the cans).
+            const out = count > 0 ? UMBRELLA_OUT.byCans : UMBRELLA_OUT.free
+            const across = Math.hypot(hand.position.x, hand.position.z)
+            const [ux, uz] =
+              across > 0.01
+                ? [hand.position.x / across, hand.position.z / across]
+                : [side === 'left' ? 1 : -1, 0]
+            umbrella.position.set(ux * out, 0, uz * out)
+          }
+          if (!handCans) continue
+          // The first hand's cans are the first colours (an umbrella's hand may hold none).
           const order = side === near ? 0 : inHands[near]
           for (let j = 0; j < CARRY.perHand; j++) {
             const can = handCans[side][j]
             const shown = j < count
             can.group.visible = shown
-            if (!shown) continue
+            if (!shown || !colors) continue
             const color = colors[order + j]
             can.dabTint.setHex(color)
             can.edgeTint.setHex(dabEdgeColor(color))
@@ -778,8 +990,6 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
             can.group.position.set(outwards, -rise(CAN_H + HANDLE_UP) * CARRY.scale, -k * 0.6)
           }
         }
-        // (Carrying nothing, the hands are off the body.)
-        if (!colors) for (const side of SIDES) hands[side].removeFromParent()
         // A tool in the hand, held near the end of its handle, which points ahead, raised by the pose.
         holding = stance.holding !== null && !carried
         if (stance.holding !== null) {
@@ -792,17 +1002,75 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
           )
           grip.rotation.set(0, -Math.PI / 2, pitch, GRIP_ORDER)
         }
-        setOpacity(input.opacity)
+        drawn.setOpacity(input.opacity)
       },
       heading: () => heading ?? 0,
       bob: () => bob,
+      lift: () => bob * build.tall + (build.tall - 1) * ART_HEIGHTS.customerBadge,
       held: () => held,
       cansHeld: () => inHands,
       destroy() {
-        for (const m of meshes.keys()) crowd.remove(m)
+        drawn.destroy()
         group.removeFromParent()
-        done(solid, faded)
-        for (const { base, faded: copy } of meshes.values()) done(base, copy)
+      },
+    }
+  }
+
+  function createDog(coat: number): DogFigure {
+    const drawn = partSet()
+    const look: CrowdLook = { tint: new Color(coat) }
+    const group = new Group()
+    const body = new Group()
+    body.add(drawn.mesh(wear.dogBody, look))
+    const tail = drawn.mesh(wear.dogTail, look)
+    tail.position.set(0, rise(3), -0.05)
+    body.add(tail)
+    // Front legs on the body, at its shoulders; back legs at the hips, which stay low as it sits.
+    const legs = [1, -1, 1, -1].map((side, i) => {
+      const leg = drawn.mesh(wear.dogLeg, look)
+      leg.position.set(side * DOG.apart, 0, i < 2 ? DOG.length : 0)
+      ;(i < 2 ? body : group).add(leg)
+      return leg
+    })
+    group.add(body)
+    let phase = 0
+    let trot = 0
+    return {
+      group,
+      update(input) {
+        const { deltaMs, still } = input
+        const speed = deltaMs > 0 ? (input.moved * 1000) / deltaMs : 0
+        const want = still ? 0 : Math.min(1, speed / 1.2)
+        trot = still ? 0 : trot + (want - trot) * Math.min(1, deltaMs / 80)
+        phase += (input.moved / DOG_STRIDE) * Math.PI * 2
+        const swing = still ? 0 : Math.sin(phase) * 0.6 * trot
+        const { sit } = input
+        const hips = DOG.hipZ - sit * DOG_SIT.drop + Math.abs(Math.cos(phase)) * trot
+        const pitch = sit * DOG_SIT.pitch
+        group.position.set(input.x, 0, input.y)
+        group.rotation.y = input.heading
+        body.position.y = rise(hips)
+        body.rotation.x = -pitch
+        // The front legs stay upright, reaching the floor from the raised shoulders.
+        const shoulders = hips + (Math.sin(pitch) * DOG.length) / rise(1)
+        for (let i = 0; i < 4; i++) {
+          const leg = legs[i]
+          // (Diagonal pairs step together.)
+          const step = i === 0 || i === 3 ? swing : -swing
+          if (i < 2) {
+            leg.rotation.x = pitch + step
+            leg.scale.y = shoulders / DOG.hipZ
+          } else {
+            leg.position.y = rise(hips)
+            leg.rotation.x = -sit * DOG_SIT.fold + step
+          }
+        }
+        tail.rotation.z = input.wag
+        drawn.setOpacity(input.opacity)
+      },
+      destroy() {
+        drawn.destroy()
+        group.removeFromParent()
       },
     }
   }
@@ -822,25 +1090,33 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
 
   return {
     player: (look) => create(`player/${look}`, staff(look)),
-    customer: (look) => create(`customer/${look}`, customer(look)),
+    customer: (look, dress) => create(`customer/${look}`, customer(look), dress),
+    dog: createDog,
     spares() {
-      return CUSTOMER_LOOKS.map((_, look) => {
-        const spare = create(`customer/${look}`, customer(look))
+      const dogs = [1, 0.75].map((opacity) => {
+        const dog = createDog(DOG_COATS[0])
+        dog.update({ ...SPARE_DOG, opacity })
+        return dog
+      })
+      return Array.from({ length: HAIRS.length * 2 }, (_, i): Spare => {
+        const look = i % CUSTOMER_LOOKS.length
+        const spare = create(`customer/${look}`, customer(look), spareDress(i))
         // (Each carrying paint out, so the carried cans' groups are drawn too.)
         spare.update({
           ...SPARE,
           face: 'eyesShut',
-          mood: MOODS[look % MOODS.length],
+          mood: MOODS[i % MOODS.length],
           carry: SPARE_PAINT,
         })
         return spare
       }).concat(
         // Going out with their paint, so a fading customer's see-through parts are drawn too.
         (() => {
-          const fading = create(`customer/0`, customer(0))
+          const fading = create(`customer/0`, customer(0), spareDress(0))
           fading.update({ ...SPARE, opacity: 0.75, carry: SPARE_PAINT })
           return fading
-        })()
+        })(),
+        dogs
       )
     },
     destroy() {
@@ -849,6 +1125,21 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
       for (const { brows, mouth } of Object.values(moodFaces)) {
         brows.dispose()
         mouth.dispose()
+      }
+      for (const shape of [
+        ...Object.values(wear.hair),
+        ...Object.values(wear.underHat),
+        ...Object.values(wear.hat),
+        ...Object.values(wear.top),
+        wear.sleeve,
+        wear.scarf,
+        wear.sunglasses,
+        wear.umbrella,
+        wear.dogBody,
+        wear.dogLeg,
+        wear.dogTail,
+      ]) {
+        shape.dispose()
       }
       canShape.dispose()
       dabShapes.dab.dispose()

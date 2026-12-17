@@ -5,9 +5,12 @@ import { createCrowd } from '@/src/render/three/batching'
 import {
   CARRIED_ROOM,
   CUSTOMER_ROOM,
+  DOG_ROOM,
   createFigures,
   type FigureInput,
 } from '@/src/render/three/characters'
+import { dressOf, type Dress } from '@/src/render/three/outfits'
+import { WEATHERS } from '@/src/render/three/weather'
 import { CARRY } from '@/src/render/three/acting'
 import { MOODS } from '@/src/render/three/faces'
 import type { Materials } from '@/src/render/three/materials'
@@ -22,6 +25,19 @@ const materials: Materials = {
     return material
   },
   destroy: () => {},
+}
+
+/** A dog sat still. */
+const still = {
+  x: 0,
+  y: 0,
+  heading: 0,
+  moved: 0,
+  sit: 1,
+  wag: 0,
+  opacity: 1,
+  deltaMs: 16,
+  still: false,
 }
 
 const standing: FigureInput = {
@@ -51,22 +67,79 @@ describe('customers made ahead of play', () => {
     const loaded = groups()
     for (const spare of spares) spare.destroy()
 
-    // Then a busy day: every look, every mood, blinking, the most of one mood there's room for.
-    const crowded = Array.from({ length: CUSTOMER_ROOM }, (_, i) => {
-      const figure = figures.customer(i % CUSTOMER_LOOKS.length)
+    // Then a busy day in each weather: every look, every mood, blinking, the most of one mood
+    // there's room for, dressed for the day, with every dog there's room for.
+    for (const weather of [...WEATHERS, null]) {
+      const crowded = Array.from({ length: CUSTOMER_ROOM }, (_, i) => {
+        const look = i % CUSTOMER_LOOKS.length
+        const dress = dressOf(`customer-${i + 1}`, look, { weather, sunny: true })
+        const figure = figures.customer(look, dress)
+        scene.add(figure.group)
+        return figure
+      })
+      const dogs = Array.from({ length: DOG_ROOM }, (_, i) => {
+        const dog = figures.dog(0x8a5a32 + i)
+        scene.add(dog.group)
+        dog.update({ ...still, sit: i % 2, wag: 0.3 })
+        return dog
+      })
+      for (const mood of MOODS) {
+        crowded.forEach((figure, i) =>
+          figure.update({ ...standing, mood, face: i % 2 ? 'eyesShut' : null })
+        )
+        scene.updateMatrixWorld()
+        crowd.update()
+        const now = groups()
+        expect([...now].filter((g) => !loaded.has(g)).map((g) => g.instanceMatrix.count)).toEqual(
+          []
+        )
+        expect(now.size).toBe(loaded.size)
+      }
+      for (const figure of [...crowded, ...dogs]) figure.destroy()
+    }
+  })
+
+  it('wear every piece, between the spares drawn while loading', () => {
+    const scene = new Scene()
+    const crowd = createCrowd(scene)
+    const figures = createFigures(materials, crowd)
+    const spares = figures.spares()
+    for (const spare of spares) scene.add(spare.group)
+    scene.updateMatrixWorld()
+    crowd.update()
+    const shown = (g: Object3D) => g instanceof InstancedMesh && g.count > 0
+    const drawnThen = new Set(scene.children.filter(shown))
+    for (const spare of spares) spare.destroy()
+    // Everything a customer or a dog can be drawn with, worn by a full store.
+    const everything: Dress = {
+      build: { tall: 1.05, wide: 0.94 },
+      outfit: {
+        hair: 'ponytail',
+        hat: 'woolly',
+        hatColor: 1,
+        top: 'raincoat',
+        topColor: 2,
+        scarf: 3,
+        umbrella: 4,
+        sunglasses: true,
+      },
+      dog: null,
+    }
+    const dressed = [...Array(CUSTOMER_ROOM)].map((_, i) => {
+      const id = `customer-${i}`
+      const dress = i === 0 ? everything : dressOf(id, i, { weather: WEATHERS[i % 6], sunny: true })
+      const figure = figures.customer(i % CUSTOMER_LOOKS.length, dress)
       scene.add(figure.group)
+      figure.update({ ...standing, carry: i < CARRIED_ROOM ? [0x123456] : null })
       return figure
     })
-    for (const mood of MOODS) {
-      crowded.forEach((figure, i) =>
-        figure.update({ ...standing, mood, face: i % 2 ? 'eyesShut' : null })
-      )
-      scene.updateMatrixWorld()
-      crowd.update()
-      const now = groups()
-      expect([...now].filter((g) => !loaded.has(g)).map((g) => g.instanceMatrix.count)).toEqual([])
-      expect(now.size).toBe(loaded.size)
-    }
+    const dog = figures.dog(0x8a5a32)
+    scene.add(dog.group)
+    dog.update(still)
+    scene.updateMatrixWorld()
+    crowd.update()
+    expect(scene.children.filter((g) => shown(g) && !drawnThen.has(g))).toEqual([])
+    for (const figure of [...dressed, dog]) figure.destroy()
   })
 
   it('fade in with the mouth still their own colour, drawn alone', () => {

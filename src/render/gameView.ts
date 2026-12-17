@@ -469,8 +469,8 @@ function startScene(
       }
       const { root } = entry.badge
       const feet = worldToScreen(view.x, view.y)
-      // It rides the steps of who it's over.
-      const lift = ART_HEIGHTS.customerBadge + store3d.customerBob(view.id)
+      // It rides the steps of who it's over, and sits on taller and shorter people alike.
+      const lift = ART_HEIGHTS.customerBadge + store3d.customerLift(view.id)
       entry.badgeAt = { x: feet.x, y: feet.y - lift }
       updateCustomerBadge(entry.badge, view.mood, view.patience, view.orderNumber)
       root.alpha = view.opacity
