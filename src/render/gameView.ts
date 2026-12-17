@@ -157,6 +157,8 @@ export interface GameViewOptions {
   quality?: () => number | null
   /** The weather outside the 3D store, every day. Default: each day's own (`weatherOn`). */
   weather?: Weather | null
+  /** Lines up people in every pose and face there is in the 3D store. Default: no. */
+  poses?: boolean
   config?: Config
 }
 
@@ -317,6 +319,7 @@ function startScene(
     looks,
     quality: options.quality,
     weather: options.weather,
+    poses: options.poses,
   })
   // See-through over the 3D store (which has its own background): clear to nothing, black too, since
   // the browser adds a see-through canvas's colour to what's under it.
@@ -781,7 +784,7 @@ function startScene(
     }
     for (const p of frame.current.players) if (p.carrying !== null) carriers.add(p.id)
     const pose = { deltaMs: ticker.deltaMS, nowMs: ticker.lastTime, still }
-    store3d?.posePlayers(views, carriers, pose)
+    store3d?.posePlayers(views, carriers, frame, pose)
     for (const view of views) updatePlayer(view, carriers.has(view.id), ticker)
     for (const [id, entry] of players) {
       const visible = views.some((v) => v.id === id)

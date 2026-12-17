@@ -394,6 +394,7 @@ export function createGuestGame({
         ordersTick: from.tick + (to.tick - from.tick) * partnerAlpha,
         // What this player acts on: the newest snapshot with its predicted self.
         focus: findFocus(view, selfId, config),
+        hostState: from,
       }
     },
     latestState() {

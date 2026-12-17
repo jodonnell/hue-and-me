@@ -5,6 +5,7 @@ import {
   dayLengthFromUrl,
   flatViewFromUrl,
   qualityFromUrl,
+  posesFromUrl,
   weatherFromUrl,
   devConfigFromUrl,
   hasStartParams,
@@ -201,6 +202,17 @@ describe('dev day shortcuts', () => {
     expect(devConfigFromUrl(url, false)).toBe(CONFIG)
     expect(CONFIG.debug.stressCustomers).toBe(0)
     expect(withoutStartParams(url)).toBe('https://example.com/')
+  })
+})
+
+describe('posesFromUrl', () => {
+  it('is on only when asked for, once', () => {
+    expect(posesFromUrl('http://x.test/?solo&poses')).toBe(true)
+    expect(posesFromUrl('http://x.test/?solo&poses=1')).toBe(true)
+    for (const url of ['http://x.test/?solo', 'http://x.test/?poses=frogs', 'not a url']) {
+      expect(posesFromUrl(url)).toBe(false)
+    }
+    expect(posesFromUrl('http://x.test/?poses&poses')).toBe(false)
   })
 })
 

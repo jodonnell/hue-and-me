@@ -75,6 +75,9 @@ Under `pnpm dev` only (ignored by production builds), a `?solo` or `?seat` game 
 | `&cash=N`                   | Start with N dollars (to try buying machines and expansions)                    |
 | `&broke`                    | Start with no cash and no supplies (to try the supplier credit)                 |
 | `&stress=N`                 | Keep N customers (1–60) in the store while it's open, to measure the frame rate |
+| `&quality=N`                | Draw the 3D store at one quality, 0 (everything) to 4 (the plainest)            |
+| `&weather=W`                | The weather outside: `clear`, `cloudy`, `rain`, `storm`, `fog` or `snow`        |
+| `&poses`                    | Line up people in every pose and face in the 3D store, for screenshots          |
 
 Dev builds also show **Restock** and **Spawn customer** buttons in the info panel, a **Local Test** entry on the main menu, and expose the drawn frame as `window.__hueFrame()` for browser scripts.
 

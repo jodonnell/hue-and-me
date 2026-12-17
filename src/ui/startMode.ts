@@ -21,7 +21,8 @@ import { WEATHERS, type Weather } from '@/src/render/three/weather'
  * `&stress=N` (1 to 60) keeps N customers in the store while it's open, to measure the frame rate
  * (see `stressArrival` in `src/sim/customers.ts` and `scripts/perf-stress.mjs`); `&quality=N` (0 to
  * 4) draws the 3D store at one quality instead of going by how quick the frames are;
- * `&weather=rain` (or `clear`, `cloudy`, `storm`, `fog`, `snow`) sets the weather outside.
+ * `&weather=rain` (or `clear`, `cloudy`, `storm`, `fog`, `snow`) sets the weather outside; `&poses`
+ * lines up people in every pose and face on the 3D store's floor (`src/render/three/poseLineUp.ts`).
  */
 
 export type StartMode =
@@ -206,6 +207,19 @@ export function weatherFromUrl(pageUrl: string): Weather | null {
     return WEATHERS.find((weather) => weather === wanted) ?? null
   } catch {
     return null
+  }
+}
+
+/**
+ * Whether to line up every pose and face in the 3D store (`&poses`, no value needed). Only
+ * `vite dev` reads it, for screenshots.
+ */
+export function posesFromUrl(pageUrl: string): boolean {
+  try {
+    const values = new URL(pageUrl).searchParams.getAll('poses')
+    return values.length === 1 && SOLO_VALUES.has(values[0])
+  } catch {
+    return false
   }
 }
 

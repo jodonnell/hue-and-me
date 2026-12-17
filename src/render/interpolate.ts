@@ -40,6 +40,12 @@ export interface RenderFrame {
    * on a newer state than the cans it draws). Missing means `findFocus` on `current`.
    */
   focus?: Focus | null
+  /**
+   * The host's own state the cans are drawn as of, if `current` isn't one: a guest's puts its own
+   * player, as predicted, among older snapshots, so it never was at any one moment. Missing means
+   * `current`.
+   */
+  hostState?: GameState
 }
 
 /** Anything that can hand the renderer a frame (local play, the host loop, the guest loop). */

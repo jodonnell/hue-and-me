@@ -41,17 +41,41 @@ Stage 9 alone may break "looks only". Also:
 
 ## Stage 0: groundwork
 
-- [ ] 0.1 **An acting layer.** `three/acting.ts`, pure and tested: from what someone is doing and for
+- [x] 0.1 **An acting layer.** `three/acting.ts`, pure and tested: from what someone is doing and for
       how long, the turn of each arm, the lean, the head and the face. `characters.ts` only applies
       it. Poses blend in and out, over about 120 ms, and walking always wins.
-- [ ] 0.2 **Who's doing what.** A pure, tested function from game state to each player's action:
+- [x] 0.2 **Who's doing what.** A pure, tested function from game state to each player's action:
       nothing, pouring, hammering or taking an order. For hammering: the can's `hammerTicks` rose, and
       the hammerer is the player standing at that station (the one whose focus it is, if both are).
       An auto-lid hammer has nobody. Check it online too, where a guest draws itself and its partner
       at different moments.
-- [ ] 0.3 **A way to look at poses.** An address option, like `&weather=rain`, that lines up every pose
+- [x] 0.3 **A way to look at poses.** An address option, like `&weather=rain`, that lines up every pose
       and face in the store, for screenshots.
-- [ ] 0.4 **Starting figures** from `scripts/perf-store.mjs`, written here.
+- [x] 0.4 **Starting figures** from `scripts/perf-store.mjs`, written here.
+
+      Measured on 16 December 2026 at commit `7762918`, before any of this plan, in ms: M3 MacBook on
+      mains power, 1440×900 window, clear weather, five runs, middle run (lowest–highest).
+
+      | Pixel ratio, time, quality | `card`           | `script`      | Middle frame | 95%  | Slowest |
+      | -------------------------- | ---------------- | ------------- | ------------ | ---- | ------- |
+      | 1×, midday, 0 (everything) | 7.1 (6.1–11.0)   | 1.7 (1.6–3.4) | 10.0         | 16.0 | 17.3    |
+      | 1×, midday, 4 (plainest)   | 5.8 (5.7–9.4)    | 1.5 (1.3–2.8) | 8.7          | 13.6 | 13.9    |
+      | 1×, closing, 0             | 6.9 (5.9–8.6)    | 2.0 (1.6–3.1) | 10.3         | 23.2 | 25.3    |
+      | 1×, closing, 4             | 5.8 (5.3–8.5)    | 1.5 (1.3–2.9) | 8.6          | 9.9  | 13.0    |
+      | 2×, midday, 0              | 11.9 (11.3–13.2) | 2.4 (2.1–3.6) | 17.4         | 24.4 | 25.2    |
+      | 2×, midday, 4              | 8.5 (7.4–10.5)   | 1.8 (1.6–2.4) | 11.5         | 22.2 | 22.2    |
+      | 2×, closing, 0             | 11.4 (11.0–13.7) | 2.5 (2.0–3.5) | 17.2         | 23.2 | 26.0    |
+      | 2×, closing, 4             | 8.3 (7.0–9.0)    | 1.8 (1.6–2.2) | 12.7         | 18.1 | 19.4    |
+
+      Between frames on screen, with the automatic quality: 16.7 (middle), up to 16.8 (95%) and 33.4
+      (slowest), staying at quality 0 throughout.
+
+      **The computer wasn't quiet:** other programs had the graphics card 21% of the time, so take
+      `card` as good to 1 ms or so. An earlier run the same evening gave `card` within 0.8 ms of these,
+      but at 2× its automatic quality went down to 2. With another job on the processor, the same code
+      took 3 to 6 ms more. So never hold a later stage's figures against this table alone: measure it
+      beside the code from before, with `PERF_AGAINST`. Done so for 0.1 to 0.3, the middle `card` times
+      were within about 1 ms of each other, either way, which is noise.
 
 ## Stage 1: gauges that belong in the store
 

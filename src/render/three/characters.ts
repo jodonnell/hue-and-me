@@ -12,6 +12,7 @@ import { CUSTOMER_LOOKS, LOOKS } from '../art/characters'
 import type { CharacterLook } from '../artKeys'
 import { RIG_CONFIG, stepBlend } from '../characterRig'
 import { PALETTE, shade } from '../palette'
+import { createActor, type ActingInput, type Face } from './acting'
 import type { Crowd } from './batching'
 import { Builder, type Look } from './builder'
 import { blinking, headLag, stepStretch } from './liveliness'
@@ -21,7 +22,8 @@ import { HOLD, rise, turnTowards } from './space'
 /*
  * The players and customers in 3D: the same big-headed people as the 2D art (its colours,
  * sizes and stride, `characterRig.ts`), but solid, so they turn to face any of the eight ways they
- * walk. Each is a few jointed parts, posed every frame.
+ * walk. Each is a few jointed parts, posed every frame: the walk and the breathing here, over the pose
+ * they're in (`acting.ts`).
  */
 
 /** Sizes in tiles across and world pixels up. */
@@ -201,17 +203,17 @@ function buildArm(b: Builder, p: Person): void {
   b.ball(0, 0, hand, 0.066, { color: p.skin })
 }
 
-export interface FigureInput {
+/** With the pose they're in, and what else acting goes by. */
+export interface FigureInput extends ActingInput {
   x: number
   y: number
   /** The way to face (`headingOf`). */
   heading: number
-  moving: boolean
   carrying: boolean
   opacity: number
-  deltaMs: number
   timeMs: number
-  still: boolean
+  /** A face to wear in place of the pose's own. */
+  face?: Face | null
 }
 
 export interface Figure {
@@ -302,6 +304,7 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     let drawnAlone = false
     let heading: number | null = null
     const who = made++
+    const actor = createActor()
     let lag = 0
     let walk = 0
     let walkMs = 0
@@ -340,7 +343,9 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         const before = heading ?? input.heading
         heading = turnTowards(before, input.heading, deltaMs, still)
         lag = headLag(lag, heading - before, deltaMs, still)
-        lids.visible = !still && blinking(who, input.timeMs)
+        const stance = actor.act(input)
+        const face = input.face ?? stance.face
+        lids.visible = face === 'eyesShut' || (!still && blinking(who, input.timeMs))
         sinceChange = input.carrying === carried ? sinceChange + deltaMs : 0
         carried = input.carrying
         walk = still ? 0 : stepBlend(walk, input.moving, deltaMs)
@@ -356,13 +361,14 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         group.position.set(input.x, 0, input.y)
         group.rotation.y = heading
         body.position.y = rise(bob)
-        body.rotation.x = c.lean * walk
+        body.rotation.x = c.lean * walk + stance.lean
         const tall = (1 + breath * c.breath - pop * c.popSquash) * stepStretch(phase, walk)
         torso.scale.set(1 + (1 - tall) * 0.6, tall, 1 + (1 - tall) * 0.6)
         head.position.y = rise(SIZE.neck) * tall
         // The head, and the hair on it, comes round a moment after the body.
-        head.rotation.y = lag
-        head.rotation.z = Math.sin(phase - 0.5) * c.headTilt * walk
+        head.rotation.x = stance.headNod
+        head.rotation.y = lag + stance.headTurn
+        head.rotation.z = Math.sin(phase - 0.5) * c.headTilt * walk + stance.headTilt
         legs.forEach((leg, i) => {
           const side = i === 0 ? 1 : -1
           leg.rotation.x = -side * swing * 0.6 * walk
@@ -371,12 +377,13 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         })
         arms.forEach((arm, i) => {
           const side = i === 0 ? 1 : -1
-          arm.scale.y = 1
           if (!carried) {
-            arm.rotation.set(side * swing * 0.55 * walk, 0, side * 0.12)
+            const { forward, out, stretch } = i === 0 ? stance.left : stance.right
+            arm.rotation.set(side * swing * 0.55 * walk - forward, 0, side * out)
+            arm.scale.y = stretch
             return
           }
-          // Both hands on the sides of what's held, level with its middle.
+          // Both hands on the sides of what's held, level with its middle, whatever the pose.
           reach.set(side * 0.16, rise(HOLD.height + 13), HOLD.forward - 0.02).sub(arm.position)
           arm.scale.y = Math.min(1.5, reach.length() / SIZE.arm)
           arm.quaternion.copy(turn.setFromUnitVectors(DOWN, reach.normalize()))

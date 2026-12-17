@@ -20,7 +20,7 @@ import type { CharacterLook, DoorSign } from '../artKeys'
 import type { Camera, ViewSize } from '../camera'
 import { canGroupPlaces, CARRIED_STACK_STEP, SLOT_GROUP_SPREAD } from '../deliveryViews'
 import { bounceAt, createEffectTracker, pourStreams, type Bounce } from '../effects'
-import type { CustomerView, PlayerView } from '../interpolate'
+import type { CustomerView, PlayerView, RenderFrame } from '../interpolate'
 import {
   AMBIENCE,
   doorOpenings,
@@ -34,6 +34,7 @@ import { shelfSlotSpots, slotSpot } from '../scene'
 import { doorAlpha, entranceDoorways, type Doorway } from '../storeDecor'
 import { supplyLabels, type CarriedSupply } from '../supplyLabels'
 import { supplyStock } from '../supplyStock'
+import { WORK_POSES } from './acting'
 import { createCrowd, createFixtures } from './batching'
 import { Builder, removeObject, setLit } from './builder'
 import {
@@ -45,6 +46,7 @@ import {
 } from './building'
 import { createCanModels, type CanModel } from './cans'
 import { createFigures, type Figure } from './characters'
+import { createWorkTracker } from './doing'
 import type { FloorMark } from './floorMarks'
 import { createLights } from './lights'
 import { createAir } from './finishes'
@@ -52,6 +54,7 @@ import { rattle } from './liveliness'
 import { createMaterials } from './materials'
 import { createPours } from './paint'
 import { createPictures } from './pictures'
+import { planPoseLineUp, type Poser } from './poseLineUp'
 import { createPost } from './post'
 import { QUALITY_STEPS, createQualityWatch, stretchesCrisply } from './quality'
 import { createMirror, createReflections } from './reflections'
@@ -101,6 +104,8 @@ export interface Store3dOptions {
   quality?: () => number | null
   /** See `GameViewOptions.weather`. */
   weather?: Weather | null
+  /** See `GameViewOptions.poses`. */
+  poses?: boolean
 }
 
 export interface PoseInput {
@@ -114,7 +119,12 @@ export interface Store3d {
   build(layout: StoreLayout): void
   setAmbience(ambience: Ambience): void
   /** Poses the people for this frame: before `draw`, and before anything asks where hands are. */
-  posePlayers(views: readonly PlayerView[], carriers: ReadonlySet<PlayerId>, at: PoseInput): void
+  posePlayers(
+    views: readonly PlayerView[],
+    carriers: ReadonlySet<PlayerId>,
+    frame: Pick<RenderFrame, 'current' | 'hostState'>,
+    at: PoseInput
+  ): void
   poseCustomers(views: readonly CustomerView[], at: PoseInput): void
   /** Where a thing a player carries stands on screen, from their feet (world pixels). */
   carryOffset(id: PlayerId): { dx: number; dy: number; behind: boolean } | null
@@ -179,6 +189,7 @@ export function createStore3d(
     looks,
     quality: fixedQuality = () => null,
     weather: fixedWeather = null,
+    poses = false,
   }: Store3dOptions
 ): Store3d {
   // (The store is drawn to a picture with a depth of its own first, `post.ts`.)
@@ -222,6 +233,7 @@ export function createStore3d(
   const canModels = createCanModels(materials, config, crowd)
   const pours = createPours(scene)
   const effects = createEffectTracker(config)
+  const works = createWorkTracker(config)
 
   let building: Building | null = null
   let spareCan: { model: CanModel; frames: number } | null = null
@@ -238,6 +250,7 @@ export function createStore3d(
   let doors: { west: DoorLeaf; east: DoorLeaf; door: Doorway }[] = []
   const players = new Map<PlayerId, Figure>()
   const customers = new Map<string, { figure: Figure; look: number }>()
+  let posers: { poser: Poser; figure: Figure }[] = []
   const cans = new Map<string, CanModel>()
   const carried = new Map<PlayerId, { key: string; group: Group }>()
   const rings: { key: string; group: Group; line: MeshBasicMaterial; fill: MeshBasicMaterial }[] =
@@ -264,8 +277,20 @@ export function createStore3d(
     scene.add(spareCan.model.group)
   }
 
+  /** Puts everyone who shows a pose (`&poses`) in their places. */
+  function lineUp(layout: StoreLayout): void {
+    for (const { figure } of posers) figure.destroy()
+    posers = planPoseLineUp(layout).map((poser) => {
+      const figure =
+        poser.who === 'staff' ? figures.player(looks.p1) : figures.customer(poser.index)
+      scene.add(figure.group)
+      return { poser, figure }
+    })
+  }
+
   function build(layout: StoreLayout): void {
     redraw = true
+    if (poses) lineUp(layout)
     if (building) {
       removeObject(building.group)
       building.destroy()
@@ -600,7 +625,8 @@ export function createStore3d(
     setAmbience(next) {
       ambience = next
     },
-    posePlayers(views, carriers, at) {
+    posePlayers(views, carriers, { current, hostState }, at) {
+      const work = works.update(current, hostState)
       for (const figure of players.values()) figure.group.visible = false
       for (const view of views) {
         walkers.set(view.id, { id: view.id, x: view.x, y: view.y })
@@ -616,7 +642,24 @@ export function createStore3d(
           y: view.y,
           heading: headingOf(view.facingX, view.facingY),
           moving: view.moving,
+          pose: WORK_POSES[work.get(view.id)?.doing ?? 'nothing'],
           carrying: carriers.has(view.id),
+          opacity: 1,
+          deltaMs: at.deltaMs,
+          timeMs: at.nowMs,
+          still: at.still,
+        })
+      }
+      for (const { poser, figure } of posers) {
+        figure.update({
+          x: poser.x,
+          y: poser.y,
+          // Three quarters on to the camera: faces show, and so do arms held out in front.
+          heading: headingOf(0, 1),
+          moving: false,
+          pose: poser.pose,
+          face: poser.face,
+          carrying: false,
           opacity: 1,
           deltaMs: at.deltaMs,
           timeMs: at.nowMs,
@@ -641,6 +684,7 @@ export function createStore3d(
           y: view.y,
           heading: headingOf(view.facingX, view.facingY),
           moving: view.moving,
+          pose: 'rest',
           carrying: false,
           opacity: view.opacity,
           deltaMs: at.deltaMs,
@@ -743,6 +787,7 @@ export function createStore3d(
       for (const item of carried.values()) removeObject(item.group)
       for (const figure of players.values()) figure.destroy()
       for (const { figure } of customers.values()) figure.destroy()
+      for (const { figure } of posers) figure.destroy()
       for (const entry of stations.values()) removeObject(entry.root)
       for (const { west, east } of doors) {
         west.destroy()

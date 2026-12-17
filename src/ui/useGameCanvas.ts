@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GRAPHICS_STEPS, mountGameView, type GameViewOptions, type RenderFrame } from '@/src/render'
 import { createKeyboardTracker, type KeyboardInput } from '@/src/session'
 import { hudSpace } from './hudLayout'
-import { flatViewFromUrl, qualityFromUrl, weatherFromUrl } from './startMode'
+import { flatViewFromUrl, posesFromUrl, qualityFromUrl, weatherFromUrl } from './startMode'
 import { useHudFrame } from './useHudFrame'
 import { useReducedMotion, useScreenShake, useSettings, useSettingsStore } from './settingsContext'
 
@@ -72,6 +72,7 @@ export function useGameCanvas(
       flat: flatViewFromUrl(window.location.href),
       quality: () => quality ?? GRAPHICS_STEPS[settings.get().graphics],
       weather: import.meta.env.DEV ? weatherFromUrl(window.location.href) : null,
+      poses: import.meta.env.DEV && posesFromUrl(window.location.href),
       ...options,
       hud: () => spaceRef.current,
       highContrast: () => contrastRef.current,

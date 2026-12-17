@@ -4,6 +4,8 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 
 ## Open
 
+- **Walking out of a pose (characters 0.1, matters from 2.1).** Default: someone who starts walking drops what their arms were doing at once, so the controls feel instant. Alternative: let the arms ease down while the legs already walk, if it looks abrupt.
+- **Who's seen hammering (characters 0.2, matters from 2.1).** Default: with both players at the lid station, it's whoever put the can down (or was there first), even if the other one hammers, since the game doesn't record whose hands did it. Alternative: record it, which needs a sim change and a protocol bump.
 - **Plainer picture after a slow spell (graphics 0.2).** Default: once frames have been slow for a while and effects are dropped, they come back only between days, so nothing changes mid-play. Alternative: bring them back as soon as there's room.
 - **Light at a new day (graphics 0.1).** Default: the evening light fades out and the morning in, 0.45 s each (at once with reduced motion). Alternative: slower, like a sunrise.
 - **High contrast in the 3D store (graphics 0.1).** Default: the same plain daylight all day, with no lamp colour, as clear as possible; the clock alone tells the time. Alternative: a slight change of brightness through the day.

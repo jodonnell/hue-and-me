@@ -15,8 +15,10 @@
  * Usage: node scripts/perf-store.mjs [baseUrl] [runs]
  *   e.g. node scripts/perf-store.mjs http://localhost:5310/ 8
  * `PERF_ONLY=2x` (or `midday`, `quality 0`, ...) runs only the cases whose name has that in it;
- * `PERF_SHOTS=folder` (it must exist) saves a screenshot of each case. The same code gives exactly
- * the same pictures every time, so any difference between two folders comes from the change.
+ * `PERF_SHOTS=folder` (it must exist) saves a screenshot of each case. The same code gives one of
+ * two pictures, alike but for soft edges of shadows and reflections: those are drawn in turns
+ * (`store3d.ts`), and how long loading took decides whose turn it is. Compare pictures with the same
+ * number of `draws`: any difference between those comes from the change.
  *
  * `PERF_WEATHER=storm` sets the weather outside (`clear` unless given); the `before` side of
  * `PERF_AGAINST` stays clear, so the same server given twice shows what a weather costs.
