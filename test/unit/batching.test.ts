@@ -11,7 +11,7 @@ import {
 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { createCrowd, createFixtures } from '@/src/render/three/batching'
-import { Builder, setLit } from '@/src/render/three/builder'
+import { Builder, setLit, setShown } from '@/src/render/three/builder'
 import type { Materials } from '@/src/render/three/materials'
 
 /* Drawing many objects in a few goes: everything's there, where it should be, and once. */
@@ -118,6 +118,19 @@ describe('fixtures', () => {
     setLit(station, false, materials)
     update()
     expect((batch.getColorAt(0, new Color()) as Color).r).toBe(1)
+  })
+
+  it('hide what is hidden, and show it again (the gauges in high contrast)', () => {
+    const { station, batches, update } = setUp()
+    const [batch] = batches()
+    update()
+    expect(batch.getVisibleAt(0)).toBe(true)
+    setShown(station, false)
+    update()
+    expect(batch.getVisibleAt(0)).toBe(false)
+    setShown(station, true)
+    update()
+    expect(batch.getVisibleAt(0)).toBe(true)
   })
 
   it('take only what is solid, and make way for a new store', () => {

@@ -29,6 +29,7 @@ import {
   type LightOpening,
 } from '../lighting'
 import type { StationOffset } from '../machineGauges'
+import type { MachineReadings } from '../machineReadings'
 import { PALETTE, shade } from '../palette'
 import { shelfSlotSpots, slotSpot } from '../scene'
 import { doorAlpha, entranceDoorways, type Doorway } from '../storeDecor'
@@ -36,7 +37,7 @@ import { supplyLabels, type CarriedSupply } from '../supplyLabels'
 import { supplyStock } from '../supplyStock'
 import { WORK_POSES } from './acting'
 import { createCrowd, createFixtures } from './batching'
-import { Builder, removeObject, setLit } from './builder'
+import { Builder, removeObject, setLit, setShown } from './builder'
 import {
   createBuilding,
   createDoorLeaf,
@@ -46,6 +47,8 @@ import {
 } from './building'
 import { createCanModels, type CanModel } from './cans'
 import { createFigures, type Figure } from './characters'
+import { createGaugeFrame, createGauges } from './gauges'
+import { createStationHammer, type StationHammer } from './hammer'
 import { createWorkTracker } from './doing'
 import type { FloorMark } from './floorMarks'
 import { createLights } from './lights'
@@ -89,6 +92,8 @@ export interface Store3dFrame {
   doors: readonly DoorState[]
   /** Machines shaking, and cans dipping under a mallet (world pixels on screen). */
   offsets: ReadonlyMap<string, StationOffset>
+  /** What the machines' gauges say, for the ones built into them (not in high contrast). */
+  readings: MachineReadings
   marks: readonly FloorMark[]
   /** The station in the player's focus, drawn brighter. */
   focusStation: string | null
@@ -180,6 +185,9 @@ interface StationEntry {
   stock: Made | null
   levels: Made | null
   lit: boolean
+  /** A lid station's hammer, and the frame of its gauges, which stands still while it shakes. */
+  hammer: StationHammer | null
+  gauge: Group | null
 }
 
 export function createStore3d(
@@ -234,6 +242,9 @@ export function createStore3d(
   const pours = createPours(scene)
   const effects = createEffectTracker(config)
   const works = createWorkTracker(config)
+  const gauges = createGauges(scene, config)
+  /** Whether the gauges built into the machines show (not in high contrast). */
+  let built = true
 
   let building: Building | null = null
   let spareCan: { model: CanModel; frames: number } | null = null
@@ -311,20 +322,36 @@ export function createStore3d(
     scene.add(footprints.mesh)
     windows = windowOpenings(layout)
     doorsKey = ''
-    for (const entry of stations.values()) removeObject(entry.root)
+    for (const entry of stations.values()) {
+      removeObject(entry.root)
+      if (entry.gauge) removeObject(entry.gauge)
+    }
     stations.clear()
     for (const station of layout.stations) {
       const root = createStation(station, materials, pictures)
       scene.add(root)
+      const hammer = station.type === 'lidStation' ? createStationHammer(station, materials) : null
+      if (hammer) root.add(hammer.group)
+      const gauge = createGaugeFrame(station, materials)
+      if (gauge) {
+        scene.add(gauge)
+        setShown(gauge, built)
+      }
       stations.set(station.id, {
         root,
         home: { x: station.x, z: station.y },
         stock: null,
         levels: null,
         lit: false,
+        hammer,
+        gauge,
       })
     }
-    fixtures.build([...stations.values()].map((entry) => entry.root))
+    const solid = [...stations.values()].flatMap(({ root, gauge }) =>
+      gauge ? [root, gauge] : [root]
+    )
+    fixtures.build(solid)
+    gauges.build(layout)
     // Rings where cans go on the shelves.
     const spots = new Builder()
     for (const { spot } of shelfSlotSpots(layout)) {
@@ -722,6 +749,15 @@ export function createStore3d(
         renderer.setClearColor(contrast ? CONTRAST_BACKGROUND : PALETTE.background)
       }
       updateStock(state)
+      // High contrast keeps the flat gauges over the store (`machineGauges.ts`), and only them.
+      const withGauges = !contrast
+      if (withGauges !== built) {
+        built = withGauges
+        gauges.show(built)
+        for (const { gauge } of stations.values()) if (gauge) setShown(gauge, built)
+      }
+      const sinceDrawn = drawnMs === null ? 0 : Math.max(0, frame.nowMs - drawnMs)
+      if (built) gauges.update(frame.readings, state.upgrades, frame.nowMs, frame.still)
       for (const [id, entry] of stations) {
         const offset = offsets.get(id)
         nudge(entry.root, entry.home, offset?.moveStation ? offset : undefined)
@@ -729,7 +765,10 @@ export function createStore3d(
         if (lit !== entry.lit) {
           entry.lit = lit
           setLit(entry.root, lit, materials)
+          if (entry.gauge) setLit(entry.gauge, lit, materials)
         }
+        const reading = built ? frame.readings.lids.find((r) => r.stationId === id) : undefined
+        entry.hammer?.update(reading, sinceDrawn, frame.still)
       }
       updateCans({ ...frame, offsets })
       if (spareCan && spareCan.frames-- === 0) {
@@ -788,7 +827,11 @@ export function createStore3d(
       for (const figure of players.values()) figure.destroy()
       for (const { figure } of customers.values()) figure.destroy()
       for (const { figure } of posers) figure.destroy()
-      for (const entry of stations.values()) removeObject(entry.root)
+      for (const entry of stations.values()) {
+        removeObject(entry.root)
+        if (entry.gauge) removeObject(entry.gauge)
+      }
+      gauges.destroy()
       for (const { west, east } of doors) {
         west.destroy()
         east.destroy()

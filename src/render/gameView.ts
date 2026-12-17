@@ -858,7 +858,9 @@ function startScene(
     for (const entry of players.values()) entry.figure.syncDepth()
     for (const entry of customers.values()) entry.figure.syncDepth()
 
-    const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still)
+    // In 3D the gauges are built into the machines, but for high contrast's (and the shaker's seconds).
+    const built = store3d !== null && !contrastOn
+    const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still, built)
     for (const { station, sprite, front, middle, base } of stationSprites.values()) {
       const offset = offsets.get(station.id)
       const moved = offset?.moveStation ? offset : undefined
@@ -927,6 +929,7 @@ function startScene(
       view: { width: app.screen.width, height: app.screen.height },
       doors,
       offsets,
+      readings: gauges.readings,
       marks: planFloorMarks({
         state: frame.current,
         customers: customerViews,

@@ -8,7 +8,14 @@ import {
   type StationType,
   type StoreLayout,
 } from '@/src/sim'
-import { ART_HEIGHTS, BASE_RACK, baseCanSpot, mixerCanSpot } from './artHeights'
+import {
+  ART_HEIGHTS,
+  BASE_RACK,
+  LID_CAN,
+  SHAKER_DIAL,
+  baseCanSpot,
+  mixerCanSpot,
+} from './artHeights'
 import {
   customerKey,
   floorKind,
@@ -218,7 +225,7 @@ const CAN_SPOTS: Partial<Record<StationType, { z: number; u?: number; v?: number
   shelf: { z: ART_HEIGHTS.shelfMiddle },
   mixer: { z: ART_HEIGHTS.mixer },
   baseStation: { z: BASE_RACK.top },
-  lidStation: { z: ART_HEIGHTS.lidStack, u: 0.36, v: 0.44 },
+  lidStation: { z: ART_HEIGHTS.lidStack, ...LID_CAN },
   shaker: { z: ART_HEIGHTS.shakerClamp },
 }
 
@@ -262,6 +269,12 @@ export function slotSpot(station: Readonly<Station>, slot: number | null): World
     if (!low && place.tier > 0) lift = ART_HEIGHTS.shelfUpper
   }
   return { x: station.x + u * station.width, y: station.y + v * station.height, z: lift }
+}
+
+/** The middle of the dial for a shaker's slot in the 3D store (`SHAKER_DIAL`). */
+export function dialSpot(station: Readonly<Station>, slot: number): WorldSpot {
+  const can = slotSpot(station, slot)
+  return { x: can.x - SHAKER_DIAL.back, y: can.y - SHAKER_DIAL.back, z: SHAKER_DIAL.z }
 }
 
 /**

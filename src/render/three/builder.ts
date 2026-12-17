@@ -280,6 +280,13 @@ export function setLit(object: Object3D, lit: boolean, materials: Materials): vo
   })
 }
 
+/** Shows or hides an object built by `Builder`, whoever draws it (`batching.ts` goes by this). */
+export function setShown(object: Object3D, shown: boolean): void {
+  object.traverse((child) => {
+    if (child instanceof Mesh) child.visible = shown
+  })
+}
+
 /** Frees an object's geometries (not its materials, which are shared) and takes it away. */
 export function removeObject(object: Object3D): void {
   object.traverse((child) => {

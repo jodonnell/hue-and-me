@@ -82,12 +82,12 @@ Stage 9 alone may break "looks only". Also:
 Today `machineGauges.ts` draws the shaker's clock, the lid station's bar and its mallet with PixiJS,
 over the 3D store. The flat store keeps those, and so does high contrast.
 
-- [ ] 1.1 **The shaker's dial.** A glowing dial on the machine that fills as it runs, and a light that
+- [x] 1.1 **The shaker's dial.** A glowing dial on the machine that fills as it runs, and a light that
       turns green when it's done. A base's short mix must still look different from a paint shake, and
       a dual shaker needs one for each can. The seconds left must be as easy to read as they are now,
       whichever way the machine faces and at every zoom: if not, keep the number floating.
-- [ ] 1.2 **The lid station's bulbs.** A row that lights up, one with each blow (`hammerBlows`).
-- [ ] 1.3 **A real hammer.** 3D, in place of the floating mallet: on its own arm on the auto-lid hammer.
+- [x] 1.2 **The lid station's bulbs.** A row that lights up, one with each blow (`hammerBlows`).
+- [x] 1.3 **A real hammer.** 3D, in place of the floating mallet: on its own arm on the auto-lid hammer.
       By hand it swings over the can until 2.1 puts it in the player's hand.
 - [ ] 1.4 **A dab of paint on each sealed lid,** in the paint's true colour (`trueColor`), as paint shops
       do. No words or codes, since the labels were taken off on purpose. It tells players a little

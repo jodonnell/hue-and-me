@@ -9,6 +9,7 @@ import { REGISTER_MONITOR, registerLayout } from '../registerArt'
 import { shelfParts } from '../shelfArt'
 import { Builder, type Box, type Look } from './builder'
 import { roundedShape } from './building'
+import { AUTO_HAMMER } from './hammer'
 import type { Materials } from './materials'
 import type { Pictures } from './pictures'
 
@@ -111,7 +112,7 @@ function shaker(b: Builder, u: number, v: number, color: number): void {
   }
   const box = { u0: u + 0.08, u1: u + 0.92, v0: v + 0.08, v1: v + 0.92 }
   b.box({ ...box, z0: 4, h: top - 4, r: 0.07 }, gloss(color))
-  // The control strip, its dial and lights.
+  // The control strip: a knob and two buttons. (No lights: the dial on top has the only ones.)
   b.box(
     { u0: u + 0.16, u1: u + 0.84, v0: v + 0.9, v1: v + 0.935, z0: top - 15, h: 10 },
     {
@@ -120,8 +121,8 @@ function shaker(b: Builder, u: number, v: number, color: number): void {
     }
   )
   knob(b, true, u + 0.28, v + 0.94, top - 10, 0.045, satin(PALETTE.cream))
-  knob(b, true, u + 0.62, v + 0.93, top - 10, 0.025, { color: PALETTE.plant, finish: 'glow' })
-  knob(b, true, u + 0.73, v + 0.93, top - 10, 0.025, { color: PALETTE.doorLock, finish: 'glow' })
+  knob(b, true, u + 0.62, v + 0.93, top - 10, 0.025, satin(shade(color, 0.2)))
+  knob(b, true, u + 0.73, v + 0.93, top - 10, 0.025, satin(shade(color, 0.2)))
   // The porthole: a chrome ring round dark glass, with a curl of paint inside.
   const ring = new TorusGeometry(0.2, 0.035, 12, 36)
   b.at(ring, u + 0.5, v + 0.925, 25, STEEL)
@@ -278,7 +279,8 @@ function baseStation(plan: Plan): void {
   rack(plan, box, { length, inset: inA + 0.03, wall: inC, color, ...BASE_RACK })
 }
 
-function lidBench(b: Builder, top: Look, mallet: boolean): void {
+/** The bench a can gets its lid on. Its hammer is put on it apart, since it moves (`hammer.ts`). */
+function lidBench(b: Builder, top: Look): void {
   b.box({ u0: 0.1, v0: 0.16, u1: 0.9, v1: 0.84, h: 34, r: 0.02 }, top)
   b.box(
     { u0: 0.06, v0: 0.12, u1: 0.94, v1: 0.88, z0: 34, h: 6, r: 0.03 },
@@ -291,9 +293,6 @@ function lidBench(b: Builder, top: Look, mallet: boolean): void {
     b.tube({ u: 0.36, v: 0.44, r: 0.16, z0, h: 3.6 }, STEEL)
     b.ring(0.36, 0.44, z0 + 3, 0.155, 0.012, STEEL)
   }
-  if (!mallet) return
-  b.rod([0.56, 0.72, 44], [0.8, 0.62, 44], 0.026, WOOD)
-  b.box({ u0: 0.74, v0: 0.5, u1: 0.86, v1: 0.76, z0: 40, h: 12 }, DARK_STEEL)
 }
 
 /** A row of upright things along a retail shelf's front. */
@@ -479,14 +478,26 @@ const STATIONS: Record<StationLook, (plan: Plan) => void> = {
   baseStation,
   mixer: (plan) => mixer(plan, PALETTE.mixerBody, false),
   advancedMixer: (plan) => mixer(plan, PALETTE.advancedMixerBody, true),
-  lidStation: ({ b }) => lidBench(b, PALE_WOOD, true),
+  lidStation: ({ b }) => lidBench(b, PALE_WOOD),
   autoLidHammer({ b }) {
-    lidBench(b, STEEL, false)
+    lidBench(b, STEEL)
+    // The column its hammer swings from.
     const red = gloss(PALETTE.shakerBody)
-    b.box({ u0: 0.66, v0: 0.14, u1: 0.86, v1: 0.34, z0: 38, h: 62 }, red)
-    b.box({ u0: 0.2, v0: 0.2, u1: 0.86, v1: 0.5, z0: 96, h: 12 }, red)
-    b.tube({ u: 0.36, v: 0.42, r: 0.1, z0: 88, h: 9 }, STEEL)
-    knob(b, true, 0.76, 0.9, 28, 0.04, { color: PALETTE.plant, finish: 'glow' })
+    const { u, v, z } = AUTO_HAMMER
+    b.box({ u0: u - 0.1, v0: v - 0.1, u1: u + 0.1, v1: v + 0.1, z0: 38, h: z - 12 - 38 }, red)
+    for (const side of [-1, 1]) {
+      // A cheek either side of the handle, across the way it points.
+      const [du, dv] = [side * AUTO_HAMMER.across.u * 0.06, side * AUTO_HAMMER.across.v * 0.06]
+      b.rod([u + du, v + dv, z - 14], [u + du, v + dv, z + 3], 0.032, red)
+    }
+    b.rod(
+      [u - AUTO_HAMMER.across.u * 0.1, v - AUTO_HAMMER.across.v * 0.1, z],
+      [u + AUTO_HAMMER.across.u * 0.1, v + AUTO_HAMMER.across.v * 0.1, z],
+      0.024,
+      DARK_STEEL
+    )
+    // (Not a light: the bulbs say when it's running.)
+    knob(b, true, 0.76, 0.9, 28, 0.04, satin(PALETTE.cream))
   },
   shaker: ({ b }) => shaker(b, 0, 0, PALETTE.shakerBody),
   expressShaker({ b }) {

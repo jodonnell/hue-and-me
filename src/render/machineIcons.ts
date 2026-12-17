@@ -18,7 +18,8 @@ import {
   type GameState,
   upgradedConfig,
 } from '@/src/sim'
-import { canPaintColor } from './baseLook'
+import { baseIngredient, canPaintColor } from './baseLook'
+import { PALETTE } from './palette'
 
 /*
  * What the machines show above them, worked out from sim state alone so it can be tested without
@@ -104,6 +105,12 @@ export interface ShakerGauge {
 /** The shaker's two runs: a short base mix, or the full paint shake (8.1). */
 export type ShakerRun = 'base' | 'paint'
 
+/** 8.3: what each run's clock fills with: the paint shake in the shaker's red, a base in water blue. */
+export const RUN_FILL: Record<ShakerRun, number> = {
+  paint: PALETTE.shakerBody,
+  base: baseIngredient('water').color,
+}
+
 /** Seconds of hammering per blow of the mallet (looks only, so it lives here, not in sim config). */
 export const HAMMER_BLOW_SECONDS = 0.25
 
@@ -115,6 +122,40 @@ export function hammerBlowTicks(config: Config = CONFIG): number {
 /** How many blows a lid has had so far (one every `hammerBlowTicks` ticks of hammering). */
 export function hammerBlows(ticks: number, config: Config = CONFIG): number {
   return Math.floor(ticks / hammerBlowTicks(config))
+}
+
+/** How many blows shut a lid that takes `total` ticks of hammering. */
+export function blowsToSeal(total: number, config: Config = CONFIG): number {
+  return Math.max(1, Math.ceil(total / hammerBlowTicks(config)))
+}
+
+/** Where in each blow the hammer stops resting on the lid, is all the way up, and starts down. */
+const SWING = { hold: 0.12, top: 0.58, stay: 0.64 } as const
+
+/**
+ * How high the hammer is raised, 0 (on the lid) to 1, after `ticks` of hammering, so it comes down
+ * just as each blow counts (`hammerBlows`, which the sparks and sounds go by). `counted` is how many
+ * have: drawn a little ahead of the game, the hammer waits on the lid for the next one. The first
+ * rises from `from`, where the hammer was.
+ */
+export function hammerRaise(
+  ticks: number,
+  counted: number,
+  from = 0,
+  config: Config = CONFIG
+): number {
+  const phase = Math.min(1, Math.max(0, ticks / hammerBlowTicks(config) - counted))
+  const { hold, top, stay } = SWING
+  if (phase <= hold) return counted === 0 ? from : 0
+  if (phase < top) {
+    const t = (phase - hold) / (top - hold)
+    const start = counted === 0 ? from : 0
+    return start + (1 - start) * t * (2 - t)
+  }
+  if (phase < stay) return 1
+  // Faster and faster until it lands.
+  const t = (phase - stay) / (1 - stay)
+  return 1 - t * t
 }
 
 /**

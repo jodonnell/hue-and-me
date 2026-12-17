@@ -1,6 +1,11 @@
 import { Container, Graphics, type BitmapText } from 'pixi.js'
 import {
   CONFIG,
+  SEALED_STATES,
+  canInSlot,
+  handHammerTicks,
+  hammerTicks,
+  upgradedConfig,
   productionOpen,
   tickDurationMs,
   type Config,
@@ -9,16 +14,18 @@ import {
 } from '@/src/sim'
 import { worldToScreen } from './iso'
 import {
+  RUN_FILL,
+  blowsToSeal,
   createProgressSmoother,
   hammerBlowTicks,
   hammerBlows,
   lidGauges,
   shakerGauges,
-  type ShakerRun,
 } from './machineIcons'
-import { baseIngredient } from './baseLook'
+import type { LidReading, MachineReadings, ShakerReading } from './machineReadings'
+import { LID_BOARD } from './artHeights'
 import { PALETTE } from './palette'
-import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
+import { FOCUS_MARKER_LIFT, dialSpot, slotSpot } from './scene'
 import { createWords } from './words'
 
 /*
@@ -35,6 +42,10 @@ import { createWords } from './words'
  * under every machine, "Free", "In use", "Done" and so on, are gone.)
  * With reduced motion the mallet, the bursts and the shaking are left out; the bar, the clock
  * and the badge (static) still say everything.
+ *
+ * That's the flat store, and high contrast. The 3D store has gauges built into the machines
+ * instead (`three/gauges.ts`, `three/hammer.ts`), which go by `readings`; over them go only the
+ * shaker's seconds, on its dial's face, and "Paused" while production is stopped.
  */
 
 /** Height above a slot's can spot of the bottom of a gauge, clear of the focus arrow. */
@@ -44,15 +55,19 @@ const BAR_HEIGHT = 14
 const CLOCK_RADIUS = 20
 /** 8.3: the clock of a base's short mix is smaller, for a shorter run. */
 const BASE_CLOCK_RADIUS = 15
-/** 8.3: what each run's clock fills with: the paint shake in the shaker's red, a base in water blue. */
-const RUN_FILL: Record<ShakerRun, number> = {
-  paint: PALETTE.shakerBody,
-  base: baseIngredient('water').color,
-}
 /** Space between the clock and the edge of its pill. */
 const CLOCK_PAD = 5
 /** How long a blow's burst lasts, in milliseconds. */
 const BURST_MS = 180
+/** Hammering by hand counts as going on this long after the last tick of it (ms). */
+const HAMMERING_MS = 250
+/** The seconds on a dial's face. */
+const DIAL_WORDS = 21
+/** The top of a 3D dial's lamp, above its middle (world pixels). */
+const DIAL_TOP = 44
+/** "Paused", over a dial or a board of bulbs (world pixels above its top). */
+const PAUSED_WORDS = 14
+const PAUSED_LIFT = 14
 /** Shaking: amplitude in world pixels and speed in radians per millisecond. */
 const SHAKE_AMPLITUDE = 2.4
 const SHAKE_SPEED = 0.11
@@ -65,19 +80,31 @@ export interface StationOffset {
   moveStation: boolean
 }
 
-interface LidEntry {
+/** A lid station's bar and mallet, in the flat store. */
+interface LidDrawing {
   root: Container
   bar: Graphics
   label: BitmapText
   labelText: string
   effects: Graphics
+}
+
+interface LidEntry {
+  /** Drawn flat, or over the 3D store's bulbs ("Paused" only), or not yet. */
+  flat: LidDrawing | null
+  tag: Tag | null
   canId: string
   blows: number
   /** Milliseconds since the last blow (Infinity before any). */
   sinceBlow: number
+  /** The ticks of hammering last seen, and when they last went up (ms). */
+  ticks: number
+  rose: number
+  reading: LidReading
 }
 
-interface ShakerEntry {
+/** A shaker's clock and words, in the flat store. */
+interface ShakerDrawing {
   root: Container
   /** The cream pill behind the clock and the words. */
   pill: Graphics
@@ -85,6 +112,20 @@ interface ShakerEntry {
   label: BitmapText
   labelText: string
   drawnKey: string
+}
+
+interface ShakerEntry {
+  flat: ShakerDrawing | null
+  /** The seconds on the 3D dial's face. */
+  seconds: { label: BitmapText; labelText: string } | null
+  tag: Tag | null
+  reading: ShakerReading
+}
+
+/** "Paused" on a cream pill, over a 3D gauge. */
+interface Tag {
+  root: Container
+  label: BitmapText
 }
 
 export interface MachineGauges {
@@ -96,8 +137,11 @@ export interface MachineGauges {
     state: GameState,
     nowMs: number,
     deltaMs: number,
-    still: boolean
+    still: boolean,
+    built?: boolean
   ): Map<string, StationOffset>
+  /** What the gauges say, as of the last `update`: for the 3D store's own (`built`). */
+  readonly readings: MachineReadings
   destroy(): void
 }
 
@@ -107,13 +151,32 @@ function anchorAbove(station: Readonly<Station>, slot: number, lift: number) {
 }
 
 export function createMachineGauges(layer: Container, config: Config = CONFIG): MachineGauges {
-  const smoother = createProgressSmoother(tickDurationMs(config))
+  const tickMs = tickDurationMs(config)
+  const smoother = createProgressSmoother(tickMs)
   const lids = new Map<string, LidEntry>()
   const shakers = new Map<string, ShakerEntry>()
+  const readings = { shakers: [] as ShakerReading[], lids: [] as LidReading[] }
 
-  function lidEntry(stationId: string): LidEntry {
-    let entry = lids.get(stationId)
+  function lidEntry(key: string, stationId: string, slot: number): LidEntry {
+    let entry = lids.get(key)
     if (!entry) {
+      entry = {
+        flat: null,
+        tag: null,
+        canId: '',
+        blows: 0,
+        sinceBlow: Infinity,
+        ticks: 0,
+        rose: -Infinity,
+        reading: { stationId, slot, ticks: 0, blows: 0, of: 1, sinceBlow: 0, hammering: false },
+      }
+      lids.set(key, entry)
+    }
+    return entry
+  }
+
+  function lidDrawing(entry: LidEntry): LidDrawing {
+    if (!entry.flat) {
       const root = new Container()
       const effects = new Graphics()
       const bar = new Graphics()
@@ -121,15 +184,27 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
       label.anchor.set(0.5, 1)
       root.addChild(effects, bar, label)
       layer.addChild(root)
-      entry = { root, bar, label, labelText: '', effects, canId: '', blows: 0, sinceBlow: Infinity }
-      lids.set(stationId, entry)
+      entry.flat = { root, bar, label, labelText: '', effects }
+    }
+    return entry.flat
+  }
+
+  function shakerEntry(key: string, stationId: string, slot: number): ShakerEntry {
+    let entry = shakers.get(key)
+    if (!entry) {
+      entry = {
+        flat: null,
+        seconds: null,
+        tag: null,
+        reading: { stationId, slot, run: 'paint', fraction: 0, done: false, paused: false },
+      }
+      shakers.set(key, entry)
     }
     return entry
   }
 
-  function shakerEntry(stationId: string): ShakerEntry {
-    let entry = shakers.get(stationId)
-    if (!entry) {
+  function shakerDrawing(entry: ShakerEntry): ShakerDrawing {
+    if (!entry.flat) {
       const root = new Container()
       const pill = new Graphics()
       const clock = new Graphics()
@@ -137,10 +212,80 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
       label.anchor.set(0, 0.5)
       root.addChild(pill, clock, label)
       layer.addChild(root)
-      entry = { root, pill, clock, label, labelText: '', drawnKey: '' }
-      shakers.set(stationId, entry)
+      entry.flat = { root, pill, clock, label, labelText: '', drawnKey: '' }
     }
-    return entry
+    return entry.flat
+  }
+
+  /** Shows "Paused" over the 3D gauge at `x`, `y` (its bottom middle), or takes it away. */
+  function setTag(entry: { tag: Tag | null }, paused: boolean, x: number, y: number): void {
+    if (!paused) {
+      entry.tag?.root.destroy({ children: true })
+      entry.tag = null
+      return
+    }
+    if (!entry.tag) {
+      const root = new Container()
+      const label = createWords('Paused', { size: PAUSED_WORDS, fill: PALETTE.ink })
+      label.anchor.set(0.5, 1)
+      const pad = 5
+      const pill = new Graphics()
+        .roundRect(
+          -label.width / 2 - pad * 1.6,
+          -label.height - pad * 2,
+          label.width + pad * 3.2,
+          label.height + pad * 2,
+          10
+        )
+        .fill(PALETTE.cream)
+        .stroke({ width: 2.5, color: PALETTE.ink })
+      label.position.set(0, -pad)
+      root.addChild(pill, label)
+      layer.addChild(root)
+      entry.tag = { root, label }
+    }
+    entry.tag.root.position.set(x, y)
+    entry.tag.root.zIndex = y
+  }
+
+  /** Takes away what's drawn the other way: flat when `built`, built when not. */
+  function forget(entry: LidEntry | ShakerEntry, built: boolean): void {
+    if (built) {
+      entry.flat?.root.destroy({ children: true })
+      entry.flat = null
+      return
+    }
+    entry.tag?.root.destroy({ children: true })
+    entry.tag = null
+    if ('seconds' in entry) {
+      entry.seconds?.label.destroy()
+      entry.seconds = null
+    }
+  }
+
+  /** The seconds left on a 3D dial's face, dimmer while paused; none once done. */
+  function showSeconds(
+    entry: ShakerEntry,
+    station: Readonly<Station>,
+    slot: number,
+    text: string,
+    paused: boolean
+  ): void {
+    if (!entry.seconds) {
+      const label = createWords('', { size: DIAL_WORDS, weight: '800', fill: PALETTE.cream })
+      label.anchor.set(0.5, 0.5)
+      layer.addChild(label)
+      entry.seconds = { label, labelText: '' }
+    }
+    setLabel(entry.seconds, text)
+    const { label } = entry.seconds
+    const spot = dialSpot(station, slot)
+    const p = worldToScreen(spot.x, spot.y, spot.z)
+    label.position.set(p.x, p.y + 1)
+    label.zIndex = p.y
+    label.alpha = paused ? 0.6 : 1
+    const top = worldToScreen(spot.x, spot.y, spot.z + DIAL_TOP)
+    setTag(entry, paused, top.x, top.y)
   }
 
   function setLabel(entry: { label: BitmapText; labelText: string }, text: string) {
@@ -149,49 +294,96 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
     entry.label.text = text
   }
 
+  /** Ticks of hammering a tick at a hand station, with the store's upgrades (1 without). */
+  function handRate(state: GameState, station: Readonly<Station>): number {
+    const own = upgradedConfig(config, state.upgrades)
+    return hammerTicks(own) / handHammerTicks(station, own)
+  }
+
   function stationById(state: GameState, id: string) {
     return state.layout.stations.find((s) => s.id === id)
   }
 
   return {
-    update(state, nowMs, deltaMs, still) {
+    readings,
+    update(state, nowMs, deltaMs, still, built = false) {
       const offsets = new Map<string, StationOffset>()
       const live = new Set<string>()
+      readings.shakers.length = 0
+      readings.lids.length = 0
 
       for (const gauge of lidGauges(state, config)) {
         const station = stationById(state, gauge.stationId)
         if (!station) continue
         const key = `lid/${gauge.stationId}/${gauge.slot}`
         live.add(key)
-        const entry = lidEntry(key)
+        const entry = lidEntry(key, gauge.stationId, gauge.slot)
+        forget(entry, built)
         const blows = hammerBlows(gauge.ticks, config)
         if (entry.canId !== gauge.canId) {
           entry.canId = gauge.canId
           entry.blows = blows
           entry.sinceBlow = Infinity
+          entry.ticks = gauge.ticks
+          entry.rose = -Infinity
         } else if (blows > entry.blows) {
           entry.blows = blows
           entry.sinceBlow = 0
         } else {
           entry.sinceBlow += deltaMs
         }
+        if (gauge.ticks > entry.ticks) entry.rose = nowMs
+        entry.ticks = gauge.ticks
         // An auto-lid hammer runs by itself (so it's smoothed like the shaker's clock).
         const running = gauge.auto && productionOpen(state)
-        const shown = smoother.sample(key, gauge.canId, gauge.ticks, gauge.total, nowMs, running)
+        // By hand, only while it's hammered (the hammer swings on between ticks; the bar doesn't).
+        const hammering = running || (!gauge.auto && nowMs - entry.rose <= HAMMERING_MS)
+        // A hand station's upgrade hammers more a tick: drawn on at that rate between ticks.
+        const rate = gauge.auto ? 1 : handRate(state, station)
+        const smoothed =
+          smoother.sample(
+            key,
+            gauge.canId,
+            gauge.ticks / rate,
+            gauge.total / rate,
+            nowMs,
+            hammering
+          ) * rate
+        const shown = gauge.auto ? smoothed : gauge.ticks
+        const reading = entry.reading
+        reading.ticks = smoothed
+        reading.blows = blows
+        reading.of = blowsToSeal(gauge.total, config)
+        reading.sinceBlow = entry.sinceBlow
+        reading.hammering = hammering
+        readings.lids.push(reading)
+        // The can dips under each blow.
+        if (!gauge.auto && !still && entry.sinceBlow < BURST_MS / 2)
+          offsets.set(station.id, { dx: 0, dy: 2, moveStation: false })
+        if (built) {
+          const top = worldToScreen(
+            station.x + LID_BOARD.u,
+            station.y + LID_BOARD.v,
+            LID_BOARD.z + LID_BOARD.height + PAUSED_LIFT
+          )
+          setTag(entry, gauge.auto && !running, top.x, top.y)
+          continue
+        }
         const fraction = gauge.total > 0 ? shown / gauge.total : 0
         const p = anchorAbove(station, gauge.slot, GAUGE_LIFT)
-        entry.root.position.set(p.x, p.y)
-        entry.root.zIndex = p.y
+        const drawing = lidDrawing(entry)
+        drawing.root.position.set(p.x, p.y)
+        drawing.root.zIndex = p.y
         // Just the bar; only a held auto-lid hammer says so in words.
-        setLabel(entry, gauge.auto && !running ? 'Paused' : '')
-        const words = entry.labelText !== ''
-        entry.label.visible = words
+        setLabel(drawing, gauge.auto && !running ? 'Paused' : '')
+        const words = drawing.labelText !== ''
+        drawing.label.visible = words
         // A cream pill round the bar (and the words over it, if any).
         const pad = words ? 7 : 4
-        const pillW = Math.max(BAR_WIDTH, words ? entry.label.width : 0) + pad * 2
-        const pillH = pad * 2 + (words ? entry.label.height + 3 : 0) + BAR_HEIGHT
+        const pillW = Math.max(BAR_WIDTH, words ? drawing.label.width : 0) + pad * 2
+        const pillH = pad * 2 + (words ? drawing.label.height + 3 : 0) + BAR_HEIGHT
         const barTop = -pad - BAR_HEIGHT
-        entry.bar
+        drawing.bar
           .clear()
           .roundRect(-pillW / 2, -pillH, pillW, pillH, 12)
           .fill(PALETTE.cream)
@@ -201,15 +393,12 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
           .stroke({ width: 2, color: PALETTE.ink })
         if (fraction > 0) {
           const inner = Math.max(BAR_HEIGHT - 6, (BAR_WIDTH - 6) * fraction)
-          entry.bar
+          drawing.bar
             .roundRect(-BAR_WIDTH / 2 + 3, barTop + 3, inner, BAR_HEIGHT - 6, (BAR_HEIGHT - 6) / 2)
             .fill(PALETTE.teal)
         }
-        entry.label.position.set(0, barTop - 3)
-        drawBlow(entry, station, gauge.slot, p, still || gauge.auto, config)
-        // The can dips under each blow.
-        if (!gauge.auto && !still && entry.sinceBlow < BURST_MS / 2)
-          offsets.set(station.id, { dx: 0, dy: 2, moveStation: false })
+        drawing.label.position.set(0, barTop - 3)
+        drawBlow(drawing, entry.sinceBlow, station, gauge.slot, p, still || gauge.auto, config)
       }
 
       for (const gauge of shakerGauges(state, config)) {
@@ -217,7 +406,8 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
         if (!station) continue
         const key = `shaker/${gauge.stationId}/${gauge.slot}`
         live.add(key)
-        const entry = shakerEntry(key)
+        const entry = shakerEntry(key, gauge.stationId, gauge.slot)
+        forget(entry, built)
         const shown = smoother.sample(
           key,
           gauge.canId,
@@ -227,35 +417,13 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
           !gauge.done && !gauge.paused
         )
         const fraction = gauge.done ? 1 : gauge.total > 0 ? shown / gauge.total : 0
-        const r = gauge.run === 'base' ? BASE_CLOCK_RADIUS : CLOCK_RADIUS
-        const drawnKey = `${gauge.run}/${gauge.done ? 'done' : Math.round(fraction * 720)}`
-        const resized = !entry.drawnKey.startsWith(`${gauge.run}/`)
-        if (drawnKey !== entry.drawnKey) {
-          entry.drawnKey = drawnKey
-          drawClock(entry.clock, fraction, gauge.done, r, RUN_FILL[gauge.run])
-        }
         const secondsLeft = Math.ceil(((gauge.total - shown) * tickDurationMs(config)) / 1000)
-        const text = gauge.done
-          ? 'Done'
-          : gauge.paused
-            ? `Paused · ${secondsLeft} s`
-            : `${secondsLeft} s`
-        // Clock on the left, words on the right, on a cream pill centred over the shaker.
-        const left = -r - CLOCK_PAD
-        let right = r + 8 + entry.label.width + CLOCK_PAD
-        if (entry.labelText !== text || resized) {
-          setLabel(entry, text)
-          right = r + 8 + entry.label.width + CLOCK_PAD
-          entry.pill
-            .clear()
-            .roundRect(left, -2 * (r + CLOCK_PAD), right - left, 2 * (r + CLOCK_PAD), r + CLOCK_PAD)
-            .fill(PALETTE.cream)
-            .stroke({ width: 3, color: PALETTE.ink })
-        }
-        entry.label.position.set(r + 8, -r - CLOCK_PAD)
-        const p = anchorAbove(station, gauge.slot, GAUGE_LIFT)
-        entry.root.position.set(p.x - (left + right) / 2, p.y)
-        entry.root.zIndex = p.y
+        const reading = entry.reading
+        reading.run = gauge.run
+        reading.fraction = fraction
+        reading.done = gauge.done
+        reading.paused = gauge.paused
+        readings.shakers.push(reading)
         // A held shake (outside working hours) stands still.
         if (!gauge.done && !gauge.paused && !still) {
           const t = nowMs * SHAKE_SPEED
@@ -265,24 +433,95 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
             moveStation: true,
           })
         }
+        if (built) {
+          showSeconds(
+            entry,
+            station,
+            gauge.slot,
+            gauge.done ? '' : String(secondsLeft),
+            gauge.paused
+          )
+          continue
+        }
+        const drawing = shakerDrawing(entry)
+        const r = gauge.run === 'base' ? BASE_CLOCK_RADIUS : CLOCK_RADIUS
+        const drawnKey = `${gauge.run}/${gauge.done ? 'done' : Math.round(fraction * 720)}`
+        const resized = !drawing.drawnKey.startsWith(`${gauge.run}/`)
+        if (drawnKey !== drawing.drawnKey) {
+          drawing.drawnKey = drawnKey
+          drawClock(drawing.clock, fraction, gauge.done, r, RUN_FILL[gauge.run])
+        }
+        const text = gauge.done
+          ? 'Done'
+          : gauge.paused
+            ? `Paused · ${secondsLeft} s`
+            : `${secondsLeft} s`
+        // Clock on the left, words on the right, on a cream pill centred over the shaker.
+        const left = -r - CLOCK_PAD
+        let right = r + 8 + drawing.label.width + CLOCK_PAD
+        if (drawing.labelText !== text || resized) {
+          setLabel(drawing, text)
+          right = r + 8 + drawing.label.width + CLOCK_PAD
+          drawing.pill
+            .clear()
+            .roundRect(left, -2 * (r + CLOCK_PAD), right - left, 2 * (r + CLOCK_PAD), r + CLOCK_PAD)
+            .fill(PALETTE.cream)
+            .stroke({ width: 3, color: PALETTE.ink })
+        }
+        drawing.label.position.set(r + 8, -r - CLOCK_PAD)
+        const p = anchorAbove(station, gauge.slot, GAUGE_LIFT)
+        drawing.root.position.set(p.x - (left + right) / 2, p.y)
+        drawing.root.zIndex = p.y
+      }
+
+      // A lid hammered shut keeps its bulbs lit until the can is taken.
+      for (const station of built ? state.layout.stations : []) {
+        if (station.type !== 'lidStation') continue
+        for (let slot = 0; slot < station.slots; slot++) {
+          const can = canInSlot(state, station.id, slot)
+          if (!can || !SEALED_STATES.has(can.state)) continue
+          const key = `sealed/${station.id}/${slot}`
+          live.add(key)
+          const entry = lidEntry(key, station.id, slot)
+          const reading = entry.reading
+          reading.of = entry.canId === can.id ? reading.of : bulbsOf(station.id)
+          entry.canId = can.id
+          reading.blows = reading.of
+          reading.ticks = 0
+          reading.sinceBlow = Infinity
+          reading.hammering = false
+          readings.lids.push(reading)
+        }
       }
 
       smoother.keep(live)
       for (const [id, entry] of lids) {
         if (live.has(id)) continue
-        entry.root.destroy({ children: true })
+        forget(entry, true)
+        forget(entry, false)
         lids.delete(id)
       }
       for (const [id, entry] of shakers) {
         if (live.has(id)) continue
-        entry.root.destroy({ children: true })
+        forget(entry, true)
+        forget(entry, false)
         shakers.delete(id)
       }
       return offsets
+
+      /** As many bulbs as the lid had blows, if it was seen being hammered. */
+      function bulbsOf(stationId: string): number {
+        for (const [id, entry] of lids) {
+          if (id.startsWith(`lid/${stationId}/`)) return entry.reading.of
+        }
+        return Number.MAX_SAFE_INTEGER
+      }
     },
     destroy() {
-      for (const entry of lids.values()) entry.root.destroy({ children: true })
-      for (const entry of shakers.values()) entry.root.destroy({ children: true })
+      for (const entry of [...lids.values(), ...shakers.values()]) {
+        forget(entry, true)
+        forget(entry, false)
+      }
       lids.clear()
       shakers.clear()
     },
@@ -295,7 +534,8 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
  * shows only while blows keep coming.
  */
 function drawBlow(
-  entry: LidEntry,
+  entry: LidDrawing,
+  sinceBlow: number,
   station: Readonly<Station>,
   slot: number,
   gaugeAt: { x: number; y: number },
@@ -305,13 +545,13 @@ function drawBlow(
   const g = entry.effects
   g.clear()
   const blowGapMs = hammerBlowTicks(config) * tickDurationMs(config)
-  if (still || entry.sinceBlow > blowGapMs * 1.5) return
+  if (still || sinceBlow > blowGapMs * 1.5) return
   const spot = slotSpot(station, slot)
   const top = worldToScreen(spot.x, spot.y, spot.z + 30)
   const cx = top.x - gaugeAt.x
   const cy = top.y - gaugeAt.y
   // Mallet: head swings about a pivot to the can's right.
-  const raise = Math.min(1, entry.sinceBlow / blowGapMs)
+  const raise = Math.min(1, sinceBlow / blowGapMs)
   const angle = -0.15 - raise * 0.9
   const pivotX = cx + 44
   const pivotY = cy - 6
@@ -324,9 +564,9 @@ function drawBlow(
   g.roundRect(headX - 10, headY - 8, 20, 16, 4)
     .fill(PALETTE.woodLight)
     .stroke({ width: 2.5, color: PALETTE.ink })
-  if (entry.sinceBlow >= BURST_MS) return
+  if (sinceBlow >= BURST_MS) return
   // Impact lines around the lid, spreading and fading.
-  const k = entry.sinceBlow / BURST_MS
+  const k = sinceBlow / BURST_MS
   const inner = 14 + 10 * k
   const outer = inner + 10
   for (let i = 0; i < 6; i++) {

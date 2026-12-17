@@ -134,7 +134,7 @@ export function createCrowd(scene: Scene): Crowd {
 export interface Fixtures {
   /** Takes over drawing the solid parts of `objects` (made by `Builder`), and no others. */
   build(objects: readonly Object3D[]): void
-  /** Follows any that moved or lit up: after the scene's matrices are worked out. */
+  /** Follows any that moved, lit up or were hidden (`setShown`): after the scene's matrices are worked out. */
   update(): void
   destroy(): void
 }
@@ -146,7 +146,14 @@ export function createFixtures(scene: Scene, materials: Materials): Fixtures {
   let batches: BatchedMesh[] = []
   const copies = new Map<Finish, Material>()
   const shadow = new MeshDepthMaterial()
-  let parts: { mesh: Mesh; batch: BatchedMesh; id: number; at: Matrix4; lit: boolean }[] = []
+  let parts: {
+    mesh: Mesh
+    batch: BatchedMesh
+    id: number
+    at: Matrix4
+    lit: boolean
+    shown: boolean
+  }[] = []
 
   function clear(): void {
     for (const batch of batches) {
@@ -187,7 +194,7 @@ export function createFixtures(scene: Scene, materials: Materials): Fixtures {
           const id = batch.addInstance(batch.addGeometry(mesh.geometry))
           batch.setMatrixAt(id, mesh.matrixWorld)
           batch.setColorAt(id, PLAIN)
-          parts.push({ mesh, batch, id, at: mesh.matrixWorld.clone(), lit: false })
+          parts.push({ mesh, batch, id, at: mesh.matrixWorld.clone(), lit: false, shown: true })
           unsee(mesh)
         }
         scene.add(batch)
@@ -205,6 +212,10 @@ export function createFixtures(scene: Scene, materials: Materials): Fixtures {
         if (lit !== part.lit) {
           part.lit = lit
           batch.setColorAt(id, lit ? BRIGHT : PLAIN)
+        }
+        if (mesh.visible !== part.shown) {
+          part.shown = mesh.visible
+          batch.setVisibleAt(id, part.shown)
         }
       }
     },

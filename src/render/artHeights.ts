@@ -154,3 +154,35 @@ export function baseCanSpot(facing: string): { u: number; v: number } {
 
 /** The top of a base station container: where its liquid pours from. */
 export const BASE_TANK_TOP = BASE_RACK.shelf + BASE_RACK.glass + BASE_RACK.cap
+
+/** Where a can stands at a lid station, on the stack of lids: tiles from its north corner. */
+export const LID_CAN = { u: 0.36, v: 0.44 } as const
+
+/**
+ * The shaker's dial in the 3D store: a round face on a post behind the can, turned square to the
+ * camera, so it reads the same whichever way the machine faces and nobody working there covers it.
+ * One for each can. Distances in tiles, heights in world pixels.
+ */
+export const SHAKER_DIAL = {
+  /** From the can's middle towards the back corner, both ways. */
+  back: 0.22,
+  /** The face's middle above the floor, clear of the can and of most machines standing in front. */
+  z: 146,
+  /** The face, not counting the rim round it. */
+  radius: 27 / 90.5,
+} as const
+
+/**
+ * The lid station's row of bulbs in the 3D store: a board on two posts over the can, across the
+ * screen, with the mallet and the focus arrow under it.
+ */
+export const LID_BOARD = {
+  /** Its middle, in tiles from the station's north corner. */
+  u: 0.42,
+  v: 0.42,
+  /** Its bottom edge, and how high it is. */
+  z: 136,
+  height: 20,
+  /** Half its length. */
+  half: 0.47,
+} as const
