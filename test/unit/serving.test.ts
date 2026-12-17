@@ -51,7 +51,7 @@ const HELD = (playerId: PlayerId = 'p1'): CanLocation => ({ kind: 'player', play
 const PICKUP = (slot: number): CanLocation => ({ kind: 'slot', stationId: 'pickup-area', slot })
 const COUNTER = (slot: number): CanLocation => ({ kind: 'slot', stationId: 'front-counter', slot })
 
-const SKY_BLUE: OrderItem = { color: 'BLU-02', sheen: 'matte', amount: 400, status: 'toDo' }
+const SKY_BLUE: OrderItem = { color: 'BLU-02', sheen: 'matte', amount: 800, status: 'toDo' }
 const PRICE = orderItemPrice(SKY_BLUE)
 
 function finished(id: string, location: CanLocation): Can {
@@ -93,6 +93,7 @@ function order(number: number, cans = 1): Order {
     placedTick: 0,
     status: 'open',
     claims: [],
+    takenBy: null,
   }
 }
 

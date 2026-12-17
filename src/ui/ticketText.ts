@@ -55,7 +55,7 @@ export function itemColorName(item: Pick<TicketItemHud, 'color'>): string {
   return color ? color.name : item.color
 }
 
-/** The amount asked for, as the customer says it (7.2): "4 oz". */
+/** The amount asked for, as the customer says it (7.2): "8 oz". */
 export function itemAmountText(item: Pick<TicketItemHud, 'amount'>): string {
   return `${formatOunces(item.amount)} oz`
 }
@@ -65,7 +65,7 @@ export function smallAmount(item: Pick<TicketItemHud, 'amount'>): boolean {
   return item.amount < recipeUnits()
 }
 
-/** What the customer asks for, in words: "4 oz Butter Up" (7.2). */
+/** What the customer asks for, in words: "8 oz Butter Up" (7.2). */
 export function itemText(item: Pick<TicketItemHud, 'amount' | 'color'>): string {
   return `${itemAmountText(item)} ${itemColorName(item)}`
 }

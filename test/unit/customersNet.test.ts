@@ -69,6 +69,7 @@ function stateWithCustomers(): GameState {
         placedTick: 0,
         status: 'open',
         claims: [],
+        takenBy: null,
       },
     ],
     nextCustomerId: 3,

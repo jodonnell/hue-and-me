@@ -85,7 +85,7 @@ function finished(id: string, location: CanLocation, color = 'BLU-02', sheen: Sh
 }
 
 function item(color: string, sheen: SheenId = 'matte'): OrderItem {
-  return { color, sheen, amount: 400, status: 'toDo' }
+  return { color, sheen, amount: 800, status: 'toDo' }
 }
 
 function order(number: number, items: OrderItem[]): Order {
@@ -96,6 +96,7 @@ function order(number: number, items: OrderItem[]): Order {
     placedTick: 0,
     status: 'open',
     claims: [],
+    takenBy: null,
   }
 }
 
@@ -590,8 +591,8 @@ describe('paint kept on the shelf for new orders', () => {
     expect(ticket.items[0]).toMatchObject({ onShelf: true, status: 'inProgress' })
     // The shelved can's tag names the order; the other one only its code and sheen.
     expect(canTags(state).map((t) => [t.canId, t.text, t.forOrder])).toEqual([
-      ['can-1', '4 oz BLU-02 SG ★', null],
-      ['can-2', '4 oz BLU-02 M ★', 1],
+      ['can-1', '8 oz BLU-02 SG ★', null],
+      ['can-2', '8 oz BLU-02 M ★', 1],
     ])
   })
 
@@ -687,7 +688,7 @@ describe('paint kept on the shelf for new orders', () => {
     expect(focus).toEqual({ stationId: 'shelf-1', slot: 0, action: 'pickUp' })
     expect(shelfCard(state, focus)).toMatchObject({
       canId: 'can-1',
-      title: '4 oz BLU-02 Sky Blue',
+      title: '8 oz BLU-02 Sky Blue',
       detail: 'Semi-Gloss',
       forOrder: 3,
     })

@@ -68,6 +68,17 @@ export function ticketStatus(order: Readonly<Pick<Order, 'status' | 'items'>>): 
   return order.items.some((i) => started(i.status)) ? 'inProgress' : 'toDo'
 }
 
+/**
+ * True if `playerId` sees the order's ticket (from the user): only the player who took it at
+ * the register does, or both if nobody took it. Either player may still fill and hand it over.
+ */
+export function orderVisibleTo(
+  order: Readonly<Pick<Order, 'takenBy'>>,
+  playerId: PlayerId
+): boolean {
+  return order.takenBy === null || order.takenBy === playerId
+}
+
 /** Whether `playerId` marked the order as theirs. */
 export function claimedBy(order: Readonly<Pick<Order, 'claims'>>, playerId: PlayerId): boolean {
   return order.claims.includes(playerId)

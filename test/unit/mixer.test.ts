@@ -44,7 +44,7 @@ function game(p1: { x: number; y: number }, p2 = PARKED, cans: Can[] = []): Game
   return { ...state, cans, nextCanId: cans.length + 1 }
 }
 
-/** A mixed Matte base (2 oz: 1 oz water, 1 oz resin) in the mixer (or the given contents). */
+/** A mixed Matte base (4 oz: 2 oz water, 2 oz resin) in the mixer (or the given contents). */
 function mixerCan(contents: Partial<Can> = {}): Can {
   const base = { ...mixedBaseContents('matte'), ...contents }
   return testCan(
@@ -161,7 +161,7 @@ describe('base station (8.1)', () => {
       testCan('can-1', { kind: 'player', playerId: 'p1' }, { ...can, cost: materialCost(can) }),
     ])
   }
-  const unmixed = { state: 'base' as const, water: 100, resin: 100, scoops: 2 }
+  const unmixed = { state: 'base' as const, water: 200, resin: 200, scoops: 2 }
   const reason = (state: GameState) => unavailableReason(state, 'p1', findFocus(state, 'p1'))
   const opened = (contents: Partial<Can> = {}) =>
     openAtMixer(game(AT_BASE, PARKED, [baseCan(contents)]))
@@ -191,7 +191,7 @@ describe('base station (8.1)', () => {
     expect(findFocus(mixed, 'p1')?.action).toBe('unavailable')
     expect(reason(mixed)).toBe('The base is already mixed.')
     expect(step(mixed, { p1: { action: 'interact' } }).cans).toEqual(mixed.cans)
-    const lidded = holding({ ...mixedBaseContents('matte'), ounces: toOunces({ white: 2 }) })
+    const lidded = holding({ ...mixedBaseContents('matte'), ounces: toOunces({ white: 4 }) })
     const lid = { ...canOf(lidded), state: 'looseLid' as const }
     const withLid = { ...lidded, cans: [lid] }
     expect(reason(withLid)).toBe('The lid is already on.')
@@ -270,8 +270,8 @@ describe('base station (8.1)', () => {
   it('says how to open it, even for a full base: powder takes no room', () => {
     const state = game(AT_BASE, PARKED, [baseCan(unmixed)])
     expect(findFocus(state, 'p1')?.action).toBe('openMixer')
-    // A full can (5 oz of base) has no room for liquid, but still takes scoops.
-    const full = game(AT_BASE, PARKED, [baseCan({ ...unmixed, water: 400 })])
+    // A full can (10 oz of base) has no room for liquid, but still takes scoops.
+    const full = game(AT_BASE, PARKED, [baseCan({ ...unmixed, water: 800 })])
     expect(findFocus(full, 'p1')?.action).toBe('openMixer')
     const open = step(full, { p1: { action: 'interact' } })
     expect(mixerLockOf(open, 'p1')).not.toBeNull()
@@ -295,7 +295,7 @@ describe('base shake (8.1)', () => {
       [1, 'semiGloss'],
       [0, 'highGloss'],
     ] as const) {
-      let state = carrying({ state: 'base', water: 100, resin: 100, scoops })
+      let state = carrying({ state: 'base', water: 200, resin: 200, scoops })
       expect(findFocus(state, 'p1')?.action).toBe('place')
       state = step(state, { p1: { action: 'interact' } })
       expect(canOf(state)).toMatchObject({
@@ -330,17 +330,17 @@ describe('mixer panel lock', () => {
     // Part poured, or passing through a color on the way to another (White 2 + Blue 2 is Baby
     // Blue on the way to Guac Talk, say): still the panel, never picked up by mistake.
     for (const ounces of [
-      { white: 1.3 },
-      { white: 1, blue: 1 },
-      { white: 1.5, blue: 0.5 },
-      { yellow: 1, red: 1 },
+      { white: 2.6 },
+      { white: 2, blue: 2 },
+      { white: 3, blue: 1 },
+      { yellow: 2, red: 2 },
     ]) {
       const part = game(AT_MIXER, PARKED, [mixerCan({ ounces: toOunces(ounces), state: 'mixing' })])
       expect(findFocus(part, 'p1')?.action).toBe('openMixer')
     }
-    // Filled to the brim (5 oz, 2 of them base): picked up.
+    // Filled to the brim (10 oz, 4 of them base): picked up.
     const full = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ white: 2, blue: 1 }), state: 'mixing' }),
+      mixerCan({ ounces: toOunces({ white: 4, blue: 2 }), state: 'mixing' }),
     ])
     expect(findFocus(full, 'p1')?.action).toBe('pickUp')
     const taken = step(full, { p1: { action: 'interact' } })
@@ -349,7 +349,7 @@ describe('mixer panel lock', () => {
   })
 
   it('picks up a can whose base is not mixed (the mixer has nothing to do for it)', () => {
-    const unmixed = { ...emptyCanContents(), state: 'base' as const, water: 100, resin: 100 }
+    const unmixed = { ...emptyCanContents(), state: 'base' as const, water: 200, resin: 200 }
     const state = game(AT_MIXER, PARKED, [mixerCan(unmixed)])
     expect(findFocus(state, 'p1')?.action).toBe('pickUp')
   })
@@ -432,7 +432,7 @@ describe('one interact key at the mixer', () => {
   })
 
   it('puts a full can in without opening the panel; the next press takes it back', () => {
-    const start = held({ ounces: toOunces({ white: 3 }), state: 'mixing' })
+    const start = held({ ounces: toOunces({ white: 6 }), state: 'mixing' })
     const next = step(start, { p1: { action: 'interact' } })
     expect(canOf(next).location.kind).toBe('slot')
     expect(mixerLockOf(next, 'p1')).toBeNull()
@@ -445,10 +445,10 @@ describe('one interact key at the mixer', () => {
     expect(focus?.action).toBe('unavailable')
     expect(unavailableReason(plain, 'p1', focus)).toBe('Prepare a base first.')
     expect(step(plain, { p1: { action: 'interact' } }).cans).toEqual(plain.cans)
-    const unmixed = held({ ...emptyCanContents(), state: 'base', water: 100, resin: 100 })
+    const unmixed = held({ ...emptyCanContents(), state: 'base', water: 200, resin: 200 })
     expect(unavailableReason(unmixed, 'p1', findFocus(unmixed, 'p1'))).toBe('Mix the base first.')
     expect(step(unmixed, { p1: { action: 'interact' } }).cans).toEqual(unmixed.cans)
-    const lidded = held({ ounces: toOunces({ white: 2 }), state: 'looseLid' })
+    const lidded = held({ ounces: toOunces({ white: 4 }), state: 'looseLid' })
     expect(unavailableReason(lidded, 'p1', findFocus(lidded, 'p1'))).toBe('The lid is already on.')
   })
 
@@ -491,16 +491,16 @@ describe('hold to pour (5.4)', () => {
     expect(isPlainJson(state)).toBe(true)
   })
 
-  it('makes a perfect Sky Blue (1.5 oz White, 0.5 oz Blue on a base) by letting go early by the tail', () => {
-    let state = pourFor(opened(), 'white', holdTicksFor(150, pourUnitsPerTick()))
+  it('makes a perfect Sky Blue (3 oz White, 1 oz Blue on a base) by letting go early by the tail', () => {
+    let state = pourFor(opened(), 'white', holdTicksFor(300, pourUnitsPerTick()))
     state = steps(state, TAIL_TICKS)
-    state = pourFor(state, 'blue', holdTicksFor(50, pourUnitsPerTick()))
+    state = pourFor(state, 'blue', holdTicksFor(100, pourUnitsPerTick()))
     state = steps(state, TAIL_TICKS)
     const { white, blue } = canOf(state).ounces
-    expect(Math.abs(white - 150)).toBeLessThanOrEqual(5)
-    expect(Math.abs(blue - 50)).toBeLessThanOrEqual(5)
+    expect(Math.abs(white - 300)).toBeLessThanOrEqual(5)
+    expect(Math.abs(blue - 100)).toBeLessThanOrEqual(5)
     expect(canOf(state).cost).toBe(materialCost(canOf(state)))
-    expect(mixerIcons(state)[0].text).toBe('4 oz BLU-02 Sky Blue ★')
+    expect(mixerIcons(state)[0].text).toBe('8 oz BLU-02 Sky Blue ★')
   })
 
   it('stops once the tail after letting go has run out', () => {
@@ -523,21 +523,20 @@ describe('hold to pour (5.4)', () => {
       ...toOunces({}),
       yellow: easedPourUnits(1, pourUnitsPerTick()),
     })
-    // 8.5: 0.04 oz (from 0.06), since the mixer pours half as fast.
-    expect(canOf(state).ounces.yellow).toBe(4)
+    // 0.06 oz at the mixer's 2 oz a second.
+    expect(canOf(state).ounces.yellow).toBe(6)
   })
 
   it('stops dead when the canister runs empty, pouring only what is left', () => {
-    // 8.5: 7 hundredths left (from 15), since the mixer pours half as fast.
-    const low = withCanister(opened(), 'blue', 7)
-    // 2 + 2 + 2 hundredths as it speeds up, then the last 1 of a tick that would pour 2.
+    const low = withCanister(opened(), 'blue', 15)
+    // 3 + 4 + 4 hundredths as it speeds up, then the last 4 of a tick that would pour 5.
     const state = pourFor(low, 'blue', 5)
-    expect(canOf(state).ounces.blue).toBe(7)
+    expect(canOf(state).ounces.blue).toBe(15)
     expect(canister(state, 'blue')).toBe(0)
     // The warehouse still has Blue: only a cartridge brings it to the mixer.
     expect(state.stock.ounces.blue).toBe(low.stock.ounces.blue)
     const dry = pourFor(state, 'blue', 1)
-    expect(canOf(dry).ounces.blue).toBe(7)
+    expect(canOf(dry).ounces.blue).toBe(15)
     expect(mixerLockOf(dry, 'p1')).toMatchObject({ pouring: null, flow: null })
   })
 
@@ -555,26 +554,25 @@ describe('hold to pour (5.4)', () => {
   it('stops when the can is full (its capacity, not the recipe size), tail or not', () => {
     // At the panel already (put back in to top up: interact would pick this can up).
     const can = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ white: 2.91 }), state: 'mixing' }),
+      mixerCan({ ounces: toOunces({ white: 5.84 }), state: 'mixing' }),
     ])
     const lock = { stationId: 'mixer-1', slot: 0, canId: 'can-1', pouring: null, flow: null }
     const start = {
       ...can,
       players: can.players.map((p) => (p.id === 'p1' ? { ...p, mixerLock: lock } : p)),
     }
-    // A tap: 0.02 oz, then 0.02 oz of tail; three ticks more fill it to the brim (2 + 2 + 1 of
-    // 2). 8.5: 2.91 oz to start (from 2.9) and three ticks (from two), since the mixer pours half
-    // as fast; the last tick still pours only part of what it would.
+    // A tap: 0.03 oz, then 0.03 oz of tail; three ticks more fill it to the brim (3 + 4 + 3 of
+    // 4): the last tick still pours only part of what it would.
     let state = steps(step(start, { p1: { pour: 'white' } }), TAIL_TICKS)
-    expect(canOf(state).ounces.white).toBe(295)
+    expect(canOf(state).ounces.white).toBe(590)
     state = pourFor(state, 'white', 3)
     expect(mixTotal(canOf(state))).toBe(toUnits(CONFIG.mixing.canCapacityOunces))
-    expect(canister(state, 'white')).toBe(canister(start, 'white') - 9)
+    expect(canister(state, 'white')).toBe(canister(start, 'white') - 16)
     expect(mixerLockOf(state, 'p1')?.flow).not.toBeNull()
     // The tail has nowhere to go: it stops at once.
     state = step(state)
     expect(mixerLockOf(state, 'p1')).toMatchObject({ pouring: null, flow: null })
-    expect(canister(state, 'white')).toBe(canister(start, 'white') - 9)
+    expect(canister(state, 'white')).toBe(canister(start, 'white') - 16)
   })
 
   it('never pours a locked ingredient, or outside working hours', () => {
@@ -586,7 +584,7 @@ describe('hold to pour (5.4)', () => {
   })
 
   it('Empty pours the paint and its base away, keeping the can and the panel open', () => {
-    const start = opened({ ounces: toOunces({ white: 1, yellow: 0.5 }), state: 'mixing' })
+    const start = opened({ ounces: toOunces({ white: 2, yellow: 1 }), state: 'mixing' })
     const emptied = step(start, { p1: { action: 'mixerEmpty' } })
     // 8.1: the base goes too (powder can't be taken back out), so the can is empty again.
     expect(contentsOf(canOf(emptied))).toEqual(emptyCanContents())
@@ -632,7 +630,7 @@ describe('eased pouring (5.11)', () => {
     expect(pourEase()).toEqual({ start: 300, up: 59, down: 143 })
   })
 
-  it('eases in: slow at first, at full rate after the ramp, 0.38 oz over its 0.6 s', () => {
+  it('eases in: slow at first, at full rate after the ramp, 0.75 oz over its 0.6 s', () => {
     const perTick: number[] = []
     let state = opened()
     for (let i = 0; i < easeInTicks + 2; i++) {
@@ -645,12 +643,11 @@ describe('eased pouring (5.11)', () => {
       expect(perTick[i]).toBeGreaterThanOrEqual(perTick[i - 1])
     expect(perTick.slice(easeInTicks)).toEqual([rate, rate])
     expect(mixerLockOf(state, 'p1')?.flow).toEqual({ ingredient: 'white', level: POUR_FLOW_FULL })
-    // The ramp's total: 0.38 oz where a full-rate pour would have made 0.6 oz (8.5: from 0.75
-    // and 1.2 oz, since the mixer pours half as fast).
-    expect(heldUnits(easeInTicks)).toBe(38)
+    // The ramp's total: 0.75 oz where a full-rate pour would have made 1.2 oz.
+    expect(heldUnits(easeInTicks)).toBe(75)
   })
 
-  it('eases out: slows to zero over 0.35 s after letting go (paint on 6 of its 7 ticks), 0.15 oz', () => {
+  it('eases out: slows to zero over 0.35 s after letting go (paint on 6 of its 7 ticks), 0.3 oz', () => {
     let state = pourFor(opened(), 'white', 30)
     const perTick: number[] = []
     for (let i = 0; i < TAIL_TICKS; i++) {
@@ -658,29 +655,28 @@ describe('eased pouring (5.11)', () => {
       state = step(state)
       perTick.push(canOf(state).ounces.white - before)
     }
-    // 8.5: about half of what it was (9, 7, 6, 4, 3, 1: 0.30 oz), as the mixer pours half as fast.
-    expect(perTick).toEqual([4, 4, 3, 2, 1, 1, 0, 0, 0])
-    expect(perTick.reduce((a, b) => a + b)).toBe(15)
+    expect(perTick).toEqual([9, 7, 6, 4, 3, 1, 0, 0, 0])
+    expect(perTick.reduce((a, b) => a + b)).toBe(30)
     // Stopped on the tail's 7th tick (0.35 s).
     expect(Math.round(CONFIG.mixing.pourEaseOutSeconds * CONFIG.tickRate)).toBe(7)
     // In all: held n ticks from still, ramp + full rate + tail.
-    expect(easedPourUnits(30, rate)).toBe(38 + (30 - easeInTicks) * rate + 15)
-    // A tap: 0.02 oz the tick it's pressed, 0.02 oz of tail (8.5: from 0.03 and 0.03).
-    expect(easedPourUnits(1, rate)).toBe(4)
+    expect(easedPourUnits(30, rate)).toBe(75 + (30 - easeInTicks) * rate + 30)
+    // A tap: 0.03 oz the tick it's pressed, 0.03 oz of tail.
+    expect(easedPourUnits(1, rate)).toBe(6)
   })
 
   it('picks the hold that comes closest, tail included, on every machine rate', () => {
-    // 8.5: the advanced mixer pours 1.5 oz a second (from 3).
-    for (const r of [rate, pourUnitsPerTick(CONFIG, 1.5)]) {
-      for (const target of [25, 50, 100, 150, 200, 250, 300, 400]) {
+    // The advanced mixer pours 3 oz a second.
+    for (const r of [rate, pourUnitsPerTick(CONFIG, 3)]) {
+      for (const target of [50, 100, 200, 300, 400, 500, 600, 800]) {
         const ticks = holdTicksFor(target, r)
         const off = Math.abs(easedPourUnits(ticks, r) - target)
         expect(off).toBeLessThanOrEqual(Math.abs(easedPourUnits(ticks + 1, r) - target))
         if (ticks > 1) {
           expect(off).toBeLessThanOrEqual(Math.abs(easedPourUnits(ticks - 1, r) - target))
         }
-        // Inside the perfect band even at its narrowest (±0.08 oz; 8.1 halved the full can's to
-        // ±0.125 oz, so half of that is finer than a tick's pour).
+        // Inside the perfect band even at its narrowest (±0.16 oz; ±0.25 oz at a full can, so
+        // the smallest order's is finer than a tick's pour).
         expect(off).toBeLessThan(toUnits(CONFIG.mixing.minPerfectToleranceOunces))
       }
     }
@@ -701,8 +697,8 @@ describe('eased pouring (5.11)', () => {
     const white = canOf(state).ounces.white
     state = pourFor(state, 'blue', 6)
     // The tail's first 6 ticks were White's; on its 7th (0.35 s) White is down to zero.
-    // 8.5: 0.15 oz of tail (from 0.30), as the mixer pours half as fast.
-    expect(canOf(state).ounces).toEqual({ ...toOunces({}), white: white + 15 })
+    // 0.3 oz of tail.
+    expect(canOf(state).ounces).toEqual({ ...toOunces({}), white: white + 30 })
     state = pourFor(state, 'blue', 1)
     expect(canOf(state).ounces.blue).toBe(flowUnits(rate, pourEase().start))
     expect(mixerLockOf(state, 'p1')?.flow).toEqual({ ingredient: 'blue', level: pourEase().start })
@@ -768,13 +764,13 @@ describe('debug restock', () => {
     const start = game(AT_CANS)
     const low = {
       ...start,
-      stock: { emptyCans: 0, ounces: toOunces({ white: 50 }), resin: 0, powder: 70 },
+      stock: { emptyCans: 0, ounces: toOunces({ white: 100 }), resin: 0, powder: 70 },
     }
     const full = restock(low)
     expect(full.stock.emptyCans).toBe(CONFIG.startingStock.emptyCans)
     expect(full.stock.resin).toBe(toUnits(CONFIG.startingStock.resin))
     expect(full.stock.powder).toBe(70)
-    expect(full.stock.ounces).toEqual(toOunces({ white: 50, yellow: 24, blue: 24 }))
+    expect(full.stock.ounces).toEqual(toOunces({ white: 100, yellow: 48, blue: 48 }))
   })
 })
 
@@ -782,7 +778,7 @@ describe('mixer icon', () => {
   it('shows a base waiting for pigments: the whole can, in the base’s look (8.3)', () => {
     const icon = {
       stationId: 'mixer-1',
-      text: '2 oz',
+      text: '4 oz',
       swatch: mixedBaseLook(4).color,
       pouring: false,
       paused: false,
@@ -798,49 +794,48 @@ describe('mixer icon', () => {
     expect(mixerIcons(state)).toEqual([
       {
         stationId: 'mixer-1',
-        // 8.3: the whole can, its 2 oz base and the White on it. 8.5: 2.3 oz (from 2.7), as the
-        // mixer pours half as fast.
-        text: '2.3 oz',
+        // 8.3: the whole can, its 4 oz base and the White on it.
+        text: '4.7 oz',
         swatch: expect.any(Number),
         pouring: true,
         paused: false,
       },
     ])
-    // Still pouring during the tail, then done. 7.2: about 1 oz of White would sell as 1 oz of
+    // Still pouring during the tail, then done. 7.2: about 2 oz of White would sell as 2 oz of
     // White, but while it's being mixed the icon shows only what's been poured.
     state = step(state)
     expect(mixerIcons(state)[0].pouring).toBe(true)
     state = steps(state, TAIL_TICKS)
     expect(mixerIcons(state)[0]).toMatchObject({
-      text: expect.stringMatching(/^2\.\d oz$|^3 oz$/),
+      text: expect.stringMatching(/^4\.\d oz$|^5 oz$/),
       pouring: false,
     })
   })
 
   it('says "Custom mix" for paint that sells as no color, and the ounces otherwise', () => {
     const custom = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ yellow: 1, blue: 1, red: 1 }), state: 'mixing' }),
+      mixerCan({ ounces: toOunces({ yellow: 2, blue: 2, red: 2 }), state: 'mixing' }),
     ])
     expect(mixerIcons(custom)[0].text).toBe('Custom mix')
     const close = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ white: 1.8, blue: 0.5 }), state: 'mixing' }),
+      mixerCan({ ounces: toOunces({ white: 3.6, blue: 1 }), state: 'mixing' }),
     ])
-    expect(mixerIcons(close)[0].text).toBe('4 oz BLU-02 Sky Blue')
+    expect(mixerIcons(close)[0].text).toBe('8 oz BLU-02 Sky Blue')
     const partial = game(AT_MIXER, PARKED, [
-      mixerCan({ ounces: toOunces({ white: 0.8 }), state: 'mixing' }),
+      mixerCan({ ounces: toOunces({ white: 1.6 }), state: 'mixing' }),
     ])
-    expect(mixerIcons(partial)[0].text).toBe('2.8 oz')
+    expect(mixerIcons(partial)[0].text).toBe('5.6 oz')
     // 7.2: while it's being mixed, a small amount shows what's been poured (8.3: the whole can),
-    // even one that would sell as 2 oz of Sky Blue.
+    // even one that would sell as 4 oz of Sky Blue.
     const small = game(AT_MIXER, PARKED, [
       mixerCan({
-        ...mixedBaseContents('matte', CONFIG, 200),
-        ounces: toOunces({ white: 0.75, blue: 0.25 }),
+        ...mixedBaseContents('matte', CONFIG, 400),
+        ounces: toOunces({ white: 1.5, blue: 0.5 }),
         state: 'mixing',
       }),
     ])
-    expect(mixerIcons(small)[0].text).toBe('2 oz')
+    expect(mixerIcons(small)[0].text).toBe('4 oz')
     // Its swatch is the whole can's: Sky Blue's own swatch, the pigments being half of it.
-    expect(mixerIcons(small)[0].swatch).toBe(swatchColor(toOunces({ white: 0.75, blue: 0.25 })))
+    expect(mixerIcons(small)[0].swatch).toBe(swatchColor(toOunces({ white: 1.5, blue: 0.5 })))
   })
 })

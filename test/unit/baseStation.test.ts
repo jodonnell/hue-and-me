@@ -58,7 +58,15 @@ function atBase(contents: Partial<Can> = {}, orders: Order[] = []): GameState {
 }
 
 function order(number: number, items: Order['items'], claims: Order['claims'] = []): Order {
-  return { number, customerId: `c${number}`, items, placedTick: 0, status: 'open', claims }
+  return {
+    number,
+    customerId: `c${number}`,
+    items,
+    placedTick: 0,
+    status: 'open',
+    claims,
+    takenBy: null,
+  }
 }
 
 describe('base ingredients', () => {

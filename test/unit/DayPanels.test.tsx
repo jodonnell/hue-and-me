@@ -667,14 +667,14 @@ describe('the shop between days', () => {
       'Blue',
     ])
     expect(rows[0]).toHaveTextContent('You have 36 in the warehouse, 6 up front')
-    expect(rows[3]).toHaveTextContent('White · 8 oz')
-    expect(rows[3]).toHaveTextContent('You have 40 oz in the warehouse, 8 oz up front')
+    expect(rows[3]).toHaveTextContent('White · 16 oz')
+    expect(rows[3]).toHaveTextContent('You have 80 oz in the warehouse, 16 oz up front')
     expect(rows[3]).toHaveTextContent('$8 each')
     // 8.4: resin and powder in the warehouse and up front (the base station's canister and hopper).
-    // 8.5: the canister holds 16 oz and the hopper 48 scoops (from 8 and 24), so more of the same
-    // starting stock is up front (from 16 oz and 36 scoops in the warehouse).
-    expect(rows[1]).toHaveTextContent('Resin for bases · 8 oz')
-    expect(rows[1]).toHaveTextContent('You have 8 oz in the warehouse, 16 oz up front')
+    // 8.5: the canister holds 32 oz and the hopper 48 scoops (from 16 and 24), so more of the same
+    // starting stock is up front (from 32 oz and 36 scoops in the warehouse).
+    expect(rows[1]).toHaveTextContent('Resin for bases · 16 oz')
+    expect(rows[1]).toHaveTextContent('You have 16 oz in the warehouse, 32 oz up front')
     expect(rows[1]).toHaveTextContent('$8 each')
     expect(rows[2]).toHaveTextContent('You have 12 in the warehouse, 48 up front')
     expect(rows[2]).toHaveTextContent('$8 each')
@@ -709,11 +709,11 @@ describe('the shop between days', () => {
       stock: { ...state.stock, ounces: { ...state.stock.ounces, white: 0 } },
     })
     fireEvent.click(screen.getByRole('tab', { name: 'Supplies' }))
-    // 16 oz: $16 less 5% is $15.20, so $15.
+    // 32 oz: $16 less 5% is $15.20, so $15.
     expect(screen.getByLabelText('White price')).toHaveTextContent('$155% off')
     expect(screen.getByLabelText('Yellow price')).toHaveTextContent('$16 each')
     expect(screen.getByLabelText('Yellow price')).not.toHaveTextContent('off')
-    fireEvent.click(screen.getByRole('button', { name: 'Add White, 8 oz' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add White, 16 oz' }))
     expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'next' }, 'white', 0, 1)
   })
 
@@ -761,9 +761,9 @@ describe('the shop between days', () => {
     expect(screen.queryByText('Red')).toBeNull()
     expect(screen.queryByText('Black')).toBeNull()
     expect(screen.queryByText(/Locked/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Add White, 8 oz' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Add White, 16 oz' })).toBeEnabled()
     // 8.1: resin and matting powder are always sold.
-    expect(screen.getByRole('button', { name: 'Add Resin, 8 oz' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Add Resin, 16 oz' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Add Matting powder, 8 scoops' })).toBeEnabled()
   })
 

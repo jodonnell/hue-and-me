@@ -493,8 +493,9 @@ describe('how each machine works', () => {
     ])
   })
 
-  it('pours faster in the advanced mixer (1.5 oz a second to 1)', () => {
-    // 8.5: from 3 and 2 oz a second, half as fast now that a can's pigments are half the can.
+  it('pours faster in the advanced mixer (3 oz a second to 2)', () => {
+    // 8.5 halved them (to 1.5 and 1 oz a second, as a can's pigments are half the can); the 8 oz
+    // can doubled them back.
     const poured: number[] = []
     for (const kind of ['mixer', 'advancedMixer'] as const) {
       const opened = openWith([kind])
@@ -504,7 +505,10 @@ describe('how each machine works', () => {
         ...opened,
         front: {
           ...opened.front,
-          canisters: [...opened.front.canisters, { stationId: id, ounces: toOunces({ white: 8 }) }],
+          canisters: [
+            ...opened.front.canisters,
+            { stationId: id, ounces: toOunces({ white: 16 }) },
+          ],
         },
       }
       const can = testCan('can-1', inSlot(id), mixedBaseContents('matte'))
@@ -518,19 +522,19 @@ describe('how each machine works', () => {
       for (let i = 0; i < CONFIG.tickRate / 2; i++) s = step(s, { p1: { pour: 'white' } })
       // From the mixer's own canister; the warehouse is untouched.
       const canister = s.front.canisters.find((c) => c.stationId === id)!
-      expect(canister.ounces.white).toBe(800 - canOf(s, 'can-1').ounces.white)
+      expect(canister.ounces.white).toBe(1600 - canOf(s, 'can-1').ounces.white)
       expect(s.stock).toEqual(state.stock)
       poured.push(canOf(s, 'can-1').ounces.white - upToSpeed)
     }
-    // A tick pours whole hundredths: 1.5 oz a second is 7.5 a tick, rounded to 8 (0.8 oz in half
-    // a second where 1.5 oz a second would make 0.75).
+    // A tick pours whole hundredths: 2 oz a second is 10 a tick and 3 oz a second 15 (1 oz and
+    // 1.5 oz in half a second).
     expect(poured).toEqual([
       (pourUnitsPerTick(CONFIG, CONFIG.machines.mixer.pourOuncesPerSecond) * CONFIG.tickRate) / 2,
       (pourUnitsPerTick(CONFIG, CONFIG.machines.advancedMixer.pourOuncesPerSecond) *
         CONFIG.tickRate) /
         2,
     ])
-    expect(poured).toEqual([50, 80])
+    expect(poured).toEqual([100, 150])
   })
 
   it('lids and seals a can by itself on the auto-lid hammer', () => {

@@ -226,8 +226,8 @@ describe('cartridges', () => {
     },
   })
 
-  it('fills a partly full canister to 8 oz; what was left in it is lost as waste', () => {
-    const d = driver(withYellow(toUnits(3)))
+  it('fills a partly full canister to 16 oz; what was left in it is lost as waste', () => {
+    const d = driver(withYellow(toUnits(6)))
     const warehouse = d.state.stock.ounces.yellow
     const waste = d.state.stats.waste
     d.standAt('p1', 'cartridgeRack')
@@ -237,9 +237,9 @@ describe('cartridges', () => {
     d.interact('p1', 'installCartridge')
     expect(carrying(d.state)).toBeNull()
     expect(canistersOf(d.state.front, mixerId(d.state)).yellow).toBe(FULL_CANISTER)
-    // A whole cartridge from the warehouse; the 3 oz left in the canister are thrown away.
+    // A whole cartridge from the warehouse; the 6 oz left in the canister are thrown away.
     expect(d.state.stock.ounces.yellow).toBe(warehouse - FULL_CANISTER)
-    const lost = 3 * CONFIG.ingredients.find((i) => i.id === 'yellow')!.costPerOunce
+    const lost = 6 * CONFIG.ingredients.find((i) => i.id === 'yellow')!.costPerOunce
     expect(d.state.stats.waste).toBe(waste + lost)
     expect(d.state.day.stats.waste).toBe(lost)
   })
@@ -247,22 +247,22 @@ describe('cartridges', () => {
   it('is what the warehouse has left when that is less than a cartridge', () => {
     const d = driver((s) => ({
       ...withYellow(0)(s),
-      stock: { ...s.stock, ounces: { ...s.stock.ounces, yellow: toUnits(2.5) } },
+      stock: { ...s.stock, ounces: { ...s.stock.ounces, yellow: toUnits(5) } },
     }))
     d.standAt('p1', 'cartridgeRack')
     d.interact('p1', 'takeSupply', { supply: 'yellow' })
     d.standAt('p1', 'mixer')
     d.interact('p1', 'installCartridge')
-    expect(canistersOf(d.state.front, mixerId(d.state)).yellow).toBe(toUnits(2.5))
+    expect(canistersOf(d.state.front, mixerId(d.state)).yellow).toBe(toUnits(5))
     expect(d.state.stock.ounces.yellow).toBe(0)
     expect(d.state.stats.waste).toBe(0)
   })
 
   it('refuses a cartridge that holds less than the canister has left', () => {
-    // 2 oz left in the warehouse makes a 2 oz cartridge; the canister has 3 oz.
+    // 4 oz left in the warehouse makes a 4 oz cartridge; the canister has 6 oz.
     const d = driver((s) => ({
-      ...withYellow(toUnits(3))(s),
-      stock: { ...s.stock, ounces: { ...s.stock.ounces, yellow: toUnits(2) } },
+      ...withYellow(toUnits(6))(s),
+      stock: { ...s.stock, ounces: { ...s.stock.ounces, yellow: toUnits(4) } },
     }))
     d.standAt('p1', 'cartridgeRack')
     d.interact('p1', 'takeSupply', { supply: 'yellow' })
@@ -278,12 +278,12 @@ describe('cartridges', () => {
     )
     // Nothing changed: still carried, the canister and the warehouse as they were.
     expect(carrying(d.state)).toBe('yellow')
-    expect(canistersOf(d.state.front, mixerId(d.state)).yellow).toBe(toUnits(3))
-    expect(d.state.stock.ounces.yellow).toBe(toUnits(2))
+    expect(canistersOf(d.state.front, mixerId(d.state)).yellow).toBe(toUnits(6))
+    expect(d.state.stock.ounces.yellow).toBe(toUnits(4))
     // Exactly as much as the canister has is still allowed (the level stays; nothing gained).
     const same = driver((s) => ({
-      ...withYellow(toUnits(2))(s),
-      stock: { ...s.stock, ounces: { ...s.stock.ounces, yellow: toUnits(2) } },
+      ...withYellow(toUnits(4))(s),
+      stock: { ...s.stock, ounces: { ...s.stock.ounces, yellow: toUnits(4) } },
     }))
     same.standAt('p1', 'cartridgeRack')
     same.interact('p1', 'takeSupply', { supply: 'yellow' })
@@ -369,10 +369,10 @@ describe('the base station’s resin and powder (8.4)', () => {
   })
 
   it('installs a resin cartridge at the base station: the canister full, the rest lost', () => {
-    // 8.5: the warehouse given a full starting stock's resin (24 oz), since the bigger canister
-    // (16 oz, from 8) is more than the 8 oz a new game leaves there.
+    // 8.5: the warehouse given a full starting stock's resin (48 oz), since the bigger canister
+    // (32 oz, from 16) is more than the 16 oz a new game leaves there.
     const d = driver((s) => ({
-      ...withBase(toUnits(3), HOPPER_FULL)(s),
+      ...withBase(toUnits(6), HOPPER_FULL)(s),
       stock: { ...s.stock, resin: toUnits(CONFIG.startingStock.resin) },
     }))
     const warehouse = d.state.stock.resin
@@ -392,8 +392,8 @@ describe('the base station’s resin and powder (8.4)', () => {
     expect(carrying(d.state)).toBeNull()
     expect(d.state.front.resin).toBe(RESIN_FULL)
     expect(d.state.stock.resin).toBe(warehouse - RESIN_FULL)
-    // The 3 oz left in the canister are thrown away, at resin's cost.
-    const lost = 3 * CONFIG.pricing.resinCostPerOunce
+    // The 6 oz left in the canister are thrown away, at resin's cost.
+    const lost = 6 * CONFIG.pricing.resinCostPerOunce
     expect(d.state.stats.waste).toBe(waste + lost)
     expect(d.state.day.stats.waste).toBe(lost)
   })
@@ -452,11 +452,11 @@ describe('the base station’s resin and powder (8.4)', () => {
     expect(reason(deliverSupply(noWarehouse, 'p1', base))).toBe(
       'The warehouse is out of matting powder. Buy more between days.'
     )
-    // A 1 oz cartridge (all the warehouse has) won't go on a canister holding 2 oz.
+    // A 2 oz cartridge (all the warehouse has) won't go on a canister holding 4 oz.
     const resin = {
       ...d.state,
-      front: { ...d.state.front, resin: toUnits(2) },
-      stock: { ...d.state.stock, resin: toUnits(1) },
+      front: { ...d.state.front, resin: toUnits(4) },
+      stock: { ...d.state.stock, resin: toUnits(2) },
     }
     expect(reason(deliverSupply(resin, 'p1', base))).toBe(
       'The cartridge holds less than the canister.'

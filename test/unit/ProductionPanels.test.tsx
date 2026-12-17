@@ -12,7 +12,7 @@ import {
 import { createGame, toOunces, type Ounces } from '../../src/sim'
 import OnlineGameScreen from '../../src/ui/OnlineGameScreen'
 import { ProductionPanels } from '../../src/ui/ProductionPanels'
-import { baseMarks, scoopText } from '../../src/ui/baseText'
+import { scoopText } from '../../src/ui/baseText'
 
 vi.mock('../../src/ui/useGameCanvas', () => ({
   useGameCanvas: () => ({ hostRef: { current: null }, error: null }),
@@ -20,7 +20,7 @@ vi.mock('../../src/ui/useGameCanvas', () => ({
 
 const BASE: PlayerHud = selectPlayerHud(createGame(1), 'p1')
 
-/** The mixer panel on a mixed Matte base (1 oz of water, 1 oz of resin, 4 scoops). */
+/** The mixer panel on a mixed Matte base (2 oz of water, 2 oz of resin, 4 scoops). */
 const MIXER: MixerPanelHud = {
   kind: 'mixer',
   stationId: 'mixer-1',
@@ -28,20 +28,20 @@ const MIXER: MixerPanelHud = {
   sheen: 'matte',
   state: 'baseMixed',
   ounces: toOunces({}),
-  water: 100,
-  resin: 100,
+  water: 200,
+  resin: 200,
   scoops: 4,
   scoopSheen: 'matte',
-  resinLeft: 800,
+  resinLeft: 1600,
   powderLeft: 24,
-  resinCapacity: 800,
+  resinCapacity: 1600,
   powderCapacity: 24,
   resinLow: false,
   powderLow: false,
   ingredients: [
-    { id: 'white', available: 3200, capacity: 3200, low: false, inWarehouse: 0 },
-    { id: 'yellow', available: 600, capacity: 3200, low: true, inWarehouse: 0 },
-    { id: 'blue', available: 0, capacity: 3200, low: false, inWarehouse: 0 },
+    { id: 'white', available: 6400, capacity: 6400, low: false, inWarehouse: 0 },
+    { id: 'yellow', available: 1200, capacity: 6400, low: true, inWarehouse: 0 },
+    { id: 'blue', available: 0, capacity: 6400, low: false, inWarehouse: 0 },
   ],
   pouring: null,
   flow: 0,
@@ -50,7 +50,7 @@ const MIXER: MixerPanelHud = {
       orderNumber: 3,
       item: 0,
       color: 'YLW-02',
-      amount: 400,
+      amount: 800,
       sheen: 'matte',
       matched: false,
       mine: false,
@@ -86,18 +86,18 @@ describe('the mixer panel (dispenser)', () => {
     const mixer: MixerPanelHud = {
       ...MIXER,
       ingredients: [
-        { id: 'white', available: 800, capacity: 800, low: false, inWarehouse: 4000 },
-        { id: 'yellow', available: 150, capacity: 800, low: true, inWarehouse: 800 },
-        { id: 'blue', available: 0, capacity: 800, low: false, inWarehouse: 800 },
+        { id: 'white', available: 1600, capacity: 1600, low: false, inWarehouse: 8000 },
+        { id: 'yellow', available: 300, capacity: 1600, low: true, inWarehouse: 1600 },
+        { id: 'blue', available: 0, capacity: 1600, low: false, inWarehouse: 1600 },
       ],
     }
     setup({ ...BASE, mixer })
-    const white = screen.getByRole('button', { name: /^White: 8 oz of 8 in the canister\./ })
+    const white = screen.getByRole('button', { name: /^White: 16 oz of 16 in the canister\./ })
     expect(white).toHaveTextContent('1')
-    expect(white).toHaveTextContent('8/8 oz')
-    const yellow = screen.getByRole('button', { name: /^Yellow: 1.5 oz of 8 in the canister, low/ })
+    expect(white).toHaveTextContent('16/16 oz')
+    const yellow = screen.getByRole('button', { name: /^Yellow: 3 oz of 16 in the canister, low/ })
     expect(yellow).toHaveTextContent('Low')
-    const blue = screen.getByRole('button', { name: /^Blue: 0 oz of 8 in the canister, empty/ })
+    const blue = screen.getByRole('button', { name: /^Blue: 0 oz of 16 in the canister, empty/ })
     expect(blue).toHaveTextContent('Empty')
     expect(blue).toBeDisabled()
     expect(screen.queryByRole('button', { name: /^Red/ })).toBeNull()
@@ -105,17 +105,17 @@ describe('the mixer panel (dispenser)', () => {
     expect(screen.getByRole('dialog', { name: 'Mixer' })).not.toHaveTextContent('cartridge')
   })
 
-  it('shows the recipe to aim at and a measuring cup with 1 oz lines', () => {
+  it('shows the recipe to aim at and a measuring cup with 1 oz lines and no marks', () => {
     setup({ ...BASE, mixer: MIXER })
-    expect(screen.getByRole('radio', { name: /#3 4 oz Butter Up/ })).toBeChecked()
-    // 8.3: the can comes with its 2 oz base in it.
-    const cup = screen.getByRole('img', { name: 'The can: 2 oz of 5' })
-    expect(cup).toHaveTextContent(/1 oz.*2 oz.*3 oz.*4 oz.*5 oz/)
-    // Butter Up's marks: White, then Yellow.
-    expect(cup.querySelectorAll('.cup-mark')).toHaveLength(2)
+    expect(screen.getByRole('radio', { name: /#3 8 oz Butter Up/ })).toBeChecked()
+    // 8.3: the can comes with its 4 oz base in it.
+    const cup = screen.getByRole('img', { name: 'The can: 4 oz of 10' })
+    expect(cup).toHaveTextContent(/1 oz.*2 oz.*3 oz.*4 oz.*5 oz.*6 oz.*7 oz.*8 oz.*9 oz.*10 oz/)
+    // No marks for the recipe: its parts say how much of each to pour.
+    expect(cup.querySelectorAll('.cup-mark')).toHaveLength(0)
   })
 
-  it('gives the chosen recipe in parts (7.1), its marks where a full can’s pigments reach on its base', () => {
+  it('gives the chosen recipe in parts (7.1), with no marks on the cup', () => {
     setup({
       ...BASE,
       mixer: {
@@ -126,7 +126,7 @@ describe('the mixer panel (dispenser)', () => {
             orderNumber: 4,
             item: 0,
             color: 'GRN-02',
-            amount: 400,
+            amount: 800,
             sheen: 'matte',
             matched: false,
             mine: true,
@@ -138,32 +138,26 @@ describe('the mixer panel (dispenser)', () => {
     const recipe = () => panel.querySelector('.dispenser-recipe') as HTMLElement
     expect(recipe()).toHaveTextContent('3 parts White, 1 part Yellow')
     expect(recipe()).not.toHaveTextContent(/oz/)
-    const marks = () => [...panel.querySelectorAll('.cup-mark')].map((m) => m.getAttribute('title'))
-    // 8.3: 2 oz of pigments on the 2 oz base: White 1.5 oz to 3.5, Yellow 0.5 oz to 4.
-    expect(marks()).toEqual(['White: 3 parts, up to 3.5 oz', 'Yellow: 1 part, up to 4 oz'])
-    fireEvent.click(screen.getByRole('radio', { name: /#4 \(mine\) 4 oz Guac Talk/ }))
+    expect(panel.querySelectorAll('.cup-mark')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('radio', { name: /#4 \(mine\) 8 oz Guac Talk/ }))
     expect(recipe()).toHaveTextContent('1 part White, 2 parts Yellow, 1 part Blue')
-    expect(marks()).toEqual([
-      'White: 1 part, up to 2.5 oz',
-      'Yellow: 2 parts, up to 3.5 oz',
-      'Blue: 1 part, up to 4 oz',
-    ])
+    expect(panel.querySelectorAll('.cup-mark')).toHaveLength(0)
   })
 
-  it('scales the marks to the chosen order’s amount: 2 oz of Butter Up (7.2)', () => {
+  it('offers the chosen order’s amount, 4 oz of Butter Up (7.2), with no marks on the cup', () => {
     setup({
       ...BASE,
       mixer: {
         ...MIXER,
-        // A 2 oz can's 1 oz base.
-        water: 50,
-        resin: 50,
+        // A 4 oz can's 2 oz base.
+        water: 100,
+        resin: 100,
         targets: [
           {
             orderNumber: 5,
             item: 1,
             color: 'YLW-02',
-            amount: 200,
+            amount: 400,
             sheen: 'matte',
             matched: false,
             mine: false,
@@ -172,15 +166,9 @@ describe('the mixer panel (dispenser)', () => {
       },
     })
     const panel = screen.getByRole('dialog', { name: 'Mixer' })
-    expect(screen.getByRole('radio', { name: /#5 2 oz Butter Up/ })).toBeChecked()
-    // 1 oz of pigments on the 1 oz base: White up to 1.75, then Yellow to 2.
-    const marks = [...panel.querySelectorAll('.cup-mark')]
-    expect(marks.map((m) => m.getAttribute('title'))).toEqual([
-      'White: 3 parts, up to 1.8 oz',
-      'Yellow: 1 part, up to 2 oz',
-    ])
-    // Drawn at 1.75 and 2 of the cup's 5 oz.
-    expect(marks.map((m) => (m as HTMLElement).style.bottom)).toEqual(['35%', '40%'])
+    expect(screen.getByRole('radio', { name: /#5 4 oz Butter Up/ })).toBeChecked()
+    expect(screen.getByRole('img', { name: 'The can: 2 oz of 10' })).toBeInTheDocument()
+    expect(panel.querySelectorAll('.cup-mark')).toHaveLength(0)
     // The recipe itself stays in parts.
     expect(panel.querySelector('.dispenser-recipe')).toHaveTextContent(
       '3 parts White, 1 part Yellow'
@@ -198,13 +186,13 @@ describe('the mixer panel (dispenser)', () => {
       unmount()
       return { width: stream?.style.width, text }
     }
-    expect(at(0.25, 0.1).width).toBe('4px')
-    expect(at(1, 2).width).toBe('8px')
+    expect(at(0.25, 0.2).width).toBe('4px')
+    expect(at(1, 4).width).toBe('8px')
     // Trailing off after the key is let go: thinner, and the amount (the whole can, 8.3) still
     // counts up.
-    const tail = at(0.43, 2.3)
+    const tail = at(0.43, 4.6)
     expect(tail.width).toBe('5px')
-    expect(tail.text).toContain('4.3 oz')
+    expect(tail.text).toContain('8.6 oz')
     const { container } = setup({ ...BASE, mixer: MIXER })
     expect(container.querySelector('.cup-stream')).toBeNull()
   })
@@ -220,12 +208,12 @@ describe('the mixer panel (dispenser)', () => {
       return paint
     }
     const rgb = (css: string) => css.match(/\d+/g)!.slice(0, 3).map(Number)
-    const white = cup(toOunces({ white: 1.75 }))
-    const tinted = cup(toOunces({ white: 1.75, blue: 0.1 }))
-    const bluer = cup(toOunces({ white: 1.75, blue: 0.5 }))
+    const white = cup(toOunces({ white: 3.5 }))
+    const tinted = cup(toOunces({ white: 3.5, blue: 0.2 }))
+    const bluer = cup(toOunces({ white: 3.5, blue: 1 }))
     // One fill, not a layer per ingredient, as high as everything in the can (8.3: base too).
     expect(tinted).toHaveLength(1)
-    expect(tinted[0].height).toBe(`${(3.85 / 5) * 100}%`)
+    expect(tinted[0].height).toBe(`${(7.7 / 10) * 100}%`)
     // More blue: less red, so a bluer white each time.
     const [w, t, b] = [white, tinted, bluer].map((c) => rgb(c[0].background))
     expect(t[0]).toBeLessThan(w[0])
@@ -286,7 +274,7 @@ describe('the mixer panel (dispenser)', () => {
   })
 
   it('keeps to the canisters, the cup, the recipes and the buttons: no words to read', () => {
-    setup({ ...BASE, mixer: { ...MIXER, ounces: toOunces({ white: 3.5, yellow: 1 }) } })
+    setup({ ...BASE, mixer: { ...MIXER, ounces: toOunces({ white: 7, yellow: 2 }) } })
     const panel = screen.getByRole('dialog', { name: 'Mixer' })
     // No title, how-to-pour line, ready light, per-ingredient readout or verdict.
     expect(within(panel).queryByRole('heading')).toBeNull()
@@ -300,7 +288,7 @@ describe('the mixer panel (dispenser)', () => {
   })
 
   it('takes the can with Enter, empties it with Backspace and leaves with Esc', () => {
-    const { game } = setup({ ...BASE, mixer: { ...MIXER, ounces: toOunces({ white: 2 }) } })
+    const { game } = setup({ ...BASE, mixer: { ...MIXER, ounces: toOunces({ white: 4 }) } })
     press('Enter')
     press('Backspace')
     press('Escape')
@@ -350,8 +338,6 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
     targets: [],
   }
   const dialog = () => screen.getByRole('dialog', { name: 'Base station' })
-  const marks = () =>
-    [...dialog().querySelectorAll('.cup-mark')].map((m) => m.getAttribute('title'))
   const pips = () =>
     [...dialog().querySelectorAll('.base-scoop-pip')].map(
       (p) =>
@@ -365,9 +351,9 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
   })
 
   it('shows water, resin and the powder hopper with their symbols and levels (8.2, 8.4)', () => {
-    setup({ ...BASE, mixer: { ...BASE_PANEL, resinLeft: 200, powderLeft: 6 } })
+    setup({ ...BASE, mixer: { ...BASE_PANEL, resinLeft: 400, powderLeft: 6 } })
     const water = screen.getByRole('button', { name: /^Water: free, always full/ })
-    const resin = screen.getByRole('button', { name: /^Resin: 2 oz of 8 in the canister\./ })
+    const resin = screen.getByRole('button', { name: /^Resin: 4 oz of 16 in the canister\./ })
     const powder = screen.getByRole('button', {
       name: /^Matting powder: 6 scoops of 24 in the hopper\./,
     })
@@ -383,7 +369,7 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
   })
 
   it('says the station’s resin or powder is low like the mixer does (8.4)', () => {
-    setup({ ...BASE, mixer: { ...BASE_PANEL, resinLeft: 150, resinLow: true, powderLow: true } })
+    setup({ ...BASE, mixer: { ...BASE_PANEL, resinLeft: 300, resinLow: true, powderLow: true } })
     expect(screen.getByRole('button', { name: /^Resin: .*, low\./ })).toHaveTextContent('Low')
     expect(screen.getByRole('button', { name: /^Matting powder: .*, low\./ })).toHaveTextContent(
       'Low'
@@ -426,7 +412,7 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
   it('draws the stream in the pouring liquid', () => {
     setup({
       ...BASE,
-      mixer: { ...BASE_PANEL, state: 'base', water: 50, pouring: 'water', flow: 1 },
+      mixer: { ...BASE_PANEL, state: 'base', water: 100, pouring: 'water', flow: 1 },
     })
     const stream = dialog().querySelector('.cup-stream') as HTMLElement
     expect(stream).toHaveClass('base-stream-water')
@@ -439,8 +425,8 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
       mixer: {
         ...BASE_PANEL,
         state: 'base',
-        water: 100,
-        resin: 100,
+        water: 200,
+        resin: 200,
         scoops: 2,
         scoopSheen: 'satin',
       },
@@ -480,11 +466,11 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
     expect(scoopText(5, null)).toBe('5 scoops')
   })
 
-  it('marks a full can’s base with no orders, and the chosen order’s amount and sheen', () => {
+  it('offers a full can’s base with no orders, and the chosen order’s amount and sheen', () => {
     const { unmount } = setup({ ...BASE, mixer: BASE_PANEL })
-    expect(screen.getByRole('radio', { name: 'Full can 4 oz' })).toBeChecked()
-    // 4 oz: water to 1 oz, then resin to 2 oz; no sheen chosen, so no pips to fill.
-    expect(marks()).toEqual(['Water up to 1 oz', 'Resin up to 2 oz'])
+    expect(screen.getByRole('radio', { name: 'Full can 8 oz' })).toBeChecked()
+    // No marks on the cup; no sheen chosen, so no pips to fill.
+    expect(dialog().querySelectorAll('.cup-mark')).toHaveLength(0)
     expect(pips()).toEqual(['-', '-', '-', '-'])
     unmount()
     setup({
@@ -497,7 +483,7 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
             orderNumber: 3,
             item: 0,
             color: 'YLW-02',
-            amount: 400,
+            amount: 800,
             sheen: 'satin',
             matched: false,
             mine: true,
@@ -506,7 +492,7 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
             orderNumber: 5,
             item: 1,
             color: 'BLU-02',
-            amount: 200,
+            amount: 400,
             sheen: 'matte',
             matched: false,
             mine: false,
@@ -516,29 +502,25 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
     })
     // A full can is always offered last, to prepare a base in advance.
     expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual([
-      '#3 (mine) 4 oz Satin',
-      '#5 2 oz Matte',
-      'Full can 4 oz',
+      '#3 (mine) 8 oz Satin',
+      '#5 4 oz Matte',
+      'Full can 8 oz',
     ])
-    expect(screen.getByRole('radio', { name: '#3 (mine) 4 oz Satin' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: '#3 (mine) 8 oz Satin' })).toBeChecked()
     expect(pips()).toEqual(['in*', '-*', '-', '-'])
-    fireEvent.click(screen.getByRole('radio', { name: '#5 2 oz Matte' }))
-    expect(marks()).toEqual(['Water up to 0.5 oz', 'Resin up to 1 oz'])
+    fireEvent.click(screen.getByRole('radio', { name: '#5 4 oz Matte' }))
+    expect(dialog().querySelectorAll('.cup-mark')).toHaveLength(0)
     expect(pips()).toEqual(['in*', '-*', '-*', '-*'])
-    fireEvent.click(screen.getByRole('radio', { name: 'Full can 4 oz' }))
-    expect(marks()).toEqual(['Water up to 1 oz', 'Resin up to 2 oz'])
+    fireEvent.click(screen.getByRole('radio', { name: 'Full can 8 oz' }))
+    expect(dialog().querySelectorAll('.cup-mark')).toHaveLength(0)
     expect(pips()).toEqual(['in', '-', '-', '-'])
-    expect(baseMarks(100)).toEqual([
-      { id: 'water', at: 25 },
-      { id: 'resin', at: 50 },
-    ])
   })
 
   it('shows the base distinct until it’s mixed, then one off-white, cloudier with more powder', () => {
     const cup = () => dialog().querySelector('.base-cup') as HTMLElement
     const { unmount } = setup({
       ...BASE,
-      mixer: { ...BASE_PANEL, state: 'base', water: 100, resin: 100, scoops: 2 },
+      mixer: { ...BASE_PANEL, state: 'base', water: 200, resin: 200, scoops: 2 },
     })
     expect([...cup().querySelectorAll('.base-layer')].map((l) => l.className)).toEqual([
       'cup-paint base-layer base-layer-water',
@@ -546,12 +528,12 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
     ])
     expect(cup().querySelector('.base-powder')).toHaveAttribute('data-scoops', '2')
     expect(cup().querySelector('.base-mixed')).toBeNull()
-    expect(cup()).toHaveAccessibleName('The can: 2 oz of 5, 2 scoops of powder')
+    expect(cup()).toHaveAccessibleName('The can: 4 oz of 10, 2 scoops of powder')
     unmount()
     const mixed = (scoops: number) => {
       const view = setup({
         ...BASE,
-        mixer: { ...BASE_PANEL, state: 'baseMixed', water: 100, resin: 100, scoops },
+        mixer: { ...BASE_PANEL, state: 'baseMixed', water: 200, resin: 200, scoops },
       })
       const paint = cup().querySelector('.base-mixed') as HTMLElement
       expect(cup().querySelector('.base-layer')).toBeNull()
@@ -576,7 +558,7 @@ describe('the base station panel (8.1, redrawn in 8.2)', () => {
   it('takes the can with Enter, empties it with Backspace and leaves with Esc', () => {
     const { game } = setup({
       ...BASE,
-      mixer: { ...BASE_PANEL, state: 'base', water: 100, scoops: 1, scoopSheen: 'semiGloss' },
+      mixer: { ...BASE_PANEL, state: 'base', water: 200, scoops: 1, scoopSheen: 'semiGloss' },
     })
     press('Enter')
     press('Backspace')
@@ -594,9 +576,9 @@ describe('the warehouse shelf picker (5.10)', () => {
     stationId: 'cartridge-rack',
     kind: 'cartridgeRack' as const,
     options: [
-      { id: 'white' as const, stock: 4000, fillsTo: 800 },
-      { id: 'yellow' as const, stock: 0, fillsTo: 800 },
-      { id: 'blue' as const, stock: 250, fillsTo: 800 },
+      { id: 'white' as const, stock: 8000, fillsTo: 1600 },
+      { id: 'yellow' as const, stock: 0, fillsTo: 1600 },
+      { id: 'blue' as const, stock: 500, fillsTo: 1600 },
     ],
   }
 
@@ -604,7 +586,7 @@ describe('the warehouse shelf picker (5.10)', () => {
     const { game, setBlocked } = setup({ ...BASE, supplyPicker: picker })
     expect(setBlocked).toHaveBeenLastCalledWith(true)
     expect(screen.getByRole('dialog', { name: 'Take a cartridge' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /White/ })).toHaveTextContent('40 oz in stock')
+    expect(screen.getByRole('button', { name: /White/ })).toHaveTextContent('80 oz in stock')
     const yellow = screen.getByRole('button', { name: /Yellow/ })
     expect(yellow).toBeDisabled()
     expect(yellow).toHaveTextContent('None in the warehouse')
@@ -619,9 +601,9 @@ describe('the warehouse shelf picker (5.10)', () => {
   })
 
   it('says what a cartridge fills a canister to, with bigger canisters (6.9)', () => {
-    const options = picker.options.map((o) => ({ ...o, fillsTo: 1200 }))
+    const options = picker.options.map((o) => ({ ...o, fillsTo: 2400 }))
     setup({ ...BASE, supplyPicker: { ...picker, options } })
-    expect(screen.getByText(/A cartridge fills/)).toHaveTextContent('to 12 oz')
+    expect(screen.getByText(/A cartridge fills/)).toHaveTextContent('to 24 oz')
   })
 
   it('offers a resin cartridge or a bag of powder at the base shelf (8.4)', () => {
@@ -631,16 +613,16 @@ describe('the warehouse shelf picker (5.10)', () => {
         stationId: 'base-shelf',
         kind: 'baseShelf',
         options: [
-          { id: 'resin', stock: 2400, fillsTo: 800 },
+          { id: 'resin', stock: 4800, fillsTo: 1600 },
           { id: 'powder', stock: 0, fillsTo: 24 },
         ],
       },
     })
     expect(screen.getByRole('dialog', { name: 'Take resin or powder' })).toBeInTheDocument()
-    expect(screen.getByText(/resin cartridge fills/)).toHaveTextContent('to 8 oz')
+    expect(screen.getByText(/resin cartridge fills/)).toHaveTextContent('to 16 oz')
     expect(screen.getByText(/resin cartridge fills/)).toHaveTextContent('up to 24 scoops')
     expect(screen.getByRole('button', { name: /Resin cartridge/ })).toHaveTextContent(
-      '24 oz in stock'
+      '48 oz in stock'
     )
     const powder = screen.getByRole('button', { name: /Matting powder/ })
     expect(powder).toBeDisabled()

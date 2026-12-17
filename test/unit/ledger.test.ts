@@ -82,7 +82,7 @@ const center = (t: number) => t * SCALE + SCALE / 2
 const START = CONFIG.pricing.startingCash
 const SKY_BLUE = finishedCanContents('BLU-02', 'matte').cost
 const WHITE = finishedCanContents('WHT-01', 'matte').cost
-/** A Matte base with 2 oz of White in it, still being mixed: the can, 4 scoops, 1 oz of resin and the White. */
+/** A Matte base with 4 oz of White in it, still being mixed: the can, 4 scoops, 2 oz of resin and the White. */
 const MIXING = 3 + 4 + 1 + 2
 
 const slot = (stationId: string, n = 0): CanLocation => ({ kind: 'slot', stationId, slot: n })
@@ -121,10 +121,11 @@ function order(number: number, color: string, placedTick: number): Order {
   return {
     number,
     customerId: `customer-${number}`,
-    items: [{ color, sheen: 'matte', amount: 400, status: 'inProgress' }],
+    items: [{ color, sheen: 'matte', amount: 800, status: 'inProgress' }],
     placedTick,
     status: 'open',
     claims: [],
+    takenBy: null,
   }
 }
 
@@ -424,30 +425,30 @@ describe('consumption', () => {
   })
 
   it('values the stock at material cost', () => {
-    // 16 cans at $3, 24 oz of resin at $1, 60 scoops of powder at $1, 48 oz White at $1, 24 oz
-    // each of Yellow and Blue at $2: in the warehouse and up front together (5.10).
+    // 16 cans at $3, 48 oz of resin at $0.50, 60 scoops of powder at $1, 96 oz White at $0.50,
+    // 48 oz each of Yellow and Blue at $1: in the warehouse and up front together (5.10).
     expect(stockValue(suppliesOnHand(createGame(1)))).toBe(48 + 24 + 60 + 48 + 48 + 48)
     // 8.1: resin by the ounce (kept in hundredths), powder by the scoop.
-    expect(stockValue({ ...emptyStock(), resin: 800 })).toBe(8)
-    expect(stockValue({ ...emptyStock(), resin: 150 })).toBe(2)
+    expect(stockValue({ ...emptyStock(), resin: 1600 })).toBe(8)
+    expect(stockValue({ ...emptyStock(), resin: 300 })).toBe(2)
     expect(stockValue({ ...emptyStock(), powder: 8 })).toBe(8)
   })
 
   it("costs a can's resin by the ounce and its powder by the scoop (8.1)", () => {
     const none = { ounces: noOunces(), resin: 0, scoops: 0 }
     expect(materialCost(none)).toBe(CONFIG.pricing.canCost)
-    // Resin is kept in hundredths of an ounce at $1 an ounce; the total rounds once, half up.
-    expect(materialCost({ ...none, resin: 100 })).toBe(3 + 1)
-    expect(materialCost({ ...none, resin: 150 })).toBe(3 + 2)
-    expect(materialCost({ ...none, resin: 140 })).toBe(3 + 1)
+    // Resin is kept in hundredths of an ounce at $0.50 an ounce; the total rounds once, half up.
+    expect(materialCost({ ...none, resin: 200 })).toBe(3 + 1)
+    expect(materialCost({ ...none, resin: 300 })).toBe(3 + 2)
+    expect(materialCost({ ...none, resin: 280 })).toBe(3 + 1)
     // A scoop of matting powder is $1, whatever the can's amount.
     expect(materialCost({ ...none, scoops: 4 })).toBe(3 + 4)
-    // A full can of White Matte: the can, 4 scoops, 1 oz of resin and 2 oz of White ($1 each).
-    expect(materialCost({ ounces: toOunces({ white: 2 }), resin: 100, scoops: 4 })).toBe(
+    // A full can of White Matte: the can, 4 scoops ($4), 2 oz of resin ($1) and 4 oz of White ($2).
+    expect(materialCost({ ounces: toOunces({ white: 4 }), resin: 200, scoops: 4 })).toBe(
       3 + 4 + 1 + 2
     )
     expect(WHITE).toBe(10)
-    // Sky Blue Matte: 1.5 oz White ($1.50), 0.5 oz Blue ($1) and 1 oz resin: $10.50, so $11.
+    // Sky Blue Matte: 3 oz White ($1.50), 1 oz Blue ($1) and 2 oz resin ($1): $10.50, so $11.
     expect(SKY_BLUE).toBe(11)
     // Water is free.
     expect(mixedBaseContents('highGloss').cost).toBe(3 + 1)
@@ -475,7 +476,7 @@ describe('the books over several days and saves', () => {
         testCan('can-4', slot('mixer-1'), {
           ...mixedBaseContents('matte', SHORT),
           state: 'mixing',
-          ounces: toOunces({ white: 2 }),
+          ounces: toOunces({ white: 4 }),
           cost: MIXING,
         }),
         finished('can-5', 'WHT-01', slot('front-counter', 0)),
@@ -516,7 +517,7 @@ describe('the books over several days and saves', () => {
       tips: 5 + 3 + 2,
       walkOutTips: 1,
       materialCost: SKY_BLUE + WHITE,
-      // A Matte base with 2 oz of White poured out (8.1: all but the can), and a White can binned.
+      // A Matte base with 4 oz of White poured out (8.1: all but the can), and a White can binned.
       waste: MIXING - 3 + WHITE,
     }
     expect(money(s.day.stats)).toEqual(day1)
@@ -697,23 +698,26 @@ describe('the books over several days and saves', () => {
           s = ok(recordPurchase(s, { category: 'cans', amount: price }))
           s = { ...s, stock: { ...s.stock, emptyCans: s.stock.emptyCans + cans } }
           added += cans * CONFIG.pricing.canCost
-          const ounces = 8
-          s = ok(recordPurchase(s, { category: 'ingredients', amount: ounces }))
+          // 16 oz of White at $0.50.
+          const ounces = 16
+          s = ok(recordPurchase(s, { category: 'ingredients', amount: ounces / 2 }))
           const white = s.stock.ounces.white + toUnits(ounces)
           s = { ...s, stock: { ...s.stock, ounces: { ...s.stock.ounces, white } } }
-          added += ounces
-          const base = 16
-          s = ok(recordPurchase(s, { category: 'base', amount: 2 * base }))
+          added += ounces / 2
+          // 32 oz of resin at $0.50 and 16 scoops of powder at $1.
+          const resin = 32
+          const scoops = 16
+          s = ok(recordPurchase(s, { category: 'base', amount: resin / 2 + scoops }))
           s = {
             ...s,
             stock: {
               ...s.stock,
-              resin: s.stock.resin + toUnits(base),
-              powder: s.stock.powder + base,
+              resin: s.stock.resin + toUnits(resin),
+              powder: s.stock.powder + scoops,
             },
           }
           added +=
-            base * CONFIG.pricing.resinCostPerOunce + base * CONFIG.pricing.powderCostPerScoop
+            resin * CONFIG.pricing.resinCostPerOunce + scoops * CONFIG.pricing.powderCostPerScoop
           expect(recordPurchase(s, { category: 'storage', amount: s.cash + 1 }).ok).toBe(false)
           balanced(s)
           const restored = saveAndContinue(s, seed + day, CONFIG)
@@ -733,7 +737,7 @@ describe('the closing figures in saves', () => {
   it('count a can left in the mixer as work in progress, as it is', () => {
     let s = runUntil(open(createGame(6, SHORT)), 'results')
     const base = mixedBaseContents('matte', SHORT)
-    const ounces = toOunces({ white: 3 })
+    const ounces = toOunces({ white: 6 })
     s = {
       ...s,
       cans: [
@@ -748,7 +752,7 @@ describe('the closing figures in saves', () => {
     }
     const lobby = addLobbyPlayer(createLobbyAs('Rosa', 'teal'), 'p2', 'Theo')
     const campaign = captureCampaign(s, lobby, SHORT)!
-    // The can ($3), a Matte base (4 scoops and 1 oz of resin, $1 each) and 3 oz of White ($1 each).
+    // The can ($3), a Matte base (4 scoops, $4, and 2 oz of resin, $1) and 6 oz of White ($3).
     expect(campaign.storedCans.map((c) => c.cost)).toEqual([3 + 4 + 1 + 3])
     expect(campaign.closing).toEqual({ day: 1, storedValue: 0, workInProgress: 3 + 4 + 1 + 3 })
     expect(campaign.stock.ounces.white).toBe(s.stock.ounces.white)

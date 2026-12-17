@@ -84,7 +84,7 @@ describe('the supplier credit in the shop', () => {
     const { onCartChange } = dayPanel(state)
     const offer = screen.getByRole('region', { name: 'Supplier credit' })
     expect(offer).toHaveTextContent(
-      "You can't make any paint and can't afford supplies. The supplier offers credit: 5 empty cans, 8 oz Resin, 8 scoops Matting powder, 8 oz White, 8 oz Yellow, 8 oz Blue ($70), repaid from half of each of your next sales with a surcharge: $84 in all."
+      "You can't make any paint and can't afford supplies. The supplier offers credit: 5 empty cans, 16 oz Resin, 8 scoops Matting powder, 16 oz White, 16 oz Yellow, 16 oz Blue ($70), repaid from half of each of your next sales with a surcharge: $84 in all."
     )
     fireEvent.click(screen.getByRole('button', { name: 'Take supplier credit' }))
     expect(onCartChange).toHaveBeenCalledWith({ day: 1, step: 'open' }, 'credit', 0, 1)

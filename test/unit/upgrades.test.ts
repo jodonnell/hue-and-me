@@ -253,15 +253,12 @@ describe('the config as upgrades make it', () => {
 
   it.each([
     ['canSupply', (c: typeof CONFIG) => c.front.emptyCans, [6, 8, 10]],
-    ['canisters', (c: typeof CONFIG) => c.front.canisterOunces, [8, 12, 16]],
+    ['canisters', (c: typeof CONFIG) => c.front.canisterOunces, [16, 24, 32]],
     ['shoes', (c: typeof CONFIG) => c.movementSpeed, [4, 4.4, 4.8]],
-    // 8.5: mixers pour half as fast (from 2 and 3 oz/s), and the nozzles add half as much.
-    ['nozzles', (c: typeof CONFIG) => c.machines.mixer.pourOuncesPerSecond, [1, 1.2, 1.4]],
-    [
-      'nozzles',
-      (c: typeof CONFIG) => c.machines.advancedMixer.pourOuncesPerSecond,
-      [1.5, 1.7, 1.9],
-    ],
+    // 8.5: mixers pour half as fast (from 2 and 3 oz/s), and the nozzles add half as much; a can
+    // of 8 oz (from 4) then doubled every figure again.
+    ['nozzles', (c: typeof CONFIG) => c.machines.mixer.pourOuncesPerSecond, [2, 2.4, 2.8]],
+    ['nozzles', (c: typeof CONFIG) => c.machines.advancedMixer.pourOuncesPerSecond, [3, 3.4, 3.8]],
     ['bench', (c: typeof CONFIG) => c.customers.queuePatienceSeconds, [50, 60, 70]],
     // 8.5: from 120 s for one can.
     ['radio', (c: typeof CONFIG) => c.customers.productionPatienceSeconds[0], [180, 190, 200]],
@@ -327,16 +324,16 @@ describe('each upgrade in play', () => {
     expect(d.state.front.emptyCans).toBe(8)
   })
 
-  it('bigger canisters: a cartridge fills a canister to 12 oz', () => {
+  it('bigger canisters: a cartridge fills a canister to 24 oz', () => {
     const d = playing(owning('canisters'))
     const mixer = station(d.state, 'mixer')
     d.standAt('p1', 'cartridgeRack')
     d.interact('p1', 'takeSupply', { supply: 'white' })
     d.standAt('p1', 'mixer')
     d.interact('p1', 'installCartridge')
-    expect(canistersOf(d.state.front, mixer.id).white).toBe(toUnits(12))
-    expect(frontLimit('white', upgradedConfig(CONFIG, owning('canisters', 2)))).toBe(toUnits(16))
-    expect(canisterUnits(upgradedConfig(CONFIG, owning('canisters')))).toBe(1200)
+    expect(canistersOf(d.state.front, mixer.id).white).toBe(toUnits(24))
+    expect(frontLimit('white', upgradedConfig(CONFIG, owning('canisters', 2)))).toBe(toUnits(32))
+    expect(canisterUnits(upgradedConfig(CONFIG, owning('canisters')))).toBe(2400)
   })
 
   it('comfy shoes: players walk 4.4 and then 4.8 tiles a second', () => {
@@ -350,16 +347,17 @@ describe('each upgrade in play', () => {
     expect(next.players[0].x - start.players[0].x).toBe(220)
   })
 
-  it('quick-pour nozzles: every mixer pours 0.2 oz a second faster per tier', () => {
-    // 8.5: from 0.4 oz a second per tier, as mixers pour half as fast (1 oz a second, from 2).
+  it('quick-pour nozzles: every mixer pours 0.4 oz a second faster per tier', () => {
+    // 8.5 halved it (to 0.2 oz a second per tier, as mixers poured 1 oz a second, from 2); the
+    // 8 oz can doubled it back (mixers pour 2 oz a second).
     const game = createGame(1)
     const mixer = station(game, 'mixer')
-    expect(pourRate(mixer)).toBe(5)
-    expect(pourRate(mixer, upgradedConfig(CONFIG, owning('nozzles')))).toBe(6)
-    expect(pourRate(mixer, upgradedConfig(CONFIG, owning('nozzles', 2)))).toBe(7)
+    expect(pourRate(mixer)).toBe(10)
+    expect(pourRate(mixer, upgradedConfig(CONFIG, owning('nozzles')))).toBe(12)
+    expect(pourRate(mixer, upgradedConfig(CONFIG, owning('nozzles', 2)))).toBe(14)
     const advanced = { ...mixer, machine: 'advancedMixer' as const }
-    // 1.7 oz a second: 8.5 hundredths a tick, rounded to 9.
-    expect(pourRate(advanced, upgradedConfig(CONFIG, owning('nozzles')))).toBe(9)
+    // 3.4 oz a second: 17 hundredths a tick.
+    expect(pourRate(advanced, upgradedConfig(CONFIG, owning('nozzles')))).toBe(17)
   })
 
   it('waiting bench: customers queue 10 s longer', () => {
@@ -487,7 +485,7 @@ describe('the debug restock', () => {
     }
     const full = restock(low)
     expect(full.front.emptyCans).toBe(10)
-    expect(full.front.canisters.every((c) => c.ounces.white === toUnits(12))).toBe(true)
+    expect(full.front.canisters.every((c) => c.ounces.white === toUnits(24))).toBe(true)
     expect(restock({ ...low, upgrades: noUpgrades() }).front.emptyCans).toBe(6)
   })
 })
@@ -511,10 +509,10 @@ describe("the shop's effect lines", () => {
     const lines: [UpgradeId, number, number | null, string][] = [
       ['canSupply', 0, 0, 'Can supply holds 6 cans → 8 cans.'],
       ['canSupply', 2, null, 'Can supply holds 10 cans.'],
-      ['canisters', 0, 0, 'Canisters hold 8 oz → 12 oz.'],
+      ['canisters', 0, 0, 'Canisters hold 16 oz → 24 oz.'],
       ['shoes', 1, 1, 'Walk 4.4 tiles/s → 4.8 tiles/s.'],
-      // 8.5: from 2 oz/s → 2.4 oz/s.
-      ['nozzles', 0, 0, 'Mixers pour 1 oz/s → 1.2 oz/s.'],
+      // 8.5: from 2 oz/s → 2.4 oz/s, then 1 oz/s → 1.2 oz/s; the 8 oz can doubled it back.
+      ['nozzles', 0, 0, 'Mixers pour 2 oz/s → 2.4 oz/s.'],
       ['bench', 1, 1, 'Line patience 60 s → 70 s.'],
       // 8.5: from 120 s → 130 s.
       ['radio', 0, 0, 'Paint patience (1 can) 180 s → 190 s.'],

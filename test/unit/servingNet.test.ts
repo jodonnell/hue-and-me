@@ -50,12 +50,13 @@ function order(number: number, cans = 1): Order {
     items: Array.from({ length: cans }, () => ({
       color: 'BLU-02',
       sheen: 'matte' as const,
-      amount: 400,
+      amount: 800,
       status: 'ready' as const,
     })),
     placedTick: 0,
     status: 'open',
     claims: [],
+    takenBy: null,
   }
 }
 
@@ -107,7 +108,7 @@ describe('collection in snapshots', () => {
         orders: [
           {
             ...order(1),
-            items: [{ color: 'BLU-02', sheen: 'matte', amount: 400, status: 'toDo' }],
+            items: [{ color: 'BLU-02', sheen: 'matte', amount: 800, status: 'toDo' }],
           },
         ],
       },
@@ -138,7 +139,7 @@ describe('collection in snapshots', () => {
       expect(decodeSnapshotState(state, layout)).toBeNull()
     }
     // Two customers sent to the same collection spot.
-    const toDo = { color: 'BLU-02', sheen: 'matte', amount: 400, status: 'toDo' } as const
+    const toDo = { color: 'BLU-02', sheen: 'matte', amount: 800, status: 'toDo' } as const
     const two = {
       ...rest,
       customers: [
@@ -205,7 +206,7 @@ describe('serving across the desk in networked play', () => {
         orders: [
           {
             ...order(1),
-            items: [{ color: 'BLU-02', sheen: 'matte', amount: 400, status: 'inProgress' }],
+            items: [{ color: 'BLU-02', sheen: 'matte', amount: 800, status: 'inProgress' }],
           },
         ],
       },
@@ -256,7 +257,7 @@ describe('serving across the desk in networked play', () => {
         orders: [
           {
             ...order(1),
-            items: [{ color: 'BLU-02', sheen: 'matte', amount: 400, status: 'inProgress' }],
+            items: [{ color: 'BLU-02', sheen: 'matte', amount: 800, status: 'inProgress' }],
           },
         ],
       },

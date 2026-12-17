@@ -93,6 +93,7 @@ describe('sound cues from state changes', () => {
       placedTick: 101,
       status: 'open' as const,
       claims: [],
+      takenBy: null,
     }
     expect(kinds(soundCues(prev, later(prev, { orders: [order] }), 'p1'))).toEqual(['orderTaken'])
 

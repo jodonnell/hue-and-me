@@ -1,9 +1,9 @@
 import type { MixerPanelHud } from '@/src/session'
-import { amountParts, recipeUnits, type BaseLiquidId, type SheenId } from '@/src/sim'
+import { recipeUnits, type SheenId } from '@/src/sim'
 import { sheenName } from './prompts'
 
 /*
- * The base station panel's words and marks (8.2), apart from the panel so they can be tested on
+ * The base station panel's words (8.2), apart from the panel so they can be tested on
  * their own.
  */
 
@@ -37,16 +37,4 @@ export function baseTargets(panel: Readonly<MixerPanelHud>): BaseTarget[] {
 export function scoopText(scoops: number, sheen: SheenId | null): string {
   const count = `${scoops} scoop${scoops === 1 ? '' : 's'}`
   return sheen ? `${count} · ${sheenName(sheen)}` : count
-}
-
-/**
- * Where the cup's marks go for a base of `amount` (8.2: a quarter of it water, a quarter resin):
- * the water's level, then the resin's on top of it, in hundredths of an ounce.
- */
-export function baseMarks(amount: number): { id: BaseLiquidId; at: number }[] {
-  const parts = amountParts(amount)
-  return [
-    { id: 'water', at: parts.water },
-    { id: 'resin', at: parts.water + parts.resin },
-  ]
 }

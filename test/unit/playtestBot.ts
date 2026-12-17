@@ -538,12 +538,30 @@ function moveToward(
   }
   const offX = me.x - center(here.x, config)
   const offY = me.y - center(here.y, config)
+  // Straightening up walks towards the tile's centre; not when the partner shares the tile on
+  // that side, where it only pushes into them and neither can step aside (8 oz cans: a slow
+  // pair stuck in the warehouse doorway for days). Then it steps off along its way instead.
+  const partnerToward = (dx: number, dy: number) =>
+    state.players.some((p) => {
+      if (p.id === bot.id) return false
+      const t = tileOf(p, config)
+      return (
+        t.x === here.x &&
+        t.y === here.y &&
+        (dx === 0 || sign(p.x - me.x) === dx) &&
+        (dy === 0 || sign(p.y - me.y) === dy)
+      )
+    })
   if (next.x !== here.x) {
-    if (Math.abs(offY) > near) return { moveX: 0, moveY: sign(-offY) }
+    if (Math.abs(offY) > near && !partnerToward(0, sign(-offY))) {
+      return { moveX: 0, moveY: sign(-offY) }
+    }
     return { moveX: sign(next.x - here.x), moveY: 0 }
   }
   if (next.y !== here.y) {
-    if (Math.abs(offX) > near) return { moveX: sign(-offX), moveY: 0 }
+    if (Math.abs(offX) > near && !partnerToward(sign(-offX), 0)) {
+      return { moveX: sign(-offX), moveY: 0 }
+    }
     return { moveX: 0, moveY: sign(next.y - here.y) }
   }
   // Same tile: straighten up to its centre, the farther axis first.
@@ -634,7 +652,7 @@ function customerFor(state: GameState, can: Can, config: Config) {
 }
 
 /**
- * True if the supplies make this color and sheen now (with half an ounce to spare for pouring a
+ * True if the supplies make this color and sheen now (with an ounce to spare for pouring a
  * little over): customers order unlocked paint whether it's in stock or not (3.6), and the bots
  * skip what they can't make rather than wait for it. 5.10: counting what's up front and in the
  * warehouse (the bots fetch it); an ingredient from one mixer's canister or a fresh cartridge.
@@ -649,7 +667,7 @@ function canMake(state: GameState, color: string, sheen: SheenId, config: Config
     state.front.resin,
     Math.min(state.stock.resin, toUnits(config.front.resinOunces))
   )
-  if (resin < amountParts(full, config).resin + 50) return false
+  if (resin < amountParts(full, config).resin + 100) return false
   if (state.front.powder + state.stock.powder < scoopsForSheen(sheen, config)) return false
   if (state.front.emptyCans + state.stock.emptyCans <= 0) return false
   const recipe = paintTarget(catalog, full, config).ounces
@@ -660,7 +678,7 @@ function canMake(state: GameState, color: string, sheen: SheenId, config: Config
       Math.min(state.stock.ounces[id], toUnits(config.front.canisterOunces)),
       ...state.front.canisters.map((c) => c.ounces[id])
     )
-    return best >= recipe[id] + 50
+    return best >= recipe[id] + 100
   })
 }
 
@@ -686,9 +704,9 @@ function stockLow(state: GameState): boolean {
   const s = state.stock
   return (
     s.emptyCans < 2 ||
-    s.resin < 400 ||
+    s.resin < 800 ||
     s.powder < 8 ||
-    state.unlocks.ingredients.some((i) => s.ounces[i] < 800)
+    state.unlocks.ingredients.some((i) => s.ounces[i] < 1600)
   )
 }
 
@@ -1161,7 +1179,7 @@ export function runBots(
 
   /**
    * 8.5: mixed bases made ahead waiting on the stock shelf, with the sheen and the base of
-   * `amount` (water within a tenth of an ounce), that no bot is taking.
+   * `amount` (water within a fifth of an ounce), that no bot is taking.
    */
   function stockedBases(state: GameState, sheen?: SheenId, amount?: number): Can[] {
     const shelf = stockShelf(state)
@@ -1173,7 +1191,7 @@ export function runBots(
         c.location.stationId === shelf.id &&
         c.state === 'baseMixed' &&
         (sheen === undefined || c.sheen === sheen) &&
-        (water === undefined || Math.abs(c.water - water) <= 10) &&
+        (water === undefined || Math.abs(c.water - water) <= 20) &&
         !bots.some((b) => b.job?.canId === c.id)
     )
   }
@@ -1367,9 +1385,9 @@ export function runBots(
 
   /**
    * What has to be fetched before a can of `color` can be made at `mixer` (5.10): a case of
-   * cans, a cartridge of an ingredient its canister is short of (the recipe and half an ounce to
+   * cans, a cartridge of an ingredient its canister is short of (the recipe and an ounce to
    * spare), or (8.4) a resin cartridge or bag of powder for the base station (a full can's resin
-   * and half an ounce, the sheen's scoops; `sheen` `null` for a can whose base is made already).
+   * and an ounce, the sheen's scoops; `sheen` `null` for a can whose base is made already).
    * `null` if nothing is missing; `'wait'` if something is but it can't be fetched now (another
    * bot is on it).
    */
@@ -1383,7 +1401,7 @@ export function runBots(
     const need: ProductId[] = []
     if (state.front.emptyCans < 1) need.push('emptyCans')
     if (sheen !== null) {
-      if (state.front.resin < amountParts(recipeUnits(config), config).resin + 50) {
+      if (state.front.resin < amountParts(recipeUnits(config), config).resin + 100) {
         need.push('resin')
       }
       if (state.front.powder < scoopsForSheen(sheen, config)) need.push('powder')
@@ -1392,7 +1410,7 @@ export function runBots(
     const recipe = catalog ? paintTarget(catalog, recipeUnits(config), config).ounces : undefined
     const canisters = canistersOf(state.front, mixer.id)
     for (const id of INGREDIENT_IDS) {
-      if (recipe && recipe[id] > 0 && canisters[id] < recipe[id] + 50) need.push(id)
+      if (recipe && recipe[id] > 0 && canisters[id] < recipe[id] + 100) need.push(id)
     }
     if (need.length === 0) return null
     for (const product of need) {

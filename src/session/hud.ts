@@ -34,6 +34,7 @@ import {
   type Focus,
   type GameState,
   type PlayerId,
+  orderVisibleTo,
 } from '@/src/sim'
 import { colorCode, selectDayHud } from './hudDay'
 import type {
@@ -231,7 +232,7 @@ function mixerTargets(
   )
   const targets: MixerTargetHud[] = []
   for (const order of state.orders) {
-    if (order.status !== 'open') continue
+    if (order.status !== 'open' || !orderVisibleTo(order, playerId)) continue
     order.items.forEach((item, index) => {
       if (item.sheen !== can.sheen) return
       if (item.status === 'ready' || item.status === 'delivered') return
@@ -254,12 +255,12 @@ function mixerTargets(
 
 /**
  * The order items a base at the base station could be for (8.2): every open item no can is on
- * yet, the player's own orders first, then oldest first.
+ * yet on an order this player sees (`orderVisibleTo`), the player's own orders first, then oldest first.
  */
 function baseTargets(state: GameState, playerId: PlayerId): MixerTargetHud[] {
   const targets: MixerTargetHud[] = []
   for (const order of state.orders) {
-    if (order.status !== 'open') continue
+    if (order.status !== 'open' || !orderVisibleTo(order, playerId)) continue
     order.items.forEach((item, index) => {
       if (item.status !== 'toDo') return
       targets.push({
@@ -287,7 +288,8 @@ function rankTargets(targets: readonly MixerTargetHud[]): MixerTargetHud[] {
 }
 
 /**
- * The shared tickets: every order in state, oldest first, with its items' prices and statuses,
+ * The tickets this player sees (from the user: only the orders they took at the register, and
+ * any nobody took, `orderVisibleTo`), oldest first, with its items' prices and statuses,
  * the customer's patience in whole seconds (so the HUD changes once a second, not every tick)
  * and who claimed it.
  */
@@ -297,29 +299,31 @@ export function selectTickets(
   config: Config = CONFIG
 ): TicketHud[] {
   const stored = new Set(storedPaintMatches(state, config).map((m) => `${m.orderNumber}/${m.item}`))
-  return state.orders.map((order): TicketHud => {
-    const customer = state.customers.find((c) => c.id === order.customerId)
-    const seconds = (ticks: number) => Math.ceil(ticks / config.tickRate)
-    return {
-      orderNumber: order.number,
-      customerId: order.customerId,
-      items: order.items.map((item, index) => ({
-        color: item.color,
-        sheen: item.sheen,
-        amount: item.amount,
-        price: orderItemPrice(item, config),
-        status: item.status,
-        onShelf: stored.has(`${order.number}/${index}`),
-      })),
-      total: orderTotal(order, config),
-      status: ticketStatus(order),
-      patienceSeconds: customer ? seconds(customer.patience) : null,
-      patienceTotalSeconds: customer ? Math.max(1, seconds(customer.patienceTotal)) : 1,
-      mood: customer ? customerMood(customer, config) : null,
-      mine: order.claims.includes(playerId),
-      partners: order.claims.some((id) => id !== playerId),
-    }
-  })
+  return state.orders
+    .filter((order) => orderVisibleTo(order, playerId))
+    .map((order): TicketHud => {
+      const customer = state.customers.find((c) => c.id === order.customerId)
+      const seconds = (ticks: number) => Math.ceil(ticks / config.tickRate)
+      return {
+        orderNumber: order.number,
+        customerId: order.customerId,
+        items: order.items.map((item, index) => ({
+          color: item.color,
+          sheen: item.sheen,
+          amount: item.amount,
+          price: orderItemPrice(item, config),
+          status: item.status,
+          onShelf: stored.has(`${order.number}/${index}`),
+        })),
+        total: orderTotal(order, config),
+        status: ticketStatus(order),
+        patienceSeconds: customer ? seconds(customer.patience) : null,
+        patienceTotalSeconds: customer ? Math.max(1, seconds(customer.patienceTotal)) : 1,
+        mood: customer ? customerMood(customer, config) : null,
+        mine: order.claims.includes(playerId),
+        partners: order.claims.some((id) => id !== playerId),
+      }
+    })
 }
 
 /** The day's arrange grid with this player's own moves on their way or refused (6.8). */

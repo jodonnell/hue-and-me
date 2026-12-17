@@ -130,7 +130,9 @@ describe('the economy simulation', () => {
       const golds = late.filter((d) => d.rating === 'gold').length
       expect(golds).toBeGreaterThanOrEqual(4)
       // 7.3: at most 8 of 10 again (7.2 allowed 18 of 20 over both seeds, seed 2 gold on all 10).
-      expect(golds).toBeLessThanOrEqual(8)
+      // 8 oz cans: 9, as seed 2 got 9 once the ounces doubled; over seeds 1–6 it's 39 golds of 60
+      // against 38 before (seed 5 already had 9), so it's one day's noise.
+      expect(golds).toBeLessThanOrEqual(9)
     }
   })
 
@@ -172,11 +174,11 @@ describe('the economy simulation', () => {
           .filter((d) => d.day >= from && d.day <= to)
           .flatMap((d) => d.orders.flatMap((o) => o.amounts))
       // Days 1–2 are all full cans; from day 3 every smaller amount is ordered and sold.
-      expect(amounts(1, 2).every((a) => a === 400)).toBe(true)
+      expect(amounts(1, 2).every((a) => a === 800)).toBe(true)
       const sold = amounts(3, DAYS)
-      for (const ounces of [1, 2, 3]) expect(sold, `${ounces} oz`).toContain(ounces * 100)
+      for (const ounces of [2, 4, 6]) expect(sold, `${ounces} oz`).toContain(ounces * 100)
       // About 1 in 8 of the cans sold.
-      const small = sold.filter((a) => a < 400).length / sold.length
+      const small = sold.filter((a) => a < 800).length / sold.length
       expect(small).toBeGreaterThan(0.06)
       expect(small).toBeLessThan(0.2)
     }

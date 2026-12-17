@@ -432,7 +432,7 @@ describe('restocking online (5.10)', () => {
           ...game.front,
           emptyCans: 2,
           canisters: game.front.canisters.map((c, i) =>
-            i === 0 ? { ...c, ounces: { ...c.ounces, yellow: 300 } } : c
+            i === 0 ? { ...c, ounces: { ...c.ounces, yellow: 600 } } : c
           ),
         },
       },
@@ -482,7 +482,7 @@ describe('restocking online (5.10)', () => {
     expect(pair.guest.getHud().supplyPicker).toBeNull()
     expect(carrying(pair.host.state)).toBe('yellow')
 
-    // Install it: 8 oz from the warehouse, the 3 oz left in the canister lost (once).
+    // Install it: 16 oz from the warehouse, the 6 oz left in the canister lost (once).
     pair = await netGamePair({
       initialState: placed(pair.host.state, AT_MIXER),
       conditions: { latencyMs: 50 },
@@ -500,20 +500,20 @@ describe('restocking online (5.10)', () => {
         warehouse.ounces.yellow - toUnits(CONFIG.front.canisterOunces)
       )
     }
-    expect(pair.host.state.stats.waste).toBe(waste + 3 * 2)
+    expect(pair.host.state.stats.waste).toBe(waste + 6 * 1)
   })
 
   it('lets the guest fetch resin and powder for the base station, once each (8.4)', async () => {
     const AT_BASE_SHELF = { x: 16500, y: 2400 }
     const AT_BASE = { x: 2500, y: 2400 }
     const game = openGame(1)
-    // 8.5: the warehouse given a full starting stock of resin and powder (24 oz and 60 scoops),
-    // since the bigger canister and hopper (16 oz and 48 scoops, from 8 and 24) need more than
-    // the 8 oz and 12 scoops a new game leaves there.
+    // 8.5: the warehouse given a full starting stock of resin and powder (48 oz and 60 scoops),
+    // since the bigger canister and hopper (32 oz and 48 scoops, from 16 and 24) need more than
+    // the 16 oz and 12 scoops a new game leaves there.
     const start = placed(
       {
         ...game,
-        front: { ...game.front, resin: 200, powder: 5 },
+        front: { ...game.front, resin: 400, powder: 5 },
         stock: {
           ...game.stock,
           resin: toUnits(CONFIG.startingStock.resin),
@@ -559,8 +559,8 @@ describe('restocking online (5.10)', () => {
       expect(state.front.resin).toBe(resinFull)
       expect(state.stock.resin).toBe(warehouse.resin - resinFull)
     }
-    // The 2 oz left in the canister lost, once.
-    expect(pair.host.state.stats.waste).toBe(waste + 2 * CONFIG.pricing.resinCostPerOunce)
+    // The 4 oz left in the canister lost, once.
+    expect(pair.host.state.stats.waste).toBe(waste + 4 * CONFIG.pricing.resinCostPerOunce)
 
     // A bag of powder: only what the hopper is missing leaves the warehouse.
     pair = await netGamePair({

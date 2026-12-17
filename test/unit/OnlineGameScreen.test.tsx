@@ -78,7 +78,7 @@ describe('the online game screen', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Restock for today' }))
     expect(sendPanel).toHaveBeenLastCalledWith({ kind: 'restock', step: { day: 1, step: 'open' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add Resin, 8 oz' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Resin, 16 oz' }))
     expect(sendPanel).toHaveBeenLastCalledWith({
       kind: 'cartChange',
       step: { day: 1, step: 'open' },

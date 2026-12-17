@@ -147,7 +147,7 @@ export function canTags(state: GameState, config: Config = CONFIG): CanTag[] {
  */
 export interface ShelfCard {
   canId: string
-  /** "4 oz BLU-02 Sky Blue", "Custom mix" or "W1.2 B0.9 · 2.1 oz". */
+  /** "8 oz BLU-02 Sky Blue", "Custom mix" or "W2.4 B1.8 · 4.2 oz". */
   title: string
   /** The sheen's name ("Semi-Gloss"), or "No sheen", and the can's state if it isn't finished. */
   detail: string

@@ -226,7 +226,7 @@ describe('parseSave', () => {
       { ...storedCan(), sheen: 'glitter' },
       { ...storedCan(), sheen: undefined },
       { ...storedCan(), ounces: { white: 4 } },
-      { ...storedCan(), ounces: { ...NO_PAINT, white: 501 } }, // more than a can holds
+      { ...storedCan(), ounces: { ...NO_PAINT, white: 1001 } }, // more than a can holds
       { ...storedCan(), ounces: { ...NO_PAINT, white: 2.5 } }, // not whole hundredths
       { ...storedCan(), ounces: NO_PAINT }, // stored, yet no paint
       { ...storedCan(), cost: -1 },
@@ -358,7 +358,7 @@ describe('parseSave', () => {
         },
       }),
     })
-    expect(SAVE_FORMAT_VERSION).toBe(19)
+    expect(SAVE_FORMAT_VERSION).toBe(20)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -1005,7 +1005,7 @@ describe('format 12: fractions of an ounce (5.4)', () => {
     })
     setLogSink(() => {})
     try {
-      const over = { ...mixing, ounces: { ...NO_PAINT, white: 501 } }
+      const over = { ...mixing, ounces: { ...NO_PAINT, white: 1001 } }
       const left = parseSave(rawCampaign({ carriedCans: [over] }))
       expect(left.ok && left.save.campaign.carriedCans).toEqual([])
     } finally {
@@ -1029,7 +1029,7 @@ describe('format 13: the warehouse from the start (5.10)', () => {
         stock: {
           emptyCans: 4,
           sheens: { matte: 9, semiGloss: 2, eggshell: 7, satin: 0, highGloss: 0 },
-          ounces: { white: 2000, yellow: 1000, blue: 350, red: 900, black: 0 },
+          ounces: { white: 4000, yellow: 2000, blue: 700, red: 1800, black: 0 },
         },
         front: undefined,
       },
@@ -1041,7 +1041,7 @@ describe('format 13: the warehouse from the start (5.10)', () => {
     expect(parsed.save.version).toBe(SAVE_FORMAT_VERSION)
     expect(campaign.expansions).toBe(1)
     expect(campaign.unlocks.expansions).toEqual(['warehouse'])
-    // Up front: all 4 cans (6 would fit), and both mixers' canisters filled in turn: 8 oz each
+    // Up front: all 4 cans (6 would fit), and both mixers' canisters filled in turn: 16 oz each
     // while the warehouse has it (Red is locked, so it stays in the warehouse). Sheen units
     // are gone (format 18): the warehouse has the starting resin and powder instead, and the base
     // station's canister and hopper are filled from them (format 19).
@@ -1051,12 +1051,12 @@ describe('format 13: the warehouse from the start (5.10)', () => {
       ...baseFront(),
     })
     expect(campaign.front.canisters).toEqual([
-      { stationId: 'mixer-1', ounces: { white: 800, yellow: 800, blue: 350, red: 0, black: 0 } },
-      { stationId: 'mixer-2', ounces: { white: 800, yellow: 200, blue: 0, red: 0, black: 0 } },
+      { stationId: 'mixer-1', ounces: { white: 1600, yellow: 1600, blue: 700, red: 0, black: 0 } },
+      { stationId: 'mixer-2', ounces: { white: 1600, yellow: 400, blue: 0, red: 0, black: 0 } },
     ])
     expect(campaign.stock).toEqual({
       emptyCans: 0,
-      ounces: { white: 400, yellow: 0, blue: 0, red: 900, black: 0 },
+      ounces: { white: 800, yellow: 0, blue: 0, red: 1800, black: 0 },
       resin: startingStock().resin - baseFront().resin,
       powder: startingStock().powder - baseFront().powder,
     })
@@ -1126,17 +1126,17 @@ describe('format 14: arranging everything inside (6.8)', () => {
 })
 
 describe('format 17: orders in any size (7.2)', () => {
-  it('keeps a small can’s amount on the shelf: it loads as the 2 oz can it was', () => {
-    const small = { ...storedCan(), ...finishedCanContents('BLU-02', 'matte', CONFIG, 200) }
+  it('keeps a small can’s amount on the shelf: it loads as the 4 oz can it was', () => {
+    const small = { ...storedCan(), ...finishedCanContents('BLU-02', 'matte', CONFIG, 400) }
     const loaded = parseSave(rawCampaign({ storedCans: [{ ...small, state: 'stored' }] }))
     expect(loaded.ok).toBe(true)
     if (!loaded.ok) return
     const game = createGameFromCampaign(1, loaded.save.campaign)
     const [can] = game.cans
     expect(can).toMatchObject({ ounces: small.ounces, water: small.water, resin: small.resin })
-    expect(canAmount(can)).toBe(200)
-    expect(canMatchesItem(can, { color: 'BLU-02', sheen: 'matte', amount: 200 })).toBe(true)
-    expect(canMatchesItem(can, { color: 'BLU-02', sheen: 'matte', amount: 400 })).toBe(false)
+    expect(canAmount(can)).toBe(400)
+    expect(canMatchesItem(can, { color: 'BLU-02', sheen: 'matte', amount: 400 })).toBe(true)
+    expect(canMatchesItem(can, { color: 'BLU-02', sheen: 'matte', amount: 800 })).toBe(false)
   })
 })
 
@@ -1167,9 +1167,9 @@ describe('format 19: the base station’s own resin and powder (8.4)', () => {
     void _p
     const v18 = (stock: Record<string, unknown>) =>
       legacy({ ...raw(), version: 18, campaign: { ...old, front: front18, stock } })
-    // 8.5: 20 oz and 60 scoops (from 10 oz and 30), more than the bigger canister and hopper hold
-    // (16 oz and 48 scoops, from 8 and 24).
-    const parsed = parseSave(v18({ ...old.stock, resin: 2000, powder: 60 }))
+    // 8.5: 40 oz and 60 scoops (from 20 oz and 30), more than the bigger canister and hopper hold
+    // (32 oz and 48 scoops, from 16 and 24).
+    const parsed = parseSave(v18({ ...old.stock, resin: 4000, powder: 60 }))
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
     expect(parsed.save.campaign.front).toMatchObject({
@@ -1177,12 +1177,12 @@ describe('format 19: the base station’s own resin and powder (8.4)', () => {
       powder: CONFIG.front.powderScoops,
     })
     expect(parsed.save.campaign.stock).toMatchObject({
-      resin: 2000 - toUnits(CONFIG.front.resinOunces),
+      resin: 4000 - toUnits(CONFIG.front.resinOunces),
       powder: 60 - CONFIG.front.powderScoops,
     })
     // A warehouse with less than a canister or hopper's worth gives all it has.
-    const short = parseSave(v18({ ...old.stock, resin: 120, powder: 3 }))
-    expect(short.ok && short.save.campaign.front).toMatchObject({ resin: 120, powder: 3 })
+    const short = parseSave(v18({ ...old.stock, resin: 240, powder: 3 }))
+    expect(short.ok && short.save.campaign.front).toMatchObject({ resin: 240, powder: 3 })
     expect(short.ok && short.save.campaign.stock).toMatchObject({ resin: 0, powder: 0 })
     // A malformed stock is refused, never a crash.
     expect(() => parseSave(v18({ ...old.stock, resin: 'lots' }))).not.toThrow()
@@ -1192,10 +1192,10 @@ describe('format 19: the base station’s own resin and powder (8.4)', () => {
 
 describe('format 18: paint bases (8.1)', () => {
   it('keeps resin, powder, a mixed base on a shelf and a finished can carried', () => {
-    expect(SAVE_FORMAT_VERSION).toBe(19)
+    expect(SAVE_FORMAT_VERSION).toBe(20)
     const base = { stationId: 'shelf-1', slot: 0, ...mixedBaseContents('satin') }
     const finished = { playerId: 'p2' as const, ...finishedCanContents('BLU-02', 'eggshell') }
-    expect(finished).toMatchObject({ water: 100, resin: 100, scoops: 3, sheen: 'eggshell' })
+    expect(finished).toMatchObject({ water: 200, resin: 200, scoops: 3, sheen: 'eggshell' })
     const save = sampleSave({
       campaign: {
         ...sampleSave().campaign,
