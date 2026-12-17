@@ -408,30 +408,68 @@ describe('reflections drawn a frame ago', () => {
       setClearAlpha: nothing,
       setRenderTarget: nothing,
       clear: nothing,
-      render: nothing,
+      render: (_: Scene, camera: OrthographicCamera) => {
+        drawn = camera.clone()
+      },
     }
+    let drawn = new OrthographicCamera()
     const reflections = createReflections(renderer as never, mirror)
     const before = eyeFor({ scale: 0.8, offsetX: 600, offsetY: 100 })
     const after = eyeFor({ scale: 0.9, offsetX: 560, offsetY: 140 })
+    reflections.setSize(view.width, view.height)
     // Where a spot in front of the camera is in its mirror view: upside down.
     const seen = (eye: OrthographicCamera, x: number, y: number) => [
       (x - eye.left) / (eye.right - eye.left),
       (eye.top - y) / (eye.top - eye.bottom),
     ]
     reflections.render(new Scene(), before, [])
-    reflections.fit(before)
-    expect(mirror.uMirrorFit.value.toArray()).toEqual([1, 1, 0, 0])
-    reflections.fit(after)
-    const [sx, sy, dx, dy] = mirror.uMirrorFit.value.toArray()
-    for (const [x, y] of [
-      [0, 0],
-      [5, -3],
-      [-4, 6],
-    ]) {
-      const [u, v] = seen(after, x, y)
-      const [u0, v0] = seen(before, x, y)
-      expect(u * sx + dx).toBeCloseTo(u0)
-      expect(v * sy + dy).toBeCloseTo(v0)
+    for (const eye of [before, after]) {
+      reflections.fit(eye)
+      const [sx, sy, dx, dy] = mirror.uMirrorFit.value.toArray()
+      for (const [x, y] of [
+        [0, 0],
+        [5, -3],
+        [-4, 6],
+      ]) {
+        const [u, v] = seen(eye, x, y)
+        expect(u * sx + dx).toBeCloseTo((x - drawn.left) / (drawn.right - drawn.left))
+        expect(v * sy + dy).toBeCloseTo((-y - drawn.bottom) / (drawn.top - drawn.bottom))
+      }
+    }
+  })
+
+  it('keep their pixels in place on the floor as the camera moves, and cover all it sees', () => {
+    const view = { width: 1440, height: 900 }
+    const drawn: OrthographicCamera[] = []
+    const nothing = () => {}
+    let size = { width: 0, height: 0 }
+    const renderer = {
+      getClearAlpha: () => 1,
+      setClearAlpha: nothing,
+      setRenderTarget: (target: typeof size | null) => (size = target ?? size),
+      clear: nothing,
+      render: (_: Scene, camera: OrthographicCamera) => drawn.push(camera.clone()),
+    }
+    const reflections = createReflections(renderer as never, createMirror())
+    reflections.setSize(view.width, view.height)
+    for (const offsetX of [600, 600.4, 613.7, 688.1]) {
+      const eye = Object.assign(
+        new OrthographicCamera(),
+        frustumFor({ scale: 0.8, offsetX, offsetY: offsetX / 3 }, view)
+      )
+      reflections.render(new Scene(), eye, [])
+      const { left, right, top, bottom } = drawn.at(-1)!
+      expect(left).toBeLessThanOrEqual(eye.left)
+      expect(right).toBeGreaterThanOrEqual(eye.right)
+      expect(bottom).toBeLessThanOrEqual(-eye.top)
+      expect(top).toBeGreaterThanOrEqual(-eye.bottom)
+      // Moved by whole blocks of eight of its pixels, or not at all.
+      const block = ((right - left) / size.width) * 8
+      const moved = (left - drawn[0].left) / block
+      expect(moved).toBeCloseTo(Math.round(moved), 6)
+      const tall = ((top - bottom) / size.height) * 8
+      const rose = (bottom - drawn[0].bottom) / tall
+      expect(rose).toBeCloseTo(Math.round(rose), 6)
     }
   })
 })

@@ -23,14 +23,20 @@ import { PLACE } from './finishes'
 /** Boards across one tile of wooden floor. */
 export const BOARDS = 4
 
+/** The mirror picture has one pixel for this many of the real one's, across and down. */
+const COARSE = 3
+/** The softest blur reads the picture shrunk to blocks of this many of its pixels. */
+const BLOCK = 8
+
 /** What the floor materials read (shared by them all). */
 export interface Mirror {
   tMirror: { value: WebGLRenderTarget['texture'] | null }
   uMirrorOn: { value: number }
   uViewport: { value: Vector2 }
   /**
-   * From a place in this frame's mirror view (0..1) to the same one in the picture, which may have been
-   * drawn a frame ago, before the camera moved: how much to stretch (xy) and shift (zw) it.
+   * From a place in this frame's mirror view (0..1) to the same one in the picture, which covers a
+   * little more, and may have been drawn a frame ago, before the camera moved: how much to stretch (xy)
+   * and shift (zw) it.
    */
   uMirrorFit: { value: Vector4 }
 }
@@ -70,7 +76,6 @@ export function polish(
         if (uMirrorOn > 0.0) {
           vec2 at = gl_FragCoord.xy / uViewport;
           at.y = 1.0 - at.y;
-          at = at * uMirrorFit.xy + uMirrorFit.zw;
           // The grain and the joints bend it a little.
           at += (normal.xy - normalize(vNormal).xy) * 0.02;
           float dull = 1.0;
@@ -90,7 +95,7 @@ export function polish(
             float away = float(i) / 4.0;
             float weight = 1.0 - 0.7 * abs(away);
             vec2 step = vec2(away * 0.0012, away * 0.011);
-            seen += textureLod(tMirror, at + step, 0.5 + 1.6 * abs(away)) * weight;
+            seen += textureLod(tMirror, (at + step) * uMirrorFit.xy + uMirrorFit.zw, 0.5 + 1.6 * abs(away)) * weight;
             total += weight;
           }
           seen /= total;
@@ -121,19 +126,34 @@ export function createReflections(renderer: WebGLRenderer, mirror: Mirror): Refl
     magFilter: LinearFilter,
   })
   const under = new OrthographicCamera()
+  const { value: viewport } = mirror.uViewport
+  /** Enough whole blocks to cover `pixels` of the real picture wherever the first one starts. */
+  const covering = (pixels: number) => (Math.ceil(pixels / COARSE / BLOCK) + 1) * BLOCK
+  /**
+   * Where the mirror picture starts and ends along one side, given what the camera sees. It starts on a
+   * whole block counted from the store's corner, not the screen's, so as the camera moves the picture's
+   * pixels stay put on the floor: sliding over it, they'd make the reflections shimmer.
+   */
+  const span = (from: number, to: number, pixels: number): [number, number] => {
+    const pixel = ((to - from) / pixels) * COARSE
+    const start = Math.floor(from / (pixel * BLOCK)) * pixel * BLOCK
+    return [start, start + covering(pixels) * pixel]
+  }
   return {
     setSize(width, height) {
-      mirror.uViewport.value.set(width, height)
-      target.setSize(Math.max(1, Math.round(width / 3)), Math.max(1, Math.round(height / 3)))
+      viewport.set(width, height)
+      target.setSize(covering(width), covering(height))
     },
     render(scene, eye, hidden) {
       under.position.set(eye.position.x, -eye.position.y, eye.position.z)
       under.lookAt(0, 0, 0)
+      const [left, right] = span(eye.left, eye.right, viewport.x)
+      const [bottom, top] = span(-eye.top, -eye.bottom, viewport.y)
       Object.assign(under, {
-        left: eye.left,
-        right: eye.right,
-        top: -eye.bottom,
-        bottom: -eye.top,
+        left,
+        right,
+        top,
+        bottom,
         near: eye.near,
         far: eye.far,
       })
