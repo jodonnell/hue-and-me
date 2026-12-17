@@ -83,7 +83,7 @@ Dev builds also show **Restock** and **Spawn customer** buttons in the info pane
 
 ### Scripts
 
-These drive the game in Chrome and are not part of `pnpm test`. They need a dev server (run a second one beside yours with `pnpm exec vite --port 5310 --bypass-lock`) and `puppeteer-core`, installed outside the project (e.g. `npm i puppeteer-core` in a scratch folder, then run the script with `NODE_PATH` pointing at its `node_modules`, or copy the script there). `CHROME_PATH` overrides the Chrome location (default: the macOS app).
+These drive the game in Chrome and are not part of `pnpm test`. They need a dev server (run a second one beside yours with `pnpm exec vite --port 5310 --bypass-lock`) and `puppeteer-core`, installed outside the project (`npm i puppeteer-core` in a scratch folder, then copy the script there and run the copy: the scripts are ES modules, which ignore `NODE_PATH`). `CHROME_PATH` overrides the Chrome location (default: the macOS app).
 
 - `scripts/playtest-seats.mjs`: two seat tabs play a day (or several) together with real key presses, taking screenshots. Usage and options are at the top of the file, e.g. `node scripts/playtest-seats.mjs http://localhost:5310/ 1-2 5 120`.
 - `scripts/perf-stress.mjs`: the frame-rate check. Opens `?solo&stress=30`, waits for 30 customers, walks the player about and records frame times, at full speed and under 4× CPU throttling: `node scripts/perf-stress.mjs http://localhost:5310/ 30 8 1,4`. It prints fps and frame-time percentiles per run and fails if p95 is over 18.5 ms. `PERF_PROFILE=out.cpuprofile` saves a CPU profile.

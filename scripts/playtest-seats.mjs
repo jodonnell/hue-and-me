@@ -1,56 +1,82 @@
 /*
- * Scripted two-tab playtest (subtask 2.10, one interact key since 2.11): seat 1 (host) runs
- * production, seat 2 (guest) takes orders and delivers bundles from the pickup area. Since 2.12
- * the guest hands bundles over across the desk once their customer has walked up to collect
- * them (walking a bundle out only if they don't come), and the host walks the first finished can
- * of a one-can order straight out to its customer instead (for the walk-out tip). Both tabs
- * are driven with real key presses, Interact (E) only besides walking and the panels' keys;
- * positions are read from the dev-only `window.__hueFrame` hook so walking is closed-loop (BFS
- * over the store's tiles, one grid axis at a time), and every press is checked against the HUD
- * prompt. It exits 0 at the results of a day once `targetOrders` customers have been served in
- * all (5.10: counted from the stats, since customers also collect their paint by themselves).
+ * Scripted two-tab playtest (subtask 2.10, rewritten for the base station after Task 8): seat 1
+ * (host) runs production, seat 2 (guest) takes orders and delivers bundles from the pickup area.
+ * The guest hands bundles over across the desk once their customer has walked up to collect them
+ * (walking a bundle out only if they don't come), and the host walks the first finished can of a
+ * one-can order straight out to its customer instead (for the walk-out tip). Both tabs are driven
+ * with real key presses: Interact (E) besides walking, and the panels' own keys (digits to pour
+ * and scoop, Enter to take the can, Backspace to pour it away, Esc to leave it). Positions are
+ * read from the dev-only `window.__hueFrame` hook so walking is closed-loop (BFS over the store's
+ * tiles, one grid axis at a time), and every Interact press is checked against the HUD prompt
+ * first; every panel key is checked against the can it changes. It exits 0 at the results of a
+ * day once `targetOrders` customers have been served in all (counted from the stats, since
+ * customers also collect their paint by themselves).
+ *
+ * A can (8.1-8.5, the order the tutorial teaches): an empty can from the can supply into the base
+ * station; hold 1 for water and 2 for resin up to the item's base (a quarter of its amount each),
+ * and press 3 once per scoop of matting powder for its sheen; take it (Enter) to a shaker for the
+ * base's short shake; the mixed base into the mixer, where each pigment's key is held up to the
+ * recipe scaled to the item's amount; take it (Enter) to the lid station and hold E to lid and
+ * hammer it; then the full shake, and to the pickup area. Pours are closed-loop: a key is let go
+ * once what's in the can plus the pour's ease-out tail (worked out with the sim's own
+ * `nextPourFlow`, from `/src/sim/index.ts` loaded in the page) reaches the target, topped up with
+ * taps if short; a base or paint poured too far over is poured away (at the mixer that takes the
+ * base too, so the can starts again at the base station). Each can is kept to the order item it
+ * was started for; one left over from a day that ended mid-job goes on to an item it still fits,
+ * or in the bin.
  *
  * Days (3.1): both seats click Ready before opening and at the results, the host clicks "Open
  * the store" / "Next day", and the loops only work while the store is open or after hours.
- * `dayLength` (seconds open, dev-only `&daylen=`) shortens the day; default the full 4 minutes.
+ * `dayLength` (seconds open, dev-only `&daylen=`) shortens the day; default the full day. Before
+ * marking ready the guest presses the shop's "Restock for today/tomorrow" (5.8), so the host's
+ * "Next day" buys what the warehouse needs, and takes the supplier credit when the shop offers it.
  *
- * Unlocks (3.6): customers order any unlocked color and sheen, in stock or not, so the host only
- * starts items the stock can make (a unit of the sheen and every ounce of the recipe) and leaves
- * the rest. Before opening the day loop logs what's new today, and when the shop offers the
- * supplier credit the guest takes it. `PLAYTEST_PARAMS` adds dev URL parameters to both seats,
- * e.g. `&day=3&broke` to start on day 3 with no cash or supplies.
+ * Unlocks (3.6): customers order any unlocked color and sheen, so the host only starts items the
+ * stock can make (an empty can, the base's resin and the sheen's scoops, and every pigment's
+ * ounces, up front or in the warehouse) and leaves the rest. Before opening the day loop logs
+ * what's new today. `PLAYTEST_PARAMS` adds dev URL parameters to both seats, e.g. `&day=3&broke`
+ * to start on day 3 with no cash or supplies, or `&view=2d` for the flat store.
+ *
+ * Restocking (5.10, 8.4): production draws on the front supplies (the can supply, each mixer's
+ * canisters, and the base station's resin canister and powder hopper), refilled from the
+ * warehouse. Before starting an item the host fetches what it needs: a case of cans (unloaded at
+ * the can supply), a pigment cartridge (installed on the mixer), or from the base supply shelf a
+ * resin cartridge or a bag of matting powder (picked by number, 1 resin and 2 powder, installed or
+ * emptied at the base station). The guest, when it has nothing to deliver, tops up the can
+ * supply, the resin canister, the powder hopper and the mixer's canisters at their low marks
+ * (`<prefix>-guest-*` shots), and the host waits for what the guest is already bringing. A
+ * canister that runs dry mid-pour leaves the can where it is while the cartridge is fetched.
+ * The debug Restock in the game menu is only pressed when the warehouse can't make any item left
+ * to do (it refills the starting supplies only, so it never brings later pigments).
  *
  * Not part of `pnpm test`. Needs:
  * - a dev server (`pnpm dev`, or `pnpm exec vite --port 5310 --bypass-lock` beside one already running);
- * - `puppeteer-core`, installed separately (not a project dependency), e.g. in a scratch folder
- *   with `npm i puppeteer-core` and `NODE_PATH` pointing at its node_modules, or by copying
- *   this script there;
+ * - `puppeteer-core`, installed separately (not a project dependency): ESM ignores `NODE_PATH`,
+ *   so copy this script into a scratch folder that has it in its node_modules
+ *   (`npm i puppeteer-core` there) and run the copy;
  * - Chrome (`CHROME_PATH`, default the macOS app location).
  *
- * Usage: node scripts/playtest-seats.mjs [baseUrl] [ordersParam] [targetOrders] [dayLength]
- *   e.g. node scripts/playtest-seats.mjs http://localhost:5173/ 1-2 5 120
+ * Usage: node playtest-seats.mjs [baseUrl] [ordersParam] [targetOrders] [dayLength]
+ *   e.g. node playtest-seats.mjs http://localhost:5173/ 1-2 5 120
  * `PLAYTEST_DAYS=N` (3.7) also plays on until day N's results show, logging each day's totals,
- * e.g. `PLAYTEST_DAYS=4 node scripts/playtest-seats.mjs http://localhost:5310/ 1-2 8 40`.
+ * e.g. `PLAYTEST_DAYS=3 node playtest-seats.mjs http://localhost:5310/ 1-2 3 150` (a day much
+ * shorter than that leaves little time for two-can orders: one producer makes a can about every
+ * 30 s). `PLAYTEST_MINUTES` (default 15) is how long the whole run may take before it fails: a
+ * full day is about 5 minutes with its results, and since 8.5 day 1 brings 4 or 5 customers, so
+ * the default 5 served can take two days.
  * Screenshots go to `PLAYTEST_SHOTS` (default ./playtest-shots) as `<PLAYTEST_PREFIX>-*.png`
  * (default 211).
  *
- * Mid game (4.7, `PLAYTEST_MIDGAME=1`): start on a day the warehouse is unlocked, e.g.
- * `PLAYTEST_PARAMS='&day=5&cash=4000'`, and play that day; at its results the host adds the
- * warehouse to the shared cart and the guest a second shaker, both mark ready and the host's
- * "Next day" buys them; before opening the next day the host moves the new shaker onto the
- * warehouse floor in the Arrange tab, and during that day the host loads sealed cans into the
- * bought shaker first (walking through the warehouse door to it). The run finishes at the results of
- * the day a can went into the bought shaker, once `targetOrders` customers have been served in
- * all (counted from the stats: customers also collect paint by themselves since 4.4), e.g.
+ * Mid game (4.7, `PLAYTEST_MIDGAME=1`; since 5.10 the warehouse comes with the store, so only the
+ * shaker is bought): start on a later day with cash, e.g. `PLAYTEST_PARAMS='&day=5&cash=4000'`,
+ * and play that day; at its results the host adds a second shaker to the shared cart (Upgrades,
+ * Machines), both mark ready and the host's "Next day" buys it; before opening the next day the
+ * host moves the new shaker onto the warehouse floor in the Arrange tab, and during that day the
+ * host puts cans (bases or sealed paint) into the bought shaker first, walking through the
+ * warehouse door to it. The run finishes at the results of the day a can went into the bought
+ * shaker, once `targetOrders` customers have been served in all, e.g.
  * `PLAYTEST_MIDGAME=1 PLAYTEST_PARAMS='&day=5&cash=4000' PLAYTEST_PREFIX=47 \
- *   node scripts/playtest-seats.mjs http://localhost:5310/ 1-2 4 75`.
- *
- * Restocking (5.10): the warehouse is open from day 1 and production draws on the front
- * supplies (6 cans, a few of each sheen, an 8 oz canister per ingredient on each mixer). The host
- * fetches what an item needs from the warehouse first: a case of cans or of a sheen (unloaded at
- * the can or sheen supply) or a cartridge (installed on the mixer); the debug Restock button only
- * matters once the warehouse runs low. The guest, when it has nothing to deliver, carries a case
- * of cans to the front whenever the can supply is at its low mark (`<prefix>-guest-*` shots).
+ *   node playtest-seats.mjs http://localhost:5310/ 1-2 4 120`.
  */
 import { mkdirSync } from 'node:fs'
 import process from 'node:process'
@@ -67,7 +93,7 @@ const extraParams = process.env.PLAYTEST_PARAMS ?? ''
 // Days to play through to their results before finishing (3.7), as well as the orders.
 const minDays = Number(process.env.PLAYTEST_DAYS ?? 1)
 let resultsDay = 0
-// Mid game (4.7): buy the warehouse and a shaker, place it there, and use it.
+// Mid game (4.7): buy a shaker, place it in the warehouse, and use it.
 const midgame = process.env.PLAYTEST_MIDGAME === '1'
 /** The bought shaker's station id, once built. */
 let boughtShaker = null
@@ -77,7 +103,7 @@ let shopped = false
 let arranged = false
 /** Customers served (lifetime) at the last results. */
 let servedAtResults = 0
-const deadline = Date.now() + Number(process.env.PLAYTEST_MINUTES ?? 9) * 60 * 1000
+const deadline = Date.now() + Number(process.env.PLAYTEST_MINUTES ?? 15) * 60 * 1000
 
 const browser = await puppeteer.launch({
   executablePath:
@@ -96,20 +122,10 @@ const DIR_KEYS = {
   W: ['KeyW', 'KeyA'],
   E: ['KeyS', 'KeyD'],
 }
-const RECIPE_KEYS = {
-  white: 'Digit1',
-  yellow: 'Digit2',
-  blue: 'Digit3',
-  red: 'Digit4',
-  black: 'Digit5',
-}
-const SHEEN_KEYS = {
-  matte: 'Digit1',
-  semiGloss: 'Digit2',
-  eggshell: 'Digit3',
-  satin: 'Digit4',
-  highGloss: 'Digit5',
-}
+/** The base station's keys (8.2): water, resin, then a scoop of matting powder. */
+const BASE_KEYS = { water: 'Digit1', resin: 'Digit2', scoop: 'Digit3' }
+/** The base supply shelf's picker (8.4): resin cartridges, then bags of powder. */
+const BASE_SHELF_KEYS = { resin: 'Digit1', powder: 'Digit2' }
 const SCALE = 1000
 
 async function newPage(ctx, name) {
@@ -130,31 +146,39 @@ const text = async (page, sel) =>
   page.$eval(sel, (e) => e.innerText.replace(/\n/g, ' | ')).catch(() => '')
 const hud = (page) => text(page, '.player-hud')
 
+/**
+ * Loads the sim's own rules into the page (`window.__ptSim`, the same module the game uses), for
+ * the targets, the pour's tail and when a shaker is done.
+ */
+async function loadSim(page) {
+  await page.evaluate(async () => {
+    window.__ptSim = await import('/src/sim/index.ts')
+  })
+}
+
 /** The state the page draws, trimmed. */
 async function frame(page) {
   return page.evaluate(() => {
     const f = window.__hueFrame?.()
-    if (!f) return null
+    const sim = window.__ptSim
+    if (!f || !sim) return null
     const s = f.current
+    const config = sim.upgradedConfig(sim.CONFIG, s.upgrades)
     return {
       tick: s.tick,
       players: s.players.map((p) => ({
         id: p.id,
         x: p.x,
         y: p.y,
-        lock: p.mixerLock !== null,
+        lock: p.mixerLock ? { stationId: p.mixerLock.stationId } : null,
         carrying: p.carrying,
       })),
-      // The front supplies (5.10), canisters in ounces by mixer.
+      // The front supplies (5.10, 8.4): canisters in hundredths of an ounce by mixer.
       front: {
         emptyCans: s.front.emptyCans,
-        sheens: s.front.sheens,
-        canisters: Object.fromEntries(
-          s.front.canisters.map((c) => [
-            c.stationId,
-            Object.fromEntries(Object.entries(c.ounces).map(([k, v]) => [k, v / 100])),
-          ])
-        ),
+        resin: s.front.resin,
+        powder: s.front.powder,
+        canisters: Object.fromEntries(s.front.canisters.map((c) => [c.stationId, c.ounces])),
       },
       customers: s.customers.map((c) => ({
         id: c.id,
@@ -168,26 +192,23 @@ async function frame(page) {
         state: c.state,
         location: c.location,
         sheen: c.sheen,
-        // Ounces are kept in hundredths (5.4); in ounces here.
-        ounces: Object.fromEntries(Object.entries(c.ounces).map(([k, v]) => [k, v / 100])),
+        water: c.water,
+        resin: c.resin,
+        scoops: c.scoops,
+        ounces: c.ounces,
         assignment: c.assignment,
-        shakeTicks: c.shakeTicks,
+        // Shaken through (paint or a base), by the store's own shake times.
+        done: sim.shakingDone(c, config),
       })),
       day: { number: s.day.number, phase: s.day.phase, ticksLeft: s.day.ticksLeft },
       stats: s.stats,
       cash: s.cash,
-      stock: {
-        ...s.stock,
-        ounces: Object.fromEntries(Object.entries(s.stock.ounces).map(([k, v]) => [k, v / 100])),
-      },
+      // Hundredths of an ounce, scoops and cans in the warehouse.
+      stock: s.stock,
       creditOwed: s.creditOwed,
       newUnlocks: s.day.newUnlocks,
       unlockedColors: s.unlocks.colors.length,
-      unlocks: {
-        expansions: s.unlocks.expansions,
-        sheens: s.unlocks.sheens,
-        ingredients: s.unlocks.ingredients,
-      },
+      unlocks: { sheens: s.unlocks.sheens, ingredients: s.unlocks.ingredients },
     }
   })
 }
@@ -320,13 +341,31 @@ async function goTo(page, me, getTile, timeoutMs = 20000) {
   )
 }
 
+/** The direction keys from a station's work tile toward the station. */
+const TOWARD = { south: 'N', north: 'S', west: 'E', east: 'W' }
+
+/**
+ * Walks to a station's work tile and turns to it with a tap toward it (the focus goes by where a
+ * player faces: arriving sideways, the station beside it may be the one in front).
+ */
+async function goWork(page, me, st, timeoutMs = 20000) {
+  await goTo(page, me, workTile(st), timeoutMs)
+  await setKeys(page, DIR_KEYS[TOWARD[st.facing]])
+  await sleep(70)
+  await setKeys(page, [])
+  await sleep(60)
+  return true
+}
+
+const matches = (h, want) => (typeof want === 'string' ? h.includes(want) : want.test(h))
+
 /** Waits for the HUD to show `want` (string or RegExp), then presses `key`. */
 async function act(page, want, key, waitMs = 2500) {
   const started = Date.now()
   let h = ''
   while (Date.now() - started < waitMs) {
     h = await hud(page)
-    if (typeof want === 'string' ? h.includes(want) : want.test(h)) {
+    if (matches(h, want)) {
       await page.keyboard.press(key)
       await sleep(120)
       return true
@@ -334,14 +373,28 @@ async function act(page, want, key, waitMs = 2500) {
     await sleep(60)
   }
   await page.screenshot({ path: `${dir}/${prefix}-fail-${page.label}.png` })
-  throw new Error(`${page.label}: HUD never showed ${want}; it shows: ${h}`)
+  const f = await frame(page)
+  const at = f?.players.map(
+    (p) => `${p.id} at (${(p.x / SCALE).toFixed(2)}, ${(p.y / SCALE).toFixed(2)})`
+  )
+  throw new Error(`${page.label}: HUD never showed ${want}; it shows: ${h}; ${at?.join(', ')}`)
+}
+
+/** True if the HUD shows `want` within `waitMs` (no press). */
+async function shows(page, want, waitMs = 1500) {
+  const started = Date.now()
+  while (Date.now() - started < waitMs) {
+    if (matches(await hud(page), want)) return true
+    await sleep(60)
+  }
+  return false
 }
 
 /** Waits for the HUD to show `want`, then holds E until the lid station's can is sealed. */
 async function holdToSeal(page, want, lid) {
   const started = Date.now()
   let h = ''
-  while (!(typeof want === 'string' ? h.includes(want) : want.test(h))) {
+  while (!matches(h, want)) {
     if (Date.now() - started > 2500)
       throw new Error(`${page.label}: HUD never showed ${want}: ${h}`)
     await sleep(60)
@@ -350,8 +403,11 @@ async function holdToSeal(page, want, lid) {
   await page.keyboard.down('KeyE')
   await sleep(900)
   await shotOnce(page, 'host-hammering')
-  await untilState(page, (g) => inSlot(g, lid.id)?.state === 'sealed', 5000, 'sealed lid')
-  await page.keyboard.up('KeyE')
+  try {
+    await untilState(page, (g) => inSlot(g, lid.id)?.state === 'sealed', 6000, 'sealed lid')
+  } finally {
+    await page.keyboard.up('KeyE')
+  }
   await sleep(100)
 }
 
@@ -359,13 +415,14 @@ async function untilState(page, pred, waitMs, what) {
   const started = Date.now()
   while (Date.now() - started < waitMs) {
     const f = await frame(page)
-    if (pred(f)) return f
-    await sleep(100)
+    if (f && pred(f)) return f
+    await sleep(80)
   }
   throw new Error(`${page.label}: timed out waiting for ${what}`)
 }
 
 const station = (type) => LAYOUT.stations.find((s) => s.type === type)
+const stationById = (id) => LAYOUT.stations.find((s) => s.id === id)
 /** The tile a station is worked from (in front of its middle). */
 const workTile = (s) => {
   const midX = s.x + Math.floor((s.width - 1) / 2)
@@ -377,6 +434,9 @@ const workTile = (s) => {
 }
 const inSlot = (f, stationId) =>
   f.cans.find((c) => c.location.kind === 'slot' && c.location.stationId === stationId)
+const heldBy = (f, me) =>
+  f.cans.find((c) => c.location.kind === 'player' && c.location.playerId === me)
+const me1 = (f, me) => f.players.find((p) => p.id === me)
 
 let shots = 0
 async function shot(page, name) {
@@ -390,148 +450,226 @@ async function shotOnce(page, name) {
   await shot(page, name)
 }
 
-const COLORS = {}
-/** A full can's ounces (`CONFIG.canSizeOunces`), read with the catalog. */
-let canSizeOunces = 0
-const canOunces = () => canSizeOunces
-/**
- * `Can.shakeTicks` when a can is shaken (`shakeTicks(CONFIG)`, 300 at 15 s and 20 ticks a second),
- * read with the catalog. Every shaker counts its progress in a standard shaker's ticks (an express
- * shaker just adds more a tick), so this one number holds for the bought shakers too.
- */
-let shakenTicks = 0
-
-async function loadCatalog(page) {
-  // Recipes from the color book entries' aria labels would be fragile; read the code table instead.
-  const catalog = await page.evaluate(async () => {
-    const mod = await import('/src/sim/config.ts')
-    return {
-      colors: Object.fromEntries(mod.CONFIG.colors.map((c) => [c.code, c.recipe])),
-      canSizeOunces: mod.CONFIG.canSizeOunces,
-      shakenTicks: mod.shakeTicks(mod.CONFIG),
-    }
-  })
-  Object.assign(COLORS, catalog.colors)
-  canSizeOunces = catalog.canSizeOunces
-  shakenTicks = catalog.shakenTicks
+/** Opens a production panel's selector, or throws. */
+async function panel(page, selector) {
+  const found = await page.waitForSelector(selector, { timeout: 3000 }).catch(() => null)
+  if (!found) {
+    await page.screenshot({ path: `${dir}/${prefix}-fail-${page.label}.png` })
+    throw new Error(`${page.label}: ${selector} never opened; HUD: ${await hud(page)}`)
+  }
+  await sleep(120)
 }
 
-/** The binned can's item goes back on the to-do list, so the host makes it again. */
-function restartMakingItem() {
-  if (makingItem) startedItems.delete(makingItem)
-  makingItem = null
-}
-
-/**
- * True if the stock makes this item now: a unit of its sheen (one the picker has a key for) and
- * every ounce of its recipe (with keys for each ingredient), less what's still being poured.
- */
-function canMake(f, item) {
-  const recipe = COLORS[item.color]
-  if (!recipe || !SHEEN_KEYS[item.sheen]) return false
-  // 5.10: up front or in the warehouse (a case or a cartridge away).
-  if (!(f.stock.sheens[item.sheen] + f.front.sheens[item.sheen] > 0)) return false
-  if (f.stock.emptyCans + f.front.emptyCans <= 0) return false
-  const canisters = f.front.canisters[station('mixer').id] ?? {}
-  return Object.entries(recipe).every(
-    ([ing, oz]) =>
-      !oz ||
-      (RECIPE_KEYS[ing] &&
-        ((canisters[ing] ?? 0) >= oz || Math.min(f.stock.ounces[ing] ?? 0, CANISTER_OZ) >= oz))
-  )
-}
-
-/** A mixer canister's size and the can supply's low mark (`CONFIG.front`, 5.10). */
-const CANISTER_OZ = 8
-const LOW_CANS = 2
-
-/**
- * Fetches one case or cartridge from the warehouse (5.10): walks to its shelf, takes it (picking
- * it by number in the shelf's picker: the unlocked sheens or ingredients in order), and carries it
- * to the can supply, the sheen supply or the mixer to unload or install it.
- */
-async function fetchSupply(page, me, f, product, shotName) {
-  const sheen = SHEEN_KEYS[product] !== undefined
-  const cans = product === 'emptyCans'
-  const shelf = station(cans ? 'canCases' : sheen ? 'sheenCases' : 'cartridgeRack')
-  const to = station(cans ? 'canSupply' : sheen ? 'sheenSupply' : 'mixer')
-  const what = cans ? 'a case of cans' : sheen ? `a case of ${product}` : `a ${product} cartridge`
-  say(`${page.label}: fetching ${what}`)
-  await goTo(page, me, workTile(shelf), 30000)
-  const take = cans
-    ? 'Take a case of empty cans'
-    : sheen
-      ? 'Take a case of sheen'
-      : 'Take a cartridge'
-  await act(page, take, 'KeyE')
-  if (!cans) {
-    const list = sheen ? f.unlocks.sheens : f.unlocks.ingredients
-    await page.waitForSelector('.supply-picker', { timeout: 2000 }).catch(() => {})
-    await sleep(150)
-    await shotOnce(page, `${shotName}-picker`)
-    await page.keyboard.press(`Digit${list.indexOf(product) + 1}`)
+/** Esc, only while a production panel is open (with none, Esc opens the game menu). */
+async function closePanel(page) {
+  if (await page.$('.production-panel')) {
+    await page.keyboard.press('Escape')
     await sleep(200)
   }
-  await shotOnce(page, `${shotName}-carrying`)
-  await goTo(page, me, workTile(to), 30000)
-  await shotOnce(page, `${shotName}-prompt`)
-  await act(page, cans || sheen ? 'Unload the case' : 'Install the cartridge', 'KeyE')
-  await sleep(150)
-  await shotOnce(page, `${shotName}-done`)
 }
 
-/**
- * What an item needs fetched before it can be started (5.10), or null: a case of cans when the
- * can supply is empty, a case of its sheen when none is up front, or a cartridge for the first
- * ingredient the mixer's canister hasn't enough of.
- */
-function missingFor(f, item) {
-  if (f.front.emptyCans <= 0) return 'emptyCans'
-  if (!(f.front.sheens[item.sheen] > 0)) return item.sheen
-  const canisters = f.front.canisters[station('mixer').id] ?? {}
-  for (const [ing, oz] of Object.entries(COLORS[item.color])) {
-    if (oz && (canisters[ing] ?? 0) < oz - 0.05) return ing
-  }
-  return null
-}
+// ---- Recipes and pouring ---------------------------------------------------------------
 
 /**
- * Pours a color at the open mixer panel (5.4: hold to pour): holds each ingredient's canister key
- * until the can in the mixer has (about) the recipe's ounces of it, watching the drawn state.
+ * What a can for this item holds when right (8.1), from the sim: water, resin and each pigment
+ * in hundredths of an ounce, the sheen's scoops, and the item's tolerances.
  */
-async function pourRecipe(page, code, mixerId) {
-  const recipe = COLORS[code]
-  for (const ing of ['white', 'yellow', 'blue', 'red', 'black']) {
-    const want = recipe[ing] ?? 0
-    if (!want) continue
-    await page.keyboard.down(RECIPE_KEYS[ing])
-    const until = Date.now() + 8000
-    while (Date.now() < until) {
-      const can = (await frame(page)).cans.find(
-        (c) => c.location.kind === 'slot' && c.location.stationId === mixerId
-      )
-      if (!can || (can.ounces[ing] ?? 0) >= want - 0.05) break
-      await sleep(15)
+async function targetsFor(page, item) {
+  return page.evaluate(({ color, sheen, amount }) => {
+    const sim = window.__ptSim
+    const catalog = sim.colorByCode(color)
+    if (!catalog) return null
+    const t = sim.paintTarget(catalog, amount)
+    const tol = sim.tolerancesAt(amount)
+    return {
+      water: t.water,
+      resin: t.resin,
+      ounces: t.ounces,
+      scoops: sim.scoopsForSheen(sheen),
+      perfect: tol.perfect,
+      sale: tol.sale,
     }
-    await page.keyboard.up(RECIPE_KEYS[ing])
-    await sleep(120)
+  }, item)
+}
+
+/**
+ * The can in this player's open panel and the pour now: what's in it, whether paint is still
+ * flowing, and the hundredths of an ounce still to land if the key were let go now (the eased
+ * pour's tail, worked out with the sim's `nextPourFlow`) and in the next tick.
+ */
+async function pourInfo(page, me) {
+  return page.evaluate((me) => {
+    const sim = window.__ptSim
+    const s = window.__hueFrame().current
+    const lock = s.players.find((p) => p.id === me)?.mixerLock
+    if (!lock) return null
+    const can = s.cans.find(
+      (c) =>
+        c.location.kind === 'slot' &&
+        c.location.stationId === lock.stationId &&
+        c.location.slot === lock.slot
+    )
+    if (!can) return null
+    const config = sim.upgradedConfig(sim.CONFIG, s.upgrades)
+    const st = s.layout.stations.find((x) => x.id === lock.stationId)
+    const rate = sim.pourRate(st, config)
+    let tail = 0
+    let flow = lock.flow
+    for (let n = 0; flow && n < 200; n++) {
+      flow = sim.nextPourFlow(flow, null, config)
+      tail += flow ? sim.flowUnits(rate, flow.level) : 0
+    }
+    const step = lock.flow ? sim.flowUnits(rate, lock.flow.level) : 0
+    // What's left to pour of each: the base station's resin canister (water never runs out), or
+    // the mixer's canisters.
+    const left =
+      st.type === 'baseStation'
+        ? { water: 1e9, resin: s.front.resin }
+        : (s.front.canisters.find((c) => c.stationId === st.id)?.ounces ?? {})
+    return {
+      left,
+      tick: s.tick,
+      flowing: lock.flow !== null,
+      tail,
+      step,
+      water: can.water,
+      resin: can.resin,
+      scoops: can.scoops,
+      ounces: can.ounces,
+      state: can.state,
+      id: can.id,
+    }
+  }, me)
+}
+
+const amountIn = (info, id) => (id === 'water' || id === 'resin' ? info[id] : info.ounces[id])
+
+/** Waits for the open panel's pour to stop flowing; returns the last reading. */
+async function settled(page, me) {
+  let info = await pourInfo(page, me)
+  const until = Date.now() + 3000
+  while (info?.flowing && Date.now() < until) {
+    await sleep(25)
+    info = await pourInfo(page, me)
   }
+  return info
+}
+
+/**
+ * Holds `key` until the can's `id` (water, resin or a pigment) will come to about `want`
+ * hundredths of an ounce once the tail lands, then taps it up while it's short by more than `tol`.
+ * Returns the reading once it's settled (`null` if the panel closed).
+ */
+async function pourTo(page, me, id, key, want, tol) {
+  let info = await settled(page, me)
+  for (let attempt = 0; info && attempt < 5; attempt++) {
+    if (amountIn(info, id) >= want - tol) return info
+    // Its canister is empty: nothing to hold the key for (the caller fetches a cartridge).
+    if (!((info.left[id] ?? 0) > 0)) return { ...info, dry: true }
+    await page.keyboard.down(key)
+    const until = Date.now() + 15000
+    try {
+      while (Date.now() < until) {
+        await sleep(8)
+        info = await pourInfo(page, me)
+        if (!info || !((info.left[id] ?? 0) > 0)) break
+        if (amountIn(info, id) + info.tail + info.step / 2 >= want) break
+      }
+    } finally {
+      await page.keyboard.up(key)
+    }
+    info = await settled(page, me)
+  }
+  return info
+}
+
+/**
+ * At the open base station panel (8.2): pours the item's water and resin, adds the sheen's
+ * scoops, and pours it away to start again if anything's over (twice at most). Returns 'ok'
+ * when the base is right, 'failed', or the supply that ran out ('resin' or 'powder').
+ */
+async function prepareBase(page, me, t) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let info = await pourTo(page, me, 'water', BASE_KEYS.water, t.water, t.perfect / 2)
+    info = info && (await pourTo(page, me, 'resin', BASE_KEYS.resin, t.resin, t.perfect / 2))
+    if (info?.dry) return 'resin'
+    // Still short of either (a pour cut off): top it up on the next attempt.
+    if (info && (info.water < t.water - t.perfect || info.resin < t.resin - t.perfect)) continue
+    while (info && info.scoops < t.scoops) {
+      if ((await frame(page)).front.powder < 1) return 'powder'
+      const before = info.scoops
+      await page.keyboard.press(BASE_KEYS.scoop)
+      const until = Date.now() + 2000
+      while (info && info.scoops === before && Date.now() < until) {
+        await sleep(40)
+        info = await pourInfo(page, me)
+      }
+      if (info?.scoops === before) throw new Error(`${page.label}: a scoop of powder didn't go in`)
+    }
+    if (!info) return 'failed'
+    const over =
+      info.water > t.water + t.perfect || info.resin > t.resin + t.perfect || info.scoops > t.scoops
+    if (!over) {
+      say(
+        `host: base ${info.water / 100} oz water, ${info.resin / 100} oz resin, ${info.scoops} scoops (wanted ${t.water / 100}, ${t.resin / 100}, ${t.scoops})`
+      )
+      return 'ok'
+    }
+    say(`host: base over (water ${info.water}, resin ${info.resin}); pouring it away`)
+    await page.keyboard.press('Backspace')
+    await untilState(
+      page,
+      (g) => g.cans.find((c) => c.id === info.id)?.state === 'empty',
+      2000,
+      'the base poured away'
+    )
+  }
+  return 'failed'
+}
+
+/**
+ * At the open mixer panel: holds each pigment's canister key (numbered by the unlocked
+ * ingredients, in catalog order) up to the item's recipe. Returns 'ok', 'over' if any
+ * ingredient ended past the sale tolerance (the caller pours the can away), 'gone' if the panel
+ * closed, or the ingredient whose canister ran dry.
+ */
+async function pourPigments(page, me, t, unlocked) {
+  let info = null
+  for (const ing of unlocked) {
+    const want = t.ounces[ing] ?? 0
+    if (!want) continue
+    info = await pourTo(page, me, ing, `Digit${unlocked.indexOf(ing) + 1}`, want, t.perfect / 2)
+    if (!info) return 'gone'
+    if (info.dry) return ing
+  }
+  info = await settled(page, me)
+  if (!info) return 'gone'
+  const off = unlocked.map((ing) => (info.ounces[ing] ?? 0) - (t.ounces[ing] ?? 0))
+  say(
+    `host: poured ${unlocked.map((ing, i) => `${ing} ${(info.ounces[ing] ?? 0) / 100}${off[i] ? ` (${off[i] > 0 ? '+' : ''}${off[i] / 100})` : ''}`).join(', ')}`
+  )
+  return off.some((o) => o > t.sale) ? 'over' : 'ok'
 }
 
 // ---- Days ------------------------------------------------------------------------------
 
-/** Clicks the day panel's button with this exact label, if it's there and enabled. */
-async function clickButton(page, label) {
-  return page.evaluate((want) => {
-    const b = [...document.querySelectorAll('.day-panel button')].find(
-      (e) => e.textContent.trim() === want && !e.disabled
-    )
-    b?.click()
-    return Boolean(b)
-  }, label)
+/** Clicks the day panel's button with this exact label (or prefix), if it's there and enabled. */
+async function clickButton(page, label, prefix = false) {
+  return page.evaluate(
+    (want, startsWith) => {
+      const b = [...document.querySelectorAll('.day-panel button')].find((e) => {
+        const t = e.textContent.trim()
+        return (startsWith ? t.startsWith(want) : t === want) && !e.disabled
+      })
+      b?.click()
+      return Boolean(b)
+    },
+    label,
+    prefix
+  )
 }
 
-/** Clicks the day panel's tab with this label. */
+/** Clicks the day panel's tab (or Upgrades sub-tab) with this label. */
 async function clickTab(page, label) {
   const clicked = await page.evaluate((want) => {
     const tab = [...document.querySelectorAll('.day-panel [role="tab"]')].find(
@@ -544,77 +682,45 @@ async function clickTab(page, label) {
   await sleep(250)
 }
 
-/** Clicks the enabled button with this aria-label (a prefix if `prefix`). */
-async function clickLabelled(page, label, prefix = false) {
-  const clicked = await page.evaluate(
-    (want, startsWith) => {
-      const b = [...document.querySelectorAll('button')].find((e) => {
-        const l = e.getAttribute('aria-label') ?? ''
-        return !e.disabled && (startsWith ? l.startsWith(want) : l === want)
-      })
-      b?.click()
-      return Boolean(b)
-    },
-    label,
-    prefix
-  )
+/** Clicks the enabled button with this aria-label. */
+async function clickLabelled(page, label) {
+  const clicked = await page.evaluate((want) => {
+    const b = [...document.querySelectorAll('button')].find(
+      (e) => !e.disabled && e.getAttribute('aria-label') === want
+    )
+    b?.click()
+    return Boolean(b)
+  }, label)
   if (!clicked) throw new Error(`${page.label}: no enabled button "${label}"`)
   await sleep(250)
 }
 
 /**
- * Mid game (4.7), once per step: at the results of a day the warehouse is unlocked on, the host
- * adds the warehouse to the shared cart and the guest a shaker (the host's "Next day" buys both);
- * before opening the next day the host moves the bought shaker onto the warehouse floor.
+ * The guest presses "Restock for today/tomorrow" in the Supplies tab (5.8): the shared cart
+ * tops up what the warehouse needs, as far as the cash goes.
+ */
+async function restockCart(guest) {
+  await clickTab(guest, 'Supplies').catch(() => {})
+  if (await clickButton(guest, 'Restock for', true)) {
+    await sleep(300)
+    say(`guest: restock in the cart: ${await text(guest, '.shop-cart')}`)
+  }
+}
+
+/**
+ * Mid game (4.7), once per step: at the results the host adds a shaker to the shared cart (the
+ * host's "Next day" buys it); before opening the next day the host moves the bought shaker onto
+ * the warehouse floor in the Arrange tab.
  */
 async function midgameStep(host, guest, f) {
-  // The debug restock only refills the starting supplies: the guest buys the later sheens and
-  // ingredients (up to 8 units of each sheen, 24 oz of each ingredient) in the shared cart.
-  let added = 0
-  for (const sheen of f.unlocks.sheens) {
-    const name = { eggshell: 'Eggshell', satin: 'Satin', highGloss: 'High-Gloss' }[sheen]
-    if (!name) continue
-    if (!added) await clickTab(guest, 'Sheens')
-    for (let n = f.stock.sheens[sheen] ?? 0; n < 8; n++) {
-      if (
-        !(await clickLabelled(guest, `Add ${name}`).then(
-          () => true,
-          () => false
-        ))
-      )
-        break
-      added += 1
-    }
-  }
-  for (const ing of f.unlocks.ingredients) {
-    const name = { red: 'Red', black: 'Black' }[ing]
-    if (!name) continue
-    await clickTab(guest, 'Ingredients')
-    for (let oz = f.stock.ounces[ing] ?? 0; oz < 24; oz += 8) {
-      // Ingredient rows are labelled with their package ("Red, 8 oz").
-      if (
-        !(await clickLabelled(guest, `Add ${name},`, true).then(
-          () => true,
-          () => false
-        ))
-      )
-        break
-      added += 1
-    }
-  }
-  if (added) say(`guest: added ${added} packages of later supplies to the cart`)
-  if (f.day.phase === 'results' && !shopped && f.unlocks.expansions.includes('warehouse')) {
+  if (f.day.phase === 'results' && !shopped) {
     shopped = true
-    await clickTab(host, 'Expansion')
-    await clickLabelled(host, 'Add Warehouse')
-    await shot(host, 'host-cart-warehouse')
-    await clickTab(guest, 'Equipment')
-    await clickLabelled(guest, 'Add Shaker')
+    await clickTab(host, 'Upgrades')
+    await clickTab(host, 'Machines')
+    await clickLabelled(host, 'Add Shaker')
     await sleep(300)
-    await shot(guest, 'guest-cart-shaker')
-    const cart = await text(host, '.shop-cart')
-    say(`shop: host added the warehouse, guest a shaker; cart: ${cart}`)
-    await clickTab(host, 'Results').catch(() => {})
+    await shot(host, 'host-cart-shaker')
+    say(`shop: host added a shaker; cart: ${await text(host, '.shop-cart')}`)
   }
   if (f.day.phase === 'beforeOpening' && shopped && !arranged) {
     arranged = true
@@ -624,38 +730,40 @@ async function midgameStep(host, guest, f) {
     // expansions' doorways are further out); the warehouse floor is east of it.
     const doors = layout.tiles.flatMap((t, i) => (t.area === 'doorway' ? [i % layout.width] : []))
     const wall = Math.min(...doors)
-    if (!bought || !doors.length) throw new Error('the warehouse and shaker were not built')
+    if (!bought || !doors.length) throw new Error('the shaker was not built')
     boughtShaker = bought.id
-    say(`built: ${bought.id} at (${bought.x}, ${bought.y}) facing ${bought.facing}; warehouse open`)
+    say(`built: ${bought.id} at (${bought.x}, ${bought.y}) facing ${bought.facing}`)
     await clickTab(host, 'Arrange')
-    await clickLabelled(host, 'Choose Shaker', true)
+    await shot(host, 'host-arrange')
+    const picked = await host.evaluate((id) => {
+      const b = document.querySelector(`.arrange-station[data-station="${id}"]`)
+      b?.click()
+      return Boolean(b)
+    }, bought.id)
+    if (!picked) throw new Error(`no ${bought.id} in the Arrange tab`)
+    await sleep(300)
     // The first tile on the warehouse floor (east of the store's wall) where it fits.
     const spot = await host.evaluate((wall) => {
-      const tiles = [...document.querySelectorAll('.arrange-tile')]
-        .map((e) => {
-          const m = /column (\d+), row (\d+): fits$/.exec(e.getAttribute('aria-label') ?? '')
-          return m
-            ? { label: e.getAttribute('aria-label'), x: Number(m[1]), y: Number(m[2]) }
-            : null
-        })
-        .filter((t) => t && t.x > wall)
-      return tiles[0] ?? null
+      const tile = [...document.querySelectorAll('.arrange-tile.fits')].find(
+        (e) => Number(e.dataset.tile.split(',')[0]) > wall
+      )
+      tile?.click()
+      return tile?.dataset.tile ?? null
     }, wall)
     if (!spot) throw new Error('no place for the shaker in the warehouse')
-    await shot(host, 'host-arrange-choose')
-    await clickLabelled(host, spot.label)
-    await sleep(300)
+    await sleep(400)
     await shot(host, 'host-arrange-moved')
-    const moved = (await layoutOf(host)).stations.find((s) => s.id === boughtShaker)
+    LAYOUT = await layoutOf(host)
+    const moved = stationById(boughtShaker)
     say(`host moved ${boughtShaker} to (${moved.x}, ${moved.y}) facing ${moved.facing}`)
     if (moved.x <= wall) throw new Error('the shaker did not move into the warehouse')
-    LAYOUT = await layoutOf(host)
   }
 }
 
 /**
- * Before opening and at the results: both seats mark ready, then the host confirms. Runs beside
- * the work loops for the whole playtest, screenshotting each phase once per day.
+ * Before opening and at the results: the guest restocks the cart, both seats mark ready, then
+ * the host confirms. Runs beside the work loops for the whole playtest, screenshotting each phase
+ * once per day.
  */
 async function dayLoop(host, guest) {
   const logged = new Set()
@@ -687,12 +795,14 @@ async function dayLoop(host, guest) {
           }
           if (f.creditOwed > 0) say('supplier credit owed:', f.creditOwed)
           if (midgame) await midgameStep(host, guest, f)
+          await restockCart(guest)
           // Stuck (no paint can be made, no cash for supplies): take the supplier credit.
           if (await clickButton(guest, 'Take supplier credit')) {
             say('guest: took the supplier credit')
             await shotOnce(guest, `day${f.day.number}-credit`)
             await sleep(400)
           }
+          await shotOnce(guest, `day${f.day.number}-${phase}-guest-shop`)
         }
         await clickButton(host, 'Ready')
         await clickButton(guest, 'Ready')
@@ -724,32 +834,207 @@ async function resilient(loop, page) {
       if (stop || !f || f.day.phase === 'open') throw e
       say(`${page.label}: interrupted by ${f.day.phase}: ${e.message}`)
       await setKeys(page, []).catch(() => {})
-      await page.keyboard.up('KeyE').catch(() => {})
+      for (const k of ['KeyE', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'])
+        await page.keyboard.up(k).catch(() => {})
     }
   }
+}
+
+// ---- Supplies ----------------------------------------------------------------------------
+
+/** Where a carried supply goes, and the prompt it's put in with (5.10, 8.4). */
+function supplyDestination(product) {
+  if (product === 'emptyCans') return { to: station('canSupply'), prompt: 'Unload the case' }
+  if (product === 'resin') {
+    return { to: station('baseStation'), prompt: 'Install the resin cartridge' }
+  }
+  if (product === 'powder') return { to: station('baseStation'), prompt: 'Empty the bag' }
+  return { to: station('mixer'), prompt: 'Install the cartridge' }
+}
+const shelfFor = (product) =>
+  station(
+    product === 'emptyCans'
+      ? 'canCases'
+      : product === 'resin' || product === 'powder'
+        ? 'baseShelf'
+        : 'cartridgeRack'
+  )
+
+/** Takes a carried supply to where it goes (or back to its shelf if it can't go in). */
+async function deliverSupply(page, me, product, shotName) {
+  const { to, prompt } = supplyDestination(product)
+  await goWork(page, me, to, 30000)
+  await shotOnce(page, `${shotName}-prompt`)
+  // The partner may have the station's panel open: wait a while for it to take the supply.
+  if (await shows(page, prompt, 12000)) {
+    await act(page, prompt, 'KeyE')
+    await sleep(150)
+    await shotOnce(page, `${shotName}-done`)
+    return true
+  }
+  say(`${page.label}: couldn't put the ${product} in (${await hud(page)}); putting it back`)
+  await goWork(page, me, shelfFor(product), 30000)
+  await act(page, 'Put it back on the shelf', 'KeyE')
+  return false
+}
+
+/**
+ * Fetches one case, cartridge or bag from the warehouse (5.10, 8.4): walks to its shelf, takes it
+ * (picking it by number where the shelf has a picker), and carries it to the can supply, the
+ * mixer or the base station to unload, install or empty it.
+ */
+async function fetchSupply(page, me, f, product, shotName) {
+  const shelf = shelfFor(product)
+  const what =
+    product === 'emptyCans'
+      ? 'a case of cans'
+      : product === 'powder'
+        ? 'a bag of matting powder'
+        : `a ${product} cartridge`
+  say(`${page.label}: fetching ${what}`)
+  await goWork(page, me, shelf, 30000)
+  if (product === 'emptyCans') {
+    await act(page, 'Take a case of empty cans', 'KeyE')
+  } else {
+    const base = product === 'resin' || product === 'powder'
+    await act(page, base ? 'Take resin or powder' : 'Take a cartridge', 'KeyE')
+    await panel(page, '.supply-picker')
+    await shotOnce(page, `${shotName}-picker`)
+    await page.keyboard.press(
+      base ? BASE_SHELF_KEYS[product] : `Digit${f.unlocks.ingredients.indexOf(product) + 1}`
+    )
+  }
+  await untilState(page, (g) => me1(g, me).carrying === product, 2000, `${what} in hand`)
+  await shotOnce(page, `${shotName}-carrying`)
+  return deliverSupply(page, me, product, shotName)
 }
 
 // ---- Host: production -------------------------------------------------------------------
 
 let stop = false
+/** Order items (`order/index`) a can was started for. */
 const startedItems = new Set()
-/** The item (`order/index`) the host's can in hands or in the mixer is for, if any. */
-let makingItem = null
+/** The order item each of the host's cans is for, by can id. */
+const canFor = new Map()
 let hostCans = 0
 let hostWalkedOut = false
+let lastDebugRestock = 0
+/** Supplies that wouldn't go in up front lately (e.g. a cartridge with more left in the canister than the warehouse holds), by product: when to try again. */
+const blockedUntil = new Map()
 
-/** The open one-can order a finished can is exactly right for, if any. */
-function oneCanOrderFor(f, can) {
-  return f.orders.find(
-    (o) =>
-      o.status === 'open' &&
-      o.items.length === 1 &&
-      o.items[0].status !== 'delivered' &&
-      o.items[0].sheen === can.sheen &&
-      ['white', 'yellow', 'blue', 'red', 'black'].every(
-        (i) => Math.abs((COLORS[o.items[0].color]?.[i] ?? 0) - can.ounces[i]) <= 0.75
-      )
+const itemKey = (it) => `${it.order}/${it.index}`
+/** The order item, if its order is still open and it isn't ready or delivered yet. */
+function liveItem(f, it) {
+  if (!it) return null
+  const order = f.orders.find((o) => o.number === it.order && o.status === 'open')
+  const item = order?.items[it.index]
+  return item && (item.status === 'toDo' || item.status === 'inProgress') ? it : null
+}
+/** Items to do that no can has been started for, oldest first. */
+function freeItems(f) {
+  return f.orders.flatMap((o) =>
+    o.status !== 'open'
+      ? []
+      : o.items
+          .map((it, index) => ({ ...it, order: o.number, index }))
+          .filter((it) => it.status === 'toDo' && !startedItems.has(itemKey(it)))
   )
+}
+
+/**
+ * Supplies an item needs up front that aren't there (5.10, 8.4), most urgent first: an empty
+ * can, the base's resin (and half an ounce over), the sheen's scoops, each pigment (and half an
+ * ounce over, after what the cans already on their way to the mixer will take, `reserved`).
+ * `t` is the item's targets.
+ */
+function missingFor(f, t, unlocked, reserved = {}) {
+  const need = []
+  if (f.front.emptyCans < 1) need.push('emptyCans')
+  if (f.front.resin < t.resin + 50) need.push('resin')
+  if (f.front.powder < t.scoops) need.push('powder')
+  const canisters = f.front.canisters[station('mixer').id] ?? {}
+  for (const ing of unlocked) {
+    const want = t.ounces[ing] ?? 0
+    if (want && (canisters[ing] ?? 0) < want + (reserved[ing] ?? 0) + 50) need.push(ing)
+  }
+  return need
+}
+
+/** True if the warehouse holds what every missing supply needs (a case, cartridge or bag). */
+function canFetch(f, need) {
+  return need.every((p) =>
+    p === 'emptyCans'
+      ? f.stock.emptyCans > 0
+      : p === 'resin' || p === 'powder'
+        ? f.stock[p] > 0
+        : (f.stock.ounces[p] ?? 0) > 0
+  )
+}
+
+/** The debug Restock (in the game menu, dev only): fills the warehouse's starting supplies. */
+async function debugRestock(page) {
+  if (Date.now() - lastDebugRestock < 30000) return false
+  lastDebugRestock = Date.now()
+  say('host: nothing left in the warehouse for the items to do; Restock (debug)')
+  await closePanel(page)
+  const opened = await page.evaluate(() => {
+    const b = [...document.querySelectorAll('.hud-buttons button')].find((e) =>
+      e.textContent.trim().startsWith('Menu')
+    )
+    b?.click()
+    return Boolean(b)
+  })
+  // The info panel minimized: Esc opens the menu too (no panel is open now).
+  if (!opened) await page.keyboard.press('Escape')
+  await sleep(300)
+  const [b] = await page.$$('xpath/.//button[contains(., "Restock (debug)")]')
+  await b?.click()
+  await sleep(200)
+  await shotOnce(page, 'host-debug-restock')
+  // Resume (Esc closes the menu).
+  await page.keyboard.press('Escape')
+  await sleep(300)
+  return Boolean(b)
+}
+
+/** Every shaker, the bought one first (4.7: the host uses it whenever it's free). */
+const shakers = () =>
+  LAYOUT.stations
+    .filter((st) => st.type === 'shaker')
+    .sort((a, b) => (b.id === boughtShaker) - (a.id === boughtShaker))
+
+const freeShaker = (f) => shakers().some((st) => !inSlot(f, st.id))
+/**
+ * True if a base may go in a shaker now: one is free, and once mixed the base can go on to the
+ * mixer (it's free, or its can can go on to the lid station). A mixed base waiting in a shaker
+ * for a mixer that can't empty would hold up the sealed paint behind it.
+ */
+const baseMayShake = (f) =>
+  freeShaker(f) && (!inSlot(f, station('mixer').id) || !inSlot(f, station('lidStation').id))
+/** Cans whose pigments are poured, waiting in the mixer for the lid station. */
+const pouredCans = new Set()
+
+/** Puts the held can (a base or sealed paint) in a free shaker. False if none is free. */
+async function loadShaker(page, me, f) {
+  const free = shakers().find((st) => !inSlot(f, st.id))
+  if (!free) return false
+  await goWork(page, me, free, 30000)
+  if (!(await shows(page, 'Put in the shaker'))) {
+    say(`host: no "Put in the shaker" at ${free.id}: ${await hud(page)}`)
+    return false
+  }
+  await act(page, 'Put in the shaker', 'KeyE')
+  await sleep(300)
+  const g = await frame(page)
+  const can = inSlot(g, free.id)
+  if (free.id === boughtShaker) {
+    if (can && !boughtUsedOn) {
+      boughtUsedOn = g.day.number
+      say(`host: put a can in the bought shaker ${free.id} in the warehouse (day ${g.day.number})`)
+    }
+    await shotOnce(page, 'host-warehouse-shaker')
+  } else await shotOnce(page, can?.state === 'baseShaking' ? 'host-base-shake' : 'host-shaking')
+  return true
 }
 
 /**
@@ -764,6 +1049,10 @@ async function walkOutTo(page, me, n) {
     g.customers.find((c) => c.orderNumber === n && c.phase === 'waiting')?.tile
   if (!(await goTo(page, me, customerTile, 30000))) return false
   await shotOnce(page, 'host-walk-out-prompt')
+  if (!(await shows(page, `to customer #${n}`))) {
+    say(`host: customer #${n} won't take it: ${await hud(page)}`)
+    return false
+  }
   const before = (await frame(page)).cash
   await act(page, `to customer #${n}`, 'KeyE')
   await sleep(250)
@@ -777,213 +1066,419 @@ async function walkOutTo(page, me, n) {
 }
 
 /** Takes the carried can to the bin and throws it away. */
-async function throwAway(page, me) {
-  await goTo(page, me, workTile(station('disposalBin')))
+async function throwAway(page, me, why) {
+  say(`host: throwing a can away (${why})`)
+  await goWork(page, me, station('disposalBin'))
   await act(page, 'Throw the can away', 'KeyE')
   await act(page, 'Press again to confirm', 'KeyE')
+}
+
+/**
+ * A base (or empty can) whose item went away (the customer gave up, or a day ended mid-job):
+ * another item still to do that it fits, else `null`. An empty can fits any; a base, an item of
+ * the same amount (and, mixed, the same sheen; unmixed, as many scoops or more).
+ */
+async function adopt(page, f, can) {
+  for (const it of freeItems(f)) {
+    if (can.state === 'empty') return it
+    if (can.state !== 'base' && can.state !== 'baseMixed') return null
+    const t = await targetsFor(page, it)
+    if (
+      !t ||
+      Math.abs(can.water - t.water) > t.perfect ||
+      Math.abs(can.resin - t.resin) > t.perfect
+    )
+      continue
+    if (can.state === 'baseMixed' ? can.sheen === it.sheen : can.scoops <= t.scoops) return it
+  }
+  return null
+}
+
+/** The item this can is for (adopting another if its own went away), or `null`. */
+async function itemFor(page, f, can) {
+  const own = liveItem(f, canFor.get(can.id))
+  if (own) return own
+  if (canFor.has(can.id)) say(`host: ${can.id}'s order item went away`)
+  const other = await adopt(page, f, can)
+  if (other) {
+    startedItems.add(itemKey(other))
+    canFor.set(can.id, other)
+    say(`host: ${can.id} (${can.state}) goes on to #${other.order} (item ${other.index + 1})`)
+    return other
+  }
+  canFor.delete(can.id)
+  return null
+}
+
+/** True if the can in this player's open panel sells as the item's color at its amount. */
+async function sellsAsItem(page, me, item) {
+  return page.evaluate(
+    (me, { color, amount }) => {
+      const sim = window.__ptSim
+      const s = window.__hueFrame().current
+      const lock = s.players.find((p) => p.id === me)?.mixerLock
+      const can =
+        lock &&
+        s.cans.find(
+          (c) =>
+            c.location.kind === 'slot' &&
+            c.location.stationId === lock.stationId &&
+            c.location.slot === lock.slot
+        )
+      const catalog = sim.colorByCode(color)
+      return Boolean(can && catalog && sim.sellsAs(can, catalog, sim.CONFIG, amount))
+    },
+    me,
+    item
+  )
+}
+
+/** Fetches a supply that ran out mid-pour, or presses the debug Restock if the warehouse has none. */
+async function refill(page, me, product) {
+  const f = await frame(page)
+  say(`host: the ${product} ran out mid-pour`)
+  // The guest is already bringing it: the can waits for that.
+  if (f.players.some((p) => p.carrying === product)) {
+    await sleep(1000)
+    return
+  }
+  if (canFetch(f, [product])) await fetchSupply(page, me, f, product, `host-refill-${product}`)
+  else await debugRestock(page)
+}
+
+/**
+ * The base station's panel is open with this item's can (8.2): prepares the base, then takes it
+ * to a free shaker for the base shake, or leaves it in the station (Esc) while none is free.
+ */
+async function baseWork(page, me, item) {
+  await panel(page, '.base-panel')
+  await shotOnce(page, 'host-base-panel')
+  const t = await targetsFor(page, item)
+  const prepared = await prepareBase(page, me, t)
+  if (prepared !== 'ok') {
+    // Left in the base station: finished once what ran out is fetched.
+    await closePanel(page)
+    if (prepared !== 'failed') await refill(page, me, prepared)
+    return
+  }
+  await shotOnce(page, 'host-base-prepared')
+  if (!baseMayShake(await frame(page))) {
+    await closePanel(page)
+    return
+  }
+  await page.keyboard.press('Enter')
+  await untilState(page, (g) => heldBy(g, me)?.state === 'base', 2000, 'the base in hand')
+  await loadShaker(page, me, await frame(page))
+}
+
+/**
+ * The mixer's panel is open with this item's mixed base (8.3): pours the pigments, then takes it
+ * to the lid station and hammers it shut, or leaves it in the mixer (Esc) while the lid station
+ * is taken. Paint poured too far over is poured away (base and all) and the can taken, to start
+ * again at the base station.
+ */
+async function mixerWork(page, me, item, f, pourNow = true) {
+  await panel(page, '.mixer-panel')
+  if (!pourNow) {
+    await closePanel(page)
+    return
+  }
+  const t = await targetsFor(page, item)
+  let poured = await pourPigments(page, me, t, f.unlocks.ingredients)
+  await shotOnce(page, 'host-mixer-panel')
+  if (poured === 'gone') return
+  // What the sim makes of it: paint that won't sell as the item is poured away like paint over.
+  if (poured === 'ok' && !(await sellsAsItem(page, me, item))) poured = 'over'
+  if (poured !== 'ok' && poured !== 'over') {
+    // A canister ran dry: the can waits in the mixer for the cartridge.
+    await closePanel(page)
+    await refill(page, me, poured)
+    return
+  }
+  if (poured === 'over') {
+    say(`host: the paint won't sell as ${item.color}; pouring it away to start again`)
+    pouredCans.delete(inSlot(await frame(page), station('mixer').id)?.id)
+    await page.keyboard.press('Backspace')
+    await sleep(300)
+    await page.keyboard.press('Enter')
+    await sleep(300)
+    return
+  }
+  const lid = station('lidStation')
+  const g = await frame(page)
+  const can = inSlot(g, station('mixer').id)
+  if (can) pouredCans.add(can.id)
+  if (inSlot(g, lid.id)) {
+    await closePanel(page)
+    return
+  }
+  await page.keyboard.press('Enter')
+  await untilState(page, (g) => heldBy(g, me)?.state === 'mixing', 2000, 'the paint in hand')
+  await goWork(page, me, lid)
+  // One hold: the can goes down, gets its lid and is hammered shut.
+  await holdToSeal(page, 'Lid it', lid)
+}
+
+/** A finished can in hand: out to its one-can order's customer once, else into the pickup area. */
+async function deliverFinished(page, me, can) {
+  const pickup = station('pickupArea')
+  const f = await frame(page)
+  const it = canFor.get(can.id)
+  const order = it && f.orders.find((o) => o.number === it.order && o.status === 'open')
+  if (!hostWalkedOut && order?.items.length === 1) {
+    hostWalkedOut = true
+    if (await walkOutTo(page, me, order.number)) return
+  }
+  for (const tile of [
+    { x: pickup.x, y: pickup.y - 1 },
+    { x: pickup.x + 1, y: pickup.y - 1 },
+  ]) {
+    const reached = await goTo(page, me, tile, 5000).catch(() => false)
+    if (!reached) continue
+    const hh = await hud(page)
+    const want = /aside for customer|bundle in the pickup area|to customer #/
+    if (want.test(hh)) {
+      await shotOnce(
+        page,
+        hh.includes('to customer #') ? 'host-give-across' : 'host-set-aside-prompt'
+      )
+      await act(page, want, 'KeyE')
+      return
+    }
+  }
+  // Nobody needs it now (the customer left): throw it away.
+  await throwAway(page, me, `finished can not needed; HUD: ${await hud(page)}`)
+}
+
+/**
+ * The host's can in hand, whatever its stage: an empty can or unmixed base to the base station,
+ * a base to a shaker, a mixed base to the mixer, paint to the lid station, a sealed can to a
+ * shaker, a finished can out. One with no order item left goes in the bin.
+ */
+async function handleHeld(page, me, f, can) {
+  if (can.state === 'finished') {
+    await deliverFinished(page, me, can)
+    hostCans += 1
+    return
+  }
+  if (can.state === 'sealed') {
+    if (!(await loadShaker(page, me, f))) await sleep(300)
+    return
+  }
+  const lid = station('lidStation')
+  const mixer = station('mixer')
+  const baseStation = station('baseStation')
+  if (can.state === 'mixing') {
+    // Paint for an item still to do (taken from the mixer when the panel closed under it): back
+    // in the mixer to finish its pigments; any other paint goes in the bin.
+    const own = liveItem(f, canFor.get(can.id))
+    if (own && !inSlot(f, mixer.id)) {
+      await goWork(page, me, mixer)
+      await act(page, 'Put in the mixer', 'KeyE')
+      await mixerWork(page, me, own, await frame(page))
+    } else await throwAway(page, me, 'paint with no order item, or nowhere to go')
+    return
+  }
+  const item = await itemFor(page, f, can)
+  if (!item) {
+    await throwAway(page, me, `a ${can.state} can with no order item`)
+    return
+  }
+  if (can.state === 'empty' || can.state === 'base') {
+    if (can.state === 'base' && baseMayShake(f) && (await loadShaker(page, me, f))) return
+    if (inSlot(f, baseStation.id)) {
+      await throwAway(page, me, 'the base station is taken')
+      return
+    }
+    await goWork(page, me, baseStation)
+    await act(page, 'Put in the base station', 'KeyE')
+    await baseWork(page, me, item)
+    return
+  }
+  if (can.state === 'baseMixed') {
+    if (inSlot(f, mixer.id)) {
+      await throwAway(page, me, 'the mixer is taken')
+      return
+    }
+    await goWork(page, me, mixer)
+    await act(page, 'Put in the mixer', 'KeyE')
+    // Left unpoured (Esc) while a shaker is free for a base or sealed paint waiting for one: the
+    // pigments go in while that shakes.
+    const g = await frame(page)
+    const waiting = inSlot(g, baseStation.id) || inSlot(g, lid.id)?.state === 'sealed'
+    await mixerWork(page, me, item, g, !(waiting && freeShaker(g)))
+    return
+  }
+  await throwAway(page, me, `a ${can.state} can in hand`)
 }
 
 async function hostLoop(page) {
   const me = 'p1'
   const mixer = station('mixer'),
     lid = station('lidStation'),
-    shaker = station('shaker')
-  const canSupply = station('canSupply'),
-    sheenSupply = station('sheenSupply')
-  const pickup = station('pickupArea')
-  /** Every shaker, the bought one first (4.7: the host uses it whenever it's free). */
-  const shakers = () =>
-    LAYOUT.stations
-      .filter((st) => st.type === 'shaker')
-      .sort((a, b) => (b.id === boughtShaker) - (a.id === boughtShaker))
+    baseStation = station('baseStation'),
+    canSupply = station('canSupply')
+  const restSpot = () => {
+    const s = shakers().find((st) => st.id === 'shaker-1') ?? shakers()[0]
+    return { x: s.x, y: s.y + 2 }
+  }
   while (!stop) {
     if (!(await waitWorking(page))) continue
     const f = await frame(page)
-    // A shaker with no can in it (the bought one first), and one whose can is shaken.
-    const freeShaker = shakers().find((st) => !inSlot(f, st.id))
-    const shaken = shakers().find((st) => {
-      const c = inSlot(f, st.id)
-      return c && c.state === 'shaking' && c.shakeTicks >= shakenTicks
-    })
+    const self = me1(f, me)
+    // A supply in hand (a day ended under the trip): take it where it goes.
+    if (self.carrying) {
+      await deliverSupply(page, me, self.carrying, 'host-carried')
+      continue
+    }
+    // A panel left open (or opened by a press that didn't go as planned): close it.
+    if (self.lock) {
+      await closePanel(page)
+      continue
+    }
+    // 0. A can in hand, whatever its stage.
+    const held = heldBy(f, me)
+    if (held) {
+      await handleHeld(page, me, f, held)
+      continue
+    }
+    const partnerLock = f.players.find((p) => p.id !== me)?.lock?.stationId
     const onLid = inSlot(f, lid.id)
     const inMixer = inSlot(f, mixer.id)
-    if (
-      f.stock.emptyCans < 2 ||
-      f.stock.ounces.white < 8 ||
-      f.stock.ounces.yellow < 8 ||
-      f.stock.ounces.blue < 8 ||
-      // (Only the starting sheens: the debug button doesn't bring later ones.)
-      f.stock.sheens.matte < 1 ||
-      f.stock.sheens.semiGloss < 1
-    ) {
-      // 5.10: the debug button refills the warehouse (and the front); fetching is the job.
-      say('host: restocking the warehouse (debug button)')
-      const [b] = await page.$$('xpath/.//button[contains(., "Restock")]')
-      await b?.click()
-      await sleep(200)
-      continue
-    }
-    // 0. Left over from a day that ended mid-job (3.7): a can still in hands goes in the
-    // shaker if it's sealed and the shaker is free, else in the bin; a can left in the mixer
-    // with room (its panel closed at lights out) is taken out with the panel's button and binned.
-    const held = f.cans.find((c) => c.location.kind === 'player' && c.location.playerId === me)
-    if (held) {
-      say(`host: still holding a ${held.state} can from before`)
-      if (held.state === 'sealed' && freeShaker) {
-        await goTo(page, me, workTile(freeShaker))
-        await act(page, 'Put in the shaker', 'KeyE')
-      } else {
-        await throwAway(page, me)
-        restartMakingItem()
-      }
-      continue
-    }
-    const poured = inMixer ? Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) : 0
-    if (inMixer && poured < canOunces() - 0.75 && !f.players.some((p) => p.lock)) {
-      say('host: clearing a can left in the mixer')
-      await goTo(page, me, workTile(mixer))
-      await act(page, 'Open the mixer panel', 'KeyE')
-      await page.waitForSelector('.mixer-panel', { timeout: 3000 })
-      const [take] = await page.$$('xpath/.//button[contains(., "Take the can")]')
-      await take?.click()
-      await sleep(200)
-      await throwAway(page, me)
-      restartMakingItem()
-      continue
-    }
-    // 1. A shaken can: take it out and set it aside in the pickup area (or, if its customer is
-    // already at the desk collecting the rest of their order, hand it straight over).
+    const inBase = inSlot(f, baseStation.id)
+    // 1. Shaken paint: take it out (delivered next, as the can in hand).
+    const shaken = shakers().find((st) => {
+      const c = inSlot(f, st.id)
+      return c && c.state === 'shaking' && c.done
+    })
     if (shaken) {
-      await goTo(page, me, workTile(shaken))
+      await goWork(page, me, shaken, 30000)
       await shotOnce(
         page,
         shaken.id === boughtShaker ? 'host-warehouse-shaker-done' : 'host-shaker-done'
       )
       await act(page, 'Take the can out', 'KeyE')
-      // Once per run: walk a one-can order's paint straight out to its customer.
-      const held = (await frame(page)).cans.find(
-        (c) => c.location.kind === 'player' && c.location.playerId === me
-      )
-      const walkFor = !hostWalkedOut && held ? oneCanOrderFor(await frame(page), held) : undefined
-      if (walkFor) {
-        hostWalkedOut = true
-        if (await walkOutTo(page, me, walkFor.number)) {
-          hostCans += 1
-          continue
-        }
-      }
-      let ok = false
-      for (const tile of [
-        { x: pickup.x, y: pickup.y - 1 },
-        { x: pickup.x + 1, y: pickup.y - 1 },
-      ]) {
-        const reached = await goTo(page, me, tile, 5000).catch(() => false)
-        if (!reached) continue
-        const hh = await hud(page)
-        const want = /aside for customer|bundle in the pickup area|to customer #/
-        if (want.test(hh)) {
-          await shotOnce(
-            page,
-            hh.includes('to customer #') ? 'host-give-across' : 'host-set-aside-prompt'
-          )
-          await act(page, want, 'KeyE')
-          ok = true
-          break
-        }
-      }
-      if (!ok) {
-        // Nobody needs it now (customer left): throw it away.
-        say('host: finished can not needed; throwing it away. HUD:', await hud(page))
-        await throwAway(page, me)
-      }
-      hostCans += 1
       continue
     }
-    // 2. A sealed can on the lid station and the shaker free: load it.
-    if (onLid?.state === 'sealed' && freeShaker) {
-      await goTo(page, me, workTile(lid))
-      await act(page, 'Take the sealed can', 'KeyE')
-      await goTo(page, me, workTile(freeShaker))
-      await act(page, 'Put in the shaker', 'KeyE')
-      await sleep(400)
-      if (freeShaker.id === boughtShaker) {
-        const g = await frame(page)
-        if (inSlot(g, freeShaker.id) && !boughtUsedOn) {
-          boughtUsedOn = g.day.number
-          say(
-            `host: put a can in the bought shaker ${freeShaker.id} in the warehouse (day ${g.day.number})`
-          )
-        }
-        await shotOnce(page, 'host-warehouse-shaking')
-      } else await shotOnce(page, 'host-shaking')
-      continue
-    }
-    // 3. A can left on the lid station part hammered: hold E to finish it.
+    // 2. A can left on the lid station part hammered: hold E to finish it.
     if (onLid && onLid.state !== 'sealed') {
-      await goTo(page, me, workTile(lid))
+      await goWork(page, me, lid)
       await holdToSeal(page, /Hold to hammer|Put the lid on/, lid)
       continue
     }
-    // 4. A full can in the mixer and the lid station free: move it over.
-    const full =
-      inMixer && Object.values(inMixer.ounces).reduce((a, b) => a + b, 0) >= canOunces() - 0.75
-    if (full && !onLid && !f.players.some((p) => p.lock)) {
-      await goTo(page, me, workTile(mixer))
-      // 5.4: a can with room left reopens the panel (only a brim-full one is picked up), so
-      // take it with the panel's button. (5.6: this used to wait for a "Take the can" prompt.)
-      await act(page, /Open the mixer panel|Take the can/, 'KeyE')
-      const panel = await page.waitForSelector('.mixer-panel', { timeout: 1500 }).catch(() => null)
-      if (panel) {
-        const [take] = await page.$$('xpath/.//button[contains(., "Take the can")]')
-        await take?.click()
-        await sleep(200)
+    // 3. A base waiting in the base station and a shaker free for its short shake (before sealed
+    // paint: it's 3 s, and its pigments go in while the paint shakes).
+    if (inBase && partnerLock !== baseStation.id && baseMayShake(f)) {
+      await goWork(page, me, baseStation)
+      await act(page, /Open the base station|Pick up the can from the base station/, 'KeyE')
+      const item = await itemFor(page, f, inBase)
+      if (!(await page.$('.base-panel'))) continue
+      if (item) await baseWork(page, me, item)
+      else {
+        await page.keyboard.press('Enter')
+        await sleep(250)
       }
-      await goTo(page, me, workTile(lid))
-      // One hold: the can goes down, gets its lid and is hammered shut.
-      await holdToSeal(page, 'Lid it', lid)
       continue
     }
-    // 5. An order item no can is on yet: start one.
-    const item = f.orders.flatMap((o) =>
-      o.items
-        .map((it, i) => ({ ...it, order: o.number, index: i }))
-        .filter((it) => it.status === 'toDo' && !startedItems.has(`${it.order}/${it.index}`))
-        // Orders for paint the stock can't make (out of stock) are left for later.
-        .filter((it) => canMake(f, it))
-    )[0]
-    // 5.10: first fetch from the warehouse what the item needs up front.
-    const missing = item && !inMixer ? missingFor(f, item) : null
-    if (missing) {
-      const kind = missing === 'emptyCans' ? 'cans' : SHEEN_KEYS[missing] ? 'sheen' : 'cartridge'
-      await fetchSupply(page, me, f, missing, `host-fetch-${kind}`)
+    // 4. A mixed base and the mixer free: take it out (into the mixer next, as the can in hand).
+    const baseDone = shakers().find((st) => {
+      const c = inSlot(f, st.id)
+      return c && c.state === 'baseShaking' && c.done
+    })
+    if (baseDone && !inMixer) {
+      await goWork(page, me, baseDone, 30000)
+      await shotOnce(page, 'host-base-shaken')
+      await act(page, 'Take the can out', 'KeyE')
       continue
     }
-    if (item && !inMixer) {
-      startedItems.add(`${item.order}/${item.index}`)
-      makingItem = `${item.order}/${item.index}`
-      say(`host: making ${item.color} ${item.sheen} for #${item.order} (item ${item.index + 1})`)
-      await goTo(page, me, workTile(canSupply))
-      await act(page, 'Take an empty can', 'KeyE')
-      await goTo(page, me, workTile(sheenSupply))
-      await act(page, 'Choose a sheen', 'KeyE')
-      await sleep(150)
-      await shotOnce(page, 'host-sheen-picker')
-      await page.keyboard.press(SHEEN_KEYS[item.sheen])
-      await sleep(150)
-      await goTo(page, me, workTile(mixer))
-      // One press puts the can in and opens the panel.
-      await act(page, 'Put in the mixer', 'KeyE')
-      await page.waitForSelector('.mixer-panel', { timeout: 3000 }).catch(() => {})
-      await pourRecipe(page, item.color, mixer.id)
-      await shotOnce(page, 'host-mixer-panel')
-      // Leave it in the mixer (Esc): step 4 takes it to the lid station when that's free.
-      await page.keyboard.press('Escape')
-      await sleep(250)
+    // 5. A sealed can on the lid station and a shaker free: load it.
+    if (onLid?.state === 'sealed' && freeShaker(f)) {
+      await goWork(page, me, lid)
+      await act(page, 'Take the sealed can', 'KeyE')
       continue
+    }
+    // 6. A can in the mixer: pour its pigments, or, poured, take it to the lid station once that's
+    // free; one with no order item is taken out and binned.
+    const poured = inMixer && pouredCans.has(inMixer.id)
+    if (inMixer && partnerLock !== mixer.id && !(poured && onLid)) {
+      await goWork(page, me, mixer)
+      await act(page, /Open the mixer panel|Take the can/, 'KeyE')
+      const item = await itemFor(page, f, inMixer)
+      if (!(await page.$('.mixer-panel'))) continue
+      if (item && (inMixer.state === 'baseMixed' || inMixer.state === 'mixing')) {
+        await mixerWork(page, me, item, f)
+      } else {
+        await page.keyboard.press('Enter')
+        await sleep(250)
+      }
+      continue
+    }
+    // 7. The base station free and fewer than two bases on the way: start the next item the
+    // stock can make, fetching first what it needs up front.
+    const bases = f.cans.filter(
+      (c) =>
+        ['empty', 'base', 'baseShaking', 'baseMixed'].includes(c.state) &&
+        !(c.location.kind === 'player' && c.location.playerId !== me)
+    ).length
+    if (!inBase && bases < 2) {
+      let start = null
+      let fetch = null
+      let stuck = 0
+      // Pigments the cans on their way to the mixer will take.
+      const reserved = {}
+      for (const c of f.cans) {
+        const it = canFor.get(c.id)
+        const before = ['empty', 'base', 'baseShaking', 'baseMixed', 'mixing'].includes(c.state)
+        if (!it || pouredCans.has(c.id) || !before) continue
+        const ct = await targetsFor(page, it)
+        for (const [ing, oz] of Object.entries(ct?.ounces ?? {})) {
+          reserved[ing] = (reserved[ing] ?? 0) + Math.max(0, oz - (c.ounces[ing] ?? 0))
+        }
+      }
+      for (const it of freeItems(f)) {
+        const t = await targetsFor(page, it)
+        if (
+          !t ||
+          Object.keys(t.ounces).some((i) => t.ounces[i] && !f.unlocks.ingredients.includes(i))
+        ) {
+          continue
+        }
+        const need = missingFor(f, t, f.unlocks.ingredients, reserved)
+        if (need.length === 0) {
+          start = it
+          break
+        }
+        // Something the guest is already bringing: wait for it.
+        if (need.some((p) => f.players.some((pl) => pl.carrying === p))) break
+        if (canFetch(f, need) && need.every((p) => !(blockedUntil.get(p) > Date.now()))) {
+          fetch = need[0]
+          break
+        }
+        stuck += 1
+      }
+      if (start) {
+        startedItems.add(itemKey(start))
+        say(
+          `host: making ${start.amount / 100} oz ${start.color} ${start.sheen} for #${start.order} (item ${start.index + 1})`
+        )
+        await goWork(page, me, canSupply)
+        await act(page, 'Take an empty can', 'KeyE')
+        const g = await untilState(page, (g) => heldBy(g, me), 2000, 'an empty can in hand')
+        canFor.set(heldBy(g, me).id, start)
+        continue
+      }
+      if (fetch) {
+        const kind = fetch === 'emptyCans' ? 'cans' : fetch
+        if (!(await fetchSupply(page, me, f, fetch, `host-fetch-${kind}`))) {
+          blockedUntil.set(fetch, Date.now() + 30000)
+        }
+        continue
+      }
+      if (stuck > 0 && (await debugRestock(page))) continue
     }
     // Nothing to do: wait by the shaker, out of the guest's way at the desk (3.7: an idle host
     // left behind the pickup area kept the guest from handing a bundle over).
-    await goTo(page, me, { x: shaker.x, y: shaker.y + 2 }, 5000).catch(() => false)
+    await goTo(page, me, restSpot(), 5000).catch(() => false)
     await sleep(150)
   }
 }
@@ -991,8 +1486,8 @@ async function hostLoop(page) {
 // ---- Guest: orders and delivery ----------------------------------------------------------
 
 const completed = []
-/** Cases of cans the guest carried to the front (5.10). */
-let guestRestocks = 0
+/** Supplies the guest carried to the front (5.10, 8.4). */
+const guestRestocks = { emptyCans: 0, resin: 0, powder: 0 }
 let multiCanDone = false
 /** True once enough customers are served and the days to play are done (at a day's results). */
 // Customers also collect bundles and counter cans by themselves (4.4), which the guest loop
@@ -1035,13 +1530,32 @@ async function handOverAcrossDesk(page, me, pickup, readyOrder) {
       )
       completed.push({ order: n, cans: readyOrder.items.length, way: 'desk' })
       if (readyOrder.items.length > 1) multiCanDone = true
-      if (finished()) stop = true
       return true
     }
     await sleep(200)
   }
   say(`guest: customer #${n} didn't come to the desk; walking it out`)
   return false
+}
+
+/**
+ * A front supply the guest tops up while it has nothing to deliver (5.10, 8.4): the can supply,
+ * the resin canister, the powder hopper or a mixer canister at its low mark, if the warehouse has
+ * some and nobody is already carrying one.
+ */
+function guestTopUp(f) {
+  const carried = (p) => f.players.some((pl) => pl.carrying === p)
+  if (f.front.emptyCans <= 2 && f.stock.emptyCans > 0 && !carried('emptyCans')) return 'emptyCans'
+  if (f.front.resin <= 400 && f.stock.resin > 0 && !carried('resin')) return 'resin'
+  if (f.front.powder <= 4 && f.stock.powder > 0 && !carried('powder')) return 'powder'
+  // A mixer canister at its low mark (4 oz, about one can's most of a pigment): a cartridge
+  // wastes little, and the host doesn't stop mid-can to fetch it.
+  const canisters = f.front.canisters[station('mixer').id] ?? {}
+  for (const ing of f.unlocks.ingredients) {
+    const left = canisters[ing] ?? 0
+    if (left <= 400 && (f.stock.ounces[ing] ?? 0) > left && !carried(ing)) return ing
+  }
+  return null
 }
 
 async function guestLoop(page) {
@@ -1051,6 +1565,12 @@ async function guestLoop(page) {
   while (!stop) {
     if (!(await waitWorking(page))) continue
     const f = await frame(page)
+    // A supply in hand (a day ended under the trip): take it where it goes.
+    const carrying = me1(f, me).carrying
+    if (carrying) {
+      await deliverSupply(page, me, carrying, 'guest-carried')
+      continue
+    }
     // 1. A complete bundle waiting in the pickup area: deliver it.
     const readyOrder = f.orders.find(
       (o) =>
@@ -1064,7 +1584,7 @@ async function guestLoop(page) {
       const handed = await handOverAcrossDesk(page, me, pickup, readyOrder)
       if (handed) continue
       if (!(await frame(page)).orders.some((o) => o.number === n)) {
-        say(`guest: order #${n} is gone (the day ended); leaving its paint`)
+        say(`guest: order #${n} is gone (the day ended or they collected it); leaving it`)
         continue
       }
       say(
@@ -1105,16 +1625,15 @@ async function guestLoop(page) {
       await shotOnce(page, `${label}-paid`)
       const after = await frame(page)
       say(
-        `guest: delivered #${n} (${readyOrder.items.map((i) => `${i.color} ${i.sheen}`).join(', ')}): cash ${before} -> ${after.cash}; served ${after.stats.customersServed}, lost ${after.stats.customersLost}`
+        `guest: delivered #${n} (${readyOrder.items.map((i) => `${i.amount / 100} oz ${i.color} ${i.sheen}`).join(', ')}): cash ${before} -> ${after.cash}; served ${after.stats.customersServed}, lost ${after.stats.customersLost}`
       )
       completed.push({ order: n, cans: readyOrder.items.length, way: 'walked out' })
       if (readyOrder.items.length > 1) multiCanDone = true
-      if (finished()) stop = true
       continue
     }
     // 2. Take the next order when there's room for it (at most 2 open orders).
     const open = f.orders.filter((o) => o.status === 'open').length
-    await goTo(page, me, workTile(register))
+    await goWork(page, me, register)
     const h = await hud(page)
     if (open < 2 && h.includes("Take the customer's order")) {
       await act(page, "Take the customer's order", 'KeyE')
@@ -1129,7 +1648,7 @@ async function guestLoop(page) {
       const newest = got?.orders.at(-1)
       if (newest) {
         say(
-          `guest: took order #${newest.number}: ${newest.items.map((i) => `${i.color} ${i.sheen}`).join(', ')}`
+          `guest: took order #${newest.number}: ${newest.items.map((i) => `${i.amount / 100} oz ${i.color} ${i.sheen}`).join(', ')}`
         )
         await shotOnce(
           page,
@@ -1138,15 +1657,12 @@ async function guestLoop(page) {
       }
       continue
     }
-    // 2. 5.10: nothing to deliver and the can supply at its low mark: carry a case of cans to
-    // the front from the warehouse (unless the host already has one in hand).
-    if (
-      f.front.emptyCans <= LOW_CANS &&
-      f.stock.emptyCans > 0 &&
-      !f.players.some((p) => p.carrying === 'emptyCans')
-    ) {
-      await fetchSupply(page, me, f, 'emptyCans', 'guest-restock')
-      guestRestocks += 1
+    // 3. Nothing to deliver: top up a front supply at its low mark from the warehouse.
+    const topUp = guestTopUp(f)
+    if (topUp) {
+      if (await fetchSupply(page, me, f, topUp, `guest-restock-${topUp}`)) {
+        guestRestocks[topUp] = (guestRestocks[topUp] ?? 0) + 1
+      }
       continue
     }
     await sleep(200)
@@ -1165,8 +1681,9 @@ await s1.waitForSelector('.game-host canvas', { timeout: 30000 })
 await s2.waitForSelector('.game-host canvas', { timeout: 30000 })
 await s1.waitForFunction(() => window.__hueFrame?.().current.tick > 0, { timeout: 15000 })
 await s2.waitForFunction(() => window.__hueFrame?.().current.tick > 0, { timeout: 15000 })
+await loadSim(s1)
+await loadSim(s2)
 LAYOUT = await layoutOf(s1)
-await loadCatalog(s1)
 await shot(s1, 'start-host')
 await shot(s2, 'start-guest')
 
@@ -1201,7 +1718,7 @@ await shot(s2, 'end-guest')
 say('host strip:', await text(s1, '.ticket-strip'))
 say(
   'final (host):',
-  JSON.stringify({ day: fh.day, cash: fh.cash, stats: fh.stats, stock: fh.stock })
+  JSON.stringify({ day: fh.day, cash: fh.cash, stats: fh.stats, stock: fh.stock, front: fh.front })
 )
 say('final (guest):', JSON.stringify({ cash: fg.cash, stats: fg.stats }))
 say(
@@ -1212,7 +1729,7 @@ say(
   'host cans made:',
   hostCans,
   'guest restocks:',
-  guestRestocks
+  JSON.stringify(guestRestocks)
 )
 if (failure) say('FAILED:', failure.message)
 await browser.close()

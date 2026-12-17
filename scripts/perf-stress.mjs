@@ -12,8 +12,8 @@
  * - a dev server (`pnpm dev`, or `pnpm exec vite --port 5310 --bypass-lock` beside one already
  *   running): `&stress=` is ignored outside `vite dev`;
  * - `puppeteer-core`, installed separately (not a project dependency), e.g. in a scratch folder
- *   with `npm i puppeteer-core` and `NODE_PATH` pointing at its node_modules, or by copying this
- *   script there;
+ *   with `npm i puppeteer-core`, then copying this script there and running the copy (ES modules
+ *   ignore `NODE_PATH`);
  * - Chrome (`CHROME_PATH`, default the macOS app location).
  *
  * Usage: node scripts/perf-stress.mjs [baseUrl] [customers] [seconds] [throttles]
