@@ -6,6 +6,7 @@ import { FONT } from '../font'
 import { BRANDS } from '../storeDecor'
 import { GRAINS, HEXAGON_PATH, INGREDIENT_SYMBOL_PARTS, WAVE_ROWS, wavePath } from '../symbolPaths'
 import { PALETTE, mix, shade, tint } from '../palette'
+import { SEASONS, type Season } from './seasons'
 
 /*
  * The 3D store's pictures, painted on canvases: surface textures (wood grain, stone, glazed wall
@@ -250,27 +251,77 @@ export function signTexture(): Texture {
   })
 }
 
-/** What's outside a window: sky, a cloud, a tree and a hedge. */
+/** Where each season's view is in `gardenTexture`, as its corner (the views are a quarter each). */
+export const GARDEN_SEASONS: Record<Season, readonly [number, number]> = {
+  spring: [0, 0.5],
+  summer: [0.5, 0.5],
+  autumn: [0, 0],
+  winter: [0.5, 0],
+}
+
+/** The blobs of each season's tree, light to dark, and its hedge's two greens. */
+const GARDEN_COLORS: Record<Season, { tree: readonly number[]; hedge: readonly [number, number] }> =
+  {
+    spring: { tree: [0xe0aabd, 0xc88da2, 0xd99db1, 0xf0c6d4], hedge: [0x4f8a52, 0x5b9a5c] },
+    summer: { tree: [0x4f8a4a, 0x3f7a40, 0x5d9a52, 0x7ab060], hedge: [0x46824a, 0x529356] },
+    autumn: { tree: [0xc77a35, 0xa95d2a, 0xd08a40, 0xe0a64e], hedge: [0x5a7a48, 0x667f4c] },
+    winter: { tree: [], hedge: [0x3f5e4a, 0x48664f] },
+  }
+
+/**
+ * What's outside a window, in each season (7.3): sky, a cloud, a tree and a hedge, the tree in
+ * blossom, green, orange or bare. A quarter each, all made at once (`GARDEN_SEASONS`), so a new
+ * season only looks at another part.
+ */
 export function gardenTexture(): Texture {
-  return paint(256, 256, (c) => {
-    const sky = c.createLinearGradient(0, 0, 0, 256)
-    sky.addColorStop(0, '#86c3e4')
-    sky.addColorStop(1, '#e4f2ee')
-    c.fillStyle = sky
-    c.fillRect(0, 0, 256, 256)
+  return paint(512, 512, (c) => {
     const blob = (x: number, y: number, r: number, color: number, squash = 1) => {
       c.fillStyle = css(color)
       c.beginPath()
       c.ellipse(x, y, r, r * squash, 0, 0, 7)
       c.fill()
     }
-    blob(66, 52, 36, 0xffffff, 0.4)
-    blob(94, 46, 26, 0xffffff, 0.5)
-    blob(150, 150, 34, 0x4f8a4a)
-    blob(192, 148, 34, 0x3f7a40)
-    blob(170, 112, 38, 0x5d9a52)
-    blob(158, 120, 18, 0x7ab060)
-    for (let i = 0; i < 6; i++) blob(i * 52, 226, 40, i % 2 ? 0x46824a : 0x529356)
+    for (const season of SEASONS) {
+      const [u, v] = GARDEN_SEASONS[season]
+      c.save()
+      // (The canvas's top is the texture's top: v counts from the bottom.)
+      c.translate(u * 512, (0.5 - v) * 512)
+      c.beginPath()
+      c.rect(0, 0, 256, 256)
+      c.clip()
+      const sky = c.createLinearGradient(0, 0, 0, 256)
+      sky.addColorStop(0, season === 'winter' ? '#9cc0d8' : '#86c3e4')
+      sky.addColorStop(1, '#e4f2ee')
+      c.fillStyle = sky
+      c.fillRect(0, 0, 256, 256)
+      blob(66, 52, 36, 0xffffff, 0.4)
+      blob(94, 46, 26, 0xffffff, 0.5)
+      const { tree, hedge } = GARDEN_COLORS[season]
+      c.strokeStyle = css(0x5a4636)
+      c.lineCap = 'round'
+      for (const [x0, y0, x1, y1, width] of [
+        [170, 240, 170, 130, 9],
+        [170, 160, 140, 112, 5],
+        [170, 150, 200, 104, 5],
+        [170, 135, 172, 86, 4],
+        [148, 124, 128, 118, 3],
+        [193, 114, 214, 108, 3],
+      ]) {
+        c.lineWidth = width
+        c.beginPath()
+        c.moveTo(x0, y0)
+        c.lineTo(x1, y1)
+        c.stroke()
+      }
+      if (tree.length > 0) {
+        blob(150, 150, 34, tree[0])
+        blob(192, 148, 34, tree[1])
+        blob(170, 112, 38, tree[2])
+        blob(158, 120, 18, tree[3])
+      }
+      for (let i = 0; i < 6; i++) blob(i * 52, 226, 40, hedge[i % 2])
+      c.restore()
+    }
   })
 }
 

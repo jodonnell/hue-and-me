@@ -1,4 +1,5 @@
 import {
+  Color,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -150,7 +151,9 @@ import {
 } from './work'
 import { createHammer } from './hammer'
 import { createFocusGlow } from './focusGlow'
-import { createStreet, type Street } from './street'
+import { createStreet, type Across, type Street } from './street'
+import { eveningOf } from './neighbourhood'
+import { seasonOn, type Season } from './seasons'
 import { createStreetLight, createSurroundings, type Surroundings } from './surroundings'
 
 /*
@@ -215,6 +218,8 @@ export interface Store3dOptions {
   quality?: () => number | null
   /** See `GameViewOptions.weather`. */
   weather?: Weather | null
+  /** See `GameViewOptions.season`. */
+  season?: Season | null
   /** See `GameViewOptions.poses`. */
   poses?: boolean
 }
@@ -375,6 +380,7 @@ export function createStore3d(
     looks,
     quality: fixedQuality = () => null,
     weather: fixedWeather = null,
+    season: fixedSeason = null,
     poses = false,
   }: Store3dOptions
 ): Store3d {
@@ -553,6 +559,20 @@ export function createStore3d(
   const lampsOn: number[] = []
   let drawnMs: number | null = null
   let stockInputs: unknown[] = []
+
+  /** The season shown on day `number`, and its weather (`weatherOn`): both screens see the same. */
+  const seasonShown = (number: number): Season => fixedSeason ?? seasonOn(number)
+  const weatherShown = (seed: number, number: number): Weather =>
+    fixedWeather ?? weatherOn(seed, number, seasonShown(number))
+  /** What's across the street goes by, filled in each frame. */
+  const acrossStreet: Across = {
+    season: 'spring',
+    evening: 0,
+    weather: 'clear',
+    outside: new Color(),
+    seed: 0,
+    day: 1,
+  }
 
   /** Takes a customer's figure and dog out of the store. */
   function removeCustomer(entry: CustomerEntry | undefined): void {
@@ -1140,7 +1160,7 @@ export function createStore3d(
     const snap = still || contrast || drawnMs === null
     drawnMs = nowMs
     const { seed, number } = state.day
-    const sky = contrast ? 'clear' : (fixedWeather ?? weatherOn(seed, number))
+    const sky = contrast ? 'clear' : weatherShown(seed, number)
     weather = stepWeather(weather, WEATHER_LOOKS[sky], deltaMs, snap)
     const flash = still ? 0 : weather.storm * flashes.step(frame.gameMs ?? nowMs, deltaMs)
     const closing = frame.lampsOutMs ?? null
@@ -1181,8 +1201,17 @@ export function createStore3d(
     footprints?.update([...walkers.values()], weather.rain, nowMs, still)
     surroundings?.setLight(lights.spill())
     surroundings?.setWeather(weather, nowMs, still)
-    street?.update(lights.dark(), nowMs, still)
-    falling?.update(weather, lights.spill(), contrast ? 0 : lights.night(), nowMs, still)
+    acrossStreet.season = seasonShown(number)
+    building?.setSeason(acrossStreet.season)
+    acrossStreet.evening = eveningOf(state.day, config)
+    acrossStreet.weather = sky
+    acrossStreet.outside = lights.outside()
+    acrossStreet.seed = seed
+    acrossStreet.day = number
+    street?.update(lights.dark(), nowMs, still, acrossStreet)
+    // Fireflies only come out on the warm half of the year's nights.
+    const warm = acrossStreet.season === 'spring' || acrossStreet.season === 'summer'
+    falling?.update(weather, lights.spill(), contrast || !warm ? 0 : lights.night(), nowMs, still)
     air.uSnow.value = weather.white
     // Reduced motion and high contrast keep leaves and screens still.
     const calm = still || contrast
@@ -1221,7 +1250,7 @@ export function createStore3d(
     posePlayers(views, carriers, { current, hostState }, at) {
       playerViews = views
       const { seed, number } = current.day
-      const stormy = (fixedWeather ?? weatherOn(seed, number)) === 'storm'
+      const stormy = weatherShown(seed, number) === 'storm'
       thunderous =
         stormy &&
         !contrast &&
@@ -1421,7 +1450,7 @@ export function createStore3d(
       // Dressed for the weather shown (5.2): none in high contrast, which shows a plain clear day.
       const { seed, number } = current.day
       dressDay.seed = seed
-      dressDay.weather = contrast ? null : (fixedWeather ?? weatherOn(seed, number))
+      dressDay.weather = contrast ? null : weatherShown(seed, number)
       dressDay.sunny = sunnyDay(seed, number)
       const live = new Set<string>()
       for (const view of views) {

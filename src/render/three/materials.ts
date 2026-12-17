@@ -32,6 +32,8 @@ export type Finish =
   | 'floorStone'
   | 'subway'
   | 'leaf'
+  /** A tree's crown of leaves, swaying as one, its colour the season's (`trees.ts`). */
+  | 'crown'
   | 'glass'
   | 'glow'
 
@@ -78,6 +80,7 @@ export function createMaterials(mirror: Mirror, air = createAir()): Materials {
     floorStone: () => polish(standard({ roughness: 0.36, map: stone }), mirror, 0.13),
     subway: () => standard({ roughness: 0.32, map: subway, bumpMap: subway, bumpScale: 1.6 }),
     leaf: () => translucent(standard({ roughness: 0.46, side: DoubleSide }), air),
+    crown: () => translucent(standard({ roughness: 0.7 }), air, true),
     glass: () =>
       glassy(standard({ roughness: 0.08, transparent: true, opacity: 0.14, depthWrite: false })),
     glow: () =>

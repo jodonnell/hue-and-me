@@ -16,14 +16,19 @@ import { PALETTE } from '../palette'
 import { entranceDoorways } from '../storeDecor'
 import { Builder, removeObject } from './builder'
 import type { Materials } from './materials'
+import { BEYOND } from './neighbourhood'
+import type { Season } from './seasons'
+import { createShopfronts, type ShopfrontsInput } from './shopfronts'
 import { rise } from './space'
 import { GROUND_DEPTH, STREET, type StreetLight } from './surroundings'
+import { createTrees } from './trees'
 
 /*
  * The street in front of the store: lamps that come on at dusk and cars going by, whose headlights
- * sweep over the ground and in through the doors. The pavement and road themselves are painted by
- * the ground (`surroundings.ts`), which reads where the light falls from here. All of it is dark
- * and plain: the store stays the brightest thing on screen.
+ * sweep over the ground and in through the doors, and across it trees and a row of shops
+ * (`trees.ts`, `shopfronts.ts`). The pavement and road themselves are painted by the ground
+ * (`surroundings.ts`), which reads where the light falls from here. All of it is dark and plain:
+ * the store stays the brightest thing on screen.
  */
 
 /** Tiles from one streetlight to the next. */
@@ -44,8 +49,7 @@ export interface Car {
   look: number
 }
 
-/** How far past the store's ends cars come from and go to (tiles), their speed, and how often. */
-const BEYOND = 34
+/** Cars come from and go to `BEYOND` past the store's ends. Their speed (tiles a second), and how often. */
 const SPEED = 7
 const CAR_EVERY_MS = 19_000
 export const CAR_LOOKS = [0x37506b, 0x6b3a35, 0x3f5a48, 0x58544e] as const
@@ -110,10 +114,15 @@ export function streetlightGlow(
   return t <= 0 ? 0 : t * (0.65 + 0.35 * Math.cos(t * Math.PI * 4))
 }
 
+/** What's across the street goes by: the season, and how far into the evening it is. */
+export interface Across extends Omit<ShopfrontsInput, 'nowMs' | 'still'> {
+  season: Season
+}
+
 export interface Street {
   group: Group
   /** `dark` (0..1) is how dark it is outside. */
-  update(dark: number, nowMs: number, still: boolean): void
+  update(dark: number, nowMs: number, still: boolean, across: Across): void
   destroy(): void
 }
 
@@ -170,6 +179,19 @@ export function createStreet(
   }
   const lampPosts = posts.build(materials)
   group.add(lampPosts)
+  const trees = createTrees(layout, materials)
+  const shops = createShopfronts(layout, materials)
+  group.add(trees.group, shops.group)
+  /** Filled in each frame, so nothing is made. */
+  const shopInput: ShopfrontsInput = {
+    evening: 0,
+    weather: 'clear',
+    outside: new Color(1, 1, 1),
+    seed: 0,
+    day: 1,
+    nowMs: 0,
+    still: false,
+  }
 
   // A car to a lane, repainted for each one that comes by.
   const lampShape = new SphereGeometry(0.085, 10, 8)
@@ -252,7 +274,16 @@ export function createStreet(
   let lights: Streetlights | null = null
   return {
     group,
-    update(dark, nowMs, still) {
+    update(dark, nowMs, still, across) {
+      trees.setSeason(across.season)
+      shopInput.evening = across.evening
+      shopInput.weather = across.weather
+      shopInput.outside = across.outside
+      shopInput.seed = across.seed
+      shopInput.day = across.day
+      shopInput.nowMs = nowMs
+      shopInput.still = still
+      shops.update(shopInput)
       const now = (lights = stepStreetlights(lights, dark, nowMs))
       let glow = 0
       bulbs.forEach((lamp, i) => {
@@ -278,6 +309,8 @@ export function createStreet(
     },
     destroy() {
       group.removeFromParent()
+      trees.destroy()
+      shops.destroy()
       removeObject(lampPosts)
       for (const { bodies } of cars) for (const body of bodies) removeObject(body)
       for (const item of own) item.dispose()

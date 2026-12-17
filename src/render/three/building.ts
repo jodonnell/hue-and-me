@@ -11,6 +11,7 @@ import {
   TorusGeometry,
   type Material,
   type Texture,
+  Vector2,
   Vector4,
 } from 'three'
 import { tileAt, type StoreLayout } from '@/src/sim'
@@ -27,7 +28,14 @@ import { BOARDS } from './reflections'
 import { hangingPlant, pottedPlant } from './foliage'
 import type { Materials } from './materials'
 import { rise } from './space'
-import { doorSignTexture, gardenTexture, posterTexture, signTexture } from './textures'
+import type { Season } from './seasons'
+import {
+  GARDEN_SEASONS,
+  doorSignTexture,
+  gardenTexture,
+  posterTexture,
+  signTexture,
+} from './textures'
 
 /*
  * The building in 3D: floors, the tall back walls and the cut-away front ledge, the warehouse
@@ -355,6 +363,8 @@ export interface Building {
    * and they mist up `mist` (`mistOn`).
    */
   setOutside(tint: Color, rain: number, mist: number, nowMs: number): void
+  /** What's seen through the windows is in `season`'s colours. */
+  setSeason(season: Season): void
   destroy(): void
 }
 
@@ -362,6 +372,8 @@ interface PaneRain {
   uRain: { value: number }
   uTime: { value: number }
   uMist: { value: number }
+  /** The corner of the season's view in the view's texture (`GARDEN_SEASONS`). */
+  uSeason: { value: Vector2 }
 }
 
 /**
@@ -378,6 +390,7 @@ function glaze(view: MeshBasicMaterial, rain: PaneRain): void {
         uniform float uRain;
         uniform float uTime;
         uniform float uMist;
+        uniform vec2 uSeason;
         ${MIST_GLSL}`
       )
       .replace(
@@ -392,7 +405,9 @@ function glaze(view: MeshBasicMaterial, rain: PaneRain): void {
         float across = abs(fract(vMapUv.x * 22.0) - 0.5);
         float drop = step(0.0, above) * (1.0 - smoothstep(0.0, 0.35, above)) *
                      (1.0 - smoothstep(0.15, 0.4, across)) * uRain;
-        vec4 seen = texture2D(map, vMapUv + vec2(0.0, 0.12 * drop));
+        // (Each season's view is a quarter of the picture: kept within it.)
+        vec2 inView = clamp(vMapUv + vec2(0.0, 0.12 * drop), 0.01, 0.99);
+        vec4 seen = texture2D(map, inView * 0.5 + uSeason);
         diffuseColor *= seen;
         diffuseColor.rgb += 0.28 * drop;
         // Mist, pale in the light of the day: greyer than the view, and as dark at night.
@@ -415,7 +430,12 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
   const b = new Builder()
   const own: { dispose(): void }[] = []
   const views: MeshBasicMaterial[] = []
-  const rain: PaneRain = { uRain: { value: 0 }, uTime: { value: 0 }, uMist: { value: 0 } }
+  const rain: PaneRain = {
+    uRain: { value: 0 },
+    uTime: { value: 0 },
+    uMist: { value: 0 },
+    uSeason: { value: new Vector2(...GARDEN_SEASONS.summer) },
+  }
   const pictures = new Group()
   const ground = new Builder()
   floors(ground, layout)
@@ -516,6 +536,9 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
       rain.uRain.value = amount
       rain.uMist.value = mist
       rain.uTime.value = nowMs % 10_000_000
+    },
+    setSeason(season) {
+      rain.uSeason.value.set(...GARDEN_SEASONS[season])
     },
     destroy() {
       for (const item of own) item.dispose()

@@ -1,3 +1,5 @@
+import { seasonOn, type Season } from './seasons'
+
 /*
  * The weather outside the 3D store. Only looks: each day's is worked out from the game's seed and
  * the day's number, which both players share, so they see the same. Pure, no three.js.
@@ -6,7 +8,10 @@
 export const WEATHERS = ['clear', 'cloudy', 'rain', 'storm', 'fog', 'snow'] as const
 export type Weather = (typeof WEATHERS)[number]
 
-/** Out of a hundred days: mostly clear, so the sun's own show isn't lost. */
+/**
+ * Out of a hundred days: mostly clear, so the sun's own show isn't lost. Snow falls only in winter,
+ * which has it in place of rain, and the rest of the year has rain in its place (`weatherOn`).
+ */
 const CHANCES: Record<Weather, number> = {
   clear: 50,
   cloudy: 14,
@@ -24,13 +29,19 @@ function hash(a: number, b: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 0x100000000
 }
 
-/** The weather on day `day` of the game with `seed`. The first day is always clear. */
-export function weatherOn(seed: number, day: number): Weather {
+/**
+ * The weather on day `day` of the game with `seed`, in `season` (the day's own, `seasonOn`, unless
+ * told otherwise). The first day is always clear.
+ */
+export function weatherOn(seed: number, day: number, season: Season = seasonOn(day)): Weather {
   if (day <= 1) return 'clear'
   let left = hash(seed, day) * 100
   for (const weather of WEATHERS) {
     left -= CHANCES[weather]
-    if (left < 0) return weather
+    if (left >= 0) continue
+    // Winter's rain is snow, and other seasons' snow is rain.
+    if (season === 'winter') return weather === 'rain' ? 'snow' : weather
+    return weather === 'snow' ? 'rain' : weather
   }
   return 'clear'
 }

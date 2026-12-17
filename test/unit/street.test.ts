@@ -96,6 +96,11 @@ describe('the finishes added to three.js’s shaders', () => {
       ],
       [snowed(standard(), air), ShaderLib.standard, [/float cover =/]],
       [translucent(standard(), air), ShaderLib.standard, [/float behind =/, /vec2 sway =/]],
+      [
+        translucent(standard(), air, true),
+        ShaderLib.standard,
+        [/vec2 sway =/, /uTime \* 0\.0032 \+ uv\.x;/],
+      ],
       [screenLit(new MeshBasicMaterial(), air), ShaderLib.basic, [/float sweep =/, /vUp = mv/]],
     ] as const
     for (const [material, { vertexShader, fragmentShader }, effects] of cases) {

@@ -1,10 +1,11 @@
 import { BlurFilter, Container, Graphics, Sprite, Texture, type Renderer } from 'pixi.js'
 import type { Ambience } from './lighting'
 import { PALETTE } from './palette'
+import { SEASONS, type Season } from './three/seasons'
 
 /*
  * The mood drawn over the whole view (screen space, over the 3D store and under the speech bubbles):
- * a vignette, and the dark leaves of plants just in front of the camera.
+ * a vignette, and the dark leaves of plants just in front of the camera, as the season has them.
  */
 
 const VIGNETTE_ALPHA = 0.6
@@ -19,6 +20,8 @@ export interface AmbientViews {
   update(width: number, height: number, nowMs: number, still: boolean): void
   /** Darkens the vignette for the time of day. */
   setAmbience(ambience: Ambience): void
+  /** The leaves for `season` (all drawn while loading). */
+  setSeason(season: Season): void
   destroy(): void
 }
 
@@ -27,9 +30,9 @@ export function createAmbientViews(renderer: Renderer): AmbientViews {
   const vignetteTexture = drawVignette()
   const vignette = new Sprite(vignetteTexture)
   vignette.alpha = VIGNETTE_ALPHA
-  const foliageTexture = drawFoliage(renderer)
-  const leftLeaves = new Sprite(foliageTexture)
-  const rightLeaves = new Sprite(foliageTexture)
+  const foliage = new Map(SEASONS.map((season) => [season, drawFoliage(renderer, season)]))
+  const leftLeaves = new Sprite(foliage.get('summer'))
+  const rightLeaves = new Sprite(foliage.get('summer'))
   for (const leaves of [leftLeaves, rightLeaves]) {
     leaves.anchor.set(0.08, 0.08)
     leaves.alpha = FOLIAGE_ALPHA
@@ -54,10 +57,16 @@ export function createAmbientViews(renderer: Renderer): AmbientViews {
     setAmbience(ambience) {
       vignette.alpha = Math.min(1, VIGNETTE_ALPHA + (1 - ambience.brightness) * 0.7)
     },
+    setSeason(season) {
+      const texture = foliage.get(season)
+      if (!texture || leftLeaves.texture === texture) return
+      leftLeaves.texture = texture
+      rightLeaves.texture = texture
+    },
     destroy() {
       layer.destroy({ children: true })
       vignetteTexture.destroy(true)
-      foliageTexture.destroy(true)
+      for (const texture of foliage.values()) texture.destroy(true)
     },
   }
 }
@@ -99,11 +108,24 @@ const LEAVES: { x: number; y: number; length: number; angle: number; lit: boolea
   { x: 0.34, y: 0.22, length: 0.12, angle: 0.7, lit: false },
 ]
 
-/** Out-of-focus leaves for a top corner, drawn once, blurred, into a texture. */
-function drawFoliage(renderer: Renderer): Texture {
+/**
+ * The leaves' colours in each season, lit and in shade: blossom, green, autumn's orange, and none
+ * in winter, when only the twigs are left.
+ */
+const FOLIAGE_COLORS: Record<Season, { lit: number; shade: number } | null> = {
+  spring: { lit: 0x8a5f6c, shade: 0x1d1a1c },
+  summer: { lit: 0x6f7a2e, shade: 0x161d1a },
+  autumn: { lit: 0x8a5222, shade: 0x1e1712 },
+  winter: null,
+}
+const STEM = 0x161d1a
+
+/** Out-of-focus leaves for a top corner in `season`, drawn once, blurred, into a texture. */
+function drawFoliage(renderer: Renderer, season: Season): Texture {
   const g = new Graphics()
   const s = FOLIAGE_SIZE
-  for (const leaf of LEAVES) {
+  const colors = FOLIAGE_COLORS[season]
+  for (const leaf of colors ? LEAVES : []) {
     const x = leaf.x * s
     const y = leaf.y * s
     const length = leaf.length * s
@@ -117,13 +139,30 @@ function drawFoliage(renderer: Renderer): Texture {
     g.moveTo(x, y)
       .quadraticCurveTo(mx + nx, my + ny, tipX, tipY)
       .quadraticCurveTo(mx - nx, my - ny, x, y)
-      .fill(leaf.lit ? 0x6f7a2e : 0x161d1a)
+      .fill(leaf.lit ? colors?.lit : colors?.shade)
   }
   // Stems joining the leaves back to the corner.
   for (const leaf of LEAVES) {
     g.moveTo(-10, -10).lineTo(leaf.x * s, leaf.y * s)
   }
-  g.stroke({ width: 5, color: 0x161d1a })
+  g.stroke({ width: 5, color: STEM })
+  if (!colors) {
+    // Bare twigs where the leaves were, forking at the end.
+    for (const leaf of LEAVES) {
+      const [x, y, length] = [leaf.x * s, leaf.y * s, leaf.length * s]
+      const [tipX, tipY] = [x + Math.cos(leaf.angle) * length, y + Math.sin(leaf.angle) * length]
+      g.moveTo(x, y).lineTo(tipX, tipY)
+      for (const turn of [-0.5, 0.45]) {
+        const [mx, my] = [(x + tipX) / 2, (y + tipY) / 2]
+        const angle = leaf.angle + turn
+        g.moveTo(mx, my).lineTo(
+          mx + Math.cos(angle) * length * 0.4,
+          my + Math.sin(angle) * length * 0.4
+        )
+      }
+    }
+    g.stroke({ width: 3, color: STEM })
+  }
   g.filters = [new BlurFilter({ strength: 5, quality: 3 })]
   const texture = renderer.generateTexture({ target: g, resolution: 1 })
   g.destroy()

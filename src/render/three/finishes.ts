@@ -200,10 +200,19 @@ export function screenLit(material: MeshBasicMaterial, air: Air): MeshBasicMater
 
 /**
  * Leaves: the sun (or moon) behind one shines through it, yellower and greener. They stir in the
- * wind, and lean away from whoever walks past: more towards the tip (`uv.y`).
+ * wind, and lean away from whoever walks past: more towards the tip (`uv.y`). A plant's leaves each
+ * stir in their own time, by where they are; `rooted` ones (a tree's crown) all go together, in the
+ * time `uv.x` gives them, so the crown sways as one.
  */
-export function translucent(material: MeshStandardMaterial, air: Air): MeshStandardMaterial {
-  extend(material, 'translucent', '', {
+export function translucent(
+  material: MeshStandardMaterial,
+  air: Air,
+  rooted = false
+): MeshStandardMaterial {
+  const [gustAt, swayAt] = rooted
+    ? ['uv.x * 0.13', 'uv.x']
+    : ['transformed.x * 0.4', 'transformed.x * 3.0 + transformed.z * 2.0']
+  extend(material, rooted ? 'translucentRooted' : 'translucent', '', {
     lights_fragment_end: /* glsl */ `
       #if NUM_DIR_LIGHTS > 0
         float behind = saturate(dot(-normal, directionalLights[0].direction));
@@ -232,8 +241,8 @@ export function translucent(material: MeshStandardMaterial, air: Air): MeshStand
         /* glsl */ `#include <begin_vertex>
         {
           float give = uv.y * uv.y;
-          float gust = 0.55 + 0.45 * sin(uTime * 0.0007 + transformed.x * 0.4);
-          float when = uTime * 0.0032 + transformed.x * 3.0 + transformed.z * 2.0;
+          float gust = 0.55 + 0.45 * sin(uTime * 0.0007 + ${gustAt});
+          float when = uTime * 0.0032 + ${swayAt};
           vec2 sway = vec2(sin(when), cos(when * 0.83)) * (0.008 + 0.034 * uWind * gust);
           sway.x += 0.03 * uWind * gust;
           for (int i = 0; i < ${MOST_STIRRING}; i++) {

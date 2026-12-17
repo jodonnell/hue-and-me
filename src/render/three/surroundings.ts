@@ -27,8 +27,20 @@ const DETAIL = 2
 const SPREAD = 2.2
 /** How far below the store's floor it lies, in tiles. */
 export const GROUND_DEPTH = -0.24
-/** Across the street from the front of the store, in tiles: kerbs, lanes and the line of lamps. */
-export const STREET = { pavement: 1.6, road: 4.9, near: 2.42, far: 4.08, lamps: 5.25 } as const
+/**
+ * Across the street from the front of the store, in tiles: kerbs, lanes, the lines of lamps and
+ * trees, where on screen the shops' roofs begin (`neighbourhood.ts`), and how far the paving goes.
+ */
+export const STREET = {
+  pavement: 1.6,
+  road: 4.9,
+  near: 2.42,
+  far: 4.08,
+  lamps: 5.25,
+  trees: 5.85,
+  shops: 7.1,
+  paved: 22,
+} as const
 
 /** The street's own light on the ground, kept by `street.ts`. */
 export interface StreetLight {
@@ -151,11 +163,12 @@ export function createSurroundings(
       void main() {
         float spill = texture2D(tSpill, vUv).r;
         vec3 lit = uLight * spill * 1.8;
-        // Grass round the store, and in front of it a pavement, a road and the pavement over it.
+        // Grass round the store, and in front of it a pavement, a road, and paving over it up to
+        // the shops and round the back of them.
         float south = vAt.y - uSize.y;
         float soft = fwidth(south);
         float paved = smoothstep(-0.1, 0.3, south) *
-                      (1.0 - smoothstep(0.0, soft, south - ${(STREET.road + 1.2).toFixed(2)}));
+                      (1.0 - smoothstep(0.0, soft, south - ${STREET.paved.toFixed(2)}));
         float road = smoothstep(-soft, 0.0, south - ${STREET.pavement.toFixed(2)}) *
                      (1.0 - smoothstep(0.0, soft, south - ${STREET.road.toFixed(2)}));
         float kerb = 1.0 - smoothstep(0.07, 0.07 + soft, min(abs(south - ${STREET.pavement.toFixed(2)}),

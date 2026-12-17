@@ -1,5 +1,6 @@
 import type { Seat, SeatNet } from '@/src/session'
 import { CONFIG, type Config } from '@/src/sim'
+import { SEASONS, type Season } from '@/src/render/three/seasons'
 import { WEATHERS, type Weather } from '@/src/render/three/weather'
 
 /*
@@ -21,7 +22,8 @@ import { WEATHERS, type Weather } from '@/src/render/three/weather'
  * `&stress=N` (1 to 60) keeps N customers in the store while it's open, to measure the frame rate
  * (see `stressArrival` in `src/sim/customers.ts` and `scripts/perf-stress.mjs`); `&quality=N` (0 to
  * 4) draws the 3D store at one quality instead of going by how quick the frames are;
- * `&weather=rain` (or `clear`, `cloudy`, `storm`, `fog`, `snow`) sets the weather outside; `&poses`
+ * `&weather=rain` (or `clear`, `cloudy`, `storm`, `fog`, `snow`) sets the weather outside, and
+ * `&season=winter` (or `spring`, `summer`, `autumn`) the season (its weather, unless given); `&poses`
  * lines up people in every pose and face on the 3D store's floor (`src/render/three/poseLineUp.ts`).
  */
 
@@ -205,6 +207,19 @@ export function weatherFromUrl(pageUrl: string): Weather | null {
   try {
     const wanted = new URL(pageUrl).searchParams.get('weather')
     return WEATHERS.find((weather) => weather === wanted) ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The season to show every day from `&season=winter` (any of `SEASONS`), or `null` for each day's
+ * own. Only `vite dev` reads it, to compare pictures.
+ */
+export function seasonFromUrl(pageUrl: string): Season | null {
+  try {
+    const wanted = new URL(pageUrl).searchParams.get('season')
+    return SEASONS.find((season) => season === wanted) ?? null
   } catch {
     return null
   }

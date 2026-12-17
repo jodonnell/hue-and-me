@@ -62,6 +62,7 @@ import { createSupplyViews } from './supplyViews'
 import { planFloorMarks } from './three/floorMarks'
 import { clockHoursBetween } from './wallClock'
 import { createStore3d, type DoorState } from './three/store3d'
+import { seasonOn, type Season } from './three/seasons'
 import type { Weather } from './three/weather'
 import { highlightedCustomer } from './ticketHighlight'
 import { prepareWords } from './words'
@@ -132,6 +133,8 @@ export interface GameViewOptions {
   quality?: () => number | null
   /** The weather outside the 3D store, every day. Default: each day's own (`weatherOn`). */
   weather?: Weather | null
+  /** The season outside the 3D store, every day. Default: each day's own (`seasonOn`). */
+  season?: Season | null
   /** Lines up people in every pose and face there is in the 3D store. Default: no. */
   poses?: boolean
   config?: Config
@@ -251,6 +254,7 @@ function startScene(
     looks,
     quality: options.quality,
     weather: options.weather,
+    season: options.season,
     poses: options.poses,
   })
   // The labels' canvas goes over it.
@@ -539,6 +543,7 @@ function startScene(
     )
     ambient.layer.visible = !contrastOn
     ambient.update(app.screen.width, app.screen.height, ticker.lastTime, still)
+    ambient.setSeason(options.season ?? seasonOn(frame.current.day.number))
     const { previous, current } = frame
     /** The tick the customers and orders are drawn at, and the game's time by it. */
     const ordersTick =

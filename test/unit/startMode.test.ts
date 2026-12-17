@@ -5,6 +5,7 @@ import {
   dayLengthFromUrl,
   qualityFromUrl,
   posesFromUrl,
+  seasonFromUrl,
   weatherFromUrl,
   devConfigFromUrl,
   hasStartParams,
@@ -220,6 +221,15 @@ describe('weatherFromUrl', () => {
     expect(weatherFromUrl('http://x.test/?solo&weather=snow')).toBe('snow')
     for (const url of ['http://x.test/?solo', 'http://x.test/?weather=frogs', 'not a url']) {
       expect(weatherFromUrl(url)).toBeNull()
+    }
+  })
+})
+
+describe('seasonFromUrl', () => {
+  it('reads a season there is, and nothing else', () => {
+    expect(seasonFromUrl('http://x.test/?solo&season=winter')).toBe('winter')
+    for (const url of ['http://x.test/?solo', 'http://x.test/?season=monsoon', 'not a url']) {
+      expect(seasonFromUrl(url)).toBeNull()
     }
   })
 })
