@@ -6,6 +6,7 @@ import {
   idOf,
   idleGesture,
   rattle,
+  standingIdle,
   stepStretch,
   type IdlePose,
 } from '@/src/render/three/liveliness'
@@ -113,5 +114,29 @@ describe('standing idle', () => {
     expect(p1).not.toEqual(p2)
     expect(gestures(idOf('p1'), 120_000)).toEqual(p1)
     expect(idOf('p1')).not.toBe(idOf('p2'))
+  })
+})
+
+describe('who stands idle', () => {
+  const idle = {
+    moving: false,
+    carrying: false,
+    gesturing: false,
+    atPanel: false,
+    doing: 'nothing' as const,
+  }
+
+  it('is someone still, empty-handed and doing nothing', () => {
+    expect(standingIdle(idle)).toBe(true)
+    expect(standingIdle({ ...idle, doing: undefined })).toBe(true)
+    for (const busy of ['moving', 'carrying', 'gesturing', 'atPanel'] as const) {
+      expect(standingIdle({ ...idle, [busy]: true })).toBe(false)
+    }
+  })
+
+  it('is never anyone at work, even work shown at rest (hammering from just out of reach)', () => {
+    for (const doing of ['hammering', 'pouring', 'takingOrder'] as const) {
+      expect(standingIdle({ ...idle, doing })).toBe(false)
+    }
   })
 })

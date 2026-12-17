@@ -13,7 +13,7 @@ import {
 } from '@/src/sim'
 import { createOnceKeys, createStateFollower } from '../effects'
 import { slotSpot, type WorldSpot } from '../scene'
-import { BODY, NOD_MS, REACH } from './acting'
+import { BODY, NOD_MS, REACH, type PoseName } from './acting'
 
 /*
  * The players' short one-shot moves, worked out from the change between two states drawn, as the
@@ -64,6 +64,8 @@ export function gestureEvents(
   if (prev.cans !== next.cans) {
     const before = new Map(prev.cans.map((c) => [c.id, c]))
     const now = new Set<string>()
+    /** Pickup area slots handed over from, each by one player. */
+    const handedOver = new Set<string>()
     for (const can of next.cans) {
       now.add(can.id)
       const old = before.get(can.id)
@@ -82,21 +84,25 @@ export function gestureEvents(
         add('putDown', holder, focusSpot(prev, holder, config))
         continue
       }
-      // Handed over across the desk, from the pickup area, by whoever was at it.
+      // Handed over across the desk, from the pickup area, by one of those at it: the first in the
+      // players' order, so both screens agree (nothing says whose hands did it, if both could have).
       if (old.location.kind !== 'slot') continue
       const { stationId, slot } = old.location
-      for (const player of prev.players) {
+      const place = `${stationId}/${slot}`
+      if (handedOver.has(place)) continue
+      handedOver.add(place)
+      const giver = prev.players.find((player) => {
         const focus = findFocus(prev, player.id, config)
-        if (focus?.action !== 'handOver' || focus.stationId !== stationId || focus.slot !== slot)
-          continue
-        const order = old.assignment?.order
-        const taker = prev.customers.find((c) => order !== undefined && c.orderNumber === order)
-        add(
-          'putDown',
-          player.id,
-          taker ? customerSpot(taker, HANDED_AT, config) : inSlot(old.location)
-        )
-      }
+        return focus?.action === 'handOver' && focus.stationId === stationId && focus.slot === slot
+      })
+      if (!giver) continue
+      const order = old.assignment?.order
+      const taker = prev.customers.find((c) => order !== undefined && c.orderNumber === order)
+      add(
+        'putDown',
+        giver.id,
+        taker ? customerSpot(taker, HANDED_AT, config) : inSlot(old.location)
+      )
     }
   }
 
@@ -179,6 +185,22 @@ export interface GestureTracker {
    * playing (the same map each call, updated in place).
    */
   update(state: GameState, nowMs: number): ReadonlyMap<PlayerId, Readonly<ActiveGesture>>
+  /** Ends `playerId`'s gesture for good (`gestureCut`). */
+  end(playerId: PlayerId): void
+}
+
+/**
+ * Whether a gesture is over for good this frame, rather than paused: walking ends any, and so does
+ * reduced motion; a reach ends with a tool in hand (`pose` is the one they're in), and a nod with
+ * any other pose. Otherwise a player who stops again would take it up where its clock had got to,
+ * from wherever they now stand.
+ */
+export function gestureCut(
+  kind: GestureKind,
+  { moving, still, pose }: { moving: boolean; still: boolean; pose: PoseName }
+): boolean {
+  if (moving || still) return true
+  return kind === 'nod' ? pose !== 'nod' : pose === 'hammer'
 }
 
 /** How long a gesture of `kind` plays, in ms. */
@@ -207,6 +229,9 @@ export function createGestureTracker(config: Config = CONFIG): GestureTracker {
         if (nowMs - startMs >= gestureLength(gesture.kind)) playing.delete(id)
       }
       return playing
+    },
+    end(playerId) {
+      playing.delete(playerId)
     },
   }
 }

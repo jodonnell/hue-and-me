@@ -34,32 +34,39 @@ export interface SupplyLabels {
   carried: CarriedSupply[]
 }
 
+/** What carrying `product` shows. */
+export function carriedSupply(
+  playerId: PlayerId,
+  product: ProductId,
+  config: Config = CONFIG
+): CarriedSupply {
+  const ingredient = config.ingredients.find((i) => i.id === product)
+  return {
+    playerId,
+    product,
+    form: supplyForm(product),
+    text:
+      product === 'emptyCans'
+        ? 'Cans'
+        : product === 'powder'
+          ? 'Powder'
+          : productName(product, config),
+    swatch:
+      product === 'emptyCans'
+        ? PALETTE.can
+        : product === 'resin' || product === 'powder'
+          ? BASE_CAPS[product]
+          : (ingredient?.swatch ?? PALETTE.metal),
+  }
+}
+
 /** What the carriers show (see the module comment). */
 export function supplyLabels(state: GameState, base: Config = CONFIG): SupplyLabels {
   // 6.9: the front's limits as the store's upgrades make them.
   const config = upgradedConfig(base, state.upgrades)
   const carried: CarriedSupply[] = []
   for (const player of state.players) {
-    const product = player.carrying
-    if (!product) continue
-    const ingredient = config.ingredients.find((i) => i.id === product)
-    carried.push({
-      playerId: player.id,
-      product,
-      form: supplyForm(product),
-      text:
-        product === 'emptyCans'
-          ? 'Cans'
-          : product === 'powder'
-            ? 'Powder'
-            : productName(product, config),
-      swatch:
-        product === 'emptyCans'
-          ? PALETTE.can
-          : product === 'resin' || product === 'powder'
-            ? BASE_CAPS[product]
-            : (ingredient?.swatch ?? PALETTE.metal),
-    })
+    if (player.carrying) carried.push(carriedSupply(player.id, player.carrying, config))
   }
   return { carried }
 }

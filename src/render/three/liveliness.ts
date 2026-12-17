@@ -1,3 +1,5 @@
+import type { Doing } from './doing'
+
 /*
  * Small movements that make the 3D store feel alive: blinking, heads that turn a little after the
  * body, a bounce in the step, and things rattling beside a running shaker. Pure, no three.js.
@@ -70,6 +72,27 @@ export const IDLE = {
 } as const
 
 export type IdlePose = 'lookRound' | 'wipeHands'
+
+/**
+ * Whether someone is standing idle, for the wait before an idle gesture: still, with nothing in hand,
+ * no reach or nod playing, not at a mixer's panel, and doing no work at all (`doing.ts`), even work
+ * they're shown at rest for (hammering from just out of reach). Anything else starts the wait again.
+ */
+export function standingIdle(who: {
+  moving: boolean
+  carrying: boolean
+  gesturing: boolean
+  atPanel: boolean
+  doing: Doing | undefined
+}): boolean {
+  return (
+    !who.moving &&
+    !who.carrying &&
+    !who.gesturing &&
+    !who.atPanel &&
+    (who.doing === undefined || who.doing === 'nothing')
+  )
+}
 
 /** A number for `id`, the same on every screen. */
 export function idOf(id: string): number {

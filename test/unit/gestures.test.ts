@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   createGestureTracker,
+  gestureCut,
   gestureEvents,
   gestureLength,
   type Gesture,
@@ -183,6 +184,43 @@ describe('reaching', () => {
     )
   })
 
+  it("is one player's for a hand-over across the desk, however many stand at it", () => {
+    const spot = collectionSpots(createGame(5, QUIET).layout).find(
+      (s) => s.stationId === 'pickup-area'
+    )!
+    const collecting = { ...waitingCustomer(1, spot.tile), collectSpot: spot.tile }
+    const bundle = (id: string): Can => ({
+      ...sealed(id, { kind: 'slot', stationId: 'pickup-area', slot: 0 }),
+      state: 'ready',
+      assignment: { order: 1, item: 0 },
+    })
+    const twoCans = { ...order(1), items: [...order(1).items, ...order(1).items] }
+    const desk = shop(
+      { x: 2333, y: 5600 },
+      {
+        cans: [bundle('can-1'), { ...bundle('can-2'), assignment: { order: 1, item: 1 } }],
+        orders: [twoCans],
+        customers: [collecting],
+      }
+    )
+    const both = {
+      ...desk,
+      players: desk.players.map((p) => (p.id === 'p2' ? { ...p, x: 2433, y: 5650 } : p)),
+    }
+    for (const id of ['p1', 'p2'] as const) {
+      expect(findFocus(both, id, QUIET)?.action).toBe('handOver')
+    }
+    // Whoever presses, it's the first of them in the players' order on every screen: nothing says
+    // whose hands it was.
+    for (const presser of ['p1', 'p2'] as const) {
+      const next = tick(both, { [presser]: { moveX: 0, moveY: 0, action: 'interact' } }, QUIET)
+      expect(next.cans).toEqual([])
+      expect(gestureEvents(both, next, QUIET).map((g) => [g.kind, g.playerId])).toEqual([
+        ['putDown', 'p1'],
+      ])
+    }
+  })
+
   it('is one gesture per player, and none for anyone who did nothing', () => {
     const start = shop(AT_SHELF_0, {
       cans: [
@@ -255,6 +293,46 @@ describe('the tracker', () => {
     expect(tracker.update(up, 10 + REACH.ms - 1).get('p1')?.startMs).toBe(10)
     expect(tracker.update(up, 10 + REACH.ms).size).toBe(0)
     expect(gestureLength('nod')).toBe(NOD_MS)
+  })
+
+  it('ends a reach for good when they walk, even if they stop again before it would be over', () => {
+    const tracker = createGestureTracker(QUIET)
+    tracker.update(start, 0)
+    const frame = (nowMs: number, moving: boolean) => {
+      const playing = tracker.update(up, nowMs).get('p1')
+      // As the 3D store does each frame.
+      if (playing && gestureCut(playing.gesture.kind, { moving, still: false, pose: 'rest' })) {
+        tracker.end('p1')
+      }
+      return tracker.update(up, nowMs).get('p1')
+    }
+    expect(frame(0, false)?.gesture.kind).toBe('pickUp')
+    expect(frame(60, false)).toBeDefined()
+    // A step or two, then standing again well within the reach's time.
+    expect(frame(110, true)).toBeUndefined()
+    expect(frame(160, false)).toBeUndefined()
+    expect(frame(200, false)).toBeUndefined()
+  })
+
+  it('cuts any gesture on walking or reduced motion, a reach at a tool, and a nod not shown', () => {
+    const at = (
+      moving: boolean,
+      still: boolean,
+      pose: 'rest' | 'hammer' | 'nod' | 'takeOrder'
+    ) => ({
+      moving,
+      still,
+      pose,
+    })
+    for (const kind of ['pickUp', 'putDown', 'nod'] as const) {
+      expect(gestureCut(kind, at(true, false, kind === 'nod' ? 'nod' : 'rest'))).toBe(true)
+      expect(gestureCut(kind, at(false, true, kind === 'nod' ? 'nod' : 'rest'))).toBe(true)
+    }
+    expect(gestureCut('pickUp', at(false, false, 'rest'))).toBe(false)
+    expect(gestureCut('putDown', at(false, false, 'hammer'))).toBe(true)
+    expect(gestureCut('nod', at(false, false, 'nod'))).toBe(false)
+    expect(gestureCut('nod', at(false, false, 'takeOrder'))).toBe(true)
+    expect(gestureCut('nod', at(false, false, 'rest'))).toBe(true)
   })
 
   it('gives a new one in place of the last', () => {

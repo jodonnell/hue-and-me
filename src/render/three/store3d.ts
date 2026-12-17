@@ -9,11 +9,13 @@ import {
   Vector3,
 } from 'three'
 import {
+  PRODUCT_IDS,
   activePours,
   openTicks,
   type Config,
   type GameState,
   type PlayerId,
+  type ProductId,
   type Station,
   type StoreLayout,
 } from '@/src/sim'
@@ -36,7 +38,7 @@ import type { LidReading, MachineReadings } from '../machineReadings'
 import { PALETTE, shade } from '../palette'
 import { shelfSlotSpots, slotSpot, type WorldSpot } from '../scene'
 import { doorAlpha, entranceDoorways, type Doorway } from '../storeDecor'
-import { supplyLabels, type CarriedSupply } from '../supplyLabels'
+import { carriedSupply } from '../supplyLabels'
 import { supplyStock } from '../supplyStock'
 import { POSES, REACH, WORK_POSES, type Aim, type PoseName } from './acting'
 import { createCrowd, createFixtures } from './batching'
@@ -52,9 +54,9 @@ import { createCanModels, type CanModel } from './cans'
 import { createFigures, type Figure } from './characters'
 import { createGaugeFrame, createGauges } from './gauges'
 import { createStationHammer, type StationHammer } from './hammer'
-import { createWorkTracker } from './doing'
-import { createGestureTracker } from './gestures'
-import { idOf, idleGesture, type IdlePose } from './liveliness'
+import { createWorkTracker, type Doing } from './doing'
+import { createGestureTracker, gestureCut } from './gestures'
+import { idOf, idleGesture, standingIdle, type IdlePose } from './liveliness'
 import type { FloorMark } from './floorMarks'
 import { createLights } from './lights'
 import { createAir } from './finishes'
@@ -175,14 +177,6 @@ const WORKING: ReadonlySet<PoseName> = new Set(['hammer', 'pour', 'takeOrder', '
 /** In the line-up, a reach takes as long as in play, and each that ends goes again after a pause. */
 const LINE_UP_REACH_MS = REACH.ms
 const LINE_UP_PAUSE_MS = 900
-/** What the line-up picks up. */
-const LINE_UP_CASE: CarriedSupply = {
-  playerId: 'p1',
-  product: 'emptyCans',
-  form: 'case',
-  text: 'Cans',
-  swatch: PALETTE.can,
-}
 
 /**
  * Where broad shafts of sunlight come in over the west wall, as if from high windows or between
@@ -325,7 +319,25 @@ export function createStore3d(
   const plans = new Map<PlayerId, WorkPlan>()
   const hammerers = new Map<string, Figure>()
   const cans = new Map<string, CanModel>()
-  const carried = new Map<PlayerId, { key: string; group: Group }>()
+  // Every case, cartridge and bag there is, made while the store loads: making one as it's picked up
+  // would hold the game up. Each player has a copy of each (sharing its shapes), shown as carried.
+  const carriedShapes = new Map(
+    PRODUCT_IDS.map((product) => [
+      product,
+      createCarried(carriedSupply('p1', product, config), materials),
+    ])
+  )
+  const carried = new Map<PlayerId, Map<ProductId, Group>>()
+  /** A copy of `product`'s carried shape, in `figure`'s hands, hidden. */
+  function carriedCopy(figure: Figure, product: ProductId): Group {
+    const copy = carriedShapes.get(product)!.clone()
+    copy.traverse((child) => {
+      if (child instanceof Mesh) child.userData.sharedGeometry = true
+    })
+    copy.visible = false
+    figure.hold.add(copy)
+    return copy
+  }
   const rings: { key: string; group: Group; line: MeshBasicMaterial; fill: MeshBasicMaterial }[] =
     []
   /** Whose turn it is to be drawn again, the shadows' or the reflections', or both after a change. */
@@ -351,13 +363,20 @@ export function createStore3d(
   }
 
   /**
-   * Now and then a look round or a wipe of the hands, for a player who's stood still with nothing to
-   * do and nothing in hand (`busy`) for a while, as drawn: by the game's ticks and their id, so it's
-   * the same on both screens. Not at a mixer's panel.
+   * Now and then a look round or a wipe of the hands, for a player who's stood idle
+   * (`standingIdle`) for a while, as drawn: by the game's ticks and their id, so it's the same on
+   * both screens (a screen that has just joined starts its count late).
    */
-  function idlePose(view: PlayerView, busy: boolean, state: GameState): PoseName | null {
+  function idlePose(
+    view: PlayerView,
+    busy: { carrying: boolean; gesturing: boolean; doing: Doing | undefined },
+    state: GameState
+  ): PoseName | null {
     const player = state.players.find((p) => p.id === view.id)
-    if (busy || view.moving || !player || player.mixerLock) {
+    const idle =
+      player !== undefined &&
+      standingIdle({ ...busy, moving: view.moving, atPanel: player.mixerLock !== null })
+    if (!idle) {
       idleSince.delete(view.id)
       return null
     }
@@ -377,7 +396,7 @@ export function createStore3d(
       scene.add(figure.group)
       const working = WORKING.has(poser.pose)
       if (poser.pose === 'hammer') figure.grip.add(createHammer(materials))
-      if (poser.reach === 'pickUp') figure.hold.add(createCarried(LINE_UP_CASE, materials))
+      if (poser.reach === 'pickUp') carriedCopy(figure, 'emptyCans').visible = true
       return { poser, figure, plan: working ? newPlan() : null }
     })
   }
@@ -601,20 +620,9 @@ export function createStore3d(
   }
 
   function updateCarried(state: GameState): void {
-    const items = new Map<PlayerId, CarriedSupply>()
-    for (const item of supplyLabels(state, config).carried) items.set(item.playerId, item)
-    for (const [id, figure] of players) {
-      const item = items.get(id)
-      const had = carried.get(id)
-      if (had && had.key !== item?.product) {
-        removeObject(had.group)
-        carried.delete(id)
-      }
-      if (item && !carried.has(id)) {
-        const group = createCarried(item, materials)
-        figure.hold.add(group)
-        carried.set(id, { key: item.product, group })
-      }
+    for (const [id, theirs] of carried) {
+      const product = state.players.find((p) => p.id === id)?.carrying ?? null
+      for (const [kind, group] of theirs) group.visible = kind === product
     }
   }
 
@@ -787,6 +795,11 @@ export function createStore3d(
           figure = figures.player(looks[view.id])
           scene.add(figure.group)
           players.set(view.id, figure)
+          const made = figure
+          carried.set(
+            view.id,
+            new Map([...carriedShapes.keys()].map((p) => [p, carriedCopy(made, p)]))
+          )
         }
         figure.group.visible = true
         let plan = plans.get(view.id)
@@ -833,14 +846,25 @@ export function createStore3d(
           planTakingOrder(view, register, gesture.spot, plan)
           pose = 'nod'
         }
-        const reaching = gesture && gesture.kind !== 'nod' ? playing.get(view.id) : undefined
+        // Over for good once they walk off, take up a tool or the nod gives way to other work: never
+        // taken up again from where they then stand.
+        const cut =
+          gesture !== undefined &&
+          gestureCut(gesture.kind, { moving: view.moving, still: at.still, pose })
+        if (cut) {
+          gestures.end(view.id)
+          if (pose === 'nod') pose = 'rest'
+        }
+        const reaching =
+          gesture && gesture.kind !== 'nod' && !cut ? playing.get(view.id) : undefined
         if (reaching) {
           reachNow.spot = reaching.gesture.spot
           reachNow.elapsedMs = at.nowMs - reaching.startMs
         }
         const carrying = carriers.has(view.id)
         if (pose === 'rest' && !contrast && !at.still) {
-          pose = idlePose(view, carrying || reaching !== undefined, current) ?? pose
+          const gesturing = playing.has(view.id)
+          pose = idlePose(view, { carrying, gesturing, doing: doing?.doing }, current) ?? pose
         } else {
           idleSince.delete(view.id)
         }
@@ -1024,7 +1048,7 @@ export function createStore3d(
     destroy() {
       for (const model of cans.values()) model.destroy()
       spareCan?.model.destroy()
-      for (const item of carried.values()) removeObject(item.group)
+      for (const shape of carriedShapes.values()) removeObject(shape)
       for (const figure of players.values()) figure.destroy()
       for (const { figure } of customers.values()) figure.destroy()
       for (const { figure } of posers) figure.destroy()
