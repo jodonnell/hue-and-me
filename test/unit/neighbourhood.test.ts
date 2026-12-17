@@ -41,7 +41,7 @@ import { createShopfronts } from '@/src/render/three/shopfronts'
 import { RISE_PX } from '@/src/render/three/space'
 import { GROUND_DEPTH, STREET } from '@/src/render/three/surroundings'
 import { createTrees } from '@/src/render/three/trees'
-import { WEATHERS, weatherOn } from '@/src/render/three/weather'
+import { WEATHERS, WEATHER_LOOKS, weatherOn } from '@/src/render/three/weather'
 
 /* Across the street from the 3D store: shops, trees and the seasons (stage 7 of the characters plan). */
 
@@ -111,23 +111,46 @@ describe('the seasons', () => {
 
   it('bring snow only in winter, which has no rain, and the same for both players', () => {
     let snowy = 0
+    let snowstorms = 0
     for (let day = 2; day < 3000; day++) {
       const seed = day % 37
       const weather = weatherOn(seed, day)
       expect(weatherOn(seed, day)).toBe(weather)
-      if (seasonOn(day) === 'winter') expect(weather).not.toBe('rain')
-      else expect(weather).not.toBe('snow')
+      // Winter's storms are snowstorms: no rain at all, so no umbrellas under the bare trees.
+      if (seasonOn(day) === 'winter') {
+        expect(weather).not.toBe('rain')
+        expect(weather).not.toBe('storm')
+        expect(WEATHER_LOOKS[weather].rain).toBe(0)
+      } else {
+        expect(weather).not.toBe('snow')
+        expect(weather).not.toBe('snowstorm')
+        expect(WEATHER_LOOKS[weather].snow).toBe(0)
+      }
       if (weather === 'snow') snowy++
+      if (weather === 'snowstorm') snowstorms++
     }
-    // About a fifth of winter's days.
+    // About a fifth of winter's days, and a snowstorm about one in fourteen.
     expect(snowy / 3000).toBeGreaterThan(0.04)
     expect(snowy / 3000).toBeLessThan(0.08)
+    expect(snowstorms / 3000).toBeGreaterThan(0.01)
+    expect(snowstorms / 3000).toBeLessThan(0.03)
+  })
+
+  it('make a snowstorm a storm in snow: wind, lightning, snow and no rain', () => {
+    const look = WEATHER_LOOKS.snowstorm
+    expect(look).toMatchObject({ rain: 0, wet: 0, snow: 1, white: 1, wind: 1, storm: 1 })
+    expect(look.sun).toBeLessThanOrEqual(WEATHER_LOOKS.snow.sun)
   })
 
   it('give any season its own weather when one is shown in place of the day’s', () => {
     const winter = Array.from({ length: 400 }, (_, i) => weatherOn(5, i + 2, 'winter'))
     expect(winter).toContain('snow')
+    expect(winter).toContain('snowstorm')
     expect(winter).not.toContain('rain')
+    expect(winter).not.toContain('storm')
+    const summer = Array.from({ length: 400 }, (_, i) => weatherOn(5, i + 2, 'summer'))
+    expect(summer).toContain('storm')
+    expect(summer).not.toContain('snowstorm')
   })
 })
 

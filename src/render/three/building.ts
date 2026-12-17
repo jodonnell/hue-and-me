@@ -30,6 +30,7 @@ import type { Materials } from './materials'
 import { rise } from './space'
 import type { Season } from './seasons'
 import {
+  GARDEN_PX,
   GARDEN_SEASONS,
   doorSignTexture,
   gardenTexture,
@@ -376,6 +377,9 @@ interface PaneRain {
   uSeason: { value: Vector2 }
 }
 
+/** The most texels of the garden picture one pixel of a window's view takes in (`glaze`). */
+const GARDEN_BLUR = 8
+
 /**
  * Glass over a window's view, with drops running down it that bend what's behind them, misted up
  * round its edges on wet and cold days (6.2), but where a drop has just run.
@@ -405,9 +409,18 @@ function glaze(view: MeshBasicMaterial, rain: PaneRain): void {
         float across = abs(fract(vMapUv.x * 22.0) - 0.5);
         float drop = step(0.0, above) * (1.0 - smoothstep(0.0, 0.35, above)) *
                      (1.0 - smoothstep(0.15, 0.4, across)) * uRain;
-        // (Each season's view is a quarter of the picture: kept within it.)
-        vec2 inView = clamp(vMapUv + vec2(0.0, 0.12 * drop), 0.01, 0.99);
-        vec4 seen = texture2D(map, inView * 0.5 + uSeason);
+        // Each season's view is a quarter of the picture, kept within it however small it's drawn:
+        // a pixel takes in at most ${GARDEN_BLUR} of its texels across, and keeps that far in from its edges,
+        // so the picture's smaller copies never mix in the next season's. (How much goes by the
+        // view itself, not the drops, which would jump at their edges.)
+        vec2 alongX = dFdx(vMapUv) * 0.5;
+        vec2 alongY = dFdy(vMapUv) * 0.5;
+        const float most = ${(GARDEN_BLUR / GARDEN_PX).toFixed(6)};
+        alongX *= min(1.0, most / max(length(alongX), 1e-6));
+        alongY *= min(1.0, most / max(length(alongY), 1e-6));
+        const float edge = ${((2 * GARDEN_BLUR) / GARDEN_PX).toFixed(6)};
+        vec2 inView = clamp(vMapUv + vec2(0.0, 0.12 * drop), edge, 1.0 - edge);
+        vec4 seen = textureGrad(map, inView * 0.5 + uSeason, alongX, alongY);
         diffuseColor *= seen;
         diffuseColor.rgb += 0.28 * drop;
         // Mist, pale in the light of the day: greyer than the view, and as dark at night.
@@ -436,6 +449,7 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
     uMist: { value: 0 },
     uSeason: { value: new Vector2(...GARDEN_SEASONS.summer) },
   }
+  let shownSeason: Season = 'summer'
   const pictures = new Group()
   const ground = new Builder()
   floors(ground, layout)
@@ -538,7 +552,10 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
       rain.uTime.value = nowMs % 10_000_000
     },
     setSeason(season) {
-      rain.uSeason.value.set(...GARDEN_SEASONS[season])
+      if (season === shownSeason) return
+      shownSeason = season
+      const [u, v] = GARDEN_SEASONS[season]
+      rain.uSeason.value.set(u, v)
     },
     destroy() {
       for (const item of own) item.dispose()

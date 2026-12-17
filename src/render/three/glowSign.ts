@@ -158,3 +158,24 @@ export function signGlow(
   const since = signOnFor(day, config, alpha)
   return since === null ? 0 : signFlicker(since, still)
 }
+
+/**
+ * How the sign's light on the ground fades south of its face (per tile): its faint spill on the
+ * pavement, and its longer reflection on wet ground.
+ */
+export const SIGN_FADE = { spill: 2.2, reflection: 0.55 } as const
+
+/**
+ * How much of the sign's light reaches the ground `back` tiles south of its face, fading at `rate`
+ * (`SIGN_FADE`). North of the face it's full, not more: the ground runs far behind the store, and
+ * growing there it would overflow (in a shader, to infinity, and nought times that is no number,
+ * which blacks out what the glow spreads it over).
+ */
+export function signFade(back: number, rate: number): number {
+  return Math.exp(-Math.max(back, 0) * rate)
+}
+
+/** `signFade` for the shaders. */
+export const SIGN_FADE_GLSL = /* glsl */ `
+  float signFade(float back, float rate) { return exp(-max(back, 0.0) * rate); }
+`

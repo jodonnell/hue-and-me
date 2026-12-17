@@ -196,7 +196,7 @@ describe('how passers-by look', () => {
     for (const weather of WEATHERS) {
       for (const season of SEASONS) {
         const all = looks(weather, season)
-        const cold = weather === 'snow' || season === 'winter'
+        const cold = weather === 'snow' || weather === 'snowstorm' || season === 'winter'
         if (!cold) expect(share(all, (l) => l.hat === 'woolly')).toBe(0)
         if (!cold && season !== 'autumn') expect(share(all, (l) => l.scarf !== null)).toBe(0)
         if (weather !== 'clear' || (season !== 'spring' && season !== 'summer'))
@@ -207,6 +207,11 @@ describe('how passers-by look', () => {
       expect(coats('winter')).toBeGreaterThan(coats('summer') + 0.4)
     }
     expect(share(looks('snow', 'winter'), (l) => l.hat === 'woolly')).toBeGreaterThan(0.5)
+    // A winter storm is a snowstorm: wrapped up, and no umbrellas.
+    const storm = looks('snowstorm', 'winter')
+    expect(share(storm, (l) => l.hat === 'woolly')).toBeGreaterThan(0.5)
+    expect(share(storm, (l) => l.scarf !== null)).toBeGreaterThan(0.5)
+    expect(share(storm, (l) => l.umbrella !== null)).toBe(0)
   })
 
   it('is plainer and darker than any customer, and the same for one key', () => {

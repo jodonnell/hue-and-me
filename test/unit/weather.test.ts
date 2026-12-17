@@ -18,7 +18,9 @@ describe('the forecast', () => {
     const share = (w: string) => days.filter((d) => d === w).length / days.length
     expect(share('clear')).toBeGreaterThan(0.45)
     expect(share('clear')).toBeLessThan(0.55)
-    for (const weather of WEATHERS) expect(share(weather)).toBeGreaterThan(0.04)
+    // A snowstorm is winter's storm, so a quarter as common.
+    for (const weather of WEATHERS)
+      expect(share(weather)).toBeGreaterThan(weather === 'snowstorm' ? 0.01 : 0.04)
   })
 
   it('stays what it was from version to version', () => {

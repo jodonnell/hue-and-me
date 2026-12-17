@@ -94,7 +94,7 @@ describe('outfits', () => {
       const rainy = weather === 'rain' || weather === 'storm'
       if (!rainy)
         expect(outfits.some((o) => o.top === 'raincoat' || o.umbrella !== null)).toBe(false)
-      if (weather !== 'snow') {
+      if (weather !== 'snow' && weather !== 'snowstorm') {
         expect(outfits.some((o) => o.hat === 'woolly' || o.scarf !== null)).toBe(false)
       }
       if (weather !== 'clear') expect(outfits.some((o) => o.sunglasses)).toBe(false)
@@ -122,6 +122,9 @@ describe('outfits', () => {
     expect(among('storm', true, (o) => o.umbrella !== null)).toBeGreaterThan(0.45)
     expect(among('snow', true, (o) => o.hat === 'woolly')).toBeGreaterThan(0.6)
     expect(among('snow', true, (o) => o.scarf !== null)).toBeGreaterThan(0.6)
+    // A snowstorm (winter's storm) is dressed for as snow: no umbrellas.
+    expect(among('snowstorm', true, (o) => o.hat === 'woolly')).toBeGreaterThan(0.6)
+    expect(among('snowstorm', true, (o) => o.umbrella !== null || o.top === 'raincoat')).toBe(0)
     const shades = among('clear', true, (o) => o.sunglasses)
     expect(shades).toBeGreaterThan(0.2)
     expect(shades).toBeLessThan(0.4)

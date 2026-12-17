@@ -1,7 +1,7 @@
 import { hash2 } from '../hash'
 import { BUILD_RANGE, HAIRS, type Build, type Hair, type Hat, type Top } from './outfits'
 import type { Season } from './seasons'
-import type { Weather } from './weather'
+import { rainy, snowy, type Weather } from './weather'
 
 /*
  * Passers-by (7.4 of the characters plan): now and then someone walks along the far pavement, past
@@ -166,8 +166,8 @@ export function passerLook(
 ): PasserLook {
   const share = (salt: number) => hash2(key * 0.731 + salt * 3.11, (seed % 9973) * 0.017 + salt)
   const spread = (s: number, most: number) => 1 + (s * 2 - 1) * most
-  const wet = weather === 'rain' || weather === 'storm'
-  const snow = weather === 'snow'
+  const wet = rainy(weather)
+  const snow = snowy(weather)
   let hair = pick(HAIRS, share(1))
   const h = share(2)
   let hat: Hat | null = null
@@ -194,7 +194,7 @@ export function passerLook(
       : season === 'autumn'
         ? PASSER_WEAR.scarf.autumn
         : 0
-  const umbrellaShare = wet ? PASSER_WEAR.umbrella[weather] : 0
+  const umbrellaShare = wet ? PASSER_WEAR.umbrella[weather === 'storm' ? 'storm' : 'rain'] : 0
   const bright = weather === 'clear' && (season === 'spring' || season === 'summer')
   return {
     build: {

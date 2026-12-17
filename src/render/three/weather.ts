@@ -5,12 +5,13 @@ import { seasonOn, type Season } from './seasons'
  * the day's number, which both players share, so they see the same. Pure, no three.js.
  */
 
-export const WEATHERS = ['clear', 'cloudy', 'rain', 'storm', 'fog', 'snow'] as const
+export const WEATHERS = ['clear', 'cloudy', 'rain', 'storm', 'fog', 'snow', 'snowstorm'] as const
 export type Weather = (typeof WEATHERS)[number]
 
 /**
  * Out of a hundred days: mostly clear, so the sun's own show isn't lost. Snow falls only in winter,
- * which has it in place of rain, and the rest of the year has rain in its place (`weatherOn`).
+ * which has it in place of rain, and a snowstorm in place of a storm; the rest of the year has rain
+ * and storms in their place (`weatherOn`), so a snowstorm has no chance of its own.
  */
 const CHANCES: Record<Weather, number> = {
   clear: 50,
@@ -19,6 +20,7 @@ const CHANCES: Record<Weather, number> = {
   storm: 7,
   fog: 7,
   snow: 7,
+  snowstorm: 0,
 }
 
 /** A well-mixed number from two, 0 up to 1. */
@@ -39,9 +41,10 @@ export function weatherOn(seed: number, day: number, season: Season = seasonOn(d
   for (const weather of WEATHERS) {
     left -= CHANCES[weather]
     if (left >= 0) continue
-    // Winter's rain is snow, and other seasons' snow is rain.
-    if (season === 'winter') return weather === 'rain' ? 'snow' : weather
-    return weather === 'snow' ? 'rain' : weather
+    // Winter's rain and storms are snow and snowstorms, and other seasons' the other way round.
+    if (season === 'winter')
+      return weather === 'rain' ? 'snow' : weather === 'storm' ? 'snowstorm' : weather
+    return weather === 'snow' ? 'rain' : weather === 'snowstorm' ? 'storm' : weather
   }
   return 'clear'
 }
@@ -73,7 +76,14 @@ export const WEATHER_LOOKS: Record<Weather, WeatherLook> = {
   storm: { ...DRY, wind: 1, sun: 0.04, sky: 0.62, grey: 1, rain: 1, wet: 1, storm: 1 },
   fog: { ...DRY, wind: 0, sun: 0.2, sky: 0.9, grey: 0.7, fog: 1, wet: 0.35 },
   snow: { ...DRY, wind: 0.4, sun: 0.3, sky: 1, grey: 0.75, snow: 1, white: 1 },
+  // Thick snow on a hard wind, and now and then lightning (thundersnow).
+  snowstorm: { ...DRY, wind: 1, sun: 0.08, sky: 0.8, grey: 1, snow: 1, white: 1, storm: 1 },
 }
+
+/** Whether people put umbrellas up in `weather`, and whether they wrap up for snow. */
+export const rainy = (weather: Weather | null): boolean => weather === 'rain' || weather === 'storm'
+export const snowy = (weather: Weather | null): boolean =>
+  weather === 'snow' || weather === 'snowstorm'
 
 const CHANGE_MS = 1200
 

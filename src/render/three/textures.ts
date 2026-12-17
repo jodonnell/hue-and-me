@@ -306,13 +306,16 @@ const GARDEN_COLORS: Record<Season, { tree: readonly number[]; hedge: readonly [
     winter: { tree: [], hedge: [0x3f5e4a, 0x48664f] },
   }
 
+/** The garden picture's width and height, in texels (`gardenTexture`). */
+export const GARDEN_PX = 512
+
 /**
  * What's outside a window, in each season (7.3): sky, a cloud, a tree and a hedge, the tree in
  * blossom, green, orange or bare. A quarter each, all made at once (`GARDEN_SEASONS`), so a new
  * season only looks at another part.
  */
 export function gardenTexture(): Texture {
-  return paint(512, 512, (c) => {
+  return paint(GARDEN_PX, GARDEN_PX, (c) => {
     const blob = (x: number, y: number, r: number, color: number, squash = 1) => {
       c.fillStyle = css(color)
       c.beginPath()

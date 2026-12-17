@@ -1,5 +1,5 @@
 import { CUSTOMER_LOOKS } from '../looks'
-import type { Weather } from './weather'
+import { rainy, snowy, type Weather } from './weather'
 
 /*
  * A varied crowd (stage 5 of the characters plan): each customer's build, what they wear over their
@@ -170,18 +170,17 @@ export function outfitOf(id: string, look: number, day: DressDay): Outfit {
   if (hat === 'cap' && ownStyle) hatColor = own.shirt
   const { weather } = day
   const t = share(SALT.top)
-  const jackets =
-    weather === 'snow'
-      ? WEAR.jacketSnow
-      : weather === 'cloudy' || weather === 'fog'
-        ? WEAR.jacketGrey
-        : WEAR.jacket
+  const jackets = snowy(weather)
+    ? WEAR.jacketSnow
+    : weather === 'cloudy' || weather === 'fog'
+      ? WEAR.jacketGrey
+      : WEAR.jacket
   let top: Top | null = t < jackets ? 'jacket' : t < jackets + WEAR.vest ? 'vest' : null
   let topColor: number = pick(CLOTH, share(SALT.topColor), own.shirt as (typeof CLOTH)[number])
   let scarf: number | null = null
   let umbrella: number | null = null
   let sunglasses = false
-  if (weather === 'rain' || weather === 'storm') {
+  if (rainy(weather)) {
     const r = share(SALT.rain)
     const c = Math.floor(share(SALT.rainColor) * RAINWEAR.length)
     const coatUpTo = WEAR.rainBoth + WEAR.raincoatOnly
@@ -193,7 +192,7 @@ export function outfitOf(id: string, look: number, day: DressDay): Outfit {
     }
     // (An umbrella with a raincoat is another colour, so they read as two things.)
     if (brolly) umbrella = RAINWEAR[(c + (raincoat ? 2 : 0)) % RAINWEAR.length]
-  } else if (weather === 'snow') {
+  } else if (snowy(weather)) {
     const s = share(SALT.snow)
     if (s < WEAR.woolly) {
       hat = 'woolly'

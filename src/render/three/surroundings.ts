@@ -14,6 +14,7 @@ import { tileAt, type StoreLayout } from '@/src/sim'
 import { PALETTE } from '../palette'
 import type { Mirror } from './reflections'
 import type { WeatherLook } from './weather'
+import { SIGN_FADE, SIGN_FADE_GLSL } from './glowSign'
 
 /*
  * The dark ground the store stands on: the light it spills around itself, fading into the page's
@@ -64,7 +65,7 @@ export const createStreetLight = (): StreetLight => ({
 })
 
 /** Half the ground's size, in tiles: past the edge of any view. */
-const HORIZON = 60
+export const HORIZON = 60
 
 export interface Surroundings {
   mesh: Mesh
@@ -170,6 +171,7 @@ export function createSurroundings(
         return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
                    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
       }
+      ${SIGN_FADE_GLSL}
       void main() {
         float spill = texture2D(tSpill, vUv).r;
         vec3 lit = uLight * spill * 1.8;
@@ -203,7 +205,7 @@ export function createSurroundings(
           float on = (vAt.x - car.x) * car.z;
           float side = (vAt.y - car.y) / (0.4 + 0.3 * max(on, 0.0));
           streetLit += vec3(1.0, 0.92, 0.75) * 0.42 * car.w * smoothstep(-0.1, 0.6, on) *
-                       exp(-side * side - on * 0.28);
+                       exp(-side * side - max(on, 0.0) * 0.28);
         }
         color += streetLit * surface;
         // The store's sign: a little of its light on the pavement just under it, and (wet) its
@@ -215,7 +217,7 @@ export function createSurroundings(
         float underSign = uSign.w * step(0.0, signBack) *
                           smoothstep(uSign.x, uSign.x + 0.35, signAlong) *
                           (1.0 - smoothstep(uSign.y - 0.35, uSign.y, signAlong));
-        color += uSignColor * underSign * 0.12 * exp(-signBack * 2.2) * surface;
+        color += uSignColor * underSign * 0.12 * signFade(signBack, ${SIGN_FADE.spill.toFixed(2)}) * surface;
         if (uWet > 0.0) {
           // Puddles here and there; between them the ground only gleams.
           float puddle = smoothstep(0.46, 0.6, noise(vAt * 0.55) * 0.7 + noise(vAt * 1.7) * 0.3);
@@ -230,7 +232,7 @@ export function createSurroundings(
           float streaks = smoothstep(0.25, 0.85, noise(vec2(signAlong * 7.0 + ripple.x * 3.0,
                                                             signBack * 0.9 - uTime * 0.0004)));
           color += uSignColor * underSign * uWet * mix(0.12, 0.55, puddle) * streaks *
-                   exp(-signBack * 0.55);
+                   signFade(signBack, ${SIGN_FADE.reflection.toFixed(2)});
           color = mix(color, color * 0.8 + lit * 0.7, uWet * puddle);
           color = mix(color, seen.rgb / max(seen.a, 0.001), uMirrorOn * shine * seen.a);
         }

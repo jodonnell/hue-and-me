@@ -13,11 +13,15 @@ import {
 } from '@/src/sim'
 import { CLOSING, lampsOutTimes } from '@/src/render/closing'
 import { ledgePlant } from '@/src/render/scene'
+import { HORIZON } from '@/src/render/three/surroundings'
 import {
   SIGN_DUSK,
+  SIGN_FADE,
+  SIGN_FADE_GLSL,
   SIGN_FLICKER,
   SIGN_WARM_MS,
   planGlowSign,
+  signFade,
   signFlicker,
   signGlow,
   signOnFor,
@@ -136,5 +140,26 @@ describe('when it lights', () => {
       const state = day('open', onAt - t)
       expect(signGlow(state, CONFIG, moment())).toBe(signGlow({ ...state }, CONFIG, moment()))
     }
+  })
+})
+
+describe('its light on the ground', () => {
+  it('stays a number over the whole ground, in any store and window', () => {
+    // From the sign's face, the ground runs at most its whole size either way (`HORIZON` is half).
+    for (const rate of Object.values(SIGN_FADE)) {
+      for (let back = -2 * HORIZON - 10; back <= 2 * HORIZON + 10; back += 0.25) {
+        // As the shader holds it (32 bits), and as it's used: times a mask that's nought there.
+        const fade = Math.fround(signFade(back, rate))
+        expect(Number.isFinite(fade)).toBe(true)
+        expect(fade).toBeGreaterThanOrEqual(0)
+        expect(fade).toBeLessThanOrEqual(1)
+        expect(Number.isNaN(0 * fade)).toBe(false)
+      }
+      expect(signFade(-40, rate)).toBe(1)
+      expect(signFade(0, rate)).toBe(1)
+      expect(signFade(3, rate)).toBeLessThan(signFade(1, rate))
+    }
+    // The shader's sums are the same, held at the face.
+    expect(SIGN_FADE_GLSL).toContain('exp(-max(back, 0.0) * rate)')
   })
 })

@@ -1301,7 +1301,7 @@ export function createStore3d(
     posePlayers(views, carriers, { current, hostState }, at) {
       playerViews = views
       const { seed, number } = current.day
-      const stormy = weatherShown(seed, number) === 'storm'
+      const stormy = WEATHER_LOOKS[weatherShown(seed, number)].storm > 0
       thunderous =
         stormy &&
         !contrast &&

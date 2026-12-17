@@ -240,6 +240,7 @@ export const GLOOM: Record<Weather, number> = {
   storm: 0.5,
   fog: 0.3,
   snow: 0.22,
+  snowstorm: 0.45,
 }
 
 /** How far through the open day the light starts to go, and how dark it is by closing (0..1). */

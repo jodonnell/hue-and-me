@@ -9,7 +9,8 @@ describe('mistOn', () => {
   it('mists the glass on rainy, stormy, foggy and snowy days only', () => {
     for (const weather of WEATHERS) {
       const mist = mistOn(WEATHER_LOOKS[weather], 0)
-      if (['rain', 'storm', 'fog', 'snow'].includes(weather)) expect(mist).toBeGreaterThan(0.4)
+      if (['rain', 'storm', 'fog', 'snow', 'snowstorm'].includes(weather))
+        expect(mist).toBeGreaterThan(0.4)
       else expect(mist).toBe(0)
     }
   })

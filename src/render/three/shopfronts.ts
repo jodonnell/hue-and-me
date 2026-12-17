@@ -50,21 +50,27 @@ const SHOP_LOOKS: readonly {
   sign: number
   awning: readonly [number, number]
 }[] = [
-  { wall: 0x3e2b26, trim: 0x221f1d, roof: 0x45423f, sign: 0x2e4540, awning: [0x55362e, 0x5e564b] },
-  { wall: 0x2c343d, trim: 0x1c1f23, roof: 0x45423f, sign: 0x5a4430, awning: [0x30474f, 0x52564f] },
-  { wall: 0x463c2b, trim: 0x25221d, roof: 0x45423f, sign: 0x2c3833, awning: [0x5c2f2b, 0x5c5447] },
-  { wall: 0x27352d, trim: 0x191e1b, roof: 0x45423f, sign: 0x625841, awning: [0x425038, 0x58584c] },
-  { wall: 0x382b34, trim: 0x1f1a1f, roof: 0x45423f, sign: 0x454f56, awning: [0x5c4d37, 0x544d4b] },
-  { wall: 0x333a40, trim: 0x1e2125, roof: 0x45423f, sign: 0x51372d, awning: [0x324150, 0x505458] },
+  { wall: 0x513831, trim: 0x221f1d, roof: 0x4c4945, sign: 0x2e4540, awning: [0x55362e, 0x5e564b] },
+  { wall: 0x39444f, trim: 0x1c1f23, roof: 0x4c4945, sign: 0x5a4430, awning: [0x30474f, 0x52564f] },
+  { wall: 0x5b4e38, trim: 0x25221d, roof: 0x4c4945, sign: 0x2c3833, awning: [0x5c2f2b, 0x5c5447] },
+  { wall: 0x33453a, trim: 0x191e1b, roof: 0x4c4945, sign: 0x625841, awning: [0x425038, 0x58584c] },
+  { wall: 0x493844, trim: 0x1f1a1f, roof: 0x4c4945, sign: 0x454f56, awning: [0x5c4d37, 0x544d4b] },
+  { wall: 0x424b53, trim: 0x1e2125, roof: 0x4c4945, sign: 0x51372d, awning: [0x324150, 0x505458] },
 ]
 if (SHOP_LOOKS.length !== SHOP_LOOK_COUNT) throw new Error('A look for every shop')
 
+/** The roofs' edges: paler than their roofs, still darker than the store's ledges. */
+const COPING = 0x77726b
+
 /** Glass by day, against the light outside: dark, a little blue. */
 const GLASS = new Color(0.07, 0.085, 0.11)
-/** Windows lit at dusk (each brightness about the store's lamps' at most): warm, or a cooler shop light. */
-const LIT_WARM = new Color(1.2, 0.6, 0.22)
-const LIT_COOL = new Color(0.85, 0.9, 0.92)
-const LIT_UPSTAIRS = new Color(1.1, 0.52, 0.18)
+/**
+ * Windows lit at dusk (linear, so deep: they come out a warm amber, never as bright as the store):
+ * warm, a cooler shop light, or a lamp upstairs.
+ */
+const LIT_WARM = new Color(1.0, 0.36, 0.08)
+const LIT_COOL = new Color(0.4, 0.46, 0.5)
+const LIT_UPSTAIRS = new Color(0.8, 0.3, 0.07)
 
 /** How far in front of a shop's face its parts stand (tiles). */
 const PLATE = 0.04
@@ -96,13 +102,20 @@ function shop(b: Builder, { x0, x1, north, south, height, look, awning, door, gl
   b.box({ u0: x0, v0: north, u1: x1, v1: south, z0: GROUND, h: top - GROUND, r: 0 }, outdoors(wall))
   // A cornice round the top of the roof, at the shop's height.
   b.box(
-    { u0: x0 - 0.04, v0: north, u1: x1 + 0.04, v1: south + 0.07, z0: top, h: 16, r: 0 },
+    { u0: x0 - 0.04, v0: north, u1: x1 + 0.04, v1: south + 0.07, z0: top, h: 14, r: 0 },
     outdoors(roof)
   )
   b.box(
     { u0: x0 - 0.05, v0: south, u1: x1 + 0.05, v1: south + 0.08, z0: top, h: 12, r: 0 },
     outdoors(trim)
   )
+  // A paler coping on it along the roof's edges the camera sees, so each shop's outline shows
+  // against the dark street behind it at dusk.
+  const coping = (u0: number, v0: number, u1: number, v1: number) =>
+    b.box({ u0, v0, u1, v1, z0: top + 14, h: 2, r: 0 }, outdoors(COPING))
+  coping(x0 - 0.05, south - 0.06, x1 + 0.05, south + 0.08)
+  coping(x0 - 0.05, north, x0 + 0.03, south - 0.06)
+  coping(x1 - 0.03, north, x1 + 0.05, south - 0.06)
   // The shopfront: a dark surround over the ground floor, a signboard, and frames round the glass.
   const front = (u0: number, u1: number, z0: number, z1: number, out: number, color: number) =>
     b.box({ u0, v0: south, u1, v1: south + out, z0, h: z1 - z0, r: 0 }, outdoors(color))
@@ -170,7 +183,8 @@ export function createShopfronts(layout: StoreLayout, materials: Materials): Sho
   pane.setAttribute('color', new BufferAttribute(shadeDown, 3))
   const glassMaterial = new MeshBasicMaterial({ vertexColors: true })
   const windows = new InstancedMesh(pane, glassMaterial, panes.length)
-  windows.instanceColor = new InstancedBufferAttribute(new Float32Array(panes.length * 3), 3)
+  const tints = new InstancedBufferAttribute(new Float32Array(panes.length * 3), 3)
+  windows.instanceColor = tints
   const at = new Matrix4()
   panes.forEach((w, i) => {
     const middle = rise((w.z0 + w.z1) / 2)
@@ -191,6 +205,9 @@ export function createShopfronts(layout: StoreLayout, materials: Materials): Sho
   /** The game and day the thresholds are for. */
   const thresholdsFor = { seed: Number.NaN, day: Number.NaN }
   let first = true
+  /** Each window's colour as last sent (as `now` works it out, before it's held in 32 bits). */
+  const colors = new Float64Array(panes.length * 3).fill(Number.NaN)
+  let changed = false
   const dark = new Color()
   const now = new Color()
   return {
@@ -211,10 +228,20 @@ export function createShopfronts(layout: StoreLayout, materials: Materials): Sho
         }
         const glow = windowGlow(on, nowMs - since[i], still)
         now.copy(dark).lerp(lights[i], glow)
-        windows.setColorAt(i, now)
+        // Sent to the graphics card only when one has changed.
+        const k = i * 3
+        if (colors[k] === now.r && colors[k + 1] === now.g && colors[k + 2] === now.b) continue
+        colors[k] = now.r
+        colors[k + 1] = now.g
+        colors[k + 2] = now.b
+        changed = true
       }
       first = false
-      if (windows.instanceColor) windows.instanceColor.needsUpdate = true
+      if (changed) {
+        tints.array.set(colors)
+        tints.needsUpdate = true
+        changed = false
+      }
     },
     destroy() {
       group.removeFromParent()
