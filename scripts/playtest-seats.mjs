@@ -129,7 +129,9 @@ const BASE_SHELF_KEYS = { resin: 'Digit1', powder: 'Digit2' }
 const SCALE = 1000
 
 async function newPage(ctx, name) {
-  const p = await ctx.newPage()
+  // Each seat in its own window, so both are on screen: a tab behind another gets no animation
+  // frames, so its game view would never draw.
+  const p = await ctx.newPage({ type: 'window' })
   await p.setViewport({ width: 1300, height: 860 })
   p.on('console', (m) => {
     if (!['debug', 'info', 'log'].includes(m.type())) say(`[${name}] ${m.type()}: ${m.text()}`)

@@ -180,8 +180,8 @@ coming in.
 
 ## Stage 8: camera moments
 
-- [ ] 8.1 **Opening.** A slow push in during the countdown, ended by the time the doors open.
-- [ ] 8.2 **Closing.** A slow pull back at lights out.
+- [x] 8.1 **Opening.** A slow push in during the countdown, ended by the time the doors open.
+- [x] 8.2 **Closing.** A slow pull back at lights out.
 
       The labels must stay lined up with the 3D store throughout, so this goes through `camera.ts`,
       which both use. Never while the doors are open, and not at all with reduced motion.

@@ -24,10 +24,13 @@ import {
   type Insets,
   type Rect,
 } from './camera'
+import { cameraPull, pullBackMs, pullCamera, pullCentre, type PullTimes } from './cameraMoves'
 import { canSpots } from './canSpots'
 import {
+  CLOSING,
   closingDark,
   createClosingClock,
+  lampsOutEnd,
   lampsOutTimes,
   mixAmbience,
   resultsLift,
@@ -341,6 +344,14 @@ function startScene(
   const closingClock = createClosingClock(config)
   /** When each lamp goes out after lights out, for the layout drawn. */
   let lampTimes: number[] = []
+  /**
+   * How the camera's moves at lights out and before opening are timed this frame (8.1, 8.2),
+   * filled in each frame so nothing is made; the pull back's length goes with the layout's lamps.
+   */
+  const pullTimes: PullTimes = { gameMs: 0, lightsOutMs: null, pullMs: 0, off: true }
+  /** The camera's fit pulled back, and where it pulls back towards, filled in each frame. */
+  const pulled: Camera = { scale: 1, offsetX: 0, offsetY: 0 }
+  const pullTo: ScreenPoint = { x: 0, y: 0 }
   function updateAmbience(phase: DayPhase, deltaMs: number, dark: number | null): void {
     const target =
       dark === null
@@ -397,6 +408,7 @@ function startScene(
     layout = next
     store3d.build(next)
     lampTimes = lampsOutTimes(next)
+    pullTimes.pullMs = pullBackMs(lampsOutEnd(lampTimes), CLOSING.darkMs)
     stations = new Map(next.stations.map((station) => [station.id, station]))
     doors = entranceDoorways(next).map((door) => ({ door, openness: 0, sign: 'closed' }))
     targets = { ...cameraTargets(next), area: playArea(next).polygon }
@@ -407,13 +419,16 @@ function startScene(
    * Moves the camera (the Store spec): fitting the whole store, or once the store has grown
    * bigger than that, following the local player (`focus`, in tiles) at the starting store's
    * scale, easing after them (snapping with reduced motion, a new layout or a new window size).
+   * From lights out to the countdown it's pulled back from that (8.1, 8.2: `cameraPull`, timed by
+   * `pullTimes`), and at the results moved down too.
    */
   function updateCamera(
-    next: StoreLayout,
+    state: GameState,
     focus: { x: number; y: number } | null,
     deltaMs: number,
     nowMs: number
   ): void {
+    const next = state.layout
     const { width, height } = app.screen
     const hud = hudSpace()
     // A new window size snaps the camera to its new place; a new HUD (the UI scale, the info
@@ -439,7 +454,13 @@ function startScene(
       plan = { for: key, plan: planCamera(aim) }
     }
     const point = focus ? worldToScreen(focus.x, focus.y, CAMERA_FOCUS_LIFT) : null
-    const fitted = cameraFromPlan(plan.plan, aim, point, zoomedOut()).camera
+    const chosen = cameraFromPlan(plan.plan, aim, point, zoomedOut())
+    let fitted = chosen.camera
+    const pull = cameraPull(state.day, state.tick, pullTimes, config)
+    if (pull > 0) {
+      pullCentre(fitted, map.play, point, chosen.following, pullTo)
+      fitted = pullCamera(fitted, pull, pullTo, pulled)
+    }
     const down = liftFor(fitted, nowMs)
     let target = fitted
     if (down !== 0) {
@@ -452,8 +473,8 @@ function startScene(
       snap: still || resized,
       smoothingMs: CAMERA_SMOOTHING_MS,
     })
-    // (Never the filled-in one itself, which changes next frame: only on a snap.)
-    if (camera === lifted) camera = { ...lifted }
+    // (Never a filled-in one itself, which changes next frame: only on a snap.)
+    if (camera === lifted || camera === pulled) camera = { ...camera }
     // A shake moves the view for a moment, not the camera (pings' edge arrows ignore it).
     const shake = lastState ? shaker.update(lastState, nowMs, shakeOn() && !still) : { x: 0, y: 0 }
     labelLayer.scale.set(camera.scale)
@@ -532,18 +553,6 @@ function startScene(
     lastState = frame.current
     if (frame.current.layout !== layout) buildLayout(frame.current.layout)
 
-    const views = interpolatePlayers(frame, config)
-    followResults(frame.current, views)
-    const self = views.find((v) => v.id === localId)
-    updateCamera(
-      frame.current.layout,
-      self ? { x: self.x, y: self.y } : null,
-      ticker.deltaMS,
-      ticker.lastTime
-    )
-    ambient.layer.visible = !contrastOn
-    ambient.update(app.screen.width, app.screen.height, ticker.lastTime, still)
-    ambient.setSeason(options.season ?? seasonOn(frame.current.day.number))
     const { previous, current } = frame
     /** The tick the customers and orders are drawn at, and the game's time by it. */
     const ordersTick =
@@ -552,6 +561,18 @@ function startScene(
     // Closing time: how long ago the lights went out, while the lamps go out and it's dark after.
     const { phase } = current.day
     const closed = closingClock.update(current)
+    const views = interpolatePlayers(frame, config)
+    followResults(frame.current, views)
+    const self = views.find((v) => v.id === localId)
+    // The camera moves as mood (8.1, 8.2): never with reduced motion, nor in high contrast or the
+    // tutorial, which has no countdown.
+    pullTimes.gameMs = gameMs
+    pullTimes.lightsOutMs = closed.lightsOutMs
+    pullTimes.off = still || contrastOn || current.tutorial !== null
+    updateCamera(current, self ? { x: self.x, y: self.y } : null, ticker.deltaMS, ticker.lastTime)
+    ambient.layer.visible = !contrastOn
+    ambient.update(app.screen.width, app.screen.height, ticker.lastTime, still)
+    ambient.setSeason(options.season ?? seasonOn(frame.current.day.number))
     const sinceOut = closed.lightsOutMs === null ? null : gameMs - closed.lightsOutMs
     const dark = closingDark(phase, sinceOut, lampTimes, still)
     updateAmbience(phase, ticker.deltaMS, dark)
