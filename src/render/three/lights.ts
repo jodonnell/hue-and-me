@@ -14,6 +14,7 @@ import {
   ShaderChunk,
   ShaderMaterial,
   Sprite,
+  type Object3D,
   SpriteMaterial,
   Vector3,
   type Scene,
@@ -21,7 +22,7 @@ import {
 } from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { StoreLayout } from '@/src/sim'
-import type { Ambience } from '../lighting'
+import { AMBIENCE, type Ambience } from '../lighting'
 import { entranceDoorways } from '../storeDecor'
 import type { Building, LampSpot } from './building'
 import { TOWARDS_CAMERA, rise } from './space'
@@ -33,7 +34,8 @@ import { WEATHER_LOOKS, type WeatherLook } from './weather'
  * The 3D store's lights, following the day (`AMBIENCE` in `lighting.ts`, `sunAt`): a sun from the
  * south-west that casts the shadows and sinks towards evening, the sky's soft light, a cool light
  * from behind that edges people and machines, a faint studio reflection for metal and glaze, and
- * the wall lamps with their cones of light.
+ * the wall lamps with their cones of light. At lights out the lamps go out one by one
+ * (`closing.ts`), so each has its own materials.
  */
 
 const SKY = { above: 0xe9ecff, below: 0x9a6a44, strength: 0.7 } as const
@@ -49,6 +51,20 @@ const LIGHTNING = { color: 0xdfe8ff, strength: 2.2 } as const
 const BULB = 6
 /** The cone of light under a lamp: radii and length, in tiles. */
 const CONE = { top: 0.16, bottom: 0.72, length: 1.5 } as const
+/** How bright the lamps are until they're switched off at closing time: after hours' light. */
+const BEFORE_CLOSING = AMBIENCE.afterHours.lamps
+
+/** A wall lamp's own glows, light and bulb, which go out together. */
+interface Lamp {
+  halo: SpriteMaterial
+  wash: MeshBasicMaterial
+  cone: ShaderMaterial
+  /** Its real light, if it's one of the first `MOST_LAMPS`. */
+  light: PointLight | null
+  bulb: MeshBasicMaterial | null
+  /** What's hidden while it's off (never the light: the number of lights must stay the same). */
+  glows: Object3D[]
+}
 
 /**
  * Skips lamps too far from a pixel to light it. The engine works every light out for every pixel,
@@ -64,7 +80,9 @@ export interface Lights {
   /**
    * Lights the store for this moment: the part of the day, and `progress` (0..1) through the open
    * day, which the sun follows (`stepDaylight`; at once if `still`), under that `weather`, with
-   * lightning `flash` (0..1) bright.
+   * lightning `flash` (0..1) bright. At closing time `switches` says how on each lamp is (0..1, in
+   * `Building.lamps`' order: `lampSwitch`), from after hours' light; otherwise (`null`) they all
+   * shine as the ambience says.
    */
   follow(
     ambience: Ambience,
@@ -72,7 +90,8 @@ export interface Lights {
     weather: WeatherLook,
     flash: number,
     deltaMs: number,
-    still: boolean
+    still: boolean,
+    switches?: readonly number[] | null
   ): void
   /** The sun (or moon) now, and how strongly it shines in (0..1 and over). */
   sunlight(): { sun: Sun; strength: number }
@@ -163,7 +182,8 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
       }
     `,
   })
-  let bulbs: Building['bulbs'] | null = null
+  let lampList: Lamp[] = []
+  let switches: readonly number[] | null = null
   let ambience: Ambience | null = null
   let weather = WEATHER_LOOKS.clear
   let flash = 0
@@ -219,18 +239,25 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
     // A grey day makes the lamps count for more.
     // (It stays light outside until the last third of the day.)
     dark = Math.max(late ** 2, night, grey * 0.75)
-    const evening = lit * (0.8 + 0.45 * Math.max(late, grey * 0.8))
-    for (const child of lamps.children) {
-      if (child instanceof PointLight) child.intensity = LAMP.strength * evening
+    const warmth = 0.8 + 0.45 * Math.max(late, grey * 0.8)
+    let total = 0
+    for (let i = 0; i < lampList.length; i++) {
+      const lamp = lampList[i]
+      const level = switches ? BEFORE_CLOSING * (switches[i] ?? 1) : lit
+      total += level
+      const glow = level * warmth
+      if (lamp.light) lamp.light.intensity = LAMP.strength * glow
+      lamp.halo.opacity = 0.26 * glow * (1 + 0.7 * weather.fog)
+      lamp.wash.opacity = 0.22 * glow
+      lamp.cone.uniforms.uStrength.value = 0.3 * glow
+      lamp.bulb?.color.setScalar(0.25 + (BULB - 0.25) * level)
+      const on = glow > 0.002
+      for (const part of lamp.glows) part.visible = on
     }
-    doorway.opacity = 0.2 * weather.fog * (0.4 + 0.6 * lit)
-    halo.opacity = 0.26 * evening * (1 + 0.7 * weather.fog)
-    wash.opacity = 0.22 * evening
-    cone.uniforms.uStrength.value = 0.3 * evening
-    const bulb = bulbs?.children[0]
-    if (bulb instanceof Mesh && bulb.material instanceof MeshBasicMaterial) {
-      bulb.material.color.setScalar(0.25 + (BULB - 0.25) * lit)
-    }
+    // What the lamps together give the doorways and the street.
+    const together = lampList.length > 0 ? total / lampList.length : lit
+    const evening = together * warmth
+    doorway.opacity = 0.2 * weather.fog * (0.4 + 0.6 * together)
     // Grey in bad weather, gold towards evening, and deep blue once the lights are out.
     const open = (1 - night) * (1 - 0.45 * grey)
     outside
@@ -241,35 +268,56 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
     spill.add(tone.set(LAMP.color).multiplyScalar(0.16 * evening))
   }
 
-  const addLamp = (spot: LampSpot, real: boolean) => {
+  const addLamp = (spot: LampSpot, real: boolean, bulb: MeshBasicMaterial | null): Lamp => {
     const [dx, dz] = spot.face === 'south' ? [0, 1] : [1, 0]
-    const sprite = new Sprite(halo)
+    // Copies share their shaders, so they cost nothing to make while loading.
+    const lamp: Lamp = {
+      halo: halo.clone(),
+      wash: wash.clone(),
+      cone: cone.clone(),
+      light: null,
+      bulb,
+      glows: [],
+    }
+    const sprite = new Sprite(lamp.halo)
     sprite.scale.setScalar(1.25)
     sprite.position.set(spot.x + dx * 0.1, spot.y - 0.16, spot.z + dz * 0.1)
     sprite.renderOrder = 4
     // Light washing down the wall from under the shade.
-    const onWall = new Mesh(washShape, wash)
+    const onWall = new Mesh(washShape, lamp.wash)
     onWall.position.set(spot.x - dx * 0.26, spot.y - 0.5, spot.z - dz * 0.26)
     if (spot.face === 'east') onWall.rotation.y = Math.PI / 2
     onWall.renderOrder = 3
-    const beam = new Mesh(coneShape, cone)
+    const beam = new Mesh(coneShape, lamp.cone)
     beam.position.set(spot.x, spot.y - CONE.length / 2 + 0.02, spot.z)
     beam.renderOrder = 4
     for (const mesh of [onWall, beam]) mesh.userData.sharedGeometry = true
     lamps.add(sprite, onWall, beam)
-    if (!real) return
-    const light = new PointLight(LAMP.color, LAMP.strength, LAMP.reach, 1.6)
-    light.position.set(spot.x + dx * 0.12, spot.y - rise(8), spot.z + dz * 0.12)
-    lamps.add(light)
+    lamp.glows.push(sprite, onWall, beam)
+    if (real) {
+      lamp.light = new PointLight(LAMP.color, LAMP.strength, LAMP.reach, 1.6)
+      lamp.light.position.set(spot.x + dx * 0.12, spot.y - rise(8), spot.z + dz * 0.12)
+      lamps.add(lamp.light)
+    }
+    return lamp
+  }
+
+  function dropLamps(): void {
+    for (const child of [...lamps.children]) {
+      if (child instanceof PointLight) child.dispose()
+      child.removeFromParent()
+    }
+    for (const lamp of lampList) {
+      lamp.halo.dispose()
+      lamp.wash.dispose()
+      lamp.cone.dispose()
+    }
+    lampList = []
   }
 
   return {
     build(layout, building) {
-      for (const child of [...lamps.children]) {
-        if (child instanceof PointLight) child.dispose()
-        child.removeFromParent()
-      }
-      bulbs = building.bulbs
+      dropLamps()
       // In fog, the light from the doorways hangs in the air.
       for (const door of entranceDoorways(layout)) {
         const sprite = new Sprite(doorway)
@@ -278,13 +326,19 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
         sprite.renderOrder = 4
         lamps.add(sprite)
       }
-      building.lamps.forEach((spot, i) => addLamp(spot, i < MOST_LAMPS))
+      lampList = building.lamps.map((spot, i) => {
+        const bulb = building.bulbs.children[i]
+        const own =
+          bulb instanceof Mesh && bulb.material instanceof MeshBasicMaterial ? bulb.material : null
+        return addLamp(spot, i < MOST_LAMPS, own)
+      })
       layoutSize = { width: layout.width, height: layout.height }
       aim(shining.sun)
       apply()
     },
-    follow(next, progress, look, bright, deltaMs, still) {
+    follow(next, progress, look, bright, deltaMs, still, lampsOn = null) {
       ambience = next
+      switches = lampsOn
       weather = look
       flash = bright
       const night = moonlight(next) > 0
@@ -312,7 +366,7 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
       ]) {
         item.dispose()
       }
-      for (const child of lamps.children) if (child instanceof PointLight) child.dispose()
+      dropLamps()
       scene.environment = null
     },
   }

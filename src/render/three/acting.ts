@@ -1,4 +1,4 @@
-import type { CustomerMood } from '@/src/sim'
+import type { CustomerMood, Medal } from '@/src/sim'
 import type { Doing } from './doing'
 import { MOODS } from './faces'
 import { HOLD, rise } from './space'
@@ -130,7 +130,10 @@ export interface Aim {
   at: Place
   /** What they look at. */
   look: Place
-  /** Hammering: how far the hammer is raised (0 on the lid, 1 at the top). Pouring: the flow, 0..1. */
+  /**
+   * Hammering: how far the hammer is raised (0 on the lid, 1 at the top). Pouring: the flow, 0..1.
+   * Cheering: how many jumps.
+   */
   amount: number
   /** How much of the reach to make, 0..1: less keeps a hand clear of the paint (pouring). */
   reach: number
@@ -830,6 +833,157 @@ function strikeFlinch(stance: Stance, forMs: number): void {
 }
 
 /**
+ * A good day (4.5): behind the results, players with a medal cheer: a crouch, then a jump for each
+ * step of the medal (`CHEER.jumps`) with both arms up in a V and eyes screwed shut with joy, the arms
+ * dipping as they land; then the arms come down and they stand pleased, chin up. Times in ms, the
+ * height in world pixels.
+ */
+export const CHEER = {
+  jumps: { bronze: 1, silver: 2, gold: 3 } satisfies Record<Medal, number>,
+  leadMs: 200,
+  jumpMs: 560,
+  /** The share of a jump in the air; the rest is the landing. */
+  air: 0.62,
+  height: 9,
+  crouch: 0.1,
+  land: 0.08,
+  arms: { forward: 2.95, out: 0.42, stretch: 1.06 },
+  /** How far the arms dip on landing. */
+  pump: 0.15,
+  downMs: 520,
+  chinUp: 0.16,
+  /** Standing pleased afterwards. */
+  pleased: { chinUp: 0.09, lean: -0.04 },
+} as const
+
+/** Where a cheer is: off the floor 0..1, squashed, the arms up 0..1 and dipped 0..1, eyes shut. */
+export interface CheerMoment {
+  lift: number
+  squash: number
+  arms: number
+  pump: number
+  shut: boolean
+}
+
+/** A cheer of `jumps` jumps `ms` in, written into `out`; past its end, standing pleased. */
+export function cheerAt(ms: number, jumps: number, out: CheerMoment): CheerMoment {
+  const { leadMs, jumpMs, air, crouch, land, downMs } = CHEER
+  const end = leadMs + jumps * jumpMs
+  out.lift = out.squash = out.pump = 0
+  out.shut = false
+  out.arms = ms <= 0 ? 0 : smooth(ms / leadMs) * (1 - smooth((ms - end) / downMs))
+  if (!(ms > 0 && ms < end)) return out
+  if (ms < leadMs) {
+    out.squash = crouch * Math.sin((ms / leadMs) * Math.PI * 0.5 + Math.PI * 0.25)
+    return out
+  }
+  const u = ((ms - leadMs) % jumpMs) / jumpMs
+  out.shut = true
+  if (u < air) out.lift = Math.sin((u / air) * Math.PI)
+  else {
+    const landing = Math.sin(((u - air) / (1 - air)) * Math.PI)
+    out.squash = land * landing
+    out.pump = landing
+  }
+  return out
+}
+
+const cheer: CheerMoment = { lift: 0, squash: 0, arms: 0, pump: 0, shut: false }
+
+function strikeCheer(stance: Stance, forMs: number, jumps: number): void {
+  cheerAt(forMs, jumps, cheer)
+  const { arms, pump, height, chinUp, pleased } = CHEER
+  stance.rise = rise(height) * cheer.lift
+  stance.squash = cheer.squash
+  stance.stride = 1 - cheer.lift
+  const up = cheer.arms * (1 - pump * cheer.pump)
+  for (const side of SIDES) {
+    const arm = stance[side]
+    arm.forward = arms.forward * up
+    arm.out = HANG + (arms.out - HANG) * cheer.arms
+    arm.stretch = 1 + (arms.stretch - 1) * cheer.arms
+  }
+  stance.legs.left.forward = 0.18 * cheer.lift
+  stance.legs.right.forward = -0.12 * cheer.lift
+  stance.headNod = -Math.max(chinUp * cheer.arms, pleased.chinUp)
+  stance.lean = pleased.lean * (1 - cheer.lift)
+  if (cheer.shut) stance.face = 'eyesShut'
+}
+
+/**
+ * A day without a medal (4.5): the shoulders drop and the head hangs, arms limp in front, with one
+ * long sigh as it comes on (a breath in, the head up a little, then out, lower, eyes shut); then they
+ * stand slumped. Times in ms.
+ */
+export const SLUMP = {
+  inMs: 900,
+  sighAtMs: 600,
+  sighMs: 1500,
+  /** The share of the sigh breathing in, and of the rest breathing out. */
+  breathIn: 0.4,
+  outShare: 0.35,
+  lean: 0.13,
+  nod: 0.36,
+  tilt: 0.07,
+  squash: 0.05,
+  arms: { forward: 0.12, out: 0.04 },
+  /** At the top of the breath in: the head up and the shoulders raised (a stretch, against the squash). */
+  breath: { nod: 0.14, squash: 0.06 },
+} as const
+
+/** Where a slump is: how slumped (0..1), and the sigh, -1 breathed in .. 1 breathed out. */
+export interface SlumpMoment {
+  slumped: number
+  sigh: number
+}
+
+/** A slump `ms` in, written into `out`. */
+export function slumpAt(ms: number, out: SlumpMoment): SlumpMoment {
+  const { inMs, sighAtMs, sighMs, breathIn, outShare } = SLUMP
+  out.slumped = ms <= 0 ? 0 : smooth(ms / inMs)
+  out.sigh = 0
+  const t = (ms - sighAtMs) / sighMs
+  if (!(t > 0 && t < 1)) return out
+  if (t < breathIn) out.sigh = -smooth(t / breathIn)
+  else {
+    // Out quickly, then slowly back to how they stand.
+    const p = (t - breathIn) / (1 - breathIn)
+    out.sigh =
+      p < outShare ? 2 * smooth(p / outShare) - 1 : 1 - smooth((p - outShare) / (1 - outShare))
+  }
+  return out
+}
+
+const slump: SlumpMoment = { slumped: 0, sigh: 0 }
+
+function strikeSlump(stance: Stance, forMs: number): void {
+  const { slumped, sigh } = slumpAt(forMs, slump)
+  const { lean, nod, tilt, squash, arms, breath } = SLUMP
+  const inward = Math.min(0, sigh)
+  stance.lean = lean * slumped
+  stance.headNod = nod * slumped + breath.nod * inward
+  stance.headTilt = tilt * slumped
+  stance.squash = squash * slumped + breath.squash * inward
+  for (const side of SIDES) {
+    const arm = stance[side]
+    arm.forward = arms.forward * slumped
+    arm.out = HANG + (arms.out - HANG) * slumped
+  }
+  if (sigh > 0.15) stance.face = 'eyesShut'
+}
+
+/**
+ * When a player's cheer or slump (4.5) is, `litMs` after the results' light came up (`resultsLitMs`):
+ * each starts a moment apart and goes at their own pace, by their id (`idOf`), so the two never move
+ * in step and both screens show them alike.
+ */
+export function goodDayMs(who: number, litMs: number): number {
+  const delay = 120 + ((who * 97) % 300)
+  const pace = 0.9 + ((who * 53) % 21) / 100
+  return (litMs - delay) * pace
+}
+
+/**
  * How someone walks: the walk in `characters.ts` goes by these. A customer who was served walks out
  * with a bounce in their step, one who gave up walks out fast and heavy with the head down (3.4 and
  * 3.5). The sim moves everyone at one speed, so "fast" is quicker steps. Each a share of the plain
@@ -978,6 +1132,8 @@ interface Pose {
   stillMs: number
   /** How long one goes on for, if it ends by itself: after that it's at rest. */
   lengthMs?: number
+  /** How long the line-up (`&poses`) shows one before starting it again, if not `lengthMs`. */
+  loopMs?: number
   /** How long it takes to come on (default `BLEND_MS`). */
   blendMs?: number
   /**
@@ -1005,6 +1161,8 @@ export const POSE_NAMES = [
   'hop',
   'stamp',
   'flinch',
+  'cheer',
+  'slump',
 ] as const
 export type PoseName = (typeof POSE_NAMES)[number]
 
@@ -1106,6 +1264,20 @@ export const POSES: Readonly<Record<PoseName, Pose>> = {
     stillMs: FLINCH.ms * 0.2,
     lengthMs: FLINCH.ms,
     blendMs: 50,
+  },
+  // Behind the day's results (4.5), held until the next day: with reduced motion, standing pleased
+  // or slumped.
+  cheer: {
+    strike: (stance, forMs, aim) => strikeCheer(stance, forMs, aim?.amount ?? CHEER.jumps.silver),
+    stillMs: 60_000,
+    loopMs: 3600,
+    blendMs: 90,
+  },
+  slump: {
+    strike: (stance, forMs) => strikeSlump(stance, forMs),
+    stillMs: 60_000,
+    loopMs: 3600,
+    blendMs: 300,
   },
 }
 

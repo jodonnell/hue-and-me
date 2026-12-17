@@ -138,9 +138,9 @@ PixiJS, over the 3D store. High contrast keeps those.
       clear of other cans. The can has left the game by then, so its colour comes from the state
       before.
 - [x] 4.3 **Served.** Coins hop from the customer to the register, with the floating amount kept.
-- [ ] 4.4 **Lights out.** The lamps go off one by one towards the door, in place of one fade. Work is
+- [x] 4.4 **Lights out.** The lamps go off one by one towards the door, in place of one fade. Work is
       already over by then, so nothing is hidden from players.
-- [ ] 4.5 **A good day.** Players cheer behind the results for a medal, and slump without one.
+- [x] 4.5 **A good day.** Players cheer behind the results for a medal, and slump without one.
 
 ## Stage 5: a varied crowd
 

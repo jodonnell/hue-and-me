@@ -26,6 +26,14 @@ import {
   type Rect,
 } from './camera'
 import { canSpots } from './canSpots'
+import {
+  closingDark,
+  createClosingClock,
+  lampsOutTimes,
+  mixAmbience,
+  resultsLift,
+  resultsLitMs,
+} from './closing'
 import { createCustomerBadge, updateCustomerBadge, type CustomerBadge } from './customerBadges'
 import { moneyFloats } from './deliveryViews'
 import { createEffectViews } from './effectViews'
@@ -101,6 +109,12 @@ export interface GameViewOptions {
    * changes: the camera works out its place again for a new one (and eases there). Default: none.
    */
   hud?: () => HudSpace
+  /**
+   * What the results panel covers (canvas pixels), or `null` without one, read at the results: the
+   * store is moved down the screen so the players cheering or slumping behind it show below it
+   * (`resultsLift`). Default: nothing covers the store.
+   */
+  cover?: () => Rect | null
   /**
    * Whether to draw the store in high contrast, read every frame: stronger contrast and color in
    * the store, a black background, and machine state tags black on white. Default: off.
@@ -314,12 +328,46 @@ function startScene(
   // size and the HUD; worked out again only when one of them changes.
   let plan: { for: [typeof home, number, number, HudSpace]; plan: CameraPlan } | null = null
   const highContrast = options.highContrast ?? (() => false)
-  // The light follows the time of day (`AMBIENCE`): morning, open, dusk, the lights out.
+  // The light follows the time of day (`AMBIENCE`): morning, open, dusk, the lights out. At closing
+  // time it darkens as the lamps go out one by one (`closing.ts`), and stays dark a moment into the
+  // results.
   let ambience: Ambience = { ...AMBIENCE.beforeOpening }
-  function updateAmbience(phase: DayPhase, deltaMs: number): void {
-    ambience = easeAmbience(ambience, AMBIENCE[phase], deltaMs, still)
+  const closingLight: Ambience = { ...AMBIENCE.lightsOut }
+  const closingClock = createClosingClock(config)
+  /** When each lamp goes out after lights out, for the layout drawn. */
+  let lampTimes: number[] = []
+  function updateAmbience(phase: DayPhase, deltaMs: number, dark: number | null): void {
+    const target =
+      dark === null
+        ? AMBIENCE[phase]
+        : mixAmbience(AMBIENCE.afterHours, AMBIENCE.lightsOut, dark, closingLight)
+    ambience = easeAmbience(ambience, target, deltaMs, still)
+    // (The lamps fade by themselves as they go out, so the light from them isn't eased again: the
+    // results' light then comes up from none.)
+    if (dark !== null) ambience.lamps = target.lamps
     ambient.setAmbience(ambience)
     store3d.setAmbience(ambience)
+  }
+  /**
+   * How far the store is moved down the screen at the results, so the players show below the
+   * results panel: worked out once there (from where they stand), `null` before.
+   */
+  let lift: number | null = null
+  function liftFor(state: GameState, views: readonly { x: number; y: number }[]): number {
+    // Only while they cheer or slump (not in high contrast), and never with reduced motion.
+    if (state.day.phase !== 'results' || still || highContrast()) {
+      lift = null
+      return 0
+    }
+    if (lift === null && camera) {
+      const cover = options.cover?.() ?? null
+      const seen = camera
+      if (cover) {
+        const boxes = views.map((view) => characterBox(seen, view))
+        lift = resultsLift(boxes, cover, app.screen.height, CAMERA_MARGIN)
+      }
+    }
+    return lift ?? 0
   }
   const shakeOn = options.screenShake ?? (() => false)
   const shaker = createShaker()
@@ -327,6 +375,7 @@ function startScene(
   function buildLayout(next: StoreLayout): void {
     layout = next
     store3d.build(next)
+    lampTimes = lampsOutTimes(next)
     stations = new Map(next.stations.map((station) => [station.id, station]))
     doors = entranceDoorways(next).map((door) => ({ door, openness: 0, sign: 'closed' }))
     targets = { ...cameraTargets(next), area: playArea(next).polygon }
@@ -342,7 +391,8 @@ function startScene(
     next: StoreLayout,
     focus: { x: number; y: number } | null,
     deltaMs: number,
-    nowMs: number
+    nowMs: number,
+    down: number
   ): void {
     const { width, height } = app.screen
     const hud = hudSpace()
@@ -369,7 +419,8 @@ function startScene(
       plan = { for: key, plan: planCamera(aim) }
     }
     const point = focus ? worldToScreen(focus.x, focus.y, CAMERA_FOCUS_LIFT) : null
-    const target = cameraFromPlan(plan.plan, aim, point, zoomedOut()).camera
+    const fitted = cameraFromPlan(plan.plan, aim, point, zoomedOut()).camera
+    const target = down === 0 ? fitted : { ...fitted, offsetY: fitted.offsetY + down }
     camera = easeCamera(camera, target, deltaMs, {
       snap: still || resized,
       smoothingMs: CAMERA_SMOOTHING_MS,
@@ -458,11 +509,22 @@ function startScene(
       frame.current.layout,
       self ? { x: self.x, y: self.y } : null,
       ticker.deltaMS,
-      ticker.lastTime
+      ticker.lastTime,
+      liftFor(frame.current, views)
     )
     ambient.layer.visible = !contrastOn
     ambient.update(app.screen.width, app.screen.height, ticker.lastTime, still)
-    updateAmbience(frame.current.day.phase, ticker.deltaMS)
+    const { previous, current } = frame
+    /** The tick the customers and orders are drawn at, and the game's time by it. */
+    const ordersTick =
+      frame.ordersTick ?? previous.tick + (current.tick - previous.tick) * frame.alpha
+    const gameMs = (ordersTick * 1000) / config.tickRate
+    // Closing time: how long ago the lights went out, while the lamps go out and it's dark after.
+    const { phase } = current.day
+    const closed = closingClock.update(current)
+    const sinceOut = closed.lightsOutMs === null ? null : gameMs - closed.lightsOutMs
+    const dark = closingDark(phase, sinceOut, lampTimes, still)
+    updateAmbience(phase, ticker.deltaMS, dark)
     const carriers = new Set<PlayerId>()
     for (const can of frame.current.cans) {
       if (can.location.kind === 'player') carriers.add(can.location.playerId)
@@ -472,16 +534,13 @@ function startScene(
     // (Read before the people are posed: a hammering arm swings by them.)
     const built = !contrastOn
     const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still, built)
-    const { previous, current } = frame
-    /** The tick the customers and orders are drawn at. */
-    const ordersTick =
-      frame.ordersTick ?? previous.tick + (current.tick - previous.tick) * frame.alpha
     const pose = {
       deltaMs: ticker.deltaMS,
       nowMs: ticker.lastTime,
       still,
       readings: built ? gauges.readings : null,
-      customerMs: (ordersTick * 1000) / config.tickRate,
+      customerMs: gameMs,
+      resultsMs: resultsLitMs(phase, closed, lampTimes, gameMs),
     }
     store3d.posePlayers(views, carriers, frame, pose)
     const customerViews = interpolateCustomers(frame, config)
@@ -566,6 +625,7 @@ function startScene(
       still,
       nowMs: ticker.lastTime,
       gameMs: pose.customerMs,
+      lampsOutMs: dark === null ? null : sinceOut,
       alpha: frame.alpha,
     })
     if (drawn) onDrawn()

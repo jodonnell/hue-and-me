@@ -11,6 +11,7 @@ import {
 import {
   PRODUCT_IDS,
   activePours,
+  dayRating,
   openTicks,
   type Config,
   type GameState,
@@ -22,6 +23,7 @@ import {
 } from '@/src/sim'
 import type { CharacterLook, DoorSign } from '../looks'
 import type { Camera, ViewSize } from '../camera'
+import { lampSwitch, lampsOutTimes } from '../closing'
 import { canGroupPlaces, CARRIED_STACK_STEP, SLOT_GROUP_SPREAD } from '../deliveryViews'
 import { bounceAt, createEffectTracker, pourStreams, type Bounce } from '../effects'
 import type { CustomerView, PlayerView, RenderFrame } from '../interpolate'
@@ -44,11 +46,13 @@ import { carriedSupply } from '../supplyLabels'
 import { supplyStock } from '../supplyStock'
 import {
   BODY,
+  CHEER,
   FLINCH,
   POSES,
   REACH,
   WAIT_POSES,
   WORK_POSES,
+  goodDayMs,
   moodOfPose,
   type Aim,
   type Gait,
@@ -173,6 +177,12 @@ export interface Store3dFrame {
    */
   gameMs?: number
   /**
+   * At closing time, how long ago the lights went out (ms, by the game's time), which the lamps go
+   * out one by one by (`lampsOutTimes`); `null` (or not given) the rest of the day, when they shine
+   * as the ambience says.
+   */
+  lampsOutMs?: number | null
+  /**
    * How far past `state` this frame is drawn, in ticks (0..1), which the payoffs of a payment go by,
    * as its floating amounts do (`moneyFloats`). Without it, 0.
    */
@@ -204,6 +214,11 @@ export interface PoseInput {
    * both screens show it alike. Without it, `nowMs`.
    */
   customerMs?: number
+  /**
+   * At the results, how long their light has been up (ms, `resultsLitMs`), which the players' cheer
+   * or slump goes by; `null` (or not given) the rest of the day.
+   */
+  resultsMs?: number | null
 }
 
 export interface Store3d {
@@ -247,6 +262,10 @@ const WORKING: ReadonlySet<PoseName> = new Set(['hammer', 'pour', 'takeOrder', '
 const NOBODY: readonly PlayerId[] = []
 
 const AIMED: ReadonlySet<PoseName> = new Set(['order', 'hop', 'stamp'])
+/** Which way players cheer or slump at the results (4.5): three quarters on to the camera. */
+const TO_CAMERA = headingOf(0, 1)
+/** How long before their cheer or slump they turn round to the camera, in ms. */
+const TURN_FIRST_MS = 250
 /** The paint carried in the line-up. */
 const LINE_UP_PAINT = PALETTE.pigments.slice(0, 4)
 /** In the line-up, a reach takes as long as in play, and each that ends goes again after a pause. */
@@ -438,6 +457,14 @@ export function createStore3d(
   /** Filled in for each figure as it's posed, so nothing is made each frame. */
   const across = { x: 0, y: 0 }
   const reachNow: { spot: WorldSpot; elapsedMs: number } = { spot: lineUpSpot, elapsedMs: 0 }
+  /** What a cheer goes by: its jumps (`Aim.amount`). */
+  const goodDay: Aim = {
+    side: 'right',
+    at: { x: 0, y: 0, z: 0 },
+    look: { x: 0, y: 0, z: 1 },
+    amount: 0,
+    reach: 0,
+  }
   /** What each player at work goes by, and who holds each lid station's hammer this frame. */
   const plans = new Map<PlayerId, WorkPlan>()
   const hammerers = new Map<string, Figure>()
@@ -471,6 +498,9 @@ export function createStore3d(
   let size = { width: 0, height: 0, ratio: 0, crisp: false }
   let contrast = false
   let ambience = AMBIENCE.beforeOpening
+  /** When each lamp goes off after lights out (`lampsOutTimes`), and how on each is this frame. */
+  let lampTimes: number[] = []
+  const lampsOn: number[] = []
   let drawnMs: number | null = null
   let stockInputs: unknown[] = []
 
@@ -661,6 +691,8 @@ export function createStore3d(
     })
     stockInputs = []
     lights.build(layout, building)
+    lampTimes = lampsOutTimes(layout)
+    lampsOn.length = lampTimes.length
     pours.warm()
     payoffs.warm()
     warmCan()
@@ -960,8 +992,23 @@ export function createStore3d(
     const sky = contrast ? 'clear' : (fixedWeather ?? weatherOn(seed, number))
     weather = stepWeather(weather, WEATHER_LOOKS[sky], deltaMs, snap)
     const flash = still ? 0 : weather.storm * flashes.step(frame.gameMs ?? nowMs, deltaMs)
+    const closing = frame.lampsOutMs ?? null
+    if (closing !== null) {
+      for (let i = 0; i < lampTimes.length; i++) {
+        lampsOn[i] = lampSwitch(lampTimes[i], closing, still)
+      }
+    }
     if (contrast) lights.follow(CONTRAST_LIGHT, 0, weather, 0, deltaMs, snap)
-    else lights.follow(ambience, progress, weather, flash, deltaMs, snap)
+    else
+      lights.follow(
+        ambience,
+        progress,
+        weather,
+        flash,
+        deltaMs,
+        snap,
+        closing === null ? null : lampsOn
+      )
     const { sun, strength } = lights.sunlight()
     sunlight.setSun(sun, strength)
     const key = open.map((d) => d.openness.toFixed(2)).join()
@@ -1105,7 +1152,16 @@ export function createStore3d(
         }
         const carrying = carriers.has(view.id)
         let atMs: number | undefined
-        if (pose === 'rest' && !contrast && !at.still) {
+        // Behind the results, a cheer for a medal or a slump without (not in high contrast, where
+        // only what says something shows; still with reduced motion).
+        const results = at.resultsMs ?? null
+        if (pose === 'rest' && results !== null && !contrast && !carrying) {
+          const medal = dayRating(current.day.stats, config)
+          pose = medal ? 'cheer' : 'slump'
+          goodDay.amount = medal ? CHEER.jumps[medal] : 0
+          atMs = goodDayMs(idOf(view.id), results)
+          idleSince.delete(view.id)
+        } else if (pose === 'rest' && !contrast && !at.still) {
           const gesturing = playing.has(view.id)
           pose = idlePose(view, { carrying, gesturing, doing: doing?.doing }, current) ?? pose
           // At thunder, someone standing about with nothing in hand flinches.
@@ -1120,13 +1176,21 @@ export function createStore3d(
         } else {
           idleSince.delete(view.id)
         }
+        // They turn to the camera as it starts.
+        const facing =
+          (pose === 'cheer' || pose === 'slump') &&
+          !view.moving &&
+          atMs !== undefined &&
+          atMs > -TURN_FIRST_MS
+            ? TO_CAMERA
+            : headingOf(view.facingX, view.facingY)
         figure.update({
           x: view.x,
           y: view.y,
-          heading: WORKING.has(pose) ? plan.heading : headingOf(view.facingX, view.facingY),
+          heading: WORKING.has(pose) ? plan.heading : facing,
           moving: view.moving,
           pose,
-          aim: WORKING.has(pose) ? plan.aim : null,
+          aim: WORKING.has(pose) ? plan.aim : pose === 'cheer' ? goodDay : null,
           atMs,
           carrying,
           opacity: 1,
@@ -1141,7 +1205,8 @@ export function createStore3d(
       for (const { poser, figure, plan, paint } of posers) {
         const aim = plan ? lineUpAim(poser, plan, at) : null
         // The ones that end by themselves, and the reaches, over and over with a pause between.
-        const length = POSES[poser.pose].lengthMs ?? (poser.reach ? LINE_UP_REACH_MS : null)
+        const { loopMs, lengthMs } = POSES[poser.pose]
+        const length = loopMs ?? lengthMs ?? (poser.reach ? LINE_UP_REACH_MS : null)
         const atMs = length === null ? undefined : at.nowMs % (length + LINE_UP_PAUSE_MS)
         lineUpSpot.x = poser.x + 0.3
         lineUpSpot.y = poser.y + 0.75

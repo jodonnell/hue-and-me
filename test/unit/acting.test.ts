@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createStoreLayout, CONFIG, stationAt, tileAt, withExpansions } from '@/src/sim'
 import {
   BLEND_MS,
+  CHEER,
   FACES,
   HELD,
   NOD_MS,
@@ -17,8 +18,13 @@ import {
   HAMMER_REACH,
   HAND_ON_HANDLE,
   SWING,
+  SLUMP,
   atRest,
+  cheerAt,
   createActor,
+  goodDayMs,
+  slumpAt,
+  type CheerMoment,
   fromBody,
   handOf,
   hammerReaches,
@@ -254,7 +260,8 @@ describe('the line-up of poses', () => {
   })
 
   it('leaves a tile between neighbours while there is room', () => {
-    const posers = planPoseLineUp(home)
+    // (The starting store has no longer room for every staff pose a tile apart: one expansion does.)
+    const posers = planPoseLineUp(withExpansions(home, 1))
     for (const a of posers) {
       for (const b of posers) {
         if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(2)
@@ -546,5 +553,68 @@ describe('picking up and putting down', () => {
     const none = atRest()
     holdOrReach(none, null, 1, false, out)
     expect(none).toEqual(atRest())
+  })
+})
+
+describe('a good day, or not (4.5)', () => {
+  const moment = (): CheerMoment => ({ lift: 0, squash: 0, arms: 0, pump: 0, shut: false })
+  const jumpsIn = (jumps: number) => {
+    let count = 0
+    let up = false
+    for (let ms = 0; ms < 5000; ms += 10) {
+      const air = cheerAt(ms, jumps, moment()).lift > 0
+      if (air && !up) count++
+      up = air
+    }
+    return count
+  }
+
+  it('jumps once for bronze, twice for silver and three times for gold', () => {
+    expect(jumpsIn(CHEER.jumps.bronze)).toBe(1)
+    expect(jumpsIn(CHEER.jumps.silver)).toBe(2)
+    expect(jumpsIn(CHEER.jumps.gold)).toBe(3)
+  })
+
+  it('cheers with both arms up and eyes shut, then stands pleased with them down', () => {
+    const mid = cheerAt(CHEER.leadMs + CHEER.jumpMs * CHEER.air * 0.5, 2, moment())
+    expect(mid.arms).toBe(1)
+    expect(mid.lift).toBeCloseTo(1)
+    expect(mid.shut).toBe(true)
+    const stance = atRest()
+    POSES.cheer.strike(stance, CHEER.leadMs + 100, { amount: 3 } as Aim)
+    expect(stance.left.forward).toBeGreaterThan(2.5)
+    expect(stance.right.forward).toBeGreaterThan(2.5)
+    // Long after, and with reduced motion: the arms down, the chin up, on the floor.
+    for (const ms of [20_000, POSES.cheer.stillMs, Infinity]) {
+      const after = atRest()
+      POSES.cheer.strike(after, ms, null)
+      expect(after.left.forward).toBeCloseTo(0)
+      expect(after.rise).toBe(0)
+      expect(after.headNod).toBeLessThan(0)
+      expect(after.face).toBe('smile')
+    }
+    expect(cheerAt(-50, 3, moment()).arms).toBe(0)
+  })
+
+  it('slumps, with one sigh as it comes on, and then stays slumped', () => {
+    const out = { slumped: 0, sigh: 0 }
+    expect(slumpAt(0, out).slumped).toBe(0)
+    const sighs: number[] = []
+    for (let ms = 0; ms < 4000; ms += 20) sighs.push(slumpAt(ms, out).sigh)
+    expect(Math.min(...sighs)).toBeCloseTo(-1, 1)
+    expect(Math.max(...sighs)).toBeCloseTo(1, 1)
+    expect(slumpAt(Infinity, out)).toEqual({ slumped: 1, sigh: 0 })
+    const stance = atRest()
+    POSES.slump.strike(stance, POSES.slump.stillMs, null)
+    expect(stance.headNod).toBeCloseTo(SLUMP.nod)
+    expect(stance.lean).toBeCloseTo(SLUMP.lean)
+  })
+
+  it('times each player apart, by their id', () => {
+    const [a, b] = [7, 8].map((who) => goodDayMs(who, 1000))
+    expect(a).not.toBeCloseTo(b)
+    expect(goodDayMs(7, 1000)).toBe(a)
+    expect(goodDayMs(7, 0)).toBeLessThan(0)
+    expect(goodDayMs(7, Infinity)).toBe(Infinity)
   })
 })

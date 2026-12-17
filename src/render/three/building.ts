@@ -346,7 +346,7 @@ export interface Building {
   /** The floor and everything under it (in `group`): not seen in the floor's own reflection. */
   floor: Group
   lamps: LampSpot[]
-  /** The bulbs, lit with the lamps. */
+  /** The bulbs, lit with the lamps: a mesh with its own material for each, in `lamps`' order. */
   bulbs: Group
   /** Tints what's seen through the windows: the weather, and the time of day. Rain runs
    * down them. */
@@ -481,14 +481,14 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
     }
   }
   const lamps = planLamps(layout).map(({ face, along }) => lamp(b, face, along))
-  const bulb = new Builder()
+  // Each bulb by itself, with a material of its own, so each lamp can go out in its turn (4.4).
+  const bulbs = new Group()
   for (const spot of lamps) {
-    bulb.ball(spot.x, spot.z, 127, 0.085, { color: 0xfff0cf, finish: 'glow' })
+    const bulb = new Builder().ball(spot.x, spot.z, 127, 0.085, { color: 0xfff0cf, finish: 'glow' })
+    const material = new MeshBasicMaterial({ color: 0xffffff, vertexColors: true })
+    own.push(material)
+    bulbs.add(new Mesh(bulb.merged(), material))
   }
-  const bulbs = bulb.build(materials)
-  const bulbMaterial = new MeshBasicMaterial({ color: 0xffffff, vertexColors: true })
-  own.push(bulbMaterial)
-  for (const child of bulbs.children) if (child instanceof Mesh) child.material = bulbMaterial
   const group = b.build(materials)
   const floor = ground.build(materials)
   group.add(floor, pictures, bulbs)

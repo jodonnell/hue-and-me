@@ -79,6 +79,7 @@ export function useGameCanvas(
       reducedMotion: () => reduceRef.current,
       highlightedOrder: () => highlightRef.current,
       zoomedOut: () => zoomRef.current,
+      cover: () => panelCover(host),
     })
     // `vite dev` only: browser scripts (the scripted playtest run) read the state this view
     // draws. Read-only; release builds leave it out.
@@ -104,4 +105,23 @@ export function useGameCanvas(
   }, [options, input, settings, hostRef])
 
   return { hostRef, loading, error, zoomedOut, toggleZoom }
+}
+
+/**
+ * What the day panel beside the game view covers of it (canvas pixels), or `null` with none: at the
+ * results the view moves the store down so the players show below it.
+ */
+function panelCover(
+  host: HTMLElement
+): { x: number; y: number; width: number; height: number } | null {
+  const panel = host.parentElement?.querySelector('.day-panel')
+  if (!panel) return null
+  const seen = panel.getBoundingClientRect()
+  const view = host.getBoundingClientRect()
+  return {
+    x: seen.left - view.left,
+    y: seen.top - view.top,
+    width: seen.width,
+    height: seen.height,
+  }
 }
