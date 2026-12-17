@@ -2,11 +2,13 @@ import { SphereGeometry, TorusGeometry } from 'three'
 import { BODY } from './acting'
 import { shade } from '../palette'
 import { Builder, type Look } from './builder'
+import { rise } from './space'
 import type { Hair, Hat, Top } from './outfits'
 
 /*
  * What customers wear over their look (5.2, 5.3 of the characters plan), and their dogs (5.4): hair,
- * hats, sunglasses, a scarf, jackets, vests and raincoats with their sleeves, a folded umbrella. Each
+ * hats, sunglasses, a scarf, jackets, vests and raincoats with their sleeves, a folded umbrella (and an
+ * open one, for passers-by: 7.4). Each
  * is one shape shared by everyone, drawn in white and greys that the crowd tints with the wearer's
  * own colour (`characters.ts`), so a new colour is never a new shape or a new group to draw. Each
  * sits on the part it moves with (the head, the body, an arm, a hand), a little proud of it, so it
@@ -242,6 +244,50 @@ export function buildUmbrella(b: Builder): void {
   b.tube({ u: 0, v: 0.03, r: 0.042, rTop: 0.03, z0: -11, h: 4 }, LIGHT)
   b.ring(0, 0.03, -14, 0.04, 0.008, SHADED)
   b.rod([0, 0.03, -UMBRELLA_PX + 4], [0, 0.03, -UMBRELLA_PX], 0.006, DARK)
+}
+
+/**
+ * An umbrella held up outside (a passer-by's, 7.4): how far the arm holding it is raised ahead
+ * (radians from hanging), and its canopy: its middle (tiles to the side of the hand holding it and
+ * ahead of the body's middle), its radius, and the heights of its rim and its top (world pixels),
+ * clear over the head and any hat.
+ */
+export const OPEN_UMBRELLA = {
+  raise: 1.35,
+  middle: { u: 0.15, v: 0.2 },
+  r: 0.5,
+  rim: 146,
+  top: 163,
+} as const
+
+/**
+ * An open umbrella over someone's head, in their body's space, held in the hand on the `side` (1 their
+ * left, at +x; -1 their right) raised by `OPEN_UMBRELLA.raise`: its stick from the hand up to the
+ * canopy, eight panels.
+ */
+export function buildOpenUmbrella(b: Builder, side: 1 | -1): void {
+  const { raise, middle, r, rim, top } = OPEN_UMBRELLA
+  const shoulder = BODY.shoulder
+  const hand: [number, number, number] = [
+    side * shoulder.x,
+    Math.sin(raise) * rise(BODY.armPx),
+    shoulder.z - Math.cos(raise) * BODY.armPx,
+  ]
+  const u = side * middle.u
+  b.rod(hand, [u, middle.v, top + 4], 0.016, DARK)
+  b.lathe(
+    u,
+    middle.v,
+    [
+      [r, rim],
+      [r * 0.9, rim + 3.5],
+      [r * 0.66, rim + 8.5],
+      [r * 0.34, top - 2],
+      [0, top],
+    ],
+    WHITE,
+    { sides: 8 }
+  )
 }
 
 /** A dog's sizes: tiles along and across, world pixels up. */

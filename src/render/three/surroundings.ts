@@ -48,11 +48,19 @@ export interface StreetLight {
   uCars: { value: [Vector4, Vector4] }
   /** The streetlights: the first one's x, tiles from one to the next, their z, and how bright. */
   uLamps: { value: Vector4 }
+  /**
+   * The store's glowing sign (`glowSign.ts`): where its letters start and end along the street, the
+   * line of its face (tiles), and how bright it is; and its colour, at full glow.
+   */
+  uSign: { value: Vector4 }
+  uSignColor: { value: Color }
 }
 
 export const createStreetLight = (): StreetLight => ({
   uCars: { value: [new Vector4(), new Vector4()] },
   uLamps: { value: new Vector4(0, 1, 0, 0) },
+  uSign: { value: new Vector4(0, 0, 0, 0) },
+  uSignColor: { value: new Color(0.12, 0.75, 0.66) },
 })
 
 /** Half the ground's size, in tiles: past the edge of any view. */
@@ -147,6 +155,8 @@ export function createSurroundings(
       uniform vec2 uSize;
       uniform vec4 uCars[2];
       uniform vec4 uLamps;
+      uniform vec4 uSign;
+      uniform vec3 uSignColor;
       varying vec2 vUv;
       varying vec2 vAt;
       varying vec2 vMirror;
@@ -196,6 +206,16 @@ export function createSurroundings(
                        exp(-side * side - on * 0.28);
         }
         color += streetLit * surface;
+        // The store's sign: a little of its light on the pavement just under it, and (wet) its
+        // reflection, drawn down the screen from it and broken up, as a wet road stretches a light's.
+        // The camera looks along (1, 0, 1), so the ground in line under a place on the sign has the
+        // same x - z.
+        float signBack = vAt.y - uSign.z;
+        float signAlong = vAt.x - signBack;
+        float underSign = uSign.w * step(0.0, signBack) *
+                          smoothstep(uSign.x, uSign.x + 0.35, signAlong) *
+                          (1.0 - smoothstep(uSign.y - 0.35, uSign.y, signAlong));
+        color += uSignColor * underSign * 0.12 * exp(-signBack * 2.2) * surface;
         if (uWet > 0.0) {
           // Puddles here and there; between them the ground only gleams.
           float puddle = smoothstep(0.46, 0.6, noise(vAt * 0.55) * 0.7 + noise(vAt * 1.7) * 0.3);
@@ -206,6 +226,11 @@ export function createSurroundings(
             seen += textureLod(tMirror, at + vec2(0.0, float(i) * 0.006), 1.5 - puddle) * 0.2;
           }
           float shine = uWet * mix(0.2, 0.62, puddle);
+          // Streaks down the screen, wavering as the rain ruffles them.
+          float streaks = smoothstep(0.25, 0.85, noise(vec2(signAlong * 7.0 + ripple.x * 3.0,
+                                                            signBack * 0.9 - uTime * 0.0004)));
+          color += uSignColor * underSign * uWet * mix(0.12, 0.55, puddle) * streaks *
+                   exp(-signBack * 0.55);
           color = mix(color, color * 0.8 + lit * 0.7, uWet * puddle);
           color = mix(color, seen.rgb / max(seen.a, 0.001), uMirrorOn * shine * seen.a);
         }

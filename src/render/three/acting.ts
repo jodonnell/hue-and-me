@@ -1034,6 +1034,20 @@ export const GAITS = {
     lean: 0.13,
     nod: 0.28,
   },
+  /**
+   * A passer-by's (7.4): plainer than a customer's walk, low and even, the arms barely swinging. Its
+   * stride goes by how far they walk, not by time.
+   */
+  amble: {
+    strideMs: 1,
+    bob: 0.55,
+    heavy: 0.6,
+    footLift: 0.8,
+    legSwing: 1,
+    armSwing: 0.6,
+    lean: 0,
+    nod: 0,
+  },
 } as const satisfies Record<string, GaitLook>
 
 export type Gait = keyof typeof GAITS

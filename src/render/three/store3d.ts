@@ -152,6 +152,9 @@ import {
 import { createHammer } from './hammer'
 import { createFocusGlow } from './focusGlow'
 import { createStreet, type Across, type Street } from './street'
+import { createGlowSign, type GlowSignView } from './glowSignView'
+import { signGlow, type SignMoment } from './glowSign'
+import { createPasserViews, type PasserViewsInput } from './passerViews'
 import { eveningOf } from './neighbourhood'
 import { seasonOn, type Season } from './seasons'
 import { createStreetLight, createSurroundings, type Surroundings } from './surroundings'
@@ -422,6 +425,20 @@ export function createStore3d(
   const crowd = createCrowd(scene)
   const fixtures = createFixtures(scene, materials)
   const figures = createFigures(materials, crowd)
+  const passers = createPasserViews(figures)
+  scene.add(passers.group)
+  /** Filled in each frame, so nothing is made. */
+  const passing: PasserViewsInput = {
+    gameMs: 0,
+    seed: 0,
+    width: 1,
+    height: 1,
+    season: 'spring',
+    weather: 'clear',
+    deltaMs: 0,
+    shown: false,
+  }
+  const signAt: SignMoment = { alpha: 0, lampsOutMs: null, lastLampMs: 0, still: false }
   const canModels = createCanModels(materials, config, crowd)
   const pours = createPours(scene)
   const effects = createEffectTracker(config)
@@ -460,6 +477,7 @@ export function createStore3d(
   let spareCustomers: { figures: Spare[]; frames: number } | null = null
   let surroundings: Surroundings | null = null
   let street: Street | null = null
+  let glowSign: GlowSignView | null = null
   const streetLight = createStreetLight()
   let falling: Precipitation | null = null
   let footprints: Footprints | null = null
@@ -770,6 +788,14 @@ export function createStore3d(
     }
     street = createStreet(layout, materials, streetLight)
     scene.add(street.group)
+    if (glowSign) {
+      const old = glowSign
+      old.group.removeFromParent()
+      retire(() => old.destroy())
+    }
+    glowSign = createGlowSign(layout, materials)
+    if (glowSign) scene.add(glowSign.group)
+    passers.warm(layout.width, layout.height)
     if (falling) {
       const old = falling
       old.group.removeFromParent()
@@ -840,6 +866,7 @@ export function createStore3d(
     lights.build(layout, building, retire)
     lampTimes = lampsOutTimes(layout)
     lampsOn.length = lampTimes.length
+    signAt.lastLampMs = lampTimes.reduce((last, at) => Math.max(last, at), 0)
     pours.warm()
     payoffs.warm()
     dripViews.fit(layout.stations.filter((s) => s.type === 'mixer').length)
@@ -1209,6 +1236,30 @@ export function createStore3d(
     acrossStreet.seed = seed
     acrossStreet.day = number
     street?.update(lights.dark(), nowMs, still, acrossStreet)
+    // The store's sign lights at dusk (7.5): unlit in high contrast, where it would only add mood.
+    signAt.alpha = frame.alpha ?? 0
+    signAt.lampsOutMs = closing
+    signAt.still = still
+    const lit = contrast || !glowSign ? 0 : signGlow(state.day, config, signAt)
+    glowSign?.update(lit, lights.outside())
+    const letters = glowSign?.letters
+    streetLight.uSign.value.set(letters?.x0 ?? 0, letters?.x1 ?? 0, glowSign?.spot.y ?? 0, lit)
+    // Passers-by (7.4), by the game's time: none with reduced motion, as no cars go by, nor in high
+    // contrast, which hides the street.
+    passing.gameMs = frame.gameMs ?? nowMs
+    passing.seed = seed
+    passing.width = state.layout.width
+    passing.height = state.layout.height
+    passing.season = acrossStreet.season
+    passing.weather = sky
+    passing.deltaMs = deltaMs
+    passing.shown = !still && !contrast
+    const walking = passers.update(passing)
+    // `vite dev` only: lets browser scripts see who's out and how the sign is lit.
+    if (import.meta.env.DEV) {
+      canvas.dataset.passers = String(walking)
+      canvas.dataset.sign = lit.toFixed(2)
+    }
     // Fireflies only come out on the warm half of the year's nights.
     const warm = acrossStreet.season === 'spring' || acrossStreet.season === 'summer'
     falling?.update(weather, lights.spill(), contrast || !warm ? 0 : lights.night(), nowMs, still)
@@ -1732,6 +1783,8 @@ export function createStore3d(
       surroundings?.destroy()
       falling?.destroy()
       street?.destroy()
+      glowSign?.destroy()
+      passers.destroy()
       footprints?.destroy()
       sunlight.destroy()
       reflections.destroy()

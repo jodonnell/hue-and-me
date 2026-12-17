@@ -174,8 +174,8 @@ coming in.
 - [x] 7.2 **Trees** along the pavement, which sway with the wind as the plants do.
 - [x] 7.3 **Seasons.** Blossom, green leaves, orange leaves, then bare branches, by the day's number.
       Snow can fall on any day now, so make it a winter thing, or have it lie on the leaves.
-- [ ] 7.4 **Passers-by,** now and then, on the far pavement, with umbrellas in the rain.
-- [ ] 7.5 **A glowing shop sign** that flickers on at dusk and reflects in the wet road. One flicker, not
+- [x] 7.4 **Passers-by,** now and then, on the far pavement, with umbrellas in the rain.
+- [x] 7.5 **A glowing shop sign** that flickers on at dusk and reflects in the wet road. One flicker, not
       a strobe, and none with reduced motion.
 
 ## Stage 8: camera moments

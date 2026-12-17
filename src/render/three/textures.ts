@@ -251,6 +251,44 @@ export function signTexture(): Texture {
   })
 }
 
+/** The glowing sign's size, in the texture's pixels: as long against as high as the sign. */
+export const GLOW_SIGN_PX = { w: 640, h: 160 } as const
+
+/**
+ * The store's glowing sign (7.5): its name in bold letters, teal with an orange "&", on nothing; or
+ * (`halo`) the same blurred wide, for the soft light round them. White would be too much like a lamp.
+ * Where the letters start and end (shares of its width) goes in `letters`.
+ */
+export function glowSignTexture(halo: boolean, letters: [number, number] = [0, 1]): Texture {
+  const { w, h } = GLOW_SIGN_PX
+  return paint(w, h, (c) => {
+    c.font = `800 ${Math.round(h * 0.56)}px ${FONT}`
+    c.textBaseline = 'middle'
+    c.textAlign = 'left'
+    const parts = [
+      ['HUE ', GLOW_SIGN_COLORS.letters],
+      ['&', GLOW_SIGN_COLORS.and],
+      [' ME', GLOW_SIGN_COLORS.letters],
+    ] as const
+    // Spread a little wider than the words, as sign letters are.
+    c.letterSpacing = `${Math.round(h * 0.06)}px`
+    const widths = parts.map(([text]) => c.measureText(text).width)
+    const total = widths.reduce((sum, width) => sum + width, 0)
+    let x = (w - total) / 2
+    letters[0] = x / w
+    letters[1] = (x + total) / w
+    if (halo) c.filter = `blur(${Math.round(h * 0.12)}px)`
+    parts.forEach(([text, color], i) => {
+      c.fillStyle = css(color)
+      c.fillText(text, x, h * 0.53)
+      x += widths[i]
+    })
+  })
+}
+
+/** The sign's letters' colours. */
+export const GLOW_SIGN_COLORS = { letters: 0x3fd6c6, and: 0xf2a65a } as const
+
 /** Where each season's view is in `gardenTexture`, as its corner (the views are a quarter each). */
 export const GARDEN_SEASONS: Record<Season, readonly [number, number]> = {
   spring: [0, 0.5],
