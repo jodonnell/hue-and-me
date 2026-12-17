@@ -19,7 +19,6 @@ import {
   mixerCanisterSpots,
 } from '@/src/render/artHeights'
 import { slotSpot } from '@/src/render/scene'
-import { IN_STATION_DEPTH } from '@/src/render/depth'
 import { supplyLabels } from '@/src/render/supplyLabels'
 import {
   casesInStock,
@@ -266,11 +265,6 @@ describe('mixer canisters', () => {
     const state = withSupplies({ ounces: { white: full } })
     const mixers = state.layout.stations.filter((s) => s.type === 'mixer')
     expect(supplyStock(state).filter((s) => s.kind === 'mixer')).toHaveLength(mixers.length)
-  })
-
-  it('stands under the cans in the mixer and over the mixer itself', () => {
-    expect(IN_STATION_DEPTH.stock).toBeGreaterThan(IN_STATION_DEPTH.marks)
-    expect(IN_STATION_DEPTH.stock).toBeLessThan(IN_STATION_DEPTH.cans)
   })
 })
 

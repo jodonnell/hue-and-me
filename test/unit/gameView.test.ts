@@ -23,13 +23,13 @@ const pixi = vi.hoisted(() => {
 
 vi.mock('pixi.js', () => ({
   Application: pixi.Application,
-  ColorMatrixFilter: class {},
   Container: class {},
   Graphics: class {},
-  Rectangle: class {},
-  Sprite: class {},
   Text: class {},
 }))
+
+const store3d = vi.hoisted(() => ({ create: vi.fn() }))
+vi.mock('@/src/render/three/store3d', () => ({ createStore3d: store3d.create }))
 
 const source = {
   getFrame: () => {
@@ -61,5 +61,18 @@ describe('mountGameView lifecycle', () => {
     await view.ready
     expect(pixi.apps[0].destroy).toHaveBeenCalledTimes(1)
     expect(host.querySelector('canvas')).toBeNull()
+  })
+
+  it('frees the app and rejects ready when the 3D store cannot start', async () => {
+    store3d.create.mockImplementation(() => {
+      throw new Error('no WebGL 2')
+    })
+    const host = document.createElement('div')
+    const view = mountGameView(host, { source })
+    pixi.apps[0].settle()
+    await expect(view.ready).rejects.toThrow('no WebGL 2')
+    expect(pixi.apps[0].destroy).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('canvas')).toBeNull()
+    expect(() => view.destroy()).not.toThrow()
   })
 })

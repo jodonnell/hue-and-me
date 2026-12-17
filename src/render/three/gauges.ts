@@ -22,7 +22,7 @@ import {
   type upgradedConfig,
 } from '@/src/sim'
 import { ART_HEIGHTS, LID_BOARD, SHAKER_DIAL } from '../artHeights'
-import { stationLook } from '../artKeys'
+import { stationLook } from '../looks'
 import { RUN_FILL, bulbCount } from '../machineIcons'
 import { slotKey, type MachineReadings } from '../machineReadings'
 import { PALETTE, shade } from '../palette'

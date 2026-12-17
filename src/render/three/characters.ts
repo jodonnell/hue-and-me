@@ -11,9 +11,8 @@ import {
   type Material,
 } from 'three'
 import type { CustomerMood } from '@/src/sim'
-import { CUSTOMER_LOOKS, LOOKS } from '../art/characters'
 import { ART_HEIGHTS } from '../artHeights'
-import type { CharacterLook } from '../artKeys'
+import { CUSTOMER_LOOKS, LOOKS, type CharacterLook } from '../looks'
 import { RIG_CONFIG, stepBlend } from '../characterRig'
 import { DAB_EDGE, dabEdgeColor } from '../lidDab'
 import { PALETTE, shade } from '../palette'
@@ -54,10 +53,9 @@ import { rise, turnTowards } from './space'
 import { farSide, toOwn } from './work'
 
 /*
- * The players and customers in 3D: the same big-headed people as the 2D art (its colours,
- * sizes and stride, `characterRig.ts`), but solid, so they turn to face any of the eight ways they
- * walk. Each is a few jointed parts, posed every frame: the walk and the breathing here, over the pose
- * they're in (`acting.ts`).
+ * The players and customers in 3D: big-headed people (colours in `looks.ts`, stride in
+ * `characterRig.ts`) who turn to face any of the eight ways they walk. Each is a few jointed parts,
+ * posed every frame: the walk and the breathing here, over the pose they're in (`acting.ts`).
  */
 
 /** Sizes in tiles across and world pixels up. */

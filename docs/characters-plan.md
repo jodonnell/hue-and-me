@@ -12,7 +12,8 @@ and playable, so we can stop after any of them. Stages 1 to 3 matter most.
 ## Rules for every item
 
 The rules in `graphics-upgrade-plan.md` still hold (looks only, true paint colours, nothing decorative
-looks like a job, still versions, smooth frames, the flat store keeps working, what "done" means).
+looks like a job, still versions, smooth frames, what "done" means). The flat store is gone (removed
+after stage 3), so there's only the 3D store to keep working, high contrast included.
 Stage 9 alone may break "looks only". Also:
 
 - **Acting follows the game, never the other way round.** Nobody waits for an animation: a player who
@@ -79,8 +80,8 @@ Stage 9 alone may break "looks only". Also:
 
 ## Stage 1: gauges that belong in the store
 
-Today `machineGauges.ts` draws the shaker's clock, the lid station's bar and its mallet with PixiJS,
-over the 3D store. The flat store keeps those, and so does high contrast.
+Before this stage `machineGauges.ts` drew the shaker's clock, the lid station's bar and its mallet with
+PixiJS, over the 3D store. High contrast keeps those.
 
 - [x] 1.1 **The shaker's dial.** A glowing dial on the machine that fills as it runs, and a light that
       turns green when it's done. A base's short mix must still look different from a paint shake, and

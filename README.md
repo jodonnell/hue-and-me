@@ -2,7 +2,7 @@
 
 A two-player online co-op game about running a small paint store. Customers queue at the register and ask for a color and sheen; you and your partner take the orders, pick a can and sheen, pour the color by hand at the mixer, hammer the lid on, shake it and hand it over before the customer runs out of patience. Between days you spend the takings on supplies, machines and a bigger store, and the orders get harder over 30 days.
 
-It runs entirely in the browser (React + TypeScript + Vite, PixiJS draws the store, sounds and music are synthesized with Web Audio). The two players connect peer to peer over WebRTC with PeerJS; there is no game server.
+It runs entirely in the browser (React + TypeScript + Vite, three.js draws the store and PixiJS the labels over it, sounds and music are synthesized with Web Audio). The two players connect peer to peer over WebRTC with PeerJS; there is no game server.
 
 The design, build plan and every decision made along the way live in [`docs/hue-and-me-build-plan.md`](docs/hue-and-me-build-plan.md).
 

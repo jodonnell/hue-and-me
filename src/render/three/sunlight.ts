@@ -16,7 +16,7 @@ import {
   Vector2,
   Vector3,
 } from 'three'
-import { hash2 } from '../art/materials'
+import { hash2 } from '../hash'
 import type { LightOpening } from '../lighting'
 import type { Sun } from './sun'
 import { TOWARDS_CAMERA, rise } from './space'

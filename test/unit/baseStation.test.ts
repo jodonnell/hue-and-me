@@ -3,7 +3,6 @@ import { selectPlayerHud } from '@/src/session'
 import { CONFIG, toUnits, type Can, type GameState, type Order } from '@/src/sim'
 import { emptyCanContents } from '@/src/sim/cans'
 import { BASE_TANK_TOP, baseTankSpots } from '@/src/render/artHeights'
-import { canKey } from '@/src/render/artKeys'
 import {
   BASE_INGREDIENTS,
   baseLayers,
@@ -121,28 +120,28 @@ describe('a base’s look', () => {
     }
   })
 
-  it('gives each base look its own can image, and other cans the same as before', () => {
-    const can = (state: Can['state'], water: number, resin: number, scoops: number) =>
-      canKey({ state, water, resin, scoops })
-    expect(can('empty', 0, 0, 0)).toBe('can/empty')
-    expect(can('base', 100, 0, 0)).toBe('can/base/w1r0s0')
-    expect(can('base', 100, 100, 2)).toBe('can/base/w1r1s2')
-    // The amounts don't change the image, only what's in it.
-    expect(can('base', 250, 40, 2)).toBe('can/base/w1r1s2')
-    expect(can('baseShaking', 100, 100, 3)).toBe('can/baseShaking/w1r1s3')
-    expect(can('baseMixed', 100, 100, 0)).toBe('can/baseMixed/s0')
-    expect(can('baseMixed', 100, 100, 4)).toBe('can/baseMixed/s4')
-    expect(can('mixing', 100, 100, 4)).toBe('can/mixing')
-    expect(can('sealed', 100, 100, 4)).toBe('can/sealed')
+  it('gives each base look a key of its own, and other cans none', () => {
+    const look = (state: Can['state'], water: number, resin: number, scoops: number) =>
+      baseLookKey({ state, water, resin, scoops })
+    expect(look('empty', 0, 0, 0)).toBeNull()
+    expect(look('base', 100, 0, 0)).toBe('w1r0s0')
+    expect(look('base', 100, 100, 2)).toBe('w1r1s2')
+    // The amounts don't change the look, only what's in it.
+    expect(look('base', 250, 40, 2)).toBe('w1r1s2')
+    expect(look('baseShaking', 100, 100, 3)).toBe('w1r1s3')
+    expect(look('baseMixed', 100, 100, 0)).toBe('s0')
+    expect(look('baseMixed', 100, 100, 4)).toBe('s4')
+    expect(look('mixing', 100, 100, 4)).toBeNull()
+    expect(look('sealed', 100, 100, 4)).toBeNull()
     for (const key of ['w1r0s0', 'w0r1s4', 's3']) {
-      const look = parseBaseLookKey(key)
-      expect(look).not.toBeNull()
+      const parsed = parseBaseLookKey(key)
+      expect(parsed).not.toBeNull()
       expect(
         baseLookKey({
           state: key.startsWith('s') ? 'baseMixed' : 'base',
-          water: look?.water ? 1 : 0,
-          resin: look?.resin ? 1 : 0,
-          scoops: look?.scoops ?? -1,
+          water: parsed?.water ? 1 : 0,
+          resin: parsed?.resin ? 1 : 0,
+          scoops: parsed?.scoops ?? -1,
         })
       ).toBe(key)
     }

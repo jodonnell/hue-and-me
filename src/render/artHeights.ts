@@ -1,14 +1,14 @@
 /*
  * Heights of the art, in world pixels above the floor. Rendering only. Kept apart from the
- * drawings in `art/` (which load PixiJS) so pure scene planning can place things on top of
- * stations, such as cans in slots, without importing Pixi.
+ * 3D models (`three/`) so pure scene planning can place things on top of stations, such as cans in
+ * slots, without loading three.js.
  */
 export const ART_HEIGHTS = {
   backWall: 158,
   frontWall: 22,
   counter: 46,
-  /** Top of a character's name label above its feet. */
-  nameLabel: 132,
+  /** The room kept over a character's feet, for what's drawn above them. */
+  headroom: 132,
   /** Bottom of the mood badge above a customer's feet (clear of their head). */
   customerBadge: 116,
   /** Tops of the station bodies cans stand on. */
@@ -39,7 +39,7 @@ export const ART_HEIGHTS = {
  * levels, and the can stands in front of them. Every canister is the same size, and the row is
  * spread evenly over the mixer's length, laid out to take up to `slots` of them (only the
  * unlocked ingredients show). Heights are in world pixels; distances in tiles. Shared by the art
- * (`art/stations.ts`, `supplyArt.ts`), the stock (`supplyStock.ts`), the can's spot
+ * (`three/stations.ts`, `three/stock.ts`), the stock (`supplyStock.ts`), the can's spot
  * (`scene.ts`) and the poured paint (`effects.ts`).
  */
 export const MIXER_RACK = {

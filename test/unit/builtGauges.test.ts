@@ -183,7 +183,7 @@ describe('the focus marker, with the gauges built in', () => {
     }
   })
 
-  it('stays over the can for the flat gauges, which stand higher', () => {
+  it('stays over the can for the flat gauges of high contrast, which stand higher', () => {
     for (const s of game.layout.stations) {
       const can = slotSpot(s, 0)
       expect(focusMarkerSpot(s, 0, false).z).toBeGreaterThan(can.z + ART_HEIGHTS.can)

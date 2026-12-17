@@ -35,7 +35,7 @@
  * stock can make (an empty can, the base's resin and the sheen's scoops, and every pigment's
  * ounces, up front or in the warehouse) and leaves the rest. Before opening the day loop logs
  * what's new today. `PLAYTEST_PARAMS` adds dev URL parameters to both seats, e.g. `&day=3&broke`
- * to start on day 3 with no cash or supplies, or `&view=2d` for the flat store.
+ * to start on day 3 with no cash or supplies.
  *
  * Restocking (5.10, 8.4): production draws on the front supplies (the can supply, each mixer's
  * canisters, and the base station's resin canister and powder hopper), refilled from the

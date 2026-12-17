@@ -30,7 +30,7 @@ import { slotSpot, type WorldSpot } from './scene'
  * - lasting effects are read from one state (`pourStreams`): paint arcing from the ingredient's
  *   canister into the can while a mixer pours.
  * The shaker's vibration and the floating amounts are drawn by `machineGauges` and `gameView`.
- * `effectViews.ts` draws all of this; with reduced motion only still, fading marks remain.
+ * `effectViews.ts` draws the sparks and checkmarks, `three/store3d.ts` the rest; with reduced motion only still, fading marks remain.
  */
 
 /** Timings and sizes of the effects (rendering only). Durations in ms, sizes in world pixels. */
@@ -44,11 +44,8 @@ export const EFFECTS_CONFIG = {
   bounce: { durationMs: 320, height: 12, squash: 0.14 },
   sparks: { durationMs: 380, count: 8, speed: 0.3, gravity: 0.0012, size: 7 },
   check: { durationMs: 1100, popMs: 220, rise: 14, radius: 15, fadeFrom: 0.65 },
-  /**
-   * Paint arcing from the ingredient's canister into the can: drops in flight, how long one
-   * takes, how high the arc rises over its higher end (world pixels), and a drop's radius.
-   */
-  drips: { drops: 5, flightMs: 460, arc: 22, radius: 5.5 },
+  /** How high poured paint arcs over its higher end (world pixels), from canister to can. */
+  pourArc: 22,
   /** Where checkmarks stand, beside what finished (screen pixels right, world pixels up). */
   checkSide: 58,
   checkAboveCan: -4,
@@ -67,7 +64,7 @@ export interface EffectEvent {
   key?: string
   /** Where it happens: tiles, and world pixels above the floor. */
   spot: WorldSpot
-  /** The can it belongs to (a bounce moves that can's sprite). */
+  /** The can it belongs to (a bounce moves that can). */
   canId?: string
 }
 
@@ -334,13 +331,13 @@ export function bounceAt(elapsedMs: number, out: Bounce): Bounce {
 
 /**
  * Where a drop of paint is, `k` (0..1) of the way along a pour's arc, written into `out`: a
- * parabola from the canister's top to the can's, rising `EFFECTS_CONFIG.drips.arc` over the
+ * parabola from the canister's top to the can's, rising `EFFECTS_CONFIG.pourArc` over the
  * higher end.
  */
 export function pourPoint(stream: PourStream, k: number, out: WorldSpot): WorldSpot {
   const t = Math.min(1, Math.max(0, k))
   const { from, to } = stream
-  const peak = Math.max(from.z, to.z) + EFFECTS_CONFIG.drips.arc
+  const peak = Math.max(from.z, to.z) + EFFECTS_CONFIG.pourArc
   // A quadratic through from (t=0), to (t=1) and its control point at the peak.
   const control = 2 * peak - (from.z + to.z) / 2
   out.x = from.x + (to.x - from.x) * t

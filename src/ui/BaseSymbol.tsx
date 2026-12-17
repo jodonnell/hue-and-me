@@ -1,4 +1,4 @@
-import { GRAINS, HEXAGON_PATH, WAVE_ROWS, wavePath } from '@/src/render/art/symbolPaths'
+import { GRAINS, HEXAGON_PATH, WAVE_ROWS, wavePath } from '@/src/render/symbolPaths'
 import { baseIngredient, type BaseIngredientId } from '@/src/render/baseLook'
 import { cssColor } from './prompts'
 

@@ -1,6 +1,6 @@
 import { InstancedMesh, MeshBasicMaterial, Scene } from 'three'
 import { describe, expect, it } from 'vitest'
-import { CUSTOMER_LOOKS } from '@/src/render/art/characters'
+import { CUSTOMER_LOOKS } from '@/src/render/looks'
 import { createCrowd } from '@/src/render/three/batching'
 import {
   CARRIED_ROOM,

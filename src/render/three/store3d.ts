@@ -20,7 +20,7 @@ import {
   type Station,
   type StoreLayout,
 } from '@/src/sim'
-import type { CharacterLook, DoorSign } from '../artKeys'
+import type { CharacterLook, DoorSign } from '../looks'
 import type { Camera, ViewSize } from '../camera'
 import { canGroupPlaces, CARRIED_STACK_STEP, SLOT_GROUP_SPREAD } from '../deliveryViews'
 import { bounceAt, createEffectTracker, pourStreams, type Bounce } from '../effects'
@@ -33,6 +33,7 @@ import {
   type LightOpening,
 } from '../lighting'
 import { ART_HEIGHTS, LID_CAN, MIXER_CANISTER_TOP } from '../artHeights'
+import type { ScreenPoint } from '../iso'
 import type { StationOffset } from '../machineGauges'
 import { hammerBlows, hammerRaise } from '../machineIcons'
 import type { LidReading, MachineReadings } from '../machineReadings'
@@ -112,8 +113,7 @@ import { createStreetLight, createSurroundings, type Surroundings } from './surr
 /*
  * The store in 3D ("2.5D": solid, lit and shadowed, seen from one fixed angle). Draws everything in
  * the world on its own canvas, under the PixiJS one, which keeps the words and arrows over it
- * (`gameView.ts`); `space.ts` keeps the two lined up to the pixel. Like the 2D view it only ever
- * reads sim state.
+ * (`gameView.ts`); `space.ts` keeps the two lined up to the pixel. It only ever reads sim state.
  */
 
 export interface DoorState {
@@ -124,7 +124,7 @@ export interface DoorState {
 
 export interface Store3dFrame {
   state: GameState
-  /** The 2D camera, with any shake added. */
+  /** The labels' camera, with any shake added. */
   camera: Camera
   view: ViewSize
   doors: readonly DoorState[]
@@ -193,7 +193,9 @@ export interface Store3d {
     at: PoseInput
   ): void
   /** Where a thing a player carries stands on screen, from their feet (world pixels). */
-  carryOffset(id: PlayerId): { dx: number; dy: number; behind: boolean } | null
+  carryOffset(id: PlayerId): ScreenPoint | null
+  /** How high a customer is raised by their step this frame (world pixels). */
+  customerBob(id: string): number
   /** Draws this frame. Returns whether it did: not while the shaders are still being made. */
   draw(frame: Store3dFrame): boolean
   destroy(): void
@@ -201,7 +203,7 @@ export interface Store3d {
 
 /** How far the camera stands back, in tiles (it only has to clear the biggest store). */
 const CAMERA_DISTANCE = 80
-/** High contrast, as a CSS filter on the canvas (the 2D view's colour matrix). */
+/** High contrast, as a CSS filter on the canvas. */
 const CONTRAST_FILTER = 'contrast(1.35) saturate(1.25)'
 const CONTRAST_BACKGROUND = 0x000000
 /** Its light: the same plain daylight all day, without the lamps' orange or the dark at lights out. */
@@ -592,7 +594,7 @@ export function createStore3d(
     gauges.build(layout)
     // Rings where cans go on the shelves.
     const spots = new Builder()
-    for (const { spot } of shelfSlotSpots(layout)) {
+    for (const spot of shelfSlotSpots(layout)) {
       spots.ring(spot.x, spot.y, spot.z + 0.7, 0.15, 0.008, { color: shade(PALETTE.wood, 0.45) })
     }
     building.group.add(spots.build(materials))
@@ -1148,9 +1150,9 @@ export function createStore3d(
     carryOffset(id) {
       const figure = players.get(id)
       if (!figure) return null
-      const { x, y } = heldOffset(figure.heading(), figure.held())
-      return { dx: x, dy: y, behind: false }
+      return heldOffset(figure.heading(), figure.held())
     },
+    customerBob: (id) => customers.get(id)?.figure.bob() ?? 0,
     draw(frame) {
       if (prepared === 'soon') return false
       const { state } = frame

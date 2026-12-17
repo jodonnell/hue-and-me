@@ -49,7 +49,7 @@ import { createWords } from './words'
  * With reduced motion the mallet, the bursts and the shaking are left out; the bar, the clock
  * and the badge (static) still say everything.
  *
- * That's the flat store, and high contrast. The 3D store has gauges built into the machines
+ * That's for high contrast, drawn flat over the store. Otherwise the gauges are built into the machines
  * instead (`three/gauges.ts`, `three/hammer.ts`), which go by `readings`; over them go only the
  * shaker's seconds, on its dial's face, and "Paused" while production is stopped.
  */
@@ -76,7 +76,7 @@ const PAUSED_LIFT = 14
 const SHAKE_AMPLITUDE = 2.4
 const SHAKE_SPEED = 0.11
 
-/** How far to move a station's sprite, and the cans in it, this frame (world pixels). */
+/** How far to move a station, and the cans in it, this frame (world pixels on screen). */
 export interface StationOffset {
   dx: number
   dy: number
@@ -84,7 +84,7 @@ export interface StationOffset {
   moveStation: boolean
 }
 
-/** A lid station's bar and mallet, in the flat store. */
+/** A lid station's bar and mallet, drawn flat (high contrast). */
 interface LidDrawing {
   root: Container
   bar: Graphics
@@ -107,7 +107,7 @@ interface LidEntry {
   reading: LidReading
 }
 
-/** A shaker's clock and words, in the flat store. */
+/** A shaker's clock and words, drawn flat (high contrast). */
 interface ShakerDrawing {
   root: Container
   /** The cream pill behind the clock and the words. */

@@ -53,7 +53,7 @@ import { decodeLayout } from '@/src/net/gameCodec'
 import { promptText } from '@/src/ui/prompts'
 import { reviewCanPlace } from '@/src/ui/dayText'
 import { lidGauges, shakerGauges } from '@/src/render/machineIcons'
-import { stationKey } from '@/src/render/artKeys'
+import { stationLook } from '@/src/render/looks'
 import { isPlainJson, openGame, testCan } from './simHelpers'
 import { sampleSave } from './saveHelpers'
 
@@ -650,10 +650,8 @@ describe('machine states', () => {
   it('draws each machine as itself, and the net layout carries the machine', () => {
     const layout = withMachines(createGame(1).layout, ['expressShaker', 'dualShaker']).layout
     const express = layout.stations.find((s) => s.machine === 'expressShaker')!
-    expect(stationKey(express)).toBe('station/expressShaker/1x1/west')
-    expect(stationKey(station({ ...createGame(1), layout }, 'shaker-1'))).toBe(
-      'station/shaker/1x1/south'
-    )
+    expect(stationLook(express)).toBe('expressShaker')
+    expect(stationLook(station({ ...createGame(1), layout }, 'shaker-1'))).toBe('shaker')
     const sent = decodeLayout(JSON.parse(JSON.stringify(layout)))
     expect(sent).toEqual(layout)
     const tamper = (change: Partial<Station>) =>

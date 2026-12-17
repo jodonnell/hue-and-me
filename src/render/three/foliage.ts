@@ -1,5 +1,5 @@
 import { Matrix4, PlaneGeometry, type BufferGeometry } from 'three'
-import { hash2 } from '../art/materials'
+import { hash2 } from '../hash'
 import { PALETTE, shade, tint } from '../palette'
 import type { Builder } from './builder'
 import { rise } from './space'

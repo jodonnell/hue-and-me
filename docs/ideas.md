@@ -308,6 +308,5 @@ A humorous in-store server coordinates equipment and automation (e.g. "Server ut
 
 The graphics work so far is in `graphics-upgrade-plan.md`; what's next is in `characters-plan.md`.
 
-- If the 3D store stays: drop the flat sprites. Labels take their places from hidden sprites today, so every figure and can is still posed twice; give them plain positions instead, then delete the flat art and its lighting.
 - Load three.js (and the 3D store) only when a game starts, so the menu doesn't wait for it.
 - A graphics quality setting. The 3D store lowers its own quality when frames are slow (`three/quality.ts`), but players can't choose, and the shadow map (3072, redrawn every frame) never shrinks.

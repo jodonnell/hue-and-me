@@ -32,7 +32,7 @@ import { PALETTE } from './palette'
  * Supplies you can see (6.5, from the user: "visualize how low you are on supplies, ideally it
  * shows you 6 cans if you have 6 cans etc."): what stands on each supply station, worked out from
  * sim state alone (so both screens draw the same, and it's tested without PixiJS); drawn by
- * `supplyArt.ts` / `supplyStockViews.ts`.
+ * `three/stock.ts`.
  *
  * - The can supply: one spot per can it can hold on its crate, an empty can on as many as it
  *   holds (the front ones first, so a low supply still shows them); the rest are bare spots.

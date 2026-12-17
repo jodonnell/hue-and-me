@@ -376,10 +376,7 @@ export function SettingsScreen({ onBack, inGame = false }: SettingsScreenProps) 
             options={GRAPHICS_SETTINGS.map((value) => ({ value, label: GRAPHICS_NAMES[value] }))}
             onChange={(graphics) => update({ graphics })}
           />
-          <p className="form-note">
-            Auto draws less when the game runs slowly. This doesn't change the flat store, drawn
-            where 3D can't start.
-          </p>
+          <p className="form-note">Auto draws less when the game runs slowly.</p>
         </section>
 
         <section aria-labelledby="access-title" className="settings-section">
