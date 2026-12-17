@@ -63,7 +63,9 @@ import { OVER_BEAMS, trueColor } from './paint'
 import { rise, turnTowards } from './space'
 import {
   DOG,
+  COAT_REACH,
   HEAD,
+  UMBRELLA,
   buildDogBody,
   buildDogLeg,
   buildDogTail,
@@ -77,7 +79,8 @@ import {
   buildUmbrella,
   onFace,
 } from './wear'
-import { farSide, toOwn } from './work'
+import { firstCanHand, UMBRELLA_HAND } from './customerActs'
+import { toOwn } from './work'
 
 /*
  * The players and customers in 3D: big-headed people (colours in `looks.ts`, stride in
@@ -495,15 +498,22 @@ function buildWear(): WearShapes {
   }
 }
 
-/** The hand a folded umbrella hangs from: their right, so a single can goes in their left. */
-const UMBRELLA_HAND: Side = 'right'
 /** How far a hanging umbrella is from the hand, away from the body (tiles), and with cans in it. */
 const UMBRELLA_OUT = { free: 0.06, byCans: 0.15 } as const
+/**
+ * The least a hanging umbrella's middle is from the body's (tiles): past the widest coat and the
+ * umbrella's own thickness, with room for the body leaning and widening as it squashes.
+ */
+const UMBRELLA_CLEAR = COAT_REACH + UMBRELLA.r + 0.03
 /** Sunglasses cast no shadow: it would darken the face. */
 const GLASSES: CrowdLook = { shadow: false }
 
-/** A dog's stride (tiles), and how far its hips drop and its front rises as it sits. */
-const DOG_STRIDE = 0.24
+/**
+ * How much bigger a dog is drawn than `DOG`'s sizes, so it reads at play zoom; its stride (tiles), and
+ * how far its hips drop and its front rises as it sits (as built).
+ */
+const DOG_SIZE = 1.18
+const DOG_STRIDE = 0.24 * DOG_SIZE
 const DOG_SIT = { drop: 6, pitch: 0.5, fold: 1.3 } as const
 
 /** How a spare customer stands (`Figures.spares`). */
@@ -726,6 +736,9 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     const torso = mesh(parts.torso)
     const head = new Group()
     const face = mesh(parts.head)
+    // (Named for the tests that measure what's near the face and body.)
+    face.name = 'face'
+    body.name = 'body'
     // The head turns about the neck.
     head.position.y = rise(SIZE.neck)
     const lids = mesh(parts.lids, { shadow: false })
@@ -792,11 +805,13 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
       worn && worn.umbrella !== null
         ? mesh(wear.umbrella, { tint: new Color(worn.umbrella) })
         : null
+    if (umbrella) umbrella.name = 'umbrella'
     if (umbrella) hands[UMBRELLA_HAND].add(umbrella)
 
     /** A can that hangs from a hand, hidden till it's carried. */
     function carriedCan(hand: Group): CarriedCan {
       const can = new Group()
+      can.name = 'can'
       can.scale.setScalar(CARRY.scale)
       can.visible = false
       const dabTint = new Color(1, 1, 1)
@@ -897,15 +912,9 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         hold.position.set(holdAt.x, holdAt.y, holdAt.z)
         fromBody(holdAt, stance.lean, held)
         held.y += rise(bob)
-        // Paint carried out by the handles: the first can in the hand nearer the camera, or in the one
-        // without an umbrella.
-        const near: Side = umbrella
-          ? UMBRELLA_HAND === 'left'
-            ? 'right'
-            : 'left'
-          : farSide(heading) === 'left'
-            ? 'right'
-            : 'left'
+        // Paint carried out by the handles: the first can in the hand nearer the camera, or in the
+        // umbrella's.
+        const near = firstCanHand(heading, umbrella !== null)
         cansInHands(handCans ? (input.carry?.length ?? 0) : 0, near, inHands)
         holdByHandles(stance, inHands)
 
@@ -964,14 +973,16 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
           hand.position.copy(arm.position).add(toHand)
           hand.rotation.set(-stance.lean, 0, -stance.roll)
           if (umbrella && brolly) {
-            // Away from the body, so it never hangs through them (or their coat, or the cans).
+            // Away from the body, so it never hangs through them or their coat, whatever the hand
+            // does (in a flinch it's up before them), and further out past cans in the same hand.
+            const x = hand.position.x
+            const z = hand.position.z + UMBRELLA.ahead
+            const across = Math.hypot(x, z)
+            const ux = across > 0.01 ? x / across : side === 'left' ? 1 : -1
+            const uz = across > 0.01 ? z / across : 0
             const out = count > 0 ? UMBRELLA_OUT.byCans : UMBRELLA_OUT.free
-            const across = Math.hypot(hand.position.x, hand.position.z)
-            const [ux, uz] =
-              across > 0.01
-                ? [hand.position.x / across, hand.position.z / across]
-                : [side === 'left' ? 1 : -1, 0]
-            umbrella.position.set(ux * out, 0, uz * out)
+            const push = Math.max(across + out, UMBRELLA_CLEAR) - across
+            umbrella.position.set(ux * push, 0, uz * push)
           }
           if (!handCans) continue
           // The first hand's cans are the first colours (an umbrella's hand may hold none).
@@ -1020,6 +1031,7 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     const drawn = partSet()
     const look: CrowdLook = { tint: new Color(coat) }
     const group = new Group()
+    group.scale.setScalar(DOG_SIZE)
     const body = new Group()
     body.add(drawn.mesh(wear.dogBody, look))
     const tail = drawn.mesh(wear.dogTail, look)

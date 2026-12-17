@@ -72,7 +72,7 @@ describe('customers made ahead of play', () => {
     for (const weather of [...WEATHERS, null]) {
       const crowded = Array.from({ length: CUSTOMER_ROOM }, (_, i) => {
         const look = i % CUSTOMER_LOOKS.length
-        const dress = dressOf(`customer-${i + 1}`, look, { weather, sunny: true })
+        const dress = dressOf(`customer-${i + 1}`, look, { seed: 1, weather, sunny: true })
         const figure = figures.customer(look, dress)
         scene.add(figure.group)
         return figure
@@ -127,7 +127,8 @@ describe('customers made ahead of play', () => {
     }
     const dressed = [...Array(CUSTOMER_ROOM)].map((_, i) => {
       const id = `customer-${i}`
-      const dress = i === 0 ? everything : dressOf(id, i, { weather: WEATHERS[i % 6], sunny: true })
+      const dress =
+        i === 0 ? everything : dressOf(id, i, { seed: 1, weather: WEATHERS[i % 6], sunny: true })
       const figure = figures.customer(i % CUSTOMER_LOOKS.length, dress)
       scene.add(figure.group)
       figure.update({ ...standing, carry: i < CARRIED_ROOM ? [0x123456] : null })

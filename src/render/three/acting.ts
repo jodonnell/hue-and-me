@@ -1076,6 +1076,8 @@ export const CARRY = {
   dab: 1.2,
   /** The arm out from the side, and its swing as a share of an empty one's. */
   out: 0.24,
+  /** And further out raised overhead (a hop with a can in each hand), so the can clears the head. */
+  upOut: 0.16,
   swing: 0.55,
 } as const
 
@@ -1100,8 +1102,10 @@ export function holdByHandles(stance: Stance, hands: { left: number; right: numb
   for (const side of SIDES) {
     if (hands[side] === 0) continue
     const arm = stance[side]
-    // (A hand raised, in a hop, stays as it is.)
-    arm.out = Math.max(arm.out, CARRY.out * (1 - Math.min(1, Math.abs(arm.forward))))
+    // (A hand raised, in a hop, goes a little wider, so the can hangs clear of the head.)
+    const up = Math.max(0, -Math.cos(arm.forward))
+    arm.out =
+      Math.max(arm.out, CARRY.out * (1 - Math.min(1, Math.abs(arm.forward)))) + CARRY.upOut * up
   }
 }
 

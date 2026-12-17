@@ -260,10 +260,26 @@ export function planOrdering(
 
 const spot: WorldSpot = { x: 0, y: 0, z: 0 }
 
-/** Which arm a served customer raises: an empty one if they carry one can, else the nearer the camera. */
-export function hopArm(heading: number, cans: number): Side {
-  const far = farSide(heading)
-  return cans === 1 ? far : far === 'left' ? 'right' : 'left'
+/** The hand a folded umbrella hangs from (5.2): their right. */
+export const UMBRELLA_HAND: Side = 'right'
+
+/**
+ * The hand a customer's first can of paint goes in: the one nearer the camera, or with an umbrella the
+ * umbrella's own, so the other is free to wave.
+ */
+export function firstCanHand(heading: number, umbrella: boolean): Side {
+  if (umbrella) return UMBRELLA_HAND
+  return farSide(heading) === 'left' ? 'right' : 'left'
+}
+
+/**
+ * Which arm a served customer raises: never one with an umbrella, so it doesn't hang by their face;
+ * else an empty one if they carry one can, else the nearer the camera.
+ */
+export function hopArm(heading: number, cans: number, umbrella = false): Side {
+  const first = firstCanHand(heading, umbrella)
+  const other = first === 'left' ? 'right' : 'left'
+  return umbrella || cans === 1 ? other : first
 }
 
 /**

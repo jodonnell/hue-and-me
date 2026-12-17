@@ -24,12 +24,14 @@ import { WEATHERS, type Weather } from '@/src/render/three/weather'
 /* A varied crowd (characters plan, stage 5): builds, outfits and dogs from the customer's id. */
 
 const ids = Array.from({ length: 2000 }, (_, i) => `customer-${i + 1}`)
-const day = (weather: Weather | null, sunny = true): DressDay => ({ weather, sunny })
+/** The game's seed the tests dress for. */
+const SEED = 7
+const day = (weather: Weather | null, sunny = true): DressDay => ({ seed: SEED, weather, sunny })
 const share = (count: number) => count / ids.length
 
 describe('builds', () => {
   it('stay within about 6% of the usual figure, and vary', () => {
-    const builds = ids.map(buildOf)
+    const builds = ids.map((id) => buildOf(id, SEED))
     for (const { tall, wide } of builds) {
       expect(Math.abs(tall - 1)).toBeLessThanOrEqual(BUILD_RANGE.tall)
       expect(Math.abs(wide - 1)).toBeLessThanOrEqual(BUILD_RANGE.wide)
@@ -106,8 +108,17 @@ describe('outfits', () => {
       worn: (o: ReturnType<typeof outfitOf>) => boolean
     ) => share(ids.filter((id, i) => worn(outfitOf(id, i, day(weather, sunny)))).length)
     expect(among('rain', true, (o) => o.top === 'raincoat' || o.umbrella !== null)).toBeGreaterThan(
-      0.75
+      0.7
     )
+    // Not all in raincoats, and theirs in many colours.
+    const coats = among('rain', true, (o) => o.top === 'raincoat')
+    expect(coats).toBeGreaterThan(0.38)
+    expect(coats).toBeLessThan(0.52)
+    for (const color of RAINWEAR) {
+      expect(
+        among('rain', true, (o) => o.top === 'raincoat' && o.topColor === color)
+      ).toBeGreaterThan(0.04)
+    }
     expect(among('storm', true, (o) => o.umbrella !== null)).toBeGreaterThan(0.45)
     expect(among('snow', true, (o) => o.hat === 'woolly')).toBeGreaterThan(0.6)
     expect(among('snow', true, (o) => o.scarf !== null)).toBeGreaterThan(0.6)
@@ -161,13 +172,31 @@ describe('outfits', () => {
 
 describe('dogs', () => {
   it('come with about one customer in eleven, the same one every time', () => {
-    const dogs = ids.map(dogOf)
+    const dogs = ids.map((id) => dogOf(id, SEED))
     const share = dogs.filter(Boolean).length / ids.length
     expect(share).toBeGreaterThan(0.06)
     expect(share).toBeLessThan(0.12)
     expect(dogOf('customer-32')).toEqual(dogOf('customer-32'))
     for (const dog of dogs) if (dog) expect(DOG_COATS).toContain(dog.coat)
-    expect(new Set(dogs.filter(Boolean).map((d) => d!.side))).toEqual(new Set([1, -1]))
+  })
+
+  it('differ from game to game, so the first day of most games has one now and then', () => {
+    // Ids count from 1 in every game: the game's seed makes each game's crowd its own.
+    const seeds = Array.from({ length: 400 }, (_, i) => (i * 2654435761) >>> 0)
+    const firstDay = ids.slice(0, 12)
+    const withDog = seeds.filter((seed) => firstDay.some((id) => dogOf(id, seed) !== null))
+    expect(withDog.length / seeds.length).toBeGreaterThan(0.45)
+    expect(withDog.length / seeds.length).toBeLessThan(0.9)
+    // The same game's are the same, on both screens and after rejoining.
+    for (const seed of seeds.slice(0, 20)) {
+      for (const id of firstDay) expect(dogOf(id, seed)).toEqual(dogOf(id, seed))
+    }
+    const builds = (seed: number) => firstDay.map((id) => buildOf(id, seed).tall)
+    expect(builds(seeds[1])).not.toEqual(builds(seeds[2]))
+    const looks = (seed: number) =>
+      firstDay.map((id) => outfitOf(id, 0, { seed, weather: 'rain', sunny: false }))
+    expect(looks(seeds[1])).not.toEqual(looks(seeds[2]))
+    expect(dressOf('customer-3', 2, day('snow'))).toEqual(dressOf('customer-3', 2, day('snow')))
   })
 
   it("don't change with the weather", () => {

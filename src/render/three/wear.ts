@@ -225,13 +225,20 @@ export function buildScarf(b: Builder): void {
 
 /** How long a folded umbrella hangs (world pixels): clear of the floor from a hand at the side. */
 export const UMBRELLA_PX = 25
+/** Where a folded umbrella hangs from its crook: a little ahead of it (tiles), and how thick it is. */
+export const UMBRELLA = { ahead: 0.03, r: 0.042 } as const
+/** The furthest anything worn reaches from the body's middle (tiles): a raincoat's toggles. */
+export const COAT_REACH = 0.245
 
 /** A folded umbrella hanging from its crook, which is at the origin (on a hand, kept upright). */
 export function buildUmbrella(b: Builder): void {
   const crook = new TorusGeometry(0.03, 0.009, 6, 12, Math.PI).rotateY(Math.PI / 2)
   b.at(crook, 0, 0, -1, DARK)
   b.rod([0, 0.03, -1], [0, 0.03, -6], 0.009, DARK)
-  b.tube({ u: 0, v: 0.03, r: 0.012, rTop: 0.042, z0: -UMBRELLA_PX + 4, h: 15 }, WHITE)
+  b.tube(
+    { u: 0, v: UMBRELLA.ahead, r: 0.012, rTop: UMBRELLA.r, z0: -UMBRELLA_PX + 4, h: 15 },
+    WHITE
+  )
   b.tube({ u: 0, v: 0.03, r: 0.042, rTop: 0.03, z0: -11, h: 4 }, LIGHT)
   b.ring(0, 0.03, -14, 0.04, 0.008, SHADED)
   b.rod([0, 0.03, -UMBRELLA_PX + 4], [0, 0.03, -UMBRELLA_PX], 0.006, DARK)

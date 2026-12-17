@@ -1,6 +1,6 @@
 /*
  * Where a customer's dog is (5.4 of the characters plan): it trots along the way its customer came, a
- * little behind, and sits at their heel while they stand. Only a look, worked out on each screen from
+ * little behind, and sits beside them while they stand. Only a look, worked out on each screen from
  * where its customer is drawn, so it never moves anyone and nobody waits for it. Pure, no three.js:
  * `characters.ts` draws it. Distances in tiles, times in ms.
  */
@@ -10,18 +10,21 @@ export const DOG_WALK = {
    * How far behind its customer it follows, along the way they came: where its hips are, so its head
    * stays clear of their heels.
    */
-  behind: 0.8,
+  behind: 0.85,
   /**
-   * Where it sits while they stand (its hips): behind them and to one side, its head (sat up) clear
-   * of their legs and coat.
+   * Where it sits while they stand (`heelOf`): beside them on the side nearer the camera, where it
+   * shows, and a little further from the camera than they are, so it stays behind the paint in their
+   * hand. Its middle is there, so all of it stays on their own tile, out of the walkways.
    */
-  sitBack: 0.55,
-  sitAside: 0.22,
+  sitAside: 0.33,
+  sitAway: 0.12,
+  /** From its middle back to its hips, sat (as drawn: it's about twice this long, hips to nose). */
+  hipsBack: 0.25,
   /** Its fastest trot (tiles a second): faster than a customer walks, so it catches up. */
   speed: 3.6,
   /** Further than this from where it should be (a jump, or a screen that has just joined), it's there at once. */
   snap: 2.5,
-  /** Standing still at their heel this long, it sits; sitting down or getting up takes this long. */
+  /** Standing still beside them this long, it sits; sitting down or getting up takes this long. */
   settleMs: 250,
   sitMs: 220,
   /** How far apart the points of the customer's way it keeps are, and how many. */
@@ -52,12 +55,26 @@ export interface DogPlace {
 export interface DogWalk {
   readonly place: Readonly<DogPlace>
   /** Moves it on `deltaMs` behind `customer` (at once to where it ends up with reduced motion). */
-  step(
-    customer: Readonly<Walked>,
-    side: 1 | -1,
-    deltaMs: number,
-    still: boolean
-  ): Readonly<DogPlace>
+  step(customer: Readonly<Walked>, deltaMs: number, still: boolean): Readonly<DogPlace>
+}
+
+/**
+ * Where a dog sits (its hips) beside someone standing at (`x`, `y`) facing `facing`, written into
+ * `out`: on the side of them nearer the camera (which looks from the south-east), its middle a step
+ * aside and a little away from the camera, facing the way they do. Both screens share the camera, so
+ * they agree.
+ */
+export function heelOf(x: number, y: number, facing: number, out: { x: number; y: number }): void {
+  const aheadX = Math.sin(facing)
+  const aheadY = Math.cos(facing)
+  // Their left is (cos, -sin) of the way they face: it's the nearer side if it points south-east.
+  const side = Math.cos(facing) - Math.sin(facing) >= 0 ? 1 : -1
+  const leftX = Math.cos(facing) * side
+  const leftY = -Math.sin(facing) * side
+  // Away from the camera along the way they face: ahead if they face away, behind if they face it.
+  const away = aheadX + aheadY > 0 ? -DOG_WALK.sitAway : DOG_WALK.sitAway
+  out.x = x + leftX * DOG_WALK.sitAside + aheadX * (away - DOG_WALK.hipsBack)
+  out.y = y + leftY * DOG_WALK.sitAside + aheadY * (away - DOG_WALK.hipsBack)
 }
 
 /** The short way round from `from` to `to` (radians). */
@@ -90,10 +107,12 @@ export function createDogWalk(): DogWalk {
   /** The point `behind` back along their way from (x, y), or the oldest one kept. */
   function alongTheWay(x: number, y: number, behind: number): void {
     let left = behind
-    let [ax, ay] = [x, y]
+    let ax = x
+    let ay = y
     for (let i = 0; i < count; i++) {
       const j = (newest - i + points) % points
-      const [bx, by] = [xs[j], ys[j]]
+      const bx = xs[j]
+      const by = ys[j]
       const length = Math.hypot(bx - ax, by - ay)
       if (length >= left && length > 0) {
         const t = left / length
@@ -102,7 +121,8 @@ export function createDogWalk(): DogWalk {
         return
       }
       left -= length
-      ;[ax, ay] = [bx, by]
+      ax = bx
+      ay = by
     }
     target.x = ax
     target.y = ay
@@ -110,7 +130,7 @@ export function createDogWalk(): DogWalk {
 
   return {
     place,
-    step(customer, side, deltaMs, still) {
+    step(customer, deltaMs, still) {
       const dt = Math.max(0, deltaMs)
       if (!started) {
         // It comes in behind them.
@@ -129,16 +149,7 @@ export function createDogWalk(): DogWalk {
           heel.set = true
           heel.facing = customer.facing
         }
-        // Behind them, as they face, and a little to its side (their left is +x facing south).
-        const [ahead, across] = [heel.facing, heel.facing + Math.PI / 2]
-        heel.x =
-          customer.x -
-          Math.sin(ahead) * DOG_WALK.sitBack +
-          Math.sin(across) * side * DOG_WALK.sitAside
-        heel.y =
-          customer.y -
-          Math.cos(ahead) * DOG_WALK.sitBack +
-          Math.cos(across) * side * DOG_WALK.sitAside
+        heelOf(customer.x, customer.y, heel.facing, heel)
         target.x = heel.x
         target.y = heel.y
       }
@@ -156,7 +167,7 @@ export function createDogWalk(): DogWalk {
       const facing = go > 0.002 ? Math.atan2(dx, dy) : heel.set ? heel.facing : place.heading
       const turn = turnBetween(place.heading, facing)
       place.heading += still ? turn : turn * Math.min(1, dt / 90)
-      // At their heel, standing still a moment, it sits.
+      // Beside them, standing still a moment, it sits.
       const resting = !customer.moving && apart - go < 0.02
       settledMs = resting ? settledMs + dt : 0
       const sitting = resting && (still || settledMs >= DOG_WALK.settleMs)

@@ -69,8 +69,16 @@ import {
 } from './building'
 import { CAN_R, createCanModels, type CanModel } from './cans'
 import { createFigures, type DogFigure, type DogInput, type Figure, type Spare } from './characters'
-import { createDogWalk, tailWag, type DogWalk } from './dogWalk'
-import { PLAIN, dressOf, showcaseDress, sunnyDay, type Dress, type DressDay } from './outfits'
+import { createDogWalk, heelOf, tailWag, type DogWalk } from './dogWalk'
+import {
+  PLAIN,
+  RAINWEAR,
+  dressOf,
+  showcaseDress,
+  sunnyDay,
+  type Dress,
+  type DressDay,
+} from './outfits'
 import { createGaugeFrame, createGauges } from './gauges'
 import { createStationHammer, type StationHammer } from './hammer'
 import { createWorkTracker, type Doing } from './doing'
@@ -271,8 +279,8 @@ const AIMED: ReadonlySet<PoseName> = new Set(['order', 'hop', 'stamp'])
 const TO_CAMERA = headingOf(0, 1)
 /** How long before their cheer or slump they turn round to the camera, in ms. */
 const TURN_FIRST_MS = 250
-/** How far beside them a dog in the line-up is (tiles). */
-const LINE_UP_DOG = 0.42
+/** The line-up's poses shown with an umbrella whatever the outfit. */
+const UMBRELLA_POSES: ReadonlySet<PoseName> = new Set(['hop', 'flinch'])
 /** The paint carried in the line-up. */
 const LINE_UP_PAINT = PALETTE.pigments.slice(0, 4)
 /** In the line-up, a reach takes as long as in play, and each that ends goes again after a pause. */
@@ -462,15 +470,17 @@ export function createStore3d(
     figure: Figure
     plan: WorkPlan | null
     paint: readonly number[] | null
-    /** A customer's dog, and the side of them it sits. */
-    dog: { figure: DogFigure; side: 1 | -1 } | null
+    /** Whether they carry a folded umbrella, which they don't wave in a hop. */
+    umbrella: boolean
+    /** A customer's dog. */
+    dog: DogFigure | null
   }[] = []
   /** Where the line-up's reaches go from: a little ahead of each, at a counter's height. */
   const lineUpSpot = { x: 0, y: 0, z: ART_HEIGHTS.counter }
   const lineUpRegister = { x: 0, y: 0, width: 1, height: 1, facing: 'north' as const }
   /** Filled in for each figure as it's posed, so nothing is made each frame. */
   const across = { x: 0, y: 0 }
-  const dressDay: DressDay = { weather: null, sunny: false }
+  const dressDay: DressDay = { seed: 0, weather: null, sunny: false }
   const walked = { x: 0, y: 0, facing: 0, moving: false }
   const dogNow: DogInput = {
     x: 0,
@@ -590,21 +600,30 @@ export function createStore3d(
   function lineUp(layout: StoreLayout): void {
     for (const { figure, dog } of posers) {
       figure.destroy()
-      dog?.figure.destroy()
+      dog?.destroy()
     }
     posers = planPoseLineUp(layout).map((poser) => {
       // Customers wear, between them, everything there is (`showcaseDress`), and some have a dog.
-      const dress = poser.who === 'customer' ? showcaseDress(poser.index) : PLAIN
+      const shown = poser.who === 'customer' ? showcaseDress(poser.index) : PLAIN
+      // A customer's hop and flinch move the hands most, so they show with an umbrella too.
+      const dress: Dress =
+        poser.who === 'customer' && UMBRELLA_POSES.has(poser.pose) && !shown.outfit.umbrella
+          ? {
+              ...shown,
+              outfit: { ...shown.outfit, umbrella: RAINWEAR[poser.index % RAINWEAR.length] },
+            }
+          : shown
       const figure =
         poser.who === 'staff' ? figures.player(looks.p1) : figures.customer(poser.index, dress)
       scene.add(figure.group)
-      const dog = dress.dog ? { figure: figures.dog(dress.dog.coat), side: dress.dog.side } : null
-      if (dog) scene.add(dog.figure.group)
+      const dog = dress.dog ? figures.dog(dress.dog.coat) : null
+      if (dog) scene.add(dog.group)
       const working = WORKING.has(poser.pose) || AIMED.has(poser.pose)
       if (poser.pose === 'hammer') figure.grip.add(createHammer(materials))
       if (poser.reach === 'pickUp') carriedCopy(figure, 'emptyCans').visible = true
       const paint = poser.cans > 0 ? LINE_UP_PAINT.slice(0, poser.cans) : null
-      return { poser, figure, plan: working ? newPlan() : null, paint, dog }
+      const umbrella = dress.outfit.umbrella !== null
+      return { poser, figure, plan: working ? newPlan() : null, paint, umbrella, dog }
     })
   }
 
@@ -612,7 +631,12 @@ export function createStore3d(
    * What someone in the line-up works at: a bench, a mixer or a register (with a customer across it)
    * as if just south of them.
    */
-  function lineUpAim(poser: Poser, plan: WorkPlan, { nowMs, still }: PoseInput): Aim {
+  function lineUpAim(
+    poser: Poser,
+    plan: WorkPlan,
+    { nowMs, still }: PoseInput,
+    umbrella: boolean
+  ): Aim {
     const ahead = { x: poser.x, y: poser.y + 0.85 }
     if (poser.pose === 'order') {
       // At a register a little ahead, with nobody behind it.
@@ -623,7 +647,7 @@ export function createStore3d(
     }
     if (poser.pose === 'hop' || poser.pose === 'stamp') {
       plan.heading = lineUpHeading(poser)
-      plan.aim.side = poser.pose === 'hop' ? hopArm(plan.heading, poser.cans) : 'right'
+      plan.aim.side = poser.pose === 'hop' ? hopArm(plan.heading, poser.cans, umbrella) : 'right'
       return plan.aim
     }
     if (poser.pose === 'takeOrder' || poser.pose === 'nod') {
@@ -1242,8 +1266,8 @@ export function createStore3d(
       }
       for (const id of plans.keys()) if (!players.has(id)) plans.delete(id)
       for (const id of idleSince.keys()) if (!views.some((v) => v.id === id)) idleSince.delete(id)
-      for (const { poser, figure, plan, paint, dog } of posers) {
-        const aim = plan ? lineUpAim(poser, plan, at) : null
+      for (const { poser, figure, plan, paint, umbrella, dog } of posers) {
+        const aim = plan ? lineUpAim(poser, plan, at, umbrella) : null
         // The ones that end by themselves, and the reaches, over and over with a pause between.
         const { loopMs, lengthMs } = POSES[poser.pose]
         const length = loopMs ?? lengthMs ?? (poser.reach ? LINE_UP_REACH_MS : null)
@@ -1272,12 +1296,10 @@ export function createStore3d(
           reach: poser.reach && atMs !== undefined ? reachNow : null,
         })
         if (dog) {
-          // Beside them, where it shows (at their heel it would be behind them, as they face the
-          // camera): sat, or trotting on the spot beside the ones walking, wagging at a hop.
+          // Beside them, as in play: sat, or trotting on the spot beside the ones walking, wagging at
+          // a hop.
           const heading = lineUpHeading(poser)
-          const aside = heading + Math.PI / 2
-          dogNow.x = poser.x + Math.sin(aside) * dog.side * LINE_UP_DOG
-          dogNow.y = poser.y + Math.cos(aside) * dog.side * LINE_UP_DOG
+          heelOf(poser.x, poser.y, heading, dogNow)
           dogNow.heading = heading
           const trotting = poser.walk !== null && !at.still
           dogNow.moved = trotting ? (at.deltaMs * 2.5) / 1000 : 0
@@ -1286,7 +1308,7 @@ export function createStore3d(
           dogNow.opacity = 1
           dogNow.deltaMs = at.deltaMs
           dogNow.still = at.still
-          dog.figure.update(dogNow)
+          dog.update(dogNow)
         }
       }
     },
@@ -1305,6 +1327,7 @@ export function createStore3d(
       const gameMs = at.customerMs ?? at.nowMs
       // Dressed for the weather shown (5.2): none in high contrast, which shows a plain clear day.
       const { seed, number } = current.day
+      dressDay.seed = seed
       dressDay.weather = contrast ? null : (fixedWeather ?? weatherOn(seed, number))
       dressDay.sunny = sunnyDay(seed, number)
       const live = new Set<string>()
@@ -1315,6 +1338,7 @@ export function createStore3d(
         if (
           !entry ||
           entry.look !== view.look ||
+          entry.dressedFor.seed !== dressDay.seed ||
           entry.dressedFor.weather !== dressDay.weather ||
           entry.dressedFor.sunny !== dressDay.sunny
         ) {
@@ -1361,7 +1385,10 @@ export function createStore3d(
         else if (moment) {
           pose = moment.kind
           atMs = at.nowMs - moment.startMs
-          plan.aim.side = moment.kind === 'hop' ? hopArm(heading, carry?.length ?? 0) : 'right'
+          plan.aim.side =
+            moment.kind === 'hop'
+              ? hopArm(heading, carry?.length ?? 0, entry.dress.outfit.umbrella !== null)
+              : 'right'
           aim = plan.aim
         } else if (customer?.phase === 'ordering' && customer.ordering) {
           // Ordering: at the register the player taking it stands at.
@@ -1422,7 +1449,7 @@ export function createStore3d(
           walked.y = view.y
           walked.facing = headingOf(view.facingX, view.facingY)
           walked.moving = view.moving
-          const place = entry.dog.walk.step(walked, entry.dress.dog.side, at.deltaMs, at.still)
+          const place = entry.dog.walk.step(walked, at.deltaMs, at.still)
           const happy = exit === 'happy' || moment?.kind === 'hop'
           Object.assign(dogNow, place)
           dogNow.wag = tailWag(at.nowMs, happy, place.moved > 0, at.still)
@@ -1556,7 +1583,7 @@ export function createStore3d(
       for (const entry of customers.values()) removeCustomer(entry)
       for (const { figure, dog } of posers) {
         figure.destroy()
-        dog?.figure.destroy()
+        dog?.destroy()
       }
       for (const entry of stations.values()) {
         removeObject(entry.root)

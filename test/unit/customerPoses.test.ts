@@ -163,12 +163,13 @@ describe('carrying paint out', () => {
     expect(cansInHands(9, 'right')).toEqual({ left: 2, right: 2 })
   })
 
-  it('holds the cans out from the sides, but leaves a raised arm raised', () => {
+  it('holds the cans out from the sides, and a raised arm raised, a little wider to clear the head', () => {
     const stance = atRest()
     stance.left.forward = 2.9
     holdByHandles(stance, { left: 1, right: 1 })
     expect(stance.right.out).toBe(CARRY.out)
-    expect(stance.left.out).toBe(atRest().left.out)
+    expect(stance.left.forward).toBe(2.9)
+    expect(stance.left.out).toBeCloseTo(atRest().left.out - CARRY.upOut * Math.cos(2.9), 9)
   })
 })
 

@@ -3,16 +3,17 @@ import type { Weather } from './weather'
 
 /*
  * A varied crowd (stage 5 of the characters plan): each customer's build, what they wear over their
- * look, dressed for the day's weather, and now and then a dog. All from the customer's id, the
+ * look, dressed for the day's weather, and now and then a dog. All from the customer's id and the
+ * game's seed (ids count from 1 in every game, so the seed makes each game's crowd its own), the
  * weather `weatherOn` gives and the day, which both players share, so both screens show the same
  * person dressed the same way with the same dog, and a screen that rejoins does too. Only looks: the
  * sim's draws (`CONFIG.customers.looks`) are left alone. Pure, no three.js: `characters.ts` draws
  * it.
  */
 
-/** A well-mixed number in 0..1 from a customer's id and what it's for (`salt`). */
-export function idShare(id: string, salt: number): number {
-  let h = 0x811c9dc5 ^ Math.imul(salt + 1, 0x9e3779b9)
+/** A well-mixed number in 0..1 from a customer's id, what it's for (`salt`) and the game's seed. */
+export function idShare(id: string, salt: number, seed = 0): number {
+  let h = 0x811c9dc5 ^ Math.imul(salt + 1, 0x9e3779b9) ^ Math.imul(seed | 0, 0x2c1b3c6d)
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193)
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
@@ -36,7 +37,6 @@ const SALT = {
   sun: 13,
   dog: 14,
   dogCoat: 15,
-  dogSide: 16,
   scarf: 17,
 } as const
 
@@ -50,11 +50,11 @@ export interface Build {
 }
 
 /** A customer's build (5.1): within about 6% either way, so badges, bubbles and labels sit right. */
-export function buildOf(id: string): Build {
+export function buildOf(id: string, seed = 0): Build {
   const spread = (share: number, most: number) => 1 + (share * 2 - 1) * most
   return {
-    tall: spread(idShare(id, SALT.tall), BUILD_RANGE.tall),
-    wide: spread(idShare(id, SALT.wide), BUILD_RANGE.wide),
+    tall: spread(idShare(id, SALT.tall, seed), BUILD_RANGE.tall),
+    wide: spread(idShare(id, SALT.wide, seed), BUILD_RANGE.wide),
   }
 }
 
@@ -90,8 +90,10 @@ export interface Outfit {
 export const CLOTH = [
   0x4a5568, 0x7a4b3a, 0x2f5d50, 0x8a7a5c, 0x5b4a7a, 0x9a5b4f, 0x3d4f6e, 0x6e6a60,
 ] as const
-/** Raincoats and umbrellas: the bright yellow of a rain hat, and a few darker ones. */
-export const RAINWEAR = [0xe8c547, 0x2e4a7d, 0xb8453a, 0x3f6e4a, 0x6b7a86] as const
+/** Raincoats and umbrellas: the bright yellow of a rain hat, and others from deep to light. */
+export const RAINWEAR = [
+  0xe8c547, 0x2e4a7d, 0xb8453a, 0x3f6e4a, 0x6b7a86, 0x7d4a7a, 0x3e8c88,
+] as const
 /** Woolly hats and scarves: warm knits. */
 export const KNITS = [0xb5473f, 0x3e6e8e, 0xd49a3a, 0x5d7d4a, 0xe8e0d0, 0x7b4a78] as const
 
@@ -107,9 +109,9 @@ export const WEAR = {
   jacketGrey: 0.38,
   jacketSnow: 0.55,
   /** In rain: a raincoat and umbrella, a raincoat alone, or an umbrella alone (the rest neither). */
-  rainBoth: 0.32,
-  raincoatOnly: 0.28,
-  umbrellaOnly: 0.25,
+  rainBoth: 0.2,
+  raincoatOnly: 0.25,
+  umbrellaOnly: 0.3,
   /** In snow. */
   woolly: 0.7,
   scarf: 0.72,
@@ -127,6 +129,8 @@ export function sunnyDay(seed: number, day: number): boolean {
 
 /** The day's weather, as dress goes by it: `null` in high contrast, which shows none. */
 export interface DressDay {
+  /** The game's seed (`DayState.seed`), the same all game. */
+  seed: number
   weather: Weather | null
   /** Bright enough for sunglasses (`sunnyDay`), on a clear day. */
   sunny: boolean
@@ -145,7 +149,7 @@ function pick<T>(list: readonly T[], share: number, avoid?: T): T {
  */
 export function outfitOf(id: string, look: number, day: DressDay): Outfit {
   const own = CUSTOMER_LOOKS[Math.abs(Math.trunc(look)) % CUSTOMER_LOOKS.length]
-  const share = (salt: number) => idShare(id, salt)
+  const share = (salt: number) => idShare(id, salt, day.seed)
   const ownStyle = share(SALT.ownHair) < WEAR.ownHair
   let hair: Hair = ownStyle
     ? own.style === 'cap'
@@ -205,21 +209,22 @@ export function outfitOf(id: string, look: number, day: DressDay): Outfit {
   return { hair, hat, hatColor, top, topColor, scarf, umbrella, sunglasses }
 }
 
-/** A dog's coat: shades of brown, black, cream and grey. */
-export const DOG_COATS = [0x8a5a32, 0x4a3f38, 0xd9c4a0, 0xb07a3e, 0x8d8a86, 0x5a3a26] as const
+/**
+ * A dog's coat: shades of brown, cream, white and grey, none so dark it reads as a post from behind in
+ * the store's light.
+ */
+export const DOG_COATS = [0x8a5a32, 0xece3d2, 0xd9c4a0, 0xb07a3e, 0x8d8a86, 0xc4824a] as const
 
-/** A customer's dog: its coat, and which side of them it sits (1 their left, -1 their right). */
+/** A customer's dog: its coat. */
 export interface Dog {
   coat: number
-  side: 1 | -1
 }
 
 /** Customer `id`'s dog (5.4), or `null`: about one in eleven has one. */
-export function dogOf(id: string): Dog | null {
-  if (idShare(id, SALT.dog) >= WEAR.dog) return null
+export function dogOf(id: string, seed = 0): Dog | null {
+  if (idShare(id, SALT.dog, seed) >= WEAR.dog) return null
   return {
-    coat: pick(DOG_COATS, idShare(id, SALT.dogCoat)),
-    side: idShare(id, SALT.dogSide) < 0.5 ? 1 : -1,
+    coat: pick(DOG_COATS, idShare(id, SALT.dogCoat, seed)),
   }
 }
 
@@ -232,7 +237,11 @@ export interface Dress {
 
 /** Customer `id`'s build, outfit and dog on `day`. */
 export function dressOf(id: string, look: number, day: DressDay): Dress {
-  return { build: buildOf(id), outfit: outfitOf(id, look, day), dog: dogOf(id) }
+  return {
+    build: buildOf(id, day.seed),
+    outfit: outfitOf(id, look, day),
+    dog: dogOf(id, day.seed),
+  }
 }
 
 /** The usual figure, in their look's own hair and nothing over it. */
@@ -286,6 +295,6 @@ export function showcaseDress(index: number): Dress {
       umbrella: weather === 1 ? RAINWEAR[(i + 1) % RAINWEAR.length] : null,
       sunglasses: weather === 3,
     },
-    dog: i % 5 === 2 ? { coat: DOG_COATS[i % DOG_COATS.length], side: i % 2 ? 1 : -1 } : null,
+    dog: i % 5 === 2 ? { coat: DOG_COATS[i % DOG_COATS.length] } : null,
   }
 }
