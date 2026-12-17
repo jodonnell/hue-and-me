@@ -244,6 +244,39 @@ describe('the tracker', () => {
 })
 
 describe('online, where a guest draws customers between snapshots', () => {
+  it('walks a served customer off, with the hop and their paint, all by the host’s states', () => {
+    const held = can('can-1', HELD)
+    const start = walkedOut([held])
+    const served = interact(start)
+    const tracker = createCustomerTracker(QUIET)
+    tracker.update(start, 0)
+    // A guest's frame: its newest state has them leaving, the host's last one not yet. Fed the host's,
+    // as the store is, nothing about their going shows yet: no bounce with empty hands.
+    const mixed = { current: served, hostState: start }
+    let seen = tracker.update(mixed.hostState ?? mixed.current, 10)
+    expect(mixed.current.customers[0].phase).toBe('leaving')
+    expect([seen.leaving.size, seen.moments.size, seen.paint.size]).toEqual([0, 0, 0])
+    // Then the host's state catches up: they go, hop and carry their paint from the same frame.
+    seen = tracker.update(served, 60)
+    expect(seen.leaving.get('customer-1')).toBe('happy')
+    expect(seen.moments.get('customer-1')?.kind).toBe('hop')
+    expect(seen.paint.get('customer-1')).toEqual([colorOf(held)])
+  })
+
+  it('knows who leaves heavily, having given up', () => {
+    const start = walkedOut([])
+    const tired = {
+      ...start,
+      players: start.players.map((p) => ({ ...p, ...AWAY })),
+      customers: [{ ...start.customers[0], patience: 1 }],
+    }
+    const tracker = createCustomerTracker(QUIET)
+    tracker.update(tired, 0)
+    const seen = tracker.update(wait(tired), 50)
+    expect(seen.leaving.get('customer-1')).toBe('angry')
+    expect(seen.paint.size).toBe(0)
+  })
+
   it.each([
     [20, 0],
     [120, 30],

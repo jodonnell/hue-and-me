@@ -43,9 +43,13 @@ describe('faces', () => {
       expect(end[1]).toBeGreaterThan(middle(happy.mouth)[1] + 0.05)
     for (const end of ends(angry.mouth)) expect(end[1]).toBeLessThan(middle(angry.mouth)[1] - 0.05)
     for (const [, up] of neutral.mouth) expect(up).toBe(neutral.mouth[0][1])
+    // A wobble, but a shallow one: deeper, seen three quarters on, it reads as a moustache.
     const level = impatient.mouth[0][1]
-    expect(Math.max(...impatient.mouth.map(([, up]) => up))).toBeGreaterThan(level + 0.03)
-    expect(Math.min(...impatient.mouth.map(([, up]) => up))).toBeLessThan(level - 0.03)
+    const highest = Math.max(...impatient.mouth.map(([, up]) => up))
+    const lowest = Math.min(...impatient.mouth.map(([, up]) => up))
+    expect(highest).toBeGreaterThan(level + 0.02)
+    expect(lowest).toBeLessThan(level - 0.02)
+    expect(highest - lowest).toBeLessThan(0.06)
   })
 
   it('arches the brows when happy, levels them, worries them, and brings them down steeply when angry', () => {

@@ -8,6 +8,7 @@ import {
   type Can,
   type Config,
   type Customer,
+  type CustomerExit,
   type GameState,
   type PlayerId,
   type Station,
@@ -124,6 +125,8 @@ function gotPaint(prev: GameState, next: GameState, customer: Readonly<Customer>
   return delivered(next) > delivered(prev)
 }
 
+const has = (state: GameState, id: string) => state.customers.some((c) => c.id === id)
+
 /** A moment playing: what, and when it started (page time, ms). */
 export interface MomentPlaying {
   kind: CustomerMomentKind
@@ -133,7 +136,9 @@ export interface MomentPlaying {
 export interface CustomerTracker {
   /**
    * Feeds the state drawn this frame at page time `nowMs`; returns each customer's moment still
-   * playing and the paint each has been handed (the same maps each call, updated in place).
+   * playing, the paint each has been handed, and how those leaving that state leave (the same maps
+   * each call, updated in place). All from the one state, so a guest, whose drawn customers are
+   * pieced together from newer states, has them hop, walk off and carry their paint together.
    */
   update(
     state: GameState,
@@ -141,6 +146,7 @@ export interface CustomerTracker {
   ): {
     moments: ReadonlyMap<string, Readonly<MomentPlaying>>
     paint: ReadonlyMap<string, readonly number[]>
+    leaving: ReadonlyMap<string, CustomerExit>
   }
   /** Ends a customer's moment for good. */
   end(customerId: string): void
@@ -157,6 +163,7 @@ export function createCustomerTracker(config: Config = CONFIG): CustomerTracker 
   const once = createOnceKeys()
   const moments = new Map<string, MomentPlaying>()
   const paint = new Map<string, number[]>()
+  const leaving = new Map<string, CustomerExit>()
   let seen: readonly Customer[] | null = null
   return {
     update(state, nowMs) {
@@ -178,13 +185,13 @@ export function createCustomerTracker(config: Config = CONFIG): CustomerTracker 
       // Whoever has gone leaves nothing behind.
       if (state.customers !== seen) {
         seen = state.customers
-        for (const map of [moments, paint]) {
-          for (const id of map.keys()) {
-            if (!state.customers.some((c) => c.id === id)) map.delete(id)
-          }
-        }
+        for (const id of moments.keys()) if (!has(state, id)) moments.delete(id)
+        for (const id of paint.keys()) if (!has(state, id)) paint.delete(id)
+        leaving.clear()
+        for (const c of state.customers)
+          if (c.phase === 'leaving' && c.exit) leaving.set(c.id, c.exit)
       }
-      return { moments, paint }
+      return { moments, paint, leaving }
     },
     end(customerId) {
       moments.delete(customerId)

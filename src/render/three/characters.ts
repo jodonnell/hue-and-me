@@ -15,7 +15,7 @@ import { ART_HEIGHTS } from '../artHeights'
 import { CUSTOMER_LOOKS, LOOKS, type CharacterLook } from '../looks'
 import { RIG_CONFIG, stepBlend } from '../characterRig'
 import { DAB_EDGE, dabEdgeColor } from '../lidDab'
-import { PALETTE, shade } from '../palette'
+import { PALETTE, mix, shade } from '../palette'
 import type { WorldSpot } from '../scene'
 import {
   BODY,
@@ -225,8 +225,12 @@ function buildHead(b: Builder, p: Person): void {
   if (p.style === 'bun') b.ball(0, -0.06, z + 28, 0.115, hair)
 }
 
-/** A mouth's colour: a darker shade of the skin, as lips are, so it never reads as a moustache. */
-const mouthOf = (skin: number) => shade(skin, 0.6)
+/**
+ * A mouth's colour: a darker shade of the skin, as lips are, warmed towards a lip red, so it never reads
+ * as a moustache (on darker skin a plain shade of it is as dark as the hair).
+ */
+const mouthOf = (skin: number) => mix(shade(skin, 0.45), LIP, 0.45)
+const LIP = 0xa8323c
 
 /** A stroke on the face, sitting a little proud. */
 function buildStroke(
@@ -376,8 +380,9 @@ export interface Figures {
   customer(look: number): Figure
   /**
    * One customer of each look, between them showing every mood's face, all with their eyes shut and
-   * carrying paint, for the store to draw too small to see while it loads (and then destroy): everything a customer
-   * shows is then made and drawn before play.
+   * carrying paint, and one more fading, for the store to draw too small to see while it loads (and
+   * then destroy): everything a customer shows, coming in and going out too, is then made and drawn
+   * before play.
    */
   spares(): Figure[]
   destroy(): void
@@ -413,7 +418,11 @@ interface CarriedCan {
 
 const SIDES = ['left', 'right'] as const
 
-/** A see-through copy of `material`, which draws the same way (`trueColor`'s change too). */
+/**
+ * A see-through copy of `material`, which draws the same way (`trueColor`'s change too). Made through
+ * `Figures`' own store of them, never thrown away mid-play: three.js frees a shader once nothing uses
+ * it, and the next to fade would build it again, holding the game up.
+ */
 function seeThroughCopy(material: MeshStandardMaterial): MeshStandardMaterial {
   const copy = material.clone()
   copy.onBeforeCompile = material.onBeforeCompile
@@ -464,6 +473,15 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
   const dabShapes = { dab: dabShape(0, 0.013), edge: dabShape(DAB_EDGE, 0.011) }
   const dabPaint = trueColor(new MeshStandardMaterial({ roughness: 0.75, transparent: true }))
   const dabLook = (tint: Color): CrowdLook => ({ shadow: false, tint })
+  /** See-through copies no one is using now, by what they're copies of (`seeThroughCopy`). */
+  const unused = new Map<Material, MeshStandardMaterial[]>()
+  const fadedOf = (base: MeshStandardMaterial) => unused.get(base)?.pop() ?? seeThroughCopy(base)
+  const done = (base: Material, copy: MeshStandardMaterial | null) => {
+    if (!copy) return
+    let free = unused.get(base)
+    if (!free) unused.set(base, (free = []))
+    free.push(copy)
+  }
   crowd.reserve(new Mesh(canShape, solid), {}, CARRIED_ROOM)
   for (const shape of Object.values(dabShapes)) {
     crowd.reserve(new Mesh(shape, dabPaint), dabLook(new Color()), CARRIED_ROOM)
@@ -615,10 +633,10 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         // colour in it.
         let alone: MeshStandardMaterial
         if (look.tint || base !== solid) {
-          part.faded ??= seeThroughCopy(base as MeshStandardMaterial)
+          part.faded ??= fadedOf(base as MeshStandardMaterial)
           alone = part.faded
           if (look.tint) alone.color.copy(look.tint)
-        } else alone = faded ??= seeThroughCopy(solid)
+        } else alone = faded ??= fadedOf(solid)
         alone.opacity = opacity
         m.material = alone
       }
@@ -688,9 +706,7 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         held.y += rise(bob)
         // Paint carried out by the handles: the first can in the hand nearer the camera.
         const near: Side = farSide(heading) === 'left' ? 'right' : 'left'
-        const counts = cansInHands(handCans ? (input.carry?.length ?? 0) : 0, near)
-        inHands.left = counts.left
-        inHands.right = counts.right
+        cansInHands(handCans ? (input.carry?.length ?? 0) : 0, near, inHands)
         holdByHandles(stance, inHands)
 
         group.position.set(input.x, stance.rise, input.y)
@@ -708,7 +724,8 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         head.rotation.z = Math.sin(angle - 0.5) * c.headTilt * step + stance.headTilt
         // The hips move over with the weight, and the legs lean so the feet stay where they stand.
         const splay = -Math.asin(Math.max(-1, Math.min(1, stance.shift / LEG)))
-        legs.forEach((leg, i) => {
+        for (let i = 0; i < 2; i++) {
+          const leg = legs[i]
           const side = i === 0 ? 1 : -1
           const own = i === 0 ? stance.legs.left : stance.legs.right
           leg.rotation.set(-side * swing * 0.6 * g.legSwing * step - own.forward, 0, splay)
@@ -719,8 +736,9 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
               own.lift,
             0
           )
-        })
-        arms.forEach((arm, i) => {
+        }
+        for (let i = 0; i < 2; i++) {
+          const arm = arms[i]
           const side = i === 0 ? 1 : -1
           const { forward, out, stretch } = i === 0 ? stance.left : stance.right
           // (Carrying, both hands hold it whatever the pose: no swing. Cans by the handle swing less.)
@@ -728,38 +746,40 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
           const swung = carried ? 0 : side * swing * 0.55 * g.armSwing * step
           arm.rotation.set(swung * (cans > 0 ? CARRY.swing : 1) - forward, 0, side * out)
           arm.scale.y = stretch
-        })
-        if (handCans) {
-          const colors = input.carry ?? []
-          SIDES.forEach((side, i) => {
-            const arm = arms[i]
-            const hand = hands[side]
-            const count = inHands[side]
-            if (count === 0) {
-              hand.removeFromParent()
-              return
-            }
-            if (!hand.parent) body.add(hand)
-            // At the hand, upright whatever the arm and body do.
-            toHand.set(0, -rise(BODY.armPx) * arm.scale.y, 0).applyEuler(arm.rotation)
-            hand.position.copy(arm.position).add(toHand)
-            hand.rotation.set(-stance.lean, 0, -stance.roll)
-            // The first hand's cans are the first colours.
-            const order = side === near ? 0 : inHands[near]
-            handCans[side].forEach((can, j) => {
-              const shown = j < count
-              can.group.visible = shown
-              if (!shown) return
-              const color = colors[order + j]
-              can.dabTint.setHex(color)
-              can.edgeTint.setHex(dabEdgeColor(color))
-              // A pair: the second outwards and behind the first (their left is +x, ahead +z).
-              const k = count > 1 ? (j === 0 ? -0.5 : 0.5) * CARRY.apart * CARRY.scale : 0
-              const outwards = side === 'left' ? k : -k
-              can.group.position.set(outwards, -rise(CAN_H + HANDLE_UP) * CARRY.scale, -k * 0.6)
-            })
-          })
         }
+        const colors = input.carry
+        for (let i = 0; handCans && colors && i < 2; i++) {
+          const side = SIDES[i]
+          const arm = arms[i]
+          const hand = hands[side]
+          const count = inHands[side]
+          if (count === 0) {
+            hand.removeFromParent()
+            continue
+          }
+          if (!hand.parent) body.add(hand)
+          // At the hand, upright whatever the arm and body do.
+          toHand.set(0, -rise(BODY.armPx) * arm.scale.y, 0).applyEuler(arm.rotation)
+          hand.position.copy(arm.position).add(toHand)
+          hand.rotation.set(-stance.lean, 0, -stance.roll)
+          // The first hand's cans are the first colours.
+          const order = side === near ? 0 : inHands[near]
+          for (let j = 0; j < CARRY.perHand; j++) {
+            const can = handCans[side][j]
+            const shown = j < count
+            can.group.visible = shown
+            if (!shown) continue
+            const color = colors[order + j]
+            can.dabTint.setHex(color)
+            can.edgeTint.setHex(dabEdgeColor(color))
+            // A pair: the second outwards and behind the first (their left is +x, ahead +z).
+            const k = count > 1 ? (j === 0 ? -0.5 : 0.5) * CARRY.apart * CARRY.scale : 0
+            const outwards = side === 'left' ? k : -k
+            can.group.position.set(outwards, -rise(CAN_H + HANDLE_UP) * CARRY.scale, -k * 0.6)
+          }
+        }
+        // (Carrying nothing, the hands are off the body.)
+        if (!colors) for (const side of SIDES) hands[side].removeFromParent()
         // A tool in the hand, held near the end of its handle, which points ahead, raised by the pose.
         holding = stance.holding !== null && !carried
         if (stance.holding !== null) {
@@ -781,8 +801,8 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
       destroy() {
         for (const m of meshes.keys()) crowd.remove(m)
         group.removeFromParent()
-        faded?.dispose()
-        for (const { faded: copy } of meshes.values()) copy?.dispose()
+        done(solid, faded)
+        for (const { base, faded: copy } of meshes.values()) done(base, copy)
       },
     }
   }
@@ -814,7 +834,14 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
           carry: SPARE_PAINT,
         })
         return spare
-      })
+      }).concat(
+        // Going out with their paint, so a fading customer's see-through parts are drawn too.
+        (() => {
+          const fading = create(`customer/0`, customer(0))
+          fading.update({ ...SPARE, opacity: 0.75, carry: SPARE_PAINT })
+          return fading
+        })()
+      )
     },
     destroy() {
       for (const set of shapes.values()) for (const g of Object.values(set)) g.dispose()
@@ -827,6 +854,8 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
       dabShapes.dab.dispose()
       dabShapes.edge.dispose()
       dabPaint.dispose()
+      for (const copies of unused.values()) for (const copy of copies) copy.dispose()
+      unused.clear()
     },
   }
 }

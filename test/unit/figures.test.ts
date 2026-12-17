@@ -1,4 +1,4 @@
-import { InstancedMesh, MeshBasicMaterial, Scene } from 'three'
+import { InstancedMesh, Material, MeshBasicMaterial, Scene, type Object3D } from 'three'
 import { describe, expect, it } from 'vitest'
 import { CUSTOMER_LOOKS } from '@/src/render/looks'
 import { createCrowd } from '@/src/render/three/batching'
@@ -140,5 +140,39 @@ describe('customers made ahead of play', () => {
     })
     expect(colors.has(0x123456)).toBe(true)
     expect(colors.has(0xabcdef)).toBe(true)
+  })
+
+  it('fade out with paint in hand in see-through materials drawn while loading, never thrown away', () => {
+    const scene = new Scene()
+    const crowd = createCrowd(scene)
+    const figures = createFigures(materials, crowd)
+    const drawn = (group: Object3D) => {
+      const found = new Set<Material>()
+      group.traverse((child) => {
+        const { material } = child as { material?: Material }
+        if (material && child.visible && child.parent?.visible !== false) found.add(material)
+      })
+      return found
+    }
+    const spares = figures.spares()
+    const loaded = new Set(spares.flatMap((spare) => [...drawn(spare.group)]))
+    let thrownAway = 0
+    for (const material of loaded) material.addEventListener('dispose', () => thrownAway++)
+    for (const spare of spares) spare.destroy()
+
+    // Customers going out with their paint, fading at the door, one after another. (Two at once
+    // would need more copies, made then: alike, they're drawn with the same shaders.)
+    for (let i = 0; i < 3; i++) {
+      const going = [figures.customer(i)]
+      for (const figure of going) {
+        scene.add(figure.group)
+        figure.update({ ...standing, moving: true, carry: [0x123456, 0x654321], opacity: 0.5 })
+        const used = [...drawn(figure.group)].filter((m) => m.transparent && m.opacity < 1)
+        expect(used.length).toBeGreaterThan(0)
+        expect(used.filter((m) => !loaded.has(m))).toEqual([])
+      }
+      for (const figure of going) figure.destroy()
+    }
+    expect(thrownAway).toBe(0)
   })
 })

@@ -110,6 +110,52 @@ export function lightning(nowMs: number): number {
   return t < 0.15 ? t / 0.15 : ((1 - t) / 0.85) ** 2
 }
 
+/** Page time with the game's time standing still that counts as a pause (ms): longer than a guest waits between snapshots. */
+export const STILL_GAME_MS = 300
+/** How quickly a flash fades once the game pauses (ms, to about a third). */
+const PAUSE_FADE_MS = 180
+
+export interface Lightning {
+  /** How bright lightning is now (0..1), given the game's time and the page time since last frame. */
+  step(gameMs: number, deltaMs: number): number
+  /** Whether thunder is off now: the game paused, or the flash it paused in. */
+  quiet(): boolean
+}
+
+/**
+ * Lightning by the game's time (`lightning`), which stands still while the game is paused: then the
+ * flash fades out instead of holding the store lit, no new one comes, and the one it paused in is
+ * over for good (its thunder too). Both screens pause together, so they still agree.
+ */
+export function createLightning(): Lightning {
+  let lastGameMs = Number.NaN
+  let stillMs = 0
+  let shown = 0
+  /** The stretch (of `FLASH_EVERY_MS`) a pause cut short, whose flash and thunder don't come back. */
+  let cut = Number.NaN
+  let quiet = false
+  return {
+    step(gameMs, deltaMs) {
+      if (gameMs === lastGameMs) stillMs += deltaMs
+      else {
+        lastGameMs = gameMs
+        stillMs = 0
+      }
+      const stretch = Math.floor(gameMs / FLASH_EVERY_MS)
+      if (stillMs >= STILL_GAME_MS) {
+        cut = stretch
+        quiet = true
+        shown *= Math.exp(-deltaMs / PAUSE_FADE_MS)
+        return shown
+      }
+      quiet = stretch === cut
+      shown = quiet ? 0 : lightning(gameMs)
+      return shown
+    },
+    quiet: () => quiet,
+  }
+}
+
 /**
  * Thunder people flinch at (3.6 of the characters plan): only after the flashes close by, so it's
  * rare; a moment after the flash, each person a little apart; and not everyone. Times in ms.

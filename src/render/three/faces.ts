@@ -48,6 +48,8 @@ const MOUTH = { up: -0.25, half: 0.16 } as const
 const BROW = { inner: 0.15, outer: 0.44 } as const
 
 const { up, half } = MOUTH
+/** How far a wavy mouth goes up and down (radians, at the curves' pulls). */
+const WOBBLE = 0.05
 
 export const MOOD_FACES: Readonly<Record<CustomerMood, MoodFace>> = {
   // Corners up, the middle well down.
@@ -66,10 +68,11 @@ export const MOOD_FACES: Readonly<Record<CustomerMood, MoodFace>> = {
     ],
   },
   // Up, then down: a wobble, under worried brows, up in the middle (slanted down, they look angry).
+  // A shallow one, a little narrower: deeper, seen three quarters on, it's a moustache.
   impatient: {
     mouth: [
-      ...curve([-half, up], [-half / 2, up + 0.08], [0, up], 4),
-      ...curve([0, up], [half / 2, up - 0.08], [half, up], 4).slice(1),
+      ...curve([-half * 0.9, up], [-half * 0.45, up + WOBBLE], [0, up], 4),
+      ...curve([0, up], [half * 0.45, up - WOBBLE], [half * 0.9, up], 4).slice(1),
     ],
     brow: [
       [BROW.inner, 0.21],

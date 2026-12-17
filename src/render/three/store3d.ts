@@ -95,7 +95,14 @@ import { createCarried, createLevels, createStock } from './stock'
 import { createSunlight } from './sunlight'
 import { createFootprints, type Footprints, type Walker } from './footprints'
 import { createPrecipitation, type Precipitation } from './precipitation'
-import { WEATHER_LOOKS, flinchAt, lightning, stepWeather, weatherOn, type Weather } from './weather'
+import {
+  WEATHER_LOOKS,
+  createLightning,
+  flinchAt,
+  stepWeather,
+  weatherOn,
+  type Weather,
+} from './weather'
 import { createWallClock, type WallClock } from './wallClock'
 import {
   STILL_RAISE,
@@ -212,6 +219,9 @@ const CONTRAST_LIGHT: Ambience = { brightness: 1.15, red: 1, green: 1, blue: 1, 
 /** The poses that go by where the work is (`work.ts`): they face it, not the way they walked. */
 const WORKING: ReadonlySet<PoseName> = new Set(['hammer', 'pour', 'takeOrder', 'nod'])
 /** The customers' that go by an aim too: where to point, and which arm or leg. */
+/** No one bringing a customer paint (`paintBearers`). */
+const NOBODY: readonly PlayerId[] = []
+
 const AIMED: ReadonlySet<PoseName> = new Set(['order', 'hop', 'stamp'])
 /** The paint carried in the line-up. */
 const LINE_UP_PAINT = PALETTE.pigments.slice(0, 4)
@@ -374,6 +384,8 @@ export function createStore3d(
   const customerStates = new Map<string, Customer>()
   /** Whether anyone may flinch at thunder this frame: a storm, seen moving, and a calm store. */
   let thunderous = false
+  /** Lightning, by the game's time, put out while it's paused. */
+  const flashes = createLightning()
   let momentsPlaying = 0
   let posers: {
     poser: Poser
@@ -827,7 +839,7 @@ export function createStore3d(
     const { seed, number } = state.day
     const sky = contrast ? 'clear' : (fixedWeather ?? weatherOn(seed, number))
     weather = stepWeather(weather, WEATHER_LOOKS[sky], deltaMs, snap)
-    const flash = still ? 0 : weather.storm * lightning(frame.gameMs ?? nowMs)
+    const flash = still ? 0 : weather.storm * flashes.step(frame.gameMs ?? nowMs, deltaMs)
     if (contrast) lights.follow(CONTRAST_LIGHT, 0, weather, 0, deltaMs, snap)
     else lights.follow(ambience, progress, weather, flash, deltaMs, snap)
     const { sun, strength } = lights.sunlight()
@@ -887,7 +899,11 @@ export function createStore3d(
       const { seed, number } = current.day
       const stormy = (fixedWeather ?? weatherOn(seed, number)) === 'storm'
       thunderous =
-        stormy && !contrast && !at.still && calmForThunder(current.customers.length, momentsPlaying)
+        stormy &&
+        !contrast &&
+        !at.still &&
+        !flashes.quiet() &&
+        calmForThunder(current.customers.length, momentsPlaying)
       const gameMs = at.customerMs ?? at.nowMs
       const work = works.update(current, hostState)
       const playing = gestures.update(current, at.nowMs)
@@ -1035,7 +1051,7 @@ export function createStore3d(
     poseCustomers(views, { current, hostState }, at) {
       // Moments and handed paint follow the host's own states, as hammering does: a guest's are
       // pieced together.
-      const { moments, paint } = customerActs.update(hostState ?? current, at.nowMs)
+      const { moments, paint, leaving } = customerActs.update(hostState ?? current, at.nowMs)
       momentsPlaying = moments.size
       customerStates.clear()
       for (const customer of current.customers) customerStates.set(customer.id, customer)
@@ -1072,12 +1088,14 @@ export function createStore3d(
         let aim: Aim | null = null
         let gait: Gait = 'stroll'
         let carry: readonly number[] | null = null
-        // Leaving: served, off with a bounce and their paint; or heavily, having given up.
-        if (customer?.phase === 'leaving') {
+        // Leaving: served, off with a bounce and their paint; or heavily, having given up. (As the
+        // hop and the paint, by the host's states: a guest's newest may have them off a moment sooner.)
+        const exit = leaving.get(view.id)
+        if (exit) {
           pose = 'rest'
           atMs = undefined
-          gait = customer.exit === 'happy' ? 'bouncy' : 'stomp'
-          carry = customer.exit === 'happy' ? (paint.get(view.id) ?? null) : null
+          gait = exit === 'happy' ? 'bouncy' : 'stomp'
+          carry = exit === 'happy' ? (paint.get(view.id) ?? null) : null
         }
         const moment = moments.get(view.id)
         if (moment && at.still) customerActs.end(view.id)
@@ -1113,7 +1131,7 @@ export function createStore3d(
         }
         // Heads turn to a player bringing their paint.
         let lookAt: WorldSpot | null = null
-        for (const id of bearers.get(view.id) ?? []) {
+        for (const id of bearers.get(view.id) ?? NOBODY) {
           const player = playerViews.find((p) => p.id === id)
           if (!player || !comingWith(view, player)) continue
           entry.lookAt.x = player.x

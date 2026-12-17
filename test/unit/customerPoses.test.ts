@@ -25,10 +25,13 @@ import {
 import { rise } from '@/src/render/three/space'
 import {
   FLASH_EVERY_MS,
+  STILL_GAME_MS,
   THUNDER,
+  createLightning,
   flashStart,
   flinchAt,
   lightning,
+  type Lightning,
 } from '@/src/render/three/weather'
 
 /* Customers ordering, served and giving up, and flinching at thunder (3.3 to 3.6). */
@@ -256,5 +259,67 @@ describe('turning to look', () => {
     const none = atRest()
     glanceAt(none, { x: 1, y: 0, z: 1 }, 0)
     expect(none).toEqual(atRest())
+  })
+})
+
+describe('lightning while the game is paused', () => {
+  const FRAME_MS = 1000 / 60
+  /** The first flash after the start of time, and when it's brightest. */
+  const first = (() => {
+    for (let stretch = 0; ; stretch++) {
+      const start = flashStart(stretch)
+      if (start !== null) return { start, stretch }
+    }
+  })()
+
+  /** Plays the game's time from `fromMs` for `forMs` of page time, at `speed` (0 paused). */
+  function play(sky: Lightning, fromMs: number, forMs: number, speed: number, seen: number[] = []) {
+    let gameMs = fromMs
+    for (let ms = 0; ms < forMs; ms += FRAME_MS) {
+      gameMs += FRAME_MS * speed
+      seen.push(sky.step(gameMs, FRAME_MS))
+    }
+    return { gameMs, seen }
+  }
+
+  it('fades a flash out instead of holding the store lit, and starts none', () => {
+    const sky = createLightning()
+    const { gameMs, seen } = play(sky, first.start, 100, 1)
+    expect(seen.at(-1)).toBeGreaterThan(0.5)
+    expect(sky.quiet()).toBe(false)
+    const paused = play(sky, gameMs, 2000, 0).seen
+    expect(paused.at(-1)).toBeLessThan(0.01)
+    expect(sky.quiet()).toBe(true)
+    // Fading, never a jump.
+    for (let i = 1; i < paused.length; i++) {
+      expect(paused[i]).toBeLessThanOrEqual(paused[i - 1] + 1e-9)
+      expect(paused[i - 1] - paused[i]).toBeLessThan(0.15)
+    }
+    // Back in play, the rest of that flash (and its thunder) is over; the next comes as ever.
+    const after = play(sky, gameMs, 400, 1).seen
+    expect(Math.max(...after)).toBe(0)
+    expect(sky.quiet()).toBe(true)
+    const next = flashStart(first.stretch + 1) ?? flashStart(first.stretch + 2)!
+    const later = createLightning()
+    play(later, gameMs, 10, 1)
+    expect(later.step(next + 100, FRAME_MS)).toBeCloseTo(lightning(next + 100))
+  })
+
+  it('takes a guest’s short wait for a snapshot in its stride', () => {
+    const sky = createLightning()
+    const { gameMs } = play(sky, first.start, 60, 1)
+    const held = play(sky, gameMs, STILL_GAME_MS - 2 * FRAME_MS, 0).seen
+    expect(held.every((b) => b === held[0])).toBe(true)
+    expect(sky.quiet()).toBe(false)
+  })
+
+  it('goes the same on two screens that pause together', () => {
+    const host = createLightning()
+    const guest = createLightning()
+    const a = play(host, first.start - 500, 700, 1)
+    const b = play(guest, first.start - 500, 700, 1)
+    play(host, a.gameMs, 1000, 0)
+    play(guest, b.gameMs, 1000, 0)
+    expect(play(host, a.gameMs, 3000, 1).seen).toEqual(play(guest, b.gameMs, 3000, 1).seen)
   })
 })

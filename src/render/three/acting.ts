@@ -895,11 +895,12 @@ export function stepGait(
   still: boolean
 ): GaitLook {
   const k = still ? 1 : 1 - Math.exp(-Math.max(0, deltaMs) / GAIT_MS)
-  for (const part of Object.keys(to) as (keyof GaitLook)[]) {
-    now[part] += (to[part] - now[part]) * k
-  }
+  for (const part of GAIT_PARTS) now[part] += (to[part] - now[part]) * k
   return now
 }
+
+/** What a way of walking is made of (`GaitLook`). */
+const GAIT_PARTS = Object.keys(GAITS.stroll) as readonly (keyof GaitLook)[]
 
 /**
  * Paint a served customer carries out (3.4): a can in each hand, hanging by its wire handle, smaller
@@ -928,11 +929,16 @@ export const CARRY = {
  * How many of `count` cans go in each hand: the first in the hand `first`, then one in the other, then
  * a second in each.
  */
-export function cansInHands(count: number, first: Side): { left: number; right: number } {
+export function cansInHands(
+  count: number,
+  first: Side,
+  out: { left: number; right: number } = { left: 0, right: 0 }
+): { left: number; right: number } {
   const n = Math.max(0, Math.min(CARRY.most, Math.trunc(count)))
   const firstHand = Math.ceil(n / 2)
-  const other = n - firstHand
-  return first === 'left' ? { left: firstHand, right: other } : { left: other, right: firstHand }
+  out[first] = firstHand
+  out[first === 'left' ? 'right' : 'left'] = n - firstHand
+  return out
 }
 
 /** The arms of hands holding cans by their handles: out from the sides, over the pose. */
