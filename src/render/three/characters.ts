@@ -5,38 +5,53 @@ import {
   MeshStandardMaterial,
   SphereGeometry,
   TorusGeometry,
+  Vector3,
   type BufferGeometry,
   type Euler,
+  type Material,
 } from 'three'
 import type { CustomerMood } from '@/src/sim'
 import { CUSTOMER_LOOKS, LOOKS } from '../art/characters'
+import { ART_HEIGHTS } from '../artHeights'
 import type { CharacterLook } from '../artKeys'
 import { RIG_CONFIG, stepBlend } from '../characterRig'
+import { DAB_EDGE, dabEdgeColor } from '../lidDab'
 import { PALETTE, shade } from '../palette'
 import type { WorldSpot } from '../scene'
 import {
   BODY,
+  CARRY,
+  GAITS,
   HAND_ON_HANDLE,
   atRest,
+  cansInHands,
   createActor,
   fromBody,
+  glanceAt,
   handOf,
+  holdByHandles,
   holdOrReach,
   mixStances,
   newReachPlan,
   planReach,
   reachShare,
+  stepGait,
   type ActingInput,
   type Face,
+  type Gait,
+  type GaitLook,
   type Place,
+  type Side,
 } from './acting'
 import type { Crowd, CrowdLook } from './batching'
 import { Builder, type Look } from './builder'
+import { CAN_R, dabShape } from './cans'
 import { MOOD_FACES, MOODS, STROKE, type FacePoint } from './faces'
 import { blinking, headLag, stepStretch } from './liveliness'
 import type { Materials } from './materials'
+import { OVER_BEAMS, trueColor } from './paint'
 import { rise, turnTowards } from './space'
-import { toOwn } from './work'
+import { farSide, toOwn } from './work'
 
 /*
  * The players and customers in 3D: the same big-headed people as the 2D art (its colours,
@@ -255,6 +270,9 @@ function buildMoodShapes(mood: CustomerMood): MoodShapes {
  */
 export const CUSTOMER_ROOM = 32
 
+/** The same for cans carried out of the store at once: a few customers just served, with four each. */
+export const CARRIED_ROOM = 24
+
 const mixCheek = (skin: number) => {
   const blend = (shift: number, to: number) =>
     Math.round(((skin >> shift) & 0xff) * 0.6 + to * 0.4) << shift
@@ -281,6 +299,29 @@ function buildArm(b: Builder, p: Person): void {
   b.ball(0, 0, hand, 0.066, { color: p.skin })
 }
 
+/** How high a carried can's handle rises over its rim (world pixels, before `CARRY.scale`). */
+const HANDLE_UP = 12
+const CAN_H = ART_HEIGHTS.can
+
+/**
+ * A sealed can carried by its handle (3.4): the store's can, plainer, its wire handle up over the lid
+ * where the hand holds it. The dab of its paint goes on the lid separately, in its own colour.
+ */
+function buildCarriedCan(b: Builder): void {
+  const steel: Look = { color: PALETTE.canLid }
+  b.tube({ u: 0, v: 0, r: CAN_R, h: CAN_H }, { color: PALETTE.can })
+  b.tube({ u: 0, v: 0, r: CAN_R + 0.003, z0: 7, h: 15, open: true }, { color: PALETTE.teal })
+  b.ring(0, 0, 1, CAN_R, 0.009, steel)
+  b.ring(0, 0, CAN_H, CAN_R - 0.008, 0.014, steel)
+  b.tube({ u: 0, v: 0, r: CAN_R - 0.012, z0: CAN_H - 1, h: 2.5 }, steel)
+  // The handle, from either side of the rim up over the middle of the lid.
+  const top = CAN_H + HANDLE_UP
+  b.rod([-CAN_R - 0.008, 0, CAN_H - 4], [-CAN_R * 0.7, 0, top - 2], 0.007, steel)
+  b.rod([-CAN_R * 0.7, 0, top - 2], [0, 0, top], 0.007, steel)
+  b.rod([0, 0, top], [CAN_R * 0.7, 0, top - 2], 0.007, steel)
+  b.rod([CAN_R * 0.7, 0, top - 2], [CAN_R + 0.008, 0, CAN_H - 4], 0.007, steel)
+}
+
 /** With the pose they're in, and what else acting goes by. */
 export interface FigureInput extends ActingInput {
   x: number
@@ -299,6 +340,15 @@ export interface FigureInput extends ActingInput {
    * follow through from there. Not while they walk, hold a tool or nothing may move.
    */
   reach?: { spot: WorldSpot; elapsedMs: number } | null
+  /** How they walk (a plain stroll if not given). */
+  gait?: Gait | null
+  /**
+   * The colours of the paint they carry out by the handles (a customer served: 3.4), the first in the
+   * hand nearer the camera; none if not given.
+   */
+  carry?: readonly number[] | null
+  /** Something to turn the head to, over the pose (3.6), or none: the head turns back. */
+  lookAt?: WorldSpot | null
 }
 
 export interface Figure {
@@ -318,6 +368,8 @@ export interface Figure {
   bob(): number
   /** Where a carried thing's foot is now, in their own space (tiles, from their feet), step and all. */
   held(): Readonly<Place>
+  /** How many cans hang from each hand now (`FigureInput.carry`). */
+  cansHeld(): Readonly<{ left: number; right: number }>
   destroy(): void
 }
 
@@ -325,8 +377,8 @@ export interface Figures {
   player(look: CharacterLook): Figure
   customer(look: number): Figure
   /**
-   * One customer of each look, between them showing every mood's face, all with their eyes shut,
-   * for the store to draw too small to see while it loads (and then destroy): everything a customer
+   * One customer of each look, between them showing every mood's face, all with their eyes shut and
+   * carrying paint, for the store to draw too small to see while it loads (and then destroy): everything a customer
    * shows is then made and drawn before play.
    */
   spares(): Figure[]
@@ -347,8 +399,41 @@ const SPARE: FigureInput = {
   still: true,
 }
 
+/** A part of someone, how the crowd draws it, and its see-through copy when they fade. */
+interface Part {
+  look: CrowdLook
+  base: Material
+  faded: MeshStandardMaterial | null
+}
+
+/** A can hanging from a hand, and the tints of its dab. */
+interface CarriedCan {
+  group: Group
+  dabTint: Color
+  edgeTint: Color
+}
+
+const SIDES = ['left', 'right'] as const
+
+/** A see-through copy of `material`, which draws the same way (`trueColor`'s change too). */
+function seeThroughCopy(material: MeshStandardMaterial): MeshStandardMaterial {
+  const copy = material.clone()
+  copy.onBeforeCompile = material.onBeforeCompile
+  copy.customProgramCacheKey = material.customProgramCacheKey
+  copy.transparent = true
+  return copy
+}
+
+/** What spare customers carry: a full load. */
+const SPARE_PAINT: readonly number[] = PALETTE.pigments.slice(0, CARRY.most)
+
 /** From a hip to the sole of its foot, in tiles. */
 const LEG = rise(SIZE.hip.z)
+
+/** How quickly a head turns to someone, and back (two thirds of the way, ms). */
+const NOTICE_MS = 200
+
+const toHand = new Vector3()
 
 /** Turned to face ahead first, then raised (`Euler` order). */
 const GRIP_ORDER: Euler['order'] = 'YZX'
@@ -370,6 +455,20 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
   for (const { brows, mouth } of Object.values(moodFaces)) {
     crowd.reserve(new Mesh(brows, solid), BROWS, CUSTOMER_ROOM)
     crowd.reserve(new Mesh(mouth, solid), mouthLook(new Color()), CUSTOMER_ROOM)
+  }
+  // The paint customers carry out, made now too: a can, and the dab on its lid in its true colour, as
+  // the store's are (`cans.ts`).
+  const canShape = (() => {
+    const b = new Builder()
+    buildCarriedCan(b)
+    return b.merged()
+  })()
+  const dabShapes = { dab: dabShape(0, 0.013), edge: dabShape(DAB_EDGE, 0.011) }
+  const dabPaint = trueColor(new MeshStandardMaterial({ roughness: 0.75, transparent: true }))
+  const dabLook = (tint: Color): CrowdLook => ({ shadow: false, tint })
+  crowd.reserve(new Mesh(canShape, solid), {}, CARRIED_ROOM)
+  for (const shape of Object.values(dabShapes)) {
+    crowd.reserve(new Mesh(shape, dabPaint), dabLook(new Color()), CARRIED_ROOM)
   }
 
   function shapesFor(key: string, person: Person): PartShapes {
@@ -395,13 +494,13 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
 
   function create(key: string, person: Person): Figure {
     const parts = shapesFor(key, person)
-    /** Each part, and how the crowd draws it. */
-    const meshes = new Map<Mesh, CrowdLook>()
-    const mesh = (geometry: BufferGeometry, look: CrowdLook = {}) => {
-      const made = new Mesh(geometry, solid)
+    /** Each part, how the crowd draws it, and its see-through copy when it's drawn alone. */
+    const meshes = new Map<Mesh, Part>()
+    const mesh = (geometry: BufferGeometry, look: CrowdLook = {}, base: Material = solid) => {
+      const made = new Mesh(geometry, base)
       made.castShadow = look.shadow ?? true
       made.receiveShadow = true
-      meshes.set(made, look)
+      meshes.set(made, { look, base, faded: null })
       crowd.add(made, look)
       return made
     }
@@ -441,12 +540,38 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     })
     const hold = new Group()
     const grip = new Group()
+    // Where each hand is, kept upright, for cans carried by their handles: a customer's only. On the
+    // body only while it holds some, so the crowd's figures don't carry empty hands' cans about.
+    const hands = { left: new Group(), right: new Group() }
+    hands.left.rotation.order = hands.right.rotation.order = 'ZYX'
     body.add(torso, head, ...arms, hold, grip)
     group.add(...legs, body)
+    /** Each hand's cans, front one first, and how many hang there now. */
+    const cansFor = (side: Side) =>
+      Array.from({ length: CARRY.perHand }, () => carriedCan(hands[side]))
+    const handCans = person.mouth ? null : { left: cansFor('left'), right: cansFor('right') }
+    const inHands = { left: 0, right: 0 }
 
+    /** A can that hangs from a hand, hidden till it's carried. */
+    function carriedCan(hand: Group): CarriedCan {
+      const can = new Group()
+      can.scale.setScalar(CARRY.scale)
+      can.visible = false
+      const dabTint = new Color(1, 1, 1)
+      const edgeTint = new Color(1, 1, 1)
+      const dab = mesh(dabShapes.dab, dabLook(dabTint), dabPaint)
+      const edge = mesh(dabShapes.edge, dabLook(edgeTint), dabPaint)
+      dab.renderOrder = edge.renderOrder = OVER_BEAMS
+      dab.position.y = edge.position.y = rise(CAN_H)
+      dab.scale.set(CARRY.dab, 1, CARRY.dab)
+      edge.scale.set(CARRY.dab, 1, CARRY.dab)
+      can.add(mesh(canShape), dab, edge)
+      hand.add(can)
+      return { group: can, dabTint, edgeTint }
+    }
+
+    /** One see-through copy of the skin for every part without a tint of its own. */
     let faded: MeshStandardMaterial | null = null
-    /** Drawn alone, the mouth has no tint: its see-through copy has the colour in it. */
-    let fadedLips: MeshStandardMaterial | null = null
     /** See-through people can't be drawn with the crowd (`batching.ts`). */
     let drawnAlone = false
     let heading: number | null = null
@@ -454,7 +579,12 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     const actor = createActor()
     let lag = 0
     let walk = 0
-    let walkMs = 0
+    /** How far through their strides they are (strides). */
+    let phase = 0
+    const gait: GaitLook = { ...GAITS.stroll }
+    /** How far the head is turned to `FigureInput.lookAt`, 0..1, and where that was last. */
+    let noticed = 0
+    const looking = { x: 0, y: 0, z: 1 }
     let sinceChange = Infinity
     let carried = false
     let bob = 0
@@ -469,27 +599,30 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
 
     function setOpacity(opacity: number): void {
       const seeThrough = opacity < 1
-      if (seeThrough) {
-        faded ??= solid.clone()
-        faded.transparent = true
-        faded.opacity = opacity
-        if (features) {
-          fadedLips ??= faded.clone()
-          fadedLips.color.copy(lips)
-          fadedLips.opacity = opacity
-        }
-      }
       if (seeThrough !== drawnAlone) {
         drawnAlone = seeThrough
-        for (const [m, look] of meshes) {
+        for (const [m, { look }] of meshes) {
           if (seeThrough) crowd.remove(m)
           else crowd.add(m, look)
         }
       }
-      for (const [m, look] of meshes) {
-        const alone = m === features?.mouth ? fadedLips : faded
-        m.material = seeThrough && alone ? alone : solid
+      for (const [m, part] of meshes) {
+        const { look, base } = part
         m.castShadow = opacity > 0.5 && (look.shadow ?? true)
+        if (!seeThrough) {
+          m.material = base
+          continue
+        }
+        // Drawn alone, a tint isn't applied: a part with one (a mouth, a dab) has its own copy with the
+        // colour in it.
+        let alone: MeshStandardMaterial
+        if (look.tint || base !== solid) {
+          part.faded ??= seeThroughCopy(base as MeshStandardMaterial)
+          alone = part.faded
+          if (look.tint) alone.color.copy(look.tint)
+        } else alone = faded ??= seeThroughCopy(solid)
+        alone.opacity = opacity
+        m.material = alone
       }
     }
 
@@ -516,15 +649,20 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         }
         sinceChange = input.carrying === carried ? sinceChange + deltaMs : 0
         carried = input.carrying
+        // How they walk eases from one way to another, and the steps stop in a hop or a stamp.
+        const g = stepGait(gait, GAITS[input.gait ?? 'stroll'], deltaMs, still)
         walk = still ? 0 : stepBlend(walk, input.moving, deltaMs)
-        if (input.moving && !still) walkMs += deltaMs
-        else if (walk === 0) walkMs = 0
-        const phase = (walkMs / c.strideMs) * Math.PI * 2
-        const swing = Math.sin(phase)
+        const step = walk * stance.stride
+        if (input.moving && !still) phase += (deltaMs / (c.strideMs * g.strideMs)) * stance.stride
+        else if (walk === 0) phase = 0
+        const angle = phase * Math.PI * 2
+        const swing = Math.sin(angle)
         const breath = still ? 0 : Math.sin((input.timeMs / c.breathMs) * Math.PI * 2) * (1 - walk)
         const pop =
           !still && sinceChange < c.popMs ? Math.sin((sinceChange / c.popMs) * Math.PI) : 0
-        bob = Math.abs(Math.cos(phase)) * c.bob * walk
+        bob = Math.abs(Math.cos(angle)) * c.bob * g.bob * step
+        // Leaning in and the head up or down go with the walk, and show without its motion too.
+        const bearing = still ? (input.moving ? 1 : 0) : walk
 
         // The hands hold what's carried, or follow through from where it was just picked up or put
         // down. Walking wins at once.
@@ -533,7 +671,15 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
           reach && !input.moving && !still && posed.holding === null
             ? reachShare(reach.elapsedMs)
             : 0
-        stance.lean += c.lean * walk
+        stance.lean += c.lean * walk + g.lean * bearing
+        stance.headNod += g.nod * bearing
+        // Looking at someone, over the pose: it comes and goes gently, at once with reduced motion.
+        const { lookAt } = input
+        if (lookAt) toOwn(input, heading, lookAt, looking)
+        const wanted = lookAt ? 1 : 0
+        noticed = still ? wanted : wanted + (noticed - wanted) * Math.exp(-deltaMs / NOTICE_MS)
+        if (noticed < 0.001) noticed = 0
+        glanceAt(stance, looking, noticed * noticed * (3 - 2 * noticed))
         if (reach && share > 0) {
           toOwn(input, heading, reach.spot, spot)
           planReach(spot, stance.lean, plan)
@@ -542,28 +688,36 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         hold.position.set(holdAt.x, holdAt.y, holdAt.z)
         fromBody(holdAt, stance.lean, held)
         held.y += rise(bob)
+        // Paint carried out by the handles: the first can in the hand nearer the camera.
+        const near: Side = farSide(heading) === 'left' ? 'right' : 'left'
+        const counts = cansInHands(handCans ? (input.carry?.length ?? 0) : 0, near)
+        inHands.left = counts.left
+        inHands.right = counts.right
+        holdByHandles(stance, inHands)
 
-        group.position.set(input.x, 0, input.y)
+        group.position.set(input.x, stance.rise, input.y)
         group.rotation.y = heading
         body.position.set(stance.shift, rise(bob), 0)
         body.rotation.set(stance.lean, 0, stance.roll)
-        const tall = (1 + breath * c.breath - pop * c.popSquash) * stepStretch(phase, walk)
+        const tall =
+          (1 + breath * c.breath - pop * c.popSquash) * stepStretch(angle, step * g.heavy) -
+          stance.squash
         torso.scale.set(1 + (1 - tall) * 0.6, tall, 1 + (1 - tall) * 0.6)
         head.position.y = rise(SIZE.neck) * tall
         // The head, and the hair on it, comes round a moment after the body.
         head.rotation.x = stance.headNod
         head.rotation.y = lag + stance.headTurn
-        head.rotation.z = Math.sin(phase - 0.5) * c.headTilt * walk + stance.headTilt
+        head.rotation.z = Math.sin(angle - 0.5) * c.headTilt * step + stance.headTilt
         // The hips move over with the weight, and the legs lean so the feet stay where they stand.
         const splay = -Math.asin(Math.max(-1, Math.min(1, stance.shift / LEG)))
         legs.forEach((leg, i) => {
           const side = i === 0 ? 1 : -1
           const own = i === 0 ? stance.legs.left : stance.legs.right
-          leg.rotation.set(-side * swing * 0.6 * walk - own.forward, 0, splay)
+          leg.rotation.set(-side * swing * 0.6 * g.legSwing * step - own.forward, 0, splay)
           leg.position.set(
             side * SIZE.hip.x + stance.shift,
             rise(SIZE.hip.z) +
-              rise(Math.max(0, side * Math.cos(phase)) * c.footLift * walk) +
+              rise(Math.max(0, side * Math.cos(angle)) * c.footLift * g.footLift * step) +
               own.lift,
             0
           )
@@ -571,11 +725,43 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         arms.forEach((arm, i) => {
           const side = i === 0 ? 1 : -1
           const { forward, out, stretch } = i === 0 ? stance.left : stance.right
-          // (Carrying, both hands hold it whatever the pose: no swing.)
-          const swung = carried ? 0 : side * swing * 0.55 * walk
-          arm.rotation.set(swung - forward, 0, side * out)
+          // (Carrying, both hands hold it whatever the pose: no swing. Cans by the handle swing less.)
+          const cans = i === 0 ? inHands.left : inHands.right
+          const swung = carried ? 0 : side * swing * 0.55 * g.armSwing * step
+          arm.rotation.set(swung * (cans > 0 ? CARRY.swing : 1) - forward, 0, side * out)
           arm.scale.y = stretch
         })
+        if (handCans) {
+          const colors = input.carry ?? []
+          SIDES.forEach((side, i) => {
+            const arm = arms[i]
+            const hand = hands[side]
+            const count = inHands[side]
+            if (count === 0) {
+              hand.removeFromParent()
+              return
+            }
+            if (!hand.parent) body.add(hand)
+            // At the hand, upright whatever the arm and body do.
+            toHand.set(0, -rise(BODY.armPx) * arm.scale.y, 0).applyEuler(arm.rotation)
+            hand.position.copy(arm.position).add(toHand)
+            hand.rotation.set(-stance.lean, 0, -stance.roll)
+            // The first hand's cans are the first colours.
+            const order = side === near ? 0 : inHands[near]
+            handCans[side].forEach((can, j) => {
+              const shown = j < count
+              can.group.visible = shown
+              if (!shown) return
+              const color = colors[order + j]
+              can.dabTint.setHex(color)
+              can.edgeTint.setHex(dabEdgeColor(color))
+              // A pair: the second outwards and behind the first (their left is +x, ahead +z).
+              const k = count > 1 ? (j === 0 ? -0.5 : 0.5) * CARRY.apart * CARRY.scale : 0
+              const outwards = side === 'left' ? k : -k
+              can.group.position.set(outwards, -rise(CAN_H + HANDLE_UP) * CARRY.scale, -k * 0.6)
+            })
+          })
+        }
         // A tool in the hand, held near the end of its handle, which points ahead, raised by the pose.
         holding = stance.holding !== null && !carried
         if (stance.holding !== null) {
@@ -593,11 +779,12 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
       heading: () => heading ?? 0,
       bob: () => bob,
       held: () => held,
+      cansHeld: () => inHands,
       destroy() {
         for (const m of meshes.keys()) crowd.remove(m)
         group.removeFromParent()
         faded?.dispose()
-        fadedLips?.dispose()
+        for (const { faded: copy } of meshes.values()) copy?.dispose()
       },
     }
   }
@@ -621,10 +808,12 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     spares() {
       return CUSTOMER_LOOKS.map((_, look) => {
         const spare = create(`customer/${look}`, customer(look))
+        // (Each carrying paint out, so the carried cans' groups are drawn too.)
         spare.update({
           ...SPARE,
           face: 'eyesShut',
           mood: MOODS[look % MOODS.length],
+          carry: SPARE_PAINT,
         })
         return spare
       })
@@ -636,6 +825,10 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         brows.dispose()
         mouth.dispose()
       }
+      canShape.dispose()
+      dabShapes.dab.dispose()
+      dabShapes.edge.dispose()
+      dabPaint.dispose()
     },
   }
 }

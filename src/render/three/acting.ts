@@ -49,6 +49,15 @@ export interface Stance {
    */
   shift: number
   roll: number
+  /** The whole body off the floor (tiles): a hop. */
+  rise: number
+  /** Pressed down and wider, 0 as they stand: landing from a hop, a stamp, a flinch's hunch. */
+  squash: number
+  /**
+   * How much of a walk's stepping shows, 1 all of it: none while both feet are off the floor in a
+   * hop, or one is up for a stamp.
+   */
+  stride: number
   /** To their left, downwards, and towards their right shoulder. */
   headTurn: number
   headNod: number
@@ -77,6 +86,9 @@ export function atRest(): Stance {
     legs: { left: { forward: 0, lift: 0 }, right: { forward: 0, lift: 0 } },
     shift: 0,
     roll: 0,
+    rise: 0,
+    squash: 0,
+    stride: 1,
     headTurn: 0,
     headNod: 0,
     headTilt: 0,
@@ -94,7 +106,8 @@ export function setRest(stance: Stance): Stance {
   for (const leg of [stance.legs.left, stance.legs.right]) leg.forward = leg.lift = 0
   stance.holding = null
   stance.toolPitch = stance.lean = stance.headTurn = stance.headNod = stance.headTilt = 0
-  stance.shift = stance.roll = 0
+  stance.shift = stance.roll = stance.rise = stance.squash = 0
+  stance.stride = 1
   stance.face = 'smile'
   return stance
 }
@@ -610,6 +623,345 @@ function strikeAngry(stance: Stance, ms: number): void {
   stance.headTurn = shake * headShake(ms)
 }
 
+/**
+ * A customer ordering (3.3 of the characters plan), while a player takes it (`Customer.ordering`):
+ * facing the register, an arm out pointing past it towards the paint, with a jab as they say which,
+ * looking where they point and then back at whoever's taking it, as that player taps the keys.
+ */
+export const ORDERING = {
+  /** The pointing arm, straight. */
+  stretch: 1.08,
+  /** A jab of it, once in `jabMs`: as long as two of the player's taps. */
+  jab: 0.12,
+  jabMs: 340,
+  lean: 0.05,
+  /** Looking where they point for this long, then turning back to the player over `turnMs`. */
+  lookMs: 160,
+  turnMs: 140,
+  /** The other hand comes up a little, open. */
+  other: { forward: 0.3, out: 0.22 },
+} as const
+
+/** Pointing at `aim.at` with `aim.side`'s arm, then looking at `aim.look`. */
+function strikeOrder(stance: Stance, forMs: number, aim: Readonly<Aim>): void {
+  const { stretch, jab, jabMs, lean, lookMs, turnMs, other } = ORDERING
+  stance.lean = lean
+  const target = toBody(aim.at, lean, toward)
+  const arm = stance[aim.side]
+  const shoulderX = sign(aim.side) * BODY.shoulder.x
+  pointArm(arm, aim.side, target.x - shoulderX, target.y - SHOULDER_Y, target.z)
+  arm.stretch = stretch
+  arm.forward += jab * (0.5 - 0.5 * Math.cos((forMs / jabMs) * Math.PI * 2))
+  const open = stance[aim.side === 'left' ? 'right' : 'left']
+  open.forward = other.forward
+  open.out = other.out
+  lookAt(stance, aim.at)
+  lookAt(stance, aim.look, smooth((forMs - lookMs) / turnMs))
+}
+
+/**
+ * The hop of a customer just served (3.4): down, up off the floor with an arm raised, down again with
+ * a bend, then off. It plays over the walk out (`Pose.overWalk`), which the sim starts at once: in the
+ * air the steps stop, so it reads as a skip. Shares of `ms`; the height in world pixels.
+ */
+export const HOP = {
+  ms: 900,
+  crouchEnd: 0.13,
+  airEnd: 0.47,
+  landEnd: 0.62,
+  height: 11,
+  crouch: 0.1,
+  land: 0.09,
+  /** The raised arm: up by `armUp`, down again from `armDown`. */
+  arm: { forward: 2.9, out: 0.3, stretch: 1.05 },
+  armUp: 0.14,
+  armDown: 0.72,
+  /** The legs in the air, one forward and one back, and the chin up. */
+  tuck: 0.32,
+  chinUp: 0.16,
+} as const
+
+/** Where a hop is: off the floor 0..1, squashed, stepping 0..1, and the arm up 0..1. */
+export interface HopMoment {
+  lift: number
+  squash: number
+  stride: number
+  arm: number
+}
+
+/** A hop `t` (0..1) of the way through, written into `out`. */
+export function hopAt(t: number, out: HopMoment): HopMoment {
+  const { crouchEnd, airEnd, landEnd, crouch, land, armUp, armDown } = HOP
+  out.lift = out.squash = out.arm = 0
+  out.stride = 1
+  if (!(t > 0 && t < 1)) return out
+  if (t < crouchEnd) out.squash = crouch * Math.sin((t / crouchEnd) * Math.PI)
+  else if (t < airEnd) out.lift = Math.sin(((t - crouchEnd) / (airEnd - crouchEnd)) * Math.PI)
+  else if (t < landEnd) out.squash = land * Math.sin(((t - airEnd) / (landEnd - airEnd)) * Math.PI)
+  // The steps stop as they go up, and come back as they land.
+  out.stride = 1 - smooth(t / crouchEnd) * (1 - smooth((t - airEnd) / (landEnd - airEnd)))
+  out.arm = smooth(t / armUp) * (1 - smooth((t - armDown) / (1 - armDown)))
+  return out
+}
+
+const hop: HopMoment = { lift: 0, squash: 0, stride: 1, arm: 0 }
+
+function strikeHop(stance: Stance, forMs: number, side: Side): void {
+  const t = forMs / HOP.ms
+  if (!(t > 0 && t < 1)) return
+  hopAt(t, hop)
+  stance.rise = rise(HOP.height) * hop.lift
+  stance.squash = hop.squash
+  stance.stride = hop.stride
+  const arm = stance[side]
+  arm.forward = HOP.arm.forward * hop.arm
+  arm.out = HANG + (HOP.arm.out - HANG) * hop.arm
+  arm.stretch = 1 + (HOP.arm.stretch - 1) * hop.arm
+  stance.legs.left.forward = HOP.tuck * hop.lift
+  stance.legs.right.forward = -HOP.tuck * hop.lift
+  stance.headNod = -HOP.chinUp * hop.arm
+  stance.headTilt = sign(side) * 0.1 * hop.arm
+}
+
+/**
+ * The stamp of a customer who gave up (3.5): a leg up and brought down hard, fists down at the sides
+ * and the head dropping, as they set off out (`Pose.overWalk`). The steps stop until the foot comes
+ * down. Shares of `ms`; the foot's lift in tiles.
+ */
+export const STAMP = {
+  ms: 650,
+  /** The foot up by `upEnd`, down by `downEnd`, then the jolt dies away by `settleEnd`. */
+  upEnd: 0.27,
+  downEnd: 0.35,
+  settleEnd: 0.7,
+  knee: 0.62,
+  lift: 0.075,
+  /** At the jolt: pressed down, the head dropped, leaning in. */
+  squash: 0.12,
+  /** Added to the walk's own head-down (`GAITS.stomp.nod`): together about a third of a right angle. */
+  nod: 0.3,
+  lean: 0.12,
+  /** Arms straight down at the sides, a little back: fists. */
+  fists: { forward: -0.16, out: 0.06 },
+} as const
+
+/** Where a stamp is: the foot up 0..1, the jolt 0..1, stepping 0..1, and the stiff body 0..1. */
+export interface StampMoment {
+  foot: number
+  jolt: number
+  stride: number
+  body: number
+}
+
+/** A stamp `t` (0..1) of the way through, written into `out`. */
+export function stampAt(t: number, out: StampMoment): StampMoment {
+  const { upEnd, downEnd, settleEnd } = STAMP
+  out.foot = out.jolt = out.body = 0
+  out.stride = 1
+  if (!(t > 0 && t < 1)) return out
+  out.foot = t < upEnd ? smooth(t / upEnd) : Math.max(0, 1 - ((t - upEnd) / (downEnd - upEnd)) ** 2)
+  out.jolt = t < downEnd || t >= settleEnd ? 0 : (1 - (t - downEnd) / (settleEnd - downEnd)) ** 2
+  out.stride = t < downEnd ? 0 : smooth((t - downEnd) / (settleEnd - downEnd))
+  out.body = smooth(t / 0.15) * (1 - smooth((t - settleEnd) / (1 - settleEnd)))
+  return out
+}
+
+const stamp: StampMoment = { foot: 0, jolt: 0, stride: 1, body: 0 }
+
+function strikeStamp(stance: Stance, forMs: number, side: Side): void {
+  const t = forMs / STAMP.ms
+  if (!(t > 0 && t < 1)) return
+  stampAt(t, stamp)
+  const leg = stance.legs[side]
+  leg.forward = STAMP.knee * stamp.foot
+  leg.lift = STAMP.lift * stamp.foot
+  stance.stride = stamp.stride
+  stance.squash = STAMP.squash * stamp.jolt
+  stance.lean = STAMP.lean * stamp.body
+  stance.headNod = STAMP.nod * Math.max(stamp.jolt, 0.6 * stamp.body)
+  for (const arm of [stance.left, stance.right]) {
+    arm.forward = STAMP.fists.forward * stamp.body
+    arm.out = HANG + (STAMP.fists.out - HANG) * stamp.body
+  }
+}
+
+/**
+ * Flinching at thunder (3.6): the hands come up to the chest, the head ducks, the shoulders hunch and
+ * the eyes shut, then it passes. Quick to come, slower to go. Shares of `ms`; the hands' height in
+ * world pixels.
+ */
+export const FLINCH = {
+  ms: 900,
+  inEnd: 0.1,
+  holdEnd: 0.35,
+  shutEnd: 0.32,
+  hands: { x: 0.05, z: 54, ahead: 0.19 },
+  duck: 0.24,
+  squash: 0.07,
+  lean: -0.07,
+} as const
+
+/** How far into a flinch someone is, `t` (0..1) of the way through: 0..1. */
+export function flinchShare(t: number): number {
+  if (!(t > 0 && t < 1)) return 0
+  const { inEnd, holdEnd } = FLINCH
+  return smooth(t / inEnd) * (1 - smooth((t - holdEnd) / (1 - holdEnd)))
+}
+
+const cringe = atRest()
+
+function strikeFlinch(stance: Stance, forMs: number): void {
+  const t = forMs / FLINCH.ms
+  const k = flinchShare(t)
+  if (k === 0) return
+  const { hands, duck, squash, lean } = FLINCH
+  stance.lean = lean * k
+  stance.squash = squash * k
+  stance.headNod = duck * k
+  for (const side of SIDES) {
+    const arm = cringe[side]
+    armAt(arm, side, sign(side) * hands.x, hands.z, hands.ahead)
+    const mine = stance[side]
+    mine.forward += (arm.forward - mine.forward) * k
+    mine.out += (arm.out - mine.out) * k
+    mine.stretch += (arm.stretch - mine.stretch) * k
+  }
+  if (t < FLINCH.shutEnd) stance.face = 'eyesShut'
+}
+
+/**
+ * How someone walks: the walk in `characters.ts` goes by these. A customer who was served walks out
+ * with a bounce in their step, one who gave up walks out fast and heavy with the head down (3.4 and
+ * 3.5). The sim moves everyone at one speed, so "fast" is quicker steps. Each a share of the plain
+ * walk's (`RIG_CONFIG`), but for `lean` and `nod` (radians, added).
+ */
+export interface GaitLook {
+  /** How long a stride takes. */
+  strideMs: number
+  /** How high the body rises over each step, and how far it squashes and stretches with them. */
+  bob: number
+  heavy: number
+  footLift: number
+  legSwing: number
+  armSwing: number
+  lean: number
+  /** The head: down, or up with the chin. */
+  nod: number
+}
+
+export const GAITS = {
+  stroll: {
+    strideMs: 1,
+    bob: 1,
+    heavy: 1,
+    footLift: 1,
+    legSwing: 1,
+    armSwing: 1,
+    lean: 0,
+    nod: 0,
+  },
+  bouncy: {
+    strideMs: 0.94,
+    bob: 2.7,
+    heavy: 1.8,
+    footLift: 1.7,
+    legSwing: 1.1,
+    armSwing: 1.35,
+    lean: -0.03,
+    nod: -0.1,
+  },
+  stomp: {
+    strideMs: 0.72,
+    bob: 0.8,
+    heavy: 2.6,
+    footLift: 1.5,
+    legSwing: 1.15,
+    armSwing: 1.25,
+    lean: 0.13,
+    nod: 0.28,
+  },
+} as const satisfies Record<string, GaitLook>
+
+export type Gait = keyof typeof GAITS
+
+/** One way of walking turns into another this slowly (two thirds of the way, ms). */
+export const GAIT_MS = 260
+
+/** `now` moved `deltaMs` of the way towards `to` (all of it if `still`), in place. */
+export function stepGait(
+  now: GaitLook,
+  to: Readonly<GaitLook>,
+  deltaMs: number,
+  still: boolean
+): GaitLook {
+  const k = still ? 1 : 1 - Math.exp(-Math.max(0, deltaMs) / GAIT_MS)
+  for (const part of Object.keys(to) as (keyof GaitLook)[]) {
+    now[part] += (to[part] - now[part]) * k
+  }
+  return now
+}
+
+/**
+ * Paint a served customer carries out (3.4): a can in each hand, hanging by its wire handle, smaller
+ * than the store's so it clears the floor, and up to two in a hand side by side. The hand holds its
+ * handle well over the lid, so the dab of paint on it shows. The arm holding them
+ * hangs out a little and swings less.
+ */
+export const CARRY = {
+  /** The most shown, and in a hand. */
+  most: 4,
+  perHand: 2,
+  scale: 0.72,
+  /**
+   * How far apart two in one hand are (tiles, before `scale`): one outwards and ahead of the other, so
+   * neither hides the other from any side.
+   */
+  apart: 0.2,
+  /** The dab on a carried can's lid is this much bigger than a can's in the store, to show. */
+  dab: 1.2,
+  /** The arm out from the side, and its swing as a share of an empty one's. */
+  out: 0.24,
+  swing: 0.55,
+} as const
+
+/**
+ * How many of `count` cans go in each hand: the first in the hand `first`, then one in the other, then
+ * a second in each.
+ */
+export function cansInHands(count: number, first: Side): { left: number; right: number } {
+  const n = Math.max(0, Math.min(CARRY.most, Math.trunc(count)))
+  const firstHand = Math.ceil(n / 2)
+  const other = n - firstHand
+  return first === 'left' ? { left: firstHand, right: other } : { left: other, right: firstHand }
+}
+
+/** The arms of hands holding cans by their handles: out from the sides, over the pose. */
+export function holdByHandles(stance: Stance, hands: { left: number; right: number }): void {
+  for (const side of SIDES) {
+    if (hands[side] === 0) continue
+    const arm = stance[side]
+    // (A hand raised, in a hop, stays as it is.)
+    arm.out = Math.max(arm.out, CARRY.out * (1 - Math.min(1, Math.abs(arm.forward))))
+  }
+}
+
+/** How far a head turns to look at something, at most, and how far it tips down or up. */
+const GLANCE = { turn: 1.05, nod: [-0.3, 0.45] } as const
+
+/**
+ * Turns the head `k` (0..1) of the way to look at `look` (own space), over whatever pose: a customer
+ * noticing someone bring their paint (3.6). The body stays as it is.
+ */
+export function glanceAt(stance: Stance, look: Readonly<Place>, k: number): void {
+  if (!(k > 0)) return
+  const ahead = Math.max(0.05, Math.hypot(look.x, look.z))
+  const turn = clamp(Math.atan2(look.x, look.z), -GLANCE.turn, GLANCE.turn)
+  const nod = clamp(Math.atan2(HEAD_Y - look.y, ahead) - stance.lean, GLANCE.nod[0], GLANCE.nod[1])
+  const share = Math.min(1, k)
+  stance.headTurn += (turn - stance.headTurn) * share
+  stance.headNod += (nod - stance.headNod) * share
+}
+
 interface Pose {
   /**
    * Changes `stance`, which comes at rest, to how the pose looks after `forMs`. A working pose goes
@@ -622,6 +974,11 @@ interface Pose {
   lengthMs?: number
   /** How long it takes to come on (default `BLEND_MS`). */
   blendMs?: number
+  /**
+   * Whether it's played over a walk rather than dropped for one: a customer's hop or stamp, as the
+   * sim has them off out of the store at once.
+   */
+  overWalk?: boolean
 }
 
 export const POSE_NAMES = [
@@ -638,6 +995,10 @@ export const POSE_NAMES = [
   'waitNeutral',
   'waitImpatient',
   'waitAngry',
+  'order',
+  'hop',
+  'stamp',
+  'flinch',
 ] as const
 export type PoseName = (typeof POSE_NAMES)[number]
 
@@ -712,6 +1073,39 @@ export const POSES: Readonly<Record<PoseName, Pose>> = {
     blendMs: WAIT.blendMs,
   },
   waitAngry: { strike: (stance, ms) => strikeAngry(stance, ms), stillMs: 0, blendMs: WAIT.blendMs },
+  // A customer ordering, served or giving up (3.3 to 3.5). The hop and the stamp raise the arm and
+  // the leg of `aim.side` (or their right without an aim). In play neither plays with reduced motion,
+  // nor does a flinch: their still moments are for the line-up.
+  order: {
+    strike: (stance, forMs, aim) => aim && strikeOrder(stance, forMs, aim),
+    stillMs: ORDERING.jabMs / 2,
+  },
+  hop: {
+    strike: (stance, forMs, aim) => strikeHop(stance, forMs, aim?.side ?? 'right'),
+    stillMs: HOP.ms * 0.3,
+    lengthMs: HOP.ms,
+    blendMs: 60,
+    overWalk: true,
+  },
+  stamp: {
+    strike: (stance, forMs, aim) => strikeStamp(stance, forMs, aim?.side ?? 'right'),
+    stillMs: STAMP.ms * 0.36,
+    lengthMs: STAMP.ms,
+    blendMs: 60,
+    overWalk: true,
+  },
+  // Anyone standing about, at thunder (3.6): sudden, so it comes on fast.
+  flinch: {
+    strike: (stance, forMs) => strikeFlinch(stance, forMs),
+    stillMs: FLINCH.ms * 0.2,
+    lengthMs: FLINCH.ms,
+    blendMs: 50,
+  },
+}
+
+/** The poses only customers have: their waiting, and ordering, served and giving up. */
+export function customersOnly(pose: PoseName): boolean {
+  return moodOfPose(pose) !== null || pose === 'order' || pose === 'hop' || pose === 'stamp'
 }
 
 /** How each mood waits. */
@@ -901,6 +1295,9 @@ export function mixStances(out: Stance, from: Stance, to: Stance, k: number): vo
   out.lean = part(from.lean, to.lean)
   out.shift = part(from.shift, to.shift)
   out.roll = part(from.roll, to.roll)
+  out.rise = part(from.rise, to.rise)
+  out.squash = part(from.squash, to.squash)
+  out.stride = part(from.stride, to.stride)
   out.headTurn = part(from.headTurn, to.headTurn)
   out.headNod = part(from.headNod, to.headNod)
   out.headTilt = part(from.headTilt, to.headTilt)
@@ -935,7 +1332,7 @@ export function createActor(): Actor {
 
   return {
     act({ pose: asked, aim = null, moving, deltaMs, still, atMs }) {
-      const wanted = moving ? 'rest' : asked
+      const wanted = moving && !POSES[asked].overWalk ? 'rest' : asked
       if (wanted !== pose) {
         pose = wanted
         forMs = 0
@@ -944,7 +1341,7 @@ export function createActor(): Actor {
       }
       forMs += Math.max(0, deltaMs)
       // Nobody waits for an animation: whoever walks is out of their pose at once.
-      if (moving) forMs = Math.max(forMs, blendMs)
+      if (moving && !POSES[pose].overWalk) forMs = Math.max(forMs, blendMs)
       POSES[pose].strike(setRest(to), still ? POSES[pose].stillMs : (atMs ?? forMs), aim)
       const k = still ? 1 : Math.min(1, forMs / blendMs)
       mixStances(shown, from, to, k * k * (3 - 2 * k))

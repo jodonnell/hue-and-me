@@ -123,11 +123,11 @@ over the 3D store. The flat store keeps those, and so does high contrast.
 - [x] 3.2 **Waiting.** Happy: looks round the store. Neutral: shifts their weight. Impatient: taps a
       foot and checks a watch. Angry: arms crossed, leaning towards the counter. Each in their own
       time, so a queue never moves in step.
-- [ ] 3.3 **Ordering.** Faces the register and points towards the paint as they ask.
-- [ ] 3.4 **Served.** A hop and a raised arm, then off with a bouncier walk, the can in hand if that
+- [x] 3.3 **Ordering.** Faces the register and points towards the paint as they ask.
+- [x] 3.4 **Served.** A hop and a raised arm, then off with a bouncier walk, the can in hand if that
       reads well.
-- [ ] 3.5 **Gave up.** A stamp, then a fast, heavy walk out with the head down.
-- [ ] 3.6 **They notice things.** Heads turn to a player coming with their paint, and people flinch at
+- [x] 3.5 **Gave up.** A stamp, then a fast, heavy walk out with the head down.
+- [x] 3.6 **They notice things.** Heads turn to a player coming with their paint, and people flinch at
       thunder.
 
 ## Stage 4: payoff moments

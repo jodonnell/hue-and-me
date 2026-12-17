@@ -89,15 +89,50 @@ export const FLASH_EVERY_MS = 16_000
 const FLASH_MS = 650
 
 /**
+ * When the flash in stretch `stretch` (of `FLASH_EVERY_MS`) starts, from the start of time (ms), or
+ * `null` if that stretch passes without one.
+ */
+export function flashStart(stretch: number): number | null {
+  if (hash(stretch, 77) < 0.3) return null
+  return stretch * FLASH_EVERY_MS + 2000 + hash(stretch, 5) * 5000
+}
+
+/**
  * How bright lightning is at `nowMs` (0..1). Soft and rare, so it's safe to look at: one swell that
- * fades, never a flicker, and at least 10 s from one to the next.
+ * fades, never a flicker, and at least 10 s from one to the next. `nowMs` is the game's time, so both
+ * screens see the same flashes.
  */
 export function lightning(nowMs: number): number {
-  const stretch = Math.floor(nowMs / FLASH_EVERY_MS)
-  // Some stretches pass without one.
-  if (hash(stretch, 77) < 0.3) return 0
-  const start = 2000 + hash(stretch, 5) * 5000
-  const t = (nowMs - stretch * FLASH_EVERY_MS - start) / FLASH_MS
+  const start = flashStart(Math.floor(nowMs / FLASH_EVERY_MS))
+  if (start === null) return 0
+  const t = (nowMs - start) / FLASH_MS
   if (t <= 0 || t >= 1) return 0
   return t < 0.15 ? t / 0.15 : ((1 - t) / 0.85) ** 2
+}
+
+/**
+ * Thunder people flinch at (3.6 of the characters plan): only after the flashes close by, so it's
+ * rare; a moment after the flash, each person a little apart; and not everyone. Times in ms.
+ */
+export const THUNDER = {
+  /** The share of flashes close enough to make anyone jump. */
+  close: 0.4,
+  /** From the flash's start to the clap, and how far apart people jump at it. */
+  afterMs: 260,
+  spreadMs: 220,
+  /** The share of people who do. */
+  jumpy: 0.7,
+} as const
+
+/**
+ * How far into a flinch person `who` (`idOf`) is at `nowMs` (the game's time), for one `lengthMs`
+ * long, or `null` for none: the same on every screen.
+ */
+export function flinchAt(who: number, nowMs: number, lengthMs: number): number | null {
+  const stretch = Math.floor(nowMs / FLASH_EVERY_MS)
+  const start = flashStart(stretch)
+  if (start === null || hash(stretch, 91) >= THUNDER.close) return null
+  if (hash(who, stretch * 7 + 3) >= THUNDER.jumpy) return null
+  const ms = nowMs - start - THUNDER.afterMs - hash(stretch, who + 17) * THUNDER.spreadMs
+  return ms >= 0 && ms < lengthMs ? ms : null
 }

@@ -1,12 +1,20 @@
 import { isSolidTile, tileAt, type StoreLayout } from '@/src/sim'
-import { FACES, POSE_NAMES, moodOfPose, type Face, type PoseName } from './acting'
+import {
+  FACES,
+  POSE_NAMES,
+  customersOnly,
+  moodOfPose,
+  type Face,
+  type Gait,
+  type PoseName,
+} from './acting'
 
 /*
  * Every pose, then picking up and putting down, then every other face, side by side on the store's
  * floor, for screenshots (`&poses` in the address): the staff's poses on their side of the desk, and
  * the customers' waiting, by mood (each showing its face), on theirs, from the front and then from
- * behind. Whatever is added to `POSE_NAMES`, `REACHES` and `FACES` turns up here by itself. Pure, no
- * three.js.
+ * behind, then their ordering, hop, stamp and flinch, and the ways they walk out (on the spot). Whatever
+ * is added to `POSE_NAMES`, `REACHES` and `FACES` turns up here by itself. Pure, no three.js.
  */
 
 /** The hands following through from a spot (`gestures.ts`): with what was picked up, or without. */
@@ -25,34 +33,47 @@ export interface Poser {
   face: Face | null
   /** Turned away from the camera, to see how it reads from behind. */
   away: boolean
+  /** Walking on the spot, this way, or `null` standing. */
+  walk: Gait | null
+  /** How many cans of paint they carry out by the handles. */
+  cans: number
   /** Tiles. */
   x: number
   y: number
 }
 
-type Shown = Pick<Poser, 'pose' | 'reach' | 'face' | 'away'>
+type Shown = Pick<Poser, 'pose' | 'reach' | 'face' | 'away' | 'walk' | 'cans'>
 
-const posed = (pose: PoseName, away = false): Shown => ({ pose, reach: null, face: null, away })
+const STANDING = { reach: null, face: null, away: false, walk: null, cans: 0 } as const
+const posed = (pose: PoseName, away = false): Shown => ({ ...STANDING, pose, away })
+const walking = (pose: PoseName, walk: Gait, cans = 0): Shown => ({ ...STANDING, pose, walk, cans })
 // (The first face is the one everyone in a pose wears.)
-const faces = FACES.slice(1).map((face): Shown => ({
-  pose: 'rest',
-  reach: null,
-  face,
-  away: false,
-}))
+const faces = FACES.slice(1).map((face): Shown => ({ ...STANDING, pose: 'rest', face }))
 const waiting = POSE_NAMES.filter((pose) => moodOfPose(pose) !== null)
+/** The customers' own others: ordering, hopping and stamping (over their walk out). */
+const customers = POSE_NAMES.filter((pose) => customersOnly(pose) && moodOfPose(pose) === null)
+const asCustomer = (pose: PoseName): Shown =>
+  pose === 'hop'
+    ? walking(pose, 'bouncy', 1)
+    : pose === 'stamp'
+      ? walking(pose, 'stomp')
+      : posed(pose)
 
 /** What each kind shows, in order. */
 export const SHOWN: Readonly<Record<Poser['who'], readonly Shown[]>> = {
   staff: [
-    ...POSE_NAMES.filter((pose) => moodOfPose(pose) === null).map((pose) => posed(pose)),
-    ...REACHES.map((reach): Shown => ({ pose: 'rest', reach, face: null, away: false })),
+    ...POSE_NAMES.filter((pose) => !customersOnly(pose)).map((pose) => posed(pose)),
+    ...REACHES.map((reach): Shown => ({ ...STANDING, pose: 'rest', reach })),
     ...faces,
   ],
   customer: [
     posed('rest'),
     ...waiting.map((pose) => posed(pose)),
     ...waiting.map((pose) => posed(pose, true)),
+    ...customers.map(asCustomer),
+    posed('flinch'),
+    walking('rest', 'bouncy', 4),
+    walking('rest', 'stomp'),
     ...faces,
   ],
 }

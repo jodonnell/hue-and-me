@@ -15,6 +15,7 @@ import {
   type Config,
   type GameState,
   type PlayerId,
+  type Customer,
   type ProductId,
   type Station,
   type StoreLayout,
@@ -40,7 +41,18 @@ import { shelfSlotSpots, slotSpot, type WorldSpot } from '../scene'
 import { doorAlpha, entranceDoorways, type Doorway } from '../storeDecor'
 import { carriedSupply } from '../supplyLabels'
 import { supplyStock } from '../supplyStock'
-import { POSES, REACH, WAIT_POSES, WORK_POSES, moodOfPose, type Aim, type PoseName } from './acting'
+import {
+  BODY,
+  FLINCH,
+  POSES,
+  REACH,
+  WAIT_POSES,
+  WORK_POSES,
+  moodOfPose,
+  type Aim,
+  type Gait,
+  type PoseName,
+} from './acting'
 import { createCrowd, createFixtures } from './batching'
 import { Builder, removeObject, setShown } from './builder'
 import {
@@ -55,7 +67,15 @@ import { createFigures, type Figure } from './characters'
 import { createGaugeFrame, createGauges } from './gauges'
 import { createStationHammer, type StationHammer } from './hammer'
 import { createWorkTracker, type Doing } from './doing'
-import { createGestureTracker, gestureCut } from './gestures'
+import {
+  calmForThunder,
+  comingWith,
+  createCustomerTracker,
+  hopArm,
+  paintBearers,
+  planOrdering,
+} from './customerActs'
+import { createGestureTracker, gestureCut, registerAt } from './gestures'
 import { idOf, idleGesture, standingIdle, waitingMs, type IdlePose } from './liveliness'
 import type { FloorMark } from './floorMarks'
 import { createLights } from './lights'
@@ -74,7 +94,7 @@ import { createCarried, createLevels, createStock } from './stock'
 import { createSunlight } from './sunlight'
 import { createFootprints, type Footprints, type Walker } from './footprints'
 import { createPrecipitation, type Precipitation } from './precipitation'
-import { WEATHER_LOOKS, lightning, stepWeather, weatherOn, type Weather } from './weather'
+import { WEATHER_LOOKS, flinchAt, lightning, stepWeather, weatherOn, type Weather } from './weather'
 import { createWallClock, type WallClock } from './wallClock'
 import {
   STILL_RAISE,
@@ -121,6 +141,11 @@ export interface Store3dFrame {
   highContrast: boolean
   still: boolean
   nowMs: number
+  /**
+   * The game's time (ms, by its ticks), which lightning goes by, so both screens see the same flashes.
+   * Without it, `nowMs`.
+   */
+  gameMs?: number
 }
 
 export interface Store3dOptions {
@@ -161,7 +186,12 @@ export interface Store3d {
     frame: Pick<RenderFrame, 'current' | 'hostState'>,
     at: PoseInput
   ): void
-  poseCustomers(views: readonly CustomerView[], at: PoseInput): void
+  /** After `posePlayers`: customers look at players bringing their paint. */
+  poseCustomers(
+    views: readonly CustomerView[],
+    frame: Pick<RenderFrame, 'current' | 'hostState'>,
+    at: PoseInput
+  ): void
   /** Where a thing a player carries stands on screen, from their feet (world pixels). */
   carryOffset(id: PlayerId): { dx: number; dy: number; behind: boolean } | null
   /** Draws this frame. Returns whether it did: not while the shaders are still being made. */
@@ -179,6 +209,10 @@ const CONTRAST_LIGHT: Ambience = { brightness: 1.15, red: 1, green: 1, blue: 1, 
 
 /** The poses that go by where the work is (`work.ts`): they face it, not the way they walked. */
 const WORKING: ReadonlySet<PoseName> = new Set(['hammer', 'pour', 'takeOrder', 'nod'])
+/** The customers' that go by an aim too: where to point, and which arm or leg. */
+const AIMED: ReadonlySet<PoseName> = new Set(['order', 'hop', 'stamp'])
+/** The paint carried in the line-up. */
+const LINE_UP_PAINT = PALETTE.pigments.slice(0, 4)
 /** In the line-up, a reach takes as long as in play, and each that ends goes again after a pause. */
 const LINE_UP_REACH_MS = REACH.ms
 const LINE_UP_PAUSE_MS = 900
@@ -209,6 +243,12 @@ const NO_RING: FloorMark = {
   fill: 0,
 }
 
+/**
+ * Which way someone in the line-up faces: three quarters on to the camera, so faces show, and so do
+ * arms held out in front. Or the back straight to it.
+ */
+const lineUpHeading = (poser: Poser) => (poser.away ? headingOf(-1, -1) : headingOf(0, 1))
+
 /** How long a look round or a wipe goes on. */
 const idleLength = (pose: IdlePose) => POSES[pose].lengthMs ?? 0
 
@@ -216,6 +256,14 @@ const idleLength = (pose: IdlePose) => POSES[pose].lengthMs ?? 0
 function lidReading(readings: MachineReadings, stationId: string): LidReading | undefined {
   for (const reading of readings.lids) if (reading.stationId === stationId) return reading
   return undefined
+}
+
+/** A customer drawn, what they act by, and where they look. */
+interface CustomerEntry {
+  figure: Figure
+  look: number
+  plan: WorkPlan
+  lookAt: WorldSpot
 }
 
 /** Something built for a station, and what it was built from. */
@@ -313,8 +361,24 @@ export function createStore3d(
   const stations = new Map<string, StationEntry>()
   let doors: { west: DoorLeaf; east: DoorLeaf; door: Doorway }[] = []
   const players = new Map<PlayerId, Figure>()
-  const customers = new Map<string, { figure: Figure; look: number }>()
-  let posers: { poser: Poser; figure: Figure; plan: WorkPlan | null }[] = []
+  const customers = new Map<string, CustomerEntry>()
+  const customerActs = createCustomerTracker(config)
+  /** The players as last posed, whom customers look at. */
+  let playerViews: readonly PlayerView[] = []
+  /** Who carries paint each waiting customer would take, worked out once a tick. */
+  let bearers: ReadonlyMap<string, readonly PlayerId[]> = new Map()
+  let bearersTick: number | null = null
+  /** Each customer in the state drawn, by id, filled in each frame. */
+  const customerStates = new Map<string, Customer>()
+  /** Whether anyone may flinch at thunder this frame: a storm, seen moving, and a calm store. */
+  let thunderous = false
+  let momentsPlaying = 0
+  let posers: {
+    poser: Poser
+    figure: Figure
+    plan: WorkPlan | null
+    paint: readonly number[] | null
+  }[] = []
   /** Where the line-up's reaches go from: a little ahead of each, at a counter's height. */
   const lineUpSpot = { x: 0, y: 0, z: ART_HEIGHTS.counter }
   const lineUpRegister = { x: 0, y: 0, width: 1, height: 1, facing: 'north' as const }
@@ -413,10 +477,11 @@ export function createStore3d(
       const figure =
         poser.who === 'staff' ? figures.player(looks.p1) : figures.customer(poser.index)
       scene.add(figure.group)
-      const working = WORKING.has(poser.pose)
+      const working = WORKING.has(poser.pose) || AIMED.has(poser.pose)
       if (poser.pose === 'hammer') figure.grip.add(createHammer(materials))
       if (poser.reach === 'pickUp') carriedCopy(figure, 'emptyCans').visible = true
-      return { poser, figure, plan: working ? newPlan() : null }
+      const paint = poser.cans > 0 ? LINE_UP_PAINT.slice(0, poser.cans) : null
+      return { poser, figure, plan: working ? newPlan() : null, paint }
     })
   }
 
@@ -426,6 +491,18 @@ export function createStore3d(
    */
   function lineUpAim(poser: Poser, plan: WorkPlan, { nowMs, still }: PoseInput): Aim {
     const ahead = { x: poser.x, y: poser.y + 0.85 }
+    if (poser.pose === 'order') {
+      // At a register a little ahead, with nobody behind it.
+      lineUpRegister.x = poser.x - 0.4
+      lineUpRegister.y = poser.y + 0.9
+      planOrdering(poser, lineUpRegister, null, plan)
+      return plan.aim
+    }
+    if (poser.pose === 'hop' || poser.pose === 'stamp') {
+      plan.heading = lineUpHeading(poser)
+      plan.aim.side = poser.pose === 'hop' ? hopArm(plan.heading, poser.cans) : 'right'
+      return plan.aim
+    }
     if (poser.pose === 'takeOrder' || poser.pose === 'nod') {
       lineUpRegister.x = poser.x - 0.5
       lineUpRegister.y = poser.y + 0.45
@@ -732,7 +809,8 @@ export function createStore3d(
   /**
    * The sun's place in the day, and its light through the windows and the (sliding) doors.
    */
-  function updateSun({ state, doors: open, nowMs, still, camera }: Store3dFrame): void {
+  function updateSun(frame: Store3dFrame): void {
+    const { state, doors: open, nowMs, still, camera } = frame
     const { phase, ticksLeft } = state.day
     const progress =
       phase === 'beforeOpening'
@@ -747,7 +825,7 @@ export function createStore3d(
     const { seed, number } = state.day
     const sky = contrast ? 'clear' : (fixedWeather ?? weatherOn(seed, number))
     weather = stepWeather(weather, WEATHER_LOOKS[sky], deltaMs, snap)
-    const flash = still ? 0 : weather.storm * lightning(nowMs)
+    const flash = still ? 0 : weather.storm * lightning(frame.gameMs ?? nowMs)
     if (contrast) lights.follow(CONTRAST_LIGHT, 0, weather, 0, deltaMs, snap)
     else lights.follow(ambience, progress, weather, flash, deltaMs, snap)
     const { sun, strength } = lights.sunlight()
@@ -803,6 +881,12 @@ export function createStore3d(
       ambience = next
     },
     posePlayers(views, carriers, { current, hostState }, at) {
+      playerViews = views
+      const { seed, number } = current.day
+      const stormy = (fixedWeather ?? weatherOn(seed, number)) === 'storm'
+      thunderous =
+        stormy && !contrast && !at.still && calmForThunder(current.customers.length, momentsPlaying)
+      const gameMs = at.customerMs ?? at.nowMs
       const work = works.update(current, hostState)
       const playing = gestures.update(current, at.nowMs)
       hammerers.clear()
@@ -882,9 +966,19 @@ export function createStore3d(
           reachNow.elapsedMs = at.nowMs - reaching.startMs
         }
         const carrying = carriers.has(view.id)
+        let atMs: number | undefined
         if (pose === 'rest' && !contrast && !at.still) {
           const gesturing = playing.has(view.id)
           pose = idlePose(view, { carrying, gesturing, doing: doing?.doing }, current) ?? pose
+          // At thunder, someone standing about with nothing in hand flinches.
+          const flinch =
+            thunderous && !gesturing && !carrying && !view.moving
+              ? flinchAt(idOf(view.id), gameMs, FLINCH.ms)
+              : null
+          if (flinch !== null) {
+            pose = 'flinch'
+            atMs = flinch
+          }
         } else {
           idleSince.delete(view.id)
         }
@@ -895,6 +989,7 @@ export function createStore3d(
           moving: view.moving,
           pose,
           aim: WORKING.has(pose) ? plan.aim : null,
+          atMs,
           carrying,
           opacity: 1,
           deltaMs: at.deltaMs,
@@ -905,7 +1000,7 @@ export function createStore3d(
       }
       for (const id of plans.keys()) if (!players.has(id)) plans.delete(id)
       for (const id of idleSince.keys()) if (!views.some((v) => v.id === id)) idleSince.delete(id)
-      for (const { poser, figure, plan } of posers) {
+      for (const { poser, figure, plan, paint } of posers) {
         const aim = plan ? lineUpAim(poser, plan, at) : null
         // The ones that end by themselves, and the reaches, over and over with a pause between.
         const length = POSES[poser.pose].lengthMs ?? (poser.reach ? LINE_UP_REACH_MS : null)
@@ -917,15 +1012,15 @@ export function createStore3d(
         figure.update({
           x: poser.x,
           y: poser.y,
-          // Three quarters on to the camera: faces show, and so do arms held out in front. Or the
-          // back straight to it.
-          heading: plan ? plan.heading : poser.away ? headingOf(-1, -1) : headingOf(0, 1),
-          moving: false,
+          heading: plan ? plan.heading : lineUpHeading(poser),
+          moving: poser.walk !== null,
+          gait: poser.walk,
+          carry: paint,
           pose: poser.pose,
           aim,
           atMs,
           face: poser.face,
-          mood: moodOfPose(poser.pose),
+          mood: poser.walk === 'stomp' ? 'angry' : moodOfPose(poser.pose),
           carrying: poser.reach === 'pickUp',
           opacity: 1,
           deltaMs: at.deltaMs,
@@ -935,7 +1030,18 @@ export function createStore3d(
         })
       }
     },
-    poseCustomers(views, at) {
+    poseCustomers(views, { current, hostState }, at) {
+      // Moments and handed paint follow the host's own states, as hammering does: a guest's are
+      // pieced together.
+      const { moments, paint } = customerActs.update(hostState ?? current, at.nowMs)
+      momentsPlaying = moments.size
+      customerStates.clear()
+      for (const customer of current.customers) customerStates.set(customer.id, customer)
+      if (current.tick !== bearersTick) {
+        bearersTick = current.tick
+        bearers = paintBearers(current, config)
+      }
+      const gameMs = at.customerMs ?? at.nowMs
       const live = new Set<string>()
       for (const view of views) {
         live.add(view.id)
@@ -943,23 +1049,88 @@ export function createStore3d(
         let entry = customers.get(view.id)
         if (!entry || entry.look !== view.look) {
           entry?.figure.destroy()
-          entry = { figure: figures.customer(view.look), look: view.look }
+          entry = {
+            figure: figures.customer(view.look),
+            look: view.look,
+            plan: newPlan(),
+            lookAt: { x: 0, y: 0, z: BODY.headZ },
+          }
           scene.add(entry.figure.group)
           customers.set(view.id, entry)
         }
+        const customer = customerStates.get(view.id)
+        const { plan } = entry
         // Standing, they wait as their mood has them, each in their own time. In high contrast it's
         // held at the moment reduced motion shows, which still says the mood.
-        const pose = WAIT_POSES[view.mood]
+        let pose: PoseName = WAIT_POSES[view.mood]
+        let atMs: number | undefined = contrast
+          ? POSES[pose].stillMs
+          : waitingMs(idOf(view.id), gameMs)
+        let heading = headingOf(view.facingX, view.facingY)
+        let aim: Aim | null = null
+        let gait: Gait = 'stroll'
+        let carry: readonly number[] | null = null
+        // Leaving: served, off with a bounce and their paint; or heavily, having given up.
+        if (customer?.phase === 'leaving') {
+          pose = 'rest'
+          atMs = undefined
+          gait = customer.exit === 'happy' ? 'bouncy' : 'stomp'
+          carry = customer.exit === 'happy' ? (paint.get(view.id) ?? null) : null
+        }
+        const moment = moments.get(view.id)
+        if (moment && at.still) customerActs.end(view.id)
+        else if (moment) {
+          pose = moment.kind
+          atMs = at.nowMs - moment.startMs
+          plan.aim.side = moment.kind === 'hop' ? hopArm(heading, carry?.length ?? 0) : 'right'
+          aim = plan.aim
+        } else if (customer?.phase === 'ordering' && customer.ordering) {
+          // Ordering: at the register the player taking it stands at.
+          const { playerId } = customer.ordering
+          const taker = playerViews.find((p) => p.id === playerId)
+          const player = current.players.find((p) => p.id === playerId)
+          const register = player ? registerAt(current, player, config) : null
+          if (register) {
+            planOrdering(view, register, taker ?? null, plan)
+            pose = 'order'
+            atMs = undefined
+            heading = plan.heading
+            aim = plan.aim
+          }
+        } else if (
+          thunderous &&
+          !view.moving &&
+          view.opacity === 1 &&
+          (customer?.phase === 'queueing' || customer?.phase === 'waiting')
+        ) {
+          const flinch = flinchAt(idOf(view.id), gameMs, FLINCH.ms)
+          if (flinch !== null) {
+            pose = 'flinch'
+            atMs = flinch
+          }
+        }
+        // Heads turn to a player bringing their paint.
+        let lookAt: WorldSpot | null = null
+        for (const id of bearers.get(view.id) ?? []) {
+          const player = playerViews.find((p) => p.id === id)
+          if (!player || !comingWith(view, player)) continue
+          entry.lookAt.x = player.x
+          entry.lookAt.y = player.y
+          lookAt = entry.lookAt
+          break
+        }
         entry.figure.update({
           x: view.x,
           y: view.y,
-          heading: headingOf(view.facingX, view.facingY),
+          heading,
           moving: view.moving,
           pose,
-          atMs: contrast
-            ? POSES[pose].stillMs
-            : waitingMs(idOf(view.id), at.customerMs ?? at.nowMs),
+          aim,
+          atMs,
           mood: view.mood,
+          gait,
+          carry,
+          lookAt,
           carrying: false,
           opacity: view.opacity,
           deltaMs: at.deltaMs,

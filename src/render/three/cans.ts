@@ -37,7 +37,9 @@ import { rise } from './space'
  * as it's poured, and moves (`liquid.ts`). Shapes are made once per look and shared.
  */
 
-const R = 0.14
+/** A can's radius (tiles) and height (world pixels). */
+export const CAN_R = 0.14
+const R = CAN_R
 const H = ART_HEIGHTS.can
 const STEEL: Look = { color: PALETTE.canLid, finish: 'metal' }
 
@@ -76,8 +78,11 @@ function lid(b: Builder): void {
   b.ring(0, 0, 1.4, R * 0.6, 0.005, STEEL)
 }
 
-/** The dab on a lid (or its edge, a little bigger and under it): flat, just over the lid's rings. */
-function dabShape(grow: number, z: number): BufferGeometry {
+/**
+ * The dab on a lid (or its edge, a little bigger and under it): flat, just over the lid's rings, from
+ * the lid's top. Carried cans have it too (`characters.ts`).
+ */
+export function dabShape(grow: number, z: number): BufferGeometry {
   const shape = new Shape(dabOutline(grow).map(([u, v]) => new Vector2(u, -v)))
   return new ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, rise(1.5) + z, 0)
 }

@@ -2,7 +2,13 @@ import { InstancedMesh, MeshBasicMaterial, Scene } from 'three'
 import { describe, expect, it } from 'vitest'
 import { CUSTOMER_LOOKS } from '@/src/render/art/characters'
 import { createCrowd } from '@/src/render/three/batching'
-import { CUSTOMER_ROOM, createFigures, type FigureInput } from '@/src/render/three/characters'
+import {
+  CARRIED_ROOM,
+  CUSTOMER_ROOM,
+  createFigures,
+  type FigureInput,
+} from '@/src/render/three/characters'
+import { CARRY } from '@/src/render/three/acting'
 import { MOODS } from '@/src/render/three/faces'
 import type { Materials } from '@/src/render/three/materials'
 
@@ -79,5 +85,60 @@ describe('customers made ahead of play', () => {
     })
     // The skin's own, and the mouth's darker shade of it.
     expect(seeThrough.size).toBe(2)
+  })
+
+  it('carry paint out in groups made while loading, and leave nothing when they go', () => {
+    const scene = new Scene()
+    const crowd = createCrowd(scene)
+    const figures = createFigures(materials, crowd)
+    const spares = figures.spares()
+    for (const spare of spares) scene.add(spare.group)
+    const groups = () => new Set(scene.children.filter((c) => c instanceof InstancedMesh))
+    scene.updateMatrixWorld()
+    crowd.update()
+    const loaded = groups()
+    for (const spare of spares) spare.destroy()
+    // As many as there's room for, each with a full load, walking out bouncily.
+    const leaving = Array.from({ length: CARRIED_ROOM / CARRY.most }, (_, i) => {
+      const figure = figures.customer(i)
+      scene.add(figure.group)
+      figure.update({
+        ...standing,
+        moving: true,
+        gait: 'bouncy',
+        carry: [0xff0000, 0x00ff00, 0x0000ff, 0xffff00],
+      })
+      expect(figure.cansHeld()).toEqual({ left: 2, right: 2 })
+      return figure
+    })
+    scene.updateMatrixWorld()
+    crowd.update()
+    expect([...groups()].filter((g) => !loaded.has(g))).toEqual([])
+    const drawn = (shown: Set<InstancedMesh>) => [...shown].reduce((n, g) => n + g.count, 0)
+    const busy = drawn(groups() as Set<InstancedMesh>)
+    for (const figure of leaving) figure.destroy()
+    scene.updateMatrixWorld()
+    crowd.update()
+    expect(drawn(groups() as Set<InstancedMesh>)).toBeLessThan(busy)
+    expect([...groups()].every((g) => (g as InstancedMesh).count === 0)).toBe(true)
+  })
+
+  it('fade out with the paint they carry, its dabs still their own colours', () => {
+    const scene = new Scene()
+    const crowd = createCrowd(scene)
+    const figure = createFigures(materials, crowd).customer(1)
+    scene.add(figure.group)
+    figure.update({ ...standing, carry: [0x123456, 0xabcdef], opacity: 0.4 })
+    const colors = new Set<number>()
+    figure.group.traverse((child) => {
+      const material = (child as { material?: MeshBasicMaterial }).material
+      if (material && child.visible && child.parent?.visible !== false) {
+        expect(material.transparent).toBe(true)
+        expect(material.opacity).toBeCloseTo(0.4)
+        colors.add(material.color.getHex())
+      }
+    })
+    expect(colors.has(0x123456)).toBe(true)
+    expect(colors.has(0xabcdef)).toBe(true)
   })
 })

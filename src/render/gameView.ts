@@ -818,7 +818,7 @@ function startScene(
     }
     const customerViews = interpolateCustomers(frame, config)
     const customerBodies = updateCustomers(customerViews, ticker)
-    store3d?.poseCustomers(customerViews, pose)
+    store3d?.poseCustomers(customerViews, frame, pose)
     customerViews.forEach((view, index) => {
       moverSprites.push(customerBodies[index])
       movers.push(playerFootprint(view.x, view.y, halfSize))
@@ -961,6 +961,7 @@ function startScene(
       highContrast: contrastOn,
       still,
       nowMs: ticker.lastTime,
+      gameMs: pose.customerMs,
     })
     if (drawn !== false) onDrawn()
   }

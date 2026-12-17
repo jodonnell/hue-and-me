@@ -12,6 +12,7 @@ import {
   POSE_NAMES,
   WORK_POSES,
   WAIT_POSES,
+  customersOnly,
   moodOfPose,
   HAMMER_REACH,
   HAND_ON_HANDLE,
@@ -74,10 +75,20 @@ function aimFor(pose: PoseName, amount = 0.5): Aim | null {
       reach: 1,
     }
   }
+  if (pose === 'order') {
+    // Pointing past a register ahead, to their right, and the player's face across it.
+    return {
+      side: 'right',
+      at: { x: -0.5, y: rise(78), z: 3.4 },
+      look: { x: 0, y: rise(90), z: 1.2 },
+      amount,
+      reach: 1,
+    }
+  }
   return null
 }
 
-const WORKING: readonly PoseName[] = ['hammer', 'pour', 'takeOrder', 'nod']
+const WORKING: readonly PoseName[] = ['hammer', 'pour', 'takeOrder', 'nod', 'order']
 
 const act = (actor: Actor, pose: PoseName, patch: Partial<ActingInput> = {}) =>
   actor.act({ pose, aim: aimFor(pose), moving: false, deltaMs: FRAME, still: false, ...patch })
@@ -215,8 +226,25 @@ describe('the line-up of poses', () => {
     const waiting = MOODS.map((mood) => WAIT_POSES[mood])
     expect(new Set([...posed(staff), ...posed(customers)])).toEqual(new Set(POSE_NAMES))
     expect(posed(staff).some((pose) => moodOfPose(pose))).toBe(false)
-    // Each mood from the front, then from behind.
-    expect(posed(customers)).toEqual(['rest', ...waiting, ...waiting])
+    // Each mood from the front, then from behind, then the rest of theirs and the ways they walk out.
+    expect(posed(customers)).toEqual([
+      'rest',
+      ...waiting,
+      ...waiting,
+      'order',
+      'hop',
+      'stamp',
+      'flinch',
+      'rest',
+      'rest',
+    ])
+    expect(posed(staff).some(customersOnly)).toBe(false)
+    expect(posed(staff)).toContain('flinch')
+    expect(customers.map((p) => p.walk ?? '-').join()).toMatch(/bouncy,stomp,-,bouncy,stomp/)
+    expect(customers.filter((p) => p.cans > 0).map((p) => [p.pose, p.cans])).toEqual([
+      ['hop', 1],
+      ['rest', 4],
+    ])
     expect(customers.filter((p) => p.away).map((p) => p.pose)).toEqual(waiting)
     expect(staff.flatMap((p) => p.reach ?? [])).toEqual(REACHES)
     // (The first face is the poses' own.)
