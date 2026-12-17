@@ -40,21 +40,25 @@ export const DECOR_PLACES: readonly { kind: DecorKind; face: DecorFace; along: n
   { kind: 'storeSign', face: 'south', along: 10 },
   { kind: 'exteriorPoster', face: 'east', along: 2 },
   { kind: 'brandPoster', face: 'east', along: 6 },
-  // 9.2: under the west wall's third lamp, as the exterior poster is under its first, leaving its
-  // tiles 3 to 5 to the wall of colours (`COLOR_WALL_PLACE`).
-  { kind: 'primerPoster', face: 'east', along: 8 },
-  { kind: 'swatchPoster', face: 'east', along: 11 },
+  { kind: 'primerPoster', face: 'east', along: 4 },
   { kind: 'hangingPlant', face: 'south', along: 8 },
-  { kind: 'hangingPlant', face: 'east', along: 7 },
-  { kind: 'window', face: 'east', along: 10 },
+  // 9.2: the west wall over the customers' side (tiles 7 to 11) is where nothing is ever moved or
+  // built against, so the wall of colours (`COLOR_WALL_PLACE`) has its tiles 9 to 11, the clock
+  // moved to 7 and the window to 8 (the lamp that hung there goes, as over any window), the plant
+  // over the players' side, and the swatch poster that hung at 11 went (the north wall has one).
+  { kind: 'hangingPlant', face: 'east', along: 3 },
+  { kind: 'window', face: 'east', along: 8 },
 ]
 
 /**
  * The stretch of back wall the wall of colours (characters 9.2, `colorWall.ts`) has to itself: the
- * west wall's tiles 3 to 5 over the players' side, where no decoration hangs and only floor stands
- * in front in every store size (a lamp hangs high over tile 5, above the dabs).
+ * west wall's tiles 9 to 11, over the customers' floor, where no decoration hangs and no station
+ * ever stands in front in any store size (stations are only built and moved on the staff floor;
+ * the players' side of every back wall can have a shelf or a machine put against it). A lamp hangs
+ * high over tile 11, above the dabs. Customers waiting in the register's line stand in front of
+ * its lower part while they're there, as they do of the clock.
  */
-export const COLOR_WALL_PLACE = { face: 'east', along: 3, width: 3 } as const
+export const COLOR_WALL_PLACE = { face: 'east', along: 9, width: 3 } as const
 
 /**
  * A window in a back wall (rendering only): the glass inside its frame, in tiles along the wall
@@ -179,10 +183,11 @@ function underTallDecor(face: DecorFace, along: number): boolean {
 
 /**
  * Where the wall clock hangs (characters 1.6): first choice on the west wall over the customers'
- * side, between a lamp and the window, where no machine ever stands. (Faces are the way a thing on
+ * side, where no machine ever stands (9.2: beside the front desk, next to the window, leaving tiles
+ * 9 to 11 to the wall of colours). (Faces are the way a thing on
  * the wall looks out, as in `DECOR_PLACES`: `east` is on the west wall, `south` on the north wall.)
  */
-const CLOCK_PLACE = { face: 'east', along: 9 } as const
+const CLOCK_PLACE = { face: 'east', along: 7 } as const
 
 /** The wall clock's place: a back wall tile it hangs in the middle of, with its face. */
 export interface WallClockPlan {

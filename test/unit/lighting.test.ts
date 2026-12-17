@@ -14,7 +14,8 @@ const layout = createStoreLayout(CONFIG.store)
 describe('wall lamps', () => {
   it('hang on back wall tiles with floor in front, spaced along the wall, never under the sign or a plant', () => {
     const lamps = planLamps(layout)
-    expect(lamps.length).toBeGreaterThan(4)
+    // (9.2: four in the starting store, the west wall's lamp over the window gone with it moved.)
+    expect(lamps.length).toBeGreaterThanOrEqual(4)
     for (const lamp of lamps) {
       const [wx, wy, fx, fy] =
         lamp.face === 'south' ? [lamp.along, 0, lamp.along, 1] : [0, lamp.along, 1, lamp.along]

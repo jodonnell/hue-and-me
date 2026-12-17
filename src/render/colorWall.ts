@@ -8,9 +8,9 @@ import { COLOR_WALL_PLACE, fitsOnBackWall, planLamps } from './storeDecor'
  * sold (`GameState.colorsSold`), in the paint's true colour, so every store's wall is its own.
  * Planned here without three.js, so it can be tested; `three/colorWall.ts` draws it.
  *
- * The dabs go in a tidy grid on the west wall over the players' side (its tiles 3 to 5, above the
- * rail and round the lamp), where nothing else hangs and only floor stands in front in every store
- * size. The grid has a place for every colour the game remembers (`CONFIG.colorWall`), filled in
+ * The dabs go in a tidy grid on the west wall over the customers' floor (`COLOR_WALL_PLACE`, its
+ * tiles 9 to 11, above the rail and round the lamp), where nothing else hangs and no station can
+ * ever stand in front, in any store size. The grid has a place for every colour the game remembers (`CONFIG.colorWall`), filled in
  * order, so a new colour always goes after the last. Each dab is turned and nudged a little, by its
  * place, as a brush leaves it, the same on both screens.
  */

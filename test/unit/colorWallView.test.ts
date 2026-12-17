@@ -2,13 +2,21 @@
 import { describe, expect, it } from 'vitest'
 import {
   CONFIG,
+  MACHINE_KINDS,
   createGame,
   createStoreLayout,
+  dayStep,
   expansionRows,
+  machineMoveOptions,
+  moveMachine,
   recipeOunces,
+  startingUnlocks,
   swatchColor,
   tileAt,
   withExpansions,
+  withMachines,
+  withShelves,
+  type GameState,
   type StoreLayout,
 } from '@/src/sim'
 import { DAB_POP_MS, DAB_SIZE, dabColorOf, dabGrowth, planColorWall } from '@/src/render/colorWall'
@@ -22,6 +30,20 @@ const layouts: [string, StoreLayout][] = [0, 1, 2, 3, 4].map((count) => [
   createStoreLayout({ ...CONFIG.store, rows: expansionRows(count, CONFIG) }),
 ])
 layouts.push(['the starting store, every expansion', withExpansions(createGame(1).layout, 99)])
+/** Every shelf unit built (and upgraded), and as many of every machine as find a spot. */
+const furnished = (layout: StoreLayout) =>
+  withMachines(
+    withShelves(
+      layout,
+      CONFIG.storage.shelves.map((unit) => ({ id: unit.id, slots: CONFIG.storage.upgradedSlots }))
+    ),
+    [...MACHINE_KINDS, ...MACHINE_KINDS]
+  ).layout
+layouts.push(['the starting store, every shelf and machine', furnished(createGame(1).layout)])
+layouts.push([
+  'every expansion, every shelf and machine',
+  furnished(withExpansions(createGame(1).layout, 99)),
+])
 
 const { face, along: from, width } = COLOR_WALL_PLACE
 const to = from + width
@@ -46,10 +68,12 @@ describe('the wall of colours', () => {
       if (!plan) return
       expect(plan.face).toBe('east')
       expect(plan.spots).toHaveLength(CONFIG.colorWall.maxColors)
-      // The stretch is back wall with floor in front, and no station stands against it.
+      // The stretch is back wall with the customers' floor in front (where nothing is ever built
+      // or moved), and no station stands against it.
       for (let along = from; along < to; along++) {
         expect(tileAt(layout, 0, along)?.kind).toBe('wall')
         expect(tileAt(layout, 1, along)?.kind).toBe('floor')
+        expect(tileAt(layout, 1, along)?.zone).toBe('customer')
         const against = layout.stations.some(
           (s) => s.x === 1 && along >= s.y && along < s.y + s.height
         )
@@ -68,6 +92,45 @@ describe('the wall of colours', () => {
       const clock = planWallClock(layout)
       expect(clock && on(clock)).toBe(false)
       expect(planLamps(layout).filter(on).length).toBeLessThanOrEqual(1)
+    }
+  )
+
+  it.each(layouts.slice(-3))(
+    'has no station the players can move standing in front of a dab, in %s',
+    (_, layout) => {
+      // Between days (the only time things move), with everything bought and room to spare.
+      const base = createGame(3)
+      const state: GameState = {
+        ...base,
+        cash: 100_000,
+        unlocks: { ...startingUnlocks(), machines: [...MACHINE_KINDS] },
+        layout,
+        day: { ...base.day, number: 13, phase: 'results', ticksLeft: null },
+      }
+      // Every place along the west column, from the north wall down past the stretch (any footprint
+      // over the stretch's floor starts in it).
+      const near = { x: 1, y: 1, width: 1, height: to - 1 }
+      let tried = 0
+      for (const station of layout.stations) {
+        for (const option of machineMoveOptions(state, station.id, near)) {
+          if (option.problem !== null) continue
+          const step = dayStep(state.day)!
+          const { x, y, facing } = option
+          const moved = moveMachine(state, 'p1', { step, stationId: station.id, x, y, facing })
+          expect(moved.ok).toBe(true)
+          if (!moved.ok) continue
+          tried++
+          const after = moved.value.layout.stations.find((s) => s.id === station.id)!
+          const covers =
+            after.x <= 1 &&
+            after.x + after.width > 1 &&
+            after.y < to &&
+            after.y + after.height > from
+          expect(covers, `${station.id} at ${option.x},${option.y} ${option.facing}`).toBe(false)
+        }
+      }
+      // (Things can go on the same wall's staff floor, so the check does move things about.)
+      expect(tried).toBeGreaterThan(0)
     }
   )
 
