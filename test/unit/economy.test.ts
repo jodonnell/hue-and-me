@@ -242,7 +242,8 @@ describe('the economy simulation', () => {
 
   it(
     'rates well-played early days gold, and slower, sloppier play mostly silver',
-    SIMULATION,
+    // (Two campaigns of six days: about 2 s alone.)
+    CAMPAIGN,
     () => {
       // 4.4: human-speed bots (0.8 s reactions) serve everyone quickly; slow bots (1.5 s) serve
       // everyone too on days 1–6 but later in their patience.

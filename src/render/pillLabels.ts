@@ -4,6 +4,7 @@ import type { CanTag, ShelfCard } from './canTags'
 import type { MixerIcon } from './machineIcons'
 import { PALETTE } from './palette'
 import { FONT } from './art/kit'
+import { createWords } from './words'
 
 /*
  * The labels over the store drawn as pills: a rounded box with an optional swatch dot and lines of
@@ -30,6 +31,8 @@ export interface PillOptions {
   radius: number | 'round'
   fill: number
   border: { width: number; color: number }
+  /** Whether players typed any of it, so it may be in any script (see `words.ts`). Default no. */
+  typed?: boolean
   /** How far above (0, 0) the bottom edge sits. Default 0. */
   lift?: number
 }
@@ -43,22 +46,16 @@ export function pillLabel({
   radius,
   fill,
   border,
+  typed = false,
   lift = 0,
 }: PillOptions): Container {
   const label = new Container()
-  const texts = lines.map(
-    (line) =>
-      new Text({
-        text: line.text,
-        resolution: 2,
-        style: {
-          fontFamily: FONT,
-          fontSize: line.fontSize,
-          ...(line.bold ? { fontWeight: '700' as const } : {}),
-          fill: line.fill ?? PALETTE.ink,
-        },
-      })
-  )
+  const texts = lines.map(({ text, fontSize, bold, fill = PALETTE.ink }) => {
+    const fontWeight = bold ? '700' : '400'
+    if (!typed) return createWords(text, { size: fontSize, weight: fontWeight, fill })
+    const style = { fontFamily: FONT, fontSize, fontWeight, fill } as const
+    return new Text({ text, resolution: 2, style })
+  })
   const textWidth = Math.max(...texts.map((t) => t.width))
   const width = padX * 2 + (swatch ? swatch.size + swatch.gap : 0) + textWidth
   let height = padY * 2
@@ -157,6 +154,7 @@ export function createShelfCard(view: ShelfCard): Container {
 export function createNameLabel(name: string, look: CharacterLook): Container {
   return pillLabel({
     lines: [{ text: name, fontSize: 24, bold: true }],
+    typed: true,
     swatch: null,
     padX: 12,
     padY: 4,

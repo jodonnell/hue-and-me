@@ -1,0 +1,131 @@
+import {
+  BatchedMesh,
+  BoxGeometry,
+  Color,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  Scene,
+} from 'three'
+import { describe, expect, it } from 'vitest'
+import { createCrowd, createFixtures } from '@/src/render/three/batching'
+import { Builder, setLit } from '@/src/render/three/builder'
+import type { Materials } from '@/src/render/three/materials'
+
+/* Drawing many objects in a few goes: everything's there, where it should be, and once. */
+
+const made = new Map<string, MeshBasicMaterial>()
+const materials: Materials = {
+  get(finish, lit = false) {
+    const key = `${finish}/${lit}`
+    const material = made.get(key) ?? new MeshBasicMaterial()
+    made.set(key, material)
+    return material
+  },
+  destroy: () => {},
+}
+
+describe('a crowd', () => {
+  const setUp = (n: number) => {
+    const scene = new Scene()
+    const crowd = createCrowd(scene)
+    const shape = new BoxGeometry()
+    const meshes = Array.from({ length: n }, (_, i) => {
+      const holder = new Group()
+      holder.position.x = i
+      const mesh = new Mesh(shape, materials.get('matte'))
+      holder.add(mesh)
+      scene.add(holder)
+      crowd.add(mesh)
+      return mesh
+    })
+    /** Where each is drawn, along x. */
+    const drawn = () => {
+      scene.updateMatrixWorld()
+      crowd.update()
+      const at = new Matrix4()
+      return scene.children.flatMap((child) => {
+        if (!(child instanceof InstancedMesh) || !child.visible) return []
+        return Array.from({ length: child.count }, (_, i) => {
+          child.getMatrixAt(i, at)
+          return at.elements[12]
+        })
+      })
+    }
+    return { scene, crowd, meshes, drawn }
+  }
+
+  it('never shares its material with what is drawn alone, which would redo its shader every frame', () => {
+    const { scene, drawn } = setUp(2)
+    const own = materials.get('matte')
+    own.customProgramCacheKey = () => 'special'
+    drawn()
+    const groups = scene.children.filter((child) => child instanceof InstancedMesh)
+    expect(groups).toHaveLength(1)
+    expect(groups[0].material).not.toBe(own)
+    expect((groups[0].material as MeshBasicMaterial).customProgramCacheKey()).toBe('special')
+    expect(groups[0].customDepthMaterial).toBeDefined()
+  })
+
+  it('draws everyone once, however many, and follows them', () => {
+    const { meshes, drawn } = setUp(50)
+    expect(drawn()).toEqual(meshes.map((_, i) => i))
+    meshes[3].parent!.position.x = 99
+    expect(drawn()[3]).toBe(99)
+    expect(drawn()).toHaveLength(50)
+  })
+
+  it('leaves out whoever is hidden, gone, or drawn alone again', () => {
+    const { meshes, crowd, drawn } = setUp(4)
+    meshes[0].parent!.visible = false
+    meshes[1].parent!.removeFromParent()
+    crowd.remove(meshes[2])
+    expect(drawn()).toEqual([3])
+    expect(meshes[2].layers.isEnabled(0)).toBe(true)
+    meshes[0].parent!.visible = true
+    expect(drawn()).toEqual([0, 3])
+  })
+})
+
+describe('fixtures', () => {
+  const setUp = () => {
+    const scene = new Scene()
+    const station = new Builder()
+      .box({ u0: 0, u1: 1, v0: 0, v1: 1, h: 20 }, { color: 0xff0000 })
+      .box({ u0: 0, u1: 1, v0: 0, v1: 1, h: 20 }, { color: 0xffffff, finish: 'glass' })
+      .build(materials)
+    scene.add(station)
+    const fixtures = createFixtures(scene, materials)
+    fixtures.build([station])
+    const batches = () => scene.children.filter((c) => c instanceof BatchedMesh)
+    const update = () => {
+      scene.updateMatrixWorld()
+      fixtures.update()
+    }
+    return { station, fixtures, batches, update }
+  }
+
+  it('follow a station as it shakes and lights up', () => {
+    const { station, batches, update } = setUp()
+    const [batch] = batches()
+    station.position.x = 2
+    setLit(station, true, materials)
+    update()
+    expect(batch.getMatrixAt(0, new Matrix4()).elements[12]).toBe(2)
+    expect((batch.getColorAt(0, new Color()) as Color).r).toBeGreaterThan(1)
+    setLit(station, false, materials)
+    update()
+    expect((batch.getColorAt(0, new Color()) as Color).r).toBe(1)
+  })
+
+  it('take only what is solid, and make way for a new store', () => {
+    const { station, fixtures, batches } = setUp()
+    const solid = station.children.filter((c) => !c.layers.isEnabled(0))
+    expect(solid.map((c) => c.userData.finish)).toEqual(['matte'])
+    expect(batches()).toHaveLength(1)
+    fixtures.build([])
+    expect(batches()).toHaveLength(0)
+  })
+})

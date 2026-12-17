@@ -395,6 +395,16 @@ describe('warehouse shelves', () => {
 })
 
 describe('redrawing', () => {
+  it('keeps the glassware while only what is in it changes', () => {
+    const base = (list: StationStock[]) => list.find((s) => s.kind === 'baseStation')!
+    const before = base(supplyStock(withSupplies({ cans: 3, stockCans: 10 })))
+    const after = base(
+      supplyStock(withSupplies({ cans: 3, stockCans: 10, frontResin: toUnits(2) }))
+    )
+    expect(after.key).not.toBe(before.key)
+    expect(after.solidKey).toBe(before.solidKey)
+  })
+
   it('changes the key only when what is drawn changes', () => {
     const a = supplyStock(withSupplies({ cans: 3, stockCans: 10 }))
     const b = supplyStock(withSupplies({ cans: 3, stockCans: 11 }))

@@ -1,0 +1,222 @@
+import { Group, Mesh, Quaternion, Vector3, type BufferGeometry } from 'three'
+import { SEALED_STATES, canBeHammered, type Can, type Config } from '@/src/sim'
+import { ART_HEIGHTS } from '../artHeights'
+import { baseIngredient, baseLookKey, canPaintLook, parseBaseLookKey } from '../baseLook'
+import { PALETTE, shade } from '../palette'
+import type { Crowd } from './batching'
+import { Builder, type Look } from './builder'
+import type { Finish, Materials } from './materials'
+import {
+  LEVEL_SLOSH,
+  STILL_SURFACE,
+  paintLevel,
+  stepSlosh,
+  stepSurface,
+  type Slosh,
+  type Surface,
+} from './liquid'
+import { createPaintSurface, paintShape } from './paint'
+import { rise } from './space'
+
+/*
+ * A paint can in 3D, showing its state as the 2D art does: open, with what's in it (an unmixed
+ * base's water, resin and powder told apart, or the paint in its own colour), a loose lid sitting
+ * crooked, or a lid hammered flat. The paint rises as it's poured, and moves (`liquid.ts`). Shapes are made once per look and shared.
+ */
+
+const R = 0.14
+const H = ART_HEIGHTS.can
+const STEEL: Look = { color: PALETTE.canLid, finish: 'metal' }
+
+type Parts = { finish: Finish; geometry: BufferGeometry }[]
+
+function shell(b: Builder): void {
+  b.tube({ u: 0, v: 0, r: R, h: H, open: true }, { color: PALETTE.can, finish: 'gloss' })
+  b.tube(
+    { u: 0, v: 0, r: R + 0.003, z0: 7, h: 15, open: true },
+    {
+      color: PALETTE.teal,
+      finish: 'gloss',
+    }
+  )
+  b.ring(0, 0, 1, R, 0.009, STEEL)
+  b.ring(0, 0, H, R - 0.008, 0.014, STEEL)
+  // The inside wall, and the wire handle lying against one side.
+  b.lathe(
+    0,
+    0,
+    [
+      [R - 0.012, H],
+      [R - 0.012, 0],
+    ],
+    { color: shade(PALETTE.canLid, 0.35) }
+  )
+  b.rod([-R - 0.008, 0, H - 4], [-R * 0.75, R * 0.85, H - 13], 0.006, STEEL)
+  b.rod([-R * 0.75, R * 0.85, H - 13], [0, R + 0.025, H - 17], 0.006, STEEL)
+  b.rod([0, R + 0.025, H - 17], [R * 0.75, R * 0.85, H - 13], 0.006, STEEL)
+  b.rod([R * 0.75, R * 0.85, H - 13], [R + 0.008, 0, H - 4], 0.006, STEEL)
+}
+
+function lid(b: Builder): void {
+  b.tube({ u: 0, v: 0, r: R - 0.012, z0: -1, h: 2.5 }, STEEL)
+  b.ring(0, 0, 1.5, R - 0.02, 0.01, STEEL)
+  b.ring(0, 0, 1.4, R * 0.6, 0.005, STEEL)
+}
+
+/** Where an unmixed base's liquids are drawn: the can moves them to their real level. */
+const CONTENTS_Z = H - 4
+
+/** What lies in a can: the bare bottom, or a base's parts before they're mixed. */
+function contents(b: Builder, look: string | null): void {
+  const base = look ? parseBaseLookKey(look) : null
+  const surface = CONTENTS_Z
+  const disc = (r: number, z: number, color: number, u = 0, v = 0) =>
+    b.tube({ u, v, r, z0: z, h: 0.6 }, { color, finish: 'gloss' })
+  if (!base?.water && !base?.resin) disc(R - 0.013, 3, shade(PALETTE.canLid, 0.3))
+  if (base?.water) disc(R - 0.013, surface, shade(baseIngredient('water').color, 0.08))
+  if (base?.resin) {
+    const { color } = baseIngredient('resin')
+    if (base.water) {
+      disc(0.065, surface + 0.5, color, -0.035, 0.01)
+      disc(0.035, surface + 0.5, color, 0.05, 0.05)
+    } else disc(R - 0.013, surface, color)
+  }
+  if (base && base.scoops > 0) {
+    const z = base.water || base.resin ? surface : 3
+    const r = 0.03 + 0.012 * Math.min(4, base.scoops)
+    b.ball(0.04, -0.02, z, r, { color: baseIngredient('powder').color }, 0.6)
+  }
+}
+
+export interface CanModel {
+  group: Group
+  /** Shows the can's state and contents. */
+  update(can: Readonly<Can>): void
+  /**
+   * Moves its paint, once the can is placed for the frame: `pour` is what's being poured in.
+   */
+  animate(pour: { color: number; flow: number } | null, at: CanMoment): void
+  /** The height of what's in it, in world pixels from its bottom (the rim with a lid on). */
+  level(): number
+  destroy(): void
+}
+
+export interface CanMoment {
+  nowMs: number
+  deltaMs: number
+  still: boolean
+}
+
+/** A can faster than this (tiles a second) was put somewhere else, not carried there. */
+const FASTEST = 12
+
+export interface CanModels {
+  create(): CanModel
+  destroy(): void
+}
+
+export function createCanModels(materials: Materials, config: Config, crowd: Crowd): CanModels {
+  const shapes = new Map<string, Parts>()
+  const shape = (key: string, build: (b: Builder) => void): Parts => {
+    let parts = shapes.get(key)
+    if (!parts) {
+      const b = new Builder()
+      build(b)
+      parts = b.geometries()
+      shapes.set(key, parts)
+    }
+    return parts
+  }
+  const empty = (group: Group) => {
+    for (const child of group.children) if (child instanceof Mesh) crowd.remove(child)
+    group.clear()
+  }
+  const fill = (group: Group, parts: Parts) => {
+    empty(group)
+    for (const { finish, geometry } of parts) {
+      const mesh = new Mesh(geometry, materials.get(finish))
+      crowd.add(mesh)
+      group.add(mesh)
+    }
+  }
+  const surfaceShape = paintShape(R - 0.012)
+
+  const facing = new Quaternion()
+  const lean = new Vector3()
+
+  return {
+    create() {
+      const group = new Group()
+      const body = new Group()
+      const inside = new Group()
+      const cover = new Group()
+      const paint = createPaintSurface(surfaceShape, R - 0.012)
+      fill(body, shape('shell', shell))
+      fill(cover, shape('lid', lid))
+      group.add(body, inside, cover, paint.mesh)
+      let drawn = ''
+      let level: number = H
+      let surface: Surface = STILL_SURFACE
+      let streak = 0
+      let slosh: Slosh = LEVEL_SLOSH
+      let last: { x: number; z: number; vx: number; vz: number } | null = null
+      const place = new Vector3()
+      return {
+        group,
+        update(can) {
+          const loose = canBeHammered(can)
+          const sealed = SEALED_STATES.has(can.state)
+          cover.visible = loose || sealed
+          cover.position.set(loose ? 0.03 : 0, rise(H + (loose ? 4 : 0)), 0)
+          cover.rotation.set(loose ? 0.1 : 0, 0, loose ? -0.22 : 0)
+          const look = sealed ? null : canPaintLook(can, config)
+          paint.mesh.visible = look !== null
+          if (look) paint.setPaint(look.color, look.gloss)
+          const depth = paintLevel(can, config)
+          level = sealed ? H : depth
+          paint.mesh.position.y = rise(depth)
+          inside.visible = !sealed && look === null
+          inside.position.y = can.water + can.resin > 0 ? rise(depth - CONTENTS_Z) : 0
+          const key = baseLookKey({ ...can, scoops: can.scoops ?? 0 }) ?? ''
+          if (inside.visible && drawn !== `in/${key}`) {
+            drawn = `in/${key}`
+            fill(
+              inside,
+              shape(drawn, (b) => contents(b, key || null))
+            )
+          }
+        },
+        animate(pour, { nowMs, deltaMs, still }) {
+          if (pour) streak = pour.color
+          surface = stepSurface(surface, pour?.flow ?? 0, deltaMs, still)
+          paint.setMotion(surface, streak, nowMs)
+          if (deltaMs <= 0) return
+          group.getWorldPosition(place)
+          const seconds = deltaMs / 1000
+          const speed = last
+            ? { vx: (place.x - last.x) / seconds, vz: (place.z - last.z) / seconds }
+            : { vx: 0, vz: 0 }
+          const jumped = Math.hypot(speed.vx, speed.vz) > FASTEST
+          const { vx, vz } = jumped || !last ? { vx: 0, vz: 0 } : speed
+          slosh = stepSlosh(slosh, vx - (last?.vx ?? 0), vz - (last?.vz ?? 0), deltaMs, still)
+          last = { x: place.x, z: place.z, vx, vz }
+          // Leaning the way it moves in the store, whichever way the hands holding it are turned.
+          const turn = group.getWorldQuaternion(facing).invert()
+          lean.set(slosh.z, 0, -slosh.x).applyQuaternion(turn)
+          paint.mesh.rotation.set(lean.x, 0, lean.z)
+        },
+        level: () => level,
+        destroy() {
+          for (const part of [body, inside, cover]) empty(part)
+          group.removeFromParent()
+          paint.destroy()
+        },
+      }
+    },
+    destroy() {
+      for (const parts of shapes.values()) for (const { geometry } of parts) geometry.dispose()
+      shapes.clear()
+      surfaceShape.dispose()
+    },
+  }
+}

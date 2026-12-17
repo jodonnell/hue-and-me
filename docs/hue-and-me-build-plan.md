@@ -796,14 +796,14 @@ Code layout:
 
 Each folder may only import from the layers listed for it. Lint and the type checker enforce this (subtask 1.1), so a violation fails the checks.
 
-| Folder         | May import                                | Must not import                                                |
-| -------------- | ----------------------------------------- | -------------------------------------------------------------- |
-| `src/sim/`     | nothing outside itself                    | any other `src/` folder, `react`, `pixi.js`, `peerjs`          |
-| `src/net/`     | `sim` (commands, state types)             | `save`, `session`, `render`, `ui`, `react`, `pixi.js`          |
-| `src/save/`    | `sim`                                     | `net`, `session`, `render`, `ui`, `react`, `pixi.js`, `peerjs` |
-| `src/session/` | `sim`, `net`, `save`                      | `render`, `ui`, `react`, `pixi.js`, `peerjs`                   |
-| `src/render/`  | `sim` (reads state)                       | `net`, `save`, `session`, `ui`, `react`, `peerjs`              |
-| `src/ui/`      | `sim`, `net`, `save`, `session`, `render` | `pixi.js` directly (goes through `render`), `peerjs` directly  |
+| Folder         | May import                                | Must not import                                                         |
+| -------------- | ----------------------------------------- | ----------------------------------------------------------------------- |
+| `src/sim/`     | nothing outside itself                    | any other `src/` folder, `react`, `pixi.js`, `three`, `peerjs`          |
+| `src/net/`     | `sim` (commands, state types)             | `save`, `session`, `render`, `ui`, `react`, `pixi.js`, `three`          |
+| `src/save/`    | `sim`                                     | `net`, `session`, `render`, `ui`, `react`, `pixi.js`, `three`, `peerjs` |
+| `src/session/` | `sim`, `net`, `save`                      | `render`, `ui`, `react`, `pixi.js`, `three`, `peerjs`                   |
+| `src/render/`  | `sim` (reads state)                       | `net`, `save`, `session`, `ui`, `react`, `peerjs`                       |
+| `src/ui/`      | `sim`, `net`, `save`, `session`, `render` | `pixi.js`, `three` directly (go through `render`), `peerjs` directly    |
 
 - `src/sim/` also cannot use browser APIs (`window`, `document`, `localStorage`, `requestAnimationFrame`, ...): it is type-checked without DOM types.
 - `src/sim/` must be deterministic: no `Math.random`, `Date.now` or `performance.now`. Use the seeded RNG and the simulation's tick time. Time and randomness enter only as inputs.
@@ -815,6 +815,7 @@ Each folder may only import from the layers listed for it. Lint and the type che
 ### Rendering and UI split
 
 - **PixiJS (WebGL) draws the game world**: store, characters, customers, cans, machines, and everything attached to world objects: order numbers above customers, patience meters, interaction prompts and highlights, machine progress rings, floating revenue. It also handles sprite-sheet animation, filters (highlight glow, soft shadows, warm tint, high contrast), particles, isometric depth sorting (`zIndex` on sortable containers) and the camera (one container for pan, zoom and screen shake). PixiJS is a renderer only; game rules never live in it. Use the current major version.
+- **Trial (branch `2.5d`): three.js draws the store itself in 3D** (`src/render/three/`), seen by a fixed orthographic camera that matches the isometric projection exactly. PixiJS draws only what's written over it (labels, gauges, bubbles, arrows, screen-edge leaves) on a see-through canvas on top. `&view=2d` in the address draws the flat PixiJS store instead.
 - **The renderer is driven directly, not through React.** `src/render/` owns the Pixi `Application`, reads the latest simulation state each frame (interpolated for the guest) and updates display objects. Do not use `@pixi/react`. React only mounts the canvas element once.
 - **React draws screen-space UI as an HTML overlay** on top of the canvas: the edge HUD, order tickets, menus, lobby, recipe book, purchasing, results, settings, key remapping and save import/export. HTML gives text input, scrolling, focus, clipboard, file pickers, screen-reader support and UI scaling for free.
 - **One small store in `src/session/` bridges the simulation and React.** Components subscribe with `useSyncExternalStore` and selectors, and re-render only when the values they show change (e.g. the round timer once per second, not every frame).

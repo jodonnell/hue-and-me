@@ -1,12 +1,5 @@
 import { Container, Graphics, Text } from 'pixi.js'
-import {
-  PING_ICON,
-  pingTargetPoint,
-  quickMessage,
-  type Config,
-  type GameState,
-  type PlayerId,
-} from '@/src/sim'
+import { PING_ICON, quickMessage, type Config, type GameState, type PlayerId } from '@/src/sim'
 import { ART_HEIGHTS } from './artHeights'
 import type { CharacterLook } from './artKeys'
 import { applyCamera, type Camera } from './camera'
@@ -14,7 +7,13 @@ import type { CustomerView } from './interpolate'
 import { worldToScreen, type ScreenPoint } from './iso'
 import { isoRoundedRect } from './isoShapes'
 import { PALETTE } from './palette'
-import { edgeArrow, type PingMarker } from './pingPlacement'
+import {
+  PING_RING_HALF,
+  edgeArrow,
+  pingFloorPoint,
+  pingRingPulse,
+  type PingMarker,
+} from './pingPlacement'
 import { FONT } from './art/kit'
 
 /*
@@ -25,14 +24,9 @@ import { FONT } from './art/kit'
  * with the same icon and name. Driven every frame from the session's ping list.
  */
 
-/** Half the floor ring's size, in tiles. */
-const RING_HALF = 0.46
 /** Height of the pin's tip above a station or tile, and above a customer's badge (world px). */
 const PIN_LIFT = 96
 const PIN_LIFT_CUSTOMER = ART_HEIGHTS.customerBadge + 54
-/** The ring's pulse: how much it grows (share) and how fast (radians per ms). */
-const RING_PULSE = 0.18
-const RING_PULSE_SPEED = 0.008
 /** Canvas pixels between the edge of the view and an edge arrow. */
 const ARROW_MARGIN = 44
 
@@ -61,7 +55,7 @@ export interface PingViews {
   destroy(): void
 }
 
-function apronColor(look: CharacterLook | undefined): number {
+export function apronColor(look: CharacterLook | undefined): number {
   return look === 'orange' ? PALETTE.orange : PALETTE.teal
 }
 
@@ -88,7 +82,16 @@ export function createPingViews({
   const create = (marker: PingMarker): PingSprites => {
     const color = apronColor(looks[marker.from])
     const ring = new Graphics()
-      .poly(isoRoundedRect(-RING_HALF, -RING_HALF, RING_HALF, RING_HALF, 0, RING_HALF))
+      .poly(
+        isoRoundedRect(
+          -PING_RING_HALF,
+          -PING_RING_HALF,
+          PING_RING_HALF,
+          PING_RING_HALF,
+          0,
+          PING_RING_HALF
+        )
+      )
       .fill({ color, alpha: 0.22 })
       .stroke({ width: 6, color })
     floorLayer.addChild(ring)
@@ -104,29 +107,11 @@ export function createPingViews({
     return { ring, pin, arrow, arrowHead: head }
   }
 
-  const pointFor = (
-    marker: PingMarker,
-    state: GameState,
-    customers: readonly CustomerView[]
-  ): { floor: { x: number; y: number }; customer: string | null } | null => {
-    const { target } = marker
-    // Customers walk: follow them as drawn (between snapshots), not as of the last tick.
-    const view =
-      target.kind === 'customer'
-        ? customers.find((c) => c.id === target.customerId)
-        : target.kind === 'order'
-          ? customers.find((c) => c.orderNumber === target.orderNumber)
-          : undefined
-    if (view) return { floor: { x: view.x, y: view.y }, customer: view.id }
-    const point = pingTargetPoint(state, target, config)
-    return point && { floor: point, customer: null }
-  }
-
   return {
     update({ markers, state, customers, camera, view, time, still, customerTop }) {
       const seen = new Set<number>()
       for (const marker of markers) {
-        const at = pointFor(marker, state, customers)
+        const at = pingFloorPoint(marker, state, customers, config)
         let entry = sprites.get(marker.id)
         if (!at) {
           if (entry) entry.ring.visible = entry.pin.visible = entry.arrow.visible = false
@@ -138,7 +123,7 @@ export function createPingViews({
           sprites.set(marker.id, entry)
         }
         const floor = worldToScreen(at.floor.x, at.floor.y)
-        const pulse = still ? 1 : 1 + RING_PULSE * Math.sin(time * RING_PULSE_SPEED)
+        const pulse = pingRingPulse(time, still)
         entry.ring.visible = true
         entry.ring.position.set(floor.x, floor.y)
         entry.ring.scale.set(pulse)

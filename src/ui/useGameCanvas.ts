@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { mountGameView, type GameViewOptions, type RenderFrame } from '@/src/render'
+import { GRAPHICS_STEPS, mountGameView, type GameViewOptions, type RenderFrame } from '@/src/render'
 import { createKeyboardTracker, type KeyboardInput } from '@/src/session'
 import { hudSpace } from './hudLayout'
+import { flatViewFromUrl, qualityFromUrl, weatherFromUrl } from './startMode'
 import { useHudFrame } from './useHudFrame'
 import { useReducedMotion, useScreenShake, useSettings, useSettingsStore } from './settingsContext'
 
@@ -9,10 +10,10 @@ import { useReducedMotion, useScreenShake, useSettings, useSettingsStore } from 
  * Mounts the Pixi game view in the returned element and plugs the keyboard into `input` while
  * the component is mounted. `options` are read once per `options` object, so pass a stable one
  * (e.g. from `useState` or `useMemo`). The keyboard follows this browser's key bindings and the
- * view its reduced-motion, high-contrast and screen-shake settings, the HUD's room (see
+ * view its graphics, reduced-motion, high-contrast and screen-shake settings, the HUD's room (see
  * `hudLayout.ts`) and `highlightedOrder` (the selected ticket, whose customer is
  * highlighted), all as they are at each moment (no remount when they change).
- * Returns an error message if the view couldn't start, and this player's zoom (the camera shows
+ * Returns whether the store is still loading, an error message if the view couldn't start, and this player's zoom (the camera shows
  * the whole store instead of following them, once the store is bigger than the screen) with a
  * toggle for the zoom key. Local only, like the rest of the camera.
  */
@@ -23,6 +24,7 @@ export function useGameCanvas(
 ) {
   const { ref: hostRef, frame } = useHudFrame<HTMLDivElement>()
   const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
   const settings = useSettingsStore()
   const reduceMotion = useReducedMotion()
   const reduceRef = useRef(reduceMotion)
@@ -65,7 +67,11 @@ export function useGameCanvas(
     if (!host) return
     const keyboard = createKeyboardTracker(window, () => settings.get().bindings)
     input.plug(keyboard)
+    const quality = import.meta.env.DEV ? qualityFromUrl(window.location.href) : null
     const view = mountGameView(host, {
+      flat: flatViewFromUrl(window.location.href),
+      quality: () => quality ?? GRAPHICS_STEPS[settings.get().graphics],
+      weather: import.meta.env.DEV ? weatherFromUrl(window.location.href) : null,
       ...options,
       hud: () => spaceRef.current,
       highContrast: () => contrastRef.current,
@@ -79,7 +85,11 @@ export function useGameCanvas(
     const automation = window as Window & { __hueFrame?: () => RenderFrame }
     if (import.meta.env.DEV) automation.__hueFrame = () => options.source.getFrame()
     let active = true
-    view.ready.catch((reason: unknown) => {
+    const settled = () => {
+      if (active) setLoading(false)
+    }
+    view.ready.then(settled, (reason: unknown) => {
+      settled()
       if (!active) return
       const detail = reason instanceof Error ? reason.message : String(reason)
       setError(`The game view could not start (${detail}). WebGL may be unavailable.`)
@@ -93,5 +103,5 @@ export function useGameCanvas(
     }
   }, [options, input, settings, hostRef])
 
-  return { hostRef, error, zoomedOut, toggleZoom }
+  return { hostRef, loading, error, zoomedOut, toggleZoom }
 }

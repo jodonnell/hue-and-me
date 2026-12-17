@@ -781,7 +781,7 @@ function drawMixer(g: Graphics, body: number, w: number, h: number, advanced: bo
 }
 
 /** The base station's cabinet colour (8.2): a soft sage, apart from the mixer's blue. */
-const BASE_STATION_BODY = 0x8fb8a4
+export const BASE_STATION_BODY = 0x8fb8a4
 
 /**
  * The base station (8.2): a cabinet the mixer's height, the can standing on its top in front of a

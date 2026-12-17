@@ -1,5 +1,6 @@
 import type { Seat, SeatNet } from '@/src/session'
 import { CONFIG, type Config } from '@/src/sim'
+import { WEATHERS, type Weather } from '@/src/render/three/weather'
 
 /*
  * Test shortcuts in the page address, read once when the app opens:
@@ -18,7 +19,9 @@ import { CONFIG, type Config } from '@/src/sim'
  * seconds (10 to 600; after hours becomes a quarter of that, at least 5 s and at most the usual);
  * `&broke` starts a new game with no cash and no supplies, to try the emergency supplier credit;
  * `&stress=N` (1 to 60) keeps N customers in the store while it's open, to measure the frame rate
- * (see `stressArrival` in `src/sim/customers.ts` and `scripts/perf-stress.mjs`).
+ * (see `stressArrival` in `src/sim/customers.ts` and `scripts/perf-stress.mjs`); `&quality=N` (0 to
+ * 4) draws the 3D store at one quality instead of going by how quick the frames are;
+ * `&weather=rain` (or `clear`, `cloudy`, `storm`, `fog`, `snow`) sets the weather outside.
  */
 
 export type StartMode =
@@ -191,4 +194,43 @@ export function devConfigFromUrl(pageUrl: string, dev: boolean, config: Config =
     next = { ...next, days: { ...next.days, openSeconds, afterHoursSeconds } }
   }
   return next
+}
+
+/**
+ * The weather to show every day from `&weather=rain` (any of `WEATHERS`), or `null` for each day's
+ * own. Only `vite dev` reads it, to compare pictures.
+ */
+export function weatherFromUrl(pageUrl: string): Weather | null {
+  try {
+    const wanted = new URL(pageUrl).searchParams.get('weather')
+    return WEATHERS.find((weather) => weather === wanted) ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The quality to draw the 3D store at from `&quality=N` (0, everything, to 4, the plainest: the
+ * steps of `QUALITY_STEPS` in `src/render/three/quality.ts`), or `null` to leave it automatic. Only
+ * `vite dev` reads it, to compare pictures.
+ */
+export function qualityFromUrl(pageUrl: string): number | null {
+  try {
+    const values = new URL(pageUrl).searchParams.getAll('quality')
+    return values.length === 1 && /^[0-4]$/.test(values[0]) ? Number(values[0]) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whether the page address asks for the flat store (`&view=2d`, in any game and any build): the
+ * PixiJS sprites instead of the 3D store, to compare them or for a weak graphics card.
+ */
+export function flatViewFromUrl(pageUrl: string): boolean {
+  try {
+    return new URL(pageUrl).searchParams.get('view') === '2d'
+  } catch {
+    return false
+  }
 }

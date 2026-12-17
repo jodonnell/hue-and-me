@@ -1,4 +1,4 @@
-import { Container, Graphics, Text } from 'pixi.js'
+import { Container, Graphics, type BitmapText } from 'pixi.js'
 import { CONFIG, type Config, type GameState, type PlayerId } from '@/src/sim'
 import { ART_HEIGHTS } from './artHeights'
 import { applyCamera, type Camera, type Insets, type Rect } from './camera'
@@ -28,7 +28,7 @@ import {
   type OrderBubble,
 } from './orderBubbles'
 import { PALETTE } from './palette'
-import { FONT } from './art/kit'
+import { createWords } from './words'
 
 /*
  * Draws the order bubbles and 6.4's thinking bubbles (`orderBubbles.ts`) in screen space, over
@@ -56,7 +56,7 @@ interface OrderSprites extends Sprites {
   ring: Graphics
   glow: Graphics
   face: Graphics
-  number: Text
+  number: BitmapText
   cells: Container
   contentKey: string
   ringKey: string
@@ -65,7 +65,7 @@ interface OrderSprites extends Sprites {
 
 interface ThinkingSprites extends Sprites {
   kind: 'thinking'
-  text: Text
+  text: BitmapText
 }
 
 export interface OrderBubbleViews {
@@ -95,12 +95,8 @@ export interface OrderBubbleViews {
   destroy(): void
 }
 
-function text(size: number, weight: '700' | '800' = '700'): Text {
-  return new Text({
-    text: '',
-    resolution: 2,
-    style: { fontFamily: FONT, fontSize: size, fontWeight: weight, fill: PALETTE.ink },
-  })
+function text(size: number, weight: '700' | '800' = '700'): BitmapText {
+  return createWords('', { size, weight, fill: PALETTE.ink })
 }
 
 /** The tail from the box's edge to the tip (its origin, at the root's origin). */

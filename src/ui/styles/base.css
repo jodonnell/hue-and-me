@@ -234,9 +234,31 @@
   position: fixed;
   inset: 0;
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
   margin: 0;
   font-weight: 700;
+  color: var(--ink);
+  background: var(--cream);
+  /* Over the game and its panels, which aren't ready to use yet. */
+  z-index: 5;
+}
+
+/* (Only turned, which browsers go on doing while the page itself is busy loading.) */
+.loading-ring {
+  width: 52px;
+  height: 52px;
+  border: 7px solid rgb(0 0 0 / 12%);
+  border-top-color: var(--teal);
+  border-radius: 50%;
+  animation: loading-turn 0.9s linear infinite;
+}
+
+@keyframes loading-turn {
+  to {
+    transform: rotate(1turn);
+  }
 }
 
 .local-test {

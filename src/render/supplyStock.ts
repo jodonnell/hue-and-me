@@ -107,6 +107,8 @@ export interface StationStock {
   size: number
   /** Changes whenever anything drawn changes (what's drawn is redrawn only then). */
   key: string
+  /** The same, but for how full its canisters and containers are: they drain with every pour. */
+  solidKey: string
 }
 
 /** Colour of each sheen's band on its tubs and cases (render only). */
@@ -350,15 +352,16 @@ function finish(
   spots: StockSpot[],
   tanks: BaseTank[] = []
 ): StationStock {
-  const key = [
+  const solidKey = [
     kind,
     station.width,
     station.height,
     spots.map((s) => `${s.product}${s.filled ? 1 : 0}`).join(),
-    tubes.map((t) => `${t.ingredient}${t.fraction.toFixed(3)}`).join(),
-    tanks.map((t) => `${t.id}${t.fraction.toFixed(3)}`).join(),
+    tubes.map((t) => t.ingredient).join(),
+    tanks.map((t) => t.id).join(),
     station.facing,
   ].join('/')
+  const key = [solidKey, ...[...tubes, ...tanks].map((t) => t.fraction.toFixed(3))].join('/')
   return {
     stationId: station.id,
     kind,
@@ -369,6 +372,7 @@ function finish(
     tanks,
     size,
     key,
+    solidKey,
   }
 }
 

@@ -276,12 +276,21 @@ describe('parseSettings (untrusted stored values)', () => {
     })
     store.update({ highContrast: true })
     expect(JSON.parse(storage.getItem(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
-      version: 5,
+      version: 6,
       highContrast: true,
     })
     // Reset all turns high contrast off again.
     store.resetAll()
     expect(store.get().highContrast).toBe(false)
+  })
+
+  it('keeps the graphics choice (version 6); older and odd ones get auto, and `miniature` is gone', () => {
+    const defaults = { graphics: 'auto' }
+    expect(parseSettings({ version: 5, muted: true })).toMatchObject({ ...defaults, muted: true })
+    expect(parseSettings({ graphics: 'ultra' })).toMatchObject(defaults)
+    const stored = parseSettings({ graphics: 'low', miniature: true })
+    expect(stored.graphics).toBe('low')
+    expect(stored).not.toHaveProperty('miniature')
   })
 
   it('keeps mute (version 4); older settings come back unmuted', () => {
@@ -294,7 +303,7 @@ describe('parseSettings (untrusted stored values)', () => {
     expect(store.get()).toMatchObject({ muted: false, masterVolume: 40, effectsVolume: 60 })
     store.update({ muted: true })
     expect(JSON.parse(storage.getItem(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
-      version: 5,
+      version: 6,
       muted: true,
     })
     expect(createSettingsStore(storage).get().muted).toBe(true)
@@ -310,7 +319,7 @@ describe('parseSettings (untrusted stored values)', () => {
     expect(store.get()).toMatchObject({ tutorialSeen: false, muted: true })
     store.update({ tutorialSeen: true })
     expect(JSON.parse(storage.getItem(SETTINGS_CONFIG.storageKey)!)).toMatchObject({
-      version: 5,
+      version: 6,
       tutorialSeen: true,
     })
     store.resetAll()

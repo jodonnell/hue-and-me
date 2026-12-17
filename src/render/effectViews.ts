@@ -95,7 +95,12 @@ function easeOutBack(t: number): number {
   return 1 + (c + 1) * u * u * u + c * u * u
 }
 
-export function createEffectViews(layer: Container, config: Config = CONFIG): EffectViews {
+/** `pours`: draw poured paint here, as drops (the 3D store draws its own streams). */
+export function createEffectViews(
+  layer: Container,
+  config: Config = CONFIG,
+  { pours = true } = {}
+): EffectViews {
   const tracker = createEffectTracker(config)
   const sparkCap = EFFECTS_CONFIG.maxActive * EFFECTS_CONFIG.sparks.count
   const sparks: Graphics[] = []
@@ -265,7 +270,7 @@ export function createEffectViews(layer: Container, config: Config = CONFIG): Ef
       }
       for (let i = sparkIndex; i < sparks.length; i++) sparks[i].visible = false
       for (let i = checkIndex; i < checks.length; i++) checks[i].visible = false
-      drawStreams(state, nowMs, still)
+      if (pours) drawStreams(state, nowMs, still)
     },
     destroy() {
       for (const g of sparks) g.destroy()

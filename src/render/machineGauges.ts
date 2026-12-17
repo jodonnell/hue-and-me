@@ -1,4 +1,4 @@
-import { Container, Graphics, Text } from 'pixi.js'
+import { Container, Graphics, type BitmapText } from 'pixi.js'
 import {
   CONFIG,
   productionOpen,
@@ -19,7 +19,7 @@ import {
 import { baseIngredient } from './baseLook'
 import { PALETTE } from './palette'
 import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
-import { FONT } from './art/kit'
+import { createWords } from './words'
 
 /*
  * What the lid station and the shaker show above them (Mixing spec steps 4 and 5), drawn from
@@ -68,7 +68,7 @@ export interface StationOffset {
 interface LidEntry {
   root: Container
   bar: Graphics
-  label: Text
+  label: BitmapText
   labelText: string
   effects: Graphics
   canId: string
@@ -82,7 +82,7 @@ interface ShakerEntry {
   /** The cream pill behind the clock and the words. */
   pill: Graphics
   clock: Graphics
-  label: Text
+  label: BitmapText
   labelText: string
   drawnKey: string
 }
@@ -101,10 +101,6 @@ export interface MachineGauges {
   destroy(): void
 }
 
-function textStyle(size: number, weight: '400' | '700' = '700') {
-  return { fontFamily: FONT, fontSize: size, fontWeight: weight, fill: PALETTE.ink }
-}
-
 function anchorAbove(station: Readonly<Station>, slot: number, lift: number) {
   const spot = slotSpot(station, slot)
   return worldToScreen(spot.x, spot.y, spot.z + lift)
@@ -121,7 +117,7 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
       const root = new Container()
       const effects = new Graphics()
       const bar = new Graphics()
-      const label = new Text({ text: '', resolution: 2, style: textStyle(17) })
+      const label = createWords('', { size: 17, fill: PALETTE.ink })
       label.anchor.set(0.5, 1)
       root.addChild(effects, bar, label)
       layer.addChild(root)
@@ -137,7 +133,7 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
       const root = new Container()
       const pill = new Graphics()
       const clock = new Graphics()
-      const label = new Text({ text: '', resolution: 2, style: textStyle(17) })
+      const label = createWords('', { size: 17, fill: PALETTE.ink })
       label.anchor.set(0, 0.5)
       root.addChild(pill, clock, label)
       layer.addChild(root)
@@ -147,7 +143,7 @@ export function createMachineGauges(layer: Container, config: Config = CONFIG): 
     return entry
   }
 
-  function setLabel(entry: { label: Text; labelText: string }, text: string) {
+  function setLabel(entry: { label: BitmapText; labelText: string }, text: string) {
     if (entry.labelText === text) return
     entry.labelText = text
     entry.label.text = text

@@ -10,21 +10,21 @@ import { ESLint, type Linter } from 'eslint'
 type Layer = 'sim' | 'net' | 'save' | 'session' | 'render' | 'ui'
 
 const LAYERS: readonly Layer[] = ['sim', 'net', 'save', 'session', 'render', 'ui']
-const PACKAGES = ['react', 'pixi.js', 'peerjs'] as const
+const PACKAGES = ['react', 'pixi.js', 'three', 'peerjs'] as const
 type Package = (typeof PACKAGES)[number]
 
 const TABLE: Record<Layer, { mayImport: Layer[]; bannedPackages: Package[] }> = {
-  sim: { mayImport: [], bannedPackages: ['react', 'pixi.js', 'peerjs'] },
-  net: { mayImport: ['sim'], bannedPackages: ['react', 'pixi.js'] },
-  save: { mayImport: ['sim'], bannedPackages: ['react', 'pixi.js', 'peerjs'] },
+  sim: { mayImport: [], bannedPackages: ['react', 'pixi.js', 'three', 'peerjs'] },
+  net: { mayImport: ['sim'], bannedPackages: ['react', 'pixi.js', 'three'] },
+  save: { mayImport: ['sim'], bannedPackages: ['react', 'pixi.js', 'three', 'peerjs'] },
   session: {
     mayImport: ['sim', 'net', 'save'],
-    bannedPackages: ['react', 'pixi.js', 'peerjs'],
+    bannedPackages: ['react', 'pixi.js', 'three', 'peerjs'],
   },
   render: { mayImport: ['sim'], bannedPackages: ['react', 'peerjs'] },
   ui: {
     mayImport: ['sim', 'net', 'save', 'session', 'render'],
-    bannedPackages: ['pixi.js', 'peerjs'],
+    bannedPackages: ['pixi.js', 'three', 'peerjs'],
   },
 }
 
@@ -32,6 +32,7 @@ const TABLE: Record<Layer, { mayImport: Layer[]; bannedPackages: Package[] }> = 
 const PACKAGE_SPECIFIERS: Record<Package, string[]> = {
   react: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'],
   'pixi.js': ['pixi.js', 'pixi.js/unsafe-eval', '@pixi/sound'],
+  three: ['three', 'three/addons/environments/RoomEnvironment.js'],
   peerjs: ['peerjs'],
 }
 

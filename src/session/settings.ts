@@ -28,6 +28,10 @@ import { createNotifier } from './viewStore'
 
 export type ReducedMotionSetting = 'system' | 'on' | 'off'
 
+/** How much the 3D store draws: by how quick the frames are, or always the same. */
+export const GRAPHICS_SETTINGS = ['auto', 'high', 'medium', 'low'] as const
+export type GraphicsSetting = (typeof GRAPHICS_SETTINGS)[number]
+
 export interface Settings {
   bindings: KeyBindings
   /**
@@ -43,6 +47,7 @@ export interface Settings {
   muted: boolean
   /** Size of the HTML overlay (menus, HUD), in percent: one of `SETTINGS_CONFIG.uiScales`. */
   uiScale: number
+  graphics: GraphicsSetting
   /** Drop bobbing, pulsing and transitions: follow the system setting, or always on or off. */
   reducedMotion: ReducedMotionSetting
   /**
@@ -85,8 +90,9 @@ export const SETTINGS_CONFIG = {
    * 3: high contrast and screen shake (older settings get their defaults). 4: mute (older
    * settings aren't muted). 5: the tutorial nudge and warehouse tip markers (older settings
    * haven't seen either). The warehouse tip is gone (6.1): a stored `warehouseTipSeen` is ignored.
+   * 6: graphics (older settings get auto).
    */
-  version: 5,
+  version: 6,
   /** Longest stored value read back, in characters (far above what is written). */
   maxStoredChars: 16 * 1024,
   /** Most keys one action can have (a main key and a second key). */
@@ -105,6 +111,7 @@ export const DEFAULT_SETTINGS: Settings = {
   effectsVolume: 80,
   muted: false,
   uiScale: 100,
+  graphics: 'auto',
   reducedMotion: 'system',
   highContrast: false,
   screenShake: true,
@@ -402,6 +409,7 @@ export function parseSettings(value: unknown): Settings {
   const get = (key: string): unknown => (Object.hasOwn(value, key) ? value[key] : undefined)
   const d = DEFAULT_SETTINGS
   const uiScale = get('uiScale')
+  const graphics = get('graphics')
   const reducedMotion = get('reducedMotion')
   const name = get('playerName')
   const apron = get('apron')
@@ -417,6 +425,7 @@ export function parseSettings(value: unknown): Settings {
       typeof uiScale === 'number' && SETTINGS_CONFIG.uiScales.includes(uiScale)
         ? uiScale
         : d.uiScale,
+    graphics: GRAPHICS_SETTINGS.find((g) => g === graphics) ?? d.graphics,
     reducedMotion:
       reducedMotion === 'on' || reducedMotion === 'off' || reducedMotion === 'system'
         ? reducedMotion

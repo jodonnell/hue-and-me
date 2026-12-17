@@ -5,6 +5,7 @@ import { APRONS, CONFIG, cleanName, type Apron, type LobbyPlayer } from '@/src/s
 import { ConnectionDetails } from './ConnectionDetails'
 import { ReadyControl, type ReadyMark } from './ReadyControl'
 import { useSettingsStore } from './settingsContext'
+import { StoreLoading } from './StoreLoading'
 
 interface LobbyScreenProps {
   lobby: OnlineLobby | HostLobby
@@ -38,7 +39,7 @@ export function LobbyScreen({ lobby, pageUrl, onLeave }: LobbyScreenProps) {
   }
   if (view.game) {
     return (
-      <Suspense fallback={<p className="loading">Loading the store…</p>}>
+      <Suspense fallback={<StoreLoading />}>
         <OnlineGameScreen
           game={view.game}
           view={view}

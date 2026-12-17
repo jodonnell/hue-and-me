@@ -20,7 +20,7 @@ const mounted: GameViewOptions[] = []
 vi.mock('@/src/render', () => ({
   mountGameView: (_host: HTMLElement, options: GameViewOptions) => {
     mounted.push(options)
-    return { ready: Promise.resolve(), destroy: () => {} }
+    return { ready: new Promise<void>(() => {}), destroy: () => {} }
   },
 }))
 

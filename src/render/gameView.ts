@@ -63,15 +63,19 @@ import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
 import { isoCircleRadii } from './isoShapes'
 import { createSupplyViews } from './supplyViews'
 import { createSupplyStockViews } from './supplyStockViews'
+import { prepareWords } from './words'
 import { createMachineGauges } from './machineGauges'
 import { mixerIcons } from './machineIcons'
 import { PALETTE, mix, shade } from './palette'
 import type { PingMarker } from './pingPlacement'
-import { createPingViews } from './pingViews'
+import { apronColor, createPingViews } from './pingViews'
 import { createOrderBubbleViews } from './orderBubbleViews'
 import { cameraTargets, playArea } from './playArea'
 import { createShaker } from './screenShake'
 import { highlightedCustomer } from './ticketHighlight'
+import { planFloorMarks } from './three/floorMarks'
+import { createStore3d, type Store3d } from './three/store3d'
+import type { Weather } from './three/weather'
 import { ART_HEIGHTS } from './artHeights'
 import {
   customerPose,
@@ -141,6 +145,18 @@ export interface GameViewOptions {
    * frame; pass false with reduced motion. Default: off.
    */
   screenShake?: () => boolean
+  /**
+   * Draw the store flat, as PixiJS sprites, instead of in 3D with three.js (also what happens if
+   * three.js can't start). Default: in 3D.
+   */
+  flat?: boolean
+  /**
+   * The step of `QUALITY_STEPS` (`three/quality.ts`) to draw the 3D store at, read every frame, or
+   * `null` to go by how quick the frames are. Default: by the frames.
+   */
+  quality?: () => number | null
+  /** The weather outside the 3D store, every day. Default: each day's own (`weatherOn`). */
+  weather?: Weather | null
   config?: Config
 }
 
@@ -151,7 +167,7 @@ export interface HudSpace {
 }
 
 export interface GameView {
-  /** Settles once the canvas is up (or rejects if Pixi can't start, e.g. without WebGL). */
+  /** Settles once the store has been drawn, or the view destroyed (or rejects if Pixi can't start, e.g. without WebGL). */
   readonly ready: Promise<void>
   /** Stops drawing and removes the canvas. Safe to call at any time, any number of times. */
   destroy(): void
@@ -181,6 +197,8 @@ export function mountGameView(host: HTMLElement, options: GameViewOptions): Game
   const app = new Application()
   let destroyed = false
   let stopScene: (() => void) | null = null
+  let onDrawn = () => {}
+  const drawn = new Promise<void>((resolve) => (onDrawn = resolve))
 
   const ready = app
     .init({
@@ -189,6 +207,8 @@ export function mountGameView(host: HTMLElement, options: GameViewOptions): Game
       autoDensity: true,
       resolution: window.devicePixelRatio || 1,
       background: PALETTE.background,
+      // See-through over the 3D store; `startScene` fills it in when drawing the store flat.
+      backgroundAlpha: 0,
       preference: 'webgl',
     })
     .then(
@@ -199,7 +219,8 @@ export function mountGameView(host: HTMLElement, options: GameViewOptions): Game
           return
         }
         host.appendChild(app.canvas)
-        stopScene = startScene(app, options)
+        stopScene = startScene(app, host, options, onDrawn)
+        return drawn
       },
       (error: unknown) => {
         // Pixi couldn't start (e.g. no WebGL): free whatever it set up before failing.
@@ -217,6 +238,7 @@ export function mountGameView(host: HTMLElement, options: GameViewOptions): Game
     destroy() {
       if (destroyed) return
       destroyed = true
+      onDrawn()
       if (stopScene) {
         stopScene()
         stopScene = null
@@ -255,13 +277,53 @@ interface DoorView {
 /** The leaves' depth footprint across the doorway's row (behind the wall they slide into). */
 const DOOR_LEAF_ROWS = { minY: 0.4, maxY: 0.5 }
 
-function startScene(app: Application, options: GameViewOptions): () => void {
+/** The 3D store under the labels, or `null` to draw it flat (asked to, or three.js can't start). */
+function startStore3d(
+  host: HTMLElement,
+  canvas: HTMLCanvasElement,
+  options: GameViewOptions,
+  setup: Parameters<typeof createStore3d>[1]
+): Store3d | null {
+  if (options.flat) return null
+  try {
+    const store3d = createStore3d(host, setup)
+    // The labels' canvas goes over it.
+    canvas.style.position = 'absolute'
+    canvas.style.inset = '0'
+    host.appendChild(canvas)
+    return store3d
+  } catch (error) {
+    console.warn('The 3D store could not start; drawing it flat.', error)
+    return null
+  }
+}
+
+/** Starts drawing, calling `onDrawn` after every frame with the store in it. Returns how to stop. */
+function startScene(
+  app: Application,
+  host: HTMLElement,
+  options: GameViewOptions,
+  onDrawn: () => void
+): () => void {
   const config = options.config ?? CONFIG
   const names = { ...DEFAULT_NAMES, ...options.playerNames }
   const looks = { ...DEFAULT_LOOKS, ...options.looks }
-  const atlas = createArtAtlas(app.renderer)
+  prepareWords(app.renderer)
   const reducedMotion = options.reducedMotion ?? (() => false)
   let still = false
+
+  const store3d = startStore3d(host, app.canvas, options, {
+    config,
+    looks,
+    quality: options.quality,
+    weather: options.weather,
+  })
+  // See-through over the 3D store (which has its own background): clear to nothing, black too, since
+  // the browser adds a see-through canvas's colour to what's under it.
+  // (The alpha goes last: setting a colour makes it solid again.)
+  if (store3d) app.renderer.background.color = 0x000000
+  app.renderer.background.alpha = store3d ? 0 : 1
+  const atlas = createArtAtlas(app.renderer, store3d !== null)
 
   // The world container is the camera: it is scaled and moved to fit the store in the canvas.
   const world = new Container()
@@ -285,6 +347,9 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     lampLayer,
     lighting.bulbs
   )
+  // In 3D the flat store isn't drawn, but its sprites still say where things are on screen, which
+  // is what the labels over them go by.
+  storeLayer.renderable = store3d === null
   world.addChild(storeLayer, labelLayer)
   const localId = options.localPlayerId ?? 'p1'
   // Over the store, outside the camera: the customers' order bubbles; over them the arrows and
@@ -325,7 +390,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
   // 6.5: the cans, tubs, canisters and cases standing on the supplies, following their stock.
   const stockViews = createSupplyStockViews(objectLayer, config)
   // Sparks, checkmarks, bouncing cans and paint pouring.
-  const effects = createEffectViews(labelLayer, config)
+  const effects = createEffectViews(labelLayer, config, { pours: store3d === null })
   // The front door's sliding glass leaves.
   let doors: DoorView[] = []
 
@@ -380,6 +445,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       warmFilter.saturate(0.12, true)
     }
     lighting.setAmbience(ambience)
+    store3d?.setAmbience(ambience)
     // The lamps' bulbs go dark with their glow (at lights out).
     lampLayer.tint = mix(0x4a4d5e, 0xffffff, Math.min(1, ambience.lamps))
   }
@@ -391,6 +457,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
 
   function buildLayout(next: StoreLayout): void {
     layout = next
+    store3d?.build(next)
     for (const child of floorLayer.removeChildren()) child.destroy()
     for (const { sprite } of statics) sprite.destroy()
     for (const { front, middle } of stationSprites.values()) {
@@ -493,7 +560,9 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     contrastOn = on
     storeLayer.filters = on ? [contrastFilter] : [warmFilter]
     lighting.setEnabled(!on)
-    app.renderer.background.color = on ? HIGH_CONTRAST_BACKGROUND : PALETTE.background
+    if (!store3d) {
+      app.renderer.background.color = on ? HIGH_CONTRAST_BACKGROUND : PALETTE.background
+    }
   }
 
   /**
@@ -573,7 +642,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       timeMs: ticker.lastTime,
       still,
     })
-    entry.carryOffset = entry.figure.carryOffset()
+    // In 3D things are held out in front, whichever of the eight ways they face.
+    entry.carryOffset = store3d?.carryOffset(view.id) ?? entry.figure.carryOffset()
     const bob = entry.figure.bob()
     entry.label.position.set(p.x, p.y - ART_HEIGHTS.nameLabel - bob)
     // Nearer players' labels overlap further ones'.
@@ -710,6 +780,8 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       if (can.location.kind === 'player') carriers.add(can.location.playerId)
     }
     for (const p of frame.current.players) if (p.carrying !== null) carriers.add(p.id)
+    const pose = { deltaMs: ticker.deltaMS, nowMs: ticker.lastTime, still }
+    store3d?.posePlayers(views, carriers, pose)
     for (const view of views) updatePlayer(view, carriers.has(view.id), ticker)
     for (const [id, entry] of players) {
       const visible = views.some((v) => v.id === id)
@@ -727,6 +799,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     }
     const customerViews = interpolateCustomers(frame, config)
     const customerBodies = updateCustomers(customerViews, ticker)
+    store3d?.poseCustomers(customerViews, pose)
     customerViews.forEach((view, index) => {
       moverSprites.push(customerBodies[index])
       movers.push(playerFootprint(view.x, view.y, halfSize))
@@ -769,12 +842,16 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       still,
       customerTop: bubbleTopWorld,
     })
-    marks.updateTicket(highlightedCustomer(customerViews, highlightedOrder()), ticker.lastTime)
-    depthSorter.order(movers).forEach((index, rank) => {
-      const sprite =
-        index < statics.length ? statics[index].sprite : moverSprites[index - statics.length]
-      sprite.zIndex = rank
-    })
+    const ticket = highlightedCustomer(customerViews, highlightedOrder())
+    marks.updateTicket(ticket, ticker.lastTime)
+    // (In 3D nothing that's sorted is seen.)
+    if (!store3d) {
+      depthSorter.order(movers).forEach((index, rank) => {
+        const sprite =
+          index < statics.length ? statics[index].sprite : moverSprites[index - statics.length]
+        sprite.zIndex = rank
+      })
+    }
     for (const entry of players.values()) entry.figure.syncDepth()
     for (const entry of customers.values()) entry.figure.syncDepth()
 
@@ -804,10 +881,13 @@ function startScene(app: Application, options: GameViewOptions): () => void {
       player: (id) => players.get(id),
       station: (id) => stationSprites.get(id),
     })
-    stockViews.update(frame.current, (id) => {
-      const sprite = stationSprites.get(id)?.sprite
-      return sprite ? { x: sprite.x, y: sprite.y, zIndex: sprite.zIndex } : undefined
-    })
+    // (In 3D it would be drawn anew with every drop poured, unseen: no label goes by it.)
+    if (!store3d) {
+      stockViews.update(frame.current, (id) => {
+        const sprite = stationSprites.get(id)?.sprite
+        return sprite ? { x: sprite.x, y: sprite.y, zIndex: sprite.zIndex } : undefined
+      })
+    }
     supplies.update(
       frame.current,
       (id) => {
@@ -840,6 +920,30 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     const marked = markedFocus(focus)
     marks.updateFocus(marked, ticker.deltaMS)
     marks.updateTutorial(frame.current, marked, ticker.lastTime)
+    const drawn = store3d?.draw({
+      state: frame.current,
+      camera: { scale: world.scale.x, offsetX: world.x, offsetY: world.y },
+      view: { width: app.screen.width, height: app.screen.height },
+      doors,
+      offsets,
+      marks: planFloorMarks({
+        state: frame.current,
+        customers: customerViews,
+        focus: marked,
+        ticket,
+        pings: pingMarkers(),
+        pingColor: (from) => apronColor(looks[from]),
+        localId,
+        nowMs: ticker.lastTime,
+        still,
+        config,
+      }),
+      focusStation: marked?.stationId ?? null,
+      highContrast: contrastOn,
+      still,
+      nowMs: ticker.lastTime,
+    })
+    if (drawn !== false) onDrawn()
   }
 
   function setFrame(sprite: Sprite, key: ArtKey): void {
@@ -861,6 +965,7 @@ function startScene(app: Application, options: GameViewOptions): () => void {
     cans.destroy()
     shelfMarks = []
     lighting.destroy()
+    store3d?.destroy()
     app.destroy(true, { children: true })
     marks.destroy()
     contrastFilter.destroy()

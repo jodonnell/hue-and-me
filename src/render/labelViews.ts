@@ -1,4 +1,4 @@
-import { Text, type Container, type Sprite } from 'pixi.js'
+import type { BitmapText, Container, Sprite } from 'pixi.js'
 import type { StationView } from './canViews'
 import type { CanTag, ShelfCard } from './canTags'
 import type { MoneyFloatView } from './deliveryViews'
@@ -6,10 +6,9 @@ import { worldToScreen } from './iso'
 import type { MixerIcon } from './machineIcons'
 import { createKeyedViews } from './keyedViews'
 import { ART_HEIGHTS } from './artHeights'
-import { PALETTE } from './palette'
 import { createCanTag, createMixerIcon, createShelfCard } from './pillLabels'
 import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
-import { FONT } from './art/kit'
+import { createMoney } from './words'
 
 /*
  * The labels over the store, drawn from sim state each frame and each rebuilt when what it says
@@ -65,7 +64,7 @@ export function createLabelViews(layer: Container): LabelViews {
   const tags = createKeyedViews<string, Container>(destroyLabel)
   const card = createKeyedViews<'card', Container>(destroyLabel)
   const icons = createKeyedViews<string, Container>(destroyLabel)
-  const floats = createKeyedViews<number, Text>((text) => text.destroy())
+  const floats = createKeyedViews<number, BitmapText>((text) => text.destroy())
 
   /** Where a can's tag stands: just above the can, raised a row if asked. */
   const tagPosition = (sprite: Sprite, raised: boolean) => ({
@@ -128,17 +127,7 @@ export function createLabelViews(layer: Container): LabelViews {
     updateMoneyFloats(list, still) {
       for (const view of list) {
         const text = floats.use(view.id, '', () => {
-          const made = new Text({
-            text: view.text,
-            resolution: 2,
-            style: {
-              fontFamily: FONT,
-              fontSize: 30,
-              fontWeight: '800',
-              fill: view.kind === 'sale' ? PALETTE.money : PALETTE.tip,
-              stroke: { color: PALETTE.cream, width: 6 },
-            },
-          })
+          const made = createMoney(view.text, view.kind === 'sale' ? 'sale' : 'tip')
           made.anchor.set(0.5, 1)
           layer.addChild(made)
           return made

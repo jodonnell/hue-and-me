@@ -3,6 +3,9 @@ import {
   brokeFromUrl,
   startCashFromUrl,
   dayLengthFromUrl,
+  flatViewFromUrl,
+  qualityFromUrl,
+  weatherFromUrl,
   devConfigFromUrl,
   hasStartParams,
   startDayFromUrl,
@@ -198,5 +201,34 @@ describe('dev day shortcuts', () => {
     expect(devConfigFromUrl(url, false)).toBe(CONFIG)
     expect(CONFIG.debug.stressCustomers).toBe(0)
     expect(withoutStartParams(url)).toBe('https://example.com/')
+  })
+})
+
+describe('weatherFromUrl', () => {
+  it('reads a weather there is, and nothing else', () => {
+    expect(weatherFromUrl('http://x.test/?solo&weather=snow')).toBe('snow')
+    for (const url of ['http://x.test/?solo', 'http://x.test/?weather=frogs', 'not a url']) {
+      expect(weatherFromUrl(url)).toBeNull()
+    }
+  })
+})
+
+describe('qualityFromUrl', () => {
+  it('reads a step of the quality, and nothing else', () => {
+    expect(qualityFromUrl('http://x.test/?solo&quality=0')).toBe(0)
+    expect(qualityFromUrl('http://x.test/?solo&quality=4')).toBe(4)
+    for (const query of ['', '&quality', '&quality=5', '&quality=-1', '&quality=1&quality=2']) {
+      expect(qualityFromUrl(`http://x.test/?solo${query}`)).toBeNull()
+    }
+    expect(qualityFromUrl('not a url')).toBeNull()
+  })
+})
+
+describe('flatViewFromUrl', () => {
+  it('is on only for view=2d', () => {
+    expect(flatViewFromUrl('http://x.test/?solo&view=2d')).toBe(true)
+    expect(flatViewFromUrl('http://x.test/?solo')).toBe(false)
+    expect(flatViewFromUrl('http://x.test/?view=3d')).toBe(false)
+    expect(flatViewFromUrl('not a url')).toBe(false)
   })
 })

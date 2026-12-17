@@ -16,7 +16,7 @@ import '../../src/ui/OnlineGameScreen'
 
 // The real game screen runs; only the Pixi view (WebGL) is left out.
 vi.mock('@/src/render', () => ({
-  mountGameView: () => ({ ready: Promise.resolve(), destroy: () => {} }),
+  mountGameView: () => ({ ready: new Promise<void>(() => {}), destroy: () => {} }),
 }))
 
 /**

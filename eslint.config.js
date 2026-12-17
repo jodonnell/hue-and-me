@@ -20,18 +20,19 @@ const SOURCE_EXTENSIONS = '{ts,tsx,js,jsx,mjs,cjs,mts,cts}'
  * `//` are refused outright, since they could dodge the folder match.
  */
 const LAYERS = {
-  sim: { allows: [], bans: ['react', 'pixi.js', 'peerjs'] },
-  net: { allows: ['sim'], bans: ['react', 'pixi.js'] },
-  save: { allows: ['sim'], bans: ['react', 'pixi.js', 'peerjs'] },
-  session: { allows: ['sim', 'net', 'save'], bans: ['react', 'pixi.js', 'peerjs'] },
+  sim: { allows: [], bans: ['react', 'pixi.js', 'three', 'peerjs'] },
+  net: { allows: ['sim'], bans: ['react', 'pixi.js', 'three'] },
+  save: { allows: ['sim'], bans: ['react', 'pixi.js', 'three', 'peerjs'] },
+  session: { allows: ['sim', 'net', 'save'], bans: ['react', 'pixi.js', 'three', 'peerjs'] },
   render: { allows: ['sim'], bans: ['react', 'peerjs'] },
-  ui: { allows: ['sim', 'net', 'save', 'session', 'render'], bans: ['pixi.js', 'peerjs'] },
+  ui: { allows: ['sim', 'net', 'save', 'session', 'render'], bans: ['pixi.js', 'three', 'peerjs'] },
 }
 
 /** Import-source regexes for each banned package, including subpaths and sibling packages. */
 const PACKAGE_PATTERNS = {
   react: '^react(?:-dom)?(?:/|$)',
   'pixi.js': '^(?:pixi\\.js(?:/|$)|@pixi/)',
+  three: '^three(?:/|$)',
   peerjs: '^peerjs(?:/|$)',
 }
 
