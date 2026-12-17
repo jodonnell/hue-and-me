@@ -1,7 +1,7 @@
-import { Container, Graphics, Text } from 'pixi.js'
+import { Container, Graphics } from 'pixi.js'
 import type { CustomerMood } from '@/src/sim'
 import { MOOD_COLORS, PALETTE } from './palette'
-import { FONT } from './art/kit'
+import { createWords } from './words'
 
 export { MOOD_COLORS }
 
@@ -99,16 +99,7 @@ export function drawMoodFace(
 /** A small "#12" tag, its left edge middle at (0, 0). */
 function createOrderTag(orderNumber: number): Container {
   const label = new Container()
-  const text = new Text({
-    text: `#${orderNumber}`,
-    resolution: 2,
-    style: {
-      fontFamily: FONT,
-      fontSize: 20,
-      fontWeight: '700',
-      fill: PALETTE.ink,
-    },
-  })
+  const text = createWords(`#${orderNumber}`, { size: 20, fill: PALETTE.ink })
   const padX = 7
   const padY = 1
   const width = text.width + padX * 2

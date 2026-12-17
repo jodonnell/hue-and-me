@@ -59,7 +59,7 @@ import { QUALITY_STEPS, createQualityWatch, stretchesCrisply } from './quality'
 import { createMirror, createReflections } from './reflections'
 import { TILE_PX, TOWARDS_CAMERA, frustumFor, headingOf, holdOffset, rise } from './space'
 import { createStation } from './stations'
-import { createCarried, createStock } from './stock'
+import { createCarried, createLevels, createStock } from './stock'
 import { createSunlight } from './sunlight'
 import { createFootprints, type Footprints, type Walker } from './footprints'
 import { createPrecipitation, type Precipitation } from './precipitation'
@@ -122,7 +122,8 @@ export interface Store3d {
   poseCustomers(views: readonly CustomerView[], at: PoseInput): void
   /** Where a thing a player carries stands on screen, from their feet (world pixels). */
   carryOffset(id: PlayerId): { dx: number; dy: number; behind: boolean } | null
-  draw(frame: Store3dFrame): void
+  /** Draws this frame. Returns whether it did: not while the shaders are still being made. */
+  draw(frame: Store3dFrame): boolean
   destroy(): void
 }
 
@@ -162,10 +163,18 @@ const NO_RING: FloorMark = {
   fill: 0,
 }
 
+/** Something built for a station, and what it was built from. */
+interface Made {
+  key: string
+  group: Group
+}
+
 interface StationEntry {
   root: Group
   home: { x: number; z: number }
-  stock: { key: string; group: Group } | null
+  /** What stands on it, and what's in that, which changes with every drop poured. */
+  stock: Made | null
+  levels: Made | null
   lit: boolean
 }
 
@@ -179,7 +188,12 @@ export function createStore3d(
     weather: fixedWeather = null,
   }: Store3dOptions
 ): Store3d {
-  const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
+  // (The store is drawn to a picture with a depth of its own first, `post.ts`.)
+  const renderer = new WebGLRenderer({
+    antialias: false,
+    depth: false,
+    powerPreference: 'high-performance',
+  })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
   // Once a frame, however many times the store is drawn in it.
@@ -217,6 +231,7 @@ export function createStore3d(
   const effects = createEffectTracker(config)
 
   let building: Building | null = null
+  let spareCan: { model: CanModel; frames: number } | null = null
   let surroundings: Surroundings | null = null
   let street: Street | null = null
   const streetLight = createStreetLight()
@@ -237,12 +252,25 @@ export function createStore3d(
   let band: SharpBand | null = null
   /** Whose turn it is to be drawn again, the shadows' or the reflections', or both after a change. */
   let turn = false
+  /** Whether the shaders are ready to draw with. */
+  let prepared: 'no' | 'soon' | 'yes' = 'no'
   let redraw = true
   let size = { width: 0, height: 0, ratio: 0, crisp: false }
   let contrast = false
   let ambience = AMBIENCE.beforeOpening
   let drawnMs: number | null = null
   let stockInputs: unknown[] = []
+
+  /**
+   * Draws a can too small to see for a few frames, so its shaders are ready before the first real one:
+   * making them then would hold the game up.
+   */
+  function warmCan(): void {
+    spareCan?.model.destroy()
+    spareCan = { model: canModels.create(), frames: 4 }
+    spareCan.model.group.scale.setScalar(1e-5)
+    scene.add(spareCan.model.group)
+  }
 
   function build(layout: StoreLayout): void {
     redraw = true
@@ -275,6 +303,7 @@ export function createStore3d(
         root,
         home: { x: station.x, z: station.y },
         stock: null,
+        levels: null,
         lit: false,
       })
     }
@@ -298,6 +327,7 @@ export function createStore3d(
     stockInputs = []
     lights.build(layout, building)
     pours.warm()
+    warmCan()
   }
 
   function updateStock(state: GameState): void {
@@ -307,12 +337,19 @@ export function createStore3d(
     stockInputs = inputs
     for (const stock of supplyStock(state, config)) {
       const entry = stations.get(stock.stationId)
-      if (!entry || entry.stock?.key === stock.key) continue
-      if (entry.stock) removeObject(entry.stock.group)
-      const group = createStock(stock, materials, pictures)
-      if (entry.lit) setLit(group, true, materials)
-      entry.root.add(group)
-      entry.stock = { key: stock.key, group }
+      if (!entry) continue
+      const remade = (old: Made | null, key: string, create: () => Group): Made => {
+        if (old?.key === key) return old
+        if (old) removeObject(old.group)
+        const group = create()
+        if (entry.lit) setLit(group, true, materials)
+        entry.root.add(group)
+        return { key, group }
+      }
+      entry.stock = remade(entry.stock, stock.solidKey, () =>
+        createStock(stock, materials, pictures)
+      )
+      entry.levels = remade(entry.levels, stock.key, () => createLevels(stock, materials))
     }
   }
 
@@ -650,6 +687,7 @@ export function createStore3d(
       return { dx: x, dy: y, behind: false }
     },
     draw(frame) {
+      if (prepared === 'soon') return false
       const { state } = frame
       const offsets = rattled(frame)
       const { phase } = state.day
@@ -675,6 +713,10 @@ export function createStore3d(
         }
       }
       updateCans({ ...frame, offsets })
+      if (spareCan && spareCan.frames-- === 0) {
+        spareCan.model.destroy()
+        spareCan = null
+      }
       updateCarried(state)
       updateRings(frame.marks)
       frame.doors.forEach(({ door, openness, sign }, i) => {
@@ -694,15 +736,22 @@ export function createStore3d(
       if (footprints && contrast) footprints.mesh.visible = false
       if (mirrored !== mirror.uMirrorOn.value > 0) redraw = true
       mirror.uMirrorOn.value = mirrored ? 1 : 0
+      scene.updateMatrixWorld()
+      crowd.update()
+      fixtures.update()
+      if (prepared === 'no') {
+        prepared = 'soon'
+        void post.prepare().then(() => {
+          prepared = 'yes'
+        })
+        return false
+      }
       // The shadows and the reflections each need the whole store drawn again, so they take turns: one
       // frame old, neither can be told apart from fresh. (Both at once after any change of view.)
       const fresh = redraw
       redraw = false
       turn = !turn
       renderer.shadowMap.needsUpdate = turn || fresh || !mirrored
-      scene.updateMatrixWorld()
-      crowd.update()
-      fixtures.update()
       if (mirrored && building && surroundings && falling) {
         const { floor } = building
         const unseen = [floor, surroundings.mesh, sunlight.group, falling.group]
@@ -711,9 +760,11 @@ export function createStore3d(
       }
       post.setEffects(level.shade && !contrast, level.glow && !contrast)
       post.render()
+      return true
     },
     destroy() {
       for (const model of cans.values()) model.destroy()
+      spareCan?.model.destroy()
       for (const item of carried.values()) removeObject(item.group)
       for (const figure of players.values()) figure.destroy()
       for (const { figure } of customers.values()) figure.destroy()

@@ -1,5 +1,6 @@
 import {
   DepthTexture,
+  Object3D,
   GLSL3,
   Matrix4,
   NoBlending,
@@ -359,6 +360,8 @@ export interface Post {
   setMiniature(band: SharpBand | null, reach: number): void
   /** Whether corners are shaded, and bright things glow (dropped on slow graphics cards). */
   setEffects(shade: boolean, glow: boolean): void
+  /** Gets the shaders of everything in the scene ready, all at once, while the page goes on. */
+  prepare(): Promise<void>
   render(): void
   destroy(): void
 }
@@ -414,6 +417,19 @@ export function createPost(
     setEffects(withShade, withGlow) {
       on.shade = withShade
       on.glow = withGlow
+    },
+    async prepare() {
+      // Only what the camera draws: the rest is drawn by something else (`batching.ts`).
+      const seen = new Object3D()
+      seen.traverse = (visit) =>
+        scene.traverse((object) => {
+          if (object.layers.test(camera.layers)) visit(object)
+        })
+      // (Shaders differ by what they draw to.)
+      renderer.setRenderTarget(drawn)
+      const ready = renderer.compileAsync(seen, camera, scene)
+      renderer.setRenderTarget(null)
+      await ready
     },
     render() {
       renderer.setRenderTarget(drawn)

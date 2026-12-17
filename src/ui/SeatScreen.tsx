@@ -1,6 +1,7 @@
 import { lazy, Suspense, useSyncExternalStore } from 'react'
 import type { SeatSession } from '@/src/session'
 import type { Config } from '@/src/sim'
+import { StoreLoading } from './StoreLoading'
 
 interface SeatScreenProps {
   session: SeatSession
@@ -23,7 +24,7 @@ export function SeatScreen({ session, config, onLeave }: SeatScreenProps) {
     const room = session.room()
     // Both seats have the game menu (Esc); seat 1 hosts, so it also has Save.
     return (
-      <Suspense fallback={<p className="loading">Loading the store…</p>}>
+      <Suspense fallback={<StoreLoading />}>
         <OnlineGameScreen
           game={game}
           config={config}

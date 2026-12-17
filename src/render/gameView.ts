@@ -63,6 +63,7 @@ import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from './iso'
 import { isoCircleRadii } from './isoShapes'
 import { createSupplyViews } from './supplyViews'
 import { createSupplyStockViews } from './supplyStockViews'
+import { prepareWords } from './words'
 import { createMachineGauges } from './machineGauges'
 import { mixerIcons } from './machineIcons'
 import { PALETTE, mix, shade } from './palette'
@@ -171,7 +172,7 @@ export interface HudSpace {
 }
 
 export interface GameView {
-  /** Settles once the canvas is up (or rejects if Pixi can't start, e.g. without WebGL). */
+  /** Settles once the store has been drawn, or the view destroyed (or rejects if Pixi can't start, e.g. without WebGL). */
   readonly ready: Promise<void>
   /** Stops drawing and removes the canvas. Safe to call at any time, any number of times. */
   destroy(): void
@@ -201,6 +202,8 @@ export function mountGameView(host: HTMLElement, options: GameViewOptions): Game
   const app = new Application()
   let destroyed = false
   let stopScene: (() => void) | null = null
+  let onDrawn = () => {}
+  const drawn = new Promise<void>((resolve) => (onDrawn = resolve))
 
   const ready = app
     .init({
@@ -221,7 +224,8 @@ export function mountGameView(host: HTMLElement, options: GameViewOptions): Game
           return
         }
         host.appendChild(app.canvas)
-        stopScene = startScene(app, host, options)
+        stopScene = startScene(app, host, options, onDrawn)
+        return drawn
       },
       (error: unknown) => {
         // Pixi couldn't start (e.g. no WebGL): free whatever it set up before failing.
@@ -239,6 +243,7 @@ export function mountGameView(host: HTMLElement, options: GameViewOptions): Game
     destroy() {
       if (destroyed) return
       destroyed = true
+      onDrawn()
       if (stopScene) {
         stopScene()
         stopScene = null
@@ -298,11 +303,17 @@ function startStore3d(
   }
 }
 
-function startScene(app: Application, host: HTMLElement, options: GameViewOptions): () => void {
+/** Starts drawing, calling `onDrawn` after every frame with the store in it. Returns how to stop. */
+function startScene(
+  app: Application,
+  host: HTMLElement,
+  options: GameViewOptions,
+  onDrawn: () => void
+): () => void {
   const config = options.config ?? CONFIG
   const names = { ...DEFAULT_NAMES, ...options.playerNames }
   const looks = { ...DEFAULT_LOOKS, ...options.looks }
-  const atlas = createArtAtlas(app.renderer)
+  prepareWords(app.renderer)
   const reducedMotion = options.reducedMotion ?? (() => false)
   let still = false
 
@@ -318,6 +329,7 @@ function startScene(app: Application, host: HTMLElement, options: GameViewOption
   // (The alpha goes last: setting a colour makes it solid again.)
   if (store3d) app.renderer.background.color = 0x000000
   app.renderer.background.alpha = store3d ? 0 : 1
+  const atlas = createArtAtlas(app.renderer, store3d !== null)
 
   // The world container is the camera: it is scaled and moved to fit the store in the canvas.
   const world = new Container()
@@ -838,11 +850,14 @@ function startScene(app: Application, host: HTMLElement, options: GameViewOption
     })
     const ticket = highlightedCustomer(customerViews, highlightedOrder())
     marks.updateTicket(ticket, ticker.lastTime)
-    depthSorter.order(movers).forEach((index, rank) => {
-      const sprite =
-        index < statics.length ? statics[index].sprite : moverSprites[index - statics.length]
-      sprite.zIndex = rank
-    })
+    // (In 3D nothing that's sorted is seen.)
+    if (!store3d) {
+      depthSorter.order(movers).forEach((index, rank) => {
+        const sprite =
+          index < statics.length ? statics[index].sprite : moverSprites[index - statics.length]
+        sprite.zIndex = rank
+      })
+    }
     for (const entry of players.values()) entry.figure.syncDepth()
     for (const entry of customers.values()) entry.figure.syncDepth()
 
@@ -872,10 +887,13 @@ function startScene(app: Application, host: HTMLElement, options: GameViewOption
       player: (id) => players.get(id),
       station: (id) => stationSprites.get(id),
     })
-    stockViews.update(frame.current, (id) => {
-      const sprite = stationSprites.get(id)?.sprite
-      return sprite ? { x: sprite.x, y: sprite.y, zIndex: sprite.zIndex } : undefined
-    })
+    // (In 3D it would be drawn anew with every drop poured, unseen: no label goes by it.)
+    if (!store3d) {
+      stockViews.update(frame.current, (id) => {
+        const sprite = stationSprites.get(id)?.sprite
+        return sprite ? { x: sprite.x, y: sprite.y, zIndex: sprite.zIndex } : undefined
+      })
+    }
     supplies.update(
       frame.current,
       (id) => {
@@ -908,7 +926,7 @@ function startScene(app: Application, host: HTMLElement, options: GameViewOption
     const marked = markedFocus(focus)
     marks.updateFocus(marked, ticker.deltaMS)
     marks.updateTutorial(frame.current, marked, ticker.lastTime)
-    store3d?.draw({
+    const drawn = store3d?.draw({
       state: frame.current,
       camera: { scale: world.scale.x, offsetX: world.x, offsetY: world.y },
       view: { width: app.screen.width, height: app.screen.height },
@@ -931,6 +949,7 @@ function startScene(app: Application, host: HTMLElement, options: GameViewOption
       still,
       nowMs: ticker.lastTime,
     })
+    if (drawn !== false) onDrawn()
   }
 
   function setFrame(sprite: Sprite, key: ArtKey): void {

@@ -23,6 +23,7 @@ import { useGameMenuKeys, type MenuView } from './useGameMenu'
 import { useGameOverlays } from './useGameOverlays'
 import { TutorialCard } from './TutorialCard'
 import { useMarkTutorialSeen, useTutorialBook } from './useTutorialBook'
+import { StoreLoading } from './StoreLoading'
 
 interface OnlineGameScreenProps {
   game: NetGame
@@ -90,7 +91,7 @@ export default function OnlineGameScreen({
   // they're open. The selected ticket's customer is highlighted in the store.
   const overlays = useGameOverlays(hud.tickets)
   const { bookOpen, ordersOpen } = overlays
-  const { hostRef, error, zoomedOut, toggleZoom } = useGameCanvas(
+  const { hostRef, loading, error, zoomedOut, toggleZoom } = useGameCanvas(
     options,
     game.input,
     overlays.selected
@@ -175,6 +176,7 @@ export default function OnlineGameScreen({
   return (
     <main className="local-test online-game">
       <div ref={hostRef} className="game-host" data-testid="game-host" />
+      {loading && <StoreLoading />}
       {running && (
         <DayPanel
           day={hud.day}

@@ -1,4 +1,4 @@
-import { Rectangle, type Renderer, type Texture } from 'pixi.js'
+import { Rectangle, Texture, type Renderer } from 'pixi.js'
 import type { ArtKey } from './artKeys'
 import { drawArt } from './art/drawArt'
 
@@ -25,8 +25,12 @@ export interface ArtAtlas {
 const ART_RESOLUTION = 2
 const PADDING = 2
 
-/** An atlas that draws the art in code (`art/drawArt.ts`) the first time each key is asked for. */
-export function createArtAtlas(renderer: Renderer): ArtAtlas {
+/**
+ * An atlas that draws the art in code (`art/drawArt.ts`) the first time each key is asked for. With
+ * `unseen` (under the 3D store) its images are only the right size, with nothing in them: painting
+ * them would hold the game up whenever a customer or a can came in.
+ */
+export function createArtAtlas(renderer: Renderer, unseen = false): ArtAtlas {
   const frames = new Map<ArtKey, ArtFrame>()
   return {
     frame(key) {
@@ -38,19 +42,25 @@ export function createArtAtlas(renderer: Renderer): ArtAtlas {
       const y = Math.floor(bounds.minY) - PADDING
       const width = Math.ceil(bounds.maxX) + PADDING - x
       const height = Math.ceil(bounds.maxY) + PADDING - y
-      const texture = renderer.generateTexture({
-        target: image,
-        frame: new Rectangle(x, y, width, height),
-        resolution: ART_RESOLUTION,
-        antialias: true,
-      })
+      const texture = unseen
+        ? new Texture({
+            source: Texture.EMPTY.source,
+            frame: new Rectangle(0, 0, 1, 1),
+            orig: new Rectangle(0, 0, width, height),
+          })
+        : renderer.generateTexture({
+            target: image,
+            frame: new Rectangle(x, y, width, height),
+            resolution: ART_RESOLUTION,
+            antialias: true,
+          })
       image.destroy({ children: true })
       const frame = { texture, anchor: { x: -x / width, y: -y / height } }
       frames.set(key, frame)
       return frame
     },
     destroy() {
-      for (const { texture } of frames.values()) texture.destroy(true)
+      for (const { texture } of frames.values()) texture.destroy(!unseen)
       frames.clear()
     },
   }

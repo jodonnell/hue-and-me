@@ -296,8 +296,11 @@ export function createPours(scene: Scene): Pours {
 
   /** Shapes the tube along the arc from the stream's tail to its head. */
   function shapeTube({ tube, source }: Pour, stream: Stream, nowMs: number, still: boolean): void {
+    // (Numbers one by one, not in lists: this runs for hundreds of points every frame of a pour.)
     const position = tube.geometry.getAttribute('position')
     const normal = tube.geometry.getAttribute('normal')
+    const positions = position.array
+    const normals = normal.array
     const thick = THICK * (0.35 + 0.65 * Math.sqrt(stream.flow))
     const { head, tail } = stream
     for (let i = 0; i < LENGTHS; i++) {
@@ -307,15 +310,24 @@ export function createPours(scene: Scene): Pours {
       pourPoint(source, Math.min(1, k + 0.01), next)
       if (k > 0.99) {
         pourPoint(source, k - 0.01, next)
-        for (const axis of ['x', 'y', 'z'] as const) next[axis] = 2 * spot[axis] - next[axis]
+        next.x = 2 * spot.x - next.x
+        next.y = 2 * spot.y - next.y
+        next.z = 2 * spot.z - next.z
       }
-      const way = [next.x - spot.x, rise(next.z - spot.z), next.y - spot.y]
-      const length = Math.hypot(...way) || 1
-      const [dx, dy, dz] = way.map((n) => n / length)
+      let dx = next.x - spot.x
+      let dy = rise(next.z - spot.z)
+      let dz = next.y - spot.y
+      const length = Math.hypot(dx, dy, dz) || 1
+      dx /= length
+      dy /= length
+      dz /= length
       // Across it: level, and at right angles to both.
       const flat = Math.hypot(dx, dz)
-      const [ax, az] = flat > 1e-4 ? [-dz / flat, dx / flat] : [1, 0]
-      const [bx, by, bz] = [dy * az, dz * ax - dx * az, -dy * ax]
+      const ax = flat > 1e-4 ? -dz / flat : 1
+      const az = flat > 1e-4 ? dx / flat : 0
+      const bx = dy * az
+      const by = dz * ax - dx * az
+      const bz = -dy * ax
       // It stretches thinner as it falls, with lumps running down it, and is round at loose ends.
       const lump = still ? 0 : 0.13 * Math.sin(k * 15 - nowMs * 0.03)
       const startEnd = tail > 0 ? Math.min(1, along * 5) : 1
@@ -323,11 +335,15 @@ export function createPours(scene: Scene): Pours {
       const r = thick * (1.15 - 0.4 * k + lump) * Math.sqrt(startEnd * headEnd)
       for (let j = 0; j < SIDES; j++) {
         const angle = (j / SIDES) * Math.PI * 2
-        const [c, s] = [Math.cos(angle), Math.sin(angle)]
-        const [nx, ny, nz] = [ax * c + bx * s, by * s, az * c + bz * s]
-        const at = i * SIDES + j
-        normal.setXYZ(at, nx, ny, nz)
-        position.setXYZ(at, spot.x + nx * r, rise(spot.z) + ny * r, spot.y + nz * r)
+        const c = Math.cos(angle)
+        const s = Math.sin(angle)
+        const at = (i * SIDES + j) * 3
+        normals[at] = ax * c + bx * s
+        normals[at + 1] = by * s
+        normals[at + 2] = az * c + bz * s
+        positions[at] = spot.x + normals[at] * r
+        positions[at + 1] = rise(spot.z) + normals[at + 1] * r
+        positions[at + 2] = spot.y + normals[at + 2] * r
       }
     }
     position.needsUpdate = true

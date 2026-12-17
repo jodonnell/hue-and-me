@@ -74,11 +74,11 @@ export function createMaterials(mirror: Mirror, air = createAir()): Materials {
       polish(
         standard({ roughness: 0.42, map: grain, bumpMap: grain, bumpScale: 0.5 }),
         mirror,
-        0.34,
+        0.17,
         true
       ),
     marble: () => standard({ roughness: 0.2, map: stone }),
-    floorStone: () => polish(standard({ roughness: 0.36, map: stone }), mirror, 0.26),
+    floorStone: () => polish(standard({ roughness: 0.36, map: stone }), mirror, 0.13),
     subway: () => standard({ roughness: 0.32, map: subway, bumpMap: subway, bumpScale: 1.6 }),
     leaf: () => translucent(standard({ roughness: 0.46, side: DoubleSide }), air),
     glass: () =>

@@ -22,6 +22,7 @@ import { useFocusTrap } from './useFocusTrap'
 import { useGameMenuKeys, type MenuView } from './useGameMenu'
 import { TutorialCard } from './TutorialCard'
 import { useMarkTutorialSeen, useTutorialBook } from './useTutorialBook'
+import { StoreLoading } from './StoreLoading'
 
 interface LocalTestScreenProps {
   /** Default "Local Test" (the dev menu entry); `?solo` calls it "Solo". */
@@ -66,7 +67,11 @@ export default function LocalTestScreen({
   const layout = useKeyLayout()
   // The color book (Tab) and the order list (Q): play goes on while they're open.
   const overlays = useGameOverlays(hud.tickets)
-  const { hostRef, error, zoomedOut, toggleZoom } = useGameCanvas(options, input, overlays.selected)
+  const { hostRef, loading, error, zoomedOut, toggleZoom } = useGameCanvas(
+    options,
+    input,
+    overlays.selected
+  )
   useGameSounds(game)
   const handlers = useGameHandlers(game, config)
   const {
@@ -120,6 +125,7 @@ export default function LocalTestScreen({
   return (
     <main className="local-test">
       <div ref={hostRef} className="game-host" data-testid="game-host" />
+      {loading && <StoreLoading />}
       <DayPanel
         day={hud.day}
         selfName={PLAYER_NAMES.p1}

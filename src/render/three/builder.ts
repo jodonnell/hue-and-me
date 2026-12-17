@@ -85,10 +85,11 @@ function roundedBox(
   const inner = new Vector3(w, h, d).divideScalar(2).subScalar(radius)
   const at = new Vector3()
   const out = new Vector3()
+  const side = new Vector3()
   const half = 0.5 / steps
   for (let i = 0; i < position.count; i++) {
     at.fromBufferAttribute(position, i)
-    const side = new Vector3(Math.sign(at.x), Math.sign(at.y), Math.sign(at.z))
+    side.set(Math.sign(at.x), Math.sign(at.y), Math.sign(at.z))
     out.copy(at).addScaledVector(side, -half).normalize()
     normal.setXYZ(i, out.x, out.y, out.z)
     at.copy(inner).multiply(side).addScaledVector(out, radius)
@@ -112,7 +113,11 @@ export class Builder {
     const { r, g: green, b } = new Color(look.color)
     const count = g.getAttribute('position').count
     const colors = new Float32Array(count * 3)
-    for (let i = 0; i < count; i++) colors.set([r, green, b], i * 3)
+    for (let i = 0; i < colors.length; i += 3) {
+      colors[i] = r
+      colors[i + 1] = green
+      colors[i + 2] = b
+    }
     g.setAttribute('color', new BufferAttribute(colors, 3))
     const finish = look.finish ?? 'matte'
     const list = this.parts.get(finish)
@@ -253,8 +258,12 @@ function textureByPlace(geometry: BufferGeometry): void {
   const normal = geometry.getAttribute('normal')
   const uv = geometry.getAttribute('uv')
   for (let i = 0; i < position.count; i++) {
-    const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)]
-    const [nx, ny, nz] = [normal.getX(i), normal.getY(i), normal.getZ(i)].map(Math.abs)
+    const x = position.getX(i)
+    const y = position.getY(i)
+    const z = position.getZ(i)
+    const nx = Math.abs(normal.getX(i))
+    const ny = Math.abs(normal.getY(i))
+    const nz = Math.abs(normal.getZ(i))
     if (ny >= nx && ny >= nz) uv.setXY(i, x, z)
     else if (nx >= nz) uv.setXY(i, z, y)
     else uv.setXY(i, x, y)

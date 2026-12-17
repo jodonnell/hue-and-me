@@ -201,4 +201,19 @@ picture: corner shade, glow, blur and colour are one pass at full size (there we
 shadows and reflections are drawn in turns, every other frame; shapes share their corners and tiny
 curves have fewer faces. Graphics card time fell by about a third and script time by about two fifths in
 Chrome, with the game also open in Safari. Auto quality now goes by the average frame and gives up
-sharpness to hold 60 fps; effects only go below about 42. Still to do: measure in Safari itself.
+sharpness to hold 60 fps; effects only go below about 42.
+
+Then the hitches, found by replaying bots' play in a window with Safari's own engine (a `WKWebView` in
+a few lines of Swift). Over a minute of play, frames whose script took longer than a screen frame fell
+from about 90 to 10 there, and from about 20 to 10 or fewer in Chrome. The causes, to keep away from:
+
+- **PixiJS `Text` that changes** draws and uploads the whole label again: 10-20 ms in Safari. Use
+  `createWords` (`render/words.ts`), whose letters are drawn once.
+- **One material on both single and grouped meshes** has three.js work its shader out again for every
+  draw. Groups have copies (`batching.ts`).
+- **Building shapes in the middle of play**: a pour rebuilt a whole rack of glassware, now only the
+  paint in it; customers are built while the store loads.
+- **Drawing the flat store under the 3D one**: its sprites are now only the right size, and blank.
+
+Loading froze the page for about 3 s the first time, one shader after another. They're now made all at
+once (`Post.prepare`) behind a spinner.

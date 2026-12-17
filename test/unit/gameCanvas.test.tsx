@@ -8,11 +8,12 @@ import { useGameCanvas } from '@/src/ui/useGameCanvas'
 
 // Record what the game view is given instead of starting PixiJS.
 const mounted: GameViewOptions[] = []
+let ready: Promise<void> = Promise.resolve()
 vi.mock('@/src/render', () => ({
   GRAPHICS_STEPS,
   mountGameView: (_host: HTMLElement, options: GameViewOptions) => {
     mounted.push(options)
-    return { ready: Promise.resolve(), destroy: () => {} }
+    return { ready, destroy: () => {} }
   },
 }))
 
@@ -21,8 +22,13 @@ const game = createLocalGame({ readInput: input.read })
 const OPTIONS: GameViewOptions = { source: game }
 
 function Canvas() {
-  const { hostRef } = useGameCanvas(OPTIONS, input)
-  return <div ref={hostRef} />
+  const { hostRef, loading, error } = useGameCanvas(OPTIONS, input)
+  return (
+    <div ref={hostRef}>
+      {loading && 'loading'}
+      {error}
+    </div>
+  )
 }
 
 describe('the game canvas and the settings', () => {
@@ -78,5 +84,31 @@ describe('the game canvas and the settings', () => {
     const open = view.hud!().obstacles[0].height
     act(() => settings.update({ infoPanelMinimized: true }))
     expect(view.hud!().obstacles[0].height).toBeLessThan(open)
+  })
+})
+
+describe('loading the store', () => {
+  const mount = () =>
+    render(
+      <SettingsContext.Provider value={createSettingsStore(null)}>
+        <Canvas />
+      </SettingsContext.Provider>
+    )
+
+  it('goes on until the store has been drawn', async () => {
+    let drawn = () => {}
+    ready = new Promise((resolve) => (drawn = resolve))
+    const { container } = mount()
+    expect(container).toHaveTextContent('loading')
+    await act(async () => drawn())
+    expect(container).not.toHaveTextContent('loading')
+  })
+
+  it('ends, and says why, if it cannot start', async () => {
+    ready = Promise.reject(new Error('no WebGL'))
+    const { container } = mount()
+    await act(async () => {})
+    expect(container).toHaveTextContent('no WebGL')
+    expect(container).not.toHaveTextContent('loading')
   })
 })

@@ -393,6 +393,10 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     }
   }
 
+  // Everyone who may come in, made while the store loads: building a customer as they walk in would
+  // hold the game up.
+  CUSTOMER_LOOKS.forEach((_, look) => shapesFor(`customer/${look}`, customer(look)))
+
   return {
     player: (look) => create(`player/${look}`, staff(look)),
     customer: (look) => create(`customer/${look}`, customer(look)),

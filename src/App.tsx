@@ -38,6 +38,7 @@ import {
   withoutStartParams,
   type StartMode,
 } from './ui/startMode'
+import { StoreLoading } from './ui/StoreLoading'
 import './ui/styles/index.css'
 
 /**
@@ -169,7 +170,7 @@ function App({
     const tutorial = screen === 'tutorial'
     return (
       <SettingsContext value={settings}>
-        <Suspense fallback={<p className="loading">Loading the store…</p>}>
+        <Suspense fallback={<StoreLoading />}>
           <LocalTestScreen
             title={tutorial ? 'Tutorial' : startMode.kind === 'solo' ? 'Solo' : 'Local Test'}
             // A tutorial is its own game: `vite dev`'s shortcut settings don't apply to it.

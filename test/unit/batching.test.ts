@@ -57,6 +57,18 @@ describe('a crowd', () => {
     return { scene, crowd, meshes, drawn }
   }
 
+  it('never shares its material with what is drawn alone, which would redo its shader every frame', () => {
+    const { scene, drawn } = setUp(2)
+    const own = materials.get('matte')
+    own.customProgramCacheKey = () => 'special'
+    drawn()
+    const groups = scene.children.filter((child) => child instanceof InstancedMesh)
+    expect(groups).toHaveLength(1)
+    expect(groups[0].material).not.toBe(own)
+    expect((groups[0].material as MeshBasicMaterial).customProgramCacheKey()).toBe('special')
+    expect(groups[0].customDepthMaterial).toBeDefined()
+  })
+
   it('draws everyone once, however many, and follows them', () => {
     const { meshes, drawn } = setUp(50)
     expect(drawn()).toEqual(meshes.map((_, i) => i))

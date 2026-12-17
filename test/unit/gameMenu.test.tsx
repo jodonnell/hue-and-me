@@ -26,7 +26,7 @@ import { memoryStorage } from './netHelpers'
 // The game view needs PixiJS and WebGL; jsdom has neither.
 vi.mock('../../src/render', () => ({
   mountGameView: () => ({
-    ready: Promise.resolve(),
+    ready: new Promise<void>(() => {}),
     destroy: () => {},
   }),
 }))

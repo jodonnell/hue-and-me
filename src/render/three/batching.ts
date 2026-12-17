@@ -4,6 +4,7 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  MeshDepthMaterial,
   type BufferGeometry,
   type Material,
   type Object3D,
@@ -25,6 +26,18 @@ const UNSEEN_LAYER = 31
 /** Leaves `mesh` in the scene, but for something else to draw. */
 function unsee(mesh: Mesh): void {
   mesh.layers.set(UNSEEN_LAYER)
+}
+
+/**
+ * A copy of `material` to draw many objects at once with. three.js works out a material's shader anew
+ * each time it goes from one object to many or back, so sharing one would have it do that for every
+ * draw of every frame.
+ */
+function copyFor<M extends Material>(material: M): M {
+  const copy = material.clone()
+  copy.onBeforeCompile = material.onBeforeCompile
+  copy.customProgramCacheKey = material.customProgramCacheKey
+  return copy
 }
 
 /** Whether nothing above `object` (or itself) is hidden, up to a scene. */
@@ -49,13 +62,19 @@ export interface Crowd {
 export function createCrowd(scene: Scene): Crowd {
   const members = new Set<Mesh>()
   const groups = new Map<BufferGeometry, Map<Material, InstancedMesh>>()
+  const copies = new Map<Material, Material>()
+  // (Shadows have a material of their own, shared by everything unless told otherwise.)
+  const shadow = new MeshDepthMaterial()
 
   function groupFor(geometry: BufferGeometry, material: Material): InstancedMesh {
     let byMaterial = groups.get(geometry)
     if (!byMaterial) groups.set(geometry, (byMaterial = new Map()))
     const old = byMaterial.get(material)
     if (old && old.count < old.instanceMatrix.count) return old
-    const made = new InstancedMesh(geometry, material, old ? old.count * 2 : 8)
+    let copy = copies.get(material)
+    if (!copy) copies.set(material, (copy = copyFor(material)))
+    const made = new InstancedMesh(geometry, copy, old ? old.count * 2 : 8)
+    made.customDepthMaterial = shadow
     made.count = 0
     made.castShadow = made.receiveShadow = true
     // Its own bounds would have to be worked out anew every frame.
@@ -105,6 +124,9 @@ export function createCrowd(scene: Scene): Crowd {
       }
       groups.clear()
       members.clear()
+      for (const copy of copies.values()) copy.dispose()
+      copies.clear()
+      shadow.dispose()
     },
   }
 }
@@ -122,6 +144,8 @@ const BRIGHT = new Color(LIT, LIT, LIT)
 
 export function createFixtures(scene: Scene, materials: Materials): Fixtures {
   let batches: BatchedMesh[] = []
+  const copies = new Map<Finish, Material>()
+  const shadow = new MeshDepthMaterial()
   let parts: { mesh: Mesh; batch: BatchedMesh; id: number; at: Matrix4; lit: boolean }[] = []
 
   function clear(): void {
@@ -151,7 +175,10 @@ export function createFixtures(scene: Scene, materials: Materials): Fixtures {
       for (const [finish, meshes] of byFinish) {
         const vertices = meshes.reduce((n, m) => n + m.geometry.getAttribute('position').count, 0)
         const corners = meshes.reduce((n, m) => n + (m.geometry.index?.count ?? 0), 0)
-        const batch = new BatchedMesh(meshes.length, vertices, corners, materials.get(finish))
+        let copy = copies.get(finish)
+        if (!copy) copies.set(finish, (copy = copyFor(materials.get(finish))))
+        const batch = new BatchedMesh(meshes.length, vertices, corners, copy)
+        batch.customDepthMaterial = shadow
         batch.castShadow = batch.receiveShadow = true
         batch.frustumCulled = false
         batch.perObjectFrustumCulled = false
@@ -181,6 +208,11 @@ export function createFixtures(scene: Scene, materials: Materials): Fixtures {
         }
       }
     },
-    destroy: clear,
+    destroy() {
+      clear()
+      for (const copy of copies.values()) copy.dispose()
+      copies.clear()
+      shadow.dispose()
+    },
   }
 }

@@ -1,9 +1,9 @@
-import { Container, Graphics, Text } from 'pixi.js'
+import { Container, Graphics, type BitmapText } from 'pixi.js'
 import { CONFIG, type Config, type GameState, type PlayerId } from '@/src/sim'
 import { baseIngredient } from './baseLook'
 import { PALETTE } from './palette'
 import { supplyLabels } from './supplyLabels'
-import { FONT } from './art/kit'
+import { createWords } from './words'
 
 /*
  * The cases and cartridges carried from the warehouse (5.10), drawn from sim state each frame: a
@@ -19,7 +19,7 @@ interface Entry {
   pill: Graphics
   /** The thing itself, depth-sorted with the holder (under their arms when held in front). */
   g: Graphics
-  label: Text
+  label: BitmapText
   drawn: string
 }
 
@@ -57,11 +57,7 @@ export function createSupplyViews(
     if (!e) {
       const root = new Container()
       const g = new Graphics()
-      const label = new Text({
-        text: '',
-        resolution: 2,
-        style: { fontFamily: FONT, fontSize: 13, fontWeight: '700', fill: PALETTE.ink },
-      })
+      const label = createWords('', { size: 13, fill: PALETTE.ink })
       label.anchor.set(0.5, 0.5)
       const pill = new Graphics()
       root.addChild(pill, label)
