@@ -2,7 +2,7 @@ import type { Camera, ViewSize } from '../camera'
 import { TILE_HEIGHT, TILE_WIDTH, worldToScreen, type ScreenPoint } from '../iso'
 
 /*
- * How the 3D store lines up with the 2D one. The 2:1 isometric projection (`iso.ts`) is exactly
+ * How the 3D store lines up with the labels over it. The 2:1 isometric projection (`iso.ts`) is exactly
  * what an orthographic camera sees looking down at 30 degrees from the south-east, so a 3D camera
  * set up from the same 2D `Camera` puts every point where `worldToScreen` says it is: the labels,
  * bubbles and arrows PixiJS draws over the store need no change.

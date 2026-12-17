@@ -1,5 +1,4 @@
 import type { Direction } from '@/src/sim'
-import { TILE_WIDTH } from './iso'
 
 /*
  * Where the register's parts sit on its tile (6.1: "cash register is backwards"). The register is
@@ -83,96 +82,5 @@ export function registerLayout(facing: Direction): RegisterLayout {
   }
 }
 
-/** A point in tiles (u east, v south) and pixels above the floor (z). */
-export type Point3 = readonly [u: number, v: number, z: number]
-
-export interface MonitorFace {
-  kind: 'glass' | 'back' | 'side'
-  points: readonly Point3[]
-  /** Turned towards the camera (the others are hidden behind them). */
-  visible: boolean
-  /** Outward horizontal direction of the face, in tiles (length not normalized). */
-  outward: { u: number; v: number }
-}
-
 /** Heights of the monitor's glass above the till: low at the cashier's edge, high at the back. */
 export const REGISTER_MONITOR = { low: 12, high: 22 } as const
-
-/**
- * The register monitor's faces, standing on the till at height `z`: a wedge whose glass slopes up
- * from the cashier's edge to the customers' edge, so the screen leans towards the cashier, with
- * an upright back towards the customers.
- */
-export function registerMonitorFaces(layout: RegisterLayout, z: number): MonitorFace[] {
-  const { low, high } = REGISTER_MONITOR
-  const m = layout.monitor
-  // The rectangle's corners: the two ends of the cashier's edge, then the matching two ends of
-  // the customers' edge.
-  const corners: Record<Direction, [number, number][]> = {
-    north: [
-      [m.u0, m.v0],
-      [m.u1, m.v0],
-      [m.u1, m.v1],
-      [m.u0, m.v1],
-    ],
-    south: [
-      [m.u0, m.v1],
-      [m.u1, m.v1],
-      [m.u1, m.v0],
-      [m.u0, m.v0],
-    ],
-    west: [
-      [m.u0, m.v0],
-      [m.u0, m.v1],
-      [m.u1, m.v1],
-      [m.u1, m.v0],
-    ],
-    east: [
-      [m.u1, m.v0],
-      [m.u1, m.v1],
-      [m.u0, m.v1],
-      [m.u0, m.v0],
-    ],
-  }
-  const [c0, c1, k1, k0] = corners[layout.operatorSide]
-  const at = ([u, v]: [number, number], dz: number): Point3 => [u, v, z + dz]
-  const faces: Pick<MonitorFace, 'kind' | 'points'>[] = [
-    { kind: 'glass', points: [at(c0, low), at(c1, low), at(k1, high), at(k0, high)] },
-    { kind: 'back', points: [at(k0, 0), at(k1, 0), at(k1, high), at(k0, high)] },
-    { kind: 'side', points: [at(c0, 0), at(c1, 0), at(c1, low), at(c0, low)] },
-    { kind: 'side', points: [at(c0, 0), at(k0, 0), at(k0, high), at(c0, low)] },
-    { kind: 'side', points: [at(c1, 0), at(k1, 0), at(k1, high), at(c1, low)] },
-  ]
-  const all = faces.flatMap((f) => f.points)
-  const centre: Point3 = [0, 1, 2].map(
-    (i) => all.reduce((sum, p) => sum + p[i], 0) / all.length
-  ) as unknown as Point3
-  return faces.map((face) => {
-    const n = outwardNormal(face.points, centre)
-    return { ...face, visible: towardsCamera(n), outward: { u: n[0], v: n[1] } }
-  })
-}
-
-/** The outward normal (as a plane gradient) of a flat face of a convex solid around `centre`. */
-function outwardNormal(points: readonly Point3[], centre: Point3): Point3 {
-  const [p0, p1, p2] = points
-  const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]
-  const e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]]
-  const n: Point3 = [
-    e1[1] * e2[2] - e1[2] * e2[1],
-    e1[2] * e2[0] - e1[0] * e2[2],
-    e1[0] * e2[1] - e1[1] * e2[0],
-  ]
-  const out = [p0[0] - centre[0], p0[1] - centre[1], p0[2] - centre[2]]
-  const sign = n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0 ? -1 : 1
-  return [n[0] * sign, n[1] * sign, n[2] * sign]
-}
-
-/**
- * Whether a face with outward normal `n` is turned towards the camera. The camera looks from the
- * south-east and above: in (tiles, tiles, pixels) the direction back towards it is
- * (1, 1, TILE_WIDTH / 2), the direction `worldToScreen` flattens to a single point.
- */
-function towardsCamera(n: Point3): boolean {
-  return n[0] + n[1] + n[2] * (TILE_WIDTH / 2) > 1e-9
-}

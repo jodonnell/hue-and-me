@@ -5,11 +5,9 @@ export const PALETTE = {
   ink: 0x2b2420,
   /** Outline of everything but the characters: softer and warmer than ink. */
   edge: 0x5b4636,
-  shadow: 0x2b2420,
   cream: 0xfffaf2,
   paper: 0xfbf4e8,
 
-  employeeFloor: 0xb8703f,
   employeeFloorLine: 0x6f3a1c,
   /** Plank tones, cycled across the boards so the floor doesn't read as one flat colour. */
   floorPlanks: [0xb8703f, 0xab6536, 0xc47e4a, 0xa55e32, 0xbd7744],
@@ -21,11 +19,8 @@ export const PALETTE = {
   entranceMat: 0x9c4a3a,
 
   wallTop: 0xf6efe4,
-  wallSide: 0xe2c3a1,
-  wallBand: 0x1f9e94,
-  /** Subway tiles on the tall walls, their grout, and the deep green beadboard under them. */
+  /** Subway tiles on the tall walls, and the deep green beadboard under them. */
   wallTile: 0xe8d9c0,
-  wallGrout: 0xcbb592,
   wainscot: 0x2f6650,
   /** The low front walls: a pale stone ledge. */
   ledgeTop: 0xf2ece3,
@@ -42,9 +37,8 @@ export const PALETTE = {
 
   wood: 0xc07f4c,
   woodLight: 0xe2ab74,
-  /** Pale marble on the counters, with grey veins. */
+  /** Pale marble on the counters. */
   counterTop: 0xf6f3ee,
-  counterVein: 0xcfc8c0,
   /** The counters' bodies: deep green beadboard, like the wall's wainscot. */
   counterBody: 0x2f6650,
   advancedMixerBody: 0x2f7f79,
@@ -52,7 +46,8 @@ export const PALETTE = {
   metalDark: 0x7d8890,
   mixerBody: 0x6a7fc1,
   shakerBody: 0xe0604a,
-  binBody: 0x5f7368,
+  /** A soft sage, apart from the mixer's blue (8.2). */
+  baseStationBody: 0x8fb8a4,
   screen: 0xbde8c8,
   can: 0xf7f7f2,
   canLid: 0xaab3ba,

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { registerLayout, registerMonitorFaces } from '@/src/render/registerArt'
+import { registerLayout } from '@/src/render/registerArt'
 import { CONFIG, type Direction } from '@/src/sim'
 
 /** How far towards `side` a tile point lies (bigger is further that way). */
@@ -37,19 +37,11 @@ describe('the register art (6.1)', () => {
     }
   })
 
-  it.each(DIRECTIONS)(
-    'turns the screen to the cashier and the price display to customers, facing %s',
-    (facing) => {
-      const layout = registerLayout(facing)
-      const faces = registerMonitorFaces(layout, 40)
-      const glass = faces.find((f) => f.kind === 'glass')!
-      const back = faces.find((f) => f.kind === 'back')!
-      expect(towards(facing, glass.outward)).toBeGreaterThan(0)
-      expect(towards(layout.customerSide, back.outward)).toBeGreaterThan(0)
-      // The glass leans back, so it's always seen from above, whichever way the register faces.
-      expect(glass.visible).toBe(true)
-      // The back shows only when the customers' side is towards the camera (south or east).
-      expect(back.visible).toBe(layout.customerSide === 'south' || layout.customerSide === 'east')
-    }
-  )
+  it.each(DIRECTIONS)('stands the monitor on the customers’ side, facing %s', (facing) => {
+    const layout = registerLayout(facing)
+    const side = layout.customerSide
+    expect(towards(side, centreOf(layout.monitor))).toBeGreaterThan(
+      towards(side, centreOf(layout.body))
+    )
+  })
 })

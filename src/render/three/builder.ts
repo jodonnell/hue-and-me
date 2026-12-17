@@ -21,9 +21,9 @@ import { rise } from './space'
 import type { Finish, Materials } from './materials'
 
 /*
- * Puts simple coloured shapes together into one object with one mesh per finish. Like the 2D art
- * kit, positions on the floor are in tiles (`u` east, `v` south, from the object's north corner)
- * and heights in world pixels (`z`), so both draw from the same numbers (`artHeights.ts`).
+ * Puts simple coloured shapes together into one object with one mesh per finish.
+ * Positions on the floor are in tiles (`u` east, `v` south, from the object's north corner) and
+ * heights in world pixels (`z`, as in `artHeights.ts`).
  */
 
 export interface Look {

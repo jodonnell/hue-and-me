@@ -1,4 +1,4 @@
-import { INGREDIENT_SYMBOL_PARTS, type SymbolPart } from '@/src/render/art/symbolPaths'
+import { INGREDIENT_SYMBOL_PARTS, type SymbolPart } from '@/src/render/symbolPaths'
 import { CONFIG, type IngredientId } from '@/src/sim'
 import { cssColor } from './prompts'
 

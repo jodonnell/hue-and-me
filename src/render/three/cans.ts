@@ -19,7 +19,7 @@ import { createPaintSurface, paintShape } from './paint'
 import { rise } from './space'
 
 /*
- * A paint can in 3D, showing its state as the 2D art does: open, with what's in it (an unmixed
+ * A paint can in 3D, showing its state: open, with what's in it (an unmixed
  * base's water, resin and powder told apart, or the paint in its own colour), a loose lid sitting
  * crooked, or a lid hammered flat. The paint rises as it's poured, and moves (`liquid.ts`). Shapes are made once per look and shared.
  */

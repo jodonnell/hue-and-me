@@ -57,7 +57,7 @@ const BURST_MS = 180
 const SHAKE_AMPLITUDE = 2.4
 const SHAKE_SPEED = 0.11
 
-/** How far to move a station's sprite, and the cans in it, this frame (world pixels). */
+/** How far to move a station, and the cans in it, this frame (world pixels on screen). */
 export interface StationOffset {
   dx: number
   dy: number

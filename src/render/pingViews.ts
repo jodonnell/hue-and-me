@@ -1,24 +1,17 @@
 import { Container, Graphics, Text } from 'pixi.js'
 import { PING_ICON, quickMessage, type Config, type GameState, type PlayerId } from '@/src/sim'
 import { ART_HEIGHTS } from './artHeights'
-import type { CharacterLook } from './artKeys'
+import type { CharacterLook } from './looks'
 import { applyCamera, type Camera } from './camera'
 import type { CustomerView } from './interpolate'
 import { worldToScreen, type ScreenPoint } from './iso'
-import { isoRoundedRect } from './isoShapes'
 import { PALETTE } from './palette'
-import {
-  PING_RING_HALF,
-  edgeArrow,
-  pingFloorPoint,
-  pingRingPulse,
-  type PingMarker,
-} from './pingPlacement'
-import { FONT } from './art/kit'
+import { edgeArrow, pingFloorPoint, type PingMarker } from './pingPlacement'
+import { FONT } from './font'
 
 /*
- * Ping markers in the store (the UI spec's pings): a ring on the floor and a pin above the target
- * in the sender's apron colour, carrying the ping's icon and the sender's name (and the quick
+ * Ping markers over the store (the UI spec's pings; `three/floorMarks.ts` has their rings on the
+ * floor): a pin above the target in the sender's apron colour, carrying the ping's icon and the sender's name (and the quick
  * message's words), fading out with the ping. When the target is off this player's screen (the
  * camera follows them once the store has grown), an arrow at the edge of the view points to it,
  * with the same icon and name. Driven every frame from the session's ping list.
@@ -31,7 +24,6 @@ const PIN_LIFT_CUSTOMER = ART_HEIGHTS.customerBadge + 54
 const ARROW_MARGIN = 44
 
 interface PingSprites {
-  ring: Graphics
   pin: Container
   arrow: Container
   arrowHead: Graphics
@@ -44,8 +36,6 @@ export interface PingViews {
     customers: readonly CustomerView[]
     camera: Camera | null
     view: { width: number; height: number }
-    time: number
-    still: boolean
     /**
      * Where a pin on a customer goes instead (world pixels), if anything is over their head:
      * just over their order bubble (6.6). `null` (or left out): over their badge.
@@ -60,15 +50,12 @@ export function apronColor(look: CharacterLook | undefined): number {
 }
 
 export function createPingViews({
-  floorLayer,
   labelLayer,
   screenLayer,
   names,
   looks,
   config,
 }: {
-  /** Floor overlays (rings), inside the camera. */
-  floorLayer: Container
   /** Labels over everything in the store (pins), inside the camera. */
   labelLayer: Container
   /** Screen-space layer over the store (edge arrows), outside the camera. */
@@ -81,20 +68,6 @@ export function createPingViews({
 
   const create = (marker: PingMarker): PingSprites => {
     const color = apronColor(looks[marker.from])
-    const ring = new Graphics()
-      .poly(
-        isoRoundedRect(
-          -PING_RING_HALF,
-          -PING_RING_HALF,
-          PING_RING_HALF,
-          PING_RING_HALF,
-          0,
-          PING_RING_HALF
-        )
-      )
-      .fill({ color, alpha: 0.22 })
-      .stroke({ width: 6, color })
-    floorLayer.addChild(ring)
     const icon = marker.message ? quickMessage(marker.message).icon : PING_ICON
     const words = marker.message
       ? `${names[marker.from]}: ${quickMessage(marker.message).text}`
@@ -104,17 +77,17 @@ export function createPingViews({
     labelLayer.addChild(pin)
     const { arrow, head } = createEdgeArrow(icon, names[marker.from], color)
     screenLayer.addChild(arrow)
-    return { ring, pin, arrow, arrowHead: head }
+    return { pin, arrow, arrowHead: head }
   }
 
   return {
-    update({ markers, state, customers, camera, view, time, still, customerTop }) {
+    update({ markers, state, customers, camera, view, customerTop }) {
       const seen = new Set<number>()
       for (const marker of markers) {
         const at = pingFloorPoint(marker, state, customers, config)
         let entry = sprites.get(marker.id)
         if (!at) {
-          if (entry) entry.ring.visible = entry.pin.visible = entry.arrow.visible = false
+          if (entry) entry.pin.visible = entry.arrow.visible = false
           continue
         }
         seen.add(marker.id)
@@ -123,11 +96,6 @@ export function createPingViews({
           sprites.set(marker.id, entry)
         }
         const floor = worldToScreen(at.floor.x, at.floor.y)
-        const pulse = pingRingPulse(time, still)
-        entry.ring.visible = true
-        entry.ring.position.set(floor.x, floor.y)
-        entry.ring.scale.set(pulse)
-        entry.ring.alpha = marker.alpha
         const top = at.customer !== null ? (customerTop?.(at.customer) ?? null) : null
         const tip: ScreenPoint = top ?? {
           x: floor.x,
@@ -147,7 +115,6 @@ export function createPingViews({
       }
       for (const [id, entry] of sprites) {
         if (seen.has(id) || markers.some((m) => m.id === id)) continue
-        entry.ring.destroy()
         entry.pin.destroy({ children: true })
         entry.arrow.destroy({ children: true })
         sprites.delete(id)
@@ -155,7 +122,6 @@ export function createPingViews({
     },
     destroy() {
       for (const entry of sprites.values()) {
-        entry.ring.destroy()
         entry.pin.destroy({ children: true })
         entry.arrow.destroy({ children: true })
       }

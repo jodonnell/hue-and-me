@@ -1,40 +1,25 @@
-import { Container, Graphics, type Sprite } from 'pixi.js'
+import { Graphics, type Container } from 'pixi.js'
 import { CONFIG, type Config, type GameState } from '@/src/sim'
-import {
-  EFFECTS_CONFIG,
-  bounceAt,
-  createEffectTracker,
-  pourPoint,
-  pourStreams,
-  type Bounce,
-  type PourStream,
-} from './effects'
+import { EFFECTS_CONFIG, createEffectTracker } from './effects'
 import { TILE_HEIGHT, TILE_WIDTH } from './iso'
 import { PALETTE } from './palette'
 
 /*
- * Draws the effects `effects.ts` works out: sparks at hammer blows, checkmarks popping up when
- * something is finished, cans bouncing as they're put down, and drops of paint arcing from a
- * mixer's canister into the can while it pours. Sparks and checkmarks come from a fixed pool of display objects drawn once and
- * only moved, scaled and faded each frame; nothing is allocated per frame.
+ * Draws the marks `effects.ts` works out: sparks at hammer blows, and checkmarks popping up when
+ * something is finished (the 3D store draws the rest: cans bouncing, paint pouring). They come from a
+ * fixed pool of display objects drawn once and only moved, scaled and faded each frame; nothing is
+ * allocated per frame.
  *
- * Reduced motion: no bounce, the sparks become one still star that fades, the checkmarks appear
- * at full size and fade where they are, and the poured paint is a still dotted arc.
+ * Reduced motion: the sparks become one still star that fades, and the checkmarks appear at full size
+ * and fade where they are.
  */
 
 export interface EffectViews {
   /**
-   * Draws this frame's effects for `state` at page time `nowMs`, black and white with heavy
-   * outlines in high contrast. `canSprite` finds a can's sprite (to bounce it); call after the
-   * cans have been placed for the frame.
+   * Draws this frame's marks for `state` at page time `nowMs`, black and white with heavy outlines
+   * in high contrast.
    */
-  update(
-    state: GameState,
-    nowMs: number,
-    still: boolean,
-    highContrast: boolean,
-    canSprite: (id: string) => Sprite | undefined
-  ): void
+  update(state: GameState, nowMs: number, still: boolean, highContrast: boolean): void
   destroy(): void
 }
 
@@ -82,12 +67,6 @@ function drawCheck(g: Graphics, highContrast: boolean): Graphics {
     })
 }
 
-interface StreamView {
-  root: Container
-  drops: Graphics[]
-  splash: Graphics
-}
-
 /** Ease out with a little overshoot, 0..1 → 0..1. */
 function easeOutBack(t: number): number {
   const c = 1.7
@@ -95,22 +74,12 @@ function easeOutBack(t: number): number {
   return 1 + (c + 1) * u * u * u + c * u * u
 }
 
-/** `pours`: draw poured paint here, as drops (the 3D store draws its own streams). */
-export function createEffectViews(
-  layer: Container,
-  config: Config = CONFIG,
-  { pours = true } = {}
-): EffectViews {
+export function createEffectViews(layer: Container, config: Config = CONFIG): EffectViews {
   const tracker = createEffectTracker(config)
   const sparkCap = EFFECTS_CONFIG.maxActive * EFFECTS_CONFIG.sparks.count
   const sparks: Graphics[] = []
   const checks: Graphics[] = []
-  const streams = new Map<string, StreamView>()
   const point = { x: 0, y: 0 }
-  const spot = { x: 0, y: 0, z: 0 }
-  const bounce: Bounce = { dy: 0, scaleX: 1, scaleY: 1 }
-  let streamState: GameState | null = null
-  let streamList: PourStream[] = []
   // What the pooled sparks and checkmarks are drawn for (redrawn when high contrast changes).
   let contrast = false
 
@@ -136,71 +105,8 @@ export function createEffectViews(
     return checks[index]
   }
 
-  function streamView(stationId: string): StreamView {
-    let view = streams.get(stationId)
-    if (!view) {
-      const { drops, radius } = EFFECTS_CONFIG.drips
-      const root = new Container()
-      // White shapes, tinted with the ingredient's color each frame.
-      const splash = new Graphics()
-        .ellipse(0, 0, 12, 5)
-        .fill(0xffffff)
-        .stroke({ width: 1, color: PALETTE.ink, alpha: 0.5 })
-      const dropShapes = Array.from({ length: drops }, () =>
-        new Graphics()
-          .circle(0, 0, radius)
-          .fill(0xffffff)
-          .stroke({ width: 1.2, color: PALETTE.ink, alpha: 0.7 })
-      )
-      root.addChild(splash, ...dropShapes)
-      layer.addChild(root)
-      view = { root, drops: dropShapes, splash }
-      streams.set(stationId, view)
-    }
-    return view
-  }
-
-  function drawStreams(state: GameState, nowMs: number, still: boolean): void {
-    if (state !== streamState) {
-      streamState = state
-      streamList = pourStreams(state, config)
-    }
-    for (const [id, view] of streams) {
-      if (streamList.some((s) => s.stationId === id)) continue
-      view.root.destroy({ children: true })
-      streams.delete(id)
-    }
-    const { flightMs } = EFFECTS_CONFIG.drips
-    for (const pour of streamList) {
-      const view = streamView(pour.stationId)
-      // Drawn in the root's space, whose origin is the can's top.
-      project(pour.to.x, pour.to.y, pour.to.z, point)
-      const originX = point.x
-      const originY = point.y
-      view.root.position.set(originX, originY)
-      view.root.zIndex = originY
-      view.splash.tint = pour.color
-      const count = view.drops.length
-      for (let i = 0; i < count; i++) {
-        const drop = view.drops[i]
-        // In flight one after another; still, a dotted arc showing where the paint goes.
-        const k = still ? (i + 0.5) / count : (((nowMs / flightMs + i / count) % 1) + 1) % 1
-        pourPoint(pour, k, spot)
-        project(spot.x, spot.y, spot.z, point)
-        drop.tint = pour.color
-        drop.position.set(point.x - originX, point.y - originY)
-        // Smaller drops while the flow eases up or trails off (5.11).
-        const size = 0.4 + 0.6 * pour.flow
-        drop.scale.set(size * (still ? 0.8 : 0.7 + 0.3 * k))
-      }
-      // The paint's surface ripples while drops land; still, a steady pool.
-      const ripple = (0.6 + 0.4 * pour.flow) * (still ? 1 : 1 + 0.2 * Math.sin(nowMs * 0.03))
-      view.splash.scale.set(ripple, ripple)
-    }
-  }
-
   return {
-    update(state, nowMs, still, highContrast, canSprite) {
+    update(state, nowMs, still, highContrast) {
       if (highContrast !== contrast) {
         contrast = highContrast
         sparks.forEach((g, i) => drawSpark(g, i, contrast))
@@ -213,14 +119,8 @@ export function createEffectViews(
       for (let a = 0; a < active.length; a++) {
         const { event, startMs } = active[a]
         const elapsed = nowMs - startMs
-        if (event.kind === 'bounce') {
-          if (still || event.canId === undefined) continue
-          const sprite = canSprite(event.canId)
-          if (!sprite) continue
-          bounceAt(elapsed, bounce)
-          sprite.y += bounce.dy
-          sprite.scale.set(sprite.scale.x * bounce.scaleX, bounce.scaleY)
-        } else if (event.kind === 'sparks') {
+        if (event.kind === 'bounce') continue
+        if (event.kind === 'sparks') {
           const k = elapsed / sparkSpec.durationMs
           project(event.spot.x, event.spot.y, event.spot.z, point)
           if (still) {
@@ -269,15 +169,12 @@ export function createEffectViews(
       }
       for (let i = sparkIndex; i < sparks.length; i++) sparks[i].visible = false
       for (let i = checkIndex; i < checks.length; i++) checks[i].visible = false
-      if (pours) drawStreams(state, nowMs, still)
     },
     destroy() {
       for (const g of sparks) g.destroy()
       for (const g of checks) g.destroy()
-      for (const view of streams.values()) view.root.destroy({ children: true })
       sparks.length = 0
       checks.length = 0
-      streams.clear()
     },
   }
 }

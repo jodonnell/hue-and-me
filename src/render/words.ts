@@ -5,7 +5,7 @@ import {
   type Renderer,
   type TextStyleOptions,
 } from 'pixi.js'
-import { FONT } from './art/kit'
+import { FONT } from './font'
 import { PALETTE } from './palette'
 
 /*

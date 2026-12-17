@@ -1,16 +1,10 @@
 import { CanvasTexture, LinearFilter, RepeatWrapping, SRGBColorSpace, type Texture } from 'three'
 import type { IngredientDefinition } from '@/src/sim'
-import type { DecorKind, DoorSign } from '../artKeys'
+import type { DecorKind, DoorSign } from '../looks'
 import type { BaseSymbol } from '../baseLook'
-import { FONT } from '../art/kit'
-import { BRANDS } from '../art/decor'
-import {
-  GRAINS,
-  HEXAGON_PATH,
-  INGREDIENT_SYMBOL_PARTS,
-  WAVE_ROWS,
-  wavePath,
-} from '../art/symbolPaths'
+import { FONT } from '../font'
+import { BRANDS } from '../storeDecor'
+import { GRAINS, HEXAGON_PATH, INGREDIENT_SYMBOL_PARTS, WAVE_ROWS, wavePath } from '../symbolPaths'
 import { PALETTE, mix, shade, tint } from '../palette'
 
 /*

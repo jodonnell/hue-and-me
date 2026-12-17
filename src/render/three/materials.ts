@@ -35,7 +35,7 @@ export type Finish =
   | 'glass'
   | 'glow'
 
-/** How much brighter the station in the player's focus is drawn (as the 2D view's filter). */
+/** How much brighter the station in the player's focus is drawn. */
 export const LIT = 1.3
 
 export interface Materials {

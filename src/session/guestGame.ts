@@ -67,7 +67,7 @@ import { realClock, type Clock, type Timers } from './timers'
  * walks towards it) corrected back once; neither repeats back and forth.
  *
  * The layout object is kept between snapshots (it only changes when the host sends a new one),
- * so the renderer doesn't rebuild the store's sprites every snapshot.
+ * so the renderer doesn't rebuild the store every snapshot.
  */
 
 export interface GuestGame extends NetGame {

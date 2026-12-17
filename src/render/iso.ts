@@ -21,19 +21,7 @@ export interface ScreenPoint {
   y: number
 }
 
-export interface WorldPoint {
-  x: number
-  y: number
-}
-
 /** Projects a world point (tiles), raised `z` pixels above the floor, to world pixels. */
 export function worldToScreen(x: number, y: number, z = 0): ScreenPoint {
   return { x: (x - y) * HALF_W, y: (x + y) * HALF_H - z }
-}
-
-/** The floor point (z = 0, in tiles) under a world-pixel position. Inverse of `worldToScreen`. */
-export function screenToWorld(sx: number, sy: number): WorldPoint {
-  const a = sx / HALF_W // x - y
-  const b = sy / HALF_H // x + y
-  return { x: (a + b) / 2, y: (b - a) / 2 }
 }

@@ -21,7 +21,6 @@ playable, so we can stop after any of them.
 - **It stays smooth.** Each costly effect gets a place in `QUALITY_STEPS` (`three/quality.ts`).
   Measure frame times before and after, on the busiest store, with no other tab drawing the game. An
   effect that can't hold 60 fps on the development Mac gets made cheaper or dropped.
-- **The flat store (`&view=2d`) keeps working**, but doesn't get these effects.
 - **Done means:** screenshots in the morning, at closing time, at lights out and in high contrast;
   the timing maths (not the drawing) in pure, tested functions; and
   `pnpm lint && pnpm test && pnpm build && pnpm format`.
@@ -214,7 +213,7 @@ from about 90 to 10 there, and from about 20 to 10 or fewer in Chrome. The cause
   draw. Groups have copies (`batching.ts`).
 - **Building shapes in the middle of play**: a pour rebuilt a whole rack of glassware, now only the
   paint in it; customers are built while the store loads.
-- **Drawing the flat store under the 3D one**: its sprites are now only the right size, and blank.
+- **Drawing the flat store under the 3D one**: the flat store is gone since.
 
 Loading froze the page for about 3 s the first time, one shader after another. They're now made all at
 once (`Post.prepare`) behind a spinner.

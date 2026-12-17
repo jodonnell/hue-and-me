@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GRAPHICS_STEPS, mountGameView, type GameViewOptions, type RenderFrame } from '@/src/render'
 import { createKeyboardTracker, type KeyboardInput } from '@/src/session'
 import { hudSpace } from './hudLayout'
-import { flatViewFromUrl, qualityFromUrl, weatherFromUrl } from './startMode'
+import { qualityFromUrl, weatherFromUrl } from './startMode'
 import { useHudFrame } from './useHudFrame'
 import { useReducedMotion, useScreenShake, useSettings, useSettingsStore } from './settingsContext'
 
 /**
- * Mounts the Pixi game view in the returned element and plugs the keyboard into `input` while
+ * Mounts the game view in the returned element and plugs the keyboard into `input` while
  * the component is mounted. `options` are read once per `options` object, so pass a stable one
  * (e.g. from `useState` or `useMemo`). The keyboard follows this browser's key bindings and the
  * view its graphics, reduced-motion, high-contrast and screen-shake settings, the HUD's room (see
@@ -69,7 +69,6 @@ export function useGameCanvas(
     input.plug(keyboard)
     const quality = import.meta.env.DEV ? qualityFromUrl(window.location.href) : null
     const view = mountGameView(host, {
-      flat: flatViewFromUrl(window.location.href),
       quality: () => quality ?? GRAPHICS_STEPS[settings.get().graphics],
       weather: import.meta.env.DEV ? weatherFromUrl(window.location.href) : null,
       ...options,

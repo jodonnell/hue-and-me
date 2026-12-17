@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { interpolateCustomers, type RenderFrame } from '@/src/render/interpolate'
-import { customerPose } from '@/src/render/scene'
 import { createLocalGame } from '@/src/session/localGame'
 import { CONFIG, createGame, openStore, type Customer, type GameState } from '@/src/sim'
 import { SpawnCustomerButton } from '@/src/ui/SpawnCustomerButton'
@@ -83,11 +82,6 @@ describe('drawing customers', () => {
     expect(at((height + 0.25) * SCALE)).toBeCloseTo(0.5)
     expect(at(height * SCALE)).toBe(1)
     expect(at(8500)).toBe(1)
-  })
-
-  it('has customer art distinct from the aproned players', () => {
-    expect(customerPose(2, 0, 1)).toEqual({ key: 'customer/2/front', view: 'front', flip: true })
-    expect(customerPose(2, 0, -1).key).toBe('customer/2/back')
   })
 })
 

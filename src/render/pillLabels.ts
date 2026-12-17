@@ -1,14 +1,12 @@
-import { Container, Graphics, Text } from 'pixi.js'
-import type { CharacterLook } from './artKeys'
+import { Container, Graphics } from 'pixi.js'
 import type { ShelfCard } from './shelfCard'
 import type { MixerIcon } from './machineIcons'
 import { PALETTE } from './palette'
-import { FONT } from './art/kit'
 import { createWords } from './words'
 
 /*
  * The labels over the store drawn as pills: a rounded box with an optional swatch dot and lines of
- * text beside it, centred on its bottom edge (mixer icons, the shelf card, name tags).
+ * text beside it, centred on its bottom edge (mixer icons, the shelf card).
  * The words carry the meaning; the swatch is for looks.
  */
 
@@ -27,12 +25,10 @@ export interface PillOptions {
   swatch: { size: number; gap: number; fill: number; border: number } | null
   padX: number
   padY: number
-  /** The corners' radius, or `round` for half the height. */
-  radius: number | 'round'
+  /** The corners' radius. */
+  radius: number
   fill: number
   border: { width: number; color: number }
-  /** Whether players typed any of it, so it may be in any script (see `words.ts`). Default no. */
-  typed?: boolean
   /** How far above (0, 0) the bottom edge sits. Default 0. */
   lift?: number
 }
@@ -46,26 +42,19 @@ export function pillLabel({
   radius,
   fill,
   border,
-  typed = false,
   lift = 0,
 }: PillOptions): Container {
   const label = new Container()
-  const texts = lines.map(({ text, fontSize, bold, fill = PALETTE.ink }) => {
-    const fontWeight = bold ? '700' : '400'
-    if (!typed) return createWords(text, { size: fontSize, weight: fontWeight, fill })
-    const style = { fontFamily: FONT, fontSize, fontWeight, fill } as const
-    return new Text({ text, resolution: 2, style })
-  })
+  const texts = lines.map(({ text, fontSize, bold, fill = PALETTE.ink }) =>
+    createWords(text, { size: fontSize, weight: bold ? '700' : '400', fill })
+  )
   const textWidth = Math.max(...texts.map((t) => t.width))
   const width = padX * 2 + (swatch ? swatch.size + swatch.gap : 0) + textWidth
   let height = padY * 2
   for (const t of texts) height += t.height
   const left = -width / 2
   const top = -height - lift
-  const pill = new Graphics()
-    .roundRect(left, top, width, height, radius === 'round' ? height / 2 : radius)
-    .fill(fill)
-    .stroke(border)
+  const pill = new Graphics().roundRect(left, top, width, height, radius).fill(fill).stroke(border)
   const dot = swatch
     ? new Graphics()
         .circle(left + padX + swatch.size / 2, top + height / 2, swatch.size / 2)
@@ -122,20 +111,5 @@ export function createShelfCard(view: ShelfCard): Container {
     radius: 12,
     fill: PALETTE.cream,
     border: { width: 3, color: view.forOrder === null ? PALETTE.ink : PALETTE.ticketHighlight },
-  })
-}
-
-/** A rounded name tag in the player's apron colour. */
-export function createNameLabel(name: string, look: CharacterLook): Container {
-  return pillLabel({
-    lines: [{ text: name, fontSize: 24, bold: true }],
-    typed: true,
-    swatch: null,
-    padX: 12,
-    padY: 4,
-    radius: 'round',
-    fill: PALETTE.cream,
-    border: { width: 3, color: look === 'teal' ? PALETTE.teal : PALETTE.orange },
-    lift: 2,
   })
 }

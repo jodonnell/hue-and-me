@@ -1,6 +1,5 @@
 import { CONFIG, tileAt, type Config, type GameState, type StoreLayout } from '@/src/sim'
-import type { ArtKey, DecorFace, DecorKind, DoorSign } from './artKeys'
-import type { ObjectPlan } from './scene'
+import type { DecorFace, DecorKind, DoorSign } from './looks'
 
 /*
  * Decoration (the Audio spec's "swatch posters, fictional brands, signage and animated doors"),
@@ -9,6 +8,14 @@ import type { ObjectPlan } from './scene'
  * station), and sliding glass doors close the customer entrance, opening as customers come near.
  * Every brand is made up.
  */
+
+/** Made-up brand names on posters, cartons and crates (no real paint brand). */
+export const BRANDS = {
+  poster: 'SWIRLOO!',
+  primer: 'PRIMLY',
+  cans: 'TWIRLWELL',
+  cartons: ['SWIRLOO', 'DABBLETON'],
+} as const
 
 /** Width in tiles of each decoration, along its wall. */
 const DECOR_WIDTHS: Readonly<Record<DecorKind, number>> = {
@@ -90,51 +97,32 @@ export const DOOR_LEAF = {
   plaque: { u0: 0.14, u1: 0.78, z0: 32, z1: 47 },
 } as const
 
-/** Thickness (tiles) of a wall decoration's footprint, just inside the wall's face. */
-const DECOR_DEPTH = 0.001
-
-/** The sprite key of a wall decoration. */
-function decorKey(kind: DecorKind, face: DecorFace): ArtKey {
-  return `decor/${kind}/${face}`
-}
-
-/**
- * The decorations to draw for `layout`: flat on the inside of the north wall (row 0) or the west
- * wall (column 0), only where every tile they cover is wall with floor in front of it. Their
- * footprints are a sliver on that floor against the wall, so they sort behind anyone there.
- */
-export function planDecor(layout: StoreLayout): ObjectPlan[] {
-  const plans: ObjectPlan[] = []
-  for (const place of DECOR_PLACES) {
-    const width = DECOR_WIDTHS[place.kind]
-    if (!fitsOnBackWall(layout, place.face, place.along, width)) continue
-    plans.push({
-      id: `decor-${place.face}-${place.along}`,
-      key: decorKey(place.kind, place.face),
-      footprint: decorFootprint(place.face, place.along, width),
-    })
-  }
-  return plans
-}
-
-/** The windows in `layout`: which wall each is on and the tile along it. */
-export function planWindows(layout: StoreLayout): { face: DecorFace; along: number }[] {
-  return DECOR_PLACES.filter(
-    (place) =>
-      place.kind === 'window' &&
-      fitsOnBackWall(layout, place.face, place.along, DECOR_WIDTHS.window)
-  ).map(({ face, along }) => ({ face, along }))
-}
-
-/** A wall lamp: its plan, and the wall it hangs on and the tile along it. */
-export interface LampPlan extends ObjectPlan {
+/** A place on a back wall something hangs: which wall, and the first tile along it. */
+export interface WallPlace {
   face: DecorFace
   along: number
 }
 
+/**
+ * The decorations to draw for `layout`: flat on the inside of the north wall (row 0) or the west
+ * wall (column 0), only where every tile they cover is wall with floor in front of it.
+ */
+export function planDecor(layout: StoreLayout): (WallPlace & { kind: DecorKind })[] {
+  return DECOR_PLACES.filter(({ kind, face, along }) =>
+    fitsOnBackWall(layout, face, along, DECOR_WIDTHS[kind])
+  )
+}
+
+/** The windows in `layout`. */
+export function planWindows(layout: StoreLayout): WallPlace[] {
+  return planDecor(layout)
+    .filter(({ kind }) => kind === 'window')
+    .map(({ face, along }) => ({ face, along }))
+}
+
 /** The wall lamps for `layout` (see `LAMP_SPACING`), on the north wall first, then the west. */
-export function planLamps(layout: StoreLayout): LampPlan[] {
-  const lamps: LampPlan[] = []
+export function planLamps(layout: StoreLayout): WallPlace[] {
+  const lamps: WallPlace[] = []
   const runs: [DecorFace, number][] = [
     ['south', layout.width],
     ['east', layout.height],
@@ -143,13 +131,7 @@ export function planLamps(layout: StoreLayout): LampPlan[] {
     for (let along = LAMP_PHASE; along < length; along += LAMP_SPACING) {
       if (!fitsOnBackWall(layout, face, along, 1) || underTallDecor(face, along)) continue
       if (overTallMachine(layout, face, along)) continue
-      lamps.push({
-        id: `lamp-${face}-${along}`,
-        key: decorKey('lamp', face),
-        footprint: decorFootprint(face, along, 1),
-        face,
-        along,
-      })
+      lamps.push({ face, along })
     }
   }
   return lamps
@@ -202,13 +184,6 @@ function fitsOnBackWall(
     }
   }
   return true
-}
-
-/** A decoration's footprint: a sliver on the floor against its wall, so it sorts behind anyone. */
-function decorFootprint(face: DecorFace, along: number, width: number) {
-  return face === 'south'
-    ? { minX: along, minY: 1, maxX: along + width, maxY: 1 + DECOR_DEPTH }
-    : { minX: 1, minY: along, maxX: 1 + DECOR_DEPTH, maxY: along + width }
 }
 
 /** A doorway: a run of entrance tiles along a row, closed by two sliding leaves. */

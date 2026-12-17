@@ -3,7 +3,6 @@ import {
   brokeFromUrl,
   startCashFromUrl,
   dayLengthFromUrl,
-  flatViewFromUrl,
   qualityFromUrl,
   weatherFromUrl,
   devConfigFromUrl,
@@ -221,14 +220,5 @@ describe('qualityFromUrl', () => {
       expect(qualityFromUrl(`http://x.test/?solo${query}`)).toBeNull()
     }
     expect(qualityFromUrl('not a url')).toBeNull()
-  })
-})
-
-describe('flatViewFromUrl', () => {
-  it('is on only for view=2d', () => {
-    expect(flatViewFromUrl('http://x.test/?solo&view=2d')).toBe(true)
-    expect(flatViewFromUrl('http://x.test/?solo')).toBe(false)
-    expect(flatViewFromUrl('http://x.test/?view=3d')).toBe(false)
-    expect(flatViewFromUrl('not a url')).toBe(false)
   })
 })

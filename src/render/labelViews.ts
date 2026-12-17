@@ -1,8 +1,8 @@
-import type { BitmapText, Container, Sprite } from 'pixi.js'
-import type { StationView } from './canViews'
+import type { BitmapText, Container } from 'pixi.js'
+import type { Station } from '@/src/sim'
 import type { ShelfCard } from './shelfCard'
 import type { MoneyFloatView } from './deliveryViews'
-import { worldToScreen } from './iso'
+import { worldToScreen, type ScreenPoint } from './iso'
 import type { MixerIcon } from './machineIcons'
 import { createKeyedViews } from './keyedViews'
 import { ART_HEIGHTS } from './artHeights'
@@ -30,12 +30,9 @@ export interface LabelViews {
    * The card over the shelved can in the local player's focus (code and name, sheen, and the
    * order it's kept for).
    */
-  updateShelfCard(view: ShelfCard | null, can: (id: string) => Sprite | undefined): void
+  updateShelfCard(view: ShelfCard | null, can: (id: string) => ScreenPoint | undefined): void
   /** The icon above each mixer that is pouring or holds paint. */
-  updateMixerIcons(
-    list: readonly MixerIcon[],
-    station: (id: string) => StationView | undefined
-  ): void
+  updateMixerIcons(list: readonly MixerIcon[], station: (id: string) => Station | undefined): void
   /**
    * The floating "+$26" over a customer who just paid: it rises and fades out (with reduced
    * motion, `still`, it stays put and only fades). Amounts paid together stack up.
@@ -52,8 +49,8 @@ export function createLabelViews(layer: Container): LabelViews {
 
   return {
     updateShelfCard(view, can) {
-      const sprite = view ? can(view.canId) : undefined
-      if (view && sprite) {
+      const at = view ? can(view.canId) : undefined
+      if (view && at) {
         const key = `${view.canId}/${view.title}/${view.detail}/${view.forOrder}/${view.swatch}`
         const label = card.use('card', key, () => {
           const made = createShelfCard(view)
@@ -61,23 +58,22 @@ export function createLabelViews(layer: Container): LabelViews {
           layer.addChild(made)
           return made
         })
-        label.visible = sprite.visible
         // Above the focus marker, which points at the can.
-        label.position.set(sprite.x, sprite.y - ART_HEIGHTS.can - SHELF_CARD_LIFT)
+        label.position.set(at.x, at.y - ART_HEIGHTS.can - SHELF_CARD_LIFT)
       }
       card.prune()
     },
     updateMixerIcons(list, station) {
       for (const icon of list) {
-        const holder = station(icon.stationId)
-        if (!holder) continue
+        const mixer = station(icon.stationId)
+        if (!mixer) continue
         const key = `${icon.text}/${icon.swatch}/${icon.pouring}/${icon.paused}`
         const label = icons.use(icon.stationId, key, () => {
           const made = createMixerIcon(icon)
           layer.addChild(made)
           return made
         })
-        const spot = slotSpot(holder.station, 0)
+        const spot = slotSpot(mixer, 0)
         const p = worldToScreen(spot.x, spot.y, spot.z + MIXER_ICON_LIFT)
         label.position.set(p.x, p.y)
         label.zIndex = p.y

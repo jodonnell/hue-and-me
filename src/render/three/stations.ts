@@ -1,9 +1,8 @@
 import { CylinderGeometry, Group, TorusGeometry } from 'three'
 import { CONFIG, type Station } from '@/src/sim'
-import { BRANDS } from '../art/decor'
-import { BASE_STATION_BODY } from '../art/stations'
+import { BRANDS } from '../storeDecor'
 import { ART_HEIGHTS, BASE_RACK, CARTRIDGE_RACK, MIXER_RACK, WAREHOUSE_SHELF } from '../artHeights'
-import { stationLook, type StationLook } from '../artKeys'
+import { stationLook, type StationLook } from '../looks'
 import { PALETTE, shade, tint } from '../palette'
 import { REGISTER_MONITOR, registerLayout } from '../registerArt'
 import { shelfParts } from '../shelfArt'
@@ -13,7 +12,7 @@ import type { Materials } from './materials'
 import type { Pictures } from './pictures'
 
 /*
- * The stations in 3D, to the same sizes as the 2D art (`art/stations.ts`): counters, the register,
+ * The stations in 3D: counters, the register,
  * shelves, supplies, mixers, the base station, shakers and lid stations. Each is built from its
  * north corner at (0, 0); what stands on it follows the stock (`stock.ts`).
  */
@@ -251,7 +250,7 @@ function baseStation(plan: Plan): void {
   const alongU = !(station.facing === 'east' || station.facing === 'west')
   const [length, depth] = alongU ? [w, h] : [h, w]
   const box = lengthwise(alongU)
-  const color = BASE_STATION_BODY
+  const color = PALETTE.baseStationBody
   const { top } = BASE_RACK
   const [inA, inC] = [0.04, 0.08]
   const front = depth - inC

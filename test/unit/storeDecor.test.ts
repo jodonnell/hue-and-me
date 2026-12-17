@@ -8,7 +8,6 @@ import {
   doorWanted,
   entranceDoorways,
   planDecor,
-  planObjects,
 } from '@/src/render'
 import {
   CONFIG,
@@ -33,15 +32,10 @@ describe('wall decorations', () => {
   it.each(layouts)('hang only flat on a back wall, over floor, in %s', (_, layout) => {
     const plans = planDecor(layout)
     expect(plans).toHaveLength(DECOR_PLACES.length)
-    for (const plan of plans) {
-      const { minX, minY, maxX, maxY } = plan.footprint
-      // A sliver just inside the north wall (y = 1) or the west wall (x = 1).
-      const north = minY === 1 && maxY - minY < 0.01
-      const west = minX === 1 && maxX - minX < 0.01
-      expect(north || west).toBe(true)
-      const length = north ? maxX - minX : maxY - minY
-      for (let i = 0; i < length; i++) {
-        const [wx, wy, fx, fy] = north ? [minX + i, 0, minX + i, 1] : [0, minY + i, 1, minY + i]
+    for (const { kind, face, along } of plans) {
+      const width = kind === 'storeSign' ? 2 : 1
+      for (let i = along; i < along + width; i++) {
+        const [wx, wy, fx, fy] = face === 'south' ? [i, 0, i, 1] : [0, i, 1, i]
         expect(tileAt(layout, wx, wy)?.kind).toBe('wall')
         expect(tileAt(layout, fx, fy)?.kind).toBe('floor')
       }
@@ -61,10 +55,7 @@ describe('wall decorations', () => {
     ).toEqual(solidBefore)
   })
 
-  it('skip a place that is not a back wall, and get unique ids apart from other objects', () => {
-    const layout = layouts[0][1]
-    const ids = [...planObjects(layout), ...planDecor(layout)].map((p) => p.id)
-    expect(new Set(ids).size).toBe(ids.length)
+  it('skip a place that is not a back wall', () => {
     const narrow = createStoreLayout({
       ...CONFIG.store,
       rows: ['#####', '#,,,#', '#,,,#', '##E##'],
@@ -72,7 +63,7 @@ describe('wall decorations', () => {
       spawns: [{ x: 1, y: 1 }],
     })
     // In a 5×4 store only the poster on the west wall at y = 2 has a wall with floor in front.
-    expect(planDecor(narrow).map((p) => p.id)).toEqual(['decor-east-2'])
+    expect(planDecor(narrow)).toMatchObject([{ face: 'east', along: 2 }])
   })
 })
 

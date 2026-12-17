@@ -1,22 +1,21 @@
 /**
- * Render layer: the PixiJS isometric renderer, animation, effects and camera. Driven directly
- * from simulation state each frame, never through React.
+ * Render layer: the store in 3D (`three/`) with its labels over it (PixiJS), animation, effects and
+ * camera. Driven directly from simulation state each frame, never through React.
  * May import `sim` only (see Layer rules in docs/hue-and-me-build-plan.md).
  *
- * `gameView` (and through it `atlas` and the art in `art/`) loads PixiJS; the other modules are
- * pure math that can be imported without it.
+ * `gameView` loads PixiJS and three.js; the other modules exported here are pure math that can be
+ * imported without them.
  */
 export * from './artHeights'
-export * from './artKeys'
 export * from './baseLook'
 export * from './camera'
 export * from './shelfCard'
 export * from './deliveryViews'
-export * from './depth'
 export * from './effects'
 export * from './gameView'
 export * from './interpolate'
 export * from './iso'
+export * from './looks'
 export * from './machineIcons'
 export * from './orderBubbles'
 export * from './pingPlacement'

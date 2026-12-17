@@ -14,8 +14,8 @@ import { TICKET_RING_HALF } from '../ticketHighlight'
 /*
  * The rings on the floor in 3D, worked out from sim state (pure, no three.js): round the station or
  * customer in the player's focus, under the selected ticket's customer, round what the tutorial is
- * about, and under pings. The same rings as the 2D view's (`focusViews.ts`, `pingViews.ts`), whose
- * arrows and pins are still drawn over the store.
+ * about, and under pings. Their arrows and pins are drawn over the store (`focusViews.ts`,
+ * `pingViews.ts`).
  */
 
 /** A rounded ring lying on the floor, in tiles. */

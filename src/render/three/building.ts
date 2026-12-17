@@ -13,13 +13,12 @@ import {
   type Texture,
 } from 'three'
 import { tileAt, type StoreLayout } from '@/src/sim'
-import { hash2 } from '../art/materials'
-import { BACK_WALL_THICKNESS } from '../art/structure'
+import { hash2 } from '../hash'
 import { ART_HEIGHTS } from '../artHeights'
-import { floorKind, type DecorFace, type DecorKind } from '../artKeys'
+import { floorKind, type DecorFace, type DecorKind } from '../looks'
 import { PALETTE, mix, shade, tint } from '../palette'
 import { isBackWall, ledgePlant } from '../scene'
-import { DECOR_PLACES, DOOR_LEAF, WINDOW, planDecor, planLamps } from '../storeDecor'
+import { DOOR_LEAF, WINDOW, planDecor, planLamps } from '../storeDecor'
 import { Builder } from './builder'
 import { glassy } from './finishes'
 import { BOARDS } from './reflections'
@@ -37,7 +36,9 @@ import { doorSignTexture, gardenTexture, posterTexture, signTexture } from './te
 const GAP = 0.013
 /** Depth of the floor slab's side under the floor, in world pixels. */
 const SLAB = 18
-/** Heights on a tall wall, in world pixels (as the 2D art's). */
+/** How thick the tall back walls are, in tiles: they stand at the inner edge of their tile. */
+const BACK_WALL_THICKNESS = 0.32
+/** Heights on a tall wall, in world pixels. */
 const WALL = { skirting: 6, wainscot: 42, rail: 47, top: ART_HEIGHTS.backWall, cap: 7 } as const
 const BEADS = 9
 
@@ -439,10 +440,7 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
       ? { u0: a0, u1: a1, v0: 1 + out0, v1: 1 + out1 }
       : { u0: 1 + out0, u1: 1 + out1, v0: a0, v1: a1 }
 
-  // `planDecor` says which of the places fit this layout.
-  const shown = new Set(planDecor(layout).map((plan) => plan.id))
-  for (const { kind, face, along } of DECOR_PLACES) {
-    if (!shown.has(`decor-${face}-${along}`)) continue
+  for (const { kind, face, along } of planDecor(layout)) {
     if (kind === 'storeSign') {
       picture(signTexture(), face, along + 1, 88, 2.1, 1.13, 0.012)
     } else if (kind === 'hangingPlant') {
@@ -482,7 +480,7 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
       picture(map, face, along + 0.5, DECOR_Z, w, h, 0.033)
     }
   }
-  const lamps = planLamps(layout).map((plan) => lamp(b, plan.face, plan.along))
+  const lamps = planLamps(layout).map(({ face, along }) => lamp(b, face, along))
   const bulb = new Builder()
   for (const spot of lamps) {
     bulb.ball(spot.x, spot.z, 127, 0.085, { color: 0xfff0cf, finish: 'glow' })

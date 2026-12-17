@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { TILE_HEIGHT, TILE_WIDTH, screenToWorld, worldToScreen } from '@/src/render/iso'
+import { TILE_HEIGHT, TILE_WIDTH, worldToScreen } from '@/src/render/iso'
 
 describe('isometric projection', () => {
   it('puts the grid origin at the screen origin', () => {
@@ -23,27 +23,5 @@ describe('isometric projection', () => {
   it('draws further south-east tiles lower on screen', () => {
     expect(worldToScreen(5, 5).y).toBeGreaterThan(worldToScreen(4, 5).y)
     expect(worldToScreen(5, 5).y).toBeGreaterThan(worldToScreen(5, 4).y)
-  })
-
-  it.each([
-    [0, 0],
-    [1, 0],
-    [0, 1],
-    [7.25, 3.5],
-    [-2, 13],
-    [13.999, 12.001],
-  ])('converts (%f, %f) to screen and back', (x, y) => {
-    const screen = worldToScreen(x, y)
-    const back = screenToWorld(screen.x, screen.y)
-    expect(back.x).toBeCloseTo(x, 9)
-    expect(back.y).toBeCloseTo(y, 9)
-  })
-
-  it('converts screen points to the floor tile under them', () => {
-    // The centre of tile (4, 2) is half a diamond below its north corner.
-    const north = worldToScreen(4, 2)
-    const centre = screenToWorld(north.x, north.y + TILE_HEIGHT / 2)
-    expect(centre.x).toBeCloseTo(4.5)
-    expect(centre.y).toBeCloseTo(2.5)
   })
 })

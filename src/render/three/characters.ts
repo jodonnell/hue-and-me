@@ -8,8 +8,7 @@ import {
   Vector3,
   type BufferGeometry,
 } from 'three'
-import { CUSTOMER_LOOKS, LOOKS } from '../art/characters'
-import type { CharacterLook } from '../artKeys'
+import { CUSTOMER_LOOKS, LOOKS, type CharacterLook } from '../looks'
 import { RIG_CONFIG, stepBlend } from '../characterRig'
 import { PALETTE, shade } from '../palette'
 import type { Crowd } from './batching'
@@ -19,8 +18,8 @@ import type { Materials } from './materials'
 import { HOLD, rise, turnTowards } from './space'
 
 /*
- * The players and customers in 3D: the same big-headed people as the 2D art (its colours,
- * sizes and stride, `characterRig.ts`), but solid, so they turn to face any of the eight ways they
+ * The players and customers in 3D: big-headed people (colours in `looks.ts`,
+ * stride in `characterRig.ts`) who turn to face any of the eight ways they
  * walk. Each is a few jointed parts, posed every frame.
  */
 
