@@ -1,28 +1,24 @@
 import type { BitmapText, Container, Sprite } from 'pixi.js'
 import type { StationView } from './canViews'
-import type { CanTag, ShelfCard } from './canTags'
+import type { ShelfCard } from './shelfCard'
 import type { MoneyFloatView } from './deliveryViews'
 import { worldToScreen } from './iso'
 import type { MixerIcon } from './machineIcons'
 import { createKeyedViews } from './keyedViews'
 import { ART_HEIGHTS } from './artHeights'
-import { createCanTag, createMixerIcon, createShelfCard } from './pillLabels'
+import { createMixerIcon, createShelfCard } from './pillLabels'
 import { FOCUS_MARKER_LIFT, slotSpot } from './scene'
 import { createMoney } from './words'
 
 /*
  * The labels over the store, drawn from sim state each frame and each rebuilt when what it says
- * changes (`keyedViews.ts`): the code tag over each can of mixed paint, the card naming the
- * shelved can in the local player's focus, the icon over each mixer that pours or holds paint,
- * and the money floating up from a customer who just paid.
+ * changes (`keyedViews.ts`): the card naming the shelved can in the local player's focus, the
+ * icon over each mixer that pours or holds paint, and the money floating up from a
+ * customer who just paid.
  */
 
 /** Height above a mixer's can spot of the bottom of its icon, clear of the focus arrow. */
 const MIXER_ICON_LIFT = FOCUS_MARKER_LIFT + 44
-/** Gap between the top of a can and the bottom of its code tag, in world pixels. */
-const CAN_TAG_GAP = 3
-/** How much higher a raised tag sits (every other slot on a crowded shelf), in world pixels. */
-const CAN_TAG_ROW = 30
 /** Height above a can's top of the bottom of the card naming a shelved can in focus. */
 const SHELF_CARD_LIFT = 64
 /** Floating payment amounts: how far they rise (world pixels) and the gap between stacked ones. */
@@ -31,17 +27,8 @@ const MONEY_STACK_GAP = 30
 
 export interface LabelViews {
   /**
-   * The code tag just above each can of mixed paint, following its can (and hidden with it); the
-   * can `hidden` (the shelf card's) has none showing.
-   */
-  updateCanTags(
-    list: readonly CanTag[],
-    hidden: string | null,
-    can: (id: string) => Sprite | undefined
-  ): void
-  /**
    * The card over the shelved can in the local player's focus (code and name, sheen, and the
-   * order it's kept for), standing in for its tag.
+   * order it's kept for).
    */
   updateShelfCard(view: ShelfCard | null, can: (id: string) => Sprite | undefined): void
   /** The icon above each mixer that is pouring or holds paint. */
@@ -54,43 +41,16 @@ export interface LabelViews {
    * motion, `still`, it stays put and only fades). Amounts paid together stack up.
    */
   updateMoneyFloats(list: readonly MoneyFloatView[], still: boolean): void
-  /** The tag over a can, if one is drawn. */
-  canTag(canId: string): Container | undefined
   destroy(): void
 }
 
 export function createLabelViews(layer: Container): LabelViews {
   const destroyLabel = (label: Container) => label.destroy({ children: true })
-  const tags = createKeyedViews<string, Container>(destroyLabel)
   const card = createKeyedViews<'card', Container>(destroyLabel)
   const icons = createKeyedViews<string, Container>(destroyLabel)
   const floats = createKeyedViews<number, BitmapText>((text) => text.destroy())
 
-  /** Where a can's tag stands: just above the can, raised a row if asked. */
-  const tagPosition = (sprite: Sprite, raised: boolean) => ({
-    x: sprite.x,
-    y: sprite.y - ART_HEIGHTS.can - CAN_TAG_GAP - (raised ? CAN_TAG_ROW : 0),
-  })
-
   return {
-    updateCanTags(list, hidden, can) {
-      for (const tag of list) {
-        const sprite = can(tag.canId)
-        if (!sprite) continue
-        const label = tags.use(tag.canId, `${tag.text}/${tag.swatch}/${tag.forOrder}`, () => {
-          const made = createCanTag(tag)
-          layer.addChild(made)
-          return made
-        })
-        // The shelf card stands in for the tag of the can in focus.
-        label.visible = sprite.visible && tag.canId !== hidden
-        const p = tagPosition(sprite, tag.raised)
-        label.position.set(p.x, p.y)
-        // Stored paint an order wants is drawn over its neighbours' tags.
-        label.zIndex = tag.forOrder === null ? sprite.y : sprite.y + 100_000
-      }
-      tags.prune()
-    },
     updateShelfCard(view, can) {
       const sprite = view ? can(view.canId) : undefined
       if (view && sprite) {
@@ -143,11 +103,7 @@ export function createLabelViews(layer: Container): LabelViews {
       }
       floats.prune()
     },
-    canTag(canId) {
-      return tags.get(canId)
-    },
     destroy() {
-      tags.destroy()
       card.destroy()
       icons.destroy()
       floats.destroy()

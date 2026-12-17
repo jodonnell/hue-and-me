@@ -7,7 +7,7 @@ import { worldToScreen, type ScreenPoint } from './iso'
  * The play area: the part of the store the HUD must never cover (UI spec: "keep play area
  * unobstructed"). It's every tile people can use, the floor and the stations on it, with room
  * above each for what's drawn there: characters with their name labels, customers' mood badges,
- * cans with their tags, the focus arrow and the machines' gauges. Walls and the void around the
+ * cans, the focus arrow and the machines' gauges. Walls and the void around the
  * building aren't part of it, so the top of the back wall may go under the HUD's top band. Pure
  * math, so it can be tested without PixiJS.
  */

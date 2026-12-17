@@ -19,6 +19,8 @@ import { TICKET_RING_HALF } from './ticketHighlight'
 /** Focus highlight: pulse speed (radians per millisecond) and marker bob height (world pixels). */
 const FOCUS_PULSE_SPEED = 0.006
 const FOCUS_MARKER_BOB = 6
+/** Gap between the top of the selected ticket's can and its arrow, in world pixels. */
+const CAN_ARROW_GAP = 8
 /** From the bottom of a customer's badge to the tip of the selected-ticket arrow above it. */
 export const TICKET_ARROW_GAP = 46
 /** Half the size of the focus ring drawn around a customer, in tiles. */
@@ -47,8 +49,8 @@ export interface FocusViews {
   updateFocus(focus: Focus | null, deltaMs: number): void
   /** Moves the ring and arrow to the selected ticket's customer, or hides them. */
   updateTicket(view: CustomerView | null, time: number): void
-  /** An arrow over the tag of the selected ticket's paint kept on the shelf, if any. */
-  updateShelfArrow(tag: Container | undefined, time: number): void
+  /** An arrow over the can the selected ticket can have (`orderCan`), if any. */
+  updateCanArrow(can: Sprite | undefined, time: number): void
   /**
    * The tutorial's targets for this player (`tutorialTargets`): a ring round each station or
    * under each customer, and an arrow over it (none over a station the focus arrow is already
@@ -135,12 +137,12 @@ export function createFocusViews({
   ticketArrow.visible = false
   ticketArrow.zIndex = Number.MAX_SAFE_INTEGER - 1
   markLayer.addChild(ticketArrow)
-  // The selected ticket's paint kept on the shelf: an arrow over its tag.
-  const shelfArrow = new Graphics()
-  drawFocusMarker(shelfArrow, PALETTE.ticketHighlight)
-  shelfArrow.visible = false
-  shelfArrow.zIndex = Number.MAX_SAFE_INTEGER - 1
-  markLayer.addChild(shelfArrow)
+  // The selected ticket's paint, on the shelf or the counter: an arrow over the can.
+  const canArrow = new Graphics()
+  drawFocusMarker(canArrow, PALETTE.ticketHighlight)
+  canArrow.visible = false
+  canArrow.zIndex = Number.MAX_SAFE_INTEGER - 1
+  markLayer.addChild(canArrow)
   // The tutorial (5.5): what its current step is about gets a ring and an arrow in its own colour.
   const tutorialMarks: { ring: Graphics; arrow: Graphics }[] = []
   let tutorialKey = ''
@@ -244,12 +246,12 @@ export function createFocusViews({
       ticketArrow.position.set(mark.x, mark.y - pulse * FOCUS_MARKER_BOB)
     },
 
-    updateShelfArrow(tag, time) {
-      shelfArrow.visible = tag !== undefined && tag.visible
-      if (!tag || !shelfArrow.visible) return
+    updateCanArrow(can, time) {
+      canArrow.visible = can !== undefined && can.visible
+      if (!can || !canArrow.visible) return
       const pulse = pulseAt(time, 0)
-      const top = tag.getLocalBounds().minY
-      shelfArrow.position.set(tag.x, tag.y + top - 4 - pulse * FOCUS_MARKER_BOB)
+      const top = can.y - ART_HEIGHTS.can - CAN_ARROW_GAP
+      canArrow.position.set(can.x, top - pulse * FOCUS_MARKER_BOB)
     },
 
     updateTutorial(state, focus, time) {
@@ -317,7 +319,7 @@ export function createFocusViews({
       focusMarker.destroy()
       ticketRing.destroy()
       ticketArrow.destroy()
-      shelfArrow.destroy()
+      canArrow.destroy()
       for (const { ring, arrow } of tutorialMarks) {
         ring.destroy()
         arrow.destroy()

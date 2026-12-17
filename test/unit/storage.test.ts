@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { encodeSaveCode, decodeSaveCode } from '@/src/save'
 import { selectPlayerHud } from '@/src/session'
-import { canTags, shelfCard } from '@/src/render/canTags'
+import { canInFocus, orderCan, shelfCard } from '@/src/render/shelfCard'
 import { promptText } from '@/src/ui/prompts'
 import {
   CONFIG,
@@ -588,11 +588,10 @@ describe('paint kept on the shelf for new orders', () => {
     expect(storedPaintMatches(state)).toEqual([{ orderNumber: 1, item: 0, canId: 'can-2' }])
     const ticket = selectPlayerHud(refreshOrderStatuses(state), 'p1').tickets[0]
     expect(ticket.items[0]).toMatchObject({ onShelf: true, status: 'inProgress' })
-    // The shelved can's tag names the order; the other one only its code and sheen.
-    expect(canTags(state).map((t) => [t.canId, t.text, t.forOrder])).toEqual([
-      ['can-1', '4 oz BLU-02 SG ★', null],
-      ['can-2', '4 oz BLU-02 M ★', 1],
-    ])
+    // With its ticket selected, the arrow points at that can.
+    expect(orderCan(state, 1)?.id).toBe('can-2')
+    expect(orderCan(state, 2)).toBeNull()
+    expect(orderCan(state, null)).toBeNull()
   })
 
   it('prefers stored paint to a newer can on its way, and gives one can to one order', () => {
@@ -624,7 +623,7 @@ describe('paint kept on the shelf for new orders', () => {
       [order(1, [item('BLU-02')]), order(2, [item('BLU-02')])]
     )
     expect(storedPaintMatches(before)).toEqual([{ orderNumber: 1, item: 0, canId: 'can-5' }])
-    // The older can finishes: #1 keeps the shelf can (its tag doesn't jump to #2).
+    // The older can finishes: #1 keeps the shelf can (it doesn't jump to #2).
     const after: GameState = {
       ...before,
       cans: before.cans.map((c) => (c.id === 'can-1' ? { ...c, state: 'finished' } : c)),
@@ -692,34 +691,15 @@ describe('paint kept on the shelf for new orders', () => {
       forOrder: 3,
     })
     expect(shelfCard(state, null)).toBeNull()
+    expect(canInFocus(state.cans[0], focus)).toBe(true)
+    expect(canInFocus(state.cans[0], { ...focus!, slot: 1 })).toBe(false)
+    expect(canInFocus(state.cans[0], null)).toBe(false)
     // The HUD prompt names the paint and its customer too.
     const hudFocus = selectPlayerHud(state, 'p1').focus
     expect(hudFocus?.detail).toEqual({ orderNumber: 3, color: 'BLU-02', cans: 1 })
     expect(promptText('pickUp', 'shelf', hudFocus?.detail)).toBe(
       'Pick up Sky Blue from the shelf for customer #3'
     )
-  })
-
-  it('raises every other tag on a crowded shelf, only on the upper tier of a tall one', () => {
-    const base = shop([
-      finished('can-1', shelf('shelf-1', 0)),
-      finished('can-2', shelf('shelf-1', 1)),
-    ])
-    expect(canTags(base).map((t) => t.raised)).toEqual([false, false])
-    const small = withShelves(base.layout, [
-      { id: 'shelf-1', slots: 2 },
-      { id: 'shelf-2', slots: 2 },
-      { id: 'shelf-3', slots: 2 },
-      { id: 'shelf-4', slots: 2 },
-      { id: 'shelf-5', slots: 4 },
-    ])
-    const cans = [0, 1, 2, 3].map((slot) => finished(`can-${slot}`, shelf('shelf-5', slot)))
-    expect(canTags({ ...base, layout: small, cans }).map((t) => t.raised)).toEqual([
-      false,
-      false,
-      false,
-      true,
-    ])
   })
 
   it('is picked up from the shelf and delivered as it is, paid once', () => {

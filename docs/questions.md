@@ -15,7 +15,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Supplier credit and what's up front (8.5).** Default: credit is offered only when no color can be made counting everything up front and in the warehouse together (as since 5.10): what's left in a canister and a cartridge add up, since a cartridge goes in once the canister is poured dry, with the can still in the station. `basicsCost` now prices what's missing the same way (it counted only the warehouse). Alternative: none needed; the 8.4 review's worry (a cartridge that can't go in) doesn't happen.
 - **Second shaker as early as day 5 (8.5).** On seed 7 of 8 the good pair affords the second shaker after day 5 (the target is days 6–9; seeds 1 and 2 buy it after days 7 and 6). Default: left, since the shaker is cheaper ($1,100) to help the slow pair. Alternative: $1,150–1,200.
 
-- **Open can's top while pigments go in (8.3).** In the store an open can's top is still plain white paint; the whole-can colour shows in the mixer panel's cup, the can's tag and the carried-can swatch. Default: as described. Alternative: tint the open can's top in the world with the whole-can colour.
+- **Open can's top while pigments go in (8.3).** In the store an open can's top is still plain white paint; the whole-can colour shows in the mixer panel's cup, the mixer's icon, the shelf card and the carried-can swatch. Default: as described. Alternative: tint the open can's top in the world with the whole-can colour.
 - **The mixer's icon over a base alone (8.3).** Default: once a mixed base is in the mixer, the icon above it shows the whole can ("2 oz", with the base's off-white swatch). Alternative: hide it until the first pigment goes in, as 8.1 did.
 - **Wall lamp over the base station (8.2).** The lamp on the back wall above the base station hid its tanks, so no wall lamp now hangs over the base station or a mixer (it drops the lamp at x = 2; the corner over the can supply is a little darker). Default: as described. Alternative: keep every lamp and make the containers shorter.
 - **Base station capacities (8.4, changed in 8.5).** Default: the resin canister holds 16 oz (8.5, was 8; a full can's base takes 1 oz) and the powder hopper 48 scoops (8.5, was 24; twelve Matte cans), low at 2 oz and 4 scoops. With the 8.5 pour speed and patience the bigger ones saved the bots a few customers. Alternative: 8 oz / 24 scoops (more trips).
@@ -43,7 +43,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Small-can prices (7.3).** Answer (user): a fixed part per can plus the rest by the ounce. Default fixed part: $8 (Sky Blue Matte 1/2/3/4 oz: $13/$17/$22/$26). Alternative: a larger fixed part ($10–12), so small cans pay nearly as well as full ones for the work.
 - **Cheaper shaker (7.3).** Default: $1,250 (was $1,500), so a slow pair still affords its third shaker by day 16 with small cans in the mix. Alternative: keep $1,500 and fewer small cans.
 - **Tolerance on small cans (7.2).** Default: how close a mix must be scales with the amount (a 2 oz can allows half the 4 oz tolerance), down to ±0.2 oz at 1 oz, so small cans take more care. Alternative: the same ±0.75 / ±0.25 oz at every amount (easy small cans, but 0.7 oz of plain White would sell as 1 oz of Sky Blue).
-- **Size on every tag (7.2).** Default: every can's tag and ticket line shows its size, "4 oz" included. Alternative: show only sizes under 4 oz.
+- **Size on every label (7.2).** Default: the shelf card, the mixer's icon and every ticket line show its size, "4 oz" included. Alternative: show only sizes under 4 oz.
 - **Order size (matters in Task 2).** Default: 1 can per order on days 1–4, up to 2 from day 5, up to 3 from day 10.
 - **Mixer after confirming (matters in Task 2).** The player is locked in the mixer panel while entering the formula. Default: once they confirm, they're free to walk away while it dispenses, and the can can't be removed until dispensing finishes.
 - **Pickup area size (matters in Task 2).** Default: holds bundles for up to 3 orders at once (configurable).
@@ -160,7 +160,7 @@ Open questions for the user, and defaults chosen while building. Answer inline (
 - **Brand names (from 5.3).** Default: SWIRLOO, PRIMLY, TWIRLWELL, GLAZEBY, DABBLETON (all made up).
 - **Perfect-mix bonus (from 5.4).** Default: 10% of the can price, at least $1. Alternative: bigger, to reward care.
 - **Pour speed (from 5.4).** Default: 2 oz/s (3 with the advanced mixer). Alternative: slower for more control, or faster.
-- **Too-far-off cans before delivery (from 5.4).** Default: the tag shows "Custom mix" so players see the problem at once. Alternative: hide it until the customer refuses.
+- **Too-far-off cans before delivery (from 5.4).** Default: the mixer's icon and the shelf card show "Custom mix" so players see the problem at once. Alternative: hide it until the customer refuses.
 - **Pouring mistakes and difficulty (from 5.4).** The bots show days 13–25 have little room for pouring errors. Default: unchanged for now; 5.6 retunes with this in mind.
 - **After an online tutorial (from 5.5).** Default: Back to menu. Alternative: offer to start a campaign together straight away.
 - **Tutorial from the main menu (from 5.5).** Default: solo; online through the lobby checkbox. Alternative: the menu entry can also host online.

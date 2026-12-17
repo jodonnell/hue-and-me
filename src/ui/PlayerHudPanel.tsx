@@ -18,13 +18,13 @@ function capitalize(text: string): string {
 
 /**
  * Bottom-left HUD (the UI spec): the player's name in their apron colour, what they carry (its
- * code, as its tag in the store shows it, with a swatch of its paint) and their current prompt.
+ * code, with a swatch of its paint) and their current prompt.
  * The panel grows to fit; `hudLayout.ts` models it at its tallest.
  */
 export function PlayerHudPanel({ name, apron = 'teal', hud, bindings }: PlayerHudPanelProps) {
   const prompt = hudPrompt(hud, bindings, useKeyLayout())
   const { carrying } = hud
-  // 8.3: the whole can's colour, its base included, as its tag in the store shows it.
+  // 8.3: the whole can's colour, its base included.
   const swatch = carrying ? canPaintColor(carrying) : null
   return (
     <section className={`player-hud apron-${apron}`} aria-label="Player status">

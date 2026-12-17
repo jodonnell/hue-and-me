@@ -23,7 +23,7 @@ import type { BaseLiquidId, IngredientId, Ounces, SheenId } from './types'
  * amount (`sellsAs` with that amount), so a full can never fills a 2 oz order and two 2 oz cans
  * never make a 4 oz one. A mix may sell at two neighbouring amounts (3.5 oz of Butter Up is
  * within the tolerances of both 3 and 4 oz) and then fills either. What a can is shown as
- * (`matchMix`, tags and labels) is the amount nearest its total ounces that it sells at.
+ * (`matchMix`, the shelf card and other labels) is the amount nearest its total ounces that it sells at.
  *
  * The base (8.1): a can is a base of water and resin with the pigments on top (`Mix`). Every rule
  * reads all three together: a can's amount is everything poured (matting powder takes no room),

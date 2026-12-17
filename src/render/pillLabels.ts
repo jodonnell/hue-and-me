@@ -1,6 +1,6 @@
 import { Container, Graphics, Text } from 'pixi.js'
 import type { CharacterLook } from './artKeys'
-import type { CanTag, ShelfCard } from './canTags'
+import type { ShelfCard } from './shelfCard'
 import type { MixerIcon } from './machineIcons'
 import { PALETTE } from './palette'
 import { FONT } from './art/kit'
@@ -8,7 +8,7 @@ import { createWords } from './words'
 
 /*
  * The labels over the store drawn as pills: a rounded box with an optional swatch dot and lines of
- * text beside it, centred on its bottom edge (mixer icons, can tags, the shelf card, name tags).
+ * text beside it, centred on its bottom edge (mixer icons, the shelf card, name tags).
  * The words carry the meaning; the swatch is for looks.
  */
 
@@ -100,31 +100,6 @@ export function createMixerIcon(icon: MixerIcon): Container {
     fill: PALETTE.cream,
     border: { width: 3, color: PALETTE.ink },
     lift: 2,
-  })
-}
-
-/**
- * A can's code tag: a small swatch dot and the code ("BLU-02", or "Custom"; on a shelf with the
- * sheen, "BLU-02 SG"). Paint kept for an order says which ("#3 BLU-02 SG") in the
- * selected-ticket violet.
- */
-export function createCanTag(tag: CanTag): Container {
-  const wanted = tag.forOrder !== null
-  return pillLabel({
-    lines: [
-      {
-        text: wanted ? `#${tag.forOrder} ${tag.text}` : tag.text,
-        fontSize: 18,
-        bold: true,
-        fill: wanted ? PALETTE.cream : PALETTE.ink,
-      },
-    ],
-    swatch: { size: 11, gap: 4, fill: tag.swatch ?? PALETTE.cream, border: 1.5 },
-    padX: 6,
-    padY: 2,
-    radius: 6,
-    fill: wanted ? PALETTE.ticketHighlight : PALETTE.cream,
-    border: { width: wanted ? 3 : 2, color: PALETTE.ink },
   })
 }
 

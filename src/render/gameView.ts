@@ -22,7 +22,7 @@ import { createArtAtlas, type ArtAtlas } from './atlas'
 import { CUSTOMER_RIG, PLAYER_RIG } from './characterRig'
 import { createCharacterFigure, type CharacterFigure } from './characterViews'
 import { type ArtKey, type CharacterLook, type DoorSign } from './artKeys'
-import { canTags, shelfCard } from './canTags'
+import { canInFocus, orderCan, shelfCard } from './shelfCard'
 import {
   cameraFromPlan,
   easeCamera,
@@ -382,7 +382,7 @@ function startScene(
   // The spots on the shelves where cans go, one Graphics per shelf (rebuilt with the layout).
   // One per tier of a tall shelf (its upper marks go over its upper board).
   let shelfMarks: { stationId: string; tier: number; marks: Graphics }[] = []
-  // Can tags, the shelf card, mixer icons and money floats.
+  // The shelf card, mixer icons and money floats.
   const labels = createLabelViews(labelLayer)
   // Lid station progress and blows, the shaker's clock and shaking.
   const gauges = createMachineGauges(labelLayer, config)
@@ -906,13 +906,11 @@ function startScene(
     const focus =
       frame.focus !== undefined ? frame.focus : findFocus(frame.current, localId, config)
     const shown = shelfCard(frame.current, focus, config)
-    const tagList = canTags(frame.current, config)
-    const canSprite = (id: string) => cans.sprite(id)
-    labels.updateCanTags(tagList, shown?.canId ?? null, canSprite)
-    labels.updateShelfCard(shown, canSprite)
-    const order = highlightedOrder()
-    const wanted = order === null ? undefined : tagList.find((t) => t.forOrder === order)
-    marks.updateShelfArrow(wanted ? labels.canTag(wanted.canId) : undefined, ticker.lastTime)
+    labels.updateShelfCard(shown, (id) => cans.sprite(id))
+    // The can in focus has the focus arrow (and on a shelf the card) there already.
+    const wanted = orderCan(frame.current, highlightedOrder(), config)
+    const pointAt = wanted && !canInFocus(wanted, focus) ? cans.sprite(wanted.id) : undefined
+    marks.updateCanArrow(pointAt, ticker.lastTime)
     labels.updateMixerIcons(mixerIcons(frame.current, config), (id) => stationSprites.get(id))
     labels.updateMoneyFloats(moneyFloats(frame.current, frame.alpha, config), still)
     // 6.1: only where Interact would do something; a spot that only says why not gets no mark

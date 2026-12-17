@@ -391,7 +391,7 @@ export interface IngredientDefinition {
 export interface SheenDefinition {
   id: SheenId
   name: string
-  /** A short label for tight spaces (ticket cards, tags on shelved cans), unique. */
+  /** A short label for tight spaces (ticket cards, order bubbles), unique. */
   shortName: string
   /** Added to the selling price, in dollars (the Pricing spec). */
   pricePremium: number

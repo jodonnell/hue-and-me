@@ -237,8 +237,7 @@ export function createEffectViews(
           for (let i = 0; i < sparkSpec.count; i++) {
             const g = spark(sparkIndex++)
             if (!g) break
-            // A fan of sparks thrown out to both sides, falling back (the same every time),
-            // under the can's tag so its words stay readable.
+            // A fan of sparks thrown out to both sides, falling back (the same every time).
             const side = i % 2 === 0 ? -1 : 1
             const angle = -Math.PI / 2 + side * (0.6 + 0.9 * (Math.floor(i / 2) / sparkSpec.count))
             const speed = sparkSpec.speed * (0.7 + 0.6 * (((i * 37) % 7) / 6))

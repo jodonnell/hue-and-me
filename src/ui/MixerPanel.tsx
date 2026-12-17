@@ -230,7 +230,7 @@ export function MixerPanel({
  * The can as a measuring cup: a line every ounce up to the can's capacity, the faint graduations
  * on its back wall showing through, everything in the can (8.3: its base and the pigments on it)
  * as one mixed colour (`canPaintLook`: a translucent off-white base, the pigments' own mix once
- * they're half the can, as the cans' tags in the store show it), the pigments' marks (the recipe
+ * they're half the can, as the mixer's icon in the store shows it), the pigments' marks (the recipe
  * scaled to the target's amount, on top of the base: where each ingredient should reach when
  * poured in that order) as dashed lines, and a stream while pouring, thicker the faster it flows
  * (5.11: it eases up while a canister is held and thins out after it's let go).

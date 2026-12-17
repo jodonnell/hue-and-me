@@ -1,6 +1,6 @@
 /*
  * Views kept one per id from frame to frame, each rebuilt when what it shows (its key) changes:
- * the labels over the store (can tags, mixer icons, the shelf card, money floats). Each frame
+ * the labels over the store (mixer icons, the shelf card, money floats). Each frame
  * `use` the views wanted, then `prune` destroys the rest.
  */
 
