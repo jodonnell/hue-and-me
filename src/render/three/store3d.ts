@@ -63,7 +63,7 @@ import {
   type Building,
   type DoorLeaf,
 } from './building'
-import { createCanModels, type CanModel } from './cans'
+import { CAN_R, createCanModels, type CanModel } from './cans'
 import { createFigures, type Figure } from './characters'
 import { createGaugeFrame, createGauges } from './gauges'
 import { createStationHammer, type StationHammer } from './hammer'
@@ -86,10 +86,29 @@ import { createMaterials } from './materials'
 import { createPours } from './paint'
 import { createPictures } from './pictures'
 import { planPoseLineUp, type Poser } from './poseLineUp'
+import {
+  BURST,
+  GLINT,
+  createBurstTracker,
+  burstDrop,
+  burstTwinkle,
+  coinAt,
+  glintAt,
+  lidShut,
+  planCoins,
+  sincePaidMs,
+  type BurstDrop,
+  type CoinHop,
+  type CoinPlace,
+  type Glint,
+  type LidPose,
+  type PerfectBurst,
+} from './payoffs'
+import { createPayoffs } from './payoffViews'
 import { createPost } from './post'
 import { QUALITY_STEPS, createQualityWatch, stretchesCrisply } from './quality'
 import { createMirror, createReflections } from './reflections'
-import { TILE_PX, TOWARDS_CAMERA, frustumFor, headingOf, heldOffset, rise } from './space'
+import { RISE_PX, TILE_PX, TOWARDS_CAMERA, frustumFor, headingOf, heldOffset, rise } from './space'
 import { createStation } from './stations'
 import { createCarried, createLevels, createStock } from './stock'
 import { createSunlight } from './sunlight'
@@ -153,6 +172,11 @@ export interface Store3dFrame {
    * Without it, `nowMs`.
    */
   gameMs?: number
+  /**
+   * How far past `state` this frame is drawn, in ticks (0..1), which the payoffs of a payment go by,
+   * as its floating amounts do (`moneyFloats`). Without it, 0.
+   */
+  alpha?: number
 }
 
 export interface Store3dOptions {
@@ -347,6 +371,21 @@ export function createStore3d(
   const canModels = createCanModels(materials, config, crowd)
   const pours = createPours(scene)
   const effects = createEffectTracker(config)
+  const payoffs = createPayoffs(scene)
+  const burstTracker = createBurstTracker(config)
+  /** The perfect mixes' bursts to draw, as last followed. */
+  let bursts: readonly PerfectBurst[] = []
+  /** The coins of the payments drawn, worked out again only when those change. */
+  let coins: {
+    events: GameState['moneyEvents'] | null
+    layout: StoreLayout | null
+    hops: CoinHop[]
+  } = { events: null, layout: null, hops: [] }
+  /** Filled in for each lid, drop, twinkle and coin as it's placed, so nothing is made each frame. */
+  const lidPose: LidPose = { loose: 0, lift: 0 }
+  const glint: Glint = { angle: 0, brightness: 0, size: 0 }
+  const drop: BurstDrop = { x: 0, y: 0, z: 0, size: 0 }
+  const coin: CoinPlace = { x: 0, y: 0, z: 0, size: 0, spin: 0 }
   const works = createWorkTracker(config)
   const gestures = createGestureTracker(config)
   /** The tick each player has stood idle since, as drawn. */
@@ -623,6 +662,7 @@ export function createStore3d(
     stockInputs = []
     lights.build(layout, building)
     pours.warm()
+    payoffs.warm()
     warmCan()
     warmCustomers()
   }
@@ -658,6 +698,7 @@ export function createStore3d(
   let pouredMs: number | null = null
   const bounce: Bounce = { dy: 0, scaleX: 1, scaleY: 1 }
   function updateCans({ state, offsets, still, highContrast, nowMs }: Store3dFrame): void {
+    const shine = !highContrast
     const places = canGroupPlaces(state.cans)
     const layoutStations = new Map(state.layout.stations.map((s) => [s.id, s]))
     const live = new Set<string>()
@@ -693,9 +734,15 @@ export function createStore3d(
       group.position.set(spot.x + spread, rise(spot.z - (offset?.dy ?? 0)), spot.y - spread)
     }
     for (const { event, startMs } of effects.update(state, nowMs)) {
-      if (event.kind !== 'bounce' || still || event.canId === undefined) continue
-      const group = cans.get(event.canId)?.group
-      if (!group) continue
+      if (event.canId === undefined) continue
+      const model = cans.get(event.canId)
+      if (!model) continue
+      if (event.kind === 'shut') {
+        shutLid(model, nowMs - startMs, still, shine)
+        continue
+      }
+      if (event.kind !== 'bounce' || still) continue
+      const { group } = model
       bounceAt(nowMs - startMs, bounce)
       group.position.y += rise(-bounce.dy)
       group.scale.set(bounce.scaleX, bounce.scaleY, bounce.scaleX)
@@ -727,6 +774,79 @@ export function createStore3d(
       if (live.has(id)) continue
       model.destroy()
       cans.delete(id)
+    }
+  }
+
+  /** The lids hammered shut this frame, whose glints are drawn once the scene's matrices are worked out. */
+  const shutting: { model: CanModel | null; elapsedMs: number }[] = Array.from(
+    { length: 8 },
+    () => ({ model: null, elapsedMs: 0 })
+  )
+  let shut = 0
+  const rim = new Vector3()
+
+  /**
+   * A lid hammered shut `elapsedMs` ago (4.1): it drops flush (at once with reduced motion), and a
+   * glint runs round the rim (`drawGlints`), but for high contrast, where it would only add mood.
+   */
+  function shutLid(model: CanModel, elapsedMs: number, still: boolean, shine: boolean): void {
+    if (!still) model.shut(lidShut(elapsedMs, lidPose))
+    if (!shine || shut >= shutting.length) return
+    const entry = shutting[shut++]
+    entry.model = model
+    entry.elapsedMs = elapsedMs
+  }
+
+  /**
+   * The glints of this frame's lids, wherever the can is now: where it was shut, or already in the
+   * hands of whoever picked it up. After the scene's matrices are worked out.
+   */
+  function drawGlints(still: boolean): void {
+    const r = CAN_R - 0.01
+    for (let i = 0; i < shut; i++) {
+      const entry = shutting[i]
+      const { group } = entry.model!
+      entry.model = null
+      rim.set(0, rise(ART_HEIGHTS.can + 2.5), 0).applyMatrix4(group.matrixWorld)
+      for (let j = 0; j < GLINT.trail; j++) {
+        glintAt(entry.elapsedMs, j, still, glint)
+        const x = rim.x + Math.cos(glint.angle) * r
+        const y = rim.z + Math.sin(glint.angle) * r
+        payoffs.star(x, y, rim.y * RISE_PX, glint.size, glint.brightness)
+      }
+    }
+    shut = 0
+  }
+
+  /**
+   * The payoffs of payments, by the game's ticks so both screens show them alike and with the
+   * floating amounts: a burst of drops for a perfect mix (4.2) and coins hopping to the register
+   * (4.3). Neither in high contrast, where they'd only add mood: the amounts say it.
+   */
+  function updatePayments({ state, still, highContrast, alpha = 0 }: Store3dFrame): void {
+    if (highContrast) return
+    for (const burst of bursts) {
+      const since = sincePaidMs(state, burst.tick, alpha, config)
+      if (since < 0 || since >= BURST.ms) continue
+      for (let i = 0; i < BURST.drops; i++) {
+        burstDrop(burst, i, since, still, drop)
+        payoffs.drop(drop.x, drop.y, drop.z, drop.size, burst.colors[i % burst.colors.length])
+      }
+      for (let k = 0; k < BURST.twinkles; k++) {
+        burstTwinkle(burst, k, since, still, drop, glint)
+        payoffs.star(drop.x, drop.y, drop.z, glint.size, glint.brightness)
+      }
+    }
+    if (coins.events !== state.moneyEvents || coins.layout !== state.layout) {
+      coins = {
+        events: state.moneyEvents,
+        layout: state.layout,
+        hops: planCoins(state.moneyEvents, state.layout, config),
+      }
+    }
+    for (const hop of coins.hops) {
+      coinAt(hop, sincePaidMs(state, hop.tick, alpha, config), still, coin)
+      payoffs.coin(coin.x, coin.y, coin.z, coin.size, coin.spin)
     }
   }
 
@@ -1052,6 +1172,7 @@ export function createStore3d(
       // Moments and handed paint follow the host's own states, as hammering does: a guest's are
       // pieced together.
       const { moments, paint, leaving } = customerActs.update(hostState ?? current, at.nowMs)
+      bursts = burstTracker.update(hostState ?? current)
       momentsPlaying = moments.size
       customerStates.clear()
       for (const customer of current.customers) customerStates.set(customer.id, customer)
@@ -1206,7 +1327,9 @@ export function createStore3d(
         entry.hammer?.update(reading, sinceDrawn, frame.still, hand)
       }
       clock?.update(frame.clockHours, sinceDrawn, frame.still)
+      payoffs.begin()
       updateCans({ ...frame, offsets })
+      updatePayments(frame)
       if (spareCan && spareCan.frames-- === 0) {
         spareCan.model.destroy()
         spareCan = null
@@ -1244,6 +1367,8 @@ export function createStore3d(
         frame.still
       )
       scene.updateMatrixWorld()
+      drawGlints(frame.still)
+      payoffs.end()
       crowd.update()
       fixtures.update()
       if (prepared === 'no') {
@@ -1305,6 +1430,7 @@ export function createStore3d(
       reflections.destroy()
       post.destroy()
       pours.destroy()
+      payoffs.destroy()
       canModels.destroy()
       figures.destroy()
       crowd.destroy()

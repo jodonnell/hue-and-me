@@ -6,7 +6,7 @@ import { PALETTE } from './palette'
 
 /*
  * Draws the marks `effects.ts` works out: sparks at hammer blows, and checkmarks popping up when
- * something is finished (the 3D store draws the rest: cans bouncing, paint pouring). They come from a
+ * something is finished (the 3D store draws the rest: cans bouncing, lids going on, paint pouring). They come from a
  * fixed pool of display objects drawn once and only moved, scaled and faded each frame; nothing is
  * allocated per frame.
  *
@@ -119,7 +119,8 @@ export function createEffectViews(layer: Container, config: Config = CONFIG): Ef
       for (let a = 0; a < active.length; a++) {
         const { event, startMs } = active[a]
         const elapsed = nowMs - startMs
-        if (event.kind === 'bounce') continue
+        // (The 3D store moves the can and its lid.)
+        if (event.kind === 'bounce' || event.kind === 'shut') continue
         if (event.kind === 'sparks') {
           const k = elapsed / sparkSpec.durationMs
           project(event.spot.x, event.spot.y, event.spot.z, point)

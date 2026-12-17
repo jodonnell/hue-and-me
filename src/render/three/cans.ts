@@ -28,6 +28,7 @@ import {
   type Surface,
 } from './liquid'
 import { OVER_BEAMS, createPaintSurface, paintShape, trueColor } from './paint'
+import type { LidPose } from './payoffs'
 import { rise } from './space'
 
 /*
@@ -41,6 +42,14 @@ import { rise } from './space'
 export const CAN_R = 0.14
 const R = CAN_R
 const H = ART_HEIGHTS.can
+/** A loose lid sits this high over the rim (world pixels), off to one side and tipped. */
+const LOOSE = { lift: 4, aside: 0.03, tipX: 0.1, tipZ: -0.22 } as const
+
+/** Where a lid sits: `loose` 1 as put on, 0 flush; `lift` world pixels more. */
+function placeLid(cover: Group, loose: number, lift = 0): void {
+  cover.position.set(LOOSE.aside * loose, rise(H + LOOSE.lift * loose + lift), 0)
+  cover.rotation.set(LOOSE.tipX * loose, 0, LOOSE.tipZ * loose)
+}
 const STEEL: Look = { color: PALETTE.canLid, finish: 'metal' }
 
 type Parts = { finish: Finish; geometry: BufferGeometry }[]
@@ -116,6 +125,8 @@ export interface CanModel {
   group: Group
   /** Shows the can's state and contents. */
   update(can: Readonly<Can>): void
+  /** After `update`: the lid on its way down from loose to flush, as it's hammered shut (`lidShut`). */
+  shut(pose: Readonly<LidPose>): void
   /**
    * Moves its paint, once the can is placed for the frame: `pour` is what's being poured in.
    */
@@ -210,8 +221,7 @@ export function createCanModels(materials: Materials, config: Config, crowd: Cro
           const loose = canBeHammered(can)
           const sealed = SEALED_STATES.has(can.state)
           cover.visible = loose || sealed
-          cover.position.set(loose ? 0.03 : 0, rise(H + (loose ? 4 : 0)), 0)
-          cover.rotation.set(loose ? 0.1 : 0, 0, loose ? -0.22 : 0)
+          placeLid(cover, loose ? 1 : 0)
           // (Worked out again only when what's in it changes.)
           const { ounces, scoops } = can
           if (dabOf?.ounces !== ounces || dabOf.scoops !== scoops || dabOf.sealed !== sealed) {
@@ -238,6 +248,9 @@ export function createCanModels(materials: Materials, config: Config, crowd: Cro
               shape(drawn, (b) => contents(b, key || null))
             )
           }
+        },
+        shut({ loose, lift }) {
+          placeLid(cover, loose, lift)
         },
         animate(pour, { nowMs, deltaMs, still }) {
           if (pour) streak = pour.color

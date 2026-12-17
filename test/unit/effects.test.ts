@@ -135,7 +135,7 @@ describe('effect events from state changes', () => {
     expect(effectEvents(autoBefore, later(autoBefore, { cans: [lid(blow)] }))).toEqual([])
   })
 
-  it('pops a checkmark once when a lid is hammered shut and when a can finishes shaking', () => {
+  it('pops a checkmark once when a lid is hammered shut (and drops the lid) and when a can finishes shaking', () => {
     const hammering = inSlot('can-1', 'lid-station-1', {
       ounces: FULL_WHITE,
       state: 'hammering',
@@ -144,8 +144,16 @@ describe('effect events from state changes', () => {
     const before = { ...base, cans: [hammering] }
     const sealed = later(before, { cans: [{ ...hammering, state: 'sealed' }] })
     const events = effectEvents(before, sealed)
-    expect(events).toHaveLength(1)
+    expect(events).toHaveLength(2)
     expect(events[0]).toMatchObject({ kind: 'check', key: 'sealed:can-1', canId: 'can-1' })
+    // 4.1: the lid drops flush on the same blow, at the can's top.
+    const lidAt = slotSpot(station(before, 'lid-station-1'), 0)
+    expect(events[1]).toEqual({
+      kind: 'shut',
+      key: 'shut:can-1',
+      canId: 'can-1',
+      spot: { ...lidAt, z: lidAt.z + ART_HEIGHTS.can },
+    })
 
     const total = shakeTicks(CONFIG)
     const shaking = (ticks: number) =>
@@ -199,10 +207,10 @@ describe('effect tracker', () => {
     const a = { ...base, cans: [hammering] }
     const sealed = later(a, { cans: [{ ...hammering, state: 'sealed' }] })
     tracker.update(a, 0)
-    expect(tracker.update(sealed, 1).map((e) => e.event.kind)).toEqual(['check'])
+    expect(tracker.update(sealed, 1).map((e) => e.event.kind)).toEqual(['check', 'shut'])
     // The same change again (a guest's snapshots arriving twice over) shows nothing new.
     tracker.update(later(a, {}, 2), 2)
-    expect(tracker.update(later(sealed, {}, 2), 3)).toHaveLength(1)
+    expect(tracker.update(later(sealed, {}, 2), 3)).toHaveLength(2)
 
     const fresh = createEffectTracker()
     fresh.update(before, 0)

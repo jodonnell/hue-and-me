@@ -25,8 +25,8 @@ import { slotSpot, type WorldSpot } from './scene'
  * them for the same things and they can be tested without PixiJS:
  * - one-shot effects come from the change between two successive states (`effectEvents`, using
  *   the sim's `canChange`, the same events the sounds use): a can bouncing as it's put down,
- *   sparks at each hammer blow, a checkmark when a lid is hammered shut, a can finishes shaking
- *   or a customer leaves served;
+ *   sparks at each hammer blow, a checkmark when a lid is hammered shut (and the lid dropping
+ *   flush, `shut`), a can finishes shaking or a customer leaves served;
  * - lasting effects are read from one state (`pourStreams`): paint arcing from the ingredient's
  *   canister into the can while a mixer pours.
  * The shaker's vibration and the floating amounts are drawn by `machineGauges` and `gameView`.
@@ -44,6 +44,11 @@ export const EFFECTS_CONFIG = {
   bounce: { durationMs: 320, height: 12, squash: 0.14 },
   sparks: { durationMs: 380, count: 8, speed: 0.3, gravity: 0.0012, size: 7 },
   check: { durationMs: 1100, popMs: 220, rise: 14, radius: 15, fadeFrom: 0.65 },
+  /**
+   * A lid hammered shut (characters 4.1): it drops flush over `dropMs`, rebounds a hair over
+   * `settleMs`, and a glint runs once round the rim over `glintMs`, from when it lands.
+   */
+  shut: { dropMs: 70, settleMs: 110, rebound: 0.8, glintMs: 520, durationMs: 70 + 520 },
   /** How high poured paint arcs over its higher end (world pixels), from canister to can. */
   pourArc: 22,
   /** Where checkmarks stand, beside what finished (screen pixels right, world pixels up). */
@@ -52,7 +57,7 @@ export const EFFECTS_CONFIG = {
   checkAboveCustomer: ART_HEIGHTS.customerBadge + 16,
 } as const
 
-export type EffectKind = 'bounce' | 'sparks' | 'check'
+export type EffectKind = 'bounce' | 'sparks' | 'check' | 'shut'
 
 /** A one-shot effect, fired by a change between two states. */
 export interface EffectEvent {
@@ -95,6 +100,13 @@ export function effectEvents(
           kind: 'check',
           key: `sealed:${can.id}`,
           spot: above(ART_HEIGHTS.can + EFFECTS_CONFIG.checkAboveCan),
+          canId: can.id,
+        })
+        // The lid going on with the last blow, by hand or by the auto-lid hammer.
+        events.push({
+          kind: 'shut',
+          key: `shut:${can.id}`,
+          spot: above(ART_HEIGHTS.can),
           canId: can.id,
         })
       } else if (
@@ -152,6 +164,7 @@ const DURATIONS: Record<EffectKind, number> = {
   bounce: EFFECTS_CONFIG.bounce.durationMs,
   sparks: EFFECTS_CONFIG.sparks.durationMs,
   check: EFFECTS_CONFIG.check.durationMs,
+  shut: EFFECTS_CONFIG.shut.durationMs,
 }
 
 /** How long an effect of `kind` plays, in ms. */

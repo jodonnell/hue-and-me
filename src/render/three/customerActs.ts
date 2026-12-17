@@ -69,27 +69,49 @@ export interface Handed {
   colors: number[]
 }
 
+/** The cans one customer was handed in a change, as they were in the state before. */
+export interface HandedCans {
+  customerId: string
+  cans: Readonly<Can>[]
+}
+
 /**
  * The cans handed to customers from `prev` to `next`, and to whom: carried to them, a bundle handed
  * over across the desk, or paint they took from the desk themselves. The cans leave the game as
- * they're paid for, so their colours come from `prev`. Cans thrown away aren't anyone's.
+ * they're paid for, so they come from `prev`. Cans thrown away aren't anyone's.
  */
-export function handedPaint(prev: GameState, next: GameState, config: Config = CONFIG): Handed[] {
+export function handedCans(
+  prev: GameState,
+  next: GameState,
+  config: Config = CONFIG
+): HandedCans[] {
   if (prev === next || next.tick <= prev.tick || prev.day.number !== next.day.number) return []
   if (prev.cans === next.cans) return []
   const now = new Set(next.cans.map((c) => c.id))
   const gone = prev.cans.filter((c) => !now.has(c.id))
   if (gone.length === 0) return []
   let claims: ReturnType<typeof deskClaims> | null = null
-  const handed: Handed[] = []
+  const handed: HandedCans[] = []
   for (const can of gone) {
-    const color = dabColor(can, config)
-    if (color === null) continue
     const to = receiver(prev, can, () => (claims ??= deskClaims(prev, config)), config)
     if (!to || !gotPaint(prev, next, to)) continue
     const entry = handed.find((h) => h.customerId === to.id)
-    if (entry) entry.colors.push(color)
-    else handed.push({ customerId: to.id, colors: [color] })
+    if (entry) entry.cans.push(can)
+    else handed.push({ customerId: to.id, cans: [can] })
+  }
+  return handed
+}
+
+/** The paint handed to customers from `prev` to `next` (`handedCans`), as the colours of the cans. */
+export function handedPaint(prev: GameState, next: GameState, config: Config = CONFIG): Handed[] {
+  const handed: Handed[] = []
+  for (const { customerId, cans } of handedCans(prev, next, config)) {
+    const colors: number[] = []
+    for (const can of cans) {
+      const color = dabColor(can, config)
+      if (color !== null) colors.push(color)
+    }
+    if (colors.length > 0) handed.push({ customerId, colors })
   }
   return handed
 }

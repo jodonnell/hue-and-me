@@ -566,6 +566,7 @@ function startScene(
       still,
       nowMs: ticker.lastTime,
       gameMs: pose.customerMs,
+      alpha: frame.alpha,
     })
     if (drawn) onDrawn()
   }

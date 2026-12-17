@@ -133,11 +133,11 @@ PixiJS, over the 3D store. High contrast keeps those.
 
 ## Stage 4: payoff moments
 
-- [ ] 4.1 **The lid goes on.** On the last blow the lid drops flush and a glint runs round the rim.
-- [ ] 4.2 **A perfect mix.** A short burst of drops in that paint's own colour as it's handed over,
+- [x] 4.1 **The lid goes on.** On the last blow the lid drops flush and a glint runs round the rim.
+- [x] 4.2 **A perfect mix.** A short burst of drops in that paint's own colour as it's handed over,
       clear of other cans. The can has left the game by then, so its colour comes from the state
       before.
-- [ ] 4.3 **Served.** Coins hop from the customer to the register, with the floating amount kept.
+- [x] 4.3 **Served.** Coins hop from the customer to the register, with the floating amount kept.
 - [ ] 4.4 **Lights out.** The lamps go off one by one towards the door, in place of one fade. Work is
       already over by then, so nothing is hidden from players.
 - [ ] 4.5 **A good day.** Players cheer behind the results for a medal, and slump without one.
