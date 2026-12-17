@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { blinking, headLag, rattle, stepStretch } from '@/src/render/three/liveliness'
+import {
+  IDLE,
+  blinking,
+  headLag,
+  idOf,
+  idleGesture,
+  rattle,
+  stepStretch,
+  type IdlePose,
+} from '@/src/render/three/liveliness'
 
 /* The small movements of the 3D store's people and machines. */
 
@@ -49,5 +58,60 @@ describe('a running shaker', () => {
     expect(rattle(shaker, { x: 3, y: 1, width: 2, height: 1 })).toBeGreaterThan(0)
     expect(rattle(shaker, { x: 7, y: 1, width: 1, height: 1 })).toBe(0)
     expect(rattle(shaker, { x: 5, y: 4, width: 1, height: 1 })).toBe(0)
+  })
+})
+
+describe('standing idle', () => {
+  const LENGTHS: Record<IdlePose, number> = { lookRound: 2800, wipeHands: 1700 }
+  const lengthOf = (pose: IdlePose) => LENGTHS[pose]
+  /** Each gesture over `ms` of standing idle, as [pose, start], looked at every 50 ms (a tick). */
+  function gestures(who: number, ms: number) {
+    const found: [IdlePose, number][] = []
+    let was: IdlePose | null = null
+    for (let t = 0; t <= ms; t += 50) {
+      const now = idleGesture(who, t, lengthOf)?.pose ?? null
+      if (now && now !== was) found.push([now, t])
+      was = now
+    }
+    return found
+  }
+
+  it('waits a few seconds first', () => {
+    for (let who = 0; who < 50; who++) {
+      for (let t = 0; t < IDLE.afterMs; t += 50) expect(idleGesture(who, t, lengthOf)).toBeNull()
+    }
+    expect(idleGesture(1, Number.NaN, lengthOf)).toBeNull()
+  })
+
+  it('is small and rare: a few each minute at most, well apart, of both kinds', () => {
+    const hour = 60 * 60_000
+    for (const id of ['p1', 'p2']) {
+      const found = gestures(idOf(id), hour)
+      expect(found.length).toBeGreaterThan(150)
+      expect(found.length).toBeLessThan(300)
+      expect(new Set(found.map(([pose]) => pose)).size).toBe(2)
+      for (let i = 1; i < found.length; i++) {
+        const [pose, start] = found[i - 1]
+        expect(found[i][1] - (start + LENGTHS[pose])).toBeGreaterThanOrEqual(4000)
+      }
+    }
+  })
+
+  it('goes from the start of one to its end, then stands still', () => {
+    const [[pose, seen]] = gestures(idOf('p1'), 60_000)
+    const { atMs } = idleGesture(idOf('p1'), seen, lengthOf)!
+    // (Seen within a tick of starting.)
+    expect(atMs).toBeLessThan(50)
+    const start = seen - atMs
+    expect(idleGesture(idOf('p1'), start + 1000, lengthOf)).toEqual({ pose, atMs: 1000 })
+    expect(idleGesture(idOf('p1'), start - 1, lengthOf)).toBeNull()
+    expect(idleGesture(idOf('p1'), start + LENGTHS[pose], lengthOf)).toBeNull()
+  })
+
+  it('is each player in their own time, and the same on every screen', () => {
+    const [p1, p2] = [gestures(idOf('p1'), 120_000), gestures(idOf('p2'), 120_000)]
+    expect(p1).not.toEqual(p2)
+    expect(gestures(idOf('p1'), 120_000)).toEqual(p1)
+    expect(idOf('p1')).not.toBe(idOf('p2'))
   })
 })

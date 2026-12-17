@@ -18,7 +18,7 @@ import {
   TOWARDS_CAMERA,
   frustumFor,
   headingOf,
-  holdOffset,
+  heldOffset,
   rise,
   turnTowards,
 } from '@/src/render/three/space'
@@ -76,9 +76,15 @@ describe('lining up with the 2D projection', () => {
       [-1, 0],
     ]) {
       const expected = worldToScreen(x * HOLD.forward, y * HOLD.forward, HOLD.height + 2)
-      const held = holdOffset(headingOf(x, y), 2)
+      const ahead = { x: 0, y: rise(HOLD.height + 2), z: HOLD.forward }
+      const held = heldOffset(headingOf(x, y), ahead)
       expect(held.x).toBeCloseTo(expected.x)
       expect(held.y).toBeCloseTo(expected.y)
+      // And to their left: east when they face south.
+      const left = heldOffset(headingOf(x, y), { x: 0.5, y: 0, z: 0 })
+      const east = worldToScreen(y * 0.5, -x * 0.5, 0)
+      expect(left.x).toBeCloseTo(east.x)
+      expect(left.y).toBeCloseTo(east.y)
     }
   })
 })

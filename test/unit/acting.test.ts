@@ -3,6 +3,11 @@ import { createStoreLayout, CONFIG, stationAt, tileAt, withExpansions } from '@/
 import {
   BLEND_MS,
   FACES,
+  HELD,
+  NOD_MS,
+  ORDER,
+  REACH,
+  WIPE,
   POSES,
   POSE_NAMES,
   WORK_POSES,
@@ -11,9 +16,18 @@ import {
   SWING,
   atRest,
   createActor,
+  fromBody,
   handOf,
   hammerReaches,
+  holdOrReach,
+  lookRoundTurn,
   mixStances,
+  newReachPlan,
+  nodDepth,
+  planReach,
+  reachShare,
+  toBody,
+  wipeShare,
   type ActingInput,
   type Actor,
   type Aim,
@@ -21,7 +35,7 @@ import {
   type Stance,
 } from '@/src/render/three/acting'
 import { rise } from '@/src/render/three/space'
-import { planPoseLineUp } from '@/src/render/three/poseLineUp'
+import { REACHES, planPoseLineUp } from '@/src/render/three/poseLineUp'
 
 /* How the 3D store's people hold themselves, and the line-up that shows every pose. */
 
@@ -47,8 +61,20 @@ function aimFor(pose: PoseName, amount = 0.5): Aim | null {
       reach: 1,
     }
   }
+  if (pose === 'takeOrder' || pose === 'nod') {
+    // The keys a little ahead and to the right, the customer's face across the register.
+    return {
+      side: 'right',
+      at: { x: -0.12, y: rise(68), z: 0.45 },
+      look: { x: 0.1, y: rise(90), z: 1.4 },
+      amount,
+      reach: 1,
+    }
+  }
   return null
 }
+
+const WORKING: readonly PoseName[] = ['hammer', 'pour', 'takeOrder', 'nod']
 
 const act = (actor: Actor, pose: PoseName, patch: Partial<ActingInput> = {}) =>
   actor.act({ pose, aim: aimFor(pose), moving: false, deltaMs: FRAME, still: false, ...patch })
@@ -80,17 +106,35 @@ function hammerHead(stance: Stance) {
 }
 
 describe('acting', () => {
-  it('leaves people as they always stood while they do nothing, or take an order, for now', () => {
+  it('leaves people as they always stood while they do nothing', () => {
     const actor = createActor()
-    for (const pose of [WORK_POSES.nothing, WORK_POSES.takingOrder]) {
-      for (let i = 0; i < 30; i++) expect(act(actor, pose)).toEqual(atRest())
-    }
+    for (let i = 0; i < 30; i++) expect(act(actor, WORK_POSES.nothing)).toEqual(atRest())
     expect(WORK_POSES.hammering).toBe('hammer')
     expect(WORK_POSES.pouring).toBe('pour')
+    expect(WORK_POSES.takingOrder).toBe('takeOrder')
   })
 
   it('stands at rest in a working pose with nothing to work at', () => {
-    for (const pose of ['hammer', 'pour'] as const) expect(struck(pose, 0, null)).toEqual(atRest())
+    for (const pose of WORKING) expect(struck(pose, 0, null)).toEqual(atRest())
+  })
+
+  it('is back at rest once a pose that ends by itself is over', () => {
+    for (const pose of POSE_NAMES) {
+      const { lengthMs } = POSES[pose]
+      if (lengthMs === undefined) continue
+      expect(struck(pose, lengthMs / 2)).not.toEqual(atRest())
+      const done = struck(pose, lengthMs + 500)
+      // (A nod still looks at the customer.)
+      expect({ ...done, headTurn: 0, headNod: 0 }).toEqual(atRest())
+      expect(done.left).toEqual(atRest().left)
+      expect(done.right).toEqual(atRest().right)
+    }
+  })
+
+  it('shows the moment asked for, in place of how long the pose has been held', () => {
+    const actor = createActor()
+    for (let i = 0; i < 30; i++) act(actor, 'lookRound', { atMs: 800 })
+    expect(act(actor, 'lookRound', { atMs: 800 })).toEqual(struck('lookRound', 800))
   })
 
   it('eases into a pose, and is all the way in after the blend', () => {
@@ -134,7 +178,7 @@ describe('acting', () => {
 
   it('moves with time, but holds one moment, at once, with reduced motion', () => {
     const actor = createActor()
-    const turns = Array.from({ length: 200 }, () => act(actor, 'lookRound').headTurn)
+    const turns = Array.from({ length: 170 }, () => act(actor, 'lookRound').headTurn)
     expect(Math.max(...turns)).toBeGreaterThan(0.5)
     expect(Math.min(...turns)).toBeLessThan(-0.5)
     for (const pose of POSE_NAMES) {
@@ -163,7 +207,9 @@ describe('the line-up of poses', () => {
     const posers = planPoseLineUp(home)
     for (const who of ['staff', 'customer'] as const) {
       const theirs = posers.filter((p) => p.who === who)
-      expect(theirs.filter((p) => p.face === null).map((p) => p.pose)).toEqual(POSE_NAMES)
+      const posed = theirs.filter((p) => p.face === null && p.reach === null)
+      expect(posed.map((p) => p.pose)).toEqual(POSE_NAMES)
+      expect(theirs.flatMap((p) => p.reach ?? [])).toEqual(REACHES)
       // (The first face is the poses' own.)
       expect(theirs.flatMap((p) => p.face ?? [])).toEqual(FACES.slice(1))
     }
@@ -271,5 +317,196 @@ describe('pouring', () => {
     expect(none.left).toEqual(atRest().left)
     const half = struck('pour', 0, { ...aimFor('pour', 1)!, reach: 0.5 })
     expect(half.left.forward).toBeLessThan(struck('pour', 0, aimFor('pour', 1)).left.forward)
+  })
+})
+
+/** Where the middle of `side`'s hand is, in their own space. */
+const handAt = (stance: Stance, side: 'left' | 'right') =>
+  unlean(handOf(stance[side], side, { x: 0, y: 0, z: 0 }), stance.lean)
+
+const apart = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) =>
+  Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+
+describe('taking an order', () => {
+  const aim = aimFor('takeOrder')!
+
+  it('puts a hand on the keys, taps, and looks at the customer', () => {
+    const down = struck('takeOrder', 0)
+    expect(apart(handAt(down, 'right'), aim.at)).toBeLessThan(0.01)
+    const up = struck('takeOrder', ORDER.tapMs / 2)
+    expect(handAt(up, 'right').y - handAt(down, 'right').y).toBeCloseTo(rise(ORDER.lift), 2)
+    // Down again at the end of each tap.
+    expect(apart(handAt(struck('takeOrder', ORDER.tapMs), 'right'), aim.at)).toBeLessThan(0.01)
+    // The customer is up ahead and a little to their left; the other hand hangs.
+    expect(down.headTurn).toBeGreaterThan(0)
+    expect(Math.abs(down.headNod)).toBeLessThan(0.15)
+    expect(down.left).toEqual(atRest().left)
+  })
+
+  it('nods once as the order comes, with a small one after, and the hand comes off the keys', () => {
+    expect(nodDepth(0)).toBe(0)
+    expect(nodDepth(1)).toBe(0)
+    const depths = Array.from({ length: 101 }, (_, i) => nodDepth(i / 100))
+    expect(Math.max(...depths)).toBeCloseTo(1, 2)
+    expect(Math.max(...depths.slice(60))).toBeLessThan(0.35)
+    expect(Math.max(...depths.slice(60))).toBeGreaterThan(0.2)
+    for (let i = 1; i < depths.length; i++) {
+      expect(Math.abs(depths[i] - depths[i - 1])).toBeLessThan(0.1)
+    }
+    const start = struck('nod', 0)
+    const deepest = struck('nod', NOD_MS * 0.27)
+    expect(deepest.headNod - start.headNod).toBeCloseTo(ORDER.nod, 2)
+    expect(apart(handAt(start, 'right'), aim.at)).toBeLessThan(0.01)
+    expect(struck('nod', NOD_MS).right).toEqual(atRest().right)
+  })
+
+  it('goes from tapping to the nod without a jump', () => {
+    const actor = createActor()
+    for (let i = 0; i < 20; i++) act(actor, 'takeOrder')
+    let last = structuredClone(act(actor, 'takeOrder'))
+    for (let i = 0; i < 45; i++) {
+      const now = act(actor, 'nod')
+      expect(Math.abs(now.right.forward - last.right.forward)).toBeLessThan(0.12)
+      expect(Math.abs(now.headNod - last.headNod)).toBeLessThan(0.12)
+      last = structuredClone(now)
+    }
+  })
+})
+
+describe('standing idle', () => {
+  it('looks round to the left, then the right, and back', () => {
+    const turns = Array.from({ length: 101 }, (_, i) => lookRoundTurn(i / 100))
+    expect(turns[0]).toBe(0)
+    expect(turns[100]).toBe(0)
+    expect(Math.max(...turns)).toBe(1)
+    expect(Math.min(...turns)).toBe(-1)
+    expect(turns.indexOf(1)).toBeLessThan(turns.indexOf(-1))
+    for (let i = 1; i < turns.length; i++)
+      expect(Math.abs(turns[i] - turns[i - 1])).toBeLessThan(0.15)
+  })
+
+  it('wipes both hands on the apron, rubbing across each other', () => {
+    expect(wipeShare(0)).toBe(0)
+    expect(wipeShare(1)).toBe(0)
+    expect(wipeShare(0.5)).toBe(1)
+    // A quarter of the way through a stroke, the hands are apart in front of the apron, low down.
+    const t = 0.5 + 1 / (4 * WIPE.strokes)
+    const stance = struck('wipeHands', WIPE.ms * t)
+    const [left, right] = [handAt(stance, 'left'), handAt(stance, 'right')]
+    for (const hand of [left, right]) {
+      expect(hand.z).toBeGreaterThan(0.2)
+      expect(hand.z).toBeLessThan(0.35)
+      expect(Math.abs(hand.y - rise(WIPE.z))).toBeLessThan(0.03)
+    }
+    const rub = (k: number) => Math.sin(k * Math.PI * 2 * WIPE.strokes) * WIPE.rub
+    expect(left.x - right.x).toBeCloseTo(2 * (WIPE.apart + rub(t)), 6)
+    expect(Math.abs(rub(t))).toBeCloseTo(WIPE.rub, 6)
+    // Half a stroke on, the other way.
+    const k = t + 1 / (2 * WIPE.strokes)
+    const back = struck('wipeHands', WIPE.ms * k)
+    expect(handAt(back, 'left').x - handAt(back, 'right').x).toBeCloseTo(
+      2 * (WIPE.apart - rub(t)),
+      6
+    )
+    expect(stance.headNod).toBeCloseTo(WIPE.look)
+  })
+})
+
+describe('picking up and putting down', () => {
+  /** The foot of what's held, in their own space. */
+  const own = (place: { x: number; y: number; z: number }, lean: number) =>
+    fromBody(place, lean, { x: 0, y: 0, z: 0 })
+
+  it('is all there at first, then eases back to nothing', () => {
+    expect(reachShare(0)).toBe(1)
+    expect(reachShare(REACH.holdMs)).toBe(1)
+    expect(reachShare(REACH.ms)).toBe(0)
+    expect(reachShare(-1)).toBe(0)
+    expect(reachShare(Number.NaN)).toBe(0)
+    let last = 1
+    for (let ms = 0; ms <= REACH.ms; ms += 8) {
+      const share = reachShare(ms)
+      expect(share).toBeLessThanOrEqual(last)
+      // No jumps at 60 frames a second.
+      expect(last - share).toBeLessThan(0.12)
+      last = share
+    }
+  })
+
+  it('reaches a near spot as it is, and leans in only as far as needed', () => {
+    const near = { x: 0.1, y: rise(46), z: 0.45 }
+    const plan = planReach(near, 0, newReachPlan())
+    expect(plan.lean).toBe(0)
+    expect(plan.spot).toEqual(near)
+    const further = planReach({ x: 0, y: rise(46), z: 0.65 }, 0, newReachPlan())
+    expect(further.lean).toBeGreaterThan(0)
+    expect(further.lean).toBeLessThan(REACH.leans.at(-1)!)
+    expect(further.spot.z).toBeCloseTo(0.65)
+  })
+
+  it('goes as near as the hands get to a spot out of reach, and never behind', () => {
+    const far = planReach({ x: 0, y: rise(46), z: 3 }, 0, newReachPlan())
+    expect(far.lean).toBe(REACH.leans.at(-1))
+    expect(far.spot.z).toBeGreaterThan(HELD.z)
+    expect(far.spot.z).toBeLessThan(3)
+    const behind = planReach({ x: 0, y: rise(46), z: -0.5 }, 0, newReachPlan())
+    expect(behind.spot.z).toBeGreaterThanOrEqual(REACH.ahead)
+  })
+
+  it('brings what was picked up from the spot to where it is held, in both hands', () => {
+    const plan = planReach({ x: 0.15, y: rise(52), z: 0.6 }, 0, newReachPlan())
+    const out = { x: 0, y: 0, z: 0 }
+    let last: { x: number; y: number; z: number } | null = null
+    for (let ms = 0; ms <= REACH.ms; ms += 1000 / 60) {
+      const stance = atRest()
+      holdOrReach(stance, plan, reachShare(ms), true, out)
+      const foot = own(out, stance.lean)
+      if (ms === 0) expect(apart(foot, plan.spot)).toBeLessThan(1e-9)
+      // Each hand on its side of it, whatever the frame.
+      const body = toBody(foot, stance.lean, { x: 0, y: 0, z: 0 })
+      const left = handOf(stance.left, 'left', { x: 0, y: 0, z: 0 })
+      expect(
+        apart(left, {
+          x: body.x + REACH.sides,
+          y: body.y + rise(REACH.grip),
+          z: body.z - REACH.nearer,
+        })
+      ).toBeLessThan(1e-9)
+      if (last) expect(apart(foot, last)).toBeLessThan(0.06)
+      last = foot
+    }
+    const stance = atRest()
+    holdOrReach(stance, plan, 0, true, out)
+    expect(out).toEqual(HELD)
+    expect(stance.lean).toBe(0)
+  })
+
+  it('lets go of what was put down, and the arms come back to how they were', () => {
+    const spot = { x: -0.1, y: rise(46), z: 0.6 }
+    const plan = planReach(spot, 0, newReachPlan())
+    const out = { x: 0, y: 0, z: 0 }
+    const first = atRest()
+    holdOrReach(first, plan, 1, false, out)
+    // Both hands on its sides, in the body (leant in) as they were.
+    const left = handOf(first.left, 'left', { x: 0, y: 0, z: 0 })
+    const right = handOf(first.right, 'right', { x: 0, y: 0, z: 0 })
+    const middle = {
+      x: (left.x + right.x) / 2,
+      y: (left.y + right.y) / 2,
+      z: (left.z + right.z) / 2,
+    }
+    const body = toBody(plan.spot, first.lean, { x: 0, y: 0, z: 0 })
+    expect(apart(plan.spot, spot)).toBeLessThan(1e-9)
+    expect(
+      apart(middle, { x: body.x, y: body.y + rise(REACH.grip), z: body.z - REACH.nearer })
+    ).toBeLessThan(1e-9)
+    expect(left.x - right.x).toBeCloseTo(2 * REACH.sides)
+    const done = atRest()
+    holdOrReach(done, plan, 0, false, out)
+    expect(done).toEqual(atRest())
+    // And nothing at all without a reach.
+    const none = atRest()
+    holdOrReach(none, null, 1, false, out)
+    expect(none).toEqual(atRest())
   })
 })

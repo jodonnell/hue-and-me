@@ -1,6 +1,8 @@
+import type { Direction } from '@/src/sim'
 import { ART_HEIGHTS, LID_CAN } from '../artHeights'
 import { pourPoint, type PourStream } from '../effects'
 import { TILE_HEIGHT, TILE_WIDTH } from '../iso'
+import { registerLayout } from '../registerArt'
 import type { WorldSpot } from '../scene'
 import {
   BODY,
@@ -46,7 +48,7 @@ export function farSide(heading: number): Side {
 }
 
 /** `place` (x east, y south in tiles, z up in world pixels) in the space of someone facing `heading`. */
-function toOwn(
+export function toOwn(
   from: { x: number; y: number },
   heading: number,
   place: WorldSpot,
@@ -280,4 +282,40 @@ export function pourArmCovers(
   }
   aim.amount = amount
   return found
+}
+
+/** Where a hand taps the register's keys: the middle of a hand on the top of a key (world pixels). */
+export const KEY_TAP = ART_HEIGHTS.counter + 22
+
+const key = { x: 0, y: 0, z: 0 }
+const face = { x: 0, y: 0, z: 0 }
+
+/**
+ * Taking an order at `register` from a customer at `customer` (or nobody to be seen): they face the
+ * customer and tap at the keys with the hand on the keys' side, or the one nearer the camera, and
+ * look at the customer's face.
+ */
+export function planTakingOrder(
+  player: { x: number; y: number },
+  register: { x: number; y: number; width: number; height: number; facing: Direction },
+  customer: { x: number; y: number } | null,
+  plan: WorkPlan
+): void {
+  // The middle key of the front row.
+  const { keys } = registerLayout(register.facing)
+  key.x = register.x + keys[1].u * register.width
+  key.y = register.y + keys[1].v * register.height
+  key.z = KEY_TAP
+  face.x = customer?.x ?? key.x
+  face.y = customer?.y ?? key.y
+  face.z = customer ? BODY.headZ : KEY_TAP
+  plan.heading =
+    Math.hypot(face.x - player.x, face.y - player.y) > 0.05 ? headingTo(player, face) : 0
+  const { aim } = plan
+  toOwn(player, plan.heading, key, aim.at)
+  toOwn(player, plan.heading, face, aim.look)
+  const near: Side = farSide(plan.heading) === 'left' ? 'right' : 'left'
+  aim.side = Math.abs(aim.at.x) > 0.08 ? (aim.at.x > 0 ? 'left' : 'right') : near
+  aim.amount = 0
+  aim.reach = 1
 }

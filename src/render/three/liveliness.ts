@@ -54,3 +54,45 @@ export function rattle(shaker: Placed, thing: Placed): number {
   // Only what stands right beside it.
   return Math.hypot(dx, dy) < 0.5 ? 0.3 : 0
 }
+
+/**
+ * Standing idle (2.5 of the characters plan): after a few seconds with nothing to do, now and then a
+ * look round or a wipe of the hands. Rare: each `cycleMs` has one at most, starting somewhere in its
+ * first `startWithinMs`, and some have none.
+ */
+export const IDLE = {
+  afterMs: 4000,
+  cycleMs: 12000,
+  startWithinMs: 4000,
+  skip: 0.25,
+  /** The share of them that are looks round (the rest are wipes). */
+  looks: 0.55,
+} as const
+
+export type IdlePose = 'lookRound' | 'wipeHands'
+
+/** A number for `id`, the same on every screen. */
+export function idOf(id: string): number {
+  let n = 7
+  for (let i = 0; i < id.length; i++) n = (n * 31 + id.charCodeAt(i)) % 100003
+  return n
+}
+
+/**
+ * What someone idle for `idleMs` is doing now, and how far into it they are (ms), or `null` for
+ * standing still: from `who` (`idOf`) and the time alone, so each is in their own time and every
+ * screen agrees. `lengthOf` says how long each goes on.
+ */
+export function idleGesture(
+  who: number,
+  idleMs: number,
+  lengthOf: (pose: IdlePose) => number
+): { pose: IdlePose; atMs: number } | null {
+  const since = idleMs - IDLE.afterMs
+  if (!(since >= 0)) return null
+  const cycle = Math.floor(since / IDLE.cycleMs)
+  if (hash(who + 11, cycle) < IDLE.skip) return null
+  const pose: IdlePose = hash(who + 23, cycle) < IDLE.looks ? 'lookRound' : 'wipeHands'
+  const atMs = since - cycle * IDLE.cycleMs - hash(who + 37, cycle) * IDLE.startWithinMs
+  return atMs >= 0 && atMs < lengthOf(pose) ? { pose, atMs } : null
+}

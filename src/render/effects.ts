@@ -169,49 +169,24 @@ export function effectDuration(kind: EffectKind): number {
  * last one. At most `EFFECTS_CONFIG.maxActive` play at once (the oldest make way).
  */
 export function createEffectTracker(config: Config = CONFIG): EffectTracker {
-  let last: GameState | null = null
-  const seen = new Set<string>()
+  const follow = createStateFollower()
+  const once = createOnceKeys()
   const active: ActiveEffect[] = []
-
-  const remember = (key: string) => {
-    seen.add(key)
-    if (seen.size > EFFECTS_CONFIG.rememberedKeys) {
-      const oldest = seen.values().next().value
-      if (oldest !== undefined) seen.delete(oldest)
-    }
-  }
 
   return {
     update(state, nowMs) {
-      if (state !== last) {
-        if (
-          last &&
-          state.tick > last.tick &&
-          state.tick - last.tick <= EFFECTS_CONFIG.maxGapTicks
-        ) {
-          for (const event of effectEvents(last, state, config)) {
-            if (event.key !== undefined) {
-              if (seen.has(event.key)) continue
-              remember(event.key)
-            }
-            if (event.kind === 'bounce') {
-              const index = active.findIndex(
-                (a) => a.event.kind === 'bounce' && a.event.canId === event.canId
-              )
-              if (index >= 0) active.splice(index, 1)
-            }
-            if (active.length >= EFFECTS_CONFIG.maxActive) active.shift()
-            active.push({ event, startMs: nowMs })
+      const before = follow(state)
+      if (before) {
+        for (const event of effectEvents(before, state, config)) {
+          if (event.key !== undefined && !once(event.key)) continue
+          if (event.kind === 'bounce') {
+            const index = active.findIndex(
+              (a) => a.event.kind === 'bounce' && a.event.canId === event.canId
+            )
+            if (index >= 0) active.splice(index, 1)
           }
-        }
-        // A state far ahead becomes the new baseline; one older than the last (a guest's
-        // different source) is ignored unless it's far back (a new game).
-        if (
-          !last ||
-          state.tick > last.tick ||
-          state.tick < last.tick - EFFECTS_CONFIG.maxGapTicks
-        ) {
-          last = state
+          if (active.length >= EFFECTS_CONFIG.maxActive) active.shift()
+          active.push({ event, startMs: nowMs })
         }
       }
       let write = 0
@@ -222,6 +197,46 @@ export function createEffectTracker(config: Config = CONFIG): EffectTracker {
       active.length = write
       return active
     },
+  }
+}
+
+/**
+ * Follows the states drawn, one a frame, for one-shot things worked out from the change between
+ * two: returns the state to compare `state` with, or `null` if there's nothing new to show. That's
+ * the same state again, the first, one older than the last (a guest's different source, which is
+ * passed over unless it's far back: a new game) or one after a long gap (a hidden tab, a
+ * reconnect), which is taken in silently.
+ */
+export function createStateFollower(): (state: GameState) => GameState | null {
+  let last: GameState | null = null
+  return (state) => {
+    if (state === last) return null
+    const before = last
+    // A state far ahead becomes the new baseline; one older than the last is ignored unless it's
+    // far back.
+    if (!last || state.tick > last.tick || state.tick < last.tick - EFFECTS_CONFIG.maxGapTicks) {
+      last = state
+    }
+    const ticks = before ? state.tick - before.tick : 0
+    return before && ticks > 0 && ticks <= EFFECTS_CONFIG.maxGapTicks ? before : null
+  }
+}
+
+/**
+ * Remembers the keys of things that happen once (a lid sealed, an order revealed): `true` the first
+ * time a key comes, `false` after, so a guest's re-sent state never replays one. Only the latest
+ * `EFFECTS_CONFIG.rememberedKeys` are kept.
+ */
+export function createOnceKeys(): (key: string) => boolean {
+  const seen = new Set<string>()
+  return (key) => {
+    if (seen.has(key)) return false
+    seen.add(key)
+    if (seen.size > EFFECTS_CONFIG.rememberedKeys) {
+      const oldest = seen.values().next().value
+      if (oldest !== undefined) seen.delete(oldest)
+    }
+    return true
   }
 }
 

@@ -34,11 +34,11 @@ import type { StationOffset } from '../machineGauges'
 import { hammerBlows, hammerRaise } from '../machineIcons'
 import type { LidReading, MachineReadings } from '../machineReadings'
 import { PALETTE, shade } from '../palette'
-import { shelfSlotSpots, slotSpot } from '../scene'
+import { shelfSlotSpots, slotSpot, type WorldSpot } from '../scene'
 import { doorAlpha, entranceDoorways, type Doorway } from '../storeDecor'
 import { supplyLabels, type CarriedSupply } from '../supplyLabels'
 import { supplyStock } from '../supplyStock'
-import { WORK_POSES, type Aim, type PoseName } from './acting'
+import { POSES, REACH, WORK_POSES, type Aim, type PoseName } from './acting'
 import { createCrowd, createFixtures } from './batching'
 import { Builder, removeObject, setShown } from './builder'
 import {
@@ -53,6 +53,8 @@ import { createFigures, type Figure } from './characters'
 import { createGaugeFrame, createGauges } from './gauges'
 import { createStationHammer, type StationHammer } from './hammer'
 import { createWorkTracker } from './doing'
+import { createGestureTracker } from './gestures'
+import { idOf, idleGesture, type IdlePose } from './liveliness'
 import type { FloorMark } from './floorMarks'
 import { createLights } from './lights'
 import { createAir } from './finishes'
@@ -64,7 +66,7 @@ import { planPoseLineUp, type Poser } from './poseLineUp'
 import { createPost } from './post'
 import { QUALITY_STEPS, createQualityWatch, stretchesCrisply } from './quality'
 import { createMirror, createReflections } from './reflections'
-import { TILE_PX, TOWARDS_CAMERA, frustumFor, headingOf, holdOffset, rise } from './space'
+import { TILE_PX, TOWARDS_CAMERA, frustumFor, headingOf, heldOffset, rise } from './space'
 import { createStation } from './stations'
 import { createCarried, createLevels, createStock } from './stock'
 import { createSunlight } from './sunlight'
@@ -72,7 +74,14 @@ import { createFootprints, type Footprints, type Walker } from './footprints'
 import { createPrecipitation, type Precipitation } from './precipitation'
 import { WEATHER_LOOKS, lightning, stepWeather, weatherOn, type Weather } from './weather'
 import { createWallClock, type WallClock } from './wallClock'
-import { STILL_RAISE, newPlan, planHammering, planPouring, type WorkPlan } from './work'
+import {
+  STILL_RAISE,
+  newPlan,
+  planHammering,
+  planPouring,
+  planTakingOrder,
+  type WorkPlan,
+} from './work'
 import { createHammer } from './hammer'
 import { createFocusGlow } from './focusGlow'
 import { createStreet, type Street } from './street'
@@ -161,6 +170,20 @@ const CONTRAST_BACKGROUND = 0x000000
 /** Its light: the same plain daylight all day, without the lamps' orange or the dark at lights out. */
 const CONTRAST_LIGHT: Ambience = { brightness: 1.15, red: 1, green: 1, blue: 1, lamps: 0, sun: 1 }
 
+/** The poses that go by where the work is (`work.ts`): they face it, not the way they walked. */
+const WORKING: ReadonlySet<PoseName> = new Set(['hammer', 'pour', 'takeOrder', 'nod'])
+/** In the line-up, a reach takes as long as in play, and each that ends goes again after a pause. */
+const LINE_UP_REACH_MS = REACH.ms
+const LINE_UP_PAUSE_MS = 900
+/** What the line-up picks up. */
+const LINE_UP_CASE: CarriedSupply = {
+  playerId: 'p1',
+  product: 'emptyCans',
+  form: 'case',
+  text: 'Cans',
+  swatch: PALETTE.can,
+}
+
 /**
  * Where broad shafts of sunlight come in over the west wall, as if from high windows or between
  * trees: one every few tiles along it, uneven like real ones.
@@ -186,6 +209,9 @@ const NO_RING: FloorMark = {
   alpha: 0,
   fill: 0,
 }
+
+/** How long a look round or a wipe goes on. */
+const idleLength = (pose: IdlePose) => POSES[pose].lengthMs ?? 0
 
 /** A lid station's reading (it has one slot), by a plain loop that makes nothing. */
 function lidReading(readings: MachineReadings, stationId: string): LidReading | undefined {
@@ -263,6 +289,9 @@ export function createStore3d(
   const pours = createPours(scene)
   const effects = createEffectTracker(config)
   const works = createWorkTracker(config)
+  const gestures = createGestureTracker(config)
+  /** The tick each player has stood idle since, as drawn. */
+  const idleSince = new Map<PlayerId, number>()
   const gauges = createGauges(scene, config)
   /** Whether the gauges built into the machines show (not in high contrast). */
   let built = true
@@ -286,6 +315,12 @@ export function createStore3d(
   const players = new Map<PlayerId, Figure>()
   const customers = new Map<string, { figure: Figure; look: number }>()
   let posers: { poser: Poser; figure: Figure; plan: WorkPlan | null }[] = []
+  /** Where the line-up's reaches go from: a little ahead of each, at a counter's height. */
+  const lineUpSpot = { x: 0, y: 0, z: ART_HEIGHTS.counter }
+  const lineUpRegister = { x: 0, y: 0, width: 1, height: 1, facing: 'north' as const }
+  /** Filled in for each figure as it's posed, so nothing is made each frame. */
+  const across = { x: 0, y: 0 }
+  const reachNow: { spot: WorldSpot; elapsedMs: number } = { spot: lineUpSpot, elapsedMs: 0 }
   /** What each player at work goes by, and who holds each lid station's hammer this frame. */
   const plans = new Map<PlayerId, WorkPlan>()
   const hammerers = new Map<string, Figure>()
@@ -315,6 +350,24 @@ export function createStore3d(
     scene.add(spareCan.model.group)
   }
 
+  /**
+   * Now and then a look round or a wipe of the hands, for a player who's stood still with nothing to
+   * do and nothing in hand (`busy`) for a while, as drawn: by the game's ticks and their id, so it's
+   * the same on both screens. Not at a mixer's panel.
+   */
+  function idlePose(view: PlayerView, busy: boolean, state: GameState): PoseName | null {
+    const player = state.players.find((p) => p.id === view.id)
+    if (busy || view.moving || !player || player.mixerLock) {
+      idleSince.delete(view.id)
+      return null
+    }
+    let since = idleSince.get(view.id)
+    // (A new game starts its ticks again.)
+    if (since === undefined || since > state.tick) idleSince.set(view.id, (since = state.tick))
+    const idleMs = ((state.tick - since) * 1000) / config.tickRate
+    return idleGesture(idOf(view.id), idleMs, idleLength)?.pose ?? null
+  }
+
   /** Puts everyone who shows a pose (`&poses`) in their places, a hammer in the hammerers' hands. */
   function lineUp(layout: StoreLayout): void {
     for (const { figure } of posers) figure.destroy()
@@ -322,15 +375,27 @@ export function createStore3d(
       const figure =
         poser.who === 'staff' ? figures.player(looks.p1) : figures.customer(poser.index)
       scene.add(figure.group)
-      const working = poser.pose === 'hammer' || poser.pose === 'pour'
+      const working = WORKING.has(poser.pose)
       if (poser.pose === 'hammer') figure.grip.add(createHammer(materials))
+      if (poser.reach === 'pickUp') figure.hold.add(createCarried(LINE_UP_CASE, materials))
       return { poser, figure, plan: working ? newPlan() : null }
     })
   }
 
-  /** What someone in the line-up works at: a bench or a mixer as if just south of them. */
+  /**
+   * What someone in the line-up works at: a bench, a mixer or a register (with a customer across it)
+   * as if just south of them.
+   */
   function lineUpAim(poser: Poser, plan: WorkPlan, { nowMs, still }: PoseInput): Aim {
     const ahead = { x: poser.x, y: poser.y + 0.85 }
+    if (poser.pose === 'takeOrder' || poser.pose === 'nod') {
+      lineUpRegister.x = poser.x - 0.5
+      lineUpRegister.y = poser.y + 0.45
+      across.x = poser.x + 0.1
+      across.y = poser.y + 1.9
+      planTakingOrder(poser, lineUpRegister, across, plan)
+      return plan.aim
+    }
     if (poser.pose === 'hammer') {
       // Blow after blow, as at a lid station.
       const ticks = (nowMs / 1000) * config.tickRate
@@ -711,6 +776,7 @@ export function createStore3d(
     },
     posePlayers(views, carriers, { current, hostState }, at) {
       const work = works.update(current, hostState)
+      const playing = gestures.update(current, at.nowMs)
       hammerers.clear()
       let streams: ReturnType<typeof pourStreams> | null = null
       for (const figure of players.values()) figure.group.visible = false
@@ -747,24 +813,63 @@ export function createStore3d(
             planPouring(view, stream, plan)
             pose = WORK_POSES.pouring
           }
+        } else if (doing?.doing === 'takingOrder' && doing.stationId !== null) {
+          const register = stations.get(doing.stationId)?.station
+          const customer = current.customers.find(
+            (c) => c.phase === 'ordering' && c.ordering?.playerId === view.id
+          )
+          const scale = config.positionScale
+          if (register) {
+            across.x = (customer?.x ?? 0) / scale
+            across.y = (customer?.y ?? 0) / scale
+            planTakingOrder(view, register, customer ? across : null, plan)
+            pose = WORK_POSES.takingOrder
+          }
+        }
+        // The nod as the order's revealed: never with reduced motion.
+        const gesture = playing.get(view.id)?.gesture
+        const register = gesture?.stationId ? stations.get(gesture.stationId)?.station : null
+        if (gesture?.kind === 'nod' && pose === 'rest' && register && !at.still) {
+          planTakingOrder(view, register, gesture.spot, plan)
+          pose = 'nod'
+        }
+        const reaching = gesture && gesture.kind !== 'nod' ? playing.get(view.id) : undefined
+        if (reaching) {
+          reachNow.spot = reaching.gesture.spot
+          reachNow.elapsedMs = at.nowMs - reaching.startMs
+        }
+        const carrying = carriers.has(view.id)
+        if (pose === 'rest' && !contrast && !at.still) {
+          pose = idlePose(view, carrying || reaching !== undefined, current) ?? pose
+        } else {
+          idleSince.delete(view.id)
         }
         figure.update({
           x: view.x,
           y: view.y,
-          heading: pose === 'rest' ? headingOf(view.facingX, view.facingY) : plan.heading,
+          heading: WORKING.has(pose) ? plan.heading : headingOf(view.facingX, view.facingY),
           moving: view.moving,
           pose,
-          aim: pose === 'rest' ? null : plan.aim,
-          carrying: carriers.has(view.id),
+          aim: WORKING.has(pose) ? plan.aim : null,
+          carrying,
           opacity: 1,
           deltaMs: at.deltaMs,
           timeMs: at.nowMs,
           still: at.still,
+          reach: reaching ? reachNow : null,
         })
       }
       for (const id of plans.keys()) if (!players.has(id)) plans.delete(id)
+      for (const id of idleSince.keys()) if (!views.some((v) => v.id === id)) idleSince.delete(id)
       for (const { poser, figure, plan } of posers) {
         const aim = plan ? lineUpAim(poser, plan, at) : null
+        // The ones that end by themselves, and the reaches, over and over with a pause between.
+        const length = POSES[poser.pose].lengthMs ?? (poser.reach ? LINE_UP_REACH_MS : null)
+        const atMs = length === null ? undefined : at.nowMs % (length + LINE_UP_PAUSE_MS)
+        lineUpSpot.x = poser.x + 0.3
+        lineUpSpot.y = poser.y + 0.75
+        reachNow.spot = lineUpSpot
+        reachNow.elapsedMs = atMs ?? 0
         figure.update({
           x: poser.x,
           y: poser.y,
@@ -773,12 +878,14 @@ export function createStore3d(
           moving: false,
           pose: poser.pose,
           aim,
+          atMs,
           face: poser.face,
-          carrying: false,
+          carrying: poser.reach === 'pickUp',
           opacity: 1,
           deltaMs: at.deltaMs,
           timeMs: at.nowMs,
           still: at.still,
+          reach: poser.reach && atMs !== undefined ? reachNow : null,
         })
       }
     },
@@ -817,7 +924,7 @@ export function createStore3d(
     carryOffset(id) {
       const figure = players.get(id)
       if (!figure) return null
-      const { x, y } = holdOffset(figure.heading(), figure.bob())
+      const { x, y } = heldOffset(figure.heading(), figure.held())
       return { dx: x, dy: y, behind: false }
     },
     draw(frame) {

@@ -74,11 +74,15 @@ export function turnTowards(
 /** Where a carried thing is held: tiles in front of the character, and world pixels up. */
 export const HOLD = { forward: 0.4, height: 36 } as const
 
-/** Where a thing held by a character facing `heading` stands on screen, from their feet. */
-export function holdOffset(heading: number, bob: number): ScreenPoint {
-  return worldToScreen(
-    Math.sin(heading) * HOLD.forward,
-    Math.cos(heading) * HOLD.forward,
-    HOLD.height + bob
-  )
+/**
+ * Where a thing held by a character facing `heading` stands on screen, from their feet: `held` is
+ * where it is in their own space (tiles to their left, up and ahead).
+ */
+export function heldOffset(
+  heading: number,
+  held: { x: number; y: number; z: number }
+): ScreenPoint {
+  const c = Math.cos(heading)
+  const s = Math.sin(heading)
+  return worldToScreen(held.x * c + held.z * s, held.z * c - held.x * s, held.y * RISE_PX)
 }

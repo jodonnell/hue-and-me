@@ -6,9 +6,11 @@ import {
   newPlan,
   planHammering,
   planPouring,
+  planTakingOrder,
   pourArmCovers,
 } from '@/src/render/three/work'
 import { pourStreams } from '@/src/render/effects'
+import { rise } from '@/src/render/three/space'
 import { LID_CAN } from '@/src/render/artHeights'
 import {
   CONFIG,
@@ -217,5 +219,46 @@ describe('pouring', () => {
       expect(plan.aim.look.x).toBeCloseTo(0, 6)
       expect(plan.aim.look.z).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('taking an order', () => {
+  const state = openGame(1)
+  const register = state.layout.stations.find((s) => s.type === 'register')!
+  const spot = interactionPoint(register, null)
+  const player = { x: spot.x / SCALE, y: spot.y / SCALE - 0.35 }
+  const customer = { x: register.x + 0.5, y: register.y + 1.5 }
+
+  it('faces the customer across the register and taps at its keys', () => {
+    const plan = newPlan()
+    planTakingOrder(player, register, customer, plan)
+    const way = ahead(plan.heading)
+    const to = { x: customer.x - player.x, y: customer.y - player.y }
+    expect((way.x * to.x + way.y * to.y) / Math.hypot(to.x, to.y)).toBeCloseTo(1, 6)
+    // The keys are ahead, within an arm's stretch, and the customer's face further on.
+    expect(plan.aim.at.z).toBeGreaterThan(0.2)
+    expect(Math.hypot(plan.aim.at.x, plan.aim.at.z)).toBeLessThan(0.8)
+    expect(plan.aim.look.z).toBeGreaterThan(plan.aim.at.z)
+    expect(plan.aim.look.y).toBeCloseTo(rise(BODY.headZ), 6)
+    // Square on to the keys: the arm nearer the camera.
+    expect(plan.aim.side).toBe(farSide(plan.heading) === 'left' ? 'right' : 'left')
+  })
+
+  it('uses the hand on the side of the keys, if they are off to one side', () => {
+    const plan = newPlan()
+    planTakingOrder(
+      { ...player, x: player.x + 0.4 },
+      register,
+      { ...customer, x: customer.x + 0.4 },
+      plan
+    )
+    expect(plan.aim.at.x).toBeLessThan(-0.08)
+    expect(plan.aim.side).toBe('right')
+  })
+
+  it('looks at the keys with nobody there', () => {
+    const plan = newPlan()
+    planTakingOrder(player, register, null, plan)
+    expect(plan.aim.look).toEqual(plan.aim.at)
   })
 })

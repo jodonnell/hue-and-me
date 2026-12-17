@@ -105,11 +105,11 @@ over the 3D store. The flat store keeps those, and so does high contrast.
       station upgrade) swing faster.
 - [x] 2.2 **Pouring.** One hand reaches to the canister that's pouring and the head tips towards the
       can. The reach follows the flow: a trickle is careful, full flow is committed.
-- [ ] 2.3 **Taking an order.** Facing the customer, tapping at the register, with a nod as the order
+- [x] 2.3 **Taking an order.** Facing the customer, tapping at the register, with a nod as the order
       is revealed.
-- [ ] 2.4 **Picking up and putting down.** Arms reach to the spot and back, in place of hands that snap
+- [x] 2.4 **Picking up and putting down.** Arms reach to the spot and back, in place of hands that snap
       from hanging to holding.
-- [ ] 2.5 **Standing idle.** After a few seconds with nothing to do: a look round, a wipe of hands on
+- [x] 2.5 **Standing idle.** After a few seconds with nothing to do: a look round, a wipe of hands on
       the apron. Small and rare.
 
       Arms are one stiff piece each and stretch to reach. Judge that with 2.1 and 2.2: add elbows only

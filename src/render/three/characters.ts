@@ -2,10 +2,8 @@ import {
   Group,
   Mesh,
   MeshStandardMaterial,
-  Quaternion,
   SphereGeometry,
   TorusGeometry,
-  Vector3,
   type BufferGeometry,
   type Euler,
 } from 'three'
@@ -13,12 +11,29 @@ import { CUSTOMER_LOOKS, LOOKS } from '../art/characters'
 import type { CharacterLook } from '../artKeys'
 import { RIG_CONFIG, stepBlend } from '../characterRig'
 import { PALETTE, shade } from '../palette'
-import { BODY, HAND_ON_HANDLE, createActor, handOf, type ActingInput, type Face } from './acting'
+import type { WorldSpot } from '../scene'
+import {
+  BODY,
+  HAND_ON_HANDLE,
+  atRest,
+  createActor,
+  fromBody,
+  handOf,
+  holdOrReach,
+  mixStances,
+  newReachPlan,
+  planReach,
+  reachShare,
+  type ActingInput,
+  type Face,
+  type Place,
+} from './acting'
 import type { Crowd } from './batching'
 import { Builder, type Look } from './builder'
 import { blinking, headLag, stepStretch } from './liveliness'
 import type { Materials } from './materials'
-import { HOLD, rise, turnTowards } from './space'
+import { rise, turnTowards } from './space'
+import { toOwn } from './work'
 
 /*
  * The players and customers in 3D: the same big-headed people as the 2D art (its colours,
@@ -31,7 +46,6 @@ import { HOLD, rise, turnTowards } from './space'
 const SIZE = {
   hip: { x: 0.095, z: 27 },
   shoulder: BODY.shoulder,
-  arm: 0.3,
   neck: 62,
   head: { z: BODY.headZ, r: 0.305 },
 } as const
@@ -215,6 +229,11 @@ export interface FigureInput extends ActingInput {
   timeMs: number
   /** A face to wear in place of the pose's own. */
   face?: Face | null
+  /**
+   * What they've just picked up or put down, where, and how long ago (`gestures.ts`): the hands
+   * follow through from there. Not while they walk, hold a tool or nothing may move.
+   */
+  reach?: { spot: WorldSpot; elapsedMs: number } | null
 }
 
 export interface Figure {
@@ -232,6 +251,8 @@ export interface Figure {
   /** The way it faces now (turning), and how high it's raised by its step (world pixels). */
   heading(): number
   bob(): number
+  /** Where a carried thing's foot is now, in their own space (tiles, from their feet), step and all. */
+  held(): Readonly<Place>
   destroy(): void
 }
 
@@ -241,7 +262,6 @@ export interface Figures {
   destroy(): void
 }
 
-const DOWN = new Vector3(0, -1, 0)
 /** Turned to face ahead first, then raised (`Euler` order). */
 const GRIP_ORDER: Euler['order'] = 'YZX'
 
@@ -305,7 +325,6 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
       return arm
     })
     const hold = new Group()
-    hold.position.set(0, rise(HOLD.height), HOLD.forward)
     const grip = new Group()
     body.add(torso, head, ...arms, hold, grip)
     group.add(...legs, body)
@@ -322,10 +341,14 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     let sinceChange = Infinity
     let carried = false
     let bob = 0
-    const reach = new Vector3()
-    const turn = new Quaternion()
     const hand = { x: 0, y: 0, z: 0 }
     let holding = false
+    /** The pose with the hands' holding and reaching on it. */
+    const stance = atRest()
+    const plan = newReachPlan()
+    const spot = { x: 0, y: 0, z: 0 }
+    const holdAt = { x: 0, y: 0, z: 0 }
+    const held = { x: 0, y: 0, z: 0 }
 
     function setOpacity(opacity: number): void {
       const seeThrough = opacity < 1
@@ -358,7 +381,8 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         const before = heading ?? input.heading
         heading = turnTowards(before, input.heading, deltaMs, still)
         lag = headLag(lag, heading - before, deltaMs, still)
-        const stance = actor.act(input)
+        const posed = actor.act(input)
+        mixStances(stance, posed, posed, 1)
         const face = input.face ?? stance.face
         lids.visible = face === 'eyesShut' || (!still && blinking(who, input.timeMs))
         sinceChange = input.carrying === carried ? sinceChange + deltaMs : 0
@@ -373,10 +397,27 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
           !still && sinceChange < c.popMs ? Math.sin((sinceChange / c.popMs) * Math.PI) : 0
         bob = Math.abs(Math.cos(phase)) * c.bob * walk
 
+        // The hands hold what's carried, or follow through from where it was just picked up or put
+        // down. Walking wins at once.
+        const { reach } = input
+        const share =
+          reach && !input.moving && !still && posed.holding === null
+            ? reachShare(reach.elapsedMs)
+            : 0
+        stance.lean += c.lean * walk
+        if (reach && share > 0) {
+          toOwn(input, heading, reach.spot, spot)
+          planReach(spot, stance.lean, plan)
+        }
+        holdOrReach(stance, share > 0 ? plan : null, share, carried, holdAt)
+        hold.position.set(holdAt.x, holdAt.y, holdAt.z)
+        fromBody(holdAt, stance.lean, held)
+        held.y += rise(bob)
+
         group.position.set(input.x, 0, input.y)
         group.rotation.y = heading
         body.position.y = rise(bob)
-        body.rotation.x = c.lean * walk + stance.lean
+        body.rotation.x = stance.lean
         const tall = (1 + breath * c.breath - pop * c.popSquash) * stepStretch(phase, walk)
         torso.scale.set(1 + (1 - tall) * 0.6, tall, 1 + (1 - tall) * 0.6)
         head.position.y = rise(SIZE.neck) * tall
@@ -392,16 +433,11 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         })
         arms.forEach((arm, i) => {
           const side = i === 0 ? 1 : -1
-          if (!carried) {
-            const { forward, out, stretch } = i === 0 ? stance.left : stance.right
-            arm.rotation.set(side * swing * 0.55 * walk - forward, 0, side * out)
-            arm.scale.y = stretch
-            return
-          }
-          // Both hands on the sides of what's held, level with its middle, whatever the pose.
-          reach.set(side * 0.16, rise(HOLD.height + 13), HOLD.forward - 0.02).sub(arm.position)
-          arm.scale.y = Math.min(1.5, reach.length() / SIZE.arm)
-          arm.quaternion.copy(turn.setFromUnitVectors(DOWN, reach.normalize()))
+          const { forward, out, stretch } = i === 0 ? stance.left : stance.right
+          // (Carrying, both hands hold it whatever the pose: no swing.)
+          const swung = carried ? 0 : side * swing * 0.55 * walk
+          arm.rotation.set(swung - forward, 0, side * out)
+          arm.scale.y = stretch
         })
         // A tool in the hand, held near the end of its handle, which points ahead, raised by the pose.
         holding = stance.holding !== null && !carried
@@ -419,6 +455,7 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
       },
       heading: () => heading ?? 0,
       bob: () => bob,
+      held: () => held,
       destroy() {
         for (const m of meshes) crowd.remove(m)
         group.removeFromParent()

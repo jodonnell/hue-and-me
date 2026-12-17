@@ -1,5 +1,5 @@
 import type { Doing } from './doing'
-import { rise } from './space'
+import { HOLD, rise } from './space'
 
 /*
  * How the 3D people hold themselves: from the pose someone is in, and for how long, the turn of each
@@ -152,12 +152,22 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x
 const sign = (side: Side) => (side === 'left' ? 1 : -1)
 
 /** `place` (in their own space) as seen from their body, leant forwards by `lean`. */
-function toBody(place: Place, lean: number, out: Place): Place {
+export function toBody(place: Place, lean: number, out: Place): Place {
   const c = Math.cos(lean)
   const s = Math.sin(lean)
   out.x = place.x
   out.y = place.y * c + place.z * s
   out.z = place.z * c - place.y * s
+  return out
+}
+
+/** `place` (in their body, leant forwards by `lean`) in their own space: the inverse of `toBody`. */
+export function fromBody(place: Place, lean: number, out: Place): Place {
+  const c = Math.cos(lean)
+  const s = Math.sin(lean)
+  out.x = place.x
+  out.y = place.y * c - place.z * s
+  out.z = place.y * s + place.z * c
   return out
 }
 
@@ -182,11 +192,19 @@ export function handOf(arm: Readonly<ArmStance>, side: Side, out: Place): Place 
   return out
 }
 
-/** Turns the head, on a body leant by `lean`, to look at `look`. */
-function lookAt(stance: Stance, look: Place): void {
+/** Turns the head, on a body leant by `stance.lean`, `k` of the way to look at `look`. */
+function lookAt(stance: Stance, look: Place, k = 1): void {
   const ahead = Math.max(0.05, Math.hypot(look.x, look.z))
-  stance.headTurn = clamp(Math.atan2(look.x, look.z), -0.9, 0.9)
-  stance.headNod = clamp(Math.atan2(HEAD_Y - look.y, ahead) - stance.lean, -0.25, 0.6)
+  const turn = clamp(Math.atan2(look.x, look.z), -0.9, 0.9)
+  const nod = clamp(Math.atan2(HEAD_Y - look.y, ahead) - stance.lean, -0.25, 0.6)
+  stance.headTurn += (turn - stance.headTurn) * k
+  stance.headNod += (nod - stance.headNod) * k
+}
+
+/** Eases 0..1 in and out, flat beyond. */
+const smooth = (k: number) => {
+  const t = clamp(k, 0, 1)
+  return t * t * (3 - 2 * t)
 }
 
 const at = { x: 0, y: 0, z: 0 }
@@ -282,6 +300,125 @@ function strikePour(stance: Stance, aim: Readonly<Aim>): void {
   stance.headTilt = sign(aim.side) * (0.14 + 0.14 * flow) * reach
 }
 
+/** Taking an order at the register: a hand tapping at its keys, and a nod as the order comes. */
+export const ORDER = {
+  /** One tap: down on a key, up and down again. */
+  tapMs: 170,
+  /** How far a hand lifts between taps (world pixels). */
+  lift: 6,
+  /** Leaning in to the keys. */
+  lean: 0.06,
+  /** The most the arm stretches to reach them. */
+  stretch: 1.6,
+  /** How far the head goes down in the nod. */
+  nod: 0.36,
+} as const
+
+/** The nod as an order is revealed, from the first dip to the head back up. */
+export const NOD_MS = 560
+
+/** A hand to `aim.at`, lifted `lift` (tiles) over it, `reach` (0..1) of the way from hanging. */
+function handTo(stance: Stance, aim: Readonly<Aim>, lift: number, reach: number): void {
+  const target = toBody(aim.at, stance.lean, toward)
+  const arm = stance[aim.side]
+  const shoulderX = sign(aim.side) * BODY.shoulder.x
+  const length = pointArm(
+    arm,
+    aim.side,
+    target.x - shoulderX,
+    target.y + lift - SHOULDER_Y,
+    target.z
+  )
+  arm.stretch = clamp(length / ARM, 0.85, ORDER.stretch)
+  arm.forward *= reach
+  arm.out = HANG + (arm.out - HANG) * reach
+  arm.stretch = 1 + (arm.stretch - 1) * reach
+}
+
+/** Taking an order: facing the customer, a hand taps at the register's keys. */
+function strikeTap(stance: Stance, forMs: number, aim: Readonly<Aim>): void {
+  const up = 0.5 - 0.5 * Math.cos((forMs / ORDER.tapMs) * Math.PI * 2)
+  stance.lean = ORDER.lean
+  handTo(stance, aim, rise(ORDER.lift) * up, 1)
+  lookAt(stance, aim.look)
+}
+
+/** How far down a nod has the head, `t` (0..1) of the way through: one dip, and a small one after. */
+export function nodDepth(t: number): number {
+  if (!(t > 0 && t < 1)) return 0
+  return t < 0.55 ? Math.sin((t / 0.55) * Math.PI) : 0.3 * Math.sin(((t - 0.55) / 0.45) * Math.PI)
+}
+
+/** The nod: the head dips as the hand comes up off the keys. */
+function strikeNod(stance: Stance, forMs: number, aim: Readonly<Aim>): void {
+  const t = clamp(forMs / NOD_MS, 0, 1)
+  const reach = 1 - smooth((t - 0.25) / 0.75)
+  stance.lean = ORDER.lean * reach
+  handTo(stance, aim, 0, reach)
+  lookAt(stance, aim.look)
+  stance.headNod += ORDER.nod * nodDepth(t)
+}
+
+/** One look round, to their left, then their right, and back. */
+const LOOK = { ms: 2800, turn: 0.62, chinUp: 0.06 } as const
+
+/** How far round the head is, `t` (0..1) of the way through a look round: -1 their right, 1 left. */
+export function lookRoundTurn(t: number): number {
+  if (t <= 0 || t >= 1) return 0
+  if (t < 0.22) return smooth(t / 0.22)
+  if (t < 0.4) return 1
+  if (t < 0.62) return 1 - 2 * smooth((t - 0.4) / 0.22)
+  if (t < 0.8) return -1
+  return -1 + smooth((t - 0.8) / 0.2)
+}
+
+/** Wiping hands on the apron: both in front of it, rubbing across each other. */
+export const WIPE = {
+  ms: 1700,
+  strokes: 3,
+  /** The hands: apart either side of the middle, how far each rubs, how high (world pixels), how far ahead. */
+  apart: 0.075,
+  rub: 0.06,
+  z: 36,
+  ahead: 0.26,
+  /** Looking down at them, and leaning over a little. */
+  look: 0.3,
+  lean: 0.05,
+} as const
+
+/** How much of a wipe is shown, `t` (0..1) of the way through: in, rubbing, and out again. */
+export function wipeShare(t: number): number {
+  return smooth(t / 0.2) * smooth((1 - t) / 0.2)
+}
+
+const hands = atRest()
+
+function strikeWipe(stance: Stance, forMs: number): void {
+  const t = clamp(forMs / WIPE.ms, 0, 1)
+  const k = wipeShare(t)
+  if (k === 0) return
+  const rub = Math.sin(t * Math.PI * 2 * WIPE.strokes) * WIPE.rub
+  stance.lean = WIPE.lean * k
+  stance.headNod = WIPE.look * k
+  for (const side of SIDES) {
+    // Each hand rubs the other way.
+    const x = sign(side) * WIPE.apart + (side === 'left' ? rub : -rub)
+    at.x = x
+    at.y = rise(WIPE.z)
+    at.z = WIPE.ahead
+    const target = toBody(at, stance.lean, toward)
+    const shoulderX = sign(side) * BODY.shoulder.x
+    const arm = hands[side]
+    arm.stretch = pointArm(arm, side, target.x - shoulderX, target.y - SHOULDER_Y, target.z) / ARM
+    const mine = stance[side]
+    mine.forward += (arm.forward - mine.forward) * k
+    mine.out += (arm.out - mine.out) * k
+    mine.stretch += (arm.stretch - mine.stretch) * k
+  }
+}
+
+const SIDES = ['left', 'right'] as const
+
 interface Pose {
   /**
    * Changes `stance`, which comes at rest, to how the pose looks after `forMs`. A working pose goes
@@ -290,17 +427,26 @@ interface Pose {
   strike(stance: Stance, forMs: number, aim: Readonly<Aim> | null): void
   /** The moment of it shown when nothing may move. */
   stillMs: number
+  /** How long one goes on for, if it ends by itself: after that it's at rest. */
+  lengthMs?: number
 }
 
-export const POSE_NAMES = ['rest', 'reach', 'armUp', 'lookRound', 'hammer', 'pour'] as const
+export const POSE_NAMES = [
+  'rest',
+  'reach',
+  'armUp',
+  'lookRound',
+  'wipeHands',
+  'hammer',
+  'pour',
+  'takeOrder',
+  'nod',
+] as const
 export type PoseName = (typeof POSE_NAMES)[number]
 
-/** One look round, to each side and back. */
-const LOOK_MS = 3200
-
 /**
- * All but `rest` are plain ones that only try out each part, and only `&poses` shows them: working
- * players' and customers' own come with stages 2 and 3 of the characters plan.
+ * `reach` and `armUp` are plain ones that only try out parts, and only `&poses` shows them. The
+ * customers' own come with stage 3 of the characters plan.
  */
 export const POSES: Readonly<Record<PoseName, Pose>> = {
   rest: { strike: () => {}, stillMs: 0 },
@@ -322,11 +468,20 @@ export const POSES: Readonly<Record<PoseName, Pose>> = {
     },
     stillMs: 0,
   },
+  // Standing idle (2.5 of the characters plan).
   lookRound: {
     strike(stance, forMs) {
-      stance.headTurn = 0.6 * Math.sin((forMs / LOOK_MS) * Math.PI * 2)
+      const turn = lookRoundTurn(forMs / LOOK.ms)
+      stance.headTurn = LOOK.turn * turn
+      stance.headNod = -LOOK.chinUp * Math.abs(turn)
     },
-    stillMs: LOOK_MS / 4,
+    stillMs: LOOK.ms * 0.3,
+    lengthMs: LOOK.ms,
+  },
+  wipeHands: {
+    strike: (stance, forMs) => strikeWipe(stance, forMs),
+    stillMs: WIPE.ms * 0.4,
+    lengthMs: WIPE.ms,
   },
   // (Their moment comes with the aim: still, it's the one `work.ts` holds.)
   hammer: {
@@ -337,14 +492,168 @@ export const POSES: Readonly<Record<PoseName, Pose>> = {
     strike: (stance, _, aim) => aim && strikePour(stance, aim),
     stillMs: 0,
   },
+  // Still: the hand rests on the keys.
+  takeOrder: {
+    strike: (stance, forMs, aim) => aim && strikeTap(stance, forMs, aim),
+    stillMs: 0,
+  },
+  nod: {
+    strike: (stance, forMs, aim) => aim && strikeNod(stance, forMs, aim),
+    stillMs: NOD_MS * 0.27,
+    lengthMs: NOD_MS,
+  },
 }
 
-/** The pose for each thing a player does (taking an order has none yet: 2.3 of the characters plan). */
+/** The pose for each thing a player does. */
 export const WORK_POSES: Readonly<Record<Doing, PoseName>> = {
   nothing: 'rest',
   pouring: 'pour',
   hammering: 'hammer',
-  takingOrder: 'rest',
+  takingOrder: 'takeOrder',
+}
+
+/**
+ * Picking something up or putting it down. The sim moves it at once, so this is only a
+ * follow-through: the hands start at the spot (with what's picked up in them) and come back, so
+ * nothing waits for it and nothing carried leaves the hands.
+ */
+export const REACH = {
+  ms: 320,
+  /** Held at the spot this long first. */
+  holdMs: 40,
+  /** The hands are this far either side of the middle of what's held, this high over its foot (world pixels), and this far nearer. */
+  sides: 0.16,
+  grip: 13,
+  nearer: 0.02,
+  /** The most an arm stretches. */
+  stretch: 1.7,
+  /** The nearest a reach comes in front of the body (tiles), so arms never swing back through it. */
+  ahead: 0.18,
+  /** Leaning in, tried in turn until the spot is in reach. */
+  leans: [0, 0.12, 0.24, 0.36],
+  /** How much the head turns to the spot. */
+  look: 0.6,
+} as const
+
+/** How much of a reach is left, `elapsedMs` in: all of it at first, then easing back to none. */
+export function reachShare(elapsedMs: number): number {
+  if (!(elapsedMs >= 0 && elapsedMs < REACH.ms)) return 0
+  return 1 - smooth((elapsedMs - REACH.holdMs) / (REACH.ms - REACH.holdMs))
+}
+
+/** Where a carried thing's foot is held, in the body's space. */
+export const HELD: Readonly<Place> = { x: 0, y: rise(HOLD.height), z: HOLD.forward }
+
+/** The most either arm stretches to hold a thing whose foot is at `place` (body space). */
+function gripStretch(place: Readonly<Place>): number {
+  let most = 0
+  for (const side of SIDES) {
+    const dx = place.x + sign(side) * (REACH.sides - BODY.shoulder.x)
+    const dy = place.y + rise(REACH.grip) - SHOULDER_Y
+    most = Math.max(most, Math.hypot(dx, dy, place.z - REACH.nearer) / ARM)
+  }
+  return most
+}
+
+/** A reach worked out: how far they lean in, and where (own space) the hands get to. */
+export interface ReachPlan {
+  lean: number
+  spot: Place
+}
+
+export function newReachPlan(): ReachPlan {
+  return { lean: 0, spot: { x: 0, y: 0, z: 0 } }
+}
+
+const held = { x: 0, y: 0, z: 0 }
+const body = { x: 0, y: 0, z: 0 }
+
+/** `out` = `k` of the way from `a` to `b`. */
+function between(a: Readonly<Place>, b: Readonly<Place>, k: number, out: Place): Place {
+  out.x = a.x + (b.x - a.x) * k
+  out.y = a.y + (b.y - a.y) * k
+  out.z = a.z + (b.z - a.z) * k
+  return out
+}
+
+/**
+ * A reach to the foot of a thing at `spot` (own space), standing in `lean`: they lean in as little as
+ * gets them there, and the hands go as near to it as they get, never behind the body.
+ */
+export function planReach(spot: Readonly<Place>, lean: number, out: ReachPlan): ReachPlan {
+  for (const extra of REACH.leans) {
+    out.lean = extra
+    fromBody(HELD, lean + extra, held)
+    // The farthest along the way from being held that the hands get, in eighths.
+    for (let eighths = 8; eighths >= 0; eighths--) {
+      between(held, spot, eighths / 8, out.spot)
+      out.spot.z = Math.max(out.spot.z, REACH.ahead)
+      if (gripStretch(toBody(out.spot, lean + extra, body)) <= REACH.stretch) {
+        if (eighths === 8 || extra === REACH.leans[REACH.leans.length - 1]) return out
+        break
+      }
+    }
+  }
+  return out
+}
+
+const grasp = atRest()
+
+/** Both hands on the sides of a thing whose foot is at `place` (body space), `k` of the way there. */
+function gripAt(stance: Stance, place: Readonly<Place>, k: number): void {
+  for (const side of SIDES) {
+    const arm = grasp[side]
+    const length = pointArm(
+      arm,
+      side,
+      place.x + sign(side) * (REACH.sides - BODY.shoulder.x),
+      place.y + rise(REACH.grip) - SHOULDER_Y,
+      place.z - REACH.nearer
+    )
+    arm.stretch = length / ARM
+    const mine = stance[side]
+    mine.forward += (arm.forward - mine.forward) * k
+    mine.out += (arm.out - mine.out) * k
+    mine.stretch += (arm.stretch - mine.stretch) * k
+  }
+}
+
+/**
+ * Holding something, or reaching: `share` (`reachShare`) of the way from how `stance` stands to the
+ * reach of `plan`. Carrying, the hands hold it, and its foot (body space) is written to `out`, on
+ * its way from the spot to where it's held; empty-handed, they let go of what was put down. The
+ * lean in `stance` is the body's whole lean, walking included.
+ */
+export function holdOrReach(
+  stance: Stance,
+  plan: Readonly<ReachPlan> | null,
+  share: number,
+  carrying: boolean,
+  out: Place
+): Place {
+  const k = plan ? clamp(share, 0, 1) : 0
+  const lean = stance.lean + (plan ? plan.lean * k : 0)
+  if (plan && k > 0) {
+    stance.lean = lean
+    lookAt(stance, plan.spot, REACH.look * k)
+  }
+  if (carrying) {
+    if (plan && k > 0) {
+      fromBody(HELD, lean, held)
+      toBody(between(held, plan.spot, k, held), lean, out)
+    } else {
+      out.x = HELD.x
+      out.y = HELD.y
+      out.z = HELD.z
+    }
+    gripAt(stance, out, 1)
+    return out
+  }
+  out.x = HELD.x
+  out.y = HELD.y
+  out.z = HELD.z
+  if (plan && k > 0) gripAt(stance, toBody(plan.spot, lean, body), k)
+  return out
 }
 
 /** How long one pose takes to turn into another. */
@@ -377,6 +686,8 @@ export interface ActingInput {
   moving: boolean
   deltaMs: number
   still: boolean
+  /** The moment of the pose to show, in place of how long it's been held (the line-up loops by it). */
+  atMs?: number
 }
 
 export interface Actor {
@@ -393,7 +704,7 @@ export function createActor(): Actor {
   let forMs = BLEND_MS
 
   return {
-    act({ pose: asked, aim = null, moving, deltaMs, still }) {
+    act({ pose: asked, aim = null, moving, deltaMs, still, atMs }) {
       const wanted = moving ? 'rest' : asked
       if (wanted !== pose) {
         pose = wanted
@@ -403,7 +714,7 @@ export function createActor(): Actor {
       forMs += Math.max(0, deltaMs)
       // Nobody waits for an animation: whoever walks is out of their pose at once.
       if (moving) forMs = Math.max(forMs, BLEND_MS)
-      POSES[pose].strike(setRest(to), still ? POSES[pose].stillMs : forMs, aim)
+      POSES[pose].strike(setRest(to), still ? POSES[pose].stillMs : (atMs ?? forMs), aim)
       const k = still ? 1 : Math.min(1, forMs / BLEND_MS)
       mixStances(shown, from, to, k * k * (3 - 2 * k))
       return shown
