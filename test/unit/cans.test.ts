@@ -67,7 +67,7 @@ function reason<T>(outcome: Outcome<T>): string {
 
 /** An unmixed base (8.1): a full can's water and resin and 2 scoops (Satin, once mixed). */
 function unmixedBase(): CanContents {
-  const base = { ...emptyCanContents(), state: 'base' as const, water: 100, resin: 100, scoops: 2 }
+  const base = { ...emptyCanContents(), state: 'base' as const, water: 200, resin: 200, scoops: 2 }
   return { ...base, cost: materialCost(base) }
 }
 
@@ -109,14 +109,14 @@ describe('a can through production', () => {
       expect(can.cost).toBe(materialCost(can))
     }
     check()
-    // The base (8.1): 1 oz of water, 1 oz of resin and 2 scoops for Satin.
-    can = value(pourBaseInto(can, 'water', 100))
+    // The base (8.1): 2 oz of water, 2 oz of resin and 2 scoops for Satin.
+    can = value(pourBaseInto(can, 'water', 200))
     expect(can.state).toBe('base')
     check()
-    can = value(pourBaseInto(can, 'resin', 100))
+    can = value(pourBaseInto(can, 'resin', 200))
     can = value(addScoop(can))
     can = value(addScoop(can))
-    expect(can).toMatchObject({ state: 'base', water: 100, resin: 100, scoops: 2, sheen: null })
+    expect(can).toMatchObject({ state: 'base', water: 200, resin: 200, scoops: 2, sheen: null })
     check()
     can = value(startShaking(can))
     expect(can).toMatchObject({ state: 'baseShaking', shakeTicks: 0 })
@@ -127,13 +127,13 @@ describe('a can through production', () => {
     check()
     can = value(finishShaking(can))
     expect(can).toEqual(mixedBaseContents('satin'))
-    // Pigments: Guac Talk's recipe (1:2:1) scaled to a full can's 2 oz of pigments.
+    // Pigments: Guac Talk's recipe (1:2:1) scaled to a full can's 4 oz of pigments.
     for (const ingredient of ['white', 'yellow', 'yellow', 'blue'] as const) {
-      can = value(pourInto(can, ingredient, 50))
+      can = value(pourInto(can, ingredient, 100))
       expect(can.state).toBe('mixing')
       check()
     }
-    expect(can.ounces).toEqual(toOunces({ white: 0.5, yellow: 1, blue: 0.5 }))
+    expect(can.ounces).toEqual(toOunces({ white: 1, yellow: 2, blue: 1 }))
     // Guac Talk Satin: $3 can + $2 powder + $1 resin + $3.50 pigments, rounded.
     expect(can.cost).toBe(10)
     can = value(putLid(can))
@@ -224,8 +224,8 @@ describe('can transitions', () => {
     expect(reason(pourBaseInto(can, 'glue' as never, 10))).toBe('Unknown liquid.')
     expect(reason(pourBaseInto(can, 'water', 0))).toBe('Nothing to pour.')
     expect(reason(pourBaseInto(can, 'water', 1.5))).toBe('Nothing to pour.')
-    // Water has room up to the can's capacity (5 oz), and no more.
-    const full = value(pourBaseInto(can, 'water', 1000))
+    // Water has room up to the can's capacity (10 oz), and no more.
+    const full = value(pourBaseInto(can, 'water', 2000))
     expect(full.water + full.resin).toBe(toUnits(CONFIG.mixing.canCapacityOunces))
     expect(reason(pourBaseInto(full, 'resin', 1))).toBe('The can is full.')
     // Once it's in the shaker or mixed, nothing more goes in at the base station.
@@ -275,10 +275,10 @@ describe('can transitions', () => {
     expect(value(pourInto(partial, 'blue', 120)).ounces).toEqual(
       toOunces({ white: 0.37, blue: 1.2 })
     )
-    // A 4 oz can (2 oz of base, 2 of pigments) leaves room: a pour stops at the 5 oz capacity,
+    // An 8 oz can (4 oz of base, 4 of pigments) leaves room: a pour stops at the 10 oz capacity,
     // base included, and a full can takes no more.
-    const full = value(pourInto(sample('mixing'), 'white', 300))
-    expect(totalOunces(full.ounces)).toBe(300)
+    const full = value(pourInto(sample('mixing'), 'white', 600))
+    expect(totalOunces(full.ounces)).toBe(600)
     expect(full.water + full.resin + totalOunces(full.ounces)).toBe(
       toUnits(CONFIG.mixing.canCapacityOunces)
     )
@@ -365,7 +365,7 @@ describe('canContentsProblem', () => {
       { ...sample('mixing'), sheen: null },
       { ...sample('mixing'), ounces: toOunces({}) },
       { ...sample('mixing'), water: 0, resin: 0 }, // paint without a base
-      { ...sample('mixing'), ounces: toOunces({ white: 3.01 }) }, // over the can's capacity
+      { ...sample('mixing'), ounces: toOunces({ white: 6.01 }) }, // over the can's capacity
       { ...sample('mixing'), ounces: { ...toOunces({}), white: 150.5 } }, // not whole hundredths
       { ...sample('mixing'), ounces: toOunces({ white: -1, blue: 1 }) },
       { ...sample('looseLid'), ounces: toOunces({}) }, // a lid on no paint
@@ -418,7 +418,7 @@ describe('readCanContents', () => {
 
   it('reads stock with every amount bounded', () => {
     expect(readStock(JSON.parse(JSON.stringify(startingStock())), 10_000)).toEqual(startingStock())
-    expect(readStock(startingStock(), 2000)).toBeNull() // 48 oz (4800) of White is over the cap
+    expect(readStock(startingStock(), 2000)).toBeNull() // 96 oz (9600) of White is over the cap
     const fraction = { ...startingStock(), ounces: { ...startingStock().ounces, white: 12.5 } }
     expect(readStock(fraction, 10_000)).toBeNull() // hundredths of an ounce are whole
     expect(readStock({ ...startingStock(), resin: undefined }, 10_000)).toBeNull()
@@ -432,25 +432,25 @@ describe('stock', () => {
   it("starts with the Inventory spec's supplies", () => {
     expect(startingStock()).toEqual({
       emptyCans: 16,
-      ounces: { white: 4800, yellow: 2400, blue: 2400, red: 0, black: 0 }, // hundredths of an oz
-      resin: 2400, // 24 oz, in hundredths of an oz (8.1)
+      ounces: { white: 9600, yellow: 4800, blue: 4800, red: 0, black: 0 }, // hundredths of an oz
+      resin: 4800, // 48 oz, in hundredths of an oz (8.1)
       powder: 60, // scoops
     })
-    // 5.10: the front starts full from it (6 cans, 8 oz in each of the mixer's canisters), the
-    // rest in the warehouse. 8.4: and the base station's resin canister (16 oz) and powder hopper
-    // (48 scoops). 8.5: from 8 oz and 24 scoops, leaving 8 oz and 12 scoops in the warehouse
-    // (from 16 oz and 36).
+    // 5.10: the front starts full from it (6 cans, 16 oz in each of the mixer's canisters), the
+    // rest in the warehouse. 8.4: and the base station's resin canister (32 oz) and powder hopper
+    // (48 scoops). 8.5: from 16 oz and 24 scoops, leaving 16 oz and 12 scoops in the warehouse
+    // (from 32 oz and 36).
     const game = createGame(1)
     expect(game.stock).toEqual({
       emptyCans: 10,
-      ounces: { white: 4000, yellow: 1600, blue: 1600, red: 0, black: 0 },
-      resin: 800,
+      ounces: { white: 8000, yellow: 3200, blue: 3200, red: 0, black: 0 },
+      resin: 1600,
       powder: 12,
     })
     expect(game.front.emptyCans).toBe(6)
-    expect([game.front.resin, game.front.powder]).toEqual([1600, 48])
+    expect([game.front.resin, game.front.powder]).toEqual([3200, 48])
     expect(game.front.canisters).toEqual([
-      { stationId: 'mixer-1', ounces: { white: 800, yellow: 800, blue: 800, red: 0, black: 0 } },
+      { stationId: 'mixer-1', ounces: { white: 1600, yellow: 1600, blue: 1600, red: 0, black: 0 } },
     ])
   })
 
@@ -491,17 +491,17 @@ describe('stock', () => {
     let state = withCan(emptyCanContents(), AT_BASE)
     const start = state.front
     const warehouse = state.stock
-    let poured = value(pourBaseLiquid(state, 'can-1', 'water', 100))
-    expect(poured.poured).toBe(100)
+    let poured = value(pourBaseLiquid(state, 'can-1', 'water', 200))
+    expect(poured.poured).toBe(200)
     state = poured.state
     expect(state.front).toEqual(start)
-    expect(state.cans[0]).toMatchObject({ state: 'base', water: 100, cost: 3 })
-    poured = value(pourBaseLiquid(state, 'can-1', 'resin', 100))
+    expect(state.cans[0]).toMatchObject({ state: 'base', water: 200, cost: 3 })
+    poured = value(pourBaseLiquid(state, 'can-1', 'resin', 200))
     state = poured.state
     // 8.4: from the station's own canister; the warehouse is untouched.
-    expect(state.front).toEqual({ ...start, resin: start.resin - 100 })
+    expect(state.front).toEqual({ ...start, resin: start.resin - 200 })
     expect(state.stock).toBe(warehouse)
-    expect(state.cans[0]).toMatchObject({ resin: 100, cost: 3 + 1 })
+    expect(state.cans[0]).toMatchObject({ resin: 200, cost: 3 + 1 })
     // Never more resin than the canister has: then it's empty, though the warehouse has some.
     const low = { ...state, front: { ...state.front, resin: 30 } }
     poured = value(pourBaseLiquid(low, 'can-1', 'resin', 50))
@@ -564,9 +564,9 @@ describe('stock', () => {
   it("pouring takes what it pours from the mixer's canister and adds its cost", () => {
     let state = withCan(sample('baseMixed'), IN_MIXER)
     const warehouse = state.stock
-    state = value(pourIngredient(state, 'can-1', 'white', 100)).state
-    state = value(pourIngredient(state, 'can-1', 'blue', 100)).state
-    expect(state.front.canisters[0].ounces).toEqual(toOunces({ white: 7, yellow: 8, blue: 7 }))
+    state = value(pourIngredient(state, 'can-1', 'white', 200)).state
+    state = value(pourIngredient(state, 'can-1', 'blue', 200)).state
+    expect(state.front.canisters[0].ounces).toEqual(toOunces({ white: 14, yellow: 16, blue: 14 }))
     // The warehouse is untouched (5.10).
     expect(state.stock).toBe(warehouse)
     // A Matte base ($3 can, $4 powder, $1 resin), then $1 of White and $2 of Blue.
@@ -576,15 +576,15 @@ describe('stock', () => {
       ...state,
       front: {
         ...state.front,
-        canisters: [{ stationId: 'mixer-1', ounces: { ...toOunces({ white: 7 }), blue: 25 } }],
+        canisters: [{ stationId: 'mixer-1', ounces: { ...toOunces({ white: 14 }), blue: 25 } }],
       },
     }
     const poured = value(pourIngredient(low, 'can-1', 'blue', 40))
     expect(poured.poured).toBe(25)
     expect(poured.state.front.canisters[0].ounces.blue).toBe(0)
-    expect(poured.state.cans[0].ounces.blue).toBe(125)
+    expect(poured.state.cans[0].ounces.blue).toBe(225)
     // Then the empty canister pours nothing, though the warehouse has Blue.
-    expect(poured.state.stock.ounces.blue).toBe(1600)
+    expect(poured.state.stock.ounces.blue).toBe(3200)
     expect(reason(pourIngredient(poured.state, 'can-1', 'blue', 10))).toBe(
       'The Blue canister is empty.'
     )
@@ -595,7 +595,7 @@ describe('stock', () => {
     expect(reason(pourIngredient(start, 'can-1', 'red', 10))).toBe('That ingredient is locked.')
     const unlocked = { ...start, unlocks: allUnlocks() }
     expect(reason(pourIngredient(unlocked, 'can-1', 'red', 10))).toBe('The Red canister is empty.')
-    const full = withCan(value(pourInto(sample('mixing'), 'white', 100)), IN_MIXER)
+    const full = withCan(value(pourInto(sample('mixing'), 'white', 200)), IN_MIXER)
     expect(reason(pourIngredient(full, 'can-1', 'white', 10))).toBe('The can is full.')
     expect(
       reason(pourIngredient(withCan(emptyCanContents(), IN_MIXER), 'can-1', 'white', 10))
@@ -612,25 +612,25 @@ describe('stock', () => {
     let state = createGame(1)
     const taken = value(takeEmptyCan(state, AT_BASE))
     const id = taken.can.id
-    state = value(pourBaseLiquid(taken.state, id, 'water', 100)).state
-    state = value(pourBaseLiquid(state, id, 'resin', 100)).state
+    state = value(pourBaseLiquid(taken.state, id, 'water', 200)).state
+    state = value(pourBaseLiquid(state, id, 'resin', 200)).state
     for (let i = 0; i < 4; i++) state = value(scoopPowder(state, id))
     state = value(updateCan(state, id, startShaking))
     state = value(updateCan(state, id, (c) => shakeCan(c, BASE_SHAKE)))
     state = value(updateCan(state, id, finishShaking))
-    // Into the mixer (by hand) for Sky Blue's pigments: 1.5 oz White, 0.5 oz Blue.
+    // Into the mixer (by hand) for Sky Blue's pigments: 3 oz White, 1 oz Blue.
     state = {
       ...state,
       cans: state.cans.map((c) => (c.id === id ? { ...c, location: IN_MIXER } : c)),
     }
-    state = value(pourIngredient(state, id, 'white', 150)).state
-    state = value(pourIngredient(state, id, 'blue', 50)).state
+    state = value(pourIngredient(state, id, 'white', 300)).state
+    state = value(pourIngredient(state, id, 'blue', 100)).state
     state = value(updateCan(state, id, putLid))
     expect(state.stock).toEqual(createGame(1).stock)
-    // 8.5: from a fuller canister and hopper (16 oz and 48 scoops, from 8 oz and 24).
-    expect([state.front.resin, state.front.powder]).toEqual([1500, 44])
+    // 8.5: from a fuller canister and hopper (32 oz and 48 scoops, from 16 oz and 24).
+    expect([state.front.resin, state.front.powder]).toEqual([3000, 44])
     expect(state.front.emptyCans).toBe(5)
-    expect(state.front.canisters[0].ounces).toEqual(toOunces({ white: 6.5, yellow: 8, blue: 7.5 }))
+    expect(state.front.canisters[0].ounces).toEqual(toOunces({ white: 13, yellow: 16, blue: 15 }))
     expect(contentsOf(state.cans[0])).toEqual({
       ...finishedCanContents('BLU-02', 'matte'),
       state: 'looseLid',

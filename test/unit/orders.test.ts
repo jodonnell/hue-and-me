@@ -29,11 +29,11 @@ const SCALE = CONFIG.positionScale
 const center = (t: number) => t * SCALE + SCALE / 2
 
 function item(color: string, sheen: OrderItem['sheen'] = 'matte'): OrderItem {
-  return { color, sheen, amount: 400, status: 'toDo' }
+  return { color, sheen, amount: 800, status: 'toDo' }
 }
 
 function order(number: number, items: OrderItem[], customerId = `customer-${number}`): Order {
-  return { number, customerId, items, placedTick: 0, status: 'open', claims: [] }
+  return { number, customerId, items, placedTick: 0, status: 'open', claims: [], takenBy: null }
 }
 
 function waitingCustomer(number: number, tileX: number): Customer {
@@ -79,8 +79,8 @@ const onBase = (
   state: Can['state'] = 'mixing'
 ): Partial<Can> => ({ ...mixedBaseContents('matte'), state, ounces: toOunces(pigments) })
 
-/** A full Matte base with half an ounce of White: on its way to any White-based color. */
-const ONE_WHITE: Partial<Can> = onBase({ white: 0.5 })
+/** A full Matte base with an ounce of White: on its way to any White-based color. */
+const ONE_WHITE: Partial<Can> = onBase({ white: 1 })
 
 /** A full can of Sky Blue, Matte, at a step after mixing. */
 const skyBlue = (state: Can['state']): Partial<Can> => ({
@@ -111,7 +111,7 @@ describe('ticket contents', () => {
           {
             color: 'BLU-02',
             sheen: 'semiGloss',
-            amount: 400,
+            amount: 800,
             price: 31,
             status: 'toDo',
             onShelf: false,
@@ -159,7 +159,7 @@ describe('item statuses from the cans', () => {
       [order(1, [wanted])],
       [
         testCan('can-1', onShelf(0), { sheen: 'satin' }),
-        testCan('can-2', onShelf(1), onBase({ blue: 1 })),
+        testCan('can-2', onShelf(1), onBase({ blue: 2 })),
         testCan('can-3', { kind: 'player', playerId: 'p1' }),
       ]
     )
@@ -173,7 +173,7 @@ describe('item statuses from the cans', () => {
     const wanted = item('BLU-02', 'matte')
     const steps: Partial<Can>[] = [
       ONE_WHITE,
-      onBase({ white: 1, blue: 0.5 }),
+      onBase({ white: 2, blue: 1 }),
       skyBlue('looseLid'),
       skyBlue('shaking'),
       skyBlue('finished'),
@@ -190,11 +190,11 @@ describe('item statuses from the cans', () => {
     expect(statuses(refreshOrderStatuses({ ...going, cans: [] }))).toEqual([['toDo']])
   })
 
-  it('waits for the first half ounce of pigments: a mixed base (or a splash on it) is still to do', () => {
+  it('waits for the first ounce of pigments: a mixed base (or a splash on it) is still to do', () => {
     const wanted = item('WHT-01')
     const inMixer = (ounces: Partial<Record<IngredientId, number>>) =>
       testCan('can-1', { kind: 'slot', stationId: 'mixer-1', slot: 0 }, onBase(ounces))
-    // 8.1: a quarter of a full can's 2 oz of pigments.
+    // 8.1: a quarter of a full can's 4 oz of pigments.
     const base = testCan(
       'can-1',
       { kind: 'slot', stationId: 'mixer-1', slot: 0 },
@@ -203,9 +203,9 @@ describe('item statuses from the cans', () => {
     expect(canCountsForItem(base, wanted)).toBe(false)
     expect(statuses(refreshOrderStatuses(store([order(1, [wanted])], [base])))).toEqual([['toDo']])
     expect(canCountsForItem(inMixer({}), wanted)).toBe(false)
-    expect(canCountsForItem(inMixer({ white: 0.49 }), wanted)).toBe(false)
-    expect(canCountsForItem(inMixer({ white: 0.5 }), wanted)).toBe(true)
-    const state = store([order(1, [wanted])], [inMixer({ white: 0.5 })])
+    expect(canCountsForItem(inMixer({ white: 0.99 }), wanted)).toBe(false)
+    expect(canCountsForItem(inMixer({ white: 1 }), wanted)).toBe(true)
+    const state = store([order(1, [wanted])], [inMixer({ white: 1 })])
     expect(statuses(refreshOrderStatuses(state))).toEqual([['inProgress']])
   })
 
@@ -216,14 +216,14 @@ describe('item statuses from the cans', () => {
       state: 'mixing' | 'looseLid' = 'mixing'
     ) => testCan('can-1', { kind: 'slot', stationId: 'mixer-1', slot: 0 }, onBase(ounces, state))
     // Still on the way: under the recipe, or within the sale tolerance of it.
-    expect(canCountsForItem(can({ white: 1 }), wanted)).toBe(true)
-    expect(canCountsForItem(can({ white: 1.85, blue: 0.5 }), wanted)).toBe(true)
-    // Too much of an ingredient already (over 1.5 + 0.375 oz White): it can never be Sky Blue.
-    expect(canCountsForItem(can({ white: 1.9 }), wanted)).toBe(false)
+    expect(canCountsForItem(can({ white: 2 }), wanted)).toBe(true)
+    expect(canCountsForItem(can({ white: 3.7, blue: 1 }), wanted)).toBe(true)
+    // Too much of an ingredient already (over 3 + 0.75 oz White): it can never be Sky Blue.
+    expect(canCountsForItem(can({ white: 3.8 }), wanted)).toBe(false)
     // Lidded short of the color: a custom mix.
-    expect(canCountsForItem(can({ white: 1 }, 'looseLid'), wanted)).toBe(false)
-    expect(canCountsForItem(can({ white: 1.6, blue: 0.4 }, 'looseLid'), wanted)).toBe(true)
-    const state = store([order(1, [wanted])], [can({ white: 1.9 })])
+    expect(canCountsForItem(can({ white: 2 }, 'looseLid'), wanted)).toBe(false)
+    expect(canCountsForItem(can({ white: 3.2, blue: 0.8 }, 'looseLid'), wanted)).toBe(true)
+    const state = store([order(1, [wanted])], [can({ white: 3.8 })])
     expect(statuses(refreshOrderStatuses(state))).toEqual([['toDo']])
   })
 
@@ -242,16 +242,13 @@ describe('item statuses from the cans', () => {
   })
 
   it('shares cans out so as many items as possible are in progress', () => {
-    // can-1 (0.5 oz White on its base) suits both; can-2 (pure white so far) only suits the White
+    // can-1 (1 oz White on its base) suits both; can-2 (pure white so far) only suits the White
     // order.
     const state = store(
       [order(1, [item('WHT-01')]), order(2, [item('BLU-03')])],
-      [
-        testCan('can-1', onShelf(0), ONE_WHITE),
-        testCan('can-2', onShelf(1), onBase({ white: 1.5 })),
-      ]
+      [testCan('can-1', onShelf(0), ONE_WHITE), testCan('can-2', onShelf(1), onBase({ white: 3 }))]
     )
-    // BLU-03 is 1 oz White + 1 oz Blue on a full base, so 1.5 oz White can't become it: order 1
+    // BLU-03 is 2 oz White + 2 oz Blue on a full base, so 3 oz White can't become it: order 1
     // takes can-2, order 2 can-1.
     expect(statuses(refreshOrderStatuses(state))).toEqual([['inProgress'], ['inProgress']])
   })

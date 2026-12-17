@@ -4,6 +4,7 @@ import {
   colorByCode,
   customerMood,
   formatOunces,
+  orderVisibleTo,
   patienceShare,
   planDelivery,
   recipeOunces,
@@ -183,7 +184,8 @@ export function cellAlpha(cell: Pick<BubbleCell, 'ready' | 'match'>): number {
 /**
  * The order bubbles in `state` at `now` (in ticks, fractional; default `state.tick`): one per
  * open order whose customer is still in the store and not leaving, by order number. `holder` is
- * this screen's player: bubbles their paint would go to are marked `match` (none when `null`).
+ * this screen's player: only orders they see are shown (`orderVisibleTo`; all when `null`), and
+ * bubbles their paint would go to are marked `match`.
  */
 export function orderBubbles(
   state: GameState,
@@ -196,6 +198,9 @@ export function orderBubbles(
   const bubbles: OrderBubble[] = []
   for (const order of state.orders) {
     if (order.status !== 'open') continue
+    // From the user: only the player who took the order sees what's in it (`orderVisibleTo`);
+    // the other sees the customer's badge (mood and order number) instead.
+    if (holder !== null && !orderVisibleTo(order, holder)) continue
     const customer = state.customers.find((c) => c.id === order.customerId)
     if (!customer || customer.phase === 'leaving') continue
     let matched = new Set<number>()

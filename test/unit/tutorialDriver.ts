@@ -290,8 +290,8 @@ export function doTutorialStep(d: Driver, id: TutorialStepId, players: ('p1' | '
     case 'pour':
       d.standAt('p1', 'mixer')
       d.interact('p1', 'place')
-      // 8.1: a full can's pigments are 2 oz (on its 2 oz base).
-      for (let i = 0; i < holdTicksFor(200, pourUnitsPerTick()); i++) {
+      // 8.1: a full can's pigments are 4 oz (on its 4 oz base).
+      for (let i = 0; i < holdTicksFor(400, pourUnitsPerTick()); i++) {
         d.step({ p1: { moveX: 0, moveY: 0, pour: 'white' } })
       }
       // The tail after letting go (5.11).
@@ -354,7 +354,7 @@ export function doTutorialStep(d: Driver, id: TutorialStepId, players: ('p1' | '
     case 'mixing':
       d.until((s) => s.day.phase === 'open', 'the store open again')
       d.takeOrder('p1')
-      d.makePaint('p1', c.mixOrder.sheen, { white: 1.5, yellow: 0.5 })
+      d.makePaint('p1', c.mixOrder.sheen, { white: 3, yellow: 1 })
       d.setOnCounter('p1')
       d.until((s) => step(s) === 'done', 'the mixing customer leaving happy')
       return

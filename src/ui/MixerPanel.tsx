@@ -7,7 +7,6 @@ import {
   colorByCode,
   formatOunces,
   mixTotal,
-  paintTarget,
   recipeParts,
   recipeUnits,
   type CatalogColor,
@@ -19,8 +18,8 @@ import { IngredientSymbol } from './IngredientSymbol'
 import { CanisterButton, MeasuringCupFrame, PanelActions } from './DispenserParts'
 import { cupShare, useHoldToPour } from './holdToPour'
 import { choiceKeyLabel, useFocusPanel, type PanelGame } from './panelKeys'
-import { nearestBaseTarget, pigmentMarks } from './mixerCup'
-import { cssAlpha, cssColor, ingredientName, partsText } from './prompts'
+import { nearestBaseTarget } from './mixerCup'
+import { cssAlpha, cssColor, ingredientName } from './prompts'
 import { useKeyLayout, useSettings } from './settingsContext'
 
 /*
@@ -30,13 +29,12 @@ import { useKeyLayout, useSettings } from './settingsContext'
  * "Empty" with a hint to fetch one); the can in the middle drawn like a measuring cup with a line
  * every ounce up to the can's capacity, its paint stacked in the ingredients' colors; beside it
  * the recipes to aim at (an order item for this can's sheen, or a pinned color) with the chosen
- * one's parts (7.1: "3 parts White, 1 part Yellow"), whose marks on the cup show where each
- * ingredient should reach in ounces for the amount the order asks for (7.2; a pinned color is a
- * full can).
+ * one's parts (7.1: "3 parts White, 1 part Yellow"). The cup has no marks for the recipe (from
+ * the user): working out the ounces from the parts and the amount is the player's job.
  *
  * 8.3: the can arrives with its prepared base in it (water and resin, mixed), so the cup starts
- * half full against the chosen amount; the pigments' marks stand on top of the base (2 oz of
- * pigments on a 4 oz can's 2 oz base), the pigments raise the fill, and the whole can is one
+ * half full against the chosen amount (4 oz of pigments go on an 8 oz can's 4 oz base), the
+ * pigments raise the fill, and the whole can is one
  * colour drawn from the base's off-white towards the pigments' own mix, exactly the catalog
  * swatch once the pigments are half the can (`canPaintLook`).
  *
@@ -109,9 +107,6 @@ export function MixerPanel({
   const base = panel.water + panel.resin
   // 8.3: until one is picked, the target whose amount takes the base in the can.
   const target = targets.find((t) => t.key === choice) ?? nearestBaseTarget(targets, base)
-  // 7.2, 8.3: the marks are the pigments for the chosen order's amount, on top of the base (a
-  // 4 oz can of Butter Up on its 2 oz base: White up to 3.5, then Yellow to 4).
-  const marks = target ? pigmentMarks(base, paintTarget(target.color, target.amount).ounces) : []
   const inCan = mixTotal(panel)
 
   const empty = () => {
@@ -179,8 +174,6 @@ export function MixerPanel({
       <div className="dispenser-body">
         <MeasuringCup
           panel={panel}
-          marks={marks}
-          parts={target ? recipeParts(target.color) : null}
           pouring={INGREDIENT_IDS.find((id) => id === panel.pouring) ?? null}
           flow={panel.flow}
         />
@@ -230,23 +223,16 @@ export function MixerPanel({
  * The can as a measuring cup: a line every ounce up to the can's capacity, the faint graduations
  * on its back wall showing through, everything in the can (8.3: its base and the pigments on it)
  * as one mixed colour (`canPaintLook`: a translucent off-white base, the pigments' own mix once
- * they're half the can, as the mixer's icon in the store shows it), the pigments' marks (the recipe
- * scaled to the target's amount, on top of the base: where each ingredient should reach when
- * poured in that order) as dashed lines, and a stream while pouring, thicker the faster it flows
+ * they're half the can, as the mixer's icon in the store shows it), and a stream while pouring,
+ * thicker the faster it flows
  * (5.11: it eases up while a canister is held and thins out after it's let go).
  */
 function MeasuringCup({
   panel,
-  marks,
-  parts,
   pouring,
   flow,
 }: {
   panel: Readonly<MixerPanelHud>
-  /** Where each pigment should reach, in hundredths of an ounce from the bottom. */
-  marks: readonly { id: IngredientId; at: number }[]
-  /** The same recipe in parts, for the marks' labels. */
-  parts: Readonly<Record<IngredientId, number>> | null
   pouring: IngredientId | null
   flow: number
 }) {
@@ -259,12 +245,6 @@ function MeasuringCup({
       stream={pouring && { color: ingredientColor(pouring) }}
       flow={flow}
       total={total}
-      marks={marks.map((m) => ({
-        key: m.id,
-        at: m.at,
-        title: `${ingredientName(m.id)}: ${partsText(parts?.[m.id] ?? 0)}, up to ${formatOunces(m.at)} oz`,
-        symbol: <IngredientSymbol ingredient={m.id} />,
-      }))}
     >
       {look !== null && (
         <span

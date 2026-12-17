@@ -72,21 +72,23 @@ const ORDERS: Order[] = [
   {
     number: 1,
     customerId: 'customer-1',
-    items: [{ color: 'BLU-02', sheen: 'semiGloss', amount: 400, status: 'inProgress' }],
+    items: [{ color: 'BLU-02', sheen: 'semiGloss', amount: 800, status: 'inProgress' }],
     placedTick: 0,
     status: 'open',
     claims: ['p2'],
+    takenBy: null,
   },
   {
     number: 2,
     customerId: 'customer-2',
     items: [
-      { color: 'WHT-01', sheen: 'matte', amount: 400, status: 'toDo' },
-      { color: 'YLW-02', sheen: 'matte', amount: 400, status: 'ready' },
+      { color: 'WHT-01', sheen: 'matte', amount: 800, status: 'toDo' },
+      { color: 'YLW-02', sheen: 'matte', amount: 800, status: 'ready' },
     ],
     placedTick: 0,
     status: 'open',
     claims: [],
+    takenBy: null,
   },
 ]
 
@@ -198,7 +200,7 @@ describe('the ticket strip', () => {
     expect(cards[0]).toHaveAttribute('title', cards[0].getAttribute('aria-label'))
     expect(cards[0]).toHaveTextContent("Theo's")
     expect(cards[0]).toHaveAccessibleName(
-      "Order 1: 4 oz Sky Blue, Semi-Gloss. In progress. 80 s left · Happy. Theo's"
+      "Order 1: 8 oz Sky Blue, Semi-Gloss. In progress. 80 s left · Happy. Theo's"
     )
     expect(cards[1]).toHaveTextContent('White')
     expect(cards[1]).toHaveTextContent('Butter Up')
@@ -213,8 +215,8 @@ describe('the ticket strip', () => {
       {
         ...ORDERS[0],
         items: [
-          { color: 'YLW-02', sheen: 'matte', amount: 200, status: 'toDo' },
           { color: 'YLW-02', sheen: 'matte', amount: 400, status: 'toDo' },
+          { color: 'YLW-02', sheen: 'matte', amount: 800, status: 'toDo' },
         ],
       },
       ORDERS[1],
@@ -223,15 +225,15 @@ describe('the ticket strip', () => {
     const [card] = within(strip()).getAllByRole('button')
     const amounts = [...card.querySelectorAll('.ticket-card-amount')]
     expect(amounts.map((a) => [a.textContent, a.classList.contains('is-small')])).toEqual([
-      ['2 oz', true],
-      ['4 oz', false],
+      ['4 oz', true],
+      ['8 oz', false],
     ])
     expect(card).toHaveAccessibleName(
-      "Order 1: 2 oz Butter Up, Matte; 4 oz Butter Up, Matte. To do. 80 s left · Happy. Theo's"
+      "Order 1: 4 oz Butter Up, Matte; 8 oz Butter Up, Matte. To do. 80 s left · Happy. Theo's"
     )
     press('KeyQ')
-    expect(ticket(1)).toHaveTextContent('2 oz Butter Up, Matte')
     expect(ticket(1)).toHaveTextContent('4 oz Butter Up, Matte')
+    expect(ticket(1)).toHaveTextContent('8 oz Butter Up, Matte')
     // 7.3: each item's price is the price at its amount: $8 plus half the other $18 of $26.
     const prices = [...ticket(1).querySelectorAll('.color-price')].map((p) => p.textContent)
     expect(prices).toEqual(['$17', '$26'])
@@ -305,7 +307,7 @@ describe('the order list', () => {
     press('KeyQ')
     const first = ticket(1)
     expect(first).toHaveTextContent('Order #1 · Customer 1')
-    expect(first).toHaveTextContent('4 oz Sky Blue, Semi-Gloss')
+    expect(first).toHaveTextContent('8 oz Sky Blue, Semi-Gloss')
     expect(first).toHaveTextContent('$31')
     expect(first).toHaveTextContent('In progress')
     expect(first).toHaveTextContent('Total $31')
@@ -418,7 +420,7 @@ describe('paint kept on the shelf on the tickets', () => {
     expect(tickets.map((t) => t.items[0].onShelf)).toEqual([true, false])
     render(<TicketStrip tickets={tickets} selected={null} onSelect={() => {}} partnerName="Theo" />)
     const card = screen.getByRole('button', {
-      name: /Order 1: 4 oz Sky Blue, Semi-Gloss \(on the shelf\)/,
+      name: /Order 1: 8 oz Sky Blue, Semi-Gloss \(on the shelf\)/,
     })
     expect(within(card).getByText('Shelf')).toBeInTheDocument()
   })

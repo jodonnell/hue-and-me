@@ -81,6 +81,9 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
 
 /**
  * `save` (plain JSON or a current save) as an older format wrote it, if its version says so.
+ * Before 20 (8 oz cans): half the ounces in the stock (ingredients and resin), up front (canisters
+ * and resin) and in stored and carried cans (ounces, water and resin); the rewrites below then
+ * work on those halved figures.
  * Before 18 (8.1, paint bases): no water, resin or scoops in cans, sheen units in the stock and
  * up front instead of resin and powder, and `spentOnSheens` (from format 6) for `spentOnBase`.
  * Before 13: no supplies up front. Before 12: whole ounces in cans and stock, and no 5.4 totals.
@@ -89,10 +92,40 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
 export function legacy<T>(save: T): Record<string, unknown> {
   const copy = JSON.parse(JSON.stringify(save)) as Record<string, unknown>
   const campaign = copy.campaign as Record<string, unknown> | undefined
-  if (typeof copy.version !== 'number' || copy.version >= 18 || !campaign) return copy
+  if (typeof copy.version !== 'number' || copy.version >= 20 || !campaign) return copy
   const version = copy.version
   const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
+  // Halves the numbers in `record`'s fields `keys` (the copy is its own, so in place).
+  const halve = (record: Record<string, unknown>, keys: string[]) => {
+    for (const key of keys) {
+      const value = record[key]
+      if (typeof value === 'number') record[key] = value / 2
+    }
+  }
+  const halveOunces = (record: unknown) => {
+    if (isRecord(record) && isRecord(record.ounces)) {
+      halve(record.ounces, Object.keys(record.ounces))
+    }
+  }
+  if (isRecord(campaign.stock)) {
+    halveOunces(campaign.stock)
+    halve(campaign.stock, ['resin'])
+  }
+  if (isRecord(campaign.front)) {
+    const canisters = campaign.front.canisters
+    if (Array.isArray(canisters)) canisters.forEach(halveOunces)
+    halve(campaign.front, ['resin'])
+  }
+  for (const key of ['storedCans', 'carriedCans']) {
+    const cans = campaign[key]
+    if (!Array.isArray(cans)) continue
+    for (const can of cans) {
+      halveOunces(can)
+      if (isRecord(can)) halve(can, ['water', 'resin'])
+    }
+  }
+  if (version >= 18) return copy
   const noSheens = Object.fromEntries(SHEEN_IDS.map((id) => [id, 0]))
   const whole = (ounces: unknown) =>
     isRecord(ounces) && version < 12

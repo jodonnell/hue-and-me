@@ -159,21 +159,6 @@
   top: 0.1rem;
 }
 
-.cup-mark {
-  position: absolute;
-  right: 0;
-  width: 2.2rem;
-  border-top: 2px dashed var(--ink);
-}
-
-.cup-mark .ingredient-symbol {
-  position: absolute;
-  right: 0.1rem;
-  top: -0.7rem;
-  width: 14px;
-  height: 14px;
-}
-
 .cup-total {
   margin-top: 0.25rem;
   font-weight: 800;

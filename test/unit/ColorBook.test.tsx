@@ -336,8 +336,8 @@ describe('the color book', () => {
       sheen: 'matte',
       ounces: toOunces({}),
       ingredients: [
-        { id: 'white', available: 3200, capacity: 3200, low: false },
-        { id: 'blue', available: 1600, capacity: 3200, low: false },
+        { id: 'white', available: 6400, capacity: 6400, low: false },
+        { id: 'blue', available: 3200, capacity: 6400, low: false },
       ],
       pouring: null,
       flow: 0,
@@ -359,12 +359,12 @@ describe('the color book', () => {
         />
       </SettingsContext>
     )
-    const pinned = screen.getByRole('radio', { name: /Pinned 4 oz Sky Blue/ })
+    const pinned = screen.getByRole('radio', { name: /Pinned 8 oz Sky Blue/ })
     expect(pinned).toBeChecked()
     fireEvent.click(pinned)
-    // Its recipe's marks (White, then Blue) are on the measuring cup.
+    // The measuring cup has no recipe marks: the recipe in parts says how much to pour.
     const cup = screen.getByRole('img', { name: /^The can/ })
-    expect(cup.querySelectorAll('.cup-mark')).toHaveLength(2)
+    expect(cup.querySelectorAll('.cup-mark')).toHaveLength(0)
     expect(game.sendPanel).not.toHaveBeenCalled()
     expect(game.setPour).not.toHaveBeenCalledWith(expect.anything())
   })

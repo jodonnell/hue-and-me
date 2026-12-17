@@ -77,7 +77,7 @@ describe('each step', () => {
     )
     d.takeOrder('p1')
     expect(d.state.orders[0].items).toEqual([
-      { color: 'WHT-01', sheen: 'matte', amount: 400, status: 'toDo' },
+      { color: 'WHT-01', sheen: 'matte', amount: 800, status: 'toDo' },
     ])
     d.step()
     expect(step(d.state)).toBe('colorBook')
@@ -137,8 +137,8 @@ describe('each step', () => {
 
     d.standAt('p1', 'mixer')
     d.interact('p1', 'place')
-    // 8.1: a full can's 2 oz of White on its base.
-    for (let i = 0; i < holdTicksFor(200, pourUnitsPerTick()); i++) {
+    // 8.1: a full can's 4 oz of White on its base.
+    for (let i = 0; i < holdTicksFor(400, pourUnitsPerTick()); i++) {
       d.step({ p1: { moveX: 0, moveY: 0, pour: 'white' } })
     }
     for (let i = 0; i < 10; i++) d.step()
@@ -493,8 +493,8 @@ describe('the tutorial and campaigns', () => {
     expect(d.state.tick).toBe(972)
     expect(d.state.rng).toEqual({ seed: 503953285 })
     expect(d.state.orders.map((o) => [o.customerId, o.items])).toEqual([
-      ['customer-1', [{ color: 'WHT-01', sheen: 'semiGloss', amount: 400, status: 'toDo' }]],
-      ['customer-2', [{ color: 'WHT-01', sheen: 'semiGloss', amount: 400, status: 'toDo' }]],
+      ['customer-1', [{ color: 'WHT-01', sheen: 'semiGloss', amount: 800, status: 'toDo' }]],
+      ['customer-2', [{ color: 'WHT-01', sheen: 'semiGloss', amount: 800, status: 'toDo' }]],
     ])
   })
 })

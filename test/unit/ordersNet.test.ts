@@ -47,10 +47,11 @@ function storeWithOrders(): GameState {
   const order = (n: number, color: string): Order => ({
     number: n,
     customerId: `customer-${n}`,
-    items: [{ color, sheen: 'matte', amount: 400, status: 'toDo' }],
+    items: [{ color, sheen: 'matte', amount: 800, status: 'toDo' }],
     placedTick: 0,
     status: 'open',
     claims: [],
+    takenBy: null,
   })
   return {
     ...game,
@@ -195,7 +196,7 @@ describe('tickets in networked play', () => {
 
   it('keeps item statuses in sync as cans are made and thrown away', async () => {
     const start = storeWithOrders()
-    // The host holds a Matte can with half an ounce of White on its base at the disposal bin: it
+    // The host holds a Matte can with an ounce of White on its base at the disposal bin: it
     // counts for #1 (BLU-02 Matte), the oldest order it can still become.
     const initialState: GameState = {
       ...start,
@@ -207,8 +208,8 @@ describe('tickets in networked play', () => {
           {
             ...mixedBaseContents('matte'),
             state: 'mixing',
-            ounces: toOunces({ white: 0.5 }),
-            cost: materialCost({ ...mixedBaseContents('matte'), ounces: toOunces({ white: 0.5 }) }),
+            ounces: toOunces({ white: 1 }),
+            cost: materialCost({ ...mixedBaseContents('matte'), ounces: toOunces({ white: 1 }) }),
           }
         ),
       ],
@@ -229,14 +230,14 @@ describe('tickets in networked play', () => {
     expect(pair.guest.getFrame().current.orders).toEqual(pair.host.state.orders)
   })
 
-  it('carries a 2 oz order to the guest, who completes it with a 2 oz can, paid once (7.2)', async () => {
+  it('carries a 4 oz order to the guest, who completes it with a 4 oz can, paid once (7.2)', async () => {
     const start = storeWithOrders()
-    // Customer #1 wants 2 oz of Sky Blue. The host stands by them with a full can, the guest with
-    // a 2 oz one.
+    // Customer #1 wants 4 oz of Sky Blue. The host stands by them with a full can, the guest with
+    // a 4 oz one.
     const initialState: GameState = {
       ...start,
       orders: start.orders.map((o) =>
-        o.number === 1 ? { ...o, items: [{ ...o.items[0], amount: 200 }] } : o
+        o.number === 1 ? { ...o, items: [{ ...o.items[0], amount: 400 }] } : o
       ),
       players: start.players.map((p) =>
         p.id === 'p2'
@@ -252,14 +253,14 @@ describe('tickets in networked play', () => {
         testCan(
           'can-2',
           { kind: 'player', playerId: 'p2' },
-          finishedCanContents('BLU-02', 'matte', CONFIG, 200)
+          finishedCanContents('BLU-02', 'matte', CONFIG, 400)
         ),
       ],
       nextCanId: 3,
     }
     const pair = await netGamePair({ initialState })
     await pair.run(1000)
-    expect(pair.guest.getHud().tickets[0].items[0]).toMatchObject({ color: 'BLU-02', amount: 200 })
+    expect(pair.guest.getHud().tickets[0].items[0]).toMatchObject({ color: 'BLU-02', amount: 400 })
     expect(pair.guest.getFrame().current.orders).toEqual(pair.host.state.orders)
     // The full can doesn't fill it: refused, nothing paid.
     const cash = pair.host.state.cash
@@ -268,7 +269,7 @@ describe('tickets in networked play', () => {
     await pair.run(300)
     expect(pair.host.state.cash).toBe(cash)
     expect(pair.host.state.cans.map((c) => c.id)).toEqual(['can-1', 'can-2'])
-    // The guest's 2 oz can is taken and paid for, once.
+    // The guest's 4 oz can is taken and paid for, once.
     expect(pair.guest.getHud().focus?.action).toBe('deliver')
     pair.guestKeys.press('interact')
     await pair.run(300)
@@ -289,9 +290,9 @@ describe('tickets in networked play', () => {
       ...rest,
       orders: [{ ...order, items: [{ ...order.items[0], amount }] }, rest.orders[1]],
     })
-    const good = withAmount(100)
+    const good = withAmount(200)
     expect(decodeSnapshotState(json(good), layout)).toEqual(good)
-    for (const amount of [250, 0, 500, '200', undefined]) {
+    for (const amount of [500, 0, 1000, '400', undefined]) {
       const bad = withAmount(amount)
       expect(() => decodeSnapshotState(json(bad), layout)).not.toThrow()
       expect(decodeSnapshotState(json(bad), layout)).toBeNull()

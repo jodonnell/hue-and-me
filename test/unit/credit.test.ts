@@ -43,8 +43,8 @@ import { isPlainJson, testCan } from './simHelpers'
  * owing adds a new kit to it.
  */
 
-/** The kit's price at shop prices (8.1): 5 cans ($14), 8 oz of resin ($8), 8 scoops of powder
- * ($8), 8 oz each of White ($8), Yellow ($16) and Blue ($16). */
+/** The kit's price at shop prices (8.1): 5 cans ($14), 16 oz of resin ($8), 8 scoops of powder
+ * ($8), 16 oz each of White ($8), Yellow ($16) and Blue ($16). */
 const KIT = 70
 /** What the kit costs to repay: 20% more. */
 const OWED = 84
@@ -94,7 +94,7 @@ describe('the offer', () => {
     const s = broke()
     expect(s.cash).toBe(0)
     expect(canMakePaint(s)).toBe(false)
-    // An empty can ($3), a pack of resin ($8) and of powder ($8) for a base, and 8 oz of White
+    // An empty can ($3), a pack of resin ($8) and of powder ($8) for a base, and 16 oz of White
     // for White ($8).
     expect(basicsCost(s)).toBe(27)
     expect(creditOfferProblem(s)).toBeNull()
@@ -114,23 +114,23 @@ describe('the offer', () => {
     expect(canMakePaint({ ...s, stock: empty })).toBe(true)
     const noBase = { ...s, front: { ...s.front, resin: 0, powder: 0 } }
     expect(canMakePaint({ ...noBase, stock: empty })).toBe(false)
-    expect(canMakePaint({ ...noBase, stock: { ...empty, resin: 100, powder: 1 } })).toBe(true)
-    expect(canMakePaint({ ...noBase, stock: { ...empty, resin: 100 } })).toBe(false)
-    // 8.1: one can, 1 oz of resin, a scoop of powder (Semi-Gloss), 1.5 oz White and 0.5 oz Blue
+    expect(canMakePaint({ ...noBase, stock: { ...empty, resin: 200, powder: 1 } })).toBe(true)
+    expect(canMakePaint({ ...noBase, stock: { ...empty, resin: 200 } })).toBe(false)
+    // 8.1: one can, 2 oz of resin, a scoop of powder (Semi-Gloss), 3 oz White and 1 oz Blue
     // make a full can of Sky Blue (hundredths of an ounce).
     const one = {
       ...emptyStock(),
       emptyCans: 1,
-      resin: 100,
+      resin: 200,
       powder: 1,
-      ounces: { ...emptyStock().ounces, white: 150, blue: 50 },
+      ounces: { ...emptyStock().ounces, white: 300, blue: 100 },
     }
     expect(canMakePaint({ ...bare, stock: one })).toBe(true)
     expect(canMakePaint({ ...bare, stock: { ...one, emptyCans: 0 } })).toBe(false)
-    expect(canMakePaint({ ...bare, stock: { ...one, resin: 99 } })).toBe(false)
+    expect(canMakePaint({ ...bare, stock: { ...one, resin: 199 } })).toBe(false)
     expect(canMakePaint({ ...bare, stock: { ...one, powder: 0 } })).toBe(false)
     expect(
-      canMakePaint({ ...bare, stock: { ...one, ounces: { ...one.ounces, white: 149 } } })
+      canMakePaint({ ...bare, stock: { ...one, ounces: { ...one.ounces, white: 299 } } })
     ).toBe(false)
     // Only unlocked sheens count: with just Matte unlocked a base takes 4 scoops.
     const matteOnly = { ...bare, unlocks: { ...s.unlocks, sheens: ['matte' as const] } }
@@ -144,17 +144,17 @@ describe('the offer', () => {
     const one = {
       ...emptyStock(),
       emptyCans: 1,
-      resin: 100,
+      resin: 200,
       powder: 1,
-      ounces: { ...emptyStock().ounces, white: 150, blue: 50 },
+      ounces: { ...emptyStock().ounces, white: 300, blue: 100 },
     }
-    // Half an ounce of resin in the base station and half in the warehouse make a whole base:
+    // An ounce of resin in the base station and one in the warehouse make a whole base:
     // pour the canister dry with the can left in the station, put the cartridge in, pour on.
-    const split = { ...bare, front: { ...bare.front, resin: 50 }, stock: { ...one, resin: 50 } }
+    const split = { ...bare, front: { ...bare.front, resin: 100 }, stock: { ...one, resin: 100 } }
     expect(canMakePaint(split)).toBe(true)
     expect(basicsCost(split)).toBe(0)
-    // With a quarter ounce short, buying it (one 8 oz pack, $8) is what's missing.
-    const short = { ...split, stock: { ...one, resin: 25 } }
+    // With half an ounce short, buying it (one 16 oz pack, $8) is what's missing.
+    const short = { ...split, stock: { ...one, resin: 50 } }
     expect(canMakePaint(short)).toBe(false)
     expect(basicsCost(short)).toBe(8)
     // The same for a pigment: White split between a mixer's canister and the warehouse.
@@ -163,19 +163,19 @@ describe('the offer', () => {
       ...bare,
       front: {
         ...bare.front,
-        canisters: [{ ...mixer, ounces: { ...emptyStock().ounces, white: 100 } }],
+        canisters: [{ ...mixer, ounces: { ...emptyStock().ounces, white: 200 } }],
       },
-      stock: { ...one, ounces: { ...one.ounces, white: 50 } },
+      stock: { ...one, ounces: { ...one.ounces, white: 100 } },
     }
     expect(canMakePaint(whiteSplit)).toBe(true)
     expect(
-      canMakePaint({ ...whiteSplit, stock: { ...one, ounces: { ...one.ounces, white: 49 } } })
+      canMakePaint({ ...whiteSplit, stock: { ...one, ounces: { ...one.ounces, white: 99 } } })
     ).toBe(false)
     // Empty cans and powder up front count with the warehouse's (a case or a bag tops them up),
     // in basicsCost too (8.5: it counted only the warehouse's).
     const upFront = {
       ...bare,
-      front: { ...bare.front, emptyCans: 1, powder: 1, resin: 100 },
+      front: { ...bare.front, emptyCans: 1, powder: 1, resin: 200 },
       stock: { ...one, emptyCans: 0, powder: 0, resin: 0 },
     }
     expect(canMakePaint(upFront)).toBe(true)
@@ -190,11 +190,11 @@ describe('the offer', () => {
       inCart: false,
       kit: [
         { product: 'emptyCans', units: 5 },
-        { product: 'resin', units: 8 },
+        { product: 'resin', units: 16 },
         { product: 'powder', units: 8 },
-        { product: 'white', units: 8 },
-        { product: 'yellow', units: 8 },
-        { product: 'blue', units: 8 },
+        { product: 'white', units: 16 },
+        { product: 'yellow', units: 16 },
+        { product: 'blue', units: 16 },
       ],
       amount: KIT,
       repay: OWED,
@@ -213,7 +213,7 @@ describe('the offer', () => {
   })
 
   it('leaves out kit lines the store has no room for', () => {
-    const full = { ...emptyStock(), ounces: { ...emptyStock().ounces, white: 6000 } }
+    const full = { ...emptyStock(), ounces: { ...emptyStock().ounces, white: 12000 } }
     expect(creditKit(full).map((l) => l.product)).toEqual([
       'emptyCans',
       'resin',
@@ -239,8 +239,8 @@ describe('taking the credit', () => {
     const shop = selectShop(s)!
     expect(shop.total).toBe(0)
     expect(shop.packages).toBe(0)
-    expect(shop.products.find((p) => p.id === 'white')?.projected).toBe(8)
-    expect(shop.products.find((p) => p.id === 'resin')?.projected).toBe(8)
+    expect(shop.products.find((p) => p.id === 'white')?.projected).toBe(16)
+    expect(shop.products.find((p) => p.id === 'resin')?.projected).toBe(16)
     expect(shop.products.find((p) => p.id === 'powder')?.projected).toBe(8)
     expect(ok(changeCart(s, 'p1', take(s, -1))).day.cart).toEqual([])
   })
@@ -262,9 +262,9 @@ describe('taking the credit', () => {
     expect(s.creditOwed).toBe(OWED)
     expect(creditRepayment(KIT)).toBe(OWED)
     expect(s.stock.emptyCans).toBe(5)
-    expect(s.stock.resin).toBe(800)
+    expect(s.stock.resin).toBe(1600)
     expect(s.stock.powder).toBe(8)
-    expect(s.stock.ounces).toMatchObject({ white: 800, yellow: 800, blue: 800, red: 0 })
+    expect(s.stock.ounces).toMatchObject({ white: 1600, yellow: 1600, blue: 1600, red: 0 })
     // Counted as purchases by category and as credit taken, today and in all.
     expect(s.stats).toMatchObject({
       spentOnCans: 14,

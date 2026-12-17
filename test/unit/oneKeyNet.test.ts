@@ -102,8 +102,8 @@ describe('the full loop with one interact key, networked', WHOLE_LOOP, () => {
     expect(guestHud().focus).toMatchObject({ stationId: 'base-station', action: 'place' })
     await press()
     expect(guestHud().mixer).toMatchObject({ kind: 'base' })
-    await pour('water', 100)
-    await pour('resin', 100)
+    await pour('water', 200)
+    await pour('resin', 200)
     for (let i = 0; i < 4; i++) {
       pair.guest.sendPanel({ kind: 'baseScoop' })
       await pair.run(TICK_MS * 3)
@@ -123,13 +123,13 @@ describe('the full loop with one interact key, networked', WHOLE_LOOP, () => {
     await press()
     expect(guestHud().carrying).toMatchObject({ state: 'baseMixed', sheen: 'matte' })
 
-    // Mixer: one E puts the can in and opens the panel; holding White pours a full can's 2 oz of
+    // Mixer: one E puts the can in and opens the panel; holding White pours a full can's 4 oz of
     // pigments; Enter takes it.
     await walkTo({ x: 4500 })
     expect(guestHud().focus).toMatchObject({ stationId: 'mixer-1', action: 'place' })
     await press()
     expect(guestHud().mixer).toMatchObject({ kind: 'mixer' })
-    await pour('white', 200)
+    await pour('white', 400)
     pair.guest.sendPanel({ kind: 'mixerTake' })
     await pair.run(300)
     expect(guestHud().mixer).toBeNull()

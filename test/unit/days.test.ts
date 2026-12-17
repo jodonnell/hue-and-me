@@ -429,6 +429,7 @@ describe('lights out', () => {
         placedTick: 0,
         status: 'open' as const,
         claims: [],
+        takenBy: null,
       })),
       cans: [set('can-1', 1), set('can-2', 2)],
       nextCanId: 3,

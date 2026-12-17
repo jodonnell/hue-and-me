@@ -101,20 +101,28 @@ function customer(id: string, orderNumber: number): Customer {
 }
 
 function order(number: number, items: Order['items'], placedTick = 10): Order {
-  return { number, customerId: `customer-${number}`, items, placedTick, status: 'open', claims: [] }
+  return {
+    number,
+    customerId: `customer-${number}`,
+    items,
+    placedTick,
+    status: 'open',
+    claims: [],
+    takenBy: null,
+  }
 }
 
-const SKY_MATTE = { color: 'BLU-02', sheen: 'matte' as const, amount: 400, status: 'toDo' as const }
+const SKY_MATTE = { color: 'BLU-02', sheen: 'matte' as const, amount: 800, status: 'toDo' as const }
 const BUTTER_SATIN = {
   color: 'YLW-02',
   sheen: 'satin' as const,
-  amount: 400,
+  amount: 800,
   status: 'toDo' as const,
 }
 const WHITE_EGG = {
   color: 'WHT-01',
   sheen: 'eggshell' as const,
-  amount: 400,
+  amount: 800,
   status: 'toDo' as const,
 }
 
@@ -162,8 +170,8 @@ describe('order bubbles: what they show', () => {
     expect(bubble.cells).toEqual([
       {
         code: 'BLU-02',
-        name: '4 oz Sky Blue',
-        amount: 400,
+        name: '8 oz Sky Blue',
+        amount: 800,
         swatch: swatchColor(recipeOunces(colorByCode('BLU-02')!)),
         sheen: 'matte',
         sheenShort: 'M',
@@ -660,7 +668,7 @@ describe('order bubbles online', () => {
     ).toEqual([true, false])
   })
 
-  it('starts the bubble on the guest at the reveal, like the host', async () => {
+  it('starts the bubble on the guest who took the order at the reveal, like the host', async () => {
     const start = customerAtRegister()
     const initialState: GameState = {
       ...start,
@@ -683,14 +691,18 @@ describe('order bubbles online', () => {
     })
     expect(firstAge).not.toBeNull()
     expect(firstAge!).toBeLessThan(BUBBLE_CONFIG.popMs / 2)
-    const host = orderBubbles(pair.host.latestState(), 'p1', undefined, NO_ARRIVALS)
+    // The guest took the order, so only the guest sees its bubble; the host's state shows it the
+    // same way for the guest.
+    expect(pair.host.state.orders.map((o) => o.takenBy)).toEqual(['p2'])
+    expect(orderBubbles(pair.host.latestState(), 'p1', undefined, NO_ARRIVALS)).toEqual([])
+    const host = orderBubbles(pair.host.latestState(), 'p2', undefined, NO_ARRIVALS)
     const guest = orderBubbles(pair.guest.latestState(), 'p2', undefined, NO_ARRIVALS)
     expect(host).toHaveLength(1)
     expect(guest.map((b) => b.cells)).toEqual(host.map((b) => b.cells))
     expect(Math.abs(guest[0].ageMs - host[0].ageMs)).toBeLessThan(500)
     // Still there seconds later on both screens (until served or gone).
     await pair.run(8000)
-    expect(orderBubbles(pair.host.latestState(), 'p1', undefined, NO_ARRIVALS)).toHaveLength(1)
+    expect(orderBubbles(pair.host.latestState(), 'p2', undefined, NO_ARRIVALS)).toHaveLength(1)
     expect(orderBubbles(pair.guest.latestState(), 'p2', undefined, NO_ARRIVALS)).toHaveLength(1)
   })
 })

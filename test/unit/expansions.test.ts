@@ -45,7 +45,7 @@ import {
 } from '@/src/sim'
 import { decodeLayout, decodeSnapshotState } from '@/src/net/gameCodec'
 import { isPlainJson, openDay, testCan } from './simHelpers'
-import { sampleSave } from './saveHelpers'
+import { legacy, sampleSave } from './saveHelpers'
 
 /*
  * 4.3: the warehouse and the expansions after it. Since 5.10 the warehouse is part of the store
@@ -583,24 +583,24 @@ describe('storage in the warehouse', () => {
     })
     expect(stockCapacity(warehouse)).toEqual({
       emptyCans: 40,
-      resinOunces: 64,
+      resinOunces: 128,
       powderScoops: 120,
-      ouncesPerIngredient: 128,
+      ouncesPerIngredient: 256,
     })
     const rack = { ...warehouse, day: { ...warehouse.day, phase: 'results' as const } }
     const racked = confirm(ok(add(rack, 'machine', machinePack('supplyRack'))))
     expect(stockCapacity(racked)).toEqual({
       emptyCans: 50,
-      resinOunces: 80,
+      resinOunces: 160,
       powderScoops: 150,
-      ouncesPerIngredient: 160,
+      ouncesPerIngredient: 320,
     })
     const all = bought(CONFIG.expansions.length)
     expect(stockCapacity(all)).toEqual({
       emptyCans: 80,
-      resinOunces: 128,
+      resinOunces: 256,
       powderScoops: 240,
-      ouncesPerIngredient: 256,
+      ouncesPerIngredient: 512,
     })
   })
 
@@ -682,7 +682,7 @@ describe('saving a store with expansions', () => {
     const sheens = { matte: 12, semiGloss: 12, eggshell: 0, satin: 0, highGloss: 0 }
     v10.campaign.stock = { emptyCans, sheens, ounces }
     v10.campaign.front = { ...v10.campaign.front, sheens }
-    const parsed = parseSave(v10)
+    const parsed = parseSave(legacy(v10))
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
     expect(parsed.save.campaign.expansions).toBe(1)

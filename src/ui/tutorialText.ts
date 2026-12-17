@@ -77,6 +77,7 @@ export function tutorialCardText(
   )
   const baseSeconds = Math.round(baseShakeTicks(config) / config.tickRate)
   const parts = amountParts(recipeUnits(config), config)
+  const waterOunces = formatOunces(parts.water)
   const baseOunces = formatOunces(parts.water + parts.resin)
   const firstScoops = scoopsForSheen(t.firstOrder.sheen, config)
   /** The base station's keys (8.2): water, resin, then a scoop of powder. */
@@ -105,7 +106,7 @@ export function tutorialCardText(
         lines: [
           ['Press ', book, ' to open your color book, and find ', first, '.'],
           [
-            `Recipes are in parts: pour them in that ratio to fill a ${config.canSizeOunces} oz can. The book never pauses the game.`,
+            `Recipes are in parts: pour them in that ratio to fill a full ${config.canSizeOunces} oz can. The book never pauses the game.`,
           ],
           solo ? [] : ['Each of you opens your own book.'],
         ],
@@ -124,7 +125,7 @@ export function tutorialCardText(
             baseKey(0),
             ' for water and ',
             baseKey(1),
-            ` for resin, each up to its mark (${baseOunces} oz together in a full can).`,
+            ` for resin: a quarter of the can each, so in a full can water up to the ${waterOunces} oz line, then resin up to ${baseOunces}.`,
           ],
           [
             'The sheen comes from matting powder: press ',
@@ -304,7 +305,7 @@ export function tutorialCardText(
               : []),
             '.',
           ],
-          mix ? [`In a ${can} oz can that's ${fillLines(mix, config)}.`] : [],
+          mix ? [`In a full ${can} oz can that's ${fillLines(mix, config)}.`] : [],
         ],
       }
     }

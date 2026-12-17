@@ -12,13 +12,13 @@ import { netGamePair } from './netGameHelpers'
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Record<string, unknown>
 
-/** Day 1's results with a cart of 4 empty cans and 16 oz of White. */
+/** Day 1's results with a cart of 4 empty cans and 32 oz of White. */
 function atResults(): GameState {
   const base = createGame(5)
   return {
     ...base,
-    // 108 oz of White in the warehouse (5.10: its room, 128 oz, from day 1).
-    stock: { ...base.stock, ounces: { ...base.stock.ounces, white: 10_800 } },
+    // 216 oz of White in the warehouse (5.10: its room, 256 oz, from day 1).
+    stock: { ...base.stock, ounces: { ...base.stock.ounces, white: 21_600 } },
     day: {
       ...base.day,
       phase: 'results',
@@ -113,7 +113,7 @@ describe('the shop in networked play', () => {
     const step = { day: 1, step: 'next' as const }
     expect(guest.getHud().day.shop).toMatchObject({ step, packages: 6, total: 12 + 15 })
 
-    // Both ready; the guest adds 8 oz more White: 108 + 16 + 8 = 132 oz is over 128, refused.
+    // Both ready; the guest adds 16 oz more White: 216 + 32 + 16 = 264 oz is over 256, refused.
     for (const game of [pair.host, guest]) {
       game.sendPanel({ kind: 'dayReady', ready: true, readyFor: step })
     }
@@ -123,7 +123,7 @@ describe('the shop in networked play', () => {
     expect(pair.host.state.day.ready).toEqual(['p1', 'p2'])
     expect(pair.host.state.day.cart).toEqual(atResults().day.cart)
     expect(guest.getHud().day.shop?.products.find((p) => p.id === 'white')?.addProblem).toBe(
-      'No room: the store keeps 128 oz of White.'
+      'No room: the store keeps 256 oz of White.'
     )
 
     // The guest adds matting powder and the host Blue: both ready marks clear.
@@ -139,7 +139,7 @@ describe('the shop in networked play', () => {
         { product: 'blue', pack: 0, count: 2 },
       ],
     })
-    // 16 scoops of powder and 16 oz each of White and Blue get 5% off.
+    // 16 scoops of powder and 32 oz each of White and Blue get 5% off.
     const total = 12 + 15 + 15 + 30
     expect(guest.getHud().day.shop).toMatchObject({
       total,
@@ -171,7 +171,7 @@ describe('the shop in networked play', () => {
       emptyCans: start.emptyCans + 4,
       resin: start.resin,
       powder: start.powder + 16,
-      ounces: { ...start.ounces, white: start.ounces.white + 1600, blue: start.ounces.blue + 1600 },
+      ounces: { ...start.ounces, white: start.ounces.white + 3200, blue: start.ounces.blue + 3200 },
     })
     // The guest sees the delivery and the cash.
     expect(guest.getHud().cash).toBe(state.cash)

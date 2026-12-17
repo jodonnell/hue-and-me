@@ -54,7 +54,7 @@ describe('selectPlayerHud', () => {
         arrange: null,
         endDay: null,
       },
-      // 5.10: the front takes 8 oz of each from the starting stock, which keeps 16 in the
+      // 5.10: the front takes 16 oz of each from the starting stock, which keeps 32 in the
       // warehouse.
       stockWarnings: [],
       frontWarnings: [],
@@ -69,7 +69,7 @@ describe('selectPlayerHud', () => {
         testCan(
           'can-4',
           { kind: 'player', playerId: 'p1' },
-          { ...mixedBaseContents('matte'), ounces: { ...ZERO, white: 50 }, state: 'mixing' }
+          { ...mixedBaseContents('matte'), ounces: { ...ZERO, white: 100 }, state: 'mixing' }
         ),
       ]),
       'p1'
@@ -77,9 +77,9 @@ describe('selectPlayerHud', () => {
     expect(hud.carrying).toEqual({
       id: 'can-4',
       sheen: 'matte',
-      ounces: { white: 50, yellow: 0, blue: 0, red: 0, black: 0 },
-      water: 100,
-      resin: 100,
+      ounces: { white: 100, yellow: 0, blue: 0, red: 0, black: 0 },
+      water: 200,
+      resin: 200,
       state: 'mixing',
       count: 1,
       orderNumber: null,

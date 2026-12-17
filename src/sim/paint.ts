@@ -17,13 +17,14 @@ import type { BaseLiquidId, IngredientId, Ounces, SheenId } from './types'
  * the closest such color (catalog order breaks a tie); a customer whose color ties for closest
  * takes it.
  *
- * Amounts (7.2): orders ask for a can of 1, 2, 3 or 4 oz (`orderAmountsOunces`). Every rule above
+ * Amounts (7.2): orders ask for a can of 2, 4, 6 or 8 oz (`orderAmountsOunces`). Every rule above
  * is read at an amount: the recipe scaled to it, with both tolerances scaled with it
  * (`tolerancesAt`). A can fills an order item when it sells as the item's color at the item's
- * amount (`sellsAs` with that amount), so a full can never fills a 2 oz order and two 2 oz cans
- * never make a 4 oz one. A mix may sell at two neighbouring amounts (3.5 oz of Butter Up is
- * within the tolerances of both 3 and 4 oz) and then fills either. What a can is shown as
- * (`matchMix`, the shelf card and other labels) is the amount nearest its total ounces that it sells at.
+ * amount (`sellsAs` with that amount), so a full can never fills a 4 oz order and two 4 oz cans
+ * never make an 8 oz one. A mix may sell at two neighbouring amounts (7 oz of Butter Up is
+ * within the tolerances of both 6 and 8 oz) and then fills either. What a can is shown as
+ * (`matchMix`, the shelf card and other labels) is the amount nearest its total ounces that it
+ * sells at.
  *
  * The base (8.1): a can is a base of water and resin with the pigments on top (`Mix`). Every rule
  * reads all three together: a can's amount is everything poured (matting powder takes no room),
@@ -112,7 +113,7 @@ export function mixTotal(mix: Readonly<Mix>): number {
 /**
  * An amount split into the base's water and resin and the pigments (8.1, `mixing.baseParts`), in
  * hundredths of an ounce, adding up to exactly `amount` (the pigments take what rounding leaves):
- * 4 oz is 1 oz of water, 1 oz of resin and 2 oz of pigments.
+ * 8 oz is 2 oz of water, 2 oz of resin and 4 oz of pigments.
  */
 export function amountParts(
   amount: number,
@@ -231,7 +232,8 @@ export function totalParts(color: Readonly<CatalogColor>): number {
  * ingredients by their parts, each `parts / total parts × amount`. The result always adds up to
  * exactly `amount`: where a share isn't a whole hundredth, the leftover hundredths go to the
  * largest fractions (ingredient order breaks a tie). Butter Up (3 parts White, 1 part Yellow) at
- * 4 oz is 3 oz White and 1 oz Yellow; at 2 oz, 1.5 oz and 0.5 oz.
+ * 4 oz is 3 oz White and 1 oz Yellow; at 2 oz, 1.5 oz and 0.5 oz (the pigments of an 8 oz can
+ * and a 4 oz one).
  */
 export function recipeForAmount(color: Readonly<CatalogColor>, amount: number): Ounces {
   const ounces = noOunces()

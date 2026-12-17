@@ -465,14 +465,15 @@ export function productionPatienceSeconds(
 /**
  * The customer reveals their order: the cans they came for (`Customer.orderSize`), each an
  * unlocked color (by the day's weights, see `colorWeight`) and sheen picked by the RNG, and an
- * amount (7.2, `orderItemAmount`). Their
+ * amount (7.2, `orderItemAmount`), taken by `takenBy` (`null`: nobody, see `stressArrival`). Their
  * production patience starts, and they head for a free spot by an aisle (or to the side).
  */
 function placeOrder(
   state: GameState,
   customer: Customer,
   config: Config,
-  spot?: TilePoint
+  spot?: TilePoint,
+  takenBy: PlayerId | null = null
 ): GameState {
   if (!spot && freeWaitSpots(state).length === 0) return state
   const settings = customerSettings(config)
@@ -539,6 +540,7 @@ function placeOrder(
     placedTick: state.tick,
     status: 'open',
     claims: [],
+    takenBy,
   }
   log.info('Order placed', { customerId: customer.id, order: order.number, cans: items.length })
   const next = replaceCustomer(state, {
@@ -941,7 +943,7 @@ export function advanceCustomers(state: GameState, config: Config = CONFIG): Gam
         customer.ordering &&
         next.tick >= customer.ordering.doneTick
       ) {
-        next = placeOrder(next, customer, config)
+        next = placeOrder(next, customer, config, undefined, customer.ordering.playerId)
       }
     }
   }

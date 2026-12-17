@@ -516,8 +516,8 @@ function decodeOrderItem(value: unknown, config: Config): OrderItem | null {
 
 /**
  * An order: a number, its customer, one to `maxOrderItems` catalog items with a known status,
- * when it was placed (not after `tick`), whether it's open or closed, and the players claiming it
- * (distinct, in player order).
+ * when it was placed (not after `tick`), whether it's open or closed, the players claiming it
+ * (distinct, in player order), and who took it (a player, or `null`).
  */
 function decodeOrder(value: unknown, tick: number, config: Config): Order | null {
   if (!isFields(value)) return null
@@ -527,6 +527,9 @@ function decodeOrder(value: unknown, tick: number, config: Config): Order | null
   const rawItems = ownField(value, 'items')
   const status = oneOf(ORDER_STATUSES, ownField(value, 'status'))
   const claims = orderedSubset<PlayerId>(ownField(value, 'claims'), PLAYER_IDS)
+  const rawTakenBy = ownField(value, 'takenBy')
+  const takenBy = rawTakenBy === null ? null : PLAYER_IDS.find((p) => p === rawTakenBy)
+  if (takenBy === undefined) return null
   if (number === null || customerId === null || placedTick === null) return null
   if (!status || !claims) return null
   if (!Array.isArray(rawItems) || rawItems.length < 1) return null
@@ -537,7 +540,7 @@ function decodeOrder(value: unknown, tick: number, config: Config): Order | null
     if (!item) return null
     items.push(item)
   }
-  return { number, customerId, items, placedTick, status, claims }
+  return { number, customerId, items, placedTick, status, claims, takenBy }
 }
 
 /**

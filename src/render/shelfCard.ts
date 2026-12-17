@@ -55,9 +55,9 @@ export function canInFocus(can: Readonly<Can>, focus: Readonly<Focus> | null): b
 
 /**
  * What's in a can that isn't a color or a custom mix yet, or `null` if it's empty. 8.1: a base
- * before pigments is what's in it and its scoops of powder ("Base · Water 1 · Resin 1 · 4 sc"), or
- * once mixed its amount and the sheen its scoops made ("Base 2 oz Matte"). With pigments, its
- * ounces by ingredient and the total ("Water 1 · Resin 1 · W0.8 · 2.8 oz").
+ * before pigments is what's in it and its scoops of powder ("Base · Water 2 · Resin 2 · 4 sc"), or
+ * once mixed its amount and the sheen its scoops made ("Base 4 oz Matte"). With pigments, its
+ * ounces by ingredient and the total ("Water 2 · Resin 2 · W1.6 · 5.6 oz").
  */
 function contentsText(can: Readonly<Can>, config: Config): string | null {
   if (can.state === 'base' || can.state === 'baseShaking') {
@@ -79,7 +79,7 @@ function contentsText(can: Readonly<Can>, config: Config): string | null {
  */
 export interface ShelfCard {
   canId: string
-  /** "4 oz BLU-02 Sky Blue", "Custom mix" or "W1.2 B0.9 · 2.1 oz". */
+  /** "8 oz BLU-02 Sky Blue", "Custom mix" or "Water 2 · Resin 2 · W1.6 · 5.6 oz". */
   title: string
   /** The sheen's name ("Semi-Gloss"), or "No sheen", and the can's state if it isn't finished. */
   detail: string

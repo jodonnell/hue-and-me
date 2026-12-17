@@ -121,10 +121,11 @@ function order(number: number, color: string, placedTick: number): Order {
   return {
     number,
     customerId: `customer-${number}`,
-    items: [{ color, sheen: 'matte', amount: 400, status: 'inProgress' }],
+    items: [{ color, sheen: 'matte', amount: 800, status: 'inProgress' }],
     placedTick,
     status: 'open',
     claims: [],
+    takenBy: null,
   }
 }
 
@@ -141,11 +142,11 @@ const SKY_BLUE = finishedCanContents('BLU-02', 'matte').cost
 const WHITE = finishedCanContents('WHT-01', 'matte').cost
 const BUTTER_UP = finishedCanContents('YLW-02', 'matte').cost
 
-/** 8.1: the part-mixed can: a full Matte base and 1 oz of White. */
+/** 8.1: the part-mixed can: a full Matte base and 2 oz of White. */
 const PART_MIXED = {
   ...mixedBaseContents('matte'),
   state: 'mixing' as const,
-  ounces: toOunces({ white: 1 }),
+  ounces: toOunces({ white: 2 }),
 }
 /** What pouring it out wastes: everything but the empty can (8.1: the base and powder too). */
 const POURED = materialCost(PART_MIXED) - CONFIG.pricing.canCost
@@ -164,7 +165,7 @@ function deliver(state: GameState, canId: string, customerId: string, walkedOut:
  * The scripted day: day 1 opens; three customers are waiting (orders 1 and 2 were placed 200 and
  * 300 ticks ago, order 3 just now). Customer 1 gets Sky Blue across the desk with 1500 of 1900
  * patience left; customer 2 gets White by walking out with 1000 of 1900 left; customer 3 is still
- * waiting at lights out. A part-mixed can poured out at the mixer wastes its base and 1 oz of
+ * waiting at lights out. A part-mixed can poured out at the mixer wastes its base and 2 oz of
  * White. Left in the store:
  * Sky Blue on the shelf, White in the pickup area, Butter Up (which nobody ordered, so no customer
  * comes for it) on the counter, a part-mixed can in the mixer and Sky Blue shaken and waiting in
@@ -200,7 +201,7 @@ function scriptedDay(): GameState {
   }
   s = deliver(s, 'can-1', 'customer-1', false)
   s = deliver(s, 'can-2', 'customer-2', true)
-  // Pour the part-mixed can out: its base (1 oz of resin, $1, and 4 scoops of powder, $4) and 1 oz
+  // Pour the part-mixed can out: its base (2 oz of resin, $1, and 4 scoops of powder, $4) and 2 oz
   // of White ($1) wasted.
   s = {
     ...s,
@@ -245,7 +246,7 @@ describe('the day records what the results need', () => {
 describe('the end-of-day results', () => {
   it('gives every number for a scripted day', () => {
     const s = scriptedDay()
-    // 8.1: $3 can + 4 scoops $4 + 1 oz resin $1 + the pigments.
+    // 8.1: $3 can + 4 scoops $4 + 2 oz resin $1 + the pigments.
     expect(SKY_BLUE).toBe(11)
     expect(WHITE).toBe(10)
     expect(BUTTER_UP).toBe(11)

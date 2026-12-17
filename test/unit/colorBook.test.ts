@@ -108,14 +108,14 @@ describe('color book entries', () => {
 
   it('shows each recipe as ounces per ingredient, and its complexity', () => {
     const [entry] = colorBookEntries(query({ search: 'GRN-02' }))
-    expect(entry.ounces).toEqual({ white: 100, yellow: 200, blue: 100, red: 0, black: 0 })
+    expect(entry.ounces).toEqual({ white: 200, yellow: 400, blue: 200, red: 0, black: 0 })
     expect(entry.complexity).toBe(3)
   })
 
   it('gives each recipe in parts too (7.1), which the book shows', () => {
     const [entry] = colorBookEntries(query({ search: 'YLW-02' }))
     expect(entry.parts).toEqual({ white: 3, yellow: 1, blue: 0, red: 0, black: 0 })
-    expect(entry.ounces).toEqual({ white: 300, yellow: 100, blue: 0, red: 0, black: 0 })
+    expect(entry.ounces).toEqual({ white: 600, yellow: 200, blue: 0, red: 0, black: 0 })
   })
 
   it("prices colors with the chosen sheen using the sim's selling price", () => {
@@ -130,7 +130,7 @@ describe('color book entries', () => {
     expect(price('PUR-05', 'highGloss')).toBe(56)
     for (const c of CONFIG.colors) {
       // 8.1: a full can of the color, base and all.
-      expect(price(c.code, 'eggshell')).toBe(sellingPrice(paintTarget(c, 400), 'eggshell'))
+      expect(price(c.code, 'eggshell')).toBe(sellingPrice(paintTarget(c, 800), 'eggshell'))
       expect(price(c.code, 'eggshell')).toBe(colorPrice(c, 'eggshell'))
     }
   })

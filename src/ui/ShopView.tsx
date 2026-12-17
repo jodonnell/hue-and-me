@@ -714,7 +714,7 @@ export function ExpansionTab({
   )
 }
 
-/** "5 empty cans, 8 oz Resin, 8 scoops Matting powder, 8 oz White": the kit in words. */
+/** "5 empty cans, 16 oz Resin, 8 scoops Matting powder, 16 oz White": the kit in words. */
 function kitText(kit: ShopHud['credit']['kit']): string {
   return kit
     .map(({ product, units }) => {

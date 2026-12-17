@@ -20,7 +20,7 @@ import {
   type BaseIngredientId,
 } from '@/src/render/baseLook'
 import { BaseSymbol } from './BaseSymbol'
-import { baseMarks, baseTargets, scoopText } from './baseText'
+import { baseTargets, scoopText } from './baseText'
 import { CanisterButton, MeasuringCupFrame, PanelActions } from './DispenserParts'
 import { cupShare, useHoldToPour } from './holdToPour'
 import { choiceKeyLabel, useFocusPanel, type PanelGame } from './panelKeys'
@@ -35,8 +35,8 @@ import { useKeyLayout } from './settingsContext'
  * the mixer's eased flow (the session sends it with each tick's input, `setPour`); each press of
  * the powder's key (or click) adds one scoop. In the middle the can as a measuring cup: clear
  * water, milky resin over it and the powder as a fine white layer on top, distinct until the base
- * is mixed in the shaker (`baseLook.ts`), with marks where the water and then the resin should
- * reach for the chosen order's amount (or a full can). Beside it the orders to aim at, and the
+ * is mixed in the shaker (`baseLook.ts`), with no marks for how much to pour (from the user: a
+ * base is a quarter water and a quarter resin, and the player works out the ounces). Beside it the orders to aim at, and the
  * scoops in the can and the sheen they make ("2 scoops · Satin") over a row of pips, the chosen
  * order's sheen marked on them. Nothing relies on colour alone: every ingredient has its symbol
  * and name.
@@ -160,7 +160,6 @@ export function BasePanel({
           resin={panel.resin}
           scoops={panel.scoops}
           mixed={panel.state === 'baseMixed'}
-          marks={baseMarks(target.amount)}
           pouring={pouring}
           flow={panel.flow}
         />
@@ -268,14 +267,12 @@ function ScoopCount({
  * the faint graduations on its back wall showing through anything clear. Unmixed, the water is
  * clear at the bottom, the resin milky over it and the powder a fine white layer on top, a few
  * pixels per scoop; mixed, it's one uniform off-white, cloudier and less shiny with more powder.
- * Dashed marks show where the water, then the resin, should reach.
  */
 function BaseCup({
   water,
   resin,
   scoops,
   mixed,
-  marks,
   pouring,
   flow,
 }: {
@@ -283,7 +280,6 @@ function BaseCup({
   resin: number
   scoops: number
   mixed: boolean
-  marks: readonly { id: BaseLiquidId; at: number }[]
   pouring: BaseLiquidId | null
   flow: number
 }) {
@@ -302,12 +298,6 @@ function BaseCup({
       }
       flow={flow}
       total={total}
-      marks={marks.map((m) => ({
-        key: m.id,
-        at: m.at,
-        title: `${baseIngredient(m.id).name} up to ${formatOunces(m.at)} oz`,
-        symbol: <BaseSymbol ingredient={m.id} />,
-      }))}
     >
       {mixed ? (
         total > 0 && (

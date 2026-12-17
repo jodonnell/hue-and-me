@@ -107,14 +107,15 @@ describe('the tutorial card text', () => {
         .filter((part) => typeof part === 'string')
         .join('')
     expect(text('colorBook')).toContain('Recipes are in parts')
-    expect(text('colorBook')).toContain('4 oz can')
+    expect(text('colorBook')).toContain('8 oz can')
     expect(text('mixing')).toContain('3 parts White + 1 part Yellow')
     expect(text('mixing')).not.toMatch(/\d oz White|\d oz Yellow/)
-    // 8.1: the pigments go on a 2 oz base (water and resin), so their lines start there.
-    expect(text('mixing')).toContain('White up to the 3.5 oz line, then Yellow up to 4')
+    // 8.1: the pigments go on a 4 oz base (water and resin), so their lines start there.
+    expect(text('mixing')).toContain('White up to the 7 oz line, then Yellow up to 8')
     // 8.5: the base card names the scoops for the first order's sheen (Matte: 4).
     expect(text('base')).toContain('4 times for Matte')
-    expect(text('base')).toContain('2 oz together in a full can')
+    // No marks on the cup (from the user): the card gives the lines a full can's base reaches.
+    expect(text('base')).toContain('in a full can water up to the 2 oz line, then resin up to 4')
     expect(text('baseShake')).toMatch(/\d+ s\./)
   })
 })

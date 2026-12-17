@@ -848,6 +848,12 @@ export interface Order {
   status: OrderStatus
   /** Players who marked the order as theirs ("mine"), in player order; any, both or neither. */
   claims: PlayerId[]
+  /**
+   * The player who took the order at the register, or `null` if nobody did (the developer
+   * stress fill's customers). From the user: a taken order's ticket shows only to the player
+   * who took it, though either player may fill it (`orderVisibleTo`).
+   */
+  takenBy: PlayerId | null
 }
 
 /** A payment, shown as a floating amount over the customer for a moment (see `delivery.ts`). */

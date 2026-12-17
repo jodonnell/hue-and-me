@@ -57,6 +57,7 @@ function order(number: number): Order {
     placedTick: 0,
     status: 'open',
     claims: [],
+    takenBy: null,
   }
 }
 

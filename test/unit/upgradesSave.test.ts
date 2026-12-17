@@ -12,7 +12,7 @@ import {
   toUnits,
   type GameState,
 } from '../../src/sim'
-import { sampleSave } from './saveHelpers'
+import { legacy, sampleSave } from './saveHelpers'
 
 /*
  * 6.9: store upgrades in saves (format 15): kept by a saved campaign, restored with it (the front
@@ -80,7 +80,7 @@ describe('format 15: store upgrades (6.9)', () => {
       stock: { emptyCans: stock.emptyCans, sheens, ounces: stock.ounces },
       front: { emptyCans: front.emptyCans, sheens, canisters: front.canisters },
     }
-    const parsed = parseSave(raw({ version: 14, campaign: old }))
+    const parsed = parseSave(legacy(raw({ version: 14, campaign: old })))
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
     expect(parsed.save.version).toBe(SAVE_FORMAT_VERSION)

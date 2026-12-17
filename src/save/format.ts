@@ -39,6 +39,7 @@ import {
   withShelves,
   type BuiltShelf,
   type CampaignPlayer,
+  type Config,
   type CampaignState,
   type CarriedCan,
   type CanContents,
@@ -118,6 +119,27 @@ export const SAVE_ERROR_MESSAGES: Readonly<Record<SaveError, string>> = {
   invalid: "That save code doesn't hold a campaign this game can load.",
 }
 
+/**
+ * The rules' amounts in ounces as they were before format 20 (4 oz cans, half today's), for the
+ * migrations up to format 19: what they fill in (starting stock, the front's canisters and resin)
+ * must be in that format's ounces, since `migrateV19` doubles every ounce amount afterwards.
+ */
+const FOUR_OZ_CONFIG: Config = {
+  ...CONFIG,
+  startingStock: {
+    ...CONFIG.startingStock,
+    ounces: Object.fromEntries(
+      Object.entries(CONFIG.startingStock.ounces).map(([id, oz]) => [id, (oz ?? 0) / 2])
+    ),
+    resin: CONFIG.startingStock.resin / 2,
+  },
+  front: {
+    ...CONFIG.front,
+    canisterOunces: CONFIG.front.canisterOunces / 2,
+    resinOunces: CONFIG.front.resinOunces / 2,
+  },
+}
+
 /** Turns a save of one version into the next version's shape (`MIGRATIONS[n]`: n → n + 1). */
 export type Migration = (save: Fields) => Fields
 
@@ -151,7 +173,7 @@ function migrateV1(save: Fields): Fields {
       ...campaign,
       storedCans,
       // In whole ounces, as format 2 kept them (format 12 counts hundredths).
-      stock: wholeOunceStock(startingStock(CONFIG)),
+      stock: wholeOunceStock(startingStock(FOUR_OZ_CONFIG)),
       unlocks: startingUnlocks(CONFIG),
     },
   }
@@ -485,7 +507,7 @@ function migrateV12(save: Fields): Fields {
       stations: mixers.map((id) => ({ ...layout.stations[0], id, type: 'mixer' as const })),
     },
     unlocks,
-    CONFIG
+    FOUR_OZ_CONFIG
   )
   return { ...save, version: 13, campaign: { ...next, stock: filled.stock, front: filled.front } }
 }
@@ -555,7 +577,7 @@ function migrateV17(save: Fields): Fields {
     next.stock = {
       emptyCans: ownField(stock, 'emptyCans'),
       ounces: ownField(stock, 'ounces'),
-      resin: CONFIG.startingStock.resin * OUNCE_UNITS,
+      resin: FOUR_OZ_CONFIG.startingStock.resin * OUNCE_UNITS,
       powder: CONFIG.startingStock.powder,
     }
   }
@@ -593,7 +615,7 @@ function migrateV18(save: Fields): Fields {
     const value = ownField(stock, key)
     return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0
   }
-  const resin = Math.min(have('resin'), CONFIG.front.resinOunces * OUNCE_UNITS)
+  const resin = Math.min(have('resin'), FOUR_OZ_CONFIG.front.resinOunces * OUNCE_UNITS)
   const powder = Math.min(have('powder'), CONFIG.front.powderScoops)
   const left: Fields = { ...stock }
   if (resin > 0) left.resin = have('resin') - resin
@@ -603,6 +625,61 @@ function migrateV18(save: Fields): Fields {
     version: 19,
     campaign: { ...campaign, stock: left, front: { ...front, resin, powder } },
   }
+}
+
+/**
+ * Format 19 → format 20 (from the user: a full can is 8 oz, was 4). Every amount in ounces
+ * doubled with it, so a migrated campaign keeps what it had: the warehouse's ingredients and
+ * resin, the mixers' canisters and the base station's resin, and the paint in kept and carried
+ * cans (their water, resin and pigments; a full 4 oz can becomes a full 8 oz one). Anything that
+ * isn't a whole number of hundredths is passed on unchanged for the decoder to refuse.
+ */
+function migrateV19(save: Fields): Fields {
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 20 }
+  const twice = (value: unknown) =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value * 2 : value
+  const twiceEach = (value: unknown) =>
+    isFields(value)
+      ? Object.fromEntries(Object.entries(value).map(([key, v]) => [key, twice(v)]))
+      : value
+  const next: Fields = { ...campaign }
+  const stock = ownField(campaign, 'stock')
+  if (isFields(stock)) {
+    next.stock = {
+      ...stock,
+      ounces: twiceEach(ownField(stock, 'ounces')),
+      resin: twice(ownField(stock, 'resin')),
+    }
+  }
+  const front = ownField(campaign, 'front')
+  if (isFields(front)) {
+    const canisters = ownField(front, 'canisters')
+    next.front = {
+      ...front,
+      canisters: Array.isArray(canisters)
+        ? canisters.map((c: unknown) =>
+            isFields(c) ? { ...c, ounces: twiceEach(ownField(c, 'ounces')) } : c
+          )
+        : canisters,
+      resin: twice(ownField(front, 'resin')),
+    }
+  }
+  for (const key of ['storedCans', 'carriedCans']) {
+    const cans = ownField(campaign, key)
+    if (!Array.isArray(cans)) continue
+    next[key] = cans.map((can: unknown) =>
+      isFields(can)
+        ? {
+            ...can,
+            ounces: twiceEach(ownField(can, 'ounces')),
+            water: twice(ownField(can, 'water')),
+            resin: twice(ownField(can, 'resin')),
+          }
+        : can
+    )
+  }
+  return { ...save, version: 20, campaign: next }
 }
 
 /** Save-format migrations, keyed by the version they upgrade from. */
@@ -625,6 +702,7 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
   16: migrateV16,
   17: migrateV17,
   18: migrateV18,
+  19: migrateV19,
 }
 
 export interface FormatOptions {

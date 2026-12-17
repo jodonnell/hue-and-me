@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CONFIG } from '@/src/sim'
+import { CONFIG, OUNCE_UNITS } from '@/src/sim'
 import { ART_HEIGHTS } from '@/src/render/artHeights'
 import {
   LEVEL_SLOSH,
@@ -25,10 +25,11 @@ const mix = (water: number, blue = 0) => ({
 
 describe('the paint in a can', () => {
   it('rises with everything poured in, and never over the rim', () => {
-    const levels = [0, 100, 200, 400, 500, 900].map((n) => paintLevel(mix(n), CONFIG))
-    for (let i = 1; i < 5; i++) expect(levels[i]).toBeGreaterThan(levels[i - 1])
-    expect(levels[5]).toBe(levels[4])
-    expect(levels[4]).toBeLessThan(ART_HEIGHTS.can)
+    const full = CONFIG.mixing.canCapacityOunces * OUNCE_UNITS
+    const levels = [0, full / 4, full / 2, full, full * 2].map((n) => paintLevel(mix(n), CONFIG))
+    for (let i = 1; i < 4; i++) expect(levels[i]).toBeGreaterThan(levels[i - 1])
+    expect(levels[4]).toBe(levels[3])
+    expect(levels[3]).toBeLessThan(ART_HEIGHTS.can)
     expect(paintLevel(mix(100, 100), CONFIG)).toBe(paintLevel(mix(200), CONFIG))
   })
 

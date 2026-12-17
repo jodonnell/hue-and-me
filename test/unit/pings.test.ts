@@ -67,6 +67,7 @@ function order(n: number, status: Order['status'] = 'open'): Order {
     placedTick: 0,
     status,
     claims: [],
+    takenBy: null,
   }
 }
 

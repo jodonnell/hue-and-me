@@ -51,12 +51,13 @@ function order(number: number, count = 1, status: 'toDo' | 'ready' = 'toDo'): Or
     items: Array.from({ length: count }, () => ({
       color: 'BLU-02',
       sheen: 'matte' as const,
-      amount: 400,
+      amount: 800,
       status,
     })),
     placedTick: 0,
     status: 'open',
     claims: [],
+    takenBy: null,
   }
 }
 
@@ -173,7 +174,7 @@ describe('delivery in snapshots', () => {
         orders: [
           {
             ...order(1, 1),
-            items: [{ color: 'BLU-02', sheen: 'matte', amount: 400, status: 'delivered' }],
+            items: [{ color: 'BLU-02', sheen: 'matte', amount: 800, status: 'delivered' }],
           },
         ],
       },
@@ -231,7 +232,7 @@ describe('a full order in networked play', () => {
     expect(pair.host.state.orders).toHaveLength(1)
     const placed = pair.host.state.orders[0]
     expect(placed.items).toEqual([
-      { color: 'WHT-01', sheen: 'matte', amount: 400, status: 'inProgress' },
+      { color: 'WHT-01', sheen: 'matte', amount: 800, status: 'inProgress' },
     ])
     expect(pair.guest.getHud().tickets[0]).toMatchObject({ orderNumber: placed.number })
 

@@ -192,7 +192,7 @@ const expansions: ExpansionDefinition[] = [
         facing: 'south',
       }),
     ],
-    capacity: { emptyCans: 20, resinOunces: 32, powderScoops: 60, ouncesPerIngredient: 64 },
+    capacity: { emptyCans: 20, resinOunces: 64, powderScoops: 60, ouncesPerIngredient: 128 },
   },
   {
     id: 'warehouseExtension',
@@ -239,7 +239,7 @@ const expansions: ExpansionDefinition[] = [
         facing: 'west',
       }),
     ],
-    capacity: { emptyCans: 40, resinOunces: 64, powderScoops: 120, ouncesPerIngredient: 128 },
+    capacity: { emptyCans: 40, resinOunces: 128, powderScoops: 120, ouncesPerIngredient: 256 },
   },
   {
     id: 'productionAnnex',
@@ -489,7 +489,7 @@ const ingredients: IngredientDefinition[] = [
     shortId: 'W',
     symbol: 'circle',
     unlockGroup: 'start',
-    costPerOunce: 1,
+    costPerOunce: 0.5,
     pricePerOunce: 0,
     swatch: 0xf8f6f0,
   },
@@ -499,8 +499,8 @@ const ingredients: IngredientDefinition[] = [
     shortId: 'Y',
     symbol: 'sun',
     unlockGroup: 'start',
-    costPerOunce: 2,
-    pricePerOunce: 2,
+    costPerOunce: 1,
+    pricePerOunce: 1,
     swatch: 0xf6d32d,
   },
   {
@@ -509,8 +509,8 @@ const ingredients: IngredientDefinition[] = [
     shortId: 'B',
     symbol: 'drop',
     unlockGroup: 'start',
-    costPerOunce: 2,
-    pricePerOunce: 2,
+    costPerOunce: 1,
+    pricePerOunce: 1,
     swatch: 0x2a5cc8,
   },
   {
@@ -519,8 +519,8 @@ const ingredients: IngredientDefinition[] = [
     shortId: 'R',
     symbol: 'heart',
     unlockGroup: 'red',
-    costPerOunce: 2,
-    pricePerOunce: 2,
+    costPerOunce: 1,
+    pricePerOunce: 1,
     swatch: 0xd8303a,
   },
   {
@@ -529,8 +529,8 @@ const ingredients: IngredientDefinition[] = [
     shortId: 'K',
     symbol: 'square',
     unlockGroup: 'black',
-    costPerOunce: 3,
-    pricePerOunce: 2,
+    costPerOunce: 1.5,
+    pricePerOunce: 1,
     swatch: 0x26262b,
   },
 ]
@@ -662,28 +662,32 @@ const values = {
   // Paint (the Mixing spec) and its prices (the Pricing spec). Money is whole dollars.
 
   /**
-   * Ounces in a full can of paint (the fill line). 8.1: half of it is the base (water and resin,
+   * Ounces in a full can of paint (the fill line). From the user: 8 oz (was 4), and every other
+   * amount in ounces doubled with it (order amounts, the can's capacity, pour rates and the
+   * tolerances, stock, canisters and packages), with the prices and costs per ounce halved, so
+   * the game plays and earns as it did with 4 oz cans. 8.1: half of it is the base (water and resin,
    * `mixing.baseParts`) and half pigments, the recipe's parts scaled to that half
    * (`pigmentUnits`, `paintTarget`). The can itself holds a little more
    * (`mixing.canCapacityOunces`), so pouring by hand can go over.
    */
-  canSizeOunces: 4,
+  canSizeOunces: 8,
   /**
    * The amounts (ounces, ascending) a can in an order may ask for (7.2: "most will say I'd like 4 oz
-   * of Butter Up, but some might ask for 1–3 oz"). The last is a full can (`canSizeOunces`). A can
-   * fills an item when it sells as the item's color at the item's amount (`sellsAs`): a full can
-   * doesn't fill a 2 oz order, and two 2 oz cans don't make a 4 oz one. It's shown as the amount
+   * of Butter Up, but some might ask for 1–3 oz"). The last is a full can (`canSizeOunces`; with 8 oz cans
+   * they doubled to 2–8 oz). A can fills an item when it sells as the item's color at the item's
+   * amount (`sellsAs`): a full can doesn't fill a 4 oz order, and two 4 oz cans don't make an 8 oz
+   * one. It's shown as the amount
    * nearest its total it sells at (`matchMix`). How often customers ask for each is
    * `customers.amountWeights`.
    */
-  orderAmountsOunces: [1, 2, 3, 4],
+  orderAmountsOunces: [2, 4, 6, 8],
   /**
    * Hold-to-pour mixing (5.4, from the user's sketch). Ounces in cans and stock are kept in whole
    * hundredths of an ounce (`OUNCE_UNITS`), so pouring is exact on every machine.
    */
   mixing: {
     /** Most ounces a can holds: pouring stops here. The mixer panel's measuring lines go up to it. */
-    canCapacityOunces: 5,
+    canCapacityOunces: 10,
     /**
      * A can counts towards an order item (and is matched against its color) once it holds at
      * least this share of the item's pigments (8.1: 0.5 oz of a full can).
@@ -691,22 +695,23 @@ const values = {
     countsFromPigmentShare: 0.25,
     /**
      * 8.1 (from the user: "Paint base constitutes 50% of the finished paint. For a 4 oz order, use
-     * 1 oz of water, 1 oz of resin, and 2 oz of pigments"): a can of any amount is these parts of
-     * it, water and resin first (the base), then the color's recipe scaled to the pigments' share.
+     * 1 oz of water, 1 oz of resin, and 2 oz of pigments"; an 8 oz can is 2, 2 and 4): a can of
+     * any amount is these parts of it, water and resin first (the base), then the color's recipe scaled to the pigments' share.
      * Matting powder takes no room.
      */
     baseParts: { water: 1, resin: 1, pigments: 2 },
     /**
      * Ounces a mixer pours per second while a canister's key is held (a machine may differ,
-     * `MachineSpec.pourOuncesPerSecond`). 1 oz/s is 0.05 oz a tick at 20 ticks a second, once
-     * the pour is up to speed: with the ease (5.11) a full can's 2 oz of pigments is held about
-     * 2 s, and a tap (one tick) adds a few hundredths of an ounce. 8.5: halved from 2 oz/s. Since
+     * `MachineSpec.pourOuncesPerSecond`). 2 oz/s is 0.1 oz a tick at 20 ticks a second, once
+     * the pour is up to speed: with the ease (5.11) a full can's 4 oz of pigments is held about
+     * 2 s, and a tap (one tick) adds a few hundredths of an ounce. 8.5: halved from 2 oz/s; 8 oz
+     * cans: doubled back to 2 with the can, so a pour takes as long. Since
      * 8.1 the pigments are half the can, so the pour takes as long as before Task 8, and a
      * moment's slip of the finger pours half as much: the tolerances (halved in 8.1) are as
      * forgiving in time as they were (the sale tolerance about ±0.4 s of holding, perfect ±0.1 s).
      * The base station pours its water and resin at this rate too.
      */
-    pourOuncesPerSecond: 1,
+    pourOuncesPerSecond: 2,
     /**
      * Eased pouring (5.11, from the user): holding a canister starts the pour at this share of the
      * full rate (percent) and speeds it up evenly to the full rate over `pourEaseInSeconds`. 30
@@ -733,21 +738,21 @@ const values = {
      * (Sky Blue as Baby Blue at 1 and 2 oz from a half on), and the floor can't rise past about
      * 0.45 oz a full can without paint missing a pigment selling at 1 oz.
      */
-    perfectToleranceOunces: 0.125,
+    perfectToleranceOunces: 0.25,
     /**
      * Every ingredient within this many ounces of the recipe sells as that color. Further off on
      * any ingredient and no customer will pay for it. 8.1: halved from 0.75, as above.
      */
-    saleToleranceOunces: 0.375,
+    saleToleranceOunces: 0.75,
     /**
      * 7.2: both tolerances are for a full can and scale with the amount (`amount / canSizeOunces`
-     * of each), but never below these: at 2 oz, ±0.19 oz to sell and ±0.08 oz perfect (the floor).
-     * The perfect band stays wider than one tap of a canister (8.5: about 0.03 oz). The sale
-     * band must stay under one part of the pigments at 1 oz (8.1: 0.125 oz), or paint missing an
-     * ingredient altogether would sell.
+     * of each), but never below these: at 4 oz, ±0.38 oz to sell and ±0.16 oz perfect (the floor).
+     * The perfect band stays wider than one tap of a canister (about 0.06 oz). The sale band must
+     * stay under one part of the pigments at 2 oz (0.25 oz), or paint missing an ingredient
+     * altogether would sell. (All doubled with the 8 oz can.)
      */
-    minSaleToleranceOunces: 0.1,
-    minPerfectToleranceOunces: 0.08,
+    minSaleToleranceOunces: 0.2,
+    minPerfectToleranceOunces: 0.16,
   },
   /** Seconds of holding Interact at the lid station to hammer a loose lid sealed. */
   hammerSeconds: 2.5,
@@ -780,7 +785,7 @@ const values = {
     /** Material cost of one empty can, lid included, in dollars. */
     canCost: 3,
     /** 8.1: material cost of an ounce of resin, in dollars (water is free). */
-    resinCostPerOunce: 1,
+    resinCostPerOunce: 0.5,
     /** 8.1: material cost of a scoop of matting powder, in dollars. */
     powderCostPerScoop: 1,
     /** Shared cash at the start of a campaign, in dollars. */
@@ -821,15 +826,15 @@ const values = {
    * 4.4: raised from 12 cans, 8 Matte, 8 Semi-Gloss and 32 oz White so day 1's busier demand (up
    * to 12 cans) can be made from the starting stock alone, whatever the customers pick (all in one
    * sheen, all White). 5.10: Yellow and Blue raised from 16 oz, since a new game fills the mixer's
-   * canisters (8 oz each) from it: the warehouse keeps 16 oz of each, above its low warning.
+   * canisters (8 oz each then, 16 with 8 oz cans) from it: the warehouse keeps 16 oz of each (32), above its low warning.
    * 8.1: the 12 Matte and 12 Semi-Gloss units became resin and powder for 24 bases (1 oz of resin
    * each, and 4 or 1 scoops).
    */
   startingStock: {
     emptyCans: 16,
-    ounces: { white: 48, yellow: 24, blue: 24 } satisfies Partial<Ounces> as Partial<Ounces>,
+    ounces: { white: 96, yellow: 48, blue: 48 } satisfies Partial<Ounces> as Partial<Ounces>,
     /** Ounces of resin (8.1). */
-    resin: 24,
+    resin: 48,
     /** Scoops of matting powder (8.1). */
     powder: 60,
   },
@@ -837,9 +842,9 @@ const values = {
   stockCapacity: {
     emptyCans: 20,
     /** 8.1: ounces of resin, and scoops of matting powder. */
-    resinOunces: 32,
+    resinOunces: 64,
     powderScoops: 60,
-    ouncesPerIngredient: 64,
+    ouncesPerIngredient: 128,
   },
   /**
    * Buying supplies between days (the Inventory spec). Unit prices are the material costs (the
@@ -852,23 +857,23 @@ const values = {
    * the old medium and large packages, so those amounts cost what they did.
    */
   purchasing: {
-    packUnits: { emptyCans: 1, resin: 8, powder: 8, ingredient: 8 },
+    packUnits: { emptyCans: 1, resin: 16, powder: 8, ingredient: 16 },
     bulkDiscounts: {
       emptyCans: [
         { minUnits: 5, percent: 5 },
         { minUnits: 10, percent: 10 },
       ],
       resin: [
-        { minUnits: 16, percent: 5 },
-        { minUnits: 32, percent: 10 },
+        { minUnits: 32, percent: 5 },
+        { minUnits: 64, percent: 10 },
       ],
       powder: [
         { minUnits: 16, percent: 5 },
         { minUnits: 32, percent: 10 },
       ],
       ingredient: [
-        { minUnits: 16, percent: 5 },
-        { minUnits: 32, percent: 10 },
+        { minUnits: 32, percent: 5 },
+        { minUnits: 64, percent: 10 },
       ],
     },
     /** Most packages of one product in the cart (more than any storage holds). */
@@ -888,15 +893,16 @@ const values = {
    */
   front: {
     emptyCans: 6,
-    canisterOunces: 8,
+    canisterOunces: 16,
     /**
-     * 8.4: the base station's resin canister (a full can's base takes 1 oz). 8.5: 8 → 16, so a
+     * 8.4: the base station's resin canister (a full can's base takes 2 oz). 8.5: 8 → 16 (32
+     * with 8 oz cans), so a
      * cartridge lasts most of a day and the trips for it cost fewer customers.
      */
-    resinOunces: 16,
+    resinOunces: 32,
     /** 8.4: the base station's powder hopper (a Matte base takes 4 scoops). 8.5: 24 → 48. */
     powderScoops: 48,
-    low: { emptyCans: 2, canisterOunces: 2, resinOunces: 2, powderScoops: 4 },
+    low: { emptyCans: 2, canisterOunces: 4, resinOunces: 4, powderScoops: 4 },
   },
   /**
    * How many of the expansions (`expansions`, in order) a new store has (5.10: the warehouse is
@@ -910,12 +916,12 @@ const values = {
    */
   lowStock: {
     emptyCans: 4,
-    /** 8.1: ounces of resin (a full can's base takes 1). */
-    resinOunces: 4,
+    /** 8.1: ounces of resin (a full can's base takes 2). */
+    resinOunces: 8,
     /** 8.1: scoops of matting powder (a Matte can takes 4). */
     powderScoops: 8,
-    /** Ounces of one ingredient (a can holds 4). */
-    ounces: 8,
+    /** Ounces of one ingredient (a can holds 8). */
+    ounces: 16,
   },
   /**
    * Equipment prices in dollars (the Warehouse spec), retuned in 3.7 from the economy
@@ -962,7 +968,7 @@ const values = {
     // Playtest: mixers are two tiles long, so the canisters on top have room to stand apart (and
     // room for more ingredients later); still one can.
     // 8.5: 1 oz a second (was 2), see `mixing.pourOuncesPerSecond`.
-    mixer: { type: 'mixer', name: 'Mixer', length: 2, slots: 1, pourOuncesPerSecond: 1 },
+    mixer: { type: 'mixer', name: 'Mixer', length: 2, slots: 1, pourOuncesPerSecond: 2 },
     // 5.4: pours half as fast again (a can's pigments in about 1.3 s), so it saves time at the
     // panel but takes a steadier hand (0.075 oz a tick).
     advancedMixer: {
@@ -971,7 +977,7 @@ const values = {
       length: 2,
       slots: 1,
       // 8.5: halved with the standard mixer (was 3).
-      pourOuncesPerSecond: 1.5,
+      pourOuncesPerSecond: 3,
     },
     lidStation: { type: 'lidStation', name: 'Lid station', length: 1, slots: 1 },
     autoLidHammer: {
@@ -988,7 +994,7 @@ const values = {
       length: 1,
       slots: 0,
       requires: 'warehouse',
-      capacity: { emptyCans: 10, resinOunces: 16, powderScoops: 30, ouncesPerIngredient: 32 },
+      capacity: { emptyCans: 10, resinOunces: 32, powderScoops: 30, ouncesPerIngredient: 64 },
     },
   } satisfies Record<MachineKind, MachineSpec> as Record<MachineKind, MachineSpec>,
   /**
@@ -1169,10 +1175,10 @@ const values = {
    * something affordable to buy most days). Each tier's `value`:
    *
    * - `canSupply`: empty cans the can supply holds (`front.emptyCans`, 6);
-   * - `canisters`: ounces each mixer canister holds (`front.canisterOunces`, 8);
+   * - `canisters`: ounces each mixer canister holds (`front.canisterOunces`, 16);
    * - `shoes`: the players' walking speed (`movementSpeed`, 4 tiles a second);
-   * - `nozzles`: ounces a second added to every mixer's pour (standard 1, advanced 1.5; 8.5: the
-   *   tiers halved with them, from 0.4 and 0.8);
+   * - `nozzles`: ounces a second added to every mixer's pour (standard 2, advanced 3; 8.5: the
+   *   tiers halved with them, from 0.4 and 0.8, then doubled back with the 8 oz can);
    * - `bench`: seconds added to queue patience (`customers.queuePatienceSeconds`, 50);
    * - `radio`: seconds added to production patience (`customers.productionPatienceSeconds`);
    * - `signage`: whole percent added to each tip band (`pricing.tips`, 10% and 5%);
@@ -1201,8 +1207,8 @@ const values = {
       group: 'capacity',
       name: 'Bigger canisters',
       tiers: [
-        { cost: 250, fromDay: 6, value: 12 },
-        { cost: 500, fromDay: 14, value: 16 },
+        { cost: 250, fromDay: 6, value: 24 },
+        { cost: 500, fromDay: 14, value: 32 },
       ],
     },
     {
@@ -1219,8 +1225,8 @@ const values = {
       group: 'speed',
       name: 'Quick-pour nozzles',
       tiers: [
-        { cost: 250, fromDay: 8, value: 0.2 },
-        { cost: 500, fromDay: 16, value: 0.4 },
+        { cost: 250, fromDay: 8, value: 0.4 },
+        { cost: 500, fromDay: 16, value: 0.8 },
       ],
     },
     {
@@ -1365,7 +1371,7 @@ const values = {
      * its third shaker came after days 16–20 over seeds 1–12 (at the old $1,500 shaker). More of
      * them late make a good pair's late days nearly all gold (they pour faster).
      */
-    amountWeights: [{ fromDay: 3, byOunces: { 1: 1, 2: 1, 3: 2, 4: 28 } }] as {
+    amountWeights: [{ fromDay: 3, byOunces: { 2: 1, 4: 1, 6: 2, 8: 28 } }] as {
       fromDay: number
       byOunces: Record<number, number>
     }[],

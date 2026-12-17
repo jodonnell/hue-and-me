@@ -43,10 +43,10 @@ function usedUp(day = 1, cart: CartLine[] = []): GameState {
     front: emptyFront(),
     stock: {
       emptyCans: 3,
-      // 8.1: 3 oz of resin (hundredths of an ounce) and 5 scoops of powder.
-      resin: 300,
+      // 8.1: 6 oz of resin (hundredths of an ounce) and 5 scoops of powder.
+      resin: 600,
       powder: 5,
-      ounces: { ...base.stock.ounces, white: 650, yellow: 0, blue: 425 },
+      ounces: { ...base.stock.ounces, white: 1300, yellow: 0, blue: 850 },
     },
     day: { ...base.day, number: day, phase: 'results', ticksLeft: null, cart },
   }
@@ -88,8 +88,8 @@ describe('what restock aims for', () => {
     for (const { product, units } of restockTargets(state)) {
       const have = stockAmount(after, product)
       expect(have, product).toBeGreaterThanOrEqual(units)
-      // At most one package over.
-      const pack = product === 'emptyCans' ? 1 : 8
+      // At most one package over (16 oz of resin or an ingredient, 8 scoops of powder).
+      const pack = product === 'emptyCans' ? 1 : product === 'powder' ? 8 : 16
       if (stockAmount(state.stock, product) < units && product !== 'blue') {
         expect(have - units, product).toBeLessThan(pack)
       }
@@ -152,9 +152,9 @@ describe('what restock aims for', () => {
       ...CONFIG,
       stockCapacity: {
         emptyCans: 6,
-        resinOunces: 12,
+        resinOunces: 24,
         powderScoops: 14,
-        ouncesPerIngredient: 20,
+        ouncesPerIngredient: 40,
       },
       expansions: CONFIG.expansions.map((e) =>
         e.id === 'warehouse'
@@ -170,12 +170,12 @@ describe('what restock aims for', () => {
     const after = projectedStock(state.stock, cart, small)
     expect(after.emptyCans).toBeLessThanOrEqual(6)
     for (const id of ['white', 'yellow', 'blue'] as const) {
-      expect(after.ounces[id]).toBeLessThanOrEqual(2000)
+      expect(after.ounces[id]).toBeLessThanOrEqual(4000)
     }
-    // 3 cans on hand, room for 3 more; White had 6.5 oz: one 8 oz package fits in 20, two don't.
+    // 3 cans on hand, room for 3 more; White had 13 oz: one 16 oz package fits in 40, two don't.
     expect(cart.find((l) => l.product === 'emptyCans')?.count).toBe(3)
     expect(cart.find((l) => l.product === 'white')?.count).toBe(1)
-    // 8.1: 3 oz of resin and 5 scoops of powder on hand: one package of each fits (11 oz of 12,
+    // 8.1: 6 oz of resin and 5 scoops of powder on hand: one package of each fits (22 oz of 24,
     // 13 scoops of 14), a second doesn't, though the forecast wants more.
     expect(cart.find((l) => l.product === 'resin')?.count).toBe(1)
     expect(cart.find((l) => l.product === 'powder')?.count).toBe(1)

@@ -313,13 +313,13 @@ describe('taking orders', () => {
     expect(order.items.map((i) => i.amount)).toEqual(
       order.items.map((_, i) => orderItemAmount(s.day.seed, s.day.number, order.number, i, config))
     )
-    for (const i of order.items) expect([100, 200, 300, 400]).toContain(i.amount)
-    // Only 2 oz cans when the weights say so.
+    for (const i of order.items) expect([200, 400, 600, 800]).toContain(i.amount)
+    // Only 4 oz cans when the weights say so.
     const halves: Config = {
       ...config,
-      customers: { ...config.customers, amountWeights: [{ fromDay: 1, byOunces: { 2: 1 } }] },
+      customers: { ...config.customers, amountWeights: [{ fromDay: 1, byOunces: { 4: 1 } }] },
     }
-    expect(place(halves).orders[0].items.map((i) => i.amount)).toEqual(Array(8).fill(200))
+    expect(place(halves).orders[0].items.map((i) => i.amount)).toEqual(Array(8).fill(400))
     // Drawing amounts leaves the colors and sheens as they were.
     expect(place(halves).orders[0].items.map((i) => [i.color, i.sheen])).toEqual(
       order.items.map((i) => [i.color, i.sheen])

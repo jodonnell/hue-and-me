@@ -114,19 +114,10 @@ export function PanelActions({
   )
 }
 
-/** A dashed mark on the cup: where an ingredient should reach. */
-export interface CupMark {
-  key: string
-  /** Hundredths of an ounce from the bottom. */
-  at: number
-  title: string
-  symbol: ReactNode
-}
-
 /**
  * The can as a measuring cup: a stream while pouring (thicker the faster it flows), what's in the
  * can (`children`), a line every ounce up to the can's capacity (the brim's label under its line,
- * inside the cup), the marks, and the total under it.
+ * inside the cup), and the total under it.
  */
 export function MeasuringCupFrame({
   variant,
@@ -135,7 +126,6 @@ export function MeasuringCupFrame({
   stream,
   flow,
   total,
-  marks,
   children,
 }: {
   /** The cup's own class ("mixer-cup"). */
@@ -148,7 +138,6 @@ export function MeasuringCupFrame({
   flow: number
   /** What's in the can, in hundredths of an ounce. */
   total: number
-  marks: readonly CupMark[]
   children: ReactNode
 }) {
   const lines = Array.from({ length: CONFIG.mixing.canCapacityOunces }, (_, i) => i + 1)
@@ -174,11 +163,6 @@ export function MeasuringCupFrame({
             style={{ bottom: cupShare(toUnits(oz)) }}
           >
             <span className="cup-line-label">{oz} oz</span>
-          </span>
-        ))}
-        {marks.map((m) => (
-          <span key={m.key} className="cup-mark" style={{ bottom: cupShare(m.at) }} title={m.title}>
-            {m.symbol}
           </span>
         ))}
       </div>
