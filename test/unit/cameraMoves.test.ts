@@ -5,12 +5,13 @@ import { applyCamera, chooseCamera, easeCamera, type Camera } from '@/src/render
 import {
   CAMERA_MOVES,
   cameraPull,
+  createLightsOutMemory,
   pullBackMs,
   pullCamera,
   pullCentre,
   type PullTimes,
 } from '@/src/render/cameraMoves'
-import { CLOSING, lampsOutEnd, lampsOutTimes } from '@/src/render/closing'
+import { CLOSING, createClosingClock, lampsOutEnd, lampsOutTimes } from '@/src/render/closing'
 import { worldToScreen } from '@/src/render/iso'
 import { cameraTargets, playArea } from '@/src/render/playArea'
 import { TOWARDS_CAMERA, frustumFor, rise } from '@/src/render/three/space'
@@ -147,6 +148,123 @@ describe('when the camera moves (8.1, 8.2)', () => {
     expect(fromEarlier).toBeCloseTo(fromLater, 10)
     expect(fromEarlier).toBeGreaterThan(0)
     expect(fromEarlier).toBeLessThan(1)
+  })
+})
+
+/** One step of a day as the game goes through it: a phase for so many ticks. */
+interface Step {
+  phase: DayPhase
+  ticks: number
+  number?: number
+  /** The countdown (before opening) or the lights-out timer's ticks left at its start. */
+  ticksLeft?: number
+}
+
+/**
+ * The pull drawn each frame (60 a second) through `steps`, as the game view works it out: the
+ * closing clock, the lights-out memory and `cameraPull`, from a screen that's seen it all along
+ * (or joins at `joinAt`, a tick).
+ */
+function pullsThrough(
+  steps: Step[],
+  joinAt = 0
+): { tick: number; phase: DayPhase; pull: number }[] {
+  const states: { tick: number; day: DayState }[] = []
+  let tick = 1000
+  for (const { phase, ticks, number = 1, ticksLeft } of steps) {
+    for (let i = 0; i < ticks; i++) {
+      const left = ticksLeft === undefined ? null : Math.max(0, ticksLeft - i)
+      states.push({
+        tick: tick++,
+        day: {
+          ...({} as DayState),
+          number,
+          phase,
+          ticksLeft: left,
+          stats: {} as DayState['stats'],
+        },
+      })
+    }
+  }
+  const clock = createClosingClock(CONFIG)
+  const memory = createLightsOutMemory()
+  const out = []
+  for (let t = joinAt; t < states.length - 1; t += CONFIG.tickRate / 60) {
+    const i = Math.floor(t)
+    const state = states[i + 1]
+    const gameMs = (states[i].tick + (t - i)) * msPerTick
+    const closed = clock.update(state)
+    const lightsOutMs = memory.update(state, closed.lightsOutMs, gameMs)
+    const pull = cameraPull(state.day, state.tick, times({ gameMs, lightsOutMs }), CONFIG)
+    out.push({ tick: state.tick, phase: state.day.phase, pull })
+  }
+  return out
+}
+
+/** The biggest change of pull from one frame to the next. */
+function biggestStep(pulls: { pull: number }[]): number {
+  let most = 0
+  for (let i = 1; i < pulls.length; i++)
+    most = Math.max(most, Math.abs(pulls[i].pull - pulls[i - 1].pull))
+  return most
+}
+
+describe('moves cut short (8.1, 8.2)', () => {
+  /** The most a full move changes in a frame: its steepest point, slow at both ends. */
+  const normal = ((Math.PI / 2) * (1000 / 60)) / Math.min(pullMs, 3000 * CAMERA_MOVES.pushEnds)
+  const lightsOut = secondsToTicks(CONFIG.days.lightsOutSeconds, CONFIG)
+  const emptyStoreDay = (resultsTicks: number, morningTicks: number): Step[] => [
+    { phase: 'open', ticks: 20, ticksLeft: 500 },
+    { phase: 'afterHours', ticks: 20, ticksLeft: 100 },
+    // An empty store: the results a tick after lights out.
+    { phase: 'lightsOut', ticks: 1, ticksLeft: lightsOut },
+    { phase: 'results', ticks: resultsTicks },
+    { phase: 'beforeOpening', ticks: morningTicks, number: 2 },
+    { phase: 'beforeOpening', ticks: countdown + 1, number: 2, ticksLeft: countdown },
+    { phase: 'open', ticks: 20, number: 2, ticksLeft: 500 },
+  ]
+
+  it('carries the pull back on into the morning when the results go on half a second in', () => {
+    const pulls = pullsThrough(emptyStoreDay(CONFIG.tickRate / 2, 3 * CONFIG.tickRate))
+    expect(biggestStep(pulls)).toBeLessThanOrEqual(normal * 1.05)
+    const morning = pulls.filter((p) => p.phase === 'beforeOpening')
+    // Still pulling back as the morning starts, and all the way back before the countdown.
+    expect(morning[0].pull).toBeLessThan(0.2)
+    expect(Math.max(...morning.map((p) => p.pull))).toBe(1)
+    expect(pulls.filter((p) => p.phase === 'open').every((p) => p.pull === 0)).toBe(true)
+  })
+
+  it('pushes in from where the pull got to when the store opens straight after', () => {
+    const pulls = pullsThrough(emptyStoreDay(CONFIG.tickRate / 2, 2))
+    expect(biggestStep(pulls)).toBeLessThanOrEqual(normal * 1.05)
+    // Never all the way back, so the push in starts from where the pull got to.
+    expect(Math.max(...pulls.map((p) => p.pull))).toBeLessThan(0.9)
+    expect(pulls.filter((p) => p.phase === 'open').every((p) => p.pull === 0)).toBe(true)
+  })
+
+  it('sees the wide view on joining in the morning, and pushes in from there', () => {
+    const steps = emptyStoreDay(CONFIG.tickRate / 2, 3 * CONFIG.tickRate)
+    const morningAt = 20 + 20 + 1 + CONFIG.tickRate / 2 + 5
+    const pulls = pullsThrough(steps, morningAt)
+    expect(pulls[0].phase).toBe('beforeOpening')
+    expect(pulls[0].pull).toBe(1)
+    expect(biggestStep(pulls)).toBeLessThanOrEqual(normal * 1.05)
+  })
+
+  it('forgets the lights going out at a new game or another day', () => {
+    const memory = createLightsOutMemory()
+    const at = (number: number, phase: DayPhase) => ({ day: { number, phase } })
+    expect(memory.update(at(3, 'lightsOut'), 9000, 9000)).toBe(9000)
+    expect(memory.update(at(3, 'results'), null, 9500)).toBe(9000)
+    expect(memory.update(at(4, 'beforeOpening'), null, 9900)).toBe(9000)
+    // A new game: its time starts again.
+    expect(memory.update(at(4, 'beforeOpening'), null, 100)).toBeNull()
+    memory.update(at(3, 'lightsOut'), 9000, 9000)
+    // A day further on (a save loaded), or the store open.
+    expect(memory.update(at(6, 'beforeOpening'), null, 9900)).toBeNull()
+    memory.update(at(3, 'lightsOut'), 9000, 9000)
+    expect(memory.update(at(4, 'open'), null, 9900)).toBeNull()
+    expect(memory.update(at(4, 'beforeOpening'), null, 9900)).toBeNull()
   })
 })
 

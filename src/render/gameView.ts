@@ -24,7 +24,14 @@ import {
   type Insets,
   type Rect,
 } from './camera'
-import { cameraPull, pullBackMs, pullCamera, pullCentre, type PullTimes } from './cameraMoves'
+import {
+  cameraPull,
+  createLightsOutMemory,
+  pullBackMs,
+  pullCamera,
+  pullCentre,
+  type PullTimes,
+} from './cameraMoves'
 import { canSpots } from './canSpots'
 import {
   CLOSING,
@@ -349,6 +356,7 @@ function startScene(
    * filled in each frame so nothing is made; the pull back's length goes with the layout's lamps.
    */
   const pullTimes: PullTimes = { gameMs: 0, lightsOutMs: null, pullMs: 0, off: true }
+  const lightsOutMemory = createLightsOutMemory()
   /** The camera's fit pulled back, and where it pulls back towards, filled in each frame. */
   const pulled: Camera = { scale: 1, offsetX: 0, offsetY: 0 }
   const pullTo: ScreenPoint = { x: 0, y: 0 }
@@ -567,7 +575,7 @@ function startScene(
     // The camera moves as mood (8.1, 8.2): never with reduced motion, nor in high contrast or the
     // tutorial, which has no countdown.
     pullTimes.gameMs = gameMs
-    pullTimes.lightsOutMs = closed.lightsOutMs
+    pullTimes.lightsOutMs = lightsOutMemory.update(current, closed.lightsOutMs, gameMs)
     pullTimes.off = still || contrastOn || current.tutorial !== null
     updateCamera(current, self ? { x: self.x, y: self.y } : null, ticker.deltaMS, ticker.lastTime)
     ambient.layer.visible = !contrastOn
