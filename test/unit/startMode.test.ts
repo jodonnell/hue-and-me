@@ -4,6 +4,7 @@ import {
   startCashFromUrl,
   dayLengthFromUrl,
   qualityFromUrl,
+  improvementsFromUrl,
   posesFromUrl,
   seasonFromUrl,
   weatherFromUrl,
@@ -231,6 +232,23 @@ describe('seasonFromUrl', () => {
     for (const url of ['http://x.test/?solo', 'http://x.test/?season=monsoon', 'not a url']) {
       expect(seasonFromUrl(url)).toBeNull()
     }
+  })
+})
+
+describe('improvementsFromUrl', () => {
+  it('reads a count of improvements, and nothing else', () => {
+    expect(improvementsFromUrl('http://x.test/?solo&improvements=0')).toBe(0)
+    expect(improvementsFromUrl('http://x.test/?solo&improvements=8')).toBe(8)
+    for (const query of [
+      '',
+      '&improvements',
+      '&improvements=-1',
+      '&improvements=100',
+      '&improvements=2&improvements=3',
+    ]) {
+      expect(improvementsFromUrl(`http://x.test/?solo${query}`)).toBeNull()
+    }
+    expect(improvementsFromUrl('not a url')).toBeNull()
   })
 })
 

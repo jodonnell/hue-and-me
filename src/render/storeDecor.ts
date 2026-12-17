@@ -214,7 +214,7 @@ export function planWallClock(layout: StoreLayout): WallClockPlan | null {
 }
 
 /** Whether every tile a decoration covers is back wall with floor in front of it. */
-function fitsOnBackWall(
+export function fitsOnBackWall(
   layout: StoreLayout,
   face: DecorFace,
   start: number,

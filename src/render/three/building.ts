@@ -21,21 +21,32 @@ import { floorKind, type DecorFace, type DecorKind } from '../looks'
 import { PALETTE, mix, shade, tint } from '../palette'
 import { isBackWall, ledgePlant } from '../scene'
 import { DOOR_LEAF, WINDOW, planDecor, planLamps } from '../storeDecor'
+import {
+  SMART,
+  WORN_THINGS,
+  planPaintChips,
+  posterTilt,
+  type PaintChip,
+  type StoreCondition,
+  type WornThing,
+} from '../storeCondition'
 import { Builder } from './builder'
 import { glassy, type PaneMist } from './finishes'
 import { MIST_GLSL } from './mist'
 import { BOARDS } from './reflections'
 import { hangingPlant, pottedPlant } from './foliage'
 import type { Materials } from './materials'
-import { rise } from './space'
+import { RISE_PX, rise } from './space'
 import type { Season } from './seasons'
 import {
   GARDEN_PX,
   GARDEN_SEASONS,
+  MASKING_TAPE,
   doorSignTexture,
   gardenTexture,
   posterTexture,
   signTexture,
+  tapedSignTexture,
 } from './textures'
 
 /*
@@ -321,8 +332,12 @@ export interface LampSpot {
   z: number
 }
 
-/** A black dome lamp on an arm, high on the wall. Returns where its bulb is. */
-function lamp(b: Builder, face: DecorFace, along: number): LampSpot {
+/**
+ * A black lamp arm high on the wall (`b`), with its dome shade (`shade`) or, in a worn store, a bare
+ * bulb's flex and holder (`bare`, 9.1). The bulb hangs in the same place either way, so the light is
+ * the same. Returns where its bulb is.
+ */
+function lamp(b: Builder, shade: Builder, bare: Builder, face: DecorFace, along: number): LampSpot {
   const black = { color: PALETTE.lampShade, finish: 'satin' } as const
   const at = (out: number): [number, number] =>
     face === 'south' ? [along + 0.5, 1 + out] : [1 + out, along + 0.5]
@@ -332,7 +347,7 @@ function lamp(b: Builder, face: DecorFace, along: number): LampSpot {
   b.ball(pu, pv, 150, 0.06, black)
   b.rod([pu, pv, 150], [mu, mv, 157], 0.016, black)
   b.rod([mu, mv, 157], [cu, cv, 148], 0.016, black)
-  b.lathe(
+  shade.lathe(
     cu,
     cv,
     [
@@ -344,6 +359,15 @@ function lamp(b: Builder, face: DecorFace, along: number): LampSpot {
       [0, 150],
     ],
     black
+  )
+  // A short flex down from the arm's end to a brass holder, just over the bulb.
+  bare.rod([cu, cv, 149], [cu, cv, 139], 0.009, black)
+  bare.tube(
+    { u: cu, v: cv, r: 0.032, rTop: 0.026, z0: 132, h: 8 },
+    {
+      color: PALETTE.doorLock,
+      finish: 'metal',
+    }
   )
   return { face, x: cu, y: rise(126), z: cv }
 }
@@ -366,6 +390,11 @@ export interface Building {
   setOutside(tint: Color, rain: number, mist: number, nowMs: number): void
   /** What's seen through the windows is in `season`'s colours. */
   setSeason(season: Season): void
+  /**
+   * Shows each worn thing (9.1) as worn or put right. Both looks are built with the store, so this
+   * only shows one and hides the other. Returns whether anything changed.
+   */
+  setCondition(condition: Readonly<StoreCondition>): boolean
   destroy(): void
 }
 
@@ -454,8 +483,22 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
   const ground = new Builder()
   floors(ground, layout)
   walls(b, ground, layout)
+  // Each worn thing (9.1) in both its looks, worn and put right, each in a group of its own.
+  const looks = (): Record<WornThing, { group: Group; parts: Builder }> => ({
+    posters: { group: new Group(), parts: new Builder() },
+    lamps: { group: new Group(), parts: new Builder() },
+    paint: { group: new Group(), parts: new Builder() },
+    sign: { group: new Group(), parts: new Builder() },
+  })
+  const worn = looks()
+  const smart = looks()
+  const shown: StoreCondition = { ...SMART }
 
-  /** A picture flat on a back wall, `a` tiles along it from the decoration's start. */
+  /**
+   * A picture flat on a back wall (in `into`), `a` tiles along it from the decoration's start, turned
+   * `tilt` radians off straight. With `map` already in use, its material is shared.
+   */
+  const madeFor = new Map<Texture, Material>()
   const picture = (
     map: Texture,
     face: DecorFace,
@@ -464,24 +507,29 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
     w: number,
     h: number,
     out: number,
-    glow = false
+    {
+      glow = false,
+      into = pictures,
+      tilt = 0,
+    }: { glow?: boolean; into?: Group; tilt?: number } = {}
   ) => {
-    const outside = glow ? new MeshBasicMaterial({ map }) : null
-    if (outside) {
-      views.push(outside)
-      glaze(outside, rain)
+    let material = madeFor.get(map)
+    if (!material) {
+      const outside = glow ? new MeshBasicMaterial({ map }) : null
+      if (outside) {
+        views.push(outside)
+        glaze(outside, rain)
+      }
+      material = outside ?? new MeshStandardMaterial({ map, roughness: 0.7, transparent: true })
+      madeFor.set(map, material)
+      own.push(map, material)
     }
-    const material: Material =
-      outside ?? new MeshStandardMaterial({ map, roughness: 0.7, transparent: true })
     const mesh = new Mesh(new PlaneGeometry(w, h), material)
     if (face === 'south') mesh.position.set(along, rise(z), 1 + out)
-    else {
-      mesh.position.set(1 + out, rise(z), along)
-      mesh.rotation.y = Math.PI / 2
-    }
+    else mesh.position.set(1 + out, rise(z), along)
+    mesh.rotation.set(0, face === 'south' ? 0 : Math.PI / 2, tilt)
     mesh.receiveShadow = !glow
-    pictures.add(mesh)
-    own.push(map, material)
+    into.add(mesh)
   }
   const onWall = (face: DecorFace, a0: number, a1: number, out0: number, out1: number) =>
     face === 'south'
@@ -490,7 +538,12 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
 
   for (const { kind, face, along } of planDecor(layout)) {
     if (kind === 'storeSign') {
-      picture(signTexture(), face, along + 1, 88, 2.1, 1.13, 0.012)
+      picture(signTexture(), face, along + 1, 88, 2.1, 1.13, 0.012, { into: smart.sign.group })
+      // Worn: a hand-lettered card taped up a little crooked (its tape is in the picture).
+      picture(tapedSignTexture(), face, along + 1, 90, 1.62, 1.02, 0.014, {
+        into: worn.sign.group,
+        tilt: face === 'south' ? -0.045 : 0.045,
+      })
     } else if (kind === 'hangingPlant') {
       const [u, v] = face === 'south' ? [along + 0.5, 1.2] : [1.2, along + 0.5]
       const [hu, hv] = face === 'south' ? [u, 1] : [1, v]
@@ -502,33 +555,33 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
       windowFrame(b, (a0, a1, o0, o1) => onWall(face, along + a0, along + a1, o0, o1))
       const { a0, a1, z0, z1 } = WINDOW
       const middle = face === 'south' ? (a0 + a1) / 2 : 1 - (a0 + a1) / 2
-      picture(
-        gardenTexture(),
-        face,
-        along + middle,
-        (z0 + z1) / 2,
-        a1 - a0,
-        rise(z1 - z0),
-        0.01,
-        true
-      )
+      picture(gardenTexture(), face, along + middle, (z0 + z1) / 2, a1 - a0, rise(z1 - z0), 0.01, {
+        glow: true,
+      })
     } else {
       const map = posterTexture(kind satisfies DecorKind)
       if (!map) continue
       const [w, h] = [0.72 * ENLARGED, rise(66 * ENLARGED)]
       const frame = onWall(face, along + 0.5 - w / 2 - 0.03, along + 0.5 + w / 2 + 0.03, 0, 0.03)
       const half = (66 * ENLARGED) / 2 + 2.5
-      b.box(
+      smart.posters.parts.box(
         { ...frame, z0: DECOR_Z - half, h: half * 2 },
         {
           color: shade(PALETTE.wood, 0.35),
           finish: 'wood',
         }
       )
-      picture(map, face, along + 0.5, DECOR_Z, w, h, 0.033)
+      picture(map, face, along + 0.5, DECOR_Z, w, h, 0.033, { into: smart.posters.group })
+      // Worn: the same poster flat on the wall, unframed and a touch crooked, taped at the top.
+      const tilt = posterTilt(face, along)
+      picture(map, face, along + 0.5, DECOR_Z, w, h, 0.012, { into: worn.posters.group, tilt })
+      for (const side of [-1, 1]) tape(worn.posters.parts, face, along + 0.5, w, h, tilt, side)
     }
   }
-  const lamps = planLamps(layout).map(({ face, along }) => lamp(b, face, along))
+  const lamps = planLamps(layout).map(({ face, along }) =>
+    lamp(b, smart.lamps.parts, worn.lamps.parts, face, along)
+  )
+  for (const chip of planPaintChips(layout)) paintChip(worn.paint.parts, chip)
   // Each bulb by itself, with a material of its own, so each lamp can go out in its turn (4.4).
   const bulbs = new Group()
   for (const spot of lamps) {
@@ -540,6 +593,13 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
   const group = b.build(materials)
   const floor = ground.build(materials)
   group.add(floor, pictures, bulbs)
+  for (const thing of WORN_THINGS) {
+    for (const look of [worn[thing], smart[thing]]) {
+      look.group.add(look.parts.build(materials))
+      group.add(look.group)
+    }
+    worn[thing].group.visible = !shown[thing]
+  }
   return {
     group,
     floor,
@@ -557,10 +617,68 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
       const [u, v] = GARDEN_SEASONS[season]
       rain.uSeason.value.set(u, v)
     },
+    setCondition(condition) {
+      let changed = false
+      for (const thing of WORN_THINGS) {
+        if (shown[thing] === condition[thing]) continue
+        shown[thing] = condition[thing]
+        smart[thing].group.visible = shown[thing]
+        worn[thing].group.visible = !shown[thing]
+        changed = true
+      }
+      return changed
+    },
     destroy() {
       for (const item of own) item.dispose()
     },
   }
+}
+
+/**
+ * A strip of masking tape over the top corner of a worn poster (9.1) on the `side` (-1 left, 1
+ * right, as seen), `w` by `h` tiles, hung at `middle` tiles along and turned `tilt` off straight.
+ */
+function tape(
+  b: Builder,
+  face: DecorFace,
+  middle: number,
+  w: number,
+  h: number,
+  tilt: number,
+  side: number
+): void {
+  // The poster's corner, turned with it, in tiles across and up from its middle.
+  const [x, y] = [(side * w) / 2 - side * 0.02, h / 2 - 0.02]
+  const across = x * Math.cos(tilt) - y * Math.sin(tilt)
+  const up = x * Math.sin(tilt) + y * Math.cos(tilt)
+  const strip = new PlaneGeometry(0.18, 0.06).rotateZ(tilt - side * 0.7)
+  if (face === 'east') strip.rotateY(Math.PI / 2)
+  // (On the west wall the poster's right is further north: along runs the other way.)
+  const along = face === 'south' ? middle + across : middle - across
+  const [u, v] = face === 'south' ? [along, 1.016] : [1.016, along]
+  b.at(strip, u, v, DECOR_Z + up * RISE_PX, { color: MASKING_TAPE })
+}
+
+/**
+ * A chip in the green panelling's paint (9.1): mostly the older, paler green coat under it, now and
+ * then the wood.
+ */
+function paintChip(b: Builder, { face, along, z, size, seed }: PaintChip): void {
+  const shape = new Shape()
+  const corners = 7
+  for (let i = 0; i < corners; i++) {
+    const angle = (i / corners) * Math.PI * 2 + seed
+    const reach = (size / 2) * (0.55 + 0.45 * hash2(seed * 97 + i, 5))
+    // A little wider than high.
+    const [cx, cy] = [Math.cos(angle) * reach * 1.15, Math.sin(angle) * reach * 0.8]
+    if (i === 0) shape.moveTo(cx, cy)
+    else shape.lineTo(cx, cy)
+  }
+  const flake = new ShapeGeometry(shape)
+  if (face === 'east') flake.rotateY(Math.PI / 2)
+  const [u, v] = face === 'south' ? [along, 1.031] : [1.031, along]
+  const under = seed < 0.25 ? PALETTE.woodLight : mix(PALETTE.wainscot, PALETTE.cream, 0.42)
+  b.at(flake, u, v, z, { color: under })
 }
 
 /** A window's deep green frame, glazing bars and cream sill (`WINDOW`). */

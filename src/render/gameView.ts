@@ -147,6 +147,11 @@ export interface GameViewOptions {
   season?: Season | null
   /** Lines up people in every pose and face there is in the 3D store. Default: no. */
   poses?: boolean
+  /**
+   * How many improvements the store shows as bought (9.1, `storeCondition`), every day. Default:
+   * what the game has (`improvementsBought`).
+   */
+  improvements?: number | null
   config?: Config
 }
 
@@ -266,6 +271,7 @@ function startScene(
     weather: options.weather,
     season: options.season,
     poses: options.poses,
+    improvements: options.improvements,
   })
   // The labels' canvas goes over it.
   app.canvas.style.position = 'absolute'

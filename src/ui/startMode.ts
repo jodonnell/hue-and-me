@@ -226,6 +226,20 @@ export function seasonFromUrl(pageUrl: string): Season | null {
 }
 
 /**
+ * How many improvements the 3D store shows as bought (characters 9.1: from scruffy to smart) from
+ * `&improvements=N` (0 to 99), or `null` for what the game has. Only `vite dev` reads it, to
+ * compare pictures.
+ */
+export function improvementsFromUrl(pageUrl: string): number | null {
+  try {
+    const values = new URL(pageUrl).searchParams.getAll('improvements')
+    return values.length === 1 && /^\d{1,2}$/.test(values[0]) ? Number(values[0]) : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * Whether to line up every pose and face in the 3D store (`&poses`, no value needed). Only
  * `vite dev` reads it, for screenshots.
  */

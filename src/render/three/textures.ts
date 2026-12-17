@@ -251,6 +251,74 @@ export function signTexture(): Texture {
   })
 }
 
+/**
+ * A worn store's sign (9.1): the shop's name lettered by hand in paint on a sheet of card, each
+ * letter a little off its neighbours, over a quick swoosh of colour, with masking tape at its
+ * corners (reaching past the card, into the clear margin round it).
+ */
+export function tapedSignTexture(): Texture {
+  const [w, h, margin] = [810, 510, 34]
+  return paint(w, h, (c) => {
+    const [x0, y0, x1, y1] = [margin, margin, w - margin, h - margin]
+    // The card: a corrugated board's brown, darker at its cut edges.
+    rect(c, shade(CARD, 0.18), x0, y0, x1 - x0, y1 - y0, 6)
+    rect(c, CARD, x0 + 7, y0 + 7, x1 - x0 - 14, y1 - y0 - 14, 4)
+    const random = seeded(9)
+    // A swoosh of colour under the name, as if the brush was being tried out.
+    const strokes = [PALETTE.teal, PALETTE.orange, PALETTE.pigments[2]]
+    strokes.forEach((color, i) => {
+      c.strokeStyle = css(color)
+      c.lineWidth = 26 - i * 5
+      c.lineCap = 'round'
+      c.beginPath()
+      const y = 352 + i * 30
+      c.moveTo(150 + i * 30, y + 12)
+      c.quadraticCurveTo(w / 2, y - 26, w - 150 - i * 50, y + 4)
+      c.stroke()
+    })
+    // The name, letter by letter, each a little turned and off the line.
+    const letters = [...'HUE & ME']
+    c.font = `800 150px ${FONT}`
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    const widths = letters.map((letter) => (letter === ' ' ? 40 : c.measureText(letter).width))
+    const total = widths.reduce((sum, width) => sum + width + 6, -6)
+    let x = (w - total) / 2
+    letters.forEach((letter, i) => {
+      const middle = x + widths[i] / 2
+      x += widths[i] + 6
+      if (letter === ' ') return
+      c.save()
+      c.translate(middle, 222 + (random() - 0.5) * 18)
+      c.rotate((random() - 0.5) * 0.16)
+      c.fillStyle = css(letter === '&' ? shade(PALETTE.orange, 0.12) : PALETTE.ink)
+      c.fillText(letter, 0, 0)
+      c.restore()
+    })
+    words(c, 'paint shop', w / 2, 116, 52, shade(PALETTE.teal, 0.25), 700)
+    // Masking tape over each corner, slanting across it.
+    const corners: [number, number, number][] = [
+      [x0 + 18, y0 + 18, -0.75],
+      [x1 - 18, y0 + 18, 0.75],
+      [x0 + 18, y1 - 18, 0.75],
+      [x1 - 18, y1 - 18, -0.75],
+    ]
+    for (const [cx, cy, angle] of corners) {
+      c.save()
+      c.translate(cx, cy)
+      c.rotate(angle + (random() - 0.5) * 0.2)
+      c.globalAlpha = 0.92
+      rect(c, MASKING_TAPE, -62, -19, 124, 38, 2)
+      c.restore()
+    }
+  })
+}
+
+/** The worn sign's card. */
+const CARD = 0xc79f6e
+/** Masking tape, on the worn sign and posters: pale and a little warm. */
+export const MASKING_TAPE = 0xe4cc94
+
 /** The glowing sign's size, in the texture's pixels: as long against as high as the sign. */
 export const GLOW_SIGN_PX = { w: 640, h: 160 } as const
 

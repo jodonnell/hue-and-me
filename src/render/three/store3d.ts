@@ -6,6 +6,7 @@ import {
   OrthographicCamera,
   PCFShadowMap,
   Scene,
+  Texture,
   WebGLRenderer,
   Vector3,
 } from 'three'
@@ -42,6 +43,7 @@ import { hammerBlows, hammerRaise } from '../machineIcons'
 import type { LidReading, MachineReadings } from '../machineReadings'
 import { PALETTE, shade } from '../palette'
 import { shelfSlotSpots, slotSpot, type WorldSpot } from '../scene'
+import { SMART, storeCondition, type StoreCondition } from '../storeCondition'
 import { doorAlpha, entranceDoorways, type Doorway } from '../storeDecor'
 import { carriedSupply } from '../supplyLabels'
 import { supplyStock } from '../supplyStock'
@@ -225,6 +227,8 @@ export interface Store3dOptions {
   season?: Season | null
   /** See `GameViewOptions.poses`. */
   poses?: boolean
+  /** See `GameViewOptions.improvements`. */
+  improvements?: number | null
 }
 
 export interface PoseInput {
@@ -385,6 +389,7 @@ export function createStore3d(
     weather: fixedWeather = null,
     season: fixedSeason = null,
     poses = false,
+    improvements: fixedImprovements = null,
   }: Store3dOptions
 ): Store3d {
   // (The store is drawn to a picture with a depth of its own first, `post.ts`.)
@@ -577,6 +582,14 @@ export function createStore3d(
   const lampsOn: number[] = []
   let drawnMs: number | null = null
   let stockInputs: unknown[] = []
+  /**
+   * The store's condition (9.1) as shown, and what it was last worked out from (a guest's upgrades
+   * are new with each snapshot, so that's checked without making anything).
+   */
+  const condition: StoreCondition = { ...SMART }
+  let conditionBuilding: Building | null = null
+  let conditionUpgrades: GameState['upgrades'] | null = null
+  let conditionContrast = false
 
   /** The season shown on day `number`, and its weather (`weatherOn`): both screens see the same. */
   const seasonShown = (number: number): Season => fixedSeason ?? seasonOn(number)
@@ -767,6 +780,17 @@ export function createStore3d(
     }
     building = createBuilding(layout, materials)
     scene.add(building.group)
+    // Its pictures are sent to the graphics card now, those of the looks not shown yet too (9.1), so
+    // showing one between days sends nothing.
+    building.group.traverse((child) => {
+      if (
+        child instanceof Mesh &&
+        'map' in child.material &&
+        child.material.map instanceof Texture
+      ) {
+        renderer.initTexture(child.material.map)
+      }
+    })
     if (clock) {
       const old = clock
       old.group.removeFromParent()
@@ -873,6 +897,25 @@ export function createStore3d(
     dripViews.warm()
     warmCan()
     warmCustomers()
+  }
+
+  /**
+   * Shows the store worn or put right (9.1) by the upgrades and expansions bought, which change only
+   * between days. High contrast shows it all put right: the wear only adds mood.
+   */
+  function updateCondition(state: GameState): void {
+    if (!building) return
+    const same =
+      conditionBuilding === building &&
+      conditionUpgrades === state.upgrades &&
+      conditionContrast === contrast
+    if (same) return
+    conditionBuilding = building
+    conditionUpgrades = state.upgrades
+    conditionContrast = contrast
+    if (contrast) Object.assign(condition, SMART)
+    else storeCondition(state, config, condition, fixedImprovements ?? undefined)
+    if (building.setCondition(condition)) redraw = true
   }
 
   function updateStock(state: GameState): void {
@@ -1662,6 +1705,7 @@ export function createStore3d(
         renderer.setClearColor(contrast ? CONTRAST_BACKGROUND : PALETTE.background)
       }
       updateStock(state)
+      updateCondition(state)
       // High contrast keeps the flat gauges over the store (`machineGauges.ts`), and only them.
       const withGauges = !contrast
       if (withGauges !== built) {

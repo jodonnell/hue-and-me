@@ -42,7 +42,11 @@ const SKY = { above: 0xe9ecff, below: 0x9a6a44, strength: 0.7 } as const
 const EDGE = { color: 0x8fb4ff, strength: 0.75, from: { x: 1, y: 0.55, z: -0.75 } } as const
 const REFLECTION = 0.32
 const LAMP = { color: 0xffb05a, strength: 3.4, reach: 4.6 } as const
-/** Real lamp lights at most (each costs every pixel something); any more only glow. */
+/**
+ * Real lamp lights at most (each costs every pixel something); any more only glow. A store with fewer
+ * lamps has the rest as spares, unlit: every shader is worked out for how many lights there are, so
+ * an expansion that brought one more lamp would make them all again, mid-game.
+ */
 const MOST_LAMPS = 8
 const SHADOW_MAP = 3072
 const CLOUD = 0xb4c4dc
@@ -339,6 +343,10 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
           bulb instanceof Mesh && bulb.material instanceof MeshBasicMaterial ? bulb.material : null
         return addLamp(spot, i < MOST_LAMPS, own)
       })
+      // Unlit, they light nothing (`directLight.visible` is false), but keep the count.
+      for (let i = lampList.length; i < MOST_LAMPS; i++) {
+        lamps.add(new PointLight(LAMP.color, 0, LAMP.reach, 1.6))
+      }
       layoutSize = { width: layout.width, height: layout.height }
       aim(shining.sun)
       apply()

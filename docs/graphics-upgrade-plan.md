@@ -220,6 +220,10 @@ from about 90 to 10 there, and from about 20 to 10 or fewer in Chrome. The cause
   frames after the new ones are drawn (`retire` in `store3d.ts`), and a hidden can keeps the paint's
   shader for when no can is left. PixiJS's shared shader is drawn once while loading
   (`prepareLabels.ts`): high contrast first needed it at its first flat gauge.
+- **A change in how many lights there are**: three.js makes every lit shader for a number of lights,
+  so buying an expansion, which brought the starting store's 7 wall lamps to the most that light (8),
+  made about 45 shaders again (found at characters 9.1). There are now always 8 lamp lights, the ones
+  a store has no lamp for unlit (`lights.ts`).
 
 Loading froze the page for about 3 s the first time, one shader after another. They're now made all at
 once (`Post.prepare`) behind a spinner.

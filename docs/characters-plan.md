@@ -188,7 +188,7 @@ coming in.
 
 ## Stage 9: a store with a history
 
-- [ ] 9.1 **From scruffy to smart.** Chipped paint, a bare bulb and a taped-up sign on day 1, put right
+- [x] 9.1 **From scruffy to smart.** Chipped paint, a bare bulb and a taped-up sign on day 1, put right
       as upgrades and expansions are bought. Looks only: it reads what the save already has.
 - [ ] 9.2 **The wall of colours.** A dab on the wall for each colour sold, so every store's wall is its
       own. **This isn't looks only:** the game has to remember colours sold, which means a new field in
