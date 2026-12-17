@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { MIXER_FRONT } from '@/src/render/artHeights'
+import { canPaintColor } from '@/src/render/baseLook'
 import {
   DRIPS,
   createDripTracker,
@@ -16,7 +17,6 @@ import { openGame, testCan } from './simHelpers'
 
 /* Paint dried down the mixers through the day (6.1 of the characters plan). */
 
-const WHITE = CONFIG.ingredients.find((i) => i.id === 'white')!
 const BLUE = CONFIG.ingredients.find((i) => i.id === 'blue')!
 const IN_MIXER: CanLocation = { kind: 'slot', stationId: 'mixer-1', slot: 0 }
 
@@ -63,14 +63,16 @@ describe('mixerDripLanes', () => {
     }
   })
 
-  it('runs only short drips over the alcove, ending above it', () => {
-    const { half, z1 } = MIXER_FRONT.alcove
-    const over = lanes.filter(({ a }) => Math.abs(a - middle) < half)
-    expect(over.length).toBeGreaterThan(0)
-    for (const lane of over) {
-      expect(66 - DRIPS.below - DRIPS.lower - lane.longest).toBeGreaterThan(z1)
+  it('keeps every drip off the vents and out of the alcove', () => {
+    const { vents, alcove, end } = MIXER_FRONT
+    const wander = (DRIPS.lane * DRIPS.wander) / 2 + DRIPS.width[1]
+    const blocks = [
+      [end + vents.from, middle - vents.to],
+      [middle - alcove.half, middle + alcove.half],
+    ]
+    for (const { a } of lanes) {
+      for (const [from, to] of blocks) expect(a + wander < from || a - wander > to).toBe(true)
     }
-    expect(lanes.some((lane) => lane.longest === DRIPS.longest)).toBe(true)
   })
 
   it('is the same whichever way the mixer lies', () => {
@@ -79,7 +81,17 @@ describe('mixerDripLanes', () => {
 })
 
 describe('dripPlace', () => {
-  const drip: Drip = { lane: 0, off: 0.01, from: 0, length: 10, width: 0.02, color: 0, tick: 0 }
+  const drip: Drip = {
+    lane: 0,
+    off: 0.01,
+    from: 0,
+    flip: 1,
+    canId: 'c',
+    length: 10,
+    width: 0.02,
+    color: 0,
+    tick: 0,
+  }
   const out: DripPlace = { u: 0, v: 0, alongU: true }
 
   it('puts a drip on the front of the mixer as it lies: south along u, east along v', () => {
@@ -122,19 +134,40 @@ describe('driedColor', () => {
 describe('createDripTracker', () => {
   const game = openGame(1)
 
-  it('adds drips as paint is poured into a mixer, in the colour poured', () => {
+  it('adds drips as paint is poured into a mixer, in the colour of the can once poured', () => {
     const tracker = createDripTracker()
     tracker.update(withCan(game, 0, 0))
     let drips: readonly Drip[] = []
-    for (const state of pourWhite(game, 1200)) drips = tracker.update(state).get('mixer-1') ?? []
-    // 12 oz: a drip every 2.8 to 5.2 oz.
+    for (const state of pourWhite(game, 2400)) drips = tracker.update(state).get('mixer-1') ?? []
+    // 24 oz: a drip every 6 to 10 oz.
     expect(drips.length).toBeGreaterThanOrEqual(2)
     expect(drips.length).toBeLessThanOrEqual(4)
-    for (const drip of drips) expect(drip.color).toBe(driedColor(WHITE.swatch))
+    expect(tracker.poured('mixer-1')).toBe(2400)
     const white = drips.length
-    const after = tracker.update(withCan(game, 121, 1200, 600)).get('mixer-1') ?? []
+    const blue = withCan(game, 241, 2400, 1200)
+    const after = tracker.update(blue).get('mixer-1') ?? []
     expect(after.length).toBeGreaterThan(white)
-    expect(after.at(-1)!.color).toBe(driedColor(BLUE.swatch))
+    // All of that can's, the earlier ones too: they take the paint's colour as it's mixed.
+    for (const drip of after) expect(drip.color).toBe(driedColor(canPaintColor(blue.cans[0])!))
+  })
+
+  it("leaves another can's drips the colour they dried", () => {
+    const tracker = createDripTracker()
+    tracker.update(withCan(game, 0, 0))
+    let last = game
+    for (const state of pourWhite(game, 1200)) tracker.update((last = state))
+    const white = tracker
+      .update(last)
+      .get('mixer-1')!
+      .map((d) => d.color)
+    const other = (ticks: number, blue: number) => {
+      const ounces = { ...testCan('d', IN_MIXER).ounces, blue }
+      return { ...game, tick: last.tick + ticks, cans: [testCan('d', IN_MIXER, { ounces })] }
+    }
+    tracker.update(other(1, 0))
+    const after = tracker.update(other(2, 1500)).get('mixer-1')!
+    expect(after.length).toBeGreaterThan(white.length)
+    expect(after.slice(0, white.length).map((d) => d.color)).toEqual(white)
   })
 
   it('keeps one drip to a lane, and no more than the most', () => {

@@ -214,6 +214,12 @@ from about 90 to 10 there, and from about 20 to 10 or fewer in Chrome. The cause
 - **Building shapes in the middle of play**: a pour rebuilt a whole rack of glassware, now only the
   paint in it; customers are built while the store loads.
 - **Drawing the flat store under the 3D one**: the flat store is gone since.
+- **Freeing a shader's last user before its next one is drawn**: three.js throws a shader away with
+  the last material using it, so a rebuild (a move in Arrange, a purchase) that freed the old
+  building, lamps and street before drawing the new made 15 shaders again. They're now freed a few
+  frames after the new ones are drawn (`retire` in `store3d.ts`), and a hidden can keeps the paint's
+  shader for when no can is left. PixiJS's shared shader is drawn once while loading
+  (`prepareLabels.ts`): high contrast first needed it at its first flat gauge.
 
 Loading froze the page for about 3 s the first time, one shader after another. They're now made all at
 once (`Post.prepare`) behind a spinner.

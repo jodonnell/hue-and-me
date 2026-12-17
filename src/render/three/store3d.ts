@@ -167,6 +167,12 @@ export interface DoorState {
 
 export interface Store3dFrame {
   state: GameState
+  /**
+   * The host's own state the cans are drawn as of (`RenderFrame.hostState`), which the day's pours
+   * are counted from: a guest's `state` puts its own pouring among older snapshots. Without it,
+   * `state`.
+   */
+  hostState?: GameState
   /** The labels' camera, with any shake added. */
   camera: Camera
   view: ViewSize
@@ -556,13 +562,17 @@ export function createStore3d(
 
   /**
    * Draws a can too small to see for a few frames, so its shaders are ready before the first real one:
-   * making them then would hold the game up.
+   * making them then would hold the game up. It's kept, hidden, after: its paint holds its shader for
+   * when no can is left in the store (at the results), so a rebuild then doesn't make it again.
    */
   function warmCan(): void {
-    spareCan?.model.destroy()
-    spareCan = { model: canModels.create(), frames: 4 }
-    spareCan.model.group.scale.setScalar(1e-5)
-    scene.add(spareCan.model.group)
+    if (!spareCan) {
+      spareCan = { model: canModels.create(), frames: 0 }
+      spareCan.model.group.scale.setScalar(1e-5)
+      scene.add(spareCan.model.group)
+    }
+    spareCan.frames = 4
+    spareCan.model.group.visible = true
   }
 
   /**
@@ -688,28 +698,70 @@ export function createStore3d(
     return plan.aim
   }
 
+  /**
+   * What a rebuild replaced, freed once the store has been drawn again with its replacements, shadows
+   * and reflections too (they take turns): the shaders they share are then held by the new ones,
+   * so freeing the old lets go of none still wanted, and none is made again.
+   */
+  const retiring: (() => void)[] = []
+  let retireIn = 0
+  const retire = (free: () => void) => {
+    retiring.push(free)
+    retireIn = 3
+  }
+  function freeRetired(): void {
+    if (retiring.length === 0 || --retireIn > 0) return
+    for (const free of retiring.splice(0)) free()
+  }
+
   function build(layout: StoreLayout): void {
     redraw = true
     if (poses) lineUp(layout)
+    // What's replaced leaves the store now, but is freed only once its replacement has been drawn
+    // (`retire`), so the shaders they share are kept rather than made again.
     if (building) {
-      removeObject(building.group)
-      building.destroy()
+      const old = building
+      old.group.removeFromParent()
+      retire(() => {
+        removeObject(old.group)
+        old.destroy()
+      })
     }
     building = createBuilding(layout, materials)
     scene.add(building.group)
-    clock?.destroy()
+    if (clock) {
+      const old = clock
+      old.group.removeFromParent()
+      retire(() => old.destroy())
+    }
     clock = createWallClock(layout, materials)
     if (clock) scene.add(clock.group)
-    surroundings?.destroy()
+    if (surroundings) {
+      const old = surroundings
+      old.mesh.removeFromParent()
+      retire(() => old.destroy())
+    }
     surroundings = createSurroundings(layout, mirror, streetLight)
     scene.add(surroundings.mesh)
-    street?.destroy()
+    if (street) {
+      const old = street
+      old.group.removeFromParent()
+      retire(() => old.destroy())
+    }
     street = createStreet(layout, materials, streetLight)
     scene.add(street.group)
-    falling?.destroy()
+    if (falling) {
+      const old = falling
+      old.group.removeFromParent()
+      retire(() => old.destroy())
+    }
     falling = createPrecipitation(layout)
     scene.add(falling.group)
-    footprints?.destroy()
+    if (footprints) {
+      const old = footprints
+      old.mesh.removeFromParent()
+      retire(() => old.destroy())
+    }
     footprints = createFootprints(entranceDoorways(layout))
     scene.add(footprints.mesh)
     windows = windowOpenings(layout)
@@ -751,8 +803,12 @@ export function createStore3d(
     }
     building.group.add(spots.build(materials))
     for (const { west, east } of doors) {
-      west.destroy()
-      east.destroy()
+      west.group.removeFromParent()
+      east.group.removeFromParent()
+      retire(() => {
+        west.destroy()
+        east.destroy()
+      })
     }
     doors = entranceDoorways(layout).map((door) => {
       const west = createDoorLeaf(door.y, true)
@@ -761,11 +817,12 @@ export function createStore3d(
       return { door, west, east }
     })
     stockInputs = []
-    lights.build(layout, building)
+    lights.build(layout, building, retire)
     lampTimes = lampsOutTimes(layout)
     lampsOn.length = lampTimes.length
     pours.warm()
     payoffs.warm()
+    dripViews.fit(layout.stations.filter((s) => s.type === 'mixer').length)
     dripViews.warm()
     warmCan()
     warmCustomers()
@@ -958,9 +1015,9 @@ export function createStore3d(
    * The paint dried down the mixers today (6.1), on each mixer wherever it stands now. Kept in high
    * contrast, where it only adds mood, but not shown.
    */
-  function updateDrips({ state, still, highContrast, alpha = 0 }: Store3dFrame): void {
+  function updateDrips({ state, hostState, still, highContrast, alpha = 0 }: Store3dFrame): void {
     dripViews.begin()
-    const all = dripTracker.update(state)
+    const all = dripTracker.update(hostState ?? state)
     if (!highContrast) {
       for (const [id, list] of all) {
         const entry = stations.get(id)
@@ -1547,9 +1604,8 @@ export function createStore3d(
       payoffs.begin()
       updateCans({ ...frame, offsets })
       updatePayments(frame)
-      if (spareCan && spareCan.frames-- === 0) {
-        spareCan.model.destroy()
-        spareCan = null
+      if (spareCan && spareCan.frames > 0 && --spareCan.frames === 0) {
+        spareCan.model.group.visible = false
       }
       if (spareCustomers && spareCustomers.frames-- === 0) {
         for (const figure of spareCustomers.figures) figure.destroy()
@@ -1609,9 +1665,11 @@ export function createStore3d(
       }
       post.setEffects(level.shade && !contrast, level.glow && !contrast)
       post.render()
+      freeRetired()
       return true
     },
     destroy() {
+      for (const free of retiring.splice(0)) free()
       for (const model of cans.values()) model.destroy()
       spareCan?.model.destroy()
       for (const figure of spareCustomers?.figures ?? []) figure.destroy()

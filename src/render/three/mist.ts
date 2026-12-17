@@ -54,7 +54,7 @@ export function mistAt(u: number, v: number, amount: number): number {
 }
 
 /**
- * `mistAt` for the shaders, mottled: `float mistAt(vec2 uv, float amount)`, `uv` across and up the
+ * `mistAt` for the shaders, mottled (keep the two the same: `mist.test.ts` holds them to it): `float mistAt(vec2 uv, float amount)`, `uv` across and up the
  * pane.
  */
 export const MIST_GLSL = /* glsl */ `

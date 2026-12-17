@@ -65,6 +65,7 @@ import { createStore3d, type DoorState } from './three/store3d'
 import type { Weather } from './three/weather'
 import { highlightedCustomer } from './ticketHighlight'
 import { prepareWords } from './words'
+import { prepareLabels } from './prepareLabels'
 
 /*
  * Draws the game. `mountGameView` puts two canvases inside a host element: the store in 3D
@@ -261,6 +262,7 @@ function startScene(
   app.renderer.background.color = 0x000000
   app.renderer.background.alpha = 0
   prepareWords(app.renderer)
+  prepareLabels(app.renderer)
 
   // The labels move with the camera: their layer is scaled and moved as the store is.
   const labelLayer = new Container({ sortableChildren: true })
@@ -623,6 +625,7 @@ function startScene(
     marks.updateTutorial(frame.current, marked, ticker.lastTime)
     const drawn = store3d.draw({
       state: frame.current,
+      hostState: frame.hostState ?? frame.current,
       camera: { scale: labelLayer.scale.x, offsetX: labelLayer.x, offsetY: labelLayer.y },
       view: { width: app.screen.width, height: app.screen.height },
       doors,

@@ -1,5 +1,6 @@
 import { CONFIG, type Config, type GameState, type Station } from '@/src/sim'
-import { ART_HEIGHTS, MIXER_FRONT } from '../artHeights'
+import { MIXER_FRONT } from '../artHeights'
+import { canPaintColor } from '../baseLook'
 import { EFFECTS_CONFIG, createStateFollower } from '../effects'
 import { hash2 } from '../hash'
 import { mix, shade } from '../palette'
@@ -7,38 +8,41 @@ import { idOf } from './liveliness'
 
 /*
  * Wear through the day (6.1 of the characters plan): thin, dull runs of dried paint down the front of
- * the mixers, in the colours poured into their cans, gone by the next morning. Only the mixers, where
+ * the mixers, in the colour of the paint in their cans, gone by the next morning. Only the mixers, where
  * pigments pour: the base station's water and resin would barely show, and a shaker's or a lid
- * station's cans are shut. They stay on the cabinet's front, clear of its control panel, and never on
+ * station's cans are shut. They stay on the cabinet's front, clear of its control panel and vents, and never on
  * the floor, the worktop or a counter, so nothing looks like a mess to clean up. Nothing in the game
- * records the pours, so each screen keeps the ones it saw: one that joins late shows fewer. Pure, no
- * three.js.
+ * records the pours, so each screen keeps the ones it saw: one that joins late shows fewer. Only the
+ * host's own states count (`RenderFrame.hostState`): a guest's put its own player's pouring among
+ * older snapshots, and the can would seem to fill twice. Pure, no three.js.
  */
 
 export const DRIPS = {
   /** The most on one mixer: the rest of the day's pours add none. */
-  most: 12,
+  most: 6,
   /** Paint poured into a mixer's cans between one drip and the next: hundredths of an ounce. */
-  everyMin: 280,
-  everyMax: 520,
+  everyMin: 600,
+  everyMax: 1000,
   /** Lanes down the front, this far apart (tiles): one drip in each. */
-  lane: 0.055,
+  lane: 0.045,
   /** How far below the top's edge they start (up to `lower` further), and the longest (world pixels). */
   below: 3,
   lower: 4,
-  longest: 32,
+  longest: 36,
   shortest: 6,
   /** How thick (tiles). */
-  width: [0.011, 0.017] as const,
+  width: [0.026, 0.034] as const,
   /** A new one runs down over this long (ms). */
   runMs: 2600,
   /** How far off its lane's middle one may be, as a share of the lane. */
-  wander: 0.4,
+  wander: 0.8,
   /** Paint dries duller and a little darker than it pours. */
-  dull: 0.3,
-  dark: 0.18,
+  dull: 0.15,
+  dark: 0.12,
 } as const
 
+/** The colour of a can with no paint to go by yet. */
+const BLANK = 0xf0f0f0
 /** A grey dried paint dulls towards. */
 const DULL_GREY = 0x8a8a86
 
@@ -50,21 +54,20 @@ export interface DripLane {
 
 /**
  * Where drips can run down the front of a mixer `width` × `height` tiles (`MIXER_FRONT`), from its
- * west (or north) end: either side of the alcove, short ones over it, and past the end of the control
- * panel, but never over the panel, its readout or its knobs.
+ * west (or north) end: either side of the vents and of the alcove, but never over the control panel, its readout or its knobs, across the vents' slots (which would
+ * make a comb of them) or into the alcove. (Short ones above the vents and the alcove, tried first,
+ * only read as blobs.)
  */
 export function mixerDripLanes(width: number, height: number): DripLane[] {
   const length = Math.max(width, height)
   const middle = length / 2
-  const { end, alcove, panel } = MIXER_FRONT
-  const start = ART_HEIGHTS.mixer - DRIPS.below
-  const panelEnd = length - end - panel.end
+  const { end, alcove, panel, vents } = MIXER_FRONT
+  const [vent0, vent1] = [end + vents.from, middle - vents.to]
   const stretches: [number, number, number][] = [
-    [end + 0.1, middle - alcove.half - 0.03, DRIPS.longest],
-    // Over the alcove only as far as its top.
-    [middle - alcove.half + 0.04, middle + alcove.half - 0.04, start - DRIPS.lower - alcove.z1 - 2],
+    // (Clear of the cabinet's rounded corners.)
+    [end + 0.08, vent0 - 0.03, DRIPS.longest],
+    [vent1 + 0.03, middle - alcove.half - 0.03, DRIPS.longest],
     [middle + alcove.half + 0.03, middle + panel.from - 0.03, DRIPS.longest],
-    [panelEnd + 0.03, length - end - 0.04, DRIPS.longest],
   ]
   const lanes: DripLane[] = []
   for (const [from, to, longest] of stretches) {
@@ -94,6 +97,10 @@ export interface Drip {
   from: number
   length: number
   width: number
+  /** Which way its run wavers: 1 or -1. */
+  flip: number
+  /** The can it came from, whose colour it takes while it's still in the mixer. */
+  canId: string
   /** Its dried colour. */
   color: number
   /** The tick it was poured at, which it runs down from. */
@@ -143,12 +150,16 @@ export interface DripTracker {
    * call, kept up to date).
    */
   update(state: GameState): ReadonlyMap<string, readonly Drip[]>
+  /** Hundredths of an ounce seen poured into `stationId`'s cans today. */
+  poured(stationId: string): number
 }
 
 /**
  * Keeps each mixer's drips: every change between the states drawn adds what was poured into the
  * cans in mixers to that mixer's count, and a drip comes every so often (`DRIPS.everyMin` to
- * `everyMax`), in the colour of what was pouring, up to `DRIPS.most`. A new day (or game) starts
+ * `everyMax`), in the colour of the paint in the can it came from (as mixed while it's still in the mixer), up
+ * to `DRIPS.most`. Feed it the
+ * host's states only (`RenderFrame.hostState`). A new day (or game) starts
  * clean, and a mixer sold takes its drips with it. Where each goes is worked out from the mixer, the
  * day and how many it has, so screens that saw the same pours mostly agree.
  */
@@ -157,8 +168,9 @@ export function createDripTracker(config: Config = CONFIG): DripTracker {
   const drips = new Map<string, Drip[]>()
   /** Hundredths of an ounce still to pour on each mixer before its next drip. */
   const until = new Map<string, number>()
-  let day = ''
-  let dayNumber = 0
+  const totals = new Map<string, number>()
+  let seed = Number.NaN
+  let dayNumber = Number.NaN
   let lastTick = 0
   let layout: GameState['layout'] | null = null
 
@@ -166,7 +178,7 @@ export function createDripTracker(config: Config = CONFIG): DripTracker {
     DRIPS.everyMin +
     (DRIPS.everyMax - DRIPS.everyMin) * hash2(idOf(stationId) + count * 7.31, dayNumber * 3.7)
 
-  function add(station: Readonly<Station>, poured: number, tick: number): void {
+  function add(station: Readonly<Station>, poured: number, canId: string, tick: number): void {
     let list = drips.get(station.id)
     if (!list) drips.set(station.id, (list = []))
     const lanes = lanesOf(station.width, station.height)
@@ -182,19 +194,28 @@ export function createDripTracker(config: Config = CONFIG): DripTracker {
       lane,
       off: (random(2) - 0.5) * DRIPS.lane * DRIPS.wander,
       from: DRIPS.lower * random(5),
-      length: Math.max(Math.min(DRIPS.shortest, longest), longest * (0.3 + 0.7 * random(3))),
+      length: Math.max(Math.min(DRIPS.shortest, longest), longest * (0.45 + 0.55 * random(3))),
       width: thin + (thick - thin) * random(4),
+      flip: random(6) < 0.5 ? -1 : 1,
       color: driedColor(poured),
+      canId,
       tick,
     })
   }
 
-  function pour(station: Readonly<Station>, color: number, amount: number, tick: number): void {
+  function pour(
+    station: Readonly<Station>,
+    color: number,
+    amount: number,
+    canId: string,
+    tick: number
+  ): void {
+    totals.set(station.id, (totals.get(station.id) ?? 0) + amount)
     const count = drips.get(station.id)?.length ?? 0
     if (count >= DRIPS.most) return
     let left = (until.get(station.id) ?? gap(station.id, 0)) - amount
     while (left <= 0 && (drips.get(station.id)?.length ?? 0) < DRIPS.most) {
-      add(station, color, tick)
+      add(station, color, canId, tick)
       left += gap(station.id, drips.get(station.id)?.length ?? 0)
     }
     until.set(station.id, left)
@@ -208,21 +229,30 @@ export function createDripTracker(config: Config = CONFIG): DripTracker {
       if (!old || old.ounces === can.ounces) continue
       const station = state.layout.stations.find((s) => s.id === location.stationId)
       if (station?.type !== 'mixer') continue
+      let more = 0
       for (const ingredient of config.ingredients) {
-        const more = (can.ounces[ingredient.id] ?? 0) - (old.ounces[ingredient.id] ?? 0)
-        if (more > 0) pour(station, ingredient.swatch, more, state.tick)
+        more += Math.max(0, (can.ounces[ingredient.id] ?? 0) - (old.ounces[ingredient.id] ?? 0))
       }
+      if (more === 0) continue
+      const color = canPaintColor(can, config) ?? BLANK
+      // The can's drips so far take its colour as it's mixed: the paint, not its first pigment.
+      for (const drip of drips.get(station.id) ?? []) {
+        if (drip.canId === can.id) drip.color = driedColor(color)
+      }
+      pour(station, color, more, can.id, state.tick)
     }
   }
 
   return {
     update(state) {
-      const key = `${state.day.seed}/${state.day.number}`
-      if (key !== day || state.tick < lastTick - EFFECTS_CONFIG.maxGapTicks) {
-        day = key
-        dayNumber = state.day.number
+      const { day } = state
+      const restarted = state.tick < lastTick - EFFECTS_CONFIG.maxGapTicks
+      if (day.seed !== seed || day.number !== dayNumber || restarted) {
+        seed = day.seed
+        dayNumber = day.number
         drips.clear()
         until.clear()
+        totals.clear()
       }
       lastTick = state.tick
       if (state.layout !== layout) {
@@ -232,11 +262,13 @@ export function createDripTracker(config: Config = CONFIG): DripTracker {
           if (station?.type === 'mixer') continue
           drips.delete(id)
           until.delete(id)
+          totals.delete(id)
         }
       }
       const before = follow(state)
       if (before) compare(before, state)
       return drips
     },
+    poured: (stationId) => totals.get(stationId) ?? 0,
   }
 }

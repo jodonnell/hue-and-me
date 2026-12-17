@@ -76,7 +76,11 @@ ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
 )
 
 export interface Lights {
-  build(layout: StoreLayout, building: Building): void
+  /**
+   * Lights `building`'s lamps for `layout`. What the old lamps own is handed to `retire` to free (at
+   * once without it), so it can wait until the new ones are drawn and keep the shaders they share.
+   */
+  build(layout: StoreLayout, building: Building, retire?: (free: () => void) => void): void
   /**
    * Lights the store for this moment: the part of the day, and `progress` (0..1) through the open
    * day, which the sun follows (`stepDaylight`; at once if `still`), under that `weather`, with
@@ -302,22 +306,25 @@ export function createLights(scene: Scene, renderer: WebGLRenderer): Lights {
     return lamp
   }
 
-  function dropLamps(): void {
+  function dropLamps(retire: (free: () => void) => void = (free) => free()): void {
     for (const child of [...lamps.children]) {
       if (child instanceof PointLight) child.dispose()
       child.removeFromParent()
     }
-    for (const lamp of lampList) {
-      lamp.halo.dispose()
-      lamp.wash.dispose()
-      lamp.cone.dispose()
-    }
+    const old = lampList
+    retire(() => {
+      for (const lamp of old) {
+        lamp.halo.dispose()
+        lamp.wash.dispose()
+        lamp.cone.dispose()
+      }
+    })
     lampList = []
   }
 
   return {
-    build(layout, building) {
-      dropLamps()
+    build(layout, building, retire) {
+      dropLamps(retire)
       // In fog, the light from the doorways hangs in the air.
       for (const door of entranceDoorways(layout)) {
         const sprite = new Sprite(doorway)

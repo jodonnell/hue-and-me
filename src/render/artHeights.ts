@@ -97,6 +97,11 @@ export const MIXER_FRONT = {
   panel: { from: 0.34, end: 0.14, z0: 29, z1: 56 },
   /** The dark plinth under the cabinet. */
   plinth: 9,
+  /**
+   * The vents left of the alcove: from this far in from the end to this far left of the middle, and
+   * `count` slots `step` apart, from `z0` up, each `h` high; `z1` is the top of the highest.
+   */
+  vents: { from: 0.26, to: 0.36, count: 4, z0: 18, step: 8, h: 3, z1: 18 + 3 * 8 + 3 },
 } as const
 
 /** Where the can stands on a mixer, as shares of its width and height (in front of the rack). */

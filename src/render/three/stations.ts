@@ -209,9 +209,15 @@ function mixer(plan: Plan, color: number, advanced: boolean): void {
   knob(b, alongU, end, front + 0.02, 48, 0.035, gloss(PALETTE.doorLock))
   knob(b, alongU, end, front + 0.02, 37, 0.035, gloss(PALETTE.focusWarning))
   // Vents.
-  for (let i = 0; i < 4; i++) {
+  const { vents } = MIXER_FRONT
+  for (let i = 0; i < vents.count; i++) {
     b.box(
-      { ...box(inA + 0.14, middle - 0.32, front, front + 0.008), z0: 18 + i * 8, h: 3, r: 0 },
+      {
+        ...box(inA + vents.from, middle - vents.to, front, front + 0.008),
+        z0: vents.z0 + i * vents.step,
+        h: vents.h,
+        r: 0,
+      },
       {
         color: shade(color, 0.6),
       }

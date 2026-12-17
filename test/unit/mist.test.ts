@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { MIST, mistAt, mistOn } from '@/src/render/three/mist'
+import { MIST, MIST_GLSL, mistAt, mistOn } from '@/src/render/three/mist'
 import { WEATHERS, WEATHER_LOOKS, stepWeather } from '@/src/render/three/weather'
 
 /* Misted-up glass on wet and cold days (6.2 of the characters plan). */
@@ -61,5 +61,19 @@ describe('mistAt', () => {
   it('goes with how misted the glass is', () => {
     expect(mistAt(0, 0.5, 0)).toBe(0)
     expect(mistAt(0, 0.5, 0.5)).toBeCloseTo(mistAt(0, 0.5, 1) / 2)
+  })
+})
+
+describe('MIST_GLSL', () => {
+  it('works out the same sums as mistAt, with its numbers (change the two together)', () => {
+    const code = MIST_GLSL.replace(/\s+/g, ' ')
+    expect(code).toContain('vec2 off = abs(uv - 0.5) * 2.0;')
+    expect(code).toContain('float far = 0.6 * max(off.x, off.y) + 0.4 * length(off) * 0.70710678;')
+    expect(code).toContain(
+      `float reach = far + ${MIST.low.toFixed(3)} * (1.0 - clamp(uv.y, 0.0, 1.0));`
+    )
+    expect(code).toContain(
+      `return clamp(amount, 0.0, 1.0) * ${MIST.most.toFixed(3)} * mottle * smoothstep(${MIST.clear.toFixed(3)}, 1.0, reach);`
+    )
   })
 })
