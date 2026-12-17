@@ -67,6 +67,11 @@ export interface Crowd {
    * the order its `renderOrder` says.
    */
   add(mesh: Mesh, look?: CrowdLook): void
+  /**
+   * Makes the group `mesh`'s shape and material are drawn in now, with room for `room` of them, so
+   * nothing has to be made (or made bigger) in the middle of play. `mesh` itself isn't drawn.
+   */
+  reserve(mesh: Mesh, look: CrowdLook, room: number): void
   /** Draws it by itself again. */
   remove(mesh: Mesh): void
   /** Copies where everyone is: after the scene's matrices are worked out, before it's drawn. */
@@ -81,16 +86,18 @@ export function createCrowd(scene: Scene): Crowd {
   // (Shadows have a material of their own, shared by everything unless told otherwise.)
   const shadow = new MeshDepthMaterial()
 
-  function groupFor(mesh: Mesh, look: CrowdLook): InstancedMesh {
+  /** The group `mesh` is drawn in, with room for one more (or for `need` in all). */
+  function groupFor(mesh: Mesh, look: CrowdLook, need = 0): InstancedMesh {
     const { geometry } = mesh
     const material = mesh.material as Material
     let byMaterial = groups.get(geometry)
     if (!byMaterial) groups.set(geometry, (byMaterial = new Map()))
     const old = byMaterial.get(material)
-    if (old && old.count < old.instanceMatrix.count) return old
+    const size = old?.instanceMatrix.count ?? 0
+    if (old && old.count < size && need <= size) return old
     let copy = copies.get(material)
     if (!copy) copies.set(material, (copy = copyFor(material)))
-    const room = old ? old.count * 2 : 8
+    const room = Math.max(need, old ? old.count * 2 : 8)
     const made = new InstancedMesh(geometry, copy, room)
     made.customDepthMaterial = shadow
     made.count = 0
@@ -117,6 +124,10 @@ export function createCrowd(scene: Scene): Crowd {
     add(mesh, look = {}) {
       members.set(mesh, look)
       unsee(mesh)
+    },
+    reserve(mesh, look, room) {
+      const group = groupFor(mesh, look, room)
+      group.visible = group.count > 0
     },
     remove(mesh) {
       members.delete(mesh)

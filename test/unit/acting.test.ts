@@ -11,6 +11,8 @@ import {
   POSES,
   POSE_NAMES,
   WORK_POSES,
+  WAIT_POSES,
+  moodOfPose,
   HAMMER_REACH,
   HAND_ON_HANDLE,
   SWING,
@@ -34,6 +36,7 @@ import {
   type PoseName,
   type Stance,
 } from '@/src/render/three/acting'
+import { MOODS } from '@/src/render/three/faces'
 import { rise } from '@/src/render/three/space'
 import { REACHES, planPoseLineUp } from '@/src/render/three/poseLineUp'
 
@@ -203,14 +206,21 @@ describe('acting', () => {
 describe('the line-up of poses', () => {
   const home = createStoreLayout(CONFIG.store)
 
-  it('shows every pose and every face, on staff and on customers', () => {
+  it('shows every pose and every face: the staff at work, customers waiting in every mood', () => {
     const posers = planPoseLineUp(home)
-    for (const who of ['staff', 'customer'] as const) {
-      const theirs = posers.filter((p) => p.who === who)
-      const posed = theirs.filter((p) => p.face === null && p.reach === null)
-      expect(posed.map((p) => p.pose)).toEqual(POSE_NAMES)
-      expect(theirs.flatMap((p) => p.reach ?? [])).toEqual(REACHES)
-      // (The first face is the poses' own.)
+    const staff = posers.filter((p) => p.who === 'staff')
+    const customers = posers.filter((p) => p.who === 'customer')
+    const posed = (theirs: typeof posers) =>
+      theirs.filter((p) => p.face === null && p.reach === null).map((p) => p.pose)
+    const waiting = MOODS.map((mood) => WAIT_POSES[mood])
+    expect(new Set([...posed(staff), ...posed(customers)])).toEqual(new Set(POSE_NAMES))
+    expect(posed(staff).some((pose) => moodOfPose(pose))).toBe(false)
+    // Each mood from the front, then from behind.
+    expect(posed(customers)).toEqual(['rest', ...waiting, ...waiting])
+    expect(customers.filter((p) => p.away).map((p) => p.pose)).toEqual(waiting)
+    expect(staff.flatMap((p) => p.reach ?? [])).toEqual(REACHES)
+    // (The first face is the poses' own.)
+    for (const theirs of [staff, customers]) {
       expect(theirs.flatMap((p) => p.face ?? [])).toEqual(FACES.slice(1))
     }
   })

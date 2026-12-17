@@ -1,4 +1,5 @@
 import {
+  Color,
   Group,
   Mesh,
   MeshStandardMaterial,
@@ -7,6 +8,7 @@ import {
   type BufferGeometry,
   type Euler,
 } from 'three'
+import type { CustomerMood } from '@/src/sim'
 import { CUSTOMER_LOOKS, LOOKS } from '../art/characters'
 import type { CharacterLook } from '../artKeys'
 import { RIG_CONFIG, stepBlend } from '../characterRig'
@@ -28,8 +30,9 @@ import {
   type Face,
   type Place,
 } from './acting'
-import type { Crowd } from './batching'
+import type { Crowd, CrowdLook } from './batching'
 import { Builder, type Look } from './builder'
+import { MOOD_FACES, MOODS, STROKE, type FacePoint } from './faces'
 import { blinking, headLag, stepStretch } from './liveliness'
 import type { Materials } from './materials'
 import { rise, turnTowards } from './space'
@@ -58,6 +61,11 @@ interface Person {
   style: 'short' | 'cap' | 'bun' | 'bald'
   apron: number | null
   stains: readonly number[]
+  /**
+   * Whether the mouth is part of the head: the staff's always smiles. A customer's comes and goes
+   * with their mood, with their brows (`MOOD_FACES`).
+   */
+  mouth: boolean
 }
 
 const staff = (look: CharacterLook): Person => {
@@ -67,13 +75,23 @@ const staff = (look: CharacterLook): Person => {
       ? [PALETTE.pigments[2], PALETTE.pigments[0], PALETTE.whitePaint]
       : [PALETTE.pigments[1], PALETTE.pigments[3], PALETTE.whitePaint]
   const style = bun ? 'bun' : 'short'
-  return { shirt: PALETTE.shirt, trousers: PALETTE.trousers, skin, hair, style, apron, stains }
+  return {
+    shirt: PALETTE.shirt,
+    trousers: PALETTE.trousers,
+    skin,
+    hair,
+    style,
+    apron,
+    stains,
+    mouth: true,
+  }
 }
 
 const customer = (index: number): Person => ({
   ...CUSTOMER_LOOKS[Math.abs(Math.trunc(index)) % CUSTOMER_LOOKS.length],
   apron: null,
   stains: [],
+  mouth: false,
 })
 
 type PartName = 'torso' | 'head' | 'lids' | 'leg' | 'arm'
@@ -164,9 +182,11 @@ function buildHead(b: Builder, p: Person): void {
     const [hu, hv, hz] = [side * r * 0.98, 0.01, z - 2]
     b.ball(hu, hv, hz, 0.05, { color: shade(p.skin, 0.08) })
   }
-  const [mu, mv, mz] = onFace(0, -0.27, -0.004)
-  const smile = new TorusGeometry(0.045, 0.009, 6, 14, Math.PI * 0.8)
-  b.at(smile.rotateZ(Math.PI * 1.1).rotateX(0.25), mu, mv, mz, { color: shade(p.skin, 0.6) })
+  if (p.mouth) {
+    const [mu, mv, mz] = onFace(0, -0.27, -0.004)
+    const smile = new TorusGeometry(0.045, 0.009, 6, 14, Math.PI * 0.8)
+    b.at(smile.rotateZ(Math.PI * 1.1).rotateX(0.25), mu, mv, mz, { color: mouthOf(p.skin) })
+  }
 
   const hair: Look = { color: p.style === 'cap' ? p.shirt : p.hair, finish: 'satin' }
   if (p.style === 'bald') return
@@ -191,6 +211,49 @@ function buildHead(b: Builder, p: Person): void {
   }
   if (p.style === 'bun') b.ball(0, -0.06, z + 28, 0.115, hair)
 }
+
+/** A mouth's colour: a darker shade of the skin, as lips are, so it never reads as a moustache. */
+const mouthOf = (skin: number) => shade(skin, 0.6)
+
+/** A stroke on the face, sitting a little proud. */
+function buildStroke(
+  b: Builder,
+  points: readonly FacePoint[],
+  r: number,
+  look: Look,
+  mirror = false
+): void {
+  const k = mirror ? -1 : 1
+  for (let i = 1; i < points.length; i++) {
+    const [t0, u0] = points[i - 1]
+    const [t1, u1] = points[i]
+    b.rod(onFace(t0 * k, u0, r * 0.3), onFace(t1 * k, u1, r * 0.3), r, look)
+  }
+}
+
+/** The same for every look: brows in the badges' ink, and a white mouth, which each is tinted. */
+interface MoodShapes {
+  brows: BufferGeometry
+  mouth: BufferGeometry
+}
+
+function buildMoodShapes(mood: CustomerMood): MoodShapes {
+  const { mouth, brow } = MOOD_FACES[mood]
+  const ink: Look = { color: PALETTE.ink }
+  const b = new Builder()
+  buildStroke(b, brow, STROKE.brow, ink)
+  buildStroke(b, brow, STROKE.brow, ink, true)
+  const brows = b.merged()
+  buildStroke(b, mouth, STROKE.mouth, { color: 0xffffff })
+  return { brows, mouth: b.merged() }
+}
+
+/**
+ * How many customers of one look, or in one mood, the crowd has room for from the start
+ * (`Crowd.reserve`): any more and it grows, which is a hitch. A busy day has fewer than half this in
+ * the store, all looks together.
+ */
+export const CUSTOMER_ROOM = 32
 
 const mixCheek = (skin: number) => {
   const blend = (shift: number, to: number) =>
@@ -229,6 +292,8 @@ export interface FigureInput extends ActingInput {
   timeMs: number
   /** A face to wear in place of the pose's own. */
   face?: Face | null
+  /** A customer's mood, which their mouth and brows show (happy if not given). */
+  mood?: CustomerMood | null
   /**
    * What they've just picked up or put down, where, and how long ago (`gestures.ts`): the hands
    * follow through from there. Not while they walk, hold a tool or nothing may move.
@@ -259,18 +324,53 @@ export interface Figure {
 export interface Figures {
   player(look: CharacterLook): Figure
   customer(look: number): Figure
+  /**
+   * One customer of each look, between them showing every mood's face, all with their eyes shut,
+   * for the store to draw too small to see while it loads (and then destroy): everything a customer
+   * shows is then made and drawn before play.
+   */
+  spares(): Figure[]
   destroy(): void
 }
+
+/** How a spare customer stands (`Figures.spares`). */
+const SPARE: FigureInput = {
+  x: 0,
+  y: 0,
+  heading: 0,
+  pose: 'rest',
+  moving: false,
+  carrying: false,
+  opacity: 1,
+  deltaMs: 0,
+  timeMs: 0,
+  still: true,
+}
+
+/** From a hip to the sole of its foot, in tiles. */
+const LEG = rise(SIZE.hip.z)
 
 /** Turned to face ahead first, then raised (`Euler` order). */
 const GRIP_ORDER: Euler['order'] = 'YZX'
 
 export function createFigures(materials: Materials, crowd: Crowd): Figures {
   const shapes = new Map<string, PartShapes>()
+  // Every customer's every mood, made while the store loads, and swapped as moods change.
+  const moodFaces = Object.fromEntries(
+    MOODS.map((mood) => [mood, buildMoodShapes(mood)])
+  ) as Record<CustomerMood, MoodShapes>
   /** How many people there have been, so each blinks in their own time. */
   let made = 0
   // One matte skin for everyone: solid people share it, fading ones get a see-through copy.
   const solid = materials.get('matte') as MeshStandardMaterial
+  /** How faces go in the crowd: no shadow, and each mouth tinted. */
+  const BROWS: CrowdLook = { shadow: false }
+  const mouthLook = (tint: Color): CrowdLook => ({ shadow: false, tint })
+  // Every mood's face drawn by the crowd from the start, with room for a full store.
+  for (const { brows, mouth } of Object.values(moodFaces)) {
+    crowd.reserve(new Mesh(brows, solid), BROWS, CUSTOMER_ROOM)
+    crowd.reserve(new Mesh(mouth, solid), mouthLook(new Color()), CUSTOMER_ROOM)
+  }
 
   function shapesFor(key: string, person: Person): PartShapes {
     let found = shapes.get(key)
@@ -295,12 +395,14 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
 
   function create(key: string, person: Person): Figure {
     const parts = shapesFor(key, person)
-    const meshes: Mesh[] = []
-    const mesh = (geometry: BufferGeometry) => {
+    /** Each part, and how the crowd draws it. */
+    const meshes = new Map<Mesh, CrowdLook>()
+    const mesh = (geometry: BufferGeometry, look: CrowdLook = {}) => {
       const made = new Mesh(geometry, solid)
-      made.castShadow = made.receiveShadow = true
-      meshes.push(made)
-      crowd.add(made)
+      made.castShadow = look.shadow ?? true
+      made.receiveShadow = true
+      meshes.set(made, look)
+      crowd.add(made, look)
       return made
     }
     const group = new Group()
@@ -310,10 +412,23 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     const face = mesh(parts.head)
     // The head turns about the neck.
     head.position.y = rise(SIZE.neck)
-    const lids = mesh(parts.lids)
-    lids.castShadow = false
+    const lids = mesh(parts.lids, { shadow: false })
     face.position.y = lids.position.y = -rise(SIZE.neck)
     head.add(face, lids)
+    // A customer's face comes and goes with their mood.
+    const lips = new Color(mouthOf(person.skin))
+    const features = person.mouth
+      ? null
+      : {
+          brows: mesh(moodFaces.happy.brows, BROWS),
+          mouth: mesh(moodFaces.happy.mouth, mouthLook(lips)),
+        }
+    if (features) {
+      for (const part of [features.brows, features.mouth]) {
+        part.position.y = -rise(SIZE.neck)
+        head.add(part)
+      }
+    }
     const legs = [1, -1].map((side) => {
       const leg = mesh(parts.leg)
       leg.position.set(side * SIZE.hip.x, rise(SIZE.hip.z), 0)
@@ -330,6 +445,8 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
     group.add(...legs, body)
 
     let faded: MeshStandardMaterial | null = null
+    /** Drawn alone, the mouth has no tint: its see-through copy has the colour in it. */
+    let fadedLips: MeshStandardMaterial | null = null
     /** See-through people can't be drawn with the crowd (`batching.ts`). */
     let drawnAlone = false
     let heading: number | null = null
@@ -356,17 +473,23 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         faded ??= solid.clone()
         faded.transparent = true
         faded.opacity = opacity
+        if (features) {
+          fadedLips ??= faded.clone()
+          fadedLips.color.copy(lips)
+          fadedLips.opacity = opacity
+        }
       }
       if (seeThrough !== drawnAlone) {
         drawnAlone = seeThrough
-        for (const m of meshes) {
+        for (const [m, look] of meshes) {
           if (seeThrough) crowd.remove(m)
-          else crowd.add(m)
+          else crowd.add(m, look)
         }
       }
-      for (const m of meshes) {
-        m.material = seeThrough && faded ? faded : solid
-        m.castShadow = opacity > 0.5
+      for (const [m, look] of meshes) {
+        const alone = m === features?.mouth ? fadedLips : faded
+        m.material = seeThrough && alone ? alone : solid
+        m.castShadow = opacity > 0.5 && (look.shadow ?? true)
       }
     }
 
@@ -385,6 +508,12 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         mixStances(stance, posed, posed, 1)
         const face = input.face ?? stance.face
         lids.visible = face === 'eyesShut' || (!still && blinking(who, input.timeMs))
+        // (Swapped at once, as the badge's face is.)
+        if (features) {
+          const shapes = moodFaces[input.mood ?? 'happy']
+          features.brows.geometry = shapes.brows
+          features.mouth.geometry = shapes.mouth
+        }
         sinceChange = input.carrying === carried ? sinceChange + deltaMs : 0
         carried = input.carrying
         walk = still ? 0 : stepBlend(walk, input.moving, deltaMs)
@@ -416,8 +545,8 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
 
         group.position.set(input.x, 0, input.y)
         group.rotation.y = heading
-        body.position.y = rise(bob)
-        body.rotation.x = stance.lean
+        body.position.set(stance.shift, rise(bob), 0)
+        body.rotation.set(stance.lean, 0, stance.roll)
         const tall = (1 + breath * c.breath - pop * c.popSquash) * stepStretch(phase, walk)
         torso.scale.set(1 + (1 - tall) * 0.6, tall, 1 + (1 - tall) * 0.6)
         head.position.y = rise(SIZE.neck) * tall
@@ -425,11 +554,19 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
         head.rotation.x = stance.headNod
         head.rotation.y = lag + stance.headTurn
         head.rotation.z = Math.sin(phase - 0.5) * c.headTilt * walk + stance.headTilt
+        // The hips move over with the weight, and the legs lean so the feet stay where they stand.
+        const splay = -Math.asin(Math.max(-1, Math.min(1, stance.shift / LEG)))
         legs.forEach((leg, i) => {
           const side = i === 0 ? 1 : -1
-          leg.rotation.x = -side * swing * 0.6 * walk
-          leg.position.y =
-            rise(SIZE.hip.z) + rise(Math.max(0, side * Math.cos(phase)) * c.footLift * walk)
+          const own = i === 0 ? stance.legs.left : stance.legs.right
+          leg.rotation.set(-side * swing * 0.6 * walk - own.forward, 0, splay)
+          leg.position.set(
+            side * SIZE.hip.x + stance.shift,
+            rise(SIZE.hip.z) +
+              rise(Math.max(0, side * Math.cos(phase)) * c.footLift * walk) +
+              own.lift,
+            0
+          )
         })
         arms.forEach((arm, i) => {
           const side = i === 0 ? 1 : -1
@@ -457,23 +594,48 @@ export function createFigures(materials: Materials, crowd: Crowd): Figures {
       bob: () => bob,
       held: () => held,
       destroy() {
-        for (const m of meshes) crowd.remove(m)
+        for (const m of meshes.keys()) crowd.remove(m)
         group.removeFromParent()
         faded?.dispose()
+        fadedLips?.dispose()
       },
     }
   }
 
-  // Everyone who may come in, made while the store loads: building a customer as they walk in would
-  // hold the game up.
-  CUSTOMER_LOOKS.forEach((_, look) => shapesFor(`customer/${look}`, customer(look)))
+  // Everyone who may come in, made while the store loads, with room to draw a full store of each look
+  // (two arms and two legs each): building a customer as they walk in would hold the game up.
+  CUSTOMER_LOOKS.forEach((_, look) => {
+    const parts = shapesFor(`customer/${look}`, customer(look))
+    const room = (part: PartName, look: CrowdLook, each = 1) =>
+      crowd.reserve(new Mesh(parts[part], solid), look, CUSTOMER_ROOM * each)
+    room('torso', {})
+    room('head', {})
+    room('lids', { shadow: false })
+    room('leg', {}, 2)
+    room('arm', {}, 2)
+  })
 
   return {
     player: (look) => create(`player/${look}`, staff(look)),
     customer: (look) => create(`customer/${look}`, customer(look)),
+    spares() {
+      return CUSTOMER_LOOKS.map((_, look) => {
+        const spare = create(`customer/${look}`, customer(look))
+        spare.update({
+          ...SPARE,
+          face: 'eyesShut',
+          mood: MOODS[look % MOODS.length],
+        })
+        return spare
+      })
+    },
     destroy() {
       for (const set of shapes.values()) for (const g of Object.values(set)) g.dispose()
       shapes.clear()
+      for (const { brows, mouth } of Object.values(moodFaces)) {
+        brows.dispose()
+        mouth.dispose()
+      }
     },
   }
 }

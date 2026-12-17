@@ -1,4 +1,6 @@
+import type { CustomerMood } from '@/src/sim'
 import type { Doing } from './doing'
+import { MOODS } from './faces'
 import { HOLD, rise } from './space'
 
 /*
@@ -22,6 +24,14 @@ export interface ArmStance {
 
 export type Side = 'left' | 'right'
 
+/** A leg, which hangs from its hip. */
+export interface LegStance {
+  /** Swung forwards from the hip (radians). */
+  forward: number
+  /** How far the whole leg is raised, its foot off the floor (tiles). */
+  lift: number
+}
+
 export interface Stance {
   /** Their own left and right. */
   left: ArmStance
@@ -31,6 +41,14 @@ export interface Stance {
   toolPitch: number
   /** Forwards from the hips. */
   lean: number
+  /** Their own legs. */
+  legs: { left: LegStance; right: LegStance }
+  /**
+   * The hips moved over to their left (tiles), with the feet kept where they stand: weight on one
+   * leg. And the body leaning to their right from the hips (radians), against it.
+   */
+  shift: number
+  roll: number
   /** To their left, downwards, and towards their right shoulder. */
   headTurn: number
   headNod: number
@@ -38,7 +56,10 @@ export interface Stance {
   face: Face
 }
 
-/** Every face there is. (The moods' come with stage 3 of the characters plan.) */
+/**
+ * Every face there is, as eyes go. A customer's mouth and brows go by their mood instead
+ * (`faces.ts`, `FigureInput.mood`); the staff always smile.
+ */
 export const FACES = ['smile', 'eyesShut'] as const
 export type Face = (typeof FACES)[number]
 
@@ -53,6 +74,9 @@ export function atRest(): Stance {
     holding: null,
     toolPitch: 0,
     lean: 0,
+    legs: { left: { forward: 0, lift: 0 }, right: { forward: 0, lift: 0 } },
+    shift: 0,
+    roll: 0,
     headTurn: 0,
     headNod: 0,
     headTilt: 0,
@@ -67,8 +91,10 @@ export function setRest(stance: Stance): Stance {
     arm.out = HANG
     arm.stretch = 1
   }
+  for (const leg of [stance.legs.left, stance.legs.right]) leg.forward = leg.lift = 0
   stance.holding = null
   stance.toolPitch = stance.lean = stance.headTurn = stance.headNod = stance.headTilt = 0
+  stance.shift = stance.roll = 0
   stance.face = 'smile'
   return stance
 }
@@ -419,6 +445,171 @@ function strikeWipe(stance: Stance, forMs: number): void {
 
 const SIDES = ['left', 'right'] as const
 
+/** `x` wrapped into 0..`m`, below 0 too. */
+const wrap = (x: number, m: number) => ((x % m) + m) % m
+
+/**
+ * Customers waiting (3.2 of the characters plan), each mood its own way of standing about, over and
+ * over: happy ones look round the store with their hands behind their back, neutral ones shift their
+ * weight from leg to leg, impatient ones tap a foot with their hands on their hips and check their
+ * watch, angry ones lean in with their arms crossed and shake their head. Each mood shows in the
+ * body from any side, from behind too. Their moments come from `waitingMs` (`liveliness.ts`), so a
+ * queue never moves in step. Times in ms, angles in radians, places in tiles (heights in world
+ * pixels).
+ */
+export const WAIT = {
+  /** One mood turns into the next this slowly: it's a feeling coming on, not a jump. */
+  blendMs: 700,
+  happy: {
+    /** A look one way and the other, after a while looking ahead. */
+    cycleMs: 9000,
+    aheadMs: 2600,
+    turn: 0.62,
+    chinUp: 0.08,
+    /** Rocking on their heels a little. */
+    rockMs: 2600,
+    rock: 0.035,
+    /** The hands behind the back: either side of the middle, how high, how far behind. */
+    hands: { x: 0.09, z: 38, back: 0.25 },
+  },
+  neutral: {
+    /** Weight on one leg, then the other, moving over in `moveMs`. */
+    cycleMs: 8400,
+    moveMs: 900,
+    shift: 0.04,
+    /** The body leaning against the hips, for each tile they move over. */
+    roll: 1.6,
+    headTilt: 0.05,
+  },
+  impatient: {
+    /** One tap of the foot: up and down in the first `downShare` of it, then flat. */
+    tapMs: 400,
+    downShare: 0.55,
+    lift: 0.03,
+    foot: 0.22,
+    /** Hands on the hips: the arms out and bent back short. */
+    hips: { out: 0.36, forward: -0.12, stretch: 0.82 },
+    /** A look at the watch on the left wrist, once a while, held up in front. */
+    watchEveryMs: 5600,
+    watchMs: 1700,
+    watch: { x: 0.01, z: 58, ahead: 0.26 },
+    watchNod: 0.34,
+    watchTurn: 0.22,
+  },
+  angry: {
+    lean: 0.15,
+    /** Chin down, glaring. */
+    nod: 0.1,
+    /** The arms crossed: hands in front of the chest, the left over the right. */
+    arms: { across: 0.03, z: [45, 40], ahead: [0.27, 0.24] },
+    /** A shake of the head now and then: three goes, dying away. */
+    shakeEveryMs: 4700,
+    shakeMs: 750,
+    shake: 0.2,
+  },
+} as const
+
+/** How far round a happy customer's head is, `ms` in: -1 their right, 1 their left. */
+export function lookAbout(ms: number): number {
+  const { cycleMs, aheadMs } = WAIT.happy
+  return lookRoundTurn((wrap(ms, cycleMs) - aheadMs) / (cycleMs - aheadMs))
+}
+
+/** Which leg a neutral customer stands on, `ms` in: 1 their left, -1 their right, between as they move over. */
+export function weightSide(ms: number): number {
+  const { cycleMs, moveMs } = WAIT.neutral
+  const at = wrap(ms, cycleMs)
+  const half = cycleMs / 2
+  const over =
+    at < half
+      ? smooth((at - (half - moveMs)) / moveMs)
+      : 1 - smooth((at - (cycleMs - moveMs)) / moveMs)
+  return 1 - 2 * over
+}
+
+/** How high an impatient customer's tapping foot is, `ms` in, 0..1: 0 on the floor. */
+export function footTap(ms: number): number {
+  const { tapMs, downShare } = WAIT.impatient
+  const t = wrap(ms, tapMs) / tapMs / downShare
+  return t < 1 ? Math.sin(t * Math.PI) ** 2 : 0
+}
+
+/** How far up an impatient customer's watch is, `ms` in, 0..1: up, held, and down again. */
+export function watchCheck(ms: number): number {
+  const { watchEveryMs, watchMs } = WAIT.impatient
+  const t = (wrap(ms, watchEveryMs) - (watchEveryMs - watchMs)) / watchMs
+  if (!(t > 0 && t < 1)) return 0
+  return smooth(t / 0.25) * smooth((1 - t) / 0.25)
+}
+
+/** How far an angry customer's head is turned in a shake, `ms` in, -1..1. */
+export function headShake(ms: number): number {
+  const { shakeEveryMs, shakeMs } = WAIT.angry
+  const t = (wrap(ms, shakeEveryMs) - (shakeEveryMs - shakeMs)) / shakeMs
+  if (!(t > 0 && t < 1)) return 0
+  return Math.sin(t * Math.PI * 6) * (1 - t)
+}
+
+/** Points `arm` at a place in the body's space (tiles, the height in world pixels). */
+function armAt(arm: ArmStance, side: Side, x: number, z: number, ahead: number): void {
+  const shoulderX = sign(side) * BODY.shoulder.x
+  arm.stretch = pointArm(arm, side, x - shoulderX, rise(z) - SHOULDER_Y, ahead) / ARM
+}
+
+function strikeHappy(stance: Stance, ms: number): void {
+  const { turn, chinUp, rockMs, rock, hands } = WAIT.happy
+  for (const side of SIDES) armAt(stance[side], side, sign(side) * hands.x, hands.z, -hands.back)
+  const look = lookAbout(ms)
+  stance.headTurn = turn * look
+  stance.headNod = -chinUp * (0.5 + 0.5 * Math.abs(look))
+  stance.lean = rock * Math.sin((ms / rockMs) * Math.PI * 2)
+}
+
+function strikeNeutral(stance: Stance, ms: number): void {
+  const { shift, roll, headTilt } = WAIT.neutral
+  const side = weightSide(ms)
+  stance.shift = shift * side
+  stance.roll = roll * stance.shift
+  stance.headTilt = -headTilt * side
+  // The arm on the side they lean to hangs a little out.
+  stance.left.out = HANG + 0.05 * Math.max(0, -side)
+  stance.right.out = HANG + 0.05 * Math.max(0, side)
+}
+
+const watchArm: ArmStance = { forward: 0, out: 0, stretch: 1 }
+
+function strikeImpatient(stance: Stance, ms: number): void {
+  const { lift, foot, hips, watch, watchNod, watchTurn } = WAIT.impatient
+  for (const side of SIDES) {
+    stance[side].out = hips.out
+    stance[side].forward = hips.forward
+    stance[side].stretch = hips.stretch
+  }
+  const tap = stance.legs.right
+  tap.forward = foot
+  tap.lift = lift * footTap(ms)
+  const k = watchCheck(ms)
+  if (k > 0) {
+    armAt(watchArm, 'left', watch.x, watch.z, watch.ahead)
+    const arm = stance.left
+    arm.forward += (watchArm.forward - arm.forward) * k
+    arm.out += (watchArm.out - arm.out) * k
+    arm.stretch += (watchArm.stretch - arm.stretch) * k
+    stance.headNod = watchNod * k
+    stance.headTurn = watchTurn * k
+  }
+}
+
+function strikeAngry(stance: Stance, ms: number): void {
+  const { lean, nod, arms, shake } = WAIT.angry
+  stance.lean = lean
+  SIDES.forEach((side, i) =>
+    armAt(stance[side], side, -sign(side) * arms.across, arms.z[i], arms.ahead[i])
+  )
+  stance.headNod = nod
+  stance.headTurn = shake * headShake(ms)
+}
+
 interface Pose {
   /**
    * Changes `stance`, which comes at rest, to how the pose looks after `forMs`. A working pose goes
@@ -429,6 +620,8 @@ interface Pose {
   stillMs: number
   /** How long one goes on for, if it ends by itself: after that it's at rest. */
   lengthMs?: number
+  /** How long it takes to come on (default `BLEND_MS`). */
+  blendMs?: number
 }
 
 export const POSE_NAMES = [
@@ -441,12 +634,16 @@ export const POSE_NAMES = [
   'pour',
   'takeOrder',
   'nod',
+  'waitHappy',
+  'waitNeutral',
+  'waitImpatient',
+  'waitAngry',
 ] as const
 export type PoseName = (typeof POSE_NAMES)[number]
 
 /**
  * `reach` and `armUp` are plain ones that only try out parts, and only `&poses` shows them. The
- * customers' own come with stage 3 of the characters plan.
+ * customers' own are the waiting ones (`WAIT`).
  */
 export const POSES: Readonly<Record<PoseName, Pose>> = {
   rest: { strike: () => {}, stillMs: 0 },
@@ -502,6 +699,33 @@ export const POSES: Readonly<Record<PoseName, Pose>> = {
     stillMs: NOD_MS * 0.27,
     lengthMs: NOD_MS,
   },
+  // Customers waiting, by mood. Still: how they stand, with the head ahead and the foot down.
+  waitHappy: { strike: (stance, ms) => strikeHappy(stance, ms), stillMs: 0, blendMs: WAIT.blendMs },
+  waitNeutral: {
+    strike: (stance, ms) => strikeNeutral(stance, ms),
+    stillMs: 0,
+    blendMs: WAIT.blendMs,
+  },
+  waitImpatient: {
+    strike: (stance, ms) => strikeImpatient(stance, ms),
+    stillMs: 0,
+    blendMs: WAIT.blendMs,
+  },
+  waitAngry: { strike: (stance, ms) => strikeAngry(stance, ms), stillMs: 0, blendMs: WAIT.blendMs },
+}
+
+/** How each mood waits. */
+export const WAIT_POSES: Readonly<Record<CustomerMood, PoseName>> = {
+  happy: 'waitHappy',
+  neutral: 'waitNeutral',
+  impatient: 'waitImpatient',
+  angry: 'waitAngry',
+}
+
+/** The mood a waiting pose shows, if it's one. */
+export function moodOfPose(pose: PoseName): CustomerMood | null {
+  for (const mood of MOODS) if (WAIT_POSES[mood] === pose) return mood
+  return null
 }
 
 /** The pose for each thing a player does. */
@@ -656,7 +880,7 @@ export function holdOrReach(
   return out
 }
 
-/** How long one pose takes to turn into another. */
+/** How long one pose takes to turn into another (unless it says otherwise: `Pose.blendMs`). */
 export const BLEND_MS = 120
 
 /**
@@ -665,14 +889,18 @@ export const BLEND_MS = 120
  */
 export function mixStances(out: Stance, from: Stance, to: Stance, k: number): void {
   const part = (a: number, b: number) => (k >= 1 ? b : a + (b - a) * k)
-  for (const side of ['left', 'right'] as const) {
+  for (const side of SIDES) {
     out[side].forward = part(from[side].forward, to[side].forward)
     out[side].out = part(from[side].out, to[side].out)
     out[side].stretch = part(from[side].stretch, to[side].stretch)
+    out.legs[side].forward = part(from.legs[side].forward, to.legs[side].forward)
+    out.legs[side].lift = part(from.legs[side].lift, to.legs[side].lift)
   }
   out.holding = to.holding
   out.toolPitch = part(from.toolPitch, to.toolPitch)
   out.lean = part(from.lean, to.lean)
+  out.shift = part(from.shift, to.shift)
+  out.roll = part(from.roll, to.roll)
   out.headTurn = part(from.headTurn, to.headTurn)
   out.headNod = part(from.headNod, to.headNod)
   out.headTilt = part(from.headTilt, to.headTilt)
@@ -702,6 +930,8 @@ export function createActor(): Actor {
   const to = atRest()
   let pose: PoseName = 'rest'
   let forMs = BLEND_MS
+  /** How long the pose takes to come on. */
+  let blendMs = BLEND_MS
 
   return {
     act({ pose: asked, aim = null, moving, deltaMs, still, atMs }) {
@@ -709,13 +939,14 @@ export function createActor(): Actor {
       if (wanted !== pose) {
         pose = wanted
         forMs = 0
+        blendMs = POSES[pose].blendMs ?? BLEND_MS
         mixStances(from, shown, shown, 1)
       }
       forMs += Math.max(0, deltaMs)
       // Nobody waits for an animation: whoever walks is out of their pose at once.
-      if (moving) forMs = Math.max(forMs, BLEND_MS)
+      if (moving) forMs = Math.max(forMs, blendMs)
       POSES[pose].strike(setRest(to), still ? POSES[pose].stillMs : (atMs ?? forMs), aim)
-      const k = still ? 1 : Math.min(1, forMs / BLEND_MS)
+      const k = still ? 1 : Math.min(1, forMs / blendMs)
       mixStances(shown, from, to, k * k * (3 - 2 * k))
       return shown
     },

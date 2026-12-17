@@ -115,6 +115,32 @@ describe('a crowd', () => {
     group.getColorAt(11, color)
     expect(color.r).toBeCloseTo(11 / 12)
   })
+
+  it('makes a group ahead of time, with room enough that it never has to be made again in play', () => {
+    const scene = new Scene()
+    const crowd = createCrowd(scene)
+    const shape = new BoxGeometry()
+    const material = materials.get('matte')
+    crowd.reserve(new Mesh(shape, material), { tint: new Color(), shadow: false }, 30)
+    const made = scene.children.filter((c) => c instanceof InstancedMesh)
+    expect(made).toHaveLength(1)
+    const [group] = made as InstancedMesh[]
+    expect(group.instanceMatrix.count).toBeGreaterThanOrEqual(30)
+    expect(group.instanceColor).not.toBeNull()
+    expect(group.castShadow).toBe(false)
+    // Nobody in it yet: nothing drawn.
+    expect(group.visible).toBe(false)
+    for (let i = 0; i < 30; i++) {
+      const mesh = new Mesh(shape, material)
+      scene.add(mesh)
+      crowd.add(mesh, { tint: new Color(1, 0, 0), shadow: false })
+    }
+    scene.updateMatrixWorld()
+    crowd.update()
+    expect(scene.children.filter((c) => c instanceof InstancedMesh)).toEqual([group])
+    expect(group.count).toBe(30)
+    expect(group.visible).toBe(true)
+  })
 })
 
 describe('fixtures', () => {

@@ -40,7 +40,7 @@ import { shelfSlotSpots, slotSpot, type WorldSpot } from '../scene'
 import { doorAlpha, entranceDoorways, type Doorway } from '../storeDecor'
 import { carriedSupply } from '../supplyLabels'
 import { supplyStock } from '../supplyStock'
-import { POSES, REACH, WORK_POSES, type Aim, type PoseName } from './acting'
+import { POSES, REACH, WAIT_POSES, WORK_POSES, moodOfPose, type Aim, type PoseName } from './acting'
 import { createCrowd, createFixtures } from './batching'
 import { Builder, removeObject, setShown } from './builder'
 import {
@@ -56,7 +56,7 @@ import { createGaugeFrame, createGauges } from './gauges'
 import { createStationHammer, type StationHammer } from './hammer'
 import { createWorkTracker, type Doing } from './doing'
 import { createGestureTracker, gestureCut } from './gestures'
-import { idOf, idleGesture, standingIdle, type IdlePose } from './liveliness'
+import { idOf, idleGesture, standingIdle, waitingMs, type IdlePose } from './liveliness'
 import type { FloorMark } from './floorMarks'
 import { createLights } from './lights'
 import { createAir } from './finishes'
@@ -143,6 +143,11 @@ export interface PoseInput {
    * contrast, where nobody is seen hammering.
    */
   readings?: MachineReadings | null
+  /**
+   * The game's time the customers are drawn at (ms, by its ticks), which their waiting goes by, so
+   * both screens show it alike. Without it, `nowMs`.
+   */
+  customerMs?: number
 }
 
 export interface Store3d {
@@ -295,6 +300,7 @@ export function createStore3d(
   const glow = createFocusGlow()
   scene.add(glow.group)
   let spareCan: { model: CanModel; frames: number } | null = null
+  let spareCustomers: { figures: Figure[]; frames: number } | null = null
   let surroundings: Surroundings | null = null
   let street: Street | null = null
   const streetLight = createStreetLight()
@@ -360,6 +366,19 @@ export function createStore3d(
     spareCan = { model: canModels.create(), frames: 4 }
     spareCan.model.group.scale.setScalar(1e-5)
     scene.add(spareCan.model.group)
+  }
+
+  /**
+   * The same for customers: one of each look, between them in every mood's face and with their eyes
+   * shut (`Figures.spares`), so all their parts are drawn once before the first walks in.
+   */
+  function warmCustomers(): void {
+    for (const figure of spareCustomers?.figures ?? []) figure.destroy()
+    spareCustomers = { figures: figures.spares(), frames: 4 }
+    for (const { group } of spareCustomers.figures) {
+      group.scale.setScalar(1e-5)
+      scene.add(group)
+    }
   }
 
   /**
@@ -514,6 +533,7 @@ export function createStore3d(
     lights.build(layout, building)
     pours.warm()
     warmCan()
+    warmCustomers()
   }
 
   function updateStock(state: GameState): void {
@@ -897,13 +917,15 @@ export function createStore3d(
         figure.update({
           x: poser.x,
           y: poser.y,
-          // Three quarters on to the camera: faces show, and so do arms held out in front.
-          heading: plan ? plan.heading : headingOf(0, 1),
+          // Three quarters on to the camera: faces show, and so do arms held out in front. Or the
+          // back straight to it.
+          heading: plan ? plan.heading : poser.away ? headingOf(-1, -1) : headingOf(0, 1),
           moving: false,
           pose: poser.pose,
           aim,
           atMs,
           face: poser.face,
+          mood: moodOfPose(poser.pose),
           carrying: poser.reach === 'pickUp',
           opacity: 1,
           deltaMs: at.deltaMs,
@@ -925,12 +947,19 @@ export function createStore3d(
           scene.add(entry.figure.group)
           customers.set(view.id, entry)
         }
+        // Standing, they wait as their mood has them, each in their own time. In high contrast it's
+        // held at the moment reduced motion shows, which still says the mood.
+        const pose = WAIT_POSES[view.mood]
         entry.figure.update({
           x: view.x,
           y: view.y,
           heading: headingOf(view.facingX, view.facingY),
           moving: view.moving,
-          pose: 'rest',
+          pose,
+          atMs: contrast
+            ? POSES[pose].stillMs
+            : waitingMs(idOf(view.id), at.customerMs ?? at.nowMs),
+          mood: view.mood,
           carrying: false,
           opacity: view.opacity,
           deltaMs: at.deltaMs,
@@ -991,6 +1020,10 @@ export function createStore3d(
         spareCan.model.destroy()
         spareCan = null
       }
+      if (spareCustomers && spareCustomers.frames-- === 0) {
+        for (const figure of spareCustomers.figures) figure.destroy()
+        spareCustomers = null
+      }
       updateCarried(state)
       updateRings(frame.marks)
       frame.doors.forEach(({ door, openness, sign }, i) => {
@@ -1048,6 +1081,7 @@ export function createStore3d(
     destroy() {
       for (const model of cans.values()) model.destroy()
       spareCan?.model.destroy()
+      for (const figure of spareCustomers?.figures ?? []) figure.destroy()
       for (const shape of carriedShapes.values()) removeObject(shape)
       for (const figure of players.values()) figure.destroy()
       for (const { figure } of customers.values()) figure.destroy()

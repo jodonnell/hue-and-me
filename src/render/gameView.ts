@@ -789,11 +789,16 @@ function startScene(
     // (Read before the people are posed: a hammering arm swings by them.)
     const built = store3d !== null && !contrastOn
     const offsets = gauges.update(frame.current, ticker.lastTime, ticker.deltaMS, still, built)
+    const { previous, current } = frame
+    /** The tick the customers and orders are drawn at. */
+    const ordersTick =
+      frame.ordersTick ?? previous.tick + (current.tick - previous.tick) * frame.alpha
     const pose = {
       deltaMs: ticker.deltaMS,
       nowMs: ticker.lastTime,
       still,
       readings: built ? gauges.readings : null,
+      customerMs: (ordersTick * 1000) / config.tickRate,
     }
     store3d?.posePlayers(views, carriers, frame, pose)
     for (const view of views) updatePlayer(view, carriers.has(view.id), ticker)
@@ -825,10 +830,9 @@ function startScene(
     }
     lighting.updateSun(doors)
     const hud = hudSpace()
-    const { previous, current } = frame
     bubbleTops = bubbles.update({
       state: current,
-      now: frame.ordersTick ?? previous.tick + (current.tick - previous.tick) * frame.alpha,
+      now: ordersTick,
       customers: customerViews,
       camera,
       view: { width: app.screen.width, height: app.screen.height },

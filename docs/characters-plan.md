@@ -118,9 +118,9 @@ over the 3D store. The flat store keeps those, and so does high contrast.
 
 ## Stage 3: customers with feelings
 
-- [ ] 3.1 **Faces.** Take the mouth out of the head shape and add brows, then swap them by mood, as the
+- [x] 3.1 **Faces.** Take the mouth out of the head shape and add brows, then swap them by mood, as the
       eyelids are now: smile, flat, wavy, frown. Match the shapes on the badges (`drawMoodFace`).
-- [ ] 3.2 **Waiting.** Happy: looks round the store. Neutral: shifts their weight. Impatient: taps a
+- [x] 3.2 **Waiting.** Happy: looks round the store. Neutral: shifts their weight. Impatient: taps a
       foot and checks a watch. Angry: arms crossed, leaning towards the counter. Each in their own
       time, so a queue never moves in step.
 - [ ] 3.3 **Ordering.** Faces the register and points towards the paint as they ask.

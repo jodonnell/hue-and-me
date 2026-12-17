@@ -119,3 +119,16 @@ export function idleGesture(
   const atMs = since - cycle * IDLE.cycleMs - hash(who + 37, cycle) * IDLE.startWithinMs
   return atMs >= 0 && atMs < lengthOf(pose) ? { pose, atMs } : null
 }
+
+/** How much faster or slower than the clock each customer waits, at most, and how far apart they start. */
+export const WAITING = { pace: 0.16, spreadMs: 60000 } as const
+
+/**
+ * The moment of their waiting (`WAIT` in `acting.ts`) customer `who` (`idOf`) is at, `clockMs` into
+ * the game (by its ticks, so both screens agree): each starts somewhere of their own and goes a
+ * little faster or slower than the rest, so a queue never moves in step, nor falls into it.
+ */
+export function waitingMs(who: number, clockMs: number): number {
+  const pace = 1 + WAITING.pace * (2 * hash(who + 41, 3) - 1)
+  return Math.max(0, clockMs) * pace + hash(who + 53, 5) * WAITING.spreadMs
+}
