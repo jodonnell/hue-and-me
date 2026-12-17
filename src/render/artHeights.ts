@@ -80,6 +80,25 @@ export function mixerCanisterSpots(
   })
 }
 
+/**
+ * The front of a mixer's cabinet as seen (its south side, or its east side for one lying along v),
+ * `a` along its length from its west (or north) end: how far its ends and its front stand in from
+ * its edges, the dark alcove in the middle, the control panel to the right of it, and the plinth.
+ * Tiles along and across, world pixels up. Shared by the art (`three/stations.ts`) and the paint
+ * dried down it (`three/drips.ts`), which keeps clear of the panel.
+ */
+export const MIXER_FRONT = {
+  /** In from each end, and from the front edge. */
+  end: 0.06,
+  front: 0.1,
+  /** The alcove: half its width either side of the middle, its bottom and top. */
+  alcove: { half: 0.2, z0: 14, z1: 48 },
+  /** The panel: from this far right of the middle to this far in from the end, bottom and top. */
+  panel: { from: 0.34, end: 0.14, z0: 29, z1: 56 },
+  /** The dark plinth under the cabinet. */
+  plinth: 9,
+} as const
+
 /** Where the can stands on a mixer, as shares of its width and height (in front of the rack). */
 export function mixerCanSpot(width: number, height: number): { u: number; v: number } {
   return width >= height ? { u: 0.5, v: MIXER_RACK.can } : { u: MIXER_RACK.can, v: 0.5 }

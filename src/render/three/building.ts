@@ -11,6 +11,7 @@ import {
   TorusGeometry,
   type Material,
   type Texture,
+  Vector4,
 } from 'three'
 import { tileAt, type StoreLayout } from '@/src/sim'
 import { hash2 } from '../hash'
@@ -20,7 +21,8 @@ import { PALETTE, mix, shade, tint } from '../palette'
 import { isBackWall, ledgePlant } from '../scene'
 import { DOOR_LEAF, WINDOW, planDecor, planLamps } from '../storeDecor'
 import { Builder } from './builder'
-import { glassy } from './finishes'
+import { glassy, type PaneMist } from './finishes'
+import { MIST_GLSL } from './mist'
 import { BOARDS } from './reflections'
 import { hangingPlant, pottedPlant } from './foliage'
 import type { Materials } from './materials'
@@ -348,18 +350,24 @@ export interface Building {
   lamps: LampSpot[]
   /** The bulbs, lit with the lamps: a mesh with its own material for each, in `lamps`' order. */
   bulbs: Group
-  /** Tints what's seen through the windows: the weather, and the time of day. Rain runs
-   * down them. */
-  setOutside(tint: Color, rain: number, nowMs: number): void
+  /**
+   * Tints what's seen through the windows: the weather, and the time of day. Rain runs down them,
+   * and they mist up `mist` (`mistOn`).
+   */
+  setOutside(tint: Color, rain: number, mist: number, nowMs: number): void
   destroy(): void
 }
 
 interface PaneRain {
   uRain: { value: number }
   uTime: { value: number }
+  uMist: { value: number }
 }
 
-/** Glass over a window's view, with drops running down it that bend what's behind them. */
+/**
+ * Glass over a window's view, with drops running down it that bend what's behind them, misted up
+ * round its edges on wet and cold days (6.2), but where a drop has just run.
+ */
 function glaze(view: MeshBasicMaterial, rain: PaneRain): void {
   view.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, rain)
@@ -368,7 +376,9 @@ function glaze(view: MeshBasicMaterial, rain: PaneRain): void {
         '#include <common>',
         /* glsl */ `#include <common>
         uniform float uRain;
-        uniform float uTime;`
+        uniform float uTime;
+        uniform float uMist;
+        ${MIST_GLSL}`
       )
       .replace(
         '#include <map_fragment>',
@@ -385,6 +395,10 @@ function glaze(view: MeshBasicMaterial, rain: PaneRain): void {
         vec4 seen = texture2D(map, vMapUv + vec2(0.0, 0.12 * drop));
         diffuseColor *= seen;
         diffuseColor.rgb += 0.28 * drop;
+        // Mist, pale in the light of the day: greyer than the view, and as dark at night.
+        float mist = uMist > 0.0 ? mistAt(vMapUv, uMist) * (1.0 - min(1.0, drop * 2.5)) : 0.0;
+        vec3 fogged = mix(diffuse, vec3(dot(diffuse, vec3(0.3333))), 0.55) * 0.92 + 0.03;
+        diffuseColor.rgb = mix(diffuseColor.rgb, fogged, mist);
         // The panes: light across them slantwise, and along their edges.
         float slant = vMapUv.x + vMapUv.y * 0.7;
         float sheen = smoothstep(0.62, 0.66, slant) * (1.0 - smoothstep(0.84, 0.88, slant)) +
@@ -401,7 +415,7 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
   const b = new Builder()
   const own: { dispose(): void }[] = []
   const views: MeshBasicMaterial[] = []
-  const rain: PaneRain = { uRain: { value: 0 }, uTime: { value: 0 } }
+  const rain: PaneRain = { uRain: { value: 0 }, uTime: { value: 0 }, uMist: { value: 0 } }
   const pictures = new Group()
   const ground = new Builder()
   floors(ground, layout)
@@ -497,9 +511,10 @@ export function createBuilding(layout: StoreLayout, materials: Materials): Build
     floor,
     lamps,
     bulbs,
-    setOutside(tint, amount, nowMs) {
+    setOutside(tint, amount, mist, nowMs) {
       for (const view of views) view.color.copy(tint)
       rain.uRain.value = amount
+      rain.uMist.value = mist
       rain.uTime.value = nowMs % 10_000_000
     },
     destroy() {
@@ -551,6 +566,8 @@ export interface DoorLeaf {
   group: Group
   /** Where its west edge is (tiles), how see-through it is, and its sign. */
   set(u: number, alpha: number, sign: 'open' | 'closed'): void
+  /** How misted up its glass is (`mistOn`). */
+  mist(amount: number): void
   destroy(): void
 }
 
@@ -582,13 +599,15 @@ export function createDoorLeaf(y: number, withSign: boolean): DoorLeaf {
   )
   // Its own materials, since the leaves fade as they open.
   const frame = new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, transparent: true })
+  const pane: PaneMist = { uMist: { value: 0 }, uPane: { value: new Vector4() } }
   const glass = glassy(
     new MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.05,
       transparent: true,
       depthWrite: false,
-    })
+    }),
+    pane
   )
   const group = new Group()
   for (const { finish, geometry } of b.geometries()) {
@@ -612,12 +631,21 @@ export function createDoorLeaf(y: number, withSign: boolean): DoorLeaf {
     group,
     set(u, alpha, sign) {
       group.position.set(u, 0, y + DOOR_LEAF.line)
+      pane.uPane.value.set(
+        u + inset,
+        rise(glassBottom),
+        1 - 2 * inset,
+        rise(glassTop - glassBottom)
+      )
       frame.opacity = alpha
       glass.opacity = 0.32 * alpha
       if (board && signs) {
         board.opacity = alpha
         board.map = signs[sign]
       }
+    },
+    mist(amount) {
+      pane.uMist.value = amount
     },
     destroy() {
       for (const child of group.children) if (child instanceof Mesh) child.geometry.dispose()

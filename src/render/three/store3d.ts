@@ -124,6 +124,9 @@ import { QUALITY_STEPS, createQualityWatch, stretchesCrisply } from './quality'
 import { createMirror, createReflections } from './reflections'
 import { RISE_PX, TILE_PX, TOWARDS_CAMERA, frustumFor, headingOf, heldOffset, rise } from './space'
 import { createStation } from './stations'
+import { createDripTracker, dripPlace, dripRun, type DripPlace } from './drips'
+import { createDripViews } from './dripViews'
+import { mistOn } from './mist'
 import { createCarried, createLevels, createStock } from './stock'
 import { createSunlight } from './sunlight'
 import { createFootprints, type Footprints, type Walker } from './footprints'
@@ -411,6 +414,10 @@ export function createStore3d(
   const pours = createPours(scene)
   const effects = createEffectTracker(config)
   const payoffs = createPayoffs(scene)
+  const dripTracker = createDripTracker(config)
+  const dripViews = createDripViews(scene)
+  /** Filled in for each drip as it's placed. */
+  const dripAt: DripPlace = { u: 0, v: 0, alongU: true }
   const burstTracker = createBurstTracker(config)
   /** The perfect mixes' bursts to draw, as last followed. */
   let bursts: readonly PerfectBurst[] = []
@@ -759,6 +766,7 @@ export function createStore3d(
     lampsOn.length = lampTimes.length
     pours.warm()
     payoffs.warm()
+    dripViews.warm()
     warmCan()
     warmCustomers()
   }
@@ -946,6 +954,28 @@ export function createStore3d(
     }
   }
 
+  /**
+   * The paint dried down the mixers today (6.1), on each mixer wherever it stands now. Kept in high
+   * contrast, where it only adds mood, but not shown.
+   */
+  function updateDrips({ state, still, highContrast, alpha = 0 }: Store3dFrame): void {
+    dripViews.begin()
+    const all = dripTracker.update(state)
+    if (!highContrast) {
+      for (const [id, list] of all) {
+        const entry = stations.get(id)
+        if (!entry || entry.station.type !== 'mixer') continue
+        const { station, root } = entry
+        for (const drip of list) {
+          if (!dripPlace(station.width, station.height, drip, dripAt)) continue
+          const run = dripRun(state.tick - drip.tick + alpha, still, config)
+          dripViews.drip(root.position.x, root.position.z, dripAt, drip, run)
+        }
+      }
+    }
+    dripViews.end()
+  }
+
   function updateCarried(state: GameState): void {
     for (const [id, theirs] of carried) {
       const product = state.players.find((p) => p.id === id)?.carrying ?? null
@@ -1084,7 +1114,13 @@ export function createStore3d(
       )
     }
     sunlight.update(nowMs, still, TILE_PX * camera.scale * size.ratio)
-    building?.setOutside(lights.outside(), weather.rain, still ? 0 : nowMs)
+    // The glass mists up on wet and cold days (6.2): none in high contrast, which shows a clear day.
+    const mist = mistOn(weather, progress)
+    building?.setOutside(lights.outside(), weather.rain, mist, still ? 0 : nowMs)
+    for (const { west, east } of doors) {
+      west.mist(mist)
+      east.mist(mist)
+    }
     footprints?.update([...walkers.values()], weather.rain, nowMs, still)
     surroundings?.setLight(lights.spill())
     surroundings?.setWeather(weather, nowMs, still)
@@ -1507,6 +1543,7 @@ export function createStore3d(
         entry.hammer?.update(reading, sinceDrawn, frame.still, hand)
       }
       clock?.update(frame.clockHours, sinceDrawn, frame.still)
+      updateDrips(frame)
       payoffs.begin()
       updateCans({ ...frame, offsets })
       updatePayments(frame)
@@ -1614,6 +1651,7 @@ export function createStore3d(
       post.destroy()
       pours.destroy()
       payoffs.destroy()
+      dripViews.destroy()
       canModels.destroy()
       figures.destroy()
       crowd.destroy()

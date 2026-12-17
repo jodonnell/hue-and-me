@@ -156,11 +156,11 @@ PixiJS, over the 3D store. High contrast keeps those.
 
 ## Stage 6: a lived-in store
 
-- [ ] 6.1 **Wear through the day.** Dried drips down the mixers in the colours poured, gone by morning.
+- [x] 6.1 **Wear through the day.** Dried drips down the mixers in the colours poured, gone by morning.
       Thin, dull and only on the machines, never on the floor, so they don't look like something to
       clean. Nothing records the day's pours, so each screen remembers the ones it saw; a player who
       rejoins sees fewer, which is fine.
-- [ ] 6.2 **Fogged-up windows** on rainy, foggy and snowy days, thickest at the edges, so the light still
+- [x] 6.2 **Fogged-up windows** on rainy, foggy and snowy days, thickest at the edges, so the light still
       comes through.
 
 ## Stage 7: the neighbourhood

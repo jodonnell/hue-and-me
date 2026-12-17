@@ -1,4 +1,11 @@
-import { Vector3, type Material, type MeshBasicMaterial, type MeshStandardMaterial } from 'three'
+import {
+  Vector3,
+  Vector4,
+  type Material,
+  type MeshBasicMaterial,
+  type MeshStandardMaterial,
+} from 'three'
+import { MIST_GLSL } from './mist'
 
 /*
  * What sets the store's materials apart close up, added to three.js's own shaders: brushed steel,
@@ -89,10 +96,34 @@ export function brushed(material: MeshStandardMaterial): MeshStandardMaterial {
   )
 }
 
-/** Glass: nearly nothing seen straight through, bright where it curves away, a band of sky on it. */
-export function glassy(material: MeshStandardMaterial): MeshStandardMaterial {
-  return extend(material, 'glassy', PLACE, {
-    opaque_fragment: /* glsl */ `
+/**
+ * Mist on a flat pane facing south (6.2): how misted it is, and where it is in the store (its west
+ * edge and bottom, and its width and height, in tiles).
+ */
+export interface PaneMist {
+  uMist: { value: number }
+  uPane: { value: Vector4 }
+}
+
+/**
+ * Glass: nearly nothing seen straight through, bright where it curves away, a band of sky on it.
+ * With `mist`, a pane that mists up round its edges.
+ */
+export function glassy(material: MeshStandardMaterial, mist?: PaneMist): MeshStandardMaterial {
+  const misted = /* glsl */ `
+        {
+          vec2 across = (place.xy - uPane.xy) / uPane.zw;
+          float mist = uMist > 0.0 ? mistAt(across, uMist) : 0.0;
+          vec3 fogged = vec3(0.84, 0.88, 0.9) * min(1.0, dot(outgoingLight, vec3(0.4)) + 0.3);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogged, mist);
+          gl_FragColor.a = max(gl_FragColor.a, mist * 0.75 * opacity / 0.32);
+        }`
+  return extend(
+    material,
+    mist ? 'glassyMisted' : 'glassy',
+    mist ? `${PLACE}\nuniform float uMist;\nuniform vec4 uPane;\n${MIST_GLSL}` : PLACE,
+    {
+      opaque_fragment: /* glsl */ `
       {
         float edge = pow(max(0.0, 1.0 - abs(normal.z)), 2.5);
         vec3 place = placeOf(vViewPosition);
@@ -102,9 +133,11 @@ export function glassy(material: MeshStandardMaterial): MeshStandardMaterial {
                      0.6 * smoothstep(0.62, 0.65, slant) * (1.0 - smoothstep(0.68, 0.71, slant));
         float lit = min(1.0, dot(outgoingLight, vec3(0.5)) + 0.15);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.86, 1.0, 0.98) * lit, min(1.0, edge + band * 0.4));
-        gl_FragColor.a = min(0.9, gl_FragColor.a + edge * 0.5 + band * 0.1 * lit);
+        gl_FragColor.a = min(0.9, gl_FragColor.a + edge * 0.5 + band * 0.1 * lit);${mist ? misted : ''}
       }`,
-  })
+    },
+    mist ? { uMist: mist.uMist, uPane: mist.uPane } : {}
+  )
 }
 
 /** Tops left out in the weather: snow settles on them. */

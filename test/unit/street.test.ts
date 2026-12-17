@@ -1,4 +1,4 @@
-import { MeshBasicMaterial, MeshStandardMaterial, ShaderLib } from 'three'
+import { MeshBasicMaterial, MeshStandardMaterial, ShaderLib, Vector4 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { createGame } from '@/src/sim'
 import {
@@ -89,6 +89,11 @@ describe('the finishes added to three.js’s shaders', () => {
     const cases = [
       [brushed(standard()), ShaderLib.standard, [/float rough =/]],
       [glassy(standard()), ShaderLib.standard, [/float edge =/]],
+      [
+        glassy(standard(), { uMist: { value: 0 }, uPane: { value: new Vector4() } }),
+        ShaderLib.standard,
+        [/float edge =/, /float mist = /, /float mistAt\(/],
+      ],
       [snowed(standard(), air), ShaderLib.standard, [/float cover =/]],
       [translucent(standard(), air), ShaderLib.standard, [/float behind =/, /vec2 sway =/]],
       [screenLit(new MeshBasicMaterial(), air), ShaderLib.basic, [/float sweep =/, /vUp = mv/]],

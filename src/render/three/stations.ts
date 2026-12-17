@@ -1,7 +1,14 @@
 import { CylinderGeometry, Group, TorusGeometry } from 'three'
 import { CONFIG, type Station } from '@/src/sim'
 import { BRANDS } from '../storeDecor'
-import { ART_HEIGHTS, BASE_RACK, CARTRIDGE_RACK, MIXER_RACK, WAREHOUSE_SHELF } from '../artHeights'
+import {
+  ART_HEIGHTS,
+  BASE_RACK,
+  CARTRIDGE_RACK,
+  MIXER_FRONT,
+  MIXER_RACK,
+  WAREHOUSE_SHELF,
+} from '../artHeights'
 import { stationLook, type StationLook } from '../looks'
 import { PALETTE, shade, tint } from '../palette'
 import { REGISTER_MONITOR, registerLayout } from '../registerArt'
@@ -141,11 +148,12 @@ function mixer(plan: Plan, color: number, advanced: boolean): void {
   const [length, depth] = alongU ? [w, h] : [h, w]
   const box = lengthwise(alongU)
   const top = ART_HEIGHTS.mixer
-  const [inA, inC] = [0.06, 0.1]
+  const [inA, inC] = [MIXER_FRONT.end, MIXER_FRONT.front]
   const front = depth - inC
   const middle = length / 2
+  const { alcove, panel, plinth } = MIXER_FRONT
   b.box(
-    { ...box(inA + 0.05, length - inA - 0.05, inC + 0.05, front - 0.05), h: 9, r: 0 },
+    { ...box(inA + 0.05, length - inA - 0.05, inC + 0.05, front - 0.05), h: plinth, r: 0 },
     {
       color: shade(color, 0.65),
     }
@@ -161,7 +169,11 @@ function mixer(plan: Plan, color: number, advanced: boolean): void {
   )
   // The dispensing alcove: a dark recess with a nozzle over a steel shelf.
   b.box(
-    { ...box(middle - 0.2, middle + 0.2, front - 0.02, front + 0.012), z0: 14, h: 34 },
+    {
+      ...box(middle - alcove.half, middle + alcove.half, front - 0.02, front + 0.012),
+      z0: alcove.z0,
+      h: alcove.z1 - alcove.z0,
+    },
     {
       color: shade(color, 0.7),
       finish: 'satin',
@@ -170,8 +182,11 @@ function mixer(plan: Plan, color: number, advanced: boolean): void {
   b.box({ ...box(middle - 0.17, middle + 0.17, front, front + 0.06), z0: 14, h: 4 }, STEEL)
   b.box({ ...box(middle - 0.045, middle + 0.045, front, front + 0.05), z0: 37, h: 9 }, STEEL)
   // The control panel: a glowing readout of tint bars, and two knobs.
-  const [p0, p1] = [middle + 0.34, length - inA - 0.14]
-  b.box({ ...box(p0, p1, front - 0.02, front + 0.02), z0: 29, h: 27 }, satin(shade(color, 0.5)))
+  const [p0, p1] = [middle + panel.from, length - inA - panel.end]
+  b.box(
+    { ...box(p0, p1, front - 0.02, front + 0.02), z0: panel.z0, h: panel.z1 - panel.z0 },
+    satin(shade(color, 0.5))
+  )
   const [s0, s1] = [p0 + 0.04, p0 + (p1 - p0) * 0.62]
   b.box(
     { ...box(s0, s1, front, front + 0.03), z0: 34, h: 17, r: 0 },
