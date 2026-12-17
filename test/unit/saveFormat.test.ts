@@ -279,6 +279,7 @@ describe('parseSave', () => {
           expansions: 0,
           machines: [],
           arranged: [],
+          colorsSold: [],
           day: 1,
         },
       })
@@ -358,7 +359,7 @@ describe('parseSave', () => {
         },
       }),
     })
-    expect(SAVE_FORMAT_VERSION).toBe(20)
+    expect(SAVE_FORMAT_VERSION).toBe(21)
   })
 
   it('load a format 3 save (before days) at day 1, and keep the day of a format 4 save', () => {
@@ -1192,7 +1193,7 @@ describe('format 19: the base station’s own resin and powder (8.4)', () => {
 
 describe('format 18: paint bases (8.1)', () => {
   it('keeps resin, powder, a mixed base on a shelf and a finished can carried', () => {
-    expect(SAVE_FORMAT_VERSION).toBe(20)
+    expect(SAVE_FORMAT_VERSION).toBe(21)
     const base = { stationId: 'shelf-1', slot: 0, ...mixedBaseContents('satin') }
     const finished = { playerId: 'p2' as const, ...finishedCanContents('BLU-02', 'eggshell') }
     expect(finished).toMatchObject({ water: 200, resin: 200, scoops: 3, sheen: 'eggshell' })

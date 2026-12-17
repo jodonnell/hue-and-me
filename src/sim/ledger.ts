@@ -1,4 +1,5 @@
 import { shakingDone } from './cans'
+import { withColorsSold } from './colorWall'
 import { ok, refuse, type Outcome } from './outcome'
 import { CONFIG, OUNCE_UNITS, type Config } from './config'
 import { roundDollars } from './paint'
@@ -179,10 +180,11 @@ export function operatingProfit(stats: Readonly<StoreStats>, waste = stats.waste
   return stats.sales + stats.tips - stats.materialCost - waste
 }
 
-/** A can sold and its price (whole dollars). */
+/** A can sold, its price (whole dollars) and the catalog colour it sold as (its order item's). */
 export interface Sale {
   canId: string
   price: number
+  color: string
 }
 
 /**
@@ -190,7 +192,9 @@ export interface Sale {
  * recorded as cost of goods sold, together. A can that isn't there (already sold or thrown away)
  * or is listed twice is paid for only once, so nothing is ever credited twice. While supplier
  * credit is owed, `CONFIG.credit.repayPercent` of the sale (rounded once to whole dollars, half
- * up) repays it first, up to what's owed: that part goes to the supplier instead of the cash.
+ * up) repays it first, up to what's owed: that part goes to the supplier instead of the cash. The
+ * colours of the cans sold go on the wall of colours (9.2, `withColorsSold`), with the sale, so
+ * only paint that was paid for adds one.
  */
 export function recordSale(
   state: GameState,
@@ -204,12 +208,16 @@ export function recordSale(
   if (gone.length === 0) return state
   const share = Math.min(100, Math.max(0, config.credit.repayPercent))
   const repaid = Math.min(Math.max(0, state.creditOwed), roundDollars((paid * share) / 100))
+  // In the order handed over, each can once (as its price), and only cans that were there.
+  const there = new Set(gone.map((c) => c.id))
+  const colors = sales.filter(({ canId }) => there.delete(canId)).map((s) => s.color)
   return addStats(
     {
       ...state,
       cans: state.cans.filter((c) => !prices.has(c.id)),
       cash: state.cash + paid - repaid,
       creditOwed: state.creditOwed - repaid,
+      colorsSold: withColorsSold(state.colorsSold, colors, config),
     },
     { cansSold: gone.length, sales: paid, materialCost: cansValue(gone), creditRepaid: repaid }
   )

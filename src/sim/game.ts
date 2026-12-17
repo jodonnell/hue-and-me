@@ -95,6 +95,7 @@ export function createGame(seed: number, config: Config = CONFIG): GameState {
     closing: noClosingValue(),
     moneyEvents: [],
     nextMoneyEventId: 1,
+    colorsSold: [],
     tutorial: null,
   }
   return game.day.number > 1 ? earnDayUnlocks(game, config, true) : game

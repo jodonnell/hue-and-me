@@ -32,6 +32,7 @@ import {
   oneOf,
   ownField,
   readClosing,
+  readColorsSold,
   readStats,
   readUnlocks,
   wholeInRange,
@@ -875,8 +876,8 @@ function assignmentsMatchOrders(cans: readonly Can[], orders: readonly Order[]):
  * `canGroupProblem`), stock and unlocks within bounds, a completed-paint shelf of a capacity its
  * upgrades give, players held only at a mixer, at most one
  * pour per mixer, into the can in it, customers and orders the sim could have made, cans set
- * aside only for items of open orders, and cash, credit owed, totals and floating amounts within
- * bounds.
+ * aside only for items of open orders, cash, credit owed, totals and floating amounts within
+ * bounds, and a wall of colours (9.2) the sim could have kept.
  */
 export function decodeSnapshotState(
   value: unknown,
@@ -930,6 +931,9 @@ export function decodeSnapshotState(
   if (cash === null || creditOwed === null || !stats || !closing || nextMoneyEventId === null) {
     return null
   }
+  // 9.2: the wall of colours, as the sim keeps it: catalog colours, each once, within its size.
+  const colorsSold = readColorsSold(ownField(value, 'colorsSold'), config, { strict: true })
+  if (!colorsSold) return null
   const tutorial =
     tick === null ? undefined : decodeTutorial(ownField(value, 'tutorial'), tick, config)
   if (tutorial === undefined) return null
@@ -1052,6 +1056,7 @@ export function decodeSnapshotState(
     closing,
     moneyEvents,
     nextMoneyEventId,
+    colorsSold,
     tutorial,
   }
 }

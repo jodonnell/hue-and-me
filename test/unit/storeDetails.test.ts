@@ -231,8 +231,18 @@ describe('the wall clock', () => {
       width: 1,
       height: 1,
     }
-    const moved = planWallClock({ ...layout, stations: [...layout.stations, blocking] })
+    // 9.2: the west wall's last free tile on the players' side is the wall of colours' now, so
+    // with no other tile free the clock is left out (a station can't stand on the customers' side,
+    // where it hangs, so in play it never moves).
+    const stations = [...layout.stations, blocking]
+    expect(planWallClock({ ...layout, stations })).toBeNull()
+    // With the can supply moved off the west wall, it goes to the tile it leaves.
+    const moved = planWallClock({
+      ...layout,
+      stations: stations.filter((s) => s.id !== 'can-supply'),
+    })
     expect(moved).not.toBeNull()
     expect(moved).not.toEqual(first)
+    expect(moved).toEqual({ face: 'east', along: 1 })
   })
 })

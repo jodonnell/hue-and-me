@@ -320,9 +320,9 @@ describe('sales, tips and waste', () => {
       nextCanId: 3,
     }
     const sold = recordSale(start, [
-      { canId: 'can-1', price: 26 },
-      { canId: 'can-1', price: 26 },
-      { canId: 'can-9', price: 99 },
+      { canId: 'can-1', price: 26, color: 'WHT-01' },
+      { canId: 'can-1', price: 26, color: 'WHT-01' },
+      { canId: 'can-9', price: 99, color: 'WHT-01' },
     ])
     expect(sold.cash).toBe(START + 26)
     expect(sold.cans.map((c) => c.id)).toEqual(['can-2'])
@@ -334,7 +334,7 @@ describe('sales, tips and waste', () => {
     })
     expect(sold.day.stats).toEqual(sold.stats)
     // Sold again: it's gone, so nothing more is paid.
-    expect(recordSale(sold, [{ canId: 'can-1', price: 26 }])).toBe(sold)
+    expect(recordSale(sold, [{ canId: 'can-1', price: 26, color: 'WHT-01' }])).toBe(sold)
   })
 
   it('pays tips into the cash with the walk-out tip counted inside them', () => {
@@ -353,11 +353,11 @@ describe('sales, tips and waste', () => {
     expect(s.cash).toBe(START)
     expect(s.cash).toBe(expectedCash(s))
     // A sale with a tip: half the sale goes to the credit (3.7), the rest and the tip to the cash.
-    s = recordTip(recordSale(s, [{ canId: 'can-1', price: 26 }]), 3, 0)
+    s = recordTip(recordSale(s, [{ canId: 'can-1', price: 26, color: 'WHT-01' }]), 3, 0)
     expect(s.creditOwed).toBe(66 - 13)
     expect(s.cash).toBe(START + 13 + 3)
     expect(s.cash).toBe(expectedCash(s))
-    s = recordTip(recordSale(s, [{ canId: 'can-2', price: 50 }]), 2, 1)
+    s = recordTip(recordSale(s, [{ canId: 'can-2', price: 50, color: 'WHT-01' }]), 2, 1)
     expect(s.creditOwed).toBe(66 - 13 - 25)
     expect(s.cash).toBe(START + 13 + 3 + 25 + 3)
     expect(s.cash).toBe(expectedCash(s))

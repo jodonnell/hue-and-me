@@ -40,12 +40,21 @@ export const DECOR_PLACES: readonly { kind: DecorKind; face: DecorFace; along: n
   { kind: 'storeSign', face: 'south', along: 10 },
   { kind: 'exteriorPoster', face: 'east', along: 2 },
   { kind: 'brandPoster', face: 'east', along: 6 },
-  { kind: 'primerPoster', face: 'east', along: 4 },
+  // 9.2: under the west wall's third lamp, as the exterior poster is under its first, leaving its
+  // tiles 3 to 5 to the wall of colours (`COLOR_WALL_PLACE`).
+  { kind: 'primerPoster', face: 'east', along: 8 },
   { kind: 'swatchPoster', face: 'east', along: 11 },
   { kind: 'hangingPlant', face: 'south', along: 8 },
   { kind: 'hangingPlant', face: 'east', along: 7 },
   { kind: 'window', face: 'east', along: 10 },
 ]
+
+/**
+ * The stretch of back wall the wall of colours (characters 9.2, `colorWall.ts`) has to itself: the
+ * west wall's tiles 3 to 5 over the players' side, where no decoration hangs and only floor stands
+ * in front in every store size (a lamp hangs high over tile 5, above the dabs).
+ */
+export const COLOR_WALL_PLACE = { face: 'east', along: 3, width: 3 } as const
 
 /**
  * A window in a back wall (rendering only): the glass inside its frame, in tiles along the wall
@@ -183,8 +192,9 @@ export interface WallClockPlan {
 
 /**
  * Where the wall clock hangs in `layout`: on a back wall tile with floor in front, where no
- * decoration or lamp hangs and no station stands against the wall to hide it (`CLOCK_PLACE` if it's
- * free, else the first free tile along the west wall, then the north). `null` if none is free.
+ * decoration, lamp or wall of colours (9.2) hangs and no station stands against the wall to hide
+ * it (`CLOCK_PLACE` if it's free, else the first free tile along the west wall, then the north).
+ * `null` if none is free.
  */
 export function planWallClock(layout: StoreLayout): WallClockPlan | null {
   const lamps = planLamps(layout)
@@ -197,6 +207,11 @@ export function planWallClock(layout: StoreLayout): WallClockPlan | null {
         along < place.along + DECOR_WIDTHS[place.kind]
     ) &&
     !lamps.some((lamp) => lamp.face === face && lamp.along === along) &&
+    !(
+      face === COLOR_WALL_PLACE.face &&
+      along >= COLOR_WALL_PLACE.along &&
+      along < COLOR_WALL_PLACE.along + COLOR_WALL_PLACE.width
+    ) &&
     !layout.stations.some((s) =>
       face === 'south'
         ? s.y === 1 && along >= s.x && along < s.x + s.width

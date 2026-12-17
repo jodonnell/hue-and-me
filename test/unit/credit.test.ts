@@ -86,7 +86,9 @@ function sellSkyBlue(state: GameState, id: string): GameState {
     { kind: 'player', playerId: 'p1' },
     finishedCanContents('BLU-02', 'matte')
   )
-  return recordSale({ ...state, cans: [...state.cans, can] }, [{ canId: id, price: 26 }])
+  return recordSale({ ...state, cans: [...state.cans, can] }, [
+    { canId: id, price: 26, color: 'WHT-01' },
+  ])
 }
 
 describe('the offer', () => {
@@ -360,7 +362,7 @@ describe('repaying the credit', () => {
     expect(s.cash).toBe(13)
     expect(s.creditOwed).toBe(17)
     // The same can can't be sold (or repay) twice.
-    expect(recordSale(s, [{ canId: 'can-90', price: 26 }])).toBe(s)
+    expect(recordSale(s, [{ canId: 'can-90', price: 26, color: 'WHT-01' }])).toBe(s)
     s = sellSkyBlue(s, 'can-91')
     expect(s.creditOwed).toBe(4)
     // Never more than what's owed.
@@ -384,7 +386,7 @@ describe('repaying the credit', () => {
     )
     const s = { ...broke(), creditOwed: 30, cans: [can] }
     // 30% of $25 is $7.50: $8.
-    const sold = recordSale(s, [{ canId: 'can-1', price: 25 }], third)
+    const sold = recordSale(s, [{ canId: 'can-1', price: 25, color: 'WHT-01' }], third)
     expect(sold.creditOwed).toBe(22)
     expect(sold.cash).toBe(17)
   })

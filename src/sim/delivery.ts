@@ -716,7 +716,7 @@ export function handOver(
     const can = cans.find((c) => c.id === canId)
     const bonus = can ? mixBonusFor(can, items[item], config) : 0
     items[item].status = 'delivered'
-    sales.push({ canId, price })
+    sales.push({ canId, price, color: items[item].color })
     next = addMoneyEvent(next, price, 'sale', customer, config)
     next = addMoneyEvent(next, bonus, 'perfect', customer, config)
     if (bonus > 0) {

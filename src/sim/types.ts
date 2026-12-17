@@ -991,6 +991,11 @@ export interface GameState {
   /** Id for the next money event. */
   nextMoneyEventId: number
   /**
+   * The wall of colours (characters 9.2): each catalog colour sold (its code), once, in the order
+   * first sold, at most `CONFIG.colorWall.maxColors` (see `colorWall.ts`). Kept for the campaign.
+   */
+  colorsSold: string[]
+  /**
    * The scripted tutorial (5.5, see `tutorial.ts`) when this game is one, else `null`. A tutorial
    * is a game of its own: never saved, so it never touches a campaign.
    */

@@ -142,6 +142,7 @@ import {
   weatherOn,
   type Weather,
 } from './weather'
+import { createColorWall, type ColorWall } from './colorWall'
 import { createWallClock, type WallClock } from './wallClock'
 import {
   STILL_RAISE,
@@ -476,6 +477,7 @@ export function createStore3d(
 
   let building: Building | null = null
   let clock: WallClock | null = null
+  let colorWall: ColorWall | null = null
   const glow = createFocusGlow()
   scene.add(glow.group)
   let spareCan: { model: CanModel; frames: number } | null = null
@@ -798,6 +800,15 @@ export function createStore3d(
     }
     clock = createWallClock(layout, materials)
     if (clock) scene.add(clock.group)
+    if (colorWall) {
+      const old = colorWall
+      old.group.removeFromParent()
+      retire(() => old.destroy())
+    }
+    // The wall of colours (9.2), with a place for every colour, so a sale adds a dab and makes
+    // nothing.
+    colorWall = createColorWall(layout, config)
+    if (colorWall) scene.add(colorWall.group)
     if (surroundings) {
       const old = surroundings
       old.mesh.removeFromParent()
@@ -1724,6 +1735,8 @@ export function createStore3d(
         entry.hammer?.update(reading, sinceDrawn, frame.still, hand)
       }
       clock?.update(frame.clockHours, sinceDrawn, frame.still)
+      // The wall of colours: as the host has it, in high contrast too (it's the store's own record).
+      colorWall?.update(state.colorsSold, frame.nowMs, frame.still)
       updateDrips(frame)
       payoffs.begin()
       updateCans({ ...frame, offsets })
@@ -1810,6 +1823,7 @@ export function createStore3d(
       }
       gauges.destroy()
       clock?.destroy()
+      colorWall?.destroy()
       glow.destroy()
       for (const { west, east } of doors) {
         west.destroy()

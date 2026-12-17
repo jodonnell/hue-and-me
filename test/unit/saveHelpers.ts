@@ -73,6 +73,7 @@ export function sampleSave(change: Partial<CampaignSave> = {}): CampaignSave {
       expansions: 0,
       machines: [],
       arranged: [],
+      colorsSold: [],
       day: 1,
     },
     ...change,

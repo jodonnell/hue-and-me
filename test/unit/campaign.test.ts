@@ -90,6 +90,7 @@ describe('captureCampaign', () => {
       expansions: 1,
       machines: [],
       arranged: [],
+      colorsSold: [],
       day: 1,
     })
   })
@@ -119,6 +120,7 @@ describe('createGameFromCampaign', () => {
     expansions: 1,
     machines: [],
     arranged: [],
+    colorsSold: [],
     upgrades: noUpgrades(),
     day: 1,
   }
@@ -360,6 +362,7 @@ describe('saving unfinished business', () => {
       expansions: 0,
       machines: [],
       arranged: [],
+      colorsSold: [],
       day: 1,
     })
     expect(game.cash).toBe(234)

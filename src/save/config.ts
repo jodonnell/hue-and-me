@@ -8,7 +8,7 @@
  * whenever a save changes shape or meaning, and add a migration from the old version in
  * `format.ts`, so older saves still load.
  */
-export const SAVE_FORMAT_VERSION = 20
+export const SAVE_FORMAT_VERSION = 21
 
 /**
  * The version of the save-code wrapper (`HUE<n>.<checksum>.<data>`): how the JSON is packed, not
@@ -54,6 +54,11 @@ export const SAVE_CONFIG = {
   maxStockAmount: 1_000_000,
   /** Most entries a save may list in each unlock list (ingredients, sheens, colors). */
   maxUnlockEntries: 256,
+  /**
+   * Most colours a save's wall of colours (9.2) may list before it's refused unread. Those the
+   * catalog has, past the game's own limit (`CONFIG.colorWall.maxColors`), are left out.
+   */
+  maxColorsSold: 256,
   /** Largest order (in cans) a save's unlocks may allow. */
   maxOrderSize: 16,
   /** Most machines bought in a saved campaign. */

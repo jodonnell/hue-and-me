@@ -14,6 +14,7 @@ import {
   isFields,
   ownField,
   readClosing,
+  readColorsSold,
   readStats,
   readUnlocks,
   wholeInRange,
@@ -682,6 +683,16 @@ function migrateV19(save: Fields): Fields {
   return { ...save, version: 20, campaign: next }
 }
 
+/**
+ * Format 20 → format 21 (characters 9.2): campaigns remember the colours sold, for the wall of
+ * colours. Nothing recorded them before, so an older campaign starts with an empty wall.
+ */
+function migrateV20(save: Fields): Fields {
+  const campaign = ownField(save, 'campaign')
+  if (!isFields(campaign)) return { ...save, version: 21 }
+  return { ...save, version: 21, campaign: { ...campaign, colorsSold: [] } }
+}
+
 /** Save-format migrations, keyed by the version they upgrade from. */
 const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1,
@@ -703,6 +714,7 @@ const MIGRATIONS: Readonly<Record<number, Migration>> = {
   17: migrateV17,
   18: migrateV18,
   19: migrateV19,
+  20: migrateV20,
 }
 
 export interface FormatOptions {
@@ -972,8 +984,13 @@ function decodeCampaign(value: unknown): CampaignState | null {
     SAVE_CONFIG.maxUnlockEntries
   )
   const arranged = decodeArranged(ownField(value, 'arranged'))
+  // 9.2: colours the catalog no longer has (retired in tuning) are left out.
+  const colorsSold = readColorsSold(ownField(value, 'colorsSold'), CONFIG, {
+    strict: false,
+    maxEntries: SAVE_CONFIG.maxColorsSold,
+  })
   if (!closing || !shelves || !machines || savedExpansions === null) return null
-  if (!arranged || !upgrades) return null
+  if (!arranged || !upgrades || !colorsSold) return null
   const expansions = Math.min(savedExpansions, CONFIG.expansions.length)
   return {
     players,
@@ -991,6 +1008,7 @@ function decodeCampaign(value: unknown): CampaignState | null {
     expansions,
     machines,
     arranged,
+    colorsSold,
     day,
   }
 }

@@ -46,7 +46,7 @@ import { upgradedConfig } from './upgrades'
  * see `upgrades.ts`), the expansions bought (see
  * `expansions.ts`), the machines bought (in the order bought, see `equipment.ts`: built again in
  * that order, they stand where they stood) and where players moved the stations the store came
- * with (6.8, `arranged`).
+ * with (6.8, `arranged`), and the colours sold (9.2, the wall of colours).
  *
  * Saving a running game (`captureCampaign`) settles what can't wait for the next session: cans
  * set aside for an order become plain finished paint, since orders aren't saved (a can in the
@@ -114,6 +114,8 @@ export interface CampaignState {
    * with where it stands; the rest stand where config puts them.
    */
   arranged: ArrangedStation[]
+  /** The wall of colours (9.2): each colour sold, once, in the order first sold (`colorWall.ts`). */
+  colorsSold: string[]
   /**
    * The day a continued game starts on (before opening): the day after the one saved, if it was
    * over (lights out or results), otherwise the day saved, played again from the start.
@@ -190,6 +192,7 @@ export function captureCampaign(
     expansions: expansionsOwned(settled.layout, config),
     machines: placedMachines(settled.layout, config),
     arranged: arrangedStations(settled.layout, config),
+    colorsSold: [...settled.colorsSold],
     day: dayToContinue(settled),
   }
 }
@@ -232,7 +235,7 @@ function fallbackRank(station: Readonly<Station>): number {
  * A new game (fresh spawn positions), before opening on the campaign's day, with the campaign's
  * expansions, shelf (its units with their slots), machines (built in the order bought where they stood; one whose
  * place is taken goes to the first free spot, and one with no room left is left out), stock, cash,
- * credit owed, totals, unlocks and cans; the day starts as every day does, with the unlocks the
+ * credit owed, totals, unlocks, colours sold and cans; the day starts as every day does, with the unlocks the
  * campaign has earned by now added (`earnDayUnlocks`). A stored can goes back into its own slot if
  * that still exists and would take it, otherwise into the first free slot that would (shelves
  * first, then the front counter, then the rest); cans with no room left are thrown away (their
@@ -339,6 +342,7 @@ export function createGameFromCampaign(
       creditOwed: campaign.creditOwed,
       stats: { ...campaign.stats },
       closing: { ...campaign.closing },
+      colorsSold: [...campaign.colorsSold],
       day: newDay(campaign.day, seed),
     },
     cansValue(dropped) + supplies.lost

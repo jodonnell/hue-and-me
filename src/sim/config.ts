@@ -822,6 +822,18 @@ const values = {
     maxMoneyEvents: 32,
   },
   /**
+   * The wall of colours (characters 9.2): the store remembers each catalog colour it has sold, once,
+   * in the order first sold, and shows a dab of each on its wall (see `colorWall.ts`).
+   */
+  colorWall: {
+    /**
+     * Most colours remembered: once the wall holds this many, later colours aren't added (the
+     * first ones sold stay). Above the catalog's size, so in play every colour finds a place; the
+     * store's wall has room for this many dabs.
+     */
+    maxColors: 26,
+  },
+  /**
    * Shared supplies at the start of a campaign (the Inventory spec). Missing entries are 0.
    * 4.4: raised from 12 cans, 8 Matte, 8 Semi-Gloss and 32 oz White so day 1's busier demand (up
    * to 12 cans) can be made from the starting stock alone, whatever the customers pick (all in one
