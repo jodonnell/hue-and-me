@@ -159,27 +159,35 @@ export function createClosingClock(config: Config): ClosingClock {
   const ms = (tick: number) => (tick * 1000) / config.tickRate
   const lightsOutTicks = secondsToTicks(config.days.lightsOutSeconds, config)
   const times: ClosingTimes = { lightsOutMs: null, resultsMs: null }
-  let last: { tick: number; day: number; phase: DayPhase } | null = null
+  /** The state last followed (`seen` false before the first), kept in place each frame. */
+  const last: { seen: boolean; tick: number; day: number; phase: DayPhase } = {
+    seen: false,
+    tick: 0,
+    day: 0,
+    phase: 'beforeOpening',
+  }
   return {
     update({ tick, day }) {
-      const seen = last
-      last = { tick, day: day.number, phase: day.phase }
-      if (seen && seen.day === day.number && seen.phase === day.phase && seen.tick <= tick) {
+      const seen = last.seen
+      const [before, beforeDay, beforePhase] = [last.tick, last.day, last.phase]
+      last.seen = true
+      last.tick = tick
+      last.day = day.number
+      last.phase = day.phase
+      if (seen && beforeDay === day.number && beforePhase === day.phase && before <= tick) {
         return times
       }
       // (A new phase, day or game.)
       const justBefore =
-        seen !== null &&
-        seen.day === day.number &&
-        tick >= seen.tick &&
-        tick - seen.tick <= CLOSING.seenTicks
+        seen && beforeDay === day.number && tick >= before && tick - before <= CLOSING.seenTicks
       if (day.phase === 'lightsOut') {
         const ticksLeft = day.ticksLeft ?? lightsOutTicks
         times.lightsOutMs = ms(tick - (lightsOutTicks - ticksLeft))
         times.resultsMs = null
       } else if (day.phase === 'results') {
-        const fromLightsOut = justBefore && seen.phase === 'lightsOut' && times.lightsOutMs !== null
-        const fromAfterHours = justBefore && seen.phase === 'afterHours'
+        const fromLightsOut =
+          justBefore && beforePhase === 'lightsOut' && times.lightsOutMs !== null
+        const fromAfterHours = justBefore && beforePhase === 'afterHours'
         if (fromAfterHours) times.lightsOutMs = ms(tick - 1)
         else if (!fromLightsOut) times.lightsOutMs = null
         times.resultsMs = fromLightsOut || fromAfterHours ? ms(tick) : null
@@ -203,19 +211,25 @@ export interface CanvasBox {
  * How far to move the store down the screen (canvas pixels) at the results, so the players
  * (`boxes`, each one's figure) stand clear below the results panel (`cover`) while they cheer or
  * slump (4.5): as far as gets the highest of those behind it `margin` under it, but never so far
- * that anyone's feet go off the bottom of a view `viewHeight` tall. 0 when nobody is behind it.
+ * that anyone's feet go off the bottom of the `view`. Anyone already off the view (a partner out of
+ * a following camera's sight) counts for neither. 0 when nobody is behind it, or when the panel
+ * leaves no room under it for a figure (a tall tab, as Arrange's).
  */
 export function resultsLift(
   boxes: readonly CanvasBox[],
   cover: CanvasBox,
-  viewHeight: number,
+  view: { width: number; height: number },
   margin: number
 ): number {
   const under = cover.y + cover.height + margin
   let needed = 0
   let room = Infinity
   for (const box of boxes) {
-    room = Math.min(room, viewHeight - margin - (box.y + box.height))
+    const seen =
+      box.x < view.width && box.x + box.width > 0 && box.y < view.height && box.y + box.height > 0
+    if (!seen) continue
+    if (under + box.height > view.height - margin) return 0
+    room = Math.min(room, view.height - margin - (box.y + box.height))
     const across = box.x < cover.x + cover.width && box.x + box.width > cover.x
     if (across && box.y < under) needed = Math.max(needed, under - box.y)
   }

@@ -121,23 +121,23 @@ export interface PerfectBurst {
 
 /** The drops: how many, how long, from what height and how far (tiles along the screen, pixels up). */
 export const BURST = {
-  ms: 820,
-  drops: 12,
+  ms: 950,
+  drops: 18,
   /** Each drop leaves a little after the one before. */
   staggerMs: 14,
   /** About where hands hold a can (world pixels). */
   z: 44,
   /** How far out to a side at most (tiles, along the screen). */
-  reach: 0.42,
+  reach: 0.5,
   /** Out from the middle of the body first (tiles, along the screen). */
   from: 0.06,
   /** How high the drops fly over where they start, at most, and how far below it they end. */
-  rise: 30,
+  rise: 40,
   fall: 10,
   /** A drop's radius (tiles). */
-  size: 0.036,
+  size: 0.062,
   /** Twinkles among the drops, so it reads as a reward. */
-  twinkles: 3,
+  twinkles: 4,
   /** How far apart they fly, towards and away from the camera (tiles). */
   depth: 0.16,
   /**
@@ -303,7 +303,7 @@ export function burstDrop(
   const { sides } = burst
   const side = sides === 'left' ? -1 : sides === 'right' ? 1 : i % 2 === 0 ? -1 : 1
   const up = sides === 'up'
-  const reach = up ? 0.07 + 0.05 * spread(i, 0.618) : BURST.reach * (0.45 + 0.55 * spread(i, 0.618))
+  const reach = up ? 0.07 + 0.05 * spread(i, 0.618) : BURST.reach * (0.3 + 0.7 * spread(i, 0.618))
   const out1 = (up ? 0 : BURST.from) + reach * (1 - (1 - t) * (1 - t))
   const depth = BURST.toward + (spread(i, 0.382) - 0.5) * BURST.depth * (up ? 0.5 : 1)
   const high = BURST.rise * (up ? 1.1 : 0.3 + 0.7 * spread(i, 0.771))
@@ -312,7 +312,7 @@ export function burstDrop(
   out.y = burst.y + (-side * out1 + depth) * Math.SQRT1_2
   out.z = BURST.z + depth * TOWARD_PX + 4 * high * t * (1 - t) - BURST.fall * t * t
   const grown = Math.min(1, t / 0.1)
-  out.size = BURST.size * (0.8 + 0.4 * spread(i, 0.271)) * (still ? 1 : grown * (1 - t * t * t))
+  out.size = BURST.size * (0.6 + 0.6 * spread(i, 0.271)) * (still ? 1 : grown * (1 - t * t * t))
   return out
 }
 
@@ -337,8 +337,8 @@ export function burstTwinkle(
   burstDrop(burst, k * 4 + 1, Math.min(elapsedMs, 300 + k * 60), false, at)
   at.z += 8
   const shine = Math.sin(t * Math.PI)
-  out.brightness = 0.55 * shine
-  out.size = GLINT.size * 0.8 * shine
+  out.brightness = 0.65 * shine
+  out.size = GLINT.size * shine
   return out
 }
 

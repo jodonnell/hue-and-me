@@ -13,7 +13,6 @@ import {
 import { createAmbientViews } from './ambientViews'
 import { ART_HEIGHTS } from './artHeights'
 import {
-  applyCamera,
   cameraFromPlan,
   easeCamera,
   planCamera,
@@ -349,25 +348,41 @@ function startScene(
     store3d.setAmbience(ambience)
   }
   /**
-   * How far the store is moved down the screen at the results, so the players show below the
-   * results panel: worked out once there (from where they stand), `null` before.
+   * At the results, the store is moved down the screen so the players show below the results panel
+   * (`resultsLift`): worked out again each frame from the camera's own fit, so a new window size, UI
+   * scale or panel (another tab, Details opened) is followed; the camera eases there (or snaps with
+   * a new window size, as ever). Where the players stood as the results came is kept, so someone
+   * walking about doesn't pull the store after them. `null` at other times.
    */
-  let lift: number | null = null
-  function liftFor(state: GameState, views: readonly { x: number; y: number }[]): number {
-    // Only while they cheer or slump (not in high contrast), and never with reduced motion.
+  let standing: { x: number; y: number }[] | null = null
+  let cover: Rect | null = null
+  /** When the results panel was last measured (ms): it's read a few times a second, not each frame. */
+  let coverReadMs = -Infinity
+  const COVER_READ_MS = 200
+  /** The camera's fit moved down, filled in each frame so nothing is made. */
+  const lifted: Camera = { scale: 1, offsetX: 0, offsetY: 0 }
+  /** The one box worked out for each player, filled in each frame. */
+  const boxes: Rect[] = []
+  function liftFor(fitted: Camera, nowMs: number): number {
+    if (!standing) return 0
+    if (nowMs - coverReadMs >= COVER_READ_MS) {
+      cover = options.cover?.() ?? null
+      coverReadMs = nowMs
+    }
+    if (!cover) return 0
+    boxes.length = standing.length
+    for (let i = 0; i < standing.length; i++) boxes[i] = characterBox(fitted, standing[i], boxes[i])
+    return resultsLift(boxes, cover, app.screen, CAMERA_MARGIN)
+  }
+  /** Keeps where the players stood as the results came (only while they cheer or slump). */
+  function followResults(state: GameState, views: readonly { x: number; y: number }[]): void {
+    // Not in high contrast (no cheering), and never with reduced motion (no camera moves).
     if (state.day.phase !== 'results' || still || highContrast()) {
-      lift = null
-      return 0
+      standing = null
+      coverReadMs = -Infinity
+      return
     }
-    if (lift === null && camera) {
-      const cover = options.cover?.() ?? null
-      const seen = camera
-      if (cover) {
-        const boxes = views.map((view) => characterBox(seen, view))
-        lift = resultsLift(boxes, cover, app.screen.height, CAMERA_MARGIN)
-      }
-    }
-    return lift ?? 0
+    standing ??= views.map(({ x, y }) => ({ x, y }))
   }
   const shakeOn = options.screenShake ?? (() => false)
   const shaker = createShaker()
@@ -391,8 +406,7 @@ function startScene(
     next: StoreLayout,
     focus: { x: number; y: number } | null,
     deltaMs: number,
-    nowMs: number,
-    down: number
+    nowMs: number
   ): void {
     const { width, height } = app.screen
     const hud = hudSpace()
@@ -420,11 +434,20 @@ function startScene(
     }
     const point = focus ? worldToScreen(focus.x, focus.y, CAMERA_FOCUS_LIFT) : null
     const fitted = cameraFromPlan(plan.plan, aim, point, zoomedOut()).camera
-    const target = down === 0 ? fitted : { ...fitted, offsetY: fitted.offsetY + down }
+    const down = liftFor(fitted, nowMs)
+    let target = fitted
+    if (down !== 0) {
+      lifted.scale = fitted.scale
+      lifted.offsetX = fitted.offsetX
+      lifted.offsetY = fitted.offsetY + down
+      target = lifted
+    }
     camera = easeCamera(camera, target, deltaMs, {
       snap: still || resized,
       smoothingMs: CAMERA_SMOOTHING_MS,
     })
+    // (Never the filled-in one itself, which changes next frame: only on a snap.)
+    if (camera === lifted) camera = { ...lifted }
     // A shake moves the view for a moment, not the camera (pings' edge arrows ignore it).
     const shake = lastState ? shaker.update(lastState, nowMs, shakeOn() && !still) : { x: 0, y: 0 }
     labelLayer.scale.set(camera.scale)
@@ -504,13 +527,13 @@ function startScene(
     if (frame.current.layout !== layout) buildLayout(frame.current.layout)
 
     const views = interpolatePlayers(frame, config)
+    followResults(frame.current, views)
     const self = views.find((v) => v.id === localId)
     updateCamera(
       frame.current.layout,
       self ? { x: self.x, y: self.y } : null,
       ticker.deltaMS,
-      ticker.lastTime,
-      liftFor(frame.current, views)
+      ticker.lastTime
     )
     ambient.layer.visible = !contrastOn
     ambient.update(app.screen.width, app.screen.height, ticker.lastTime, still)
@@ -648,16 +671,13 @@ function startScene(
 }
 
 /** The box a player's character fills on the canvas. */
-function characterBox(camera: Camera, at: { x: number; y: number }): Rect {
-  const feet = worldToScreen(at.x, at.y)
-  const { x, y } = applyCamera(camera, {
-    x: feet.x + CHARACTER.left,
-    y: feet.y + CHARACTER.top,
-  })
-  return {
-    x,
-    y,
-    width: (CHARACTER.right - CHARACTER.left) * camera.scale,
-    height: (CHARACTER.bottom - CHARACTER.top) * camera.scale,
-  }
+function characterBox(camera: Camera, at: { x: number; y: number }, out?: Rect): Rect {
+  // (Into `out` too: its x is read before it's written over, its y before that.)
+  const feet = worldToScreen(at.x, at.y, 0, out)
+  const box = out ?? { x: 0, y: 0, width: 0, height: 0 }
+  box.x = (feet.x + CHARACTER.left) * camera.scale + camera.offsetX
+  box.y = (feet.y + CHARACTER.top) * camera.scale + camera.offsetY
+  box.width = (CHARACTER.right - CHARACTER.left) * camera.scale
+  box.height = (CHARACTER.bottom - CHARACTER.top) * camera.scale
+  return box
 }

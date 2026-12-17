@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { EFFECTS_CONFIG, createEffectTracker, moneyFloats } from '@/src/render'
-import { TILE_HEIGHT } from '@/src/render/iso'
+import { TILE_HEIGHT, TILE_WIDTH } from '@/src/render/iso'
 import { canPaintColor } from '@/src/render/baseLook'
 import {
   BURST,
@@ -364,6 +364,8 @@ describe('a perfect mix (4.2)', () => {
         expect(d.x - burst.x + (d.y - burst.y)).toBeGreaterThan(0.2)
         expect(d.size).toBeLessThanOrEqual(BURST.size * 1.2 + 1e-9)
         expect(Math.abs(across(d, burst))).toBeLessThanOrEqual(BURST.from + BURST.reach + 1e-9)
+        // Well under the head (132 pixels up), so never over a badge or a bubble above it.
+        expect(upOnScreen(d, burst) + d.size * TILE_WIDTH).toBeLessThan(100)
       }
       expect(Math.max(...shown.map((d) => upOnScreen(d, burst)))).toBeGreaterThan(BURST.z + 8)
     }

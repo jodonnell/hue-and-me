@@ -28,7 +28,7 @@ import { TOWARDS_CAMERA, rise } from './space'
  */
 
 /** Room for each kind: more than can show at once (the rest wait their turn, unseen). */
-const ROOM = { stars: 64, drops: 72, coins: 48 } as const
+const ROOM = { stars: 64, drops: 108, coins: 48 } as const
 
 /** A coin's gold, a little lit from within so it reads at closing time too. */
 const GOLD = 0xf2c14e

@@ -209,20 +209,41 @@ describe('how long the results have been lit', () => {
 
 describe('making room for the players under the results', () => {
   const cover = { x: 400, y: 50, width: 600, height: 400 }
+  const view = { width: 1440, height: 900 }
   const box = (x: number, y: number) => ({ x, y, width: 60, height: 140 })
 
   it('moves the store down just enough to show whoever is behind the panel', () => {
-    expect(resultsLift([box(500, 300), box(700, 380)], cover, 900, 20)).toBe(470 - 300)
+    expect(resultsLift([box(500, 300), box(700, 380)], cover, view, 20)).toBe(470 - 300)
   })
 
   it("leaves it where it is when nobody's behind it", () => {
-    expect(resultsLift([box(100, 300), box(500, 600)], cover, 900, 20)).toBe(0)
-    expect(resultsLift([], cover, 900, 20)).toBe(0)
+    expect(resultsLift([box(100, 300), box(500, 600)], cover, view, 20)).toBe(0)
+    expect(resultsLift([], cover, view, 20)).toBe(0)
   })
 
   it('never moves anyone off the bottom', () => {
     // One stands behind the panel, the other near the bottom already.
-    expect(resultsLift([box(500, 200), box(100, 700)], cover, 900, 20)).toBe(900 - 20 - 840)
-    expect(resultsLift([box(500, 200), box(100, 760)], cover, 900, 20)).toBe(0)
+    expect(resultsLift([box(500, 200), box(100, 700)], cover, view, 20)).toBe(900 - 20 - 840)
+    expect(resultsLift([box(500, 200), box(100, 760)], cover, view, 20)).toBe(0)
+  })
+
+  it('follows the panel and the view: a taller panel, or a shorter view', () => {
+    const taller = { ...cover, height: 560 }
+    expect(resultsLift([box(500, 300)], taller, view, 20)).toBe(630 - 300)
+    // At 594 tall the same store fits differently: worked out again, the lift is for that.
+    expect(
+      resultsLift([box(500, 200)], { ...cover, height: 250 }, { width: 1440, height: 594 }, 20)
+    ).toBe(320 - 200)
+  })
+
+  it('leaves the store where it is when the panel leaves no room under it for anyone', () => {
+    const arranging = { x: 200, y: 50, width: 1000, height: 780 }
+    expect(resultsLift([box(500, 300)], arranging, view, 20)).toBe(0)
+  })
+
+  it('counts nobody off the view, as a partner out of a following camera’s sight', () => {
+    // The partner's below the bottom edge: the local player still comes out from behind the panel.
+    expect(resultsLift([box(500, 300), box(900, 1000)], cover, view, 20)).toBe(170)
+    expect(resultsLift([box(500, 300), box(-200, 300)], cover, view, 20)).toBe(170)
   })
 })

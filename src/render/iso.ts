@@ -22,6 +22,9 @@ export interface ScreenPoint {
 }
 
 /** Projects a world point (tiles), raised `z` pixels above the floor, to world pixels. */
-export function worldToScreen(x: number, y: number, z = 0): ScreenPoint {
-  return { x: (x - y) * HALF_W, y: (x + y) * HALF_H - z }
+export function worldToScreen(x: number, y: number, z = 0, out?: ScreenPoint): ScreenPoint {
+  const point = out ?? { x: 0, y: 0 }
+  point.x = (x - y) * HALF_W
+  point.y = (x + y) * HALF_H - z
+  return point
 }
